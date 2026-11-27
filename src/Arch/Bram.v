@@ -365,3 +365,303 @@ Proof.
   rewrite (write_effect D m0 ops K N v Hwe Hwa Hwd).
   reflexivity.
 Qed.
+
+(**************************************************************************)
+(** ** Dual-port configurations *)
+
+(** This section lifts the single-port storage property to the **dual-port**
+    BRAM: two operation streams [opsA] and [opsB] drive two ports that share
+    one memory. The core result is [storage_dual_port] — **cross-port
+    visibility**: a value written by port A is observed by a later read on port
+    B, provided the cell is not overwritten in between and there is no
+    same-cycle same-address conflict at the write.
+
+    **Conflict resolution (design decision (d), dual-port case).** In one
+    cycle, port A's write is applied first, then port B's ([dual_step]); on a
+    same-address conflict **port B wins** (its write is applied last and
+    overrides A's). A same-cycle same-address conflict is *undefined* in
+    hardware, so the theorems exclude it via a no-conflict precondition rather
+    than relying on the priority rule to resolve it.
+
+    **Configurations.** Two standard dual-port configurations are named:
+    * **TDP (true dual-port)** — both ports read and write; this is exactly the
+      general [storage_dual_port] ([storage_tdp]).
+    * **SDP (simple dual-port)** — port B is read-only; the B-write hypotheses
+      drop out and the storage property still holds ([storage_sdp]). *)
+
+(** [dual_step D m opA opB] is the memory obtained from [m] after applying one
+    cycle of **both** ports: port A's operation [opA] is applied first, then
+    port B's operation [opB]. On a same-address conflict (both ports write the
+    same cell in the same cycle), **port B wins** (its write is applied last
+    and overrides A's). This is the dual-port conflict-resolution rule (design
+    decision (d)); a same-cycle same-address conflict is otherwise undefined in
+    hardware, so the theorems exclude it via a no-conflict precondition. *)
+Definition dual_step (D : Type) (m : mem D) (opA opB : PortOp D) : mem D :=
+  step_mem D (step_mem D m opA) opB.
+
+(** [dual_mem_at D m0 opsA opsB k] is the contents of the shared memory at the
+    **start of cycle [k]**, starting from [m0] and driven by the two port
+    operation streams [opsA] and [opsB]. It is defined by stepping [k] times
+    with [dual_step]: [dual_mem_at D m0 opsA opsB 0 = m0], and
+    [dual_mem_at D m0 opsA opsB (S k') = dual_step D (dual_mem_at D m0 opsA opsB k')
+    (opsA k') (opsB k')]. *)
+Fixpoint dual_mem_at (D : Type) (m0 : mem D) (opsA opsB : nat -> PortOp D) (k : nat) : mem D :=
+  match k with
+  | 0 => m0
+  | S k' => dual_step D (dual_mem_at D m0 opsA opsB k') (opsA k') (opsB k')
+  end.
+
+(** [dual_read_A D m0 opsA opsB k] is the **read data valid at cycle [k]** for
+    **port A**, driven by the two operation streams from initial contents [m0].
+    1-cycle latency (design decision (b)): the read data valid at cycle [k+1]
+    is the memory value at the *read cycle* [k] — the contents of the cell
+    addressed by [po_raddr (opsA k)] at the **start** of cycle [k], i.e.
+    *before* cycle [k]'s writes are applied. Formally,
+    [dual_read_A D m0 opsA opsB 0 = m0 0] and
+    [dual_read_A D m0 opsA opsB (S k') = dual_mem_at D m0 opsA opsB k' (po_raddr (opsA k'))]. *)
+Definition dual_read_A (D : Type) (m0 : mem D) (opsA opsB : nat -> PortOp D) (k : nat) : D :=
+  match k with
+  | 0 => m0 0
+  | S k' => dual_mem_at D m0 opsA opsB k' (po_raddr (opsA k'))
+  end.
+
+(** [dual_read_B D m0 opsA opsB k] is the **read data valid at cycle [k]** for
+    **port B**, driven by the two operation streams from initial contents [m0].
+    1-cycle latency (design decision (b)): the read data valid at cycle [k+1]
+    is the memory value at the *read cycle* [k] — the contents of the cell
+    addressed by [po_raddr (opsB k)] at the **start** of cycle [k], i.e.
+    *before* cycle [k]'s writes are applied. Formally,
+    [dual_read_B D m0 opsA opsB 0 = m0 0] and
+    [dual_read_B D m0 opsA opsB (S k') = dual_mem_at D m0 opsA opsB k' (po_raddr (opsB k'))]. *)
+Definition dual_read_B (D : Type) (m0 : mem D) (opsA opsB : nat -> PortOp D) (k : nat) : D :=
+  match k with
+  | 0 => m0 0
+  | S k' => dual_mem_at D m0 opsA opsB k' (po_raddr (opsB k'))
+  end.
+
+(** A dual-port step in which **neither** port writes to [N] leaves the
+    contents of [N] unchanged.
+
+    Contract: if port A's operation [opA] does not write [N]
+    ([~(po_we opA = true /\ po_waddr opA = N)]) and port B's operation [opB]
+    does not write [N] ([~(po_we opB = true /\ po_waddr opB = N)]), then
+    applying both operations to the memory [m] does not change the word at
+    [N]: [dual_step D m opA opB N = m N]. This is the dual-port single-step
+    building block for [dual_no_write_stability]. *)
+Lemma dual_step_no_write_N (D : Type) (m : mem D) (opA opB : PortOp D) (N : nat) :
+  ~(po_we opA = true /\ po_waddr opA = N) ->
+  ~(po_we opB = true /\ po_waddr opB = N) ->
+  dual_step D m opA opB N = m N.
+Proof.
+  intros HA HB.
+  unfold dual_step.
+  rewrite (step_mem_no_write_N D _ opB N HB).
+  rewrite (step_mem_no_write_N D _ opA N HA).
+  reflexivity.
+Qed.
+
+(** A write of [v] to [N] by **port A** at cycle [K] sets the contents at [N]
+    to [v] at cycle [K+1], provided port B does not also write [N] at [K].
+
+    Contract: if cycle [K]'s port-A operation writes [v] to [N]
+    ([po_we (opsA K) = true], [po_waddr (opsA K) = N], [po_wdata (opsA K) = v])
+    and port B does not write [N] at [K]
+    ([~(po_we (opsB K) = true /\ po_waddr (opsB K) = N)]), then the shared
+    memory at the start of the *next* cycle [K+1] holds [v] at [N]:
+    [dual_mem_at D m0 opsA opsB (K + 1) N = v]. This is the dual-port
+    "write lands" half of the storage property; the no-conflict premise ensures
+    that port B's step (applied after A's, with B winning on conflict) does not
+    overwrite [N]. *)
+Lemma dual_write_effect (D : Type) (m0 : mem D) (opsA opsB : nat -> PortOp D) (K N : nat) (v : D) :
+  po_we (opsA K) = true -> po_waddr (opsA K) = N -> po_wdata (opsA K) = v ->
+  ~(po_we (opsB K) = true /\ po_waddr (opsB K) = N) ->
+  dual_mem_at D m0 opsA opsB (K + 1) N = v.
+Proof.
+  intros Hwe Hwa Hwd Hnc.
+  rewrite Nat.add_comm.
+  simpl.
+  unfold dual_step.
+  (* Port A's write: [step_mem D m0' (opsA K)] = [mem_update D m0' N v] where
+     [m0' = dual_mem_at D m0 opsA opsB K]. *)
+  assert (Hav : step_mem D (dual_mem_at D m0 opsA opsB K) (opsA K) = mem_update D (dual_mem_at D m0 opsA opsB K) N v).
+  { unfold step_mem.
+    rewrite Hwe, Hwa, Hwd.
+    reflexivity. }
+  rewrite Hav.
+  (* Port B's step does not touch [N] (no-conflict premise). *)
+  rewrite (step_mem_no_write_N D _ (opsB K) N Hnc).
+  (* [(mem_update D m0' N v) N = v]. *)
+  unfold mem_update.
+  simpl.
+  assert (Heq : Nat.eqb N N = true) by now (apply (proj2 (Nat.eqb_eq N N)); reflexivity).
+  rewrite Heq.
+  simpl.
+  reflexivity.
+Qed.
+
+(** If **neither** port writes to [N] in the cycles [a..b-1], the contents of
+    [N] are unchanged from cycle [a] to cycle [b].
+
+    Contract: given [a <= b] and that no operation of either port in the cycles
+    [a], [a+1], …, [b-1] writes to [N], the word at [N] at the start of cycle
+    [b] equals the word at [N] at the start of cycle [a]:
+    [dual_mem_at D m0 opsA opsB b N = dual_mem_at D m0 opsA opsB a N]. This is
+    the dual-port "value persists" half of the storage property, proved by
+    induction on [b] (with [a] fixed), stepping with [dual_step_no_write_N] at
+    each cycle. *)
+Lemma dual_no_write_stability (D : Type) (m0 : mem D) (opsA opsB : nat -> PortOp D) (a b : nat) (N : nat) :
+  a <= b ->
+  (forall k, a <= k -> k < b -> ~(po_we (opsA k) = true /\ po_waddr (opsA k) = N) /\ ~(po_we (opsB k) = true /\ po_waddr (opsB k) = N)) ->
+  dual_mem_at D m0 opsA opsB b N = dual_mem_at D m0 opsA opsB a N.
+Proof.
+  intros Hab Hnw.
+  revert Hab Hnw.
+  induction b as [|b' IHb].
+  { (* [b = 0]: from [a <= 0] we get [a = 0], so both sides are [m0 N]. *)
+    intros Hab Hnw.
+    destruct a as [|a'].
+    { reflexivity. }
+    { (* [a = S a'] with [S a' <= 0] is impossible. *)
+      exfalso.
+      inversion Hab. }
+  }
+  { (* [b = S b']: step from [b'] to [S b'] using the no-write-at-[b'] fact. *)
+    intros Hab Hnw.
+    destruct a as [|a'].
+    { (* [a = 0]: show [dual_mem_at (S b') N = dual_mem_at 0 N]. *)
+      (* Neither port writes [N] at [b'] (since [0 <= b' < S b']). *)
+      assert (Hnb : ~(po_we (opsA b') = true /\ po_waddr (opsA b') = N) /\ ~(po_we (opsB b') = true /\ po_waddr (opsB b') = N)) by (apply (Hnw b'); lia).
+      (* Reduce only the LHS [dual_mem_at (S b') N] to its step form. *)
+      change (dual_step D (dual_mem_at D m0 opsA opsB b') (opsA b') (opsB b') N = dual_mem_at D m0 opsA opsB 0 N).
+      rewrite (dual_step_no_write_N D _ _ _ _ (proj1 Hnb) (proj2 Hnb)).
+      (* Now [dual_mem_at b' N = dual_mem_at 0 N], by the induction hypothesis. *)
+      apply IHb.
+      { lia. }
+      { intros k Hk0 Hkb.
+        apply (Hnw k).
+        { assumption. }
+        { lia. } }
+    }
+    { (* [a = S a']: show [dual_mem_at (S b') N = dual_mem_at (S a') N]. *)
+      (* From [S a' <= S b'] we get [a' <= b']. *)
+      assert (Ha'b' : a' <= b') by lia.
+      destruct (Nat.eqb b' a') eqn:Hb.
+      { (* [Hb : Nat.eqb b' a' = true], so [b' = a']: then
+           [a = S a' = S b' = b], so the goal is trivial. *)
+        apply Nat.eqb_eq in Hb.
+        subst b'.
+        reflexivity. }
+      { (* [Hb : Nat.eqb b' a' = false], so [b' <> a']; with [a' <= b']
+           this gives [S a' <= b']. *)
+        assert (Hne : b' <> a').
+        { intros Heq.
+          assert (Ht : Nat.eqb b' a' = true) by (apply (proj2 (Nat.eqb_eq b' a')); assumption).
+          rewrite Ht in Hb.
+          discriminate Hb. }
+        assert (Hsab' : S a' <= b') by lia.
+        (* Neither port writes [N] at [b'] (since [S a' <= b' < S b']). *)
+        assert (Hnb : ~(po_we (opsA b') = true /\ po_waddr (opsA b') = N) /\ ~(po_we (opsB b') = true /\ po_waddr (opsB b') = N)).
+        { apply (Hnw b').
+          { assumption. }
+          { lia. } }
+        (* Reduce only the LHS [dual_mem_at (S b') N] to its step form. *)
+        change (dual_step D (dual_mem_at D m0 opsA opsB b') (opsA b') (opsB b') N = dual_mem_at D m0 opsA opsB (S a') N).
+        rewrite (dual_step_no_write_N D _ _ _ _ (proj1 Hnb) (proj2 Hnb)).
+        (* Now [dual_mem_at b' N = dual_mem_at (S a') N], by the induction hypothesis. *)
+        apply IHb.
+        { assumption. }
+        { intros k Hka Hkb.
+          apply (Hnw k).
+          { assumption. }
+          { lia. } } }
+      }
+  }
+Qed.
+
+(** The **dual-port storage property** (cross-port visibility).
+
+    Contract: a value written to [N] by **port A** at cycle [K] is returned by
+    a read of [N] on **port B** at any later cycle [K'], provided no port
+    overwrites [N] in between and there is no same-cycle same-address conflict
+    at [K]. Formally, if [K < K'], cycle [K]'s port-A operation writes [v] to
+    [N] ([po_we (opsA K) = true], [po_waddr (opsA K) = N],
+    [po_wdata (opsA K) = v]), the read at cycle [K'] on port B addresses [N]
+    ([po_raddr (opsB K') = N]), no operation of either port in the cycles
+    [K+1..K'-1] writes to [N], and port B does not also write [N] at [K]
+    (no same-cycle conflict), then the read data valid at cycle [K'+1] on port
+    B is [v]: [dual_read_B D m0 opsA opsB (K' + 1) = v].
+
+    This is the cross-port "storage" guarantee of the dual-port BRAM: *"a
+    value written by one port in cycle [K] to address [N] can be read by the
+    other port any time after [K] while not overwritten."* The read at [K'+1]
+    observes the memory at the start of [K'] (1-cycle latency); the value
+    written at [K] is present at [K+1] ([dual_write_effect]) and persists
+    unchanged from [K+1] to [K'] ([dual_no_write_stability]). *)
+Theorem storage_dual_port (D : Type) (m0 : mem D) (opsA opsB : nat -> PortOp D) (K K' : nat) (N : nat) (v : D) :
+  K < K' -> po_we (opsA K) = true -> po_waddr (opsA K) = N -> po_wdata (opsA K) = v ->
+  po_raddr (opsB K') = N ->
+  (forall k, K < k -> k < K' -> ~(po_we (opsA k) = true /\ po_waddr (opsA k) = N) /\ ~(po_we (opsB k) = true /\ po_waddr (opsB k) = N)) ->
+  ~(po_we (opsB K) = true /\ po_waddr (opsB K) = N) ->
+  dual_read_B D m0 opsA opsB (K' + 1) = v.
+Proof.
+  intros HKK' Hwe Hwa Hwd Hraddr Hnw Hnc.
+  (* [dual_read_B ... (K' + 1)] = [dual_read_B ... (S K')] =
+     [dual_mem_at ... K' (po_raddr (opsB K'))] = [dual_mem_at ... K' N]. *)
+  rewrite Nat.add_comm.
+  simpl.
+  rewrite Hraddr.
+  (* [dual_mem_at ... K' N = dual_mem_at ... (K + 1) N] by
+     [dual_no_write_stability] with [a = K + 1], [b = K']. *)
+  assert (HK1K' : K + 1 <= K') by lia.
+  (* Re-range the no-write hypothesis from [K < k < K'] to [K + 1 <= k < K']. *)
+  assert (Hnw' : forall k, K + 1 <= k -> k < K' -> ~(po_we (opsA k) = true /\ po_waddr (opsA k) = N) /\ ~(po_we (opsB k) = true /\ po_waddr (opsB k) = N)).
+  { intros k Hk HkK'.
+    apply Hnw.
+    - lia.
+    - assumption. }
+  rewrite (dual_no_write_stability D m0 opsA opsB (K + 1) K' N HK1K' Hnw').
+  (* [dual_mem_at ... (K + 1) N = v] by [dual_write_effect]. *)
+  rewrite (dual_write_effect D m0 opsA opsB K N v Hwe Hwa Hwd Hnc).
+  reflexivity.
+Qed.
+
+(** The **TDP (true dual-port)** storage property: both ports read and write.
+    This is exactly the general [storage_dual_port] — the TDP configuration is
+    the most general dual-port case, so the theorem is a direct alias of it. *)
+Theorem storage_tdp (D : Type) (m0 : mem D) (opsA opsB : nat -> PortOp D) (K K' : nat) (N : nat) (v : D) :
+  K < K' -> po_we (opsA K) = true -> po_waddr (opsA K) = N -> po_wdata (opsA K) = v ->
+  po_raddr (opsB K') = N ->
+  (forall k, K < k -> k < K' -> ~(po_we (opsA k) = true /\ po_waddr (opsA k) = N) /\ ~(po_we (opsB k) = true /\ po_waddr (opsB k) = N)) ->
+  ~(po_we (opsB K) = true /\ po_waddr (opsB K) = N) ->
+  dual_read_B D m0 opsA opsB (K' + 1) = v.
+Proof.
+  exact (storage_dual_port D m0 opsA opsB K K' N v).
+Qed.
+
+(** The **SDP (simple dual-port)** storage property: port B is **read-only**
+    ([Hro : forall k, po_we (opsB k) = false]). Because the read-only port
+    cannot write (and hence cannot corrupt) the memory, the B-write hypotheses
+    of [storage_dual_port] drop out: the no-write-by-B conjuncts and the
+    no-same-cycle-conflict premise become trivial under [Hro]. The storage
+    property still holds — a value written by port A is observed by a later
+    read on the read-only port B. *)
+Theorem storage_sdp (D : Type) (m0 : mem D) (opsA opsB : nat -> PortOp D) (Hro : forall k, po_we (opsB k) = false) (K K' : nat) (N : nat) (v : D) :
+  K < K' -> po_we (opsA K) = true -> po_waddr (opsA K) = N -> po_wdata (opsA K) = v ->
+  po_raddr (opsB K') = N ->
+  (forall k, K < k -> k < K' -> ~(po_we (opsA k) = true /\ po_waddr (opsA k) = N)) ->
+  dual_read_B D m0 opsA opsB (K' + 1) = v.
+Proof.
+  intros HKK' Hwe Hwa Hwd Hraddr Hnw.
+  apply (storage_dual_port D m0 opsA opsB K K' N v HKK' Hwe Hwa Hwd Hraddr).
+  { (* No write to [N] by either port in (K, K'): A by [Hnw], B by read-only. *)
+    intros k Hk HkK'.
+    split.
+    - exact (Hnw k Hk HkK').
+    - intros [Hbwe _].
+      rewrite (Hro k) in Hbwe.
+      discriminate Hbwe. }
+  { (* No same-cycle conflict at [K]: B is read-only. *)
+    intros [Hbwe _].
+    rewrite (Hro K) in Hbwe.
+    discriminate Hbwe. }
+Qed.
