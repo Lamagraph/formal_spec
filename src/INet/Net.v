@@ -5010,3 +5010,206 @@ Proof.
       apply (In_map mapf (interface A Ar N1) pr).
       exact Hpr.
 Qed.
+
+(**************************************************************************)
+(** ** Wires are inert to the agent-port interface *)
+
+(** Wires are standalone edges whose two ends are not agent ports. The
+    agent-port interface — [is_free], [free_ports_of] and [interface] — is
+    built purely from [nt_agents] and [nt_links] (via [agent_label] and
+    [port_used]/[port_used_b]); none of these definitions consult
+    [nt_wires]. Hence two nets that agree on their agents and links have the
+    same free ports and the same interface, whatever their wires. These three
+    lemmas make that invariance explicit: the wire field is inert to the
+    agent-port interface. *)
+
+(** [is_free] is unaffected by the wires: two nets with the same agents and
+    links have the same free port references. The witness label [la] and the
+    arity bound are carried over unchanged (they depend only on [nt_agents]);
+    the "not an end of any link" clause is carried over because [port_used]
+    depends only on [nt_links]. *)
+Lemma wires_inert_is_free (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
+      (Hags : nt_agents N1 = nt_agents N2)
+      (Hlnk : nt_links N1 = nt_links N2)
+      (pr : port_ref) :
+  is_free A Ar N1 pr <-> is_free A Ar N2 pr.
+Proof.
+  unfold is_free.
+  assert (Hal : agent_label A N1 (agent_of pr) = agent_label A N2 (agent_of pr)).
+  { unfold agent_label. rewrite Hags. reflexivity. }
+  assert (Hpu : port_used A N1 pr <-> port_used A N2 pr).
+  { unfold port_used.
+    split.
+    - intro H. destruct H as [l [Hl Hle]]. exists l. split.
+      + rewrite Hlnk in Hl. exact Hl.
+      + exact Hle.
+    - intro H. destruct H as [l [Hl Hle]]. exists l. split.
+      + rewrite <- Hlnk in Hl. exact Hl.
+      + exact Hle. }
+  split.
+  - (* N1 -> N2 *)
+    intro H. destruct H as [la [Hal' [Hrange Hpu']]].
+    exists la.
+    split.
+    + rewrite Hal in Hal'. exact Hal'.
+    + split.
+      * exact Hrange.
+      * intro Hpu''.
+        apply (proj2 Hpu) in Hpu''.
+        exact (Hpu' Hpu'').
+  - (* N2 -> N1 *)
+    intro H. destruct H as [la [Hal' [Hrange Hpu']]].
+    exists la.
+    split.
+    + rewrite <- Hal in Hal'. exact Hal'.
+    + split.
+      * exact Hrange.
+      * intro Hpu''.
+        apply (proj1 Hpu) in Hpu''.
+        exact (Hpu' Hpu'').
+Qed.
+
+(** [free_ports_of] is unaffected by the wires: two nets with the same agents
+    and links compute the same free-port list for a given agent. Only
+    [nt_links] is consulted (via [port_used_b]); [Hags] is carried for
+    uniformity with the other invariance lemmas. *)
+Lemma wires_inert_free_ports (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
+      (Hags : nt_agents N1 = nt_agents N2)
+      (Hlnk : nt_links N1 = nt_links N2)
+      (a : nat) (alpha : A) :
+  free_ports_of A Ar N1 a alpha = free_ports_of A Ar N2 a alpha.
+Proof.
+  unfold free_ports_of, port_used_b.
+  rewrite Hlnk.
+  reflexivity.
+Qed.
+
+(** [interface] is unaffected by the wires: two nets with the same agents and
+    links have the same interface. This follows by pushing the agent and link
+    equalities through [free_ports_of] (and hence through the [flat_map] and
+    the sort). *)
+Lemma wires_inert_interface (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
+      (Hags : nt_agents N1 = nt_agents N2)
+      (Hlnk : nt_links N1 = nt_links N2) :
+  interface A Ar N1 = interface A Ar N2.
+Proof.
+  unfold interface, free_ports_of, port_used_b.
+  rewrite Hlnk, Hags.
+  reflexivity.
+Qed.
+
+(**************************************************************************)
+(** ** Wire-free carry-over *)
+
+(** The wire extension is conservative: for a wire-free net ([nt_wires = nil])
+    the new fields and conjuncts are trivial, so the pre-wire theorems hold
+    unchanged. The three lemmas below are representative — the
+    well-formedness and isomorphism reductions, and the wire-independence of
+    the interface — and the rest of the pre-wire theorems carry over by the
+    same argument. *)
+
+(** For a wire-free net, [well_formed] reduces exactly to the four pre-wire
+    conditions: the fifth conjunct [wf_wires] is [NoDup nil], which is
+    trivially true. This is the carry-over that lets every pre-wire
+    well-formedness argument apply unchanged to wire-free nets. *)
+Lemma well_formed_wirefree (A : Type) (Ar : A -> nat)
+      (ags : list (nat * A)) (lks : list (port_ref * port_ref)) :
+  well_formed A Ar (mkNet A ags lks nil) <->
+    NoDup (map fst ags)
+    /\ (forall a b p q, In ((a, p), (b, q)) lks
+        -> has_agent A (mkNet A ags lks nil) a
+        /\ has_agent A (mkNet A ags lks nil) b
+        /\ forall la lb,
+             agent_label A (mkNet A ags lks nil) a = Some la
+             -> agent_label A (mkNet A ags lks nil) b = Some lb
+             -> p <= Ar la /\ q <= Ar lb)
+    /\ (forall pr l1 l2, In l1 lks -> In l2 lks -> l1 <> l2
+        -> ~(link_end l1 pr /\ link_end l2 pr))
+    /\ (forall l, In l lks -> fst l <> snd l).
+Proof.
+  split.
+  - intro H.
+    exact (conj (wf_ids H) (conj (wf_links H) (conj (wf_ports H) (wf_ends H)))).
+  - intro H.
+    destruct H as [Hids [Hlinks [Hports Hends]]].
+    refine (mkWellFormed A Ar (mkNet A ags lks nil) _ _ _ _ _).
+    + exact Hids.
+    + exact Hlinks.
+    + exact Hports.
+    + exact Hends.
+    + unfold wire_ends.
+      simpl.
+      apply NoDup_nil.
+Qed.
+
+(** For wire-free [N1] and [N2], [net_iso] reduces to the four pre-wire
+    conjuncts: the [ni_wires] conjunct is [Permutation nil nil] (trivial), and
+    [ni_inj] — stated for [is_id] — reduces to the agent-based injectivity via
+    [wire_free_is_id] (a wire-free net has no wire-ends, so [is_id] coincides
+    with [has_agent]). Because [net_iso] lives in [Set] (not [Prop]), the
+    reduction is stated as two implications rather than an [iff]: the
+    projection and the introduction. *)
+
+(** Projection: a [net_iso] between wire-free nets yields the four pre-wire
+    conjuncts, with [ni_inj] specialized from [is_id] to [has_agent]. *)
+Lemma net_iso_wirefree_proj (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
+      (H1 : nt_wires N1 = nil) (H2 : nt_wires N2 = nil)
+      (H : net_iso A Ar N1 N2) :
+  exists f : nat -> nat,
+    Permutation (map (fun p => (f (fst p), snd p)) (nt_agents N1)) (nt_agents N2)
+    /\ (forall a1 a2, has_agent A N1 a1 -> has_agent A N1 a2 -> f a1 = f a2 -> a1 = a2)
+    /\ Permutation (map (fun l : port_ref * port_ref =>
+                          ((f (fst (fst l)), snd (fst l)),
+                           (f (fst (snd l)), snd (snd l))))
+                      (nt_links N1)) (nt_links N2).
+Proof.
+  exists (ni_map H).
+  split.
+  - exact (ni_agents H).
+  - split.
+    + intros a1 a2 Haa1 Haa2 Hf.
+      exact (ni_inj H a1 a2 (or_introl Haa1) (or_introl Haa2) Hf).
+    + exact (ni_links H).
+Qed.
+
+(** Introduction: the four pre-wire conjuncts yield a [net_iso] between
+    wire-free nets. The [ni_wires] conjunct is discharged as
+    [Permutation nil nil], and [ni_inj] is lifted from [has_agent] to [is_id]
+    using [wire_free_is_id]. *)
+Lemma net_iso_wirefree_intro (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
+      (H1 : nt_wires N1 = nil) (H2 : nt_wires N2 = nil)
+      (f : nat -> nat)
+      (Hagents : Permutation (map (fun p => (f (fst p), snd p)) (nt_agents N1)) (nt_agents N2))
+      (Hin : forall a1 a2, has_agent A N1 a1 -> has_agent A N1 a2 -> f a1 = f a2 -> a1 = a2)
+      (Hlinks : Permutation (map (fun l : port_ref * port_ref =>
+                                   ((f (fst (fst l)), snd (fst l)),
+                                    (f (fst (snd l)), snd (snd l))))
+                              (nt_links N1)) (nt_links N2)) :
+  net_iso A Ar N1 N2.
+Proof.
+  refine (mkNetIso f _ _ _ _).
+  - exact Hagents.
+  - intros a1 a2 Hid1 Hid2 Hf.
+    assert (Haa1 : has_agent A N1 a1).
+    { exact (wire_free_is_id A N1 a1 H1 Hid1). }
+    assert (Haa2 : has_agent A N1 a2).
+    { exact (wire_free_is_id A N1 a2 H1 Hid2). }
+    exact (Hin a1 a2 Haa1 Haa2 Hf).
+  - exact Hlinks.
+  - rewrite H1, H2.
+    simpl.
+    apply Permutation_refl.
+Qed.
+
+(** The interface of a net is independent of its wires: adding or removing
+    wires does not change the agent-port interface. This is the concrete
+    instance of [wires_inert_interface] where the two nets differ only in
+    [nt_wires]. *)
+Lemma interface_wirefree_invariant (A : Type) (Ar : A -> nat)
+      (ags : list (nat * A)) (lks : list (port_ref * port_ref)) (ws : list (nat * nat)) :
+  interface A Ar (mkNet A ags lks nil) = interface A Ar (mkNet A ags lks ws).
+Proof.
+  apply wires_inert_interface.
+  - reflexivity.
+  - reflexivity.
+Qed.
