@@ -1,0 +1,117 @@
+# Rocq/Coq Tactics Cheatsheet (project)
+
+Distilled from the Rocq reference manual (rocq-prover.org/refman) and the Cornell CS3110 tactics cheatsheet, plus real errors hit in `src/INet/`.
+Proof subagents: read this before writing proofs. Entries are symptom → fix.
+
+**Curation priority:** content from the official sources (refman + Cornell) is
+authoritative and takes priority. Findings collected from proof subagents are
+supplementary — they only fill gaps the official sources do not cover, and must
+never override, contradict, or dilute the official recommendations. When tuning,
+keep the official backbone intact and append subagent findings only as clearly
+secondary, gap-filling entries.
+
+## (a) Common errors & how to fix them
+
+- **"Found no subterm matching 'v' in H"** — `rewrite H in Hh` replaces LHS→RHS of `H` inside `Hh`; `rewrite <- H in Hh` reverses. Pick the direction that turns the hypothesis into what you need; a flipped `<-` is the usual cause.
+- **`simpl` over-reduces `In a (a :: l)` to `True`** — Stdlib `In` is a Fixpoint, not an inductive. Use `in_eq`/`in_cons`, or `change (In a (a :: l)). left. reflexivity.`
+- **`apply in_eq` breaks unification on an `In` goal** — `change` the goal to expose the disjunction first, then `left`/`right`.
+- **`left`/`right` as terms build `Type`-valued `+`, not `Prop`-valued `\/`** — in term mode use `or_introl`/`or_intror`.
+- **"Not an inductive definition" on `destruct`** — the target is a *defined* Prop (e.g. `is_id`). `intros` + `unfold` first, then `destruct`.
+- **Bullet parse error** — bullets must strictly deepen as you nest (safe ladder `-` < `+` < `*` < `--` < `---`). Reusing a shallower bullet while a deeper focus is still open fails: `Wrong bullet -: Current bullet * is not finished`.
+- **`map_map f g l`** — `f` is the INNER map, `g` the OUTER; easy to swap.
+- **"No product even after head-reduction" on `apply H`** — `H` is exactly the goal type; use `exact H`.
+- **`apply IH`/`exact IH` fails to unify** — induction hypotheses can be non-reduced (e.g. `filter P (u :: D')` stuck as `if P u then ...`). `change` to align the forms, or restructure (e.g. `apply Forall_map` to reduce a `Forall P (map f l)` goal to a per-element `P (f x)` goal).
+- **"No such goal" after `f_equal`** — `f_equal` on an already-reflexive goal closes it; drop the extra tactic.
+- **`pose proof t in H as [a | b]` is invalid syntax** — use `pose proof t as Ht. destruct Ht as [a | b].` or `destruct t as [a | b].`
+- **`simpl` went too far / want to undo it** — `fold t` restores the folded term; prefer `cbn`/`cbv` for controlled reduction.
+- **`apply` loops or picks the wrong candidate** — constrain the type: `apply (t : T)`, or use `exact`/`now` when the term is exactly the goal.
+- **Goal is `False` with contradictory hypotheses** — `contradiction` (or `discriminate` for constructor equalities).
+
+## (b) Core tactics (one line each)
+
+- `intros [names]` — introduce `forall`s and implications; bare `intros` never fails.
+- `simpl` / `simpl in H` — reduce the goal/hypothesis; never fails.
+- `unfold d` / `unfold d in H` — expand a definition (needed when `simpl` won't).
+- `change T` — rewrite the goal to a convertible term `T` (aligns forms for `exact`/`apply`).
+- `rewrite H` / `rewrite <- H` / `rewrite H in Hh` — replace LHS↔RHS of `H` in the goal/hypothesis.
+- `replace t with t'` — substitute `t'` for `t`, leaving `t = t'` as a subgoal.
+- `apply t` — turn the goal into the premises of `t`; `apply t in H` transforms a hypothesis.
+- `exact t` — close the goal with a term of exactly the goal type (use when `apply` fails).
+- `assumption` / `trivial` / `auto` — close goals found in context / easy goals / by search.
+- `reflexivity` — close `t = t` (with light reduction).
+- `discriminate` — close goals from distinct constructors, or any goal given a false equality.
+- `injection H as Ha Hb` — extract argument equalities from a constructor equality.
+- `subst a b` — eliminate variables tied by an equality.
+- `split` — split a `/\` goal into two subgoals.
+- `destruct t as [...]` — case analysis; `[a | b]` for disjunctions, `[a b]` for conjunctions.
+- `induction t as [| x IH]` — induction with named IH.
+- `left` / `right` — pick a disjunct of a `\/` goal.
+- `tauto` — propositional tautologies (constructive).
+- `ring` / `lia` — arithmetic (need the corresponding `Require Import`).
+- `by_contra H` — assume `~goal` as `H` and prove `False`.
+- `pose proof t as Ht` — add a derived fact to the context.
+- `set (x := t) in *` — bind a subterm to a name.
+- `now t` — `exact t` that also clears the context.
+- `vm_compute` / `native_compute` — fast evaluation of a term.
+- `revert H` / `generalize t` — move a hypothesis back into the goal / add a fact to the goal.
+- `done` — end the proof (like `Qed` inside a proof block).
+- `abstract` — prove a subgoal as a separate lemma.
+- `remember t as x eq` — introduce a let-binding with an equality.
+- `inversion_clear H` — inversion + clear the original hypothesis.
+- `fold t` — undo a reduction of `t`.
+- `cbn` / `cbv` — controlled normalization (beta-iota-zeta).
+- `Print t` / `Check t` — show the exact signature / type of a term (do this before `apply`).
+- `Show` / `info_revert` / `info_remember` — inspect the current goal / hypotheses.
+- `Print Assumptions` — list the axioms a proof depends on.
+
+## (c) Stdlib list / Permutation / NoDup gotchas
+
+- **Stdlib lemma arg orders differ from Coq** — always `Print` the exact signature before `apply`. E.g.:
+  - `NoDup_remove_2 l l' a : NoDup (l ++ a :: l') -> ~ In a (l ++ l')` (args `l, l', a`, NOT `x, l, l'`).
+  - `in_or_app l m a : In a l \/ In a m -> In a (l ++ m)`.
+  - `NoDup_map_NoDup_ForallPairs f l : ForallPairs (fun x y => f x = f y -> x = y) l -> NoDup l -> NoDup (map f l)`.
+- **`In` is a Fixpoint** — see (a); navigate membership with `in_eq`, `in_cons`, `in_app`, `in_map_iff`, `in_flat_map`, `In_map_inv`, `filter_In`.
+- **`NoDup (flat_map f D)` / `NoDup (concat (map f D))`** — use `NoDup_concat` (needs `Forall NoDup (map f D)` + `ForallPairs` disjointness), or argue each block is `NoDup` and distinct blocks are pairwise disjoint.
+- **`Permutation_refl`/`perm_nil` won't unify** — the type parameter is implicit; pass it explicitly or use `apply` (not `exact`).
+
+**Frequently used lemmas (always `Print` before `apply`):**
+- list basics: `app_nil_r`, `app_assoc`, `map_app`, `map_map`, `filter_app`, `flat_map_app`, `concat_map`, `length_app`, `length_map`, `length_filter`.
+- membership: `in_app`, `in_or_app`, `in_map_iff`, `in_flat_map`, `In_map_inv`, `filter_In`, `in_eq`, `in_cons`.
+- Forall: `Forall_app`, `Forall_map`, `Forall_filter`, `Forall_in`.
+- Permutation: `perm_nil`, `Permutation_refl`, `perm_cons`, `perm_app`, `Permutation_trans`, `Permutation_sym`, `Permutation_length`, `Permutation_in`, `Permutation_noDup`.
+- NoDup: `NoDup_nil`, `NoDup_cons`, `NoDup_app`, `NoDup_map`, `NoDup_filter`, `NoDup_remove`, `NoDup_remove_2`, `NoDup_concat`.
+
+## (d) Proof patterns
+
+- **Induction on `rtc` (connectivity)** — `rtc` is the reflexive-transitive closure; induct with `rtc_induction` (or `destruct` the `rtc` inductive: `rtc_refl` / `rtc_step`).
+- **By-contradiction / classical splits** — `by_contra H` (assume `~goal`); `apply NNreflect` for `~~P -> P` (confirm availability first); case split via `destruct (classic P) as [Hp | Hnp]` or `excluded_middle_informative`.
+- **NoDup of flat_map** — see (c): `NoDup_concat` + per-block `NoDup` + pairwise disjointness.
+- **Permutation via NoDup + inclusion** — if both lists are `NoDup`, showing mutual inclusion (`In a l <-> In a l'` for all `a`) suffices; Stdlib `Permutation_noDup` does this directly.
+- **Bool↔Prop bridges** — `andb_true_iff` (peels `&&` left-associatively, last operand first), `Nat.eqb_eq`, `Nat.ltb_lt`, `negb_true_iff`.
+- **Pair injection** — `injection H as Ha Hb. subst a b.`
+- **Membership navigation** — `in_flat_map`, `in_map_iff`, `filter_In`, `In_map_inv`.
+- **`Forall` over a mapped list** — `apply Forall_map` reduces `Forall P (map f l)` to per-element `P (f x)` goals (avoids non-reduced IH problems, see (a)).
+- **Equality manipulation** — `f_equal` to apply a function to both sides of an equality goal (mind the "No such goal" trap in (a)).
+- **Induction discipline** — induct on the largest structure (`induction l as [| x xl IH]`); if the IH is too weak, strengthen the statement or `generalize dependent` the offending variable; `induction ... using` for custom principles.
+
+## General tips
+
+- Always `Print` a lemma before `apply` — Stdlib arg orders vary (see (c)).
+- Prefer `exact`/`now` over `apply` when the term is exactly the goal type.
+- Use `change` liberally to align goal/hypothesis forms before `exact`/`apply`.
+- When stuck: `Show` + `info_revert` to see exactly what is in the context.
+
+## (e) Field notes from proof subagents (secondary, gap-filling)
+
+Real errors hit in `src/INet/` that the official sources above do not cover.
+Supplementary only — the official backbone (a)–(d) takes priority.
+
+- **Stdlib list/Permutation lemmas use implicit args** (`Set Implicit Arguments` in `List.v`/`Permutation.v`) — passing `l`/`f`/`A` explicitly to `NoDup_Permutation`, `NoDup_map_NoDup_ForallPairs`, `in_concat`, `in_map_iff`, `filter_In` fails ("expected to have type `NoDup ?l`"). Use bare `apply` (inference fills them) or `@lemma` to force all-args-explicit. Exception: `nodup_In`'s `decA` is *explicit* — `nodup_In Nat.eq_dec l x`.
+- **A `let`-bound definition won't reduce on a variable arg** — `canon w` (`let (a, b) := w in …`) stays stuck under `simpl`/`cbn`; `rewrite H` fails "Found no subterm matching `fst w`". `destruct w as [a b]` first, then `simpl`.
+- **`destruct w as [a b]` leaves `fst (a, b)` unreduced in hypotheses** — `rewrite H` fails "Found no subterm matching `fst (a, b)`". Run `simpl in H.` right after the destruct.
+- **`rewrite` does not unfold a `set` local definition** — "Found no subterm matching". `unfold m.` first.
+- **`rtc` induction interleaves premises and IHs** — `induction H as [ | x y Hxy | x y0 z H1 IH1 H2 IH2]` (premise, IH, premise, IH), not `… H1 H2 IH1 IH2`; `revert` an inequality hypothesis before the induction so the IH depends on it.
+- **Term-mode `proj2 (andb_true_iff …)` doesn't instantiate its explicit args** — "expected to have type `?A /\ ?B`". Write `proj2 (andb_true_iff b1 b2) H` with `b1`, `b2` explicit.
+- **`.` inside `repeat (tac1; tac2.)` terminates the tactic early** — "Syntax Error: Lexer: Undefined token" at `)`. Avoid `.` inside `repeat (…)`: use a single `exact` term or explicit bullets.
+- **`destruct w as [a b]` eliminates `w`** — a later `exists w` fails "The variable w was not found". Use `(a, b)`.
+- **`induction` drops non-dependent hypotheses from the IH** — the IH has fewer premises than the lemma's args, and `apply IH` can silently unify free variables. Prefer `pose proof (IH …) as H.`.

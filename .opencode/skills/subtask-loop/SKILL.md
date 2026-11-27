@@ -59,6 +59,12 @@ Run the cycle below (steps 1–8) exactly, then end with the structured report
 (step 8). The child's final message is the report — the parent receives it
 when the child goes idle.
 
+Before writing any Rocq proofs, read `docs/rocq-cheatsheet.md` — it distills
+the tactic pitfalls and Stdlib gotchas actually hit in this project (`rewrite`
+direction, `In`-is-a-Fixpoint, Stdlib lemma arg orders, non-reduced induction
+hypotheses, `pose proof … as [a | b]`, NoDup-of-`flat_map`, etc.). Consult it
+whenever a tactic fails unexpectedly.
+
 ## Cycle Steps
 
 Execute these steps in order. **Do not skip steps. Do not proceed past a step
