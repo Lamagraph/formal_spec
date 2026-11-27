@@ -35,12 +35,21 @@
  *   the dual-port case (a same-cycle same-address conflict is otherwise
  *   undefined in hardware, so the theorems exclude it via a no-conflict
  *   precondition).
+ *
+ * The final section lifts the single-domain model to **several independent
+ * clock domains** (see [ClockDomain]): an [Actor] pairs a port's operation
+ * stream with the clock domain it runs on, [mem_at_global] evolves the memory
+ * along the *global* timeline, and [domain_crossing] / [preservation] prove
+ * that a value written in one domain is observed by a read in another domain
+ * whenever the global order and the no-overwrite conditions hold.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
+Require Import Stdlib.Logic.Classical.
 Require Import Stdlib.micromega.Lia.
+Require Import ClockDomain.
 
 (* [Stdlib.Lists.List] transitively opens [nat_scope] (via [PeanoNat]), and
    [Stdlib.micromega.Lia] opens [Z_scope]. We reopen [nat_scope] explicitly,
@@ -664,4 +673,676 @@ Proof.
     intros [Hbwe _].
     rewrite (Hro K) in Hbwe.
     discriminate Hbwe. }
+Qed.
+
+(**************************************************************************)
+(** ** Clock domains and domain crossing *)
+
+(** This section lifts the BRAM to **several clock domains** — the headline
+    result of this module. Each port is an [Actor]: a port assigned to a
+    [ClockDomain] (see [LamaGraph.Arch.ClockDomain]), with its operation
+    stream indexed by the domain's *local* cycles. The shared memory evolves
+    over the **global timeline** by the **explicit interleaving** of all
+    domains' ticks: at each global step [g], every actor whose domain ticks at
+    [g] contributes the operation of its local cycle at [g] ([ops_at]), and
+    the memory steps by applying those operations in list order
+    ([mem_at_global]). List order is the priority order (later = higher, as in
+    [apply_ops]).
+
+    The **preservation result** ([preservation]) states that *each port may be
+    configured with its own clock domain and all correctness properties are
+    preserved*: a value written by an actor in one domain at its local cycle
+    [KA] (global step [cd_ticks DA KA]) is correctly observed by an actor in
+    another domain at its local cycle [KB] (global step [cd_ticks DB KB]),
+    provided the global order is respected, no actor overwrites the cell in
+    between (in global time), and there is no same-global-step conflict at the
+    write. Because [DA] and [DB] are **arbitrary** [ClockDomain]s (free
+    parameters of the theorem), the result holds for **any** relative
+    frequencies and phases of the two domains.
+
+    The proof is built from two lemmas, in increasing strength:
+    * [write_effect_global] — a write by an actor at its local cycle [KA]
+      (global step [cd_ticks (ac_domain a) KA]) lands at the *next global
+      step*, given the no-conflict premise;
+    * [no_write_stability_global] — if no actor writes [N] in the global steps
+      [a..b-1], the contents of [N] are unchanged from global step [a] to
+      global step [b].
+
+    [storage_domain] composes them for a read in the *writer's own domain*
+    (the storage property in the actor's own clock domain), and
+    [domain_crossing] composes them for a read in a *different domain*
+    (cross-domain visibility); [preservation] states [domain_crossing] for the
+    two-actor configuration with the two domains explicit. *)
+
+(** [Actor D] is a BRAM port assigned to a clock domain:
+    * [ac_domain] — the [ClockDomain] the port is driven by;
+    * [ac_op] — the port's operation stream, indexed by the domain's *local*
+      cycles (local cycle [k] occurs at global step
+      [cd_ticks (ac_domain a) k]).
+
+    An actor is thus a port "placed on the global timeline" by its clock
+    domain: its local cycle [k] acts at global step
+    [cd_ticks (ac_domain a) k] (see [ops_at]). *)
+Record Actor (D : Type) := mkActor {
+  ac_domain : ClockDomain;
+  ac_op     : nat -> PortOp D
+}.
+
+(* [D] is recoverable from an [Actor] (through [ac_op]), so make it implicit
+   in the projections and the constructor: [ac_domain a], [ac_op a k], and
+   [mkActor dom op] read naturally. *)
+Arguments ac_domain {D} _.
+Arguments ac_op {D} _.
+Arguments mkActor {D} _ _.
+
+(** [actor_writes_N D a g N] holds when actor [a] writes to address [N] at
+    global step [g]: [a]'s domain ticks at [g] (at local cycle [k], i.e.
+    [cd_local_at (ac_domain a) g = Some k]) and [a]'s operation at [k] is an
+    enabled write to [N]. This is the per-actor, per-global-step notion of
+    "writes [N]" that the no-overwrite and no-conflict preconditions below are
+    built from. *)
+Definition actor_writes_N (D : Type) (a : Actor D) (g : nat) (N : nat) : Prop :=
+  exists k, cd_local_at (ac_domain a) g = Some k /\ po_we (ac_op a k) = true /\ po_waddr (ac_op a k) = N.
+
+(** [no_actor_writes_N D actors g N] holds when **no** actor in [actors]
+    writes to [N] at global step [g]. This is the per-global-step form of the
+    "not overwritten in between" precondition, lifted from the single-port
+    [no_write_stability] to the multi-domain setting. *)
+Definition no_actor_writes_N (D : Type) (actors : list (Actor D)) (g : nat) (N : nat) : Prop :=
+  forall b, In b actors -> ~actor_writes_N D b g N.
+
+(** [no_conflict_at D actors a g N] holds when **no other** actor writes to
+    [N] at global step [g] — i.e. no actor [b <> a] in [actors] writes [N] at
+    [g]. This is the multi-domain form of the no-same-cycle-conflict
+    precondition: it excludes a same-global-step same-address conflict at
+    [a]'s write. It is a *sufficient* (slightly stronger than the minimal
+    "no higher-priority actor") precondition; the model's priority is list
+    order in [ops_at]/[apply_ops] (later = higher priority). *)
+Definition no_conflict_at (D : Type) (actors : list (Actor D)) (a : Actor D) (g : nat) (N : nat) : Prop :=
+  forall b, In b actors -> b <> a -> ~actor_writes_N D b g N.
+
+(** [ops_at D actors g] is the list of port operations applied at global step
+    [g]: for each actor in [actors] (in list order = priority order), the
+    actor contributes its operation at its local cycle [g] if its domain ticks
+    at [g] ([cd_local_at (ac_domain a) g = Some k]), and contributes nothing
+    otherwise. This is the **explicit interleaving** of all domains' ticks at
+    global step [g]. *)
+Definition ops_at (D : Type) (actors : list (Actor D)) (g : nat) : list (PortOp D) :=
+  flat_map (fun a => match cd_local_at (ac_domain a) g with
+                   | Some k => ac_op a k :: nil
+                   | None => nil
+                   end) actors.
+
+(** [mem_at_global D m0 actors g] is the contents of the shared memory at
+    global step [g], starting from the initial contents [m0] and driven by the
+    actors [actors]. It is defined by stepping [g] times with [apply_ops] over
+    [ops_at]: [mem_at_global D m0 actors 0 = m0], and
+    [mem_at_global D m0 actors (S g') = apply_ops D (mem_at_global D m0 actors g')
+    (ops_at D actors g')] — the memory evolves over the global timeline by the
+    explicit interleaving of all domains' ticks. *)
+Fixpoint mem_at_global (D : Type) (m0 : mem D) (actors : list (Actor D)) (g : nat) : mem D :=
+  match g with
+  | 0 => m0
+  | S g' => apply_ops D (mem_at_global D m0 actors g') (ops_at D actors g')
+  end.
+
+(** [read_data_at D m0 actors a g] is the **read data for actor [a] at global
+    step [g]**, driven by the actors from initial contents [m0]: if [a]'s
+    domain ticks at [g] (at local cycle [k]), the read data is the memory
+    value at the read address [po_raddr (ac_op a k)] at global step [g]
+    (1-cycle latency, design decision (b): the memory *as of* [g], i.e. before
+    [g]'s writes are applied); otherwise ([a]'s domain does not tick at [g])
+    there is no read, and the result is [None]. *)
+Definition read_data_at (D : Type) (m0 : mem D) (actors : list (Actor D)) (a : Actor D) (g : nat) : option D :=
+  match cd_local_at (ac_domain a) g with
+  | Some k => Some (mem_at_global D m0 actors g (po_raddr (ac_op a k)))
+  | None => None
+  end.
+
+(** A fold of operations **none of which** write to [N] leaves the contents
+    of [N] unchanged.
+
+    Contract: if no operation in [ops] writes to [N]
+    ([forall op, In op ops -> ~(po_we op = true /\ po_waddr op = N)]), then
+    folding [ops] over the memory [m] does not change the word at [N]:
+    [apply_ops D m ops N = m N]. This is the multi-operation single-step
+    building block for [no_write_stability_global] (the per-global-step update
+    is a fold over [ops_at]). *)
+Lemma apply_ops_no_write_N (D : Type) (m : mem D) (ops : list (PortOp D)) (N : nat) :
+  (forall op, In op ops -> ~(po_we op = true /\ po_waddr op = N)) ->
+  apply_ops D m ops N = m N.
+Proof.
+  intros H.
+  revert m H.
+  induction ops as [|op rest IH].
+  { (* [ops = nil]: the fold is the identity. *)
+    intros m H.
+    reflexivity. }
+  { (* [ops = op :: rest]: the head step leaves [N] unchanged, and the tail
+       fold does too (the strengthened IH is parametric in the initial
+       memory, so it applies to the *stepped* memory). *)
+    intros m H.
+    simpl.
+    assert (Hop : ~(po_we op = true /\ po_waddr op = N)).
+    { apply (H op).
+      left.
+      reflexivity. }
+    assert (Hrest : forall op', In op' rest -> ~(po_we op' = true /\ po_waddr op' = N)).
+    { intros op' Hin.
+      apply (H op').
+      right.
+      assumption. }
+    rewrite (IH (step_mem D m op) Hrest).
+    exact (step_mem_no_write_N D m op N Hop). }
+Qed.
+
+(** A fold in which the operations that write to [N] **all write the same
+    word** [v] (and at least one does) sets the contents of [N] to [v].
+
+    Contract: if some operation in [ops] writes [v] to [N]
+    ([exists op, In op ops /\ po_we op = true /\ po_waddr op = N /\
+    po_wdata op = v]) and every operation in [ops] that writes to [N] writes
+    [v] ([forall op, In op ops -> po_we op = true -> po_waddr op = N ->
+    po_wdata op = v]), then the fold sets [N] to [v]:
+    [apply_ops D m ops N = v]. This is the multi-operation "write lands"
+    building block for [write_effect_global]: at a global step, the ops that
+    write [N] are exactly the writer's op (all others are excluded by the
+    no-conflict premise), so the fold sets [N] to the written value. *)
+Lemma apply_ops_single_write_N (D : Type) (m : mem D) (ops : list (PortOp D)) (N : nat) (v : D) :
+  (exists op, In op ops /\ po_we op = true /\ po_waddr op = N /\ po_wdata op = v) ->
+  (forall op, In op ops -> po_we op = true -> po_waddr op = N -> po_wdata op = v) ->
+  apply_ops D m ops N = v.
+Proof.
+  intros H Hsame.
+  revert m H Hsame.
+  induction ops as [|op rest IH].
+  { (* [ops = nil]: no operation writes [N], contradicting [H]. *)
+    intros m H Hsame.
+    destruct H as [op' [Hin _]].
+    simpl in Hin.
+    exfalso.
+    exact Hin. }
+  { (* [ops = op :: rest]. *)
+    intros m H Hsame.
+    simpl.
+    destruct (po_we op) eqn:Hwe.
+    { (* Write enabled. *)
+      destruct (Nat.eqb (po_waddr op) N) eqn:Hb.
+      { (* [op] writes to [N]. *)
+        destruct (classic (exists op', In op' rest /\ po_we op' = true /\ po_waddr op' = N /\ po_wdata op' = v)) as [Hsome | Hnone].
+        { (* [rest] has a write to [N] (all such writes are of [v], by
+             [Hsame]): the strengthened IH applies to the stepped memory. *)
+          destruct Hsome as [op' [Hin' [Hwe' [Hwa' Hwd']]]].
+          apply IH.
+          { exists op'.
+            split.
+            - assumption.
+            - split.
+              + assumption.
+              + split.
+                * assumption.
+                * assumption. }
+          { intros op'' Hin''.
+            apply (Hsame op'').
+            right.
+            assumption. } }
+        { (* [rest] has no write to [N]: the fold leaves [N] as the stepped
+             memory's [N], which is [v] (since [op] writes [v] to [N]). *)
+          assert (Hnw : forall op', In op' rest -> ~(po_we op' = true /\ po_waddr op' = N)).
+          { intros op' Hin'.
+            intros [Hwe' Hwa'].
+            exfalso.
+            apply Hnone.
+            exists op'.
+            split.
+            - assumption.
+            - split.
+              + assumption.
+              + split.
+                * assumption.
+                * exact (Hsame op' (in_cons op op' rest Hin') Hwe' Hwa'). }
+          rewrite (apply_ops_no_write_N D _ rest N Hnw).
+          (* Goal: [(step_mem D m op) N = v]; [op] writes [v] to [N]. *)
+          assert (Hwa : po_waddr op = N) by now (apply (proj1 (Nat.eqb_eq _ _)); assumption).
+          assert (Hwd : po_wdata op = v).
+          { apply (Hsame op).
+            - left.
+              reflexivity.
+            - assumption.
+            - assumption. }
+          unfold step_mem.
+          rewrite Hwe.
+          unfold mem_update.
+          simpl.
+          assert (Heq : Nat.eqb N (po_waddr op) = true) by now (apply (proj2 (Nat.eqb_eq _ _)); symmetry; assumption).
+          rewrite Heq.
+          simpl.
+          rewrite Hwd.
+          reflexivity. }
+      }
+      { (* [op]'s write is enabled but to a different address: the write to
+           [N] (from [H]) is in [rest]. *)
+        destruct H as [op' [Hin' [Hwe' [Hwa' Hwd']]]].
+        simpl in Hin'.
+        destruct Hin' as [Heq | Hin'].
+        { (* [op' = op]: but [op] does not write to [N]. *)
+          exfalso.
+          subst op'.
+          assert (Ht : Nat.eqb (po_waddr op) N = true) by now (apply (proj2 (Nat.eqb_eq _ _)); assumption).
+          rewrite Ht in Hb.
+          discriminate Hb. }
+        { apply IH.
+          { exists op'.
+            split.
+            - assumption.
+            - split.
+              + assumption.
+              + split.
+                * assumption.
+                * assumption. }
+          { intros op'' Hin''.
+            apply (Hsame op'').
+            right.
+            assumption. } }
+      }
+    }
+    { (* Write disabled: [op] cannot be the write to [N]; it is in [rest]. *)
+      destruct H as [op' [Hin' [Hwe' [Hwa' Hwd']]]].
+      simpl in Hin'.
+      destruct Hin' as [Heq | Hin'].
+      { exfalso.
+        subst op'.
+        rewrite Hwe in Hwe'.
+        discriminate Hwe'. }
+      { apply IH.
+        { exists op'.
+          split.
+          - assumption.
+          - split.
+            + assumption.
+            + split.
+              * assumption.
+              * assumption. }
+        { intros op'' Hin''.
+          apply (Hsame op'').
+          right.
+          assumption. } }
+    }
+  }
+Qed.
+
+(** A write of [v] to [N] by actor [a] at its local cycle [KA] (global step
+    [cd_ticks (ac_domain a) KA]) sets the contents at [N] to [v] at the
+    **next global step**, provided no other actor writes [N] at that global
+    step.
+
+    Contract: if [a] is one of the [actors], [a]'s operation at local cycle
+    [KA] writes [v] to [N] ([po_we (ac_op a KA) = true],
+    [po_waddr (ac_op a KA) = N], [po_wdata (ac_op a KA) = v]), and no *other*
+    actor writes [N] at global step [cd_ticks (ac_domain a) KA]
+    ([no_conflict_at D actors a (cd_ticks (ac_domain a) KA) N]), then the
+    shared memory at global step [cd_ticks (ac_domain a) KA + 1] holds [v] at
+    [N]: [mem_at_global D m0 actors (cd_ticks (ac_domain a) KA + 1) N = v].
+    This is the multi-domain "write lands" half of the storage property; the
+    no-conflict premise ensures that no other op applied at the same global
+    step overwrites [N] (list-order priority in [apply_ops] would otherwise
+    make the result depend on the actor order). *)
+Lemma write_effect_global (D : Type) (m0 : mem D) (actors : list (Actor D)) (a : Actor D) (KA : nat) (N : nat) (v : D) :
+  In a actors -> po_we (ac_op a KA) = true -> po_waddr (ac_op a KA) = N -> po_wdata (ac_op a KA) = v ->
+  no_conflict_at D actors a (cd_ticks (ac_domain a) KA) N ->
+  mem_at_global D m0 actors (cd_ticks (ac_domain a) KA + 1) N = v.
+Proof.
+  intros Hin Hwe Hwa Hwd Hnc.
+  set (g := cd_ticks (ac_domain a) KA).
+  rewrite Nat.add_comm.
+  simpl.
+  (* Goal: [apply_ops D (mem_at_global D m0 actors g) (ops_at D actors g) N = v]. *)
+  (* [a] ticks at [g]: [cd_local_at (ac_domain a) g = Some KA]. *)
+  assert (Hloc : cd_local_at (ac_domain a) g = Some KA) by now (apply (proj2 (cd_local_at_spec (ac_domain a) g KA)); reflexivity).
+  (* [ops_at D actors g] contains [a]'s operation at [KA]. *)
+  assert (Hmem : In (ac_op a KA) (ops_at D actors g)).
+  { unfold ops_at.
+    apply (proj2 (in_flat_map _ _ _)).
+    exists a.
+    split.
+    - assumption.
+    - simpl.
+      rewrite Hloc.
+      simpl.
+      left.
+      reflexivity. }
+  (* Every op in [ops_at D actors g] that writes [N] writes [v]: if it is
+     [a]'s op, the local cycle at [g] is unique, so it is [ac_op a KA];
+     otherwise it contradicts the no-conflict premise [Hnc]. *)
+  assert (Hsame : forall op, In op (ops_at D actors g) -> po_we op = true -> po_waddr op = N -> po_wdata op = v).
+  { unfold ops_at.
+    intros op Hinp Hwe' Hwa'.
+    apply (proj1 (in_flat_map _ _ _)) in Hinp.
+    destruct Hinp as [a' [Hina' Hinop]].
+    simpl in Hinop.
+    destruct (cd_local_at (ac_domain a') g) as [k |] eqn:Htick.
+    { (* [a'] ticks at [g] (at local cycle [k]): [op = ac_op a' k]. *)
+      simpl in Hinop.
+      destruct Hinop as [Hop | Hnil].
+      { (* [op = ac_op a' k]. *)
+        subst op.
+        destruct (classic (a' = a)) as [Heq | Hne].
+        { (* [a' = a]: the local cycle at [g] is unique, so [k = KA] and
+             [op = ac_op a KA]. *)
+          subst a'.
+          rewrite Htick in Hloc.
+          injection Hloc as Hk.
+          subst k.
+          exact Hwd. }
+        { (* [a' <> a]: [a'] writes [N] at [g], contradicting [Hnc]. *)
+          exfalso.
+          apply (Hnc a' Hina' Hne).
+          exists k.
+          split.
+          - exact Htick.
+          - split.
+            + assumption.
+            + assumption. } }
+      { exfalso.
+        exact Hnil. }
+    }
+    { (* [a'] does not tick at [g]: [In op nil] is [False]. *)
+      simpl in Hinop.
+      exfalso.
+      exact Hinop. }
+  }
+  (* [apply_ops_single_write_N]: the write to [N] at [g] is [a]'s, and all
+     writes to [N] at [g] are of [v]. *)
+  apply (apply_ops_single_write_N D _ (ops_at D actors g) N v).
+  { exists (ac_op a KA).
+    split.
+    - assumption.
+    - split.
+      + assumption.
+      + split.
+        * assumption.
+        * assumption. }
+  { assumption. }
+Qed.
+
+(** If no actor writes to [N] at global step [g], then no operation in
+    [ops_at D actors g] writes to [N].
+
+    Contract: [no_actor_writes_N D actors g N] implies
+    [forall op, In op (ops_at D actors g) -> ~(po_we op = true /\ po_waddr op = N)].
+    This bridges the actor-level no-write precondition to the operation-level
+    form that [apply_ops_no_write_N] consumes: every operation contributed at
+    [g] is some actor's operation at its local cycle [g], and an enabled write
+    to [N] among them would be an [actor_writes_N] of that actor. *)
+Lemma ops_at_no_write_N (D : Type) (actors : list (Actor D)) (g : nat) (N : nat) :
+  no_actor_writes_N D actors g N ->
+  forall op, In op (ops_at D actors g) -> ~(po_we op = true /\ po_waddr op = N).
+Proof.
+  intros Hna op Hin Hw.
+  unfold ops_at in Hin.
+  apply (proj1 (in_flat_map _ _ _)) in Hin.
+  destruct Hin as [a' [Hina' Hinop]].
+  simpl in Hinop.
+  destruct (cd_local_at (ac_domain a') g) as [k |] eqn:Htick.
+  { (* [a'] ticks at [g] (at local cycle [k]): [op = ac_op a' k], so [a']
+       writes [N] at [g], contradicting [Hna]. *)
+    simpl in Hinop.
+    destruct Hinop as [Hop | Hnil].
+    { subst op.
+      exfalso.
+      apply (Hna a' Hina').
+      exists k.
+      split.
+      - exact Htick.
+      - exact Hw. }
+    { exfalso.
+      exact Hnil. }
+  }
+  { (* [a'] does not tick at [g]: [In op nil] is [False]. *)
+    simpl in Hinop.
+    exfalso.
+    exact Hinop. }
+Qed.
+
+(** If **no actor** writes to [N] in the global steps [a..b-1], the contents
+    of [N] are unchanged from global step [a] to global step [b].
+
+    Contract: given [a <= b] and that no actor in [actors] writes to [N] in
+    the global steps [a], [a+1], …, [b-1]
+    ([forall g, a <= g -> g < b -> no_actor_writes_N D actors g N]), the word
+    at [N] at global step [b] equals the word at [N] at global step [a]:
+    [mem_at_global D m0 actors b N = mem_at_global D m0 actors a N]. This is
+    the multi-domain "value persists" half of the storage property, proved by
+    induction on [b] (with [a] fixed), stepping with [apply_ops_no_write_N]
+    over [ops_at] at each global step (bridged by [ops_at_no_write_N]). *)
+Lemma no_write_stability_global (D : Type) (m0 : mem D) (actors : list (Actor D)) (a b : nat) (N : nat) :
+  a <= b -> (forall g, a <= g -> g < b -> no_actor_writes_N D actors g N) ->
+  mem_at_global D m0 actors b N = mem_at_global D m0 actors a N.
+Proof.
+  intros Hab Hnw.
+  revert Hab Hnw.
+  induction b as [|b' IHb].
+  { (* [b = 0]: from [a <= 0] we get [a = 0], so both sides are [m0 N]. *)
+    intros Hab Hnw.
+    destruct a as [|a'].
+    { reflexivity. }
+    { (* [a = S a'] with [S a' <= 0] is impossible. *)
+      exfalso.
+      inversion Hab. }
+  }
+  { (* [b = S b']: step from [b'] to [S b'] using the no-write-at-[b'] fact. *)
+    intros Hab Hnw.
+    destruct a as [|a'].
+    { (* [a = 0]: show [mem_at_global (S b') N = mem_at_global 0 N]. *)
+      (* No actor writes [N] at [b'] (since [0 <= b' < S b']). *)
+      assert (Hnb : no_actor_writes_N D actors b' N) by (apply (Hnw b'); lia).
+      (* Reduce only the LHS [mem_at_global (S b') N] to its step form. *)
+      change (apply_ops D (mem_at_global D m0 actors b') (ops_at D actors b') N = mem_at_global D m0 actors 0 N).
+      rewrite (apply_ops_no_write_N D _ (ops_at D actors b') N (ops_at_no_write_N D actors b' N Hnb)).
+      (* Now [mem_at_global b' N = mem_at_global 0 N], by the induction
+         hypothesis. *)
+      apply IHb.
+      { lia. }
+      { intros g Hg0 Hgb.
+        apply (Hnw g).
+        { assumption. }
+        { lia. } }
+    }
+    { (* [a = S a']: show [mem_at_global (S b') N = mem_at_global (S a') N]. *)
+      (* From [S a' <= S b'] we get [a' <= b']. *)
+      assert (Ha'b' : a' <= b') by lia.
+      destruct (Nat.eqb b' a') eqn:Hb.
+      { (* [Hb : Nat.eqb b' a' = true], so [b' = a']: then
+           [a = S a' = S b' = b], so the goal is trivial. *)
+        apply Nat.eqb_eq in Hb.
+        subst b'.
+        reflexivity. }
+      { (* [Hb : Nat.eqb b' a' = false], so [b' <> a']; with [a' <= b']
+           this gives [S a' <= b']. *)
+        assert (Hne : b' <> a').
+        { intros Heq.
+          assert (Ht : Nat.eqb b' a' = true) by (apply (proj2 (Nat.eqb_eq b' a')); assumption).
+          rewrite Ht in Hb.
+          discriminate Hb. }
+        assert (Hsab' : S a' <= b') by lia.
+        (* No actor writes [N] at [b'] (since [S a' <= b' < S b']). *)
+        assert (Hnb : no_actor_writes_N D actors b' N) by (apply (Hnw b'); lia).
+        (* Reduce only the LHS [mem_at_global (S b') N] to its step form. *)
+        change (apply_ops D (mem_at_global D m0 actors b') (ops_at D actors b') N = mem_at_global D m0 actors (S a') N).
+        rewrite (apply_ops_no_write_N D _ (ops_at D actors b') N (ops_at_no_write_N D actors b' N Hnb)).
+        (* Now [mem_at_global b' N = mem_at_global (S a') N], by the
+           induction hypothesis. *)
+        apply IHb.
+        { assumption. }
+        { intros g Hga Hgb.
+          apply (Hnw g).
+          { assumption. }
+          { lia. } } }
+      }
+  }
+Qed.
+
+(** The storage property **in the actor's own clock domain**.
+
+    Contract: a value written to [N] by actor [a] at its local cycle [KA] is
+    returned by a read of [N] by the *same actor* at any later local cycle
+    [KB], provided no actor overwrites [N] in between (in global time) and
+    there is no same-global-step conflict at the write. Formally, if
+    [KA < KB], [a]'s operation at local cycle [KA] writes [v] to [N]
+    ([po_we (ac_op a KA) = true], [po_waddr (ac_op a KA) = N],
+    [po_wdata (ac_op a KA) = v]), the read at local cycle [KB] addresses [N]
+    ([po_raddr (ac_op a KB) = N]), no actor writes [N] in the global steps
+    strictly between [cd_ticks (ac_domain a) KA] and
+    [cd_ticks (ac_domain a) KB], and no other actor writes [N] at global step
+    [cd_ticks (ac_domain a) KA], then the read data for [a] at global step
+    [cd_ticks (ac_domain a) KB] is [v]:
+    [read_data_at D m0 actors a (cd_ticks (ac_domain a) KB) = Some v].
+
+    This is the storage guarantee lifted to the actor's own clock domain: the
+    read at local cycle [KB] observes the memory at global step
+    [cd_ticks (ac_domain a) KB] (1-cycle latency); the value written at local
+    cycle [KA] is present at the next global step ([write_effect_global]) and
+    persists unchanged up to [cd_ticks (ac_domain a) KB]
+    ([no_write_stability_global]). *)
+Theorem storage_domain (D : Type) (m0 : mem D) (actors : list (Actor D)) (a : Actor D) (KA KB : nat) (N : nat) (v : D) :
+  In a actors -> KA < KB -> po_we (ac_op a KA) = true -> po_waddr (ac_op a KA) = N -> po_wdata (ac_op a KA) = v ->
+  po_raddr (ac_op a KB) = N ->
+  (forall g, cd_ticks (ac_domain a) KA < g -> g < cd_ticks (ac_domain a) KB -> no_actor_writes_N D actors g N) ->
+  no_conflict_at D actors a (cd_ticks (ac_domain a) KA) N ->
+  read_data_at D m0 actors a (cd_ticks (ac_domain a) KB) = Some v.
+Proof.
+  intros Hin HKAKB Hwe Hwa Hwd Hraddr Hnw Hnc.
+  set (gA := cd_ticks (ac_domain a) KA).
+  set (gB := cd_ticks (ac_domain a) KB).
+  (* [gA < gB] by strict monotonicity of the embedding. *)
+  assert (HgAgB : gA < gB) by now (apply (cd_mono (ac_domain a) KA KB); assumption).
+  (* [read_data_at ... gB] = [Some (mem_at_global ... gB N)]: [a] ticks at
+     [gB] (at local cycle [KB]), and the read addresses [N]. *)
+  unfold read_data_at.
+  assert (HlocB : cd_local_at (ac_domain a) gB = Some KB) by now (apply (proj2 (cd_local_at_spec (ac_domain a) gB KB)); reflexivity).
+  rewrite HlocB.
+  simpl.
+  rewrite Hraddr.
+  (* [mem_at_global ... gB N = mem_at_global ... (gA + 1) N] by
+     [no_write_stability_global] (re-ranged no-write hypothesis). *)
+  assert (HgA1gB : gA + 1 <= gB) by lia.
+  assert (Hnw' : forall g, gA + 1 <= g -> g < gB -> no_actor_writes_N D actors g N).
+  { intros g Hg HgB.
+    apply Hnw.
+    - lia.
+    - assumption. }
+  rewrite (no_write_stability_global D m0 actors (gA + 1) gB N HgA1gB Hnw').
+  (* [mem_at_global ... (gA + 1) N = v] by [write_effect_global]. *)
+  change (Some (mem_at_global D m0 actors (cd_ticks (ac_domain a) KA + 1) N) = Some v).
+  rewrite (write_effect_global D m0 actors a KA N v Hin Hwe Hwa Hwd Hnc).
+  reflexivity.
+Qed.
+
+(** **Domain-crossing correctness**: a value written by an actor in one clock
+    domain is observed by an actor in a *different* domain.
+
+    Contract: a value written to [N] by actor [a] at its local cycle [KA]
+    (global step [cd_ticks (ac_domain a) KA]) is returned by a read of [N]
+    by actor [b] at its local cycle [KB] (global step
+    [cd_ticks (ac_domain b) KB]), provided the global order is respected
+    ([cd_ticks (ac_domain a) KA < cd_ticks (ac_domain b) KB]), no actor
+    overwrites [N] in between (in global time), and there is no
+    same-global-step conflict at the write. Formally, if [a] and [b] are among
+    the [actors], [a]'s operation at local cycle [KA] writes [v] to [N]
+    ([po_we (ac_op a KA) = true], [po_waddr (ac_op a KA) = N],
+    [po_wdata (ac_op a KA) = v]), [b]'s read at local cycle [KB] addresses [N]
+    ([po_raddr (ac_op b KB) = N]), no actor writes [N] in the global steps
+    strictly between [cd_ticks (ac_domain a) KA] and
+    [cd_ticks (ac_domain b) KB], and no other actor writes [N] at global step
+    [cd_ticks (ac_domain a) KA], then the read data for [b] at global step
+    [cd_ticks (ac_domain b) KB] is [v]:
+    [read_data_at D m0 actors b (cd_ticks (ac_domain b) KB) = Some v].
+
+    This is the cross-domain "storage" guarantee of the multi-domain BRAM:
+    *"a value written by an actor in one clock domain can be read by an actor
+    in another domain any time after the write (in global time) while not
+    overwritten."* The read at [b]'s local cycle [KB] observes the memory at
+    global step [cd_ticks (ac_domain b) KB] (1-cycle latency); the value
+    written by [a] is present at the next global step after the write
+    ([write_effect_global]) and persists unchanged up to
+    [cd_ticks (ac_domain b) KB] ([no_write_stability_global]). The domains of
+    [a] and [b] need not be related — the only requirement is the global
+    order of the two steps. *)
+Theorem domain_crossing (D : Type) (m0 : mem D) (actors : list (Actor D)) (a b : Actor D) (KA KB : nat) (N : nat) (v : D) :
+  In a actors -> In b actors -> cd_ticks (ac_domain a) KA < cd_ticks (ac_domain b) KB ->
+  po_we (ac_op a KA) = true -> po_waddr (ac_op a KA) = N -> po_wdata (ac_op a KA) = v ->
+  po_raddr (ac_op b KB) = N ->
+  (forall g, cd_ticks (ac_domain a) KA < g -> g < cd_ticks (ac_domain b) KB -> no_actor_writes_N D actors g N) ->
+  no_conflict_at D actors a (cd_ticks (ac_domain a) KA) N ->
+  read_data_at D m0 actors b (cd_ticks (ac_domain b) KB) = Some v.
+Proof.
+  intros HinHa HinHb HgAgB Hwe Hwa Hwd Hraddr Hnw Hnc.
+  set (gA := cd_ticks (ac_domain a) KA).
+  set (gB := cd_ticks (ac_domain b) KB).
+  (* [read_data_at ... gB] = [Some (mem_at_global ... gB N)]: [b] ticks at
+     [gB] (at local cycle [KB]), and the read addresses [N]. *)
+  unfold read_data_at.
+  assert (HlocB : cd_local_at (ac_domain b) gB = Some KB) by now (apply (proj2 (cd_local_at_spec (ac_domain b) gB KB)); reflexivity).
+  rewrite HlocB.
+  simpl.
+  rewrite Hraddr.
+  (* [mem_at_global ... gB N = mem_at_global ... (gA + 1) N] by
+     [no_write_stability_global] (re-ranged no-write hypothesis). *)
+  assert (HgA1gB : gA + 1 <= gB) by lia.
+  assert (Hnw' : forall g, gA + 1 <= g -> g < gB -> no_actor_writes_N D actors g N).
+  { intros g Hg HgB.
+    apply Hnw.
+    - lia.
+    - assumption. }
+  rewrite (no_write_stability_global D m0 actors (gA + 1) gB N HgA1gB Hnw').
+  (* [mem_at_global ... (gA + 1) N = v] by [write_effect_global] (writer
+     [a]). *)
+  change (Some (mem_at_global D m0 actors (cd_ticks (ac_domain a) KA + 1) N) = Some v).
+  rewrite (write_effect_global D m0 actors a KA N v HinHa Hwe Hwa Hwd Hnc).
+  reflexivity.
+Qed.
+
+(** The **preservation result** (headline): *each port may be configured with
+    its own clock domain and all correctness properties are preserved.*
+
+    Contract: let actor A be port [opA] on clock domain [DA] and actor B be
+    port [opB] on clock domain [DB] (the two-actor configuration
+    [mkActor DA opA :: mkActor DB opB :: nil]). If the global order is
+    respected ([cd_ticks DA KA < cd_ticks DB KB]), A's operation at local
+    cycle [KA] writes [v] to [N] ([po_we (opA KA) = true],
+    [po_waddr (opA KA) = N], [po_wdata (opA KA) = v]), B's read at local cycle
+    [KB] addresses [N] ([po_raddr (opB KB) = N]), no actor overwrites [N] in
+    the global steps strictly between [cd_ticks DA KA] and [cd_ticks DB KB],
+    and no other actor writes [N] at global step [cd_ticks DA KA], then the
+    read data for B at global step [cd_ticks DB KB] is [v]:
+    [read_data_at D m0 (mkActor DA opA :: mkActor DB opB :: nil)
+    (mkActor DB opB) (cd_ticks DB KB) = Some v].
+
+    This is [domain_crossing] instantiated to the two-actor configuration with
+    the two clock domains **explicit**. Crucially, [DA] and [DB] are
+    **arbitrary** [ClockDomain]s (free parameters of the theorem): the result
+    holds for **any** relative frequencies and phases of the two domains —
+    this is the "independent clock domains preserve all correctness
+    properties" claim. *)
+Theorem preservation (D : Type) (m0 : mem D) (DA DB : ClockDomain) (opA opB : nat -> PortOp D) (KA KB : nat) (N : nat) (v : D) :
+  cd_ticks DA KA < cd_ticks DB KB -> po_we (opA KA) = true -> po_waddr (opA KA) = N -> po_wdata (opA KA) = v ->
+  po_raddr (opB KB) = N ->
+  (forall g, cd_ticks DA KA < g -> g < cd_ticks DB KB -> no_actor_writes_N D (mkActor DA opA :: mkActor DB opB :: nil) g N) ->
+  no_conflict_at D (mkActor DA opA :: mkActor DB opB :: nil) (mkActor DA opA) (cd_ticks DA KA) N ->
+  read_data_at D m0 (mkActor DA opA :: mkActor DB opB :: nil) (mkActor DB opB) (cd_ticks DB KB) = Some v.
+Proof.
+  set (actors := mkActor DA opA :: mkActor DB opB :: nil).
+  intros HgAgB Hwe Hwa Hwd Hraddr Hnw Hnc.
+  apply (domain_crossing D m0 actors (mkActor DA opA) (mkActor DB opB) KA KB N v).
+  { (* [mkActor DA opA] is the head of [actors]. *)
+    now (unfold actors; left; reflexivity). }
+  { (* [mkActor DB opB] is the second element of [actors]. *)
+    now (unfold actors; right; left; reflexivity). }
+  { assumption. }
+  { assumption. }
+  { assumption. }
+  { assumption. }
+  { assumption. }
+  { assumption. }
+  { assumption. }
 Qed.
