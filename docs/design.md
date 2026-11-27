@@ -42,7 +42,9 @@ src/
 │   ├── Net.v           #   nets, redexes, the rewrite step
 │   └── Rewrite.v       #   the rewrite relation + its basic properties
 ├── Arch/               # the co-processor architecture (concrete)
-│   ├── Memory.v        #   net/agent storage
+│   ├── ClockDomain.v   #   clock-domain time abstraction (several domains, explicit interleaving)
+│   ├── Bram.v          #   dual-port BRAM: storage, dual-port configs, domain-crossing correctness
+│   ├── Memory.v        #   net/agent storage (built on Bram)
 │   ├── Control.v       #   control state and transitions
 │   ├── Datapath.v      #   datapath / rule application
 │   └── Schedule.v      #   scheduling of redex firing
@@ -124,6 +126,25 @@ them. Format: a short title, the decision, and the *why*.
   stuck on a global argument (infinite sequence ⇒ pump; normalizable ⇒ no pump)
   that a net-local well-founded measure cannot supply. Recorded as a conjecture;
   not part of the delivered result.
+- **BRAM + clock-domain model (task #12).** The first RTL-like (concrete) layer
+  is a dual-port BRAM (`src/Arch/Bram.v`) over a pure clock-domain time
+  abstraction (`src/Arch/ClockDomain.v`). Decisions and why: (a) memory is a
+  total function `nat -> D` (word type `D`; `depth : nat` bounds the meaningful
+  address range) — totality keeps the proofs simple; (b) **1-cycle read
+  latency** with read-during-write = read-old (the read data valid at cycle
+  `k+1` is the memory value at the read cycle `k`); (c) **separate** read
+  (`raddr`) and write (`waddr`) addresses per port — more general than a
+  single-address FPGA port and avoids read-during-write ambiguity; (d) a
+  same-cycle same-address write conflict is resolved by a documented
+  **priority** (the later-applied write wins) and **excluded from the proven
+  domain by a no-conflict precondition** (the conflict is undefined in
+  hardware); (e) a `ClockDomain` is a strictly-increasing embedding of a
+  domain's local cycles into the global timeline (frequency = tick density,
+  phase = offset), and the shared memory evolves over the **explicit
+  interleaving** of all domains' ticks; the storage and cross-port properties
+  are proved **uniformly for all clock domains** (any relative
+  frequencies/phases) — the domain-crossing/preservation result. **Stdlib
+  only** (no fitting BRAM/hardware library exists in the Rocq/Coq ecosystem).
 
 ## Open questions
 

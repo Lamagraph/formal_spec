@@ -18,6 +18,13 @@ follow the scheme in the `release` skill.
   nets up to renaming, the rewrite step) with strong confluence (one-step
   diamond) and unique normal forms (4.7(2)) under the `orientation_symmetric`
   condition (which the λ-calculus satisfies).
+- BRAM (`src/Arch/`): the first RTL-like (concrete) layer — a dual-port block
+  RAM with 1-cycle read latency, parametrized by word type and depth; proved
+  storage (a value written at cycle K is readable at any later cycle while not
+  overwritten), dual-port correctness (true-dual-port and simple-dual-port
+  configurations), and domain-crossing correctness across independent clock
+  domains (a pure `ClockDomain` time abstraction; the result holds uniformly
+  for any relative clock frequencies/phases).
 
 ### Changed
 - Build system migrated from coq_makefile to **dune + opam** (`dune-project`,
