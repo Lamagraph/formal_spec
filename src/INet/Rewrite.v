@@ -33,12 +33,16 @@ Open Scope nat_scope.
 (**************************************************************************)
 (** ** Freshening *)
 
-(** [fresh_id A N a] shifts an agent id [a] of the RHS above every agent id of
-    [N]: the result is strictly greater than [max_agent_id A N], so the
-    freshened ids are disjoint from [N]'s. This is the freshening scheme used
-    by [raw_splice] (§4.5a). *)
+(** [fresh_id A N a] shifts an id [a] of the RHS above EVERY id of [N] — agent
+    ids AND wire-ends: the result is strictly greater than [max_id A N], so the
+    freshened ids are disjoint from all of [N]'s ids. Ranging over [max_id]
+    (not just [max_agent_id]) is essential once nets carry wires: wire-ends
+    live in the same [nat] id-space as agent ids and may exceed
+    [max_agent_id N], so a freshened id based on [max_agent_id] alone could
+    collide with one of [N]'s wire-ends. This is the freshening scheme used by
+    [raw_splice] (§4.5a). *)
 Definition fresh_id (A : Type) (N : Net A) (a : nat) : nat :=
-  max_agent_id A N + 1 + a.
+  max_id A N + 1 + a.
 
 (** [freshen_pr A N pr] freshens the agent component of a port reference,
     leaving the port number unchanged. *)
@@ -141,11 +145,14 @@ Qed.
 (**************************************************************************)
 (** ** Freshening facts *)
 
-(** A freshened id is strictly above every id of [N]. *)
+(** A freshened id is strictly above every agent id of [N] (and, a fortiori,
+    above [max_agent_id A N], via [max_agent_id <= max_id]). *)
 Lemma fresh_id_gt_max (A : Type) (N : Net A) (a : nat) :
   max_agent_id A N < fresh_id A N a.
 Proof.
-  unfold fresh_id. lia.
+  unfold fresh_id.
+  assert (Hle : max_agent_id A N <= max_id A N). { exact (max_agent_id_le_max_id A N). }
+  lia.
 Qed.
 
 (** A freshened id is not an agent id of [N]. *)
@@ -153,11 +160,11 @@ Lemma fresh_id_notin_N (A : Type) (N : Net A) (a : nat) :
   ~ In (fresh_id A N a) (map fst (nt_agents N)).
 Proof.
   intros H.
-  set (M := list_max (map fst (nt_agents N))).
   specialize (list_max_upper_bound (map fst (nt_agents N)) (fresh_id A N a) H) as Hle.
-  change (fresh_id A N a <= M) in Hle.
-  unfold fresh_id, max_agent_id in Hle.
-  lia.
+  assert (Hgt : max_agent_id A N < fresh_id A N a). { exact (fresh_id_gt_max A N a). }
+  change (max_agent_id A N) with (list_max (map fst (nt_agents N))) in Hgt.
+  apply (Nat.lt_irrefl (fresh_id A N a)).
+  exact (Nat.le_lt_trans (fresh_id A N a) (list_max (map fst (nt_agents N))) (fresh_id A N a) Hle Hgt).
 Qed.
 
 (** The freshening shift is injective. *)
@@ -165,6 +172,48 @@ Lemma fresh_id_inj (A : Type) (N : Net A) (a b : nat) :
   fresh_id A N a = fresh_id A N b -> a = b.
 Proof.
   intros H. unfold fresh_id in H. lia.
+Qed.
+
+(** A freshened id is not a wire-end of [N]: it is [> max_id A N >=
+    max_wire_end A N], whereas every wire-end is [<= max_wire_end A N]. *)
+Lemma fresh_id_notin_wire_ends (A : Type) (N : Net A) (a : nat) :
+  ~ In (fresh_id A N a) (wire_ends A N).
+Proof.
+  intros H.
+  specialize (list_max_upper_bound (wire_ends A N) (fresh_id A N a) H) as Hle.
+  assert (Hgt : max_wire_end A N < fresh_id A N a).
+  { unfold fresh_id.
+    assert (Hle2 : max_wire_end A N <= max_id A N). { exact (max_wire_end_le_max_id A N). }
+    lia. }
+  change (max_wire_end A N) with (list_max (wire_ends A N)) in Hgt.
+  apply (Nat.lt_irrefl (fresh_id A N a)).
+  exact (Nat.le_lt_trans (fresh_id A N a) (list_max (wire_ends A N)) (fresh_id A N a) Hle Hgt).
+Qed.
+
+(** A freshened id is not ANY id of [N] — neither an agent id nor a wire-end.
+    This is the freshening invariant that makes [raw_splice] safe for nets with
+    wires: freshened ids (agents and wire-ends alike) never collide with an
+    existing id of [N]. *)
+Lemma fresh_id_notin_ids (A : Type) (N : Net A) (x y : nat) :
+  is_id A N y -> fresh_id A N x <> y.
+Proof.
+  intros Hidy Heq.
+  unfold is_id in Hidy.
+  destruct Hidy as [Hy|Hy].
+  - (* [y] is an agent id of [N]. *)
+    specialize (agent_id_le_max_id A N y Hy) as Hle.
+    rewrite <- Heq in Hle.
+    unfold fresh_id in Hle.
+    assert (Hgt : max_id A N < max_id A N + 1 + x). { lia. }
+    apply (Nat.lt_irrefl (max_id A N + 1 + x)).
+    exact (Nat.le_lt_trans (max_id A N + 1 + x) (max_id A N) (max_id A N + 1 + x) Hle Hgt).
+  - (* [y] is a wire-end of [N]. *)
+    specialize (wire_end_le_max_id A N y Hy) as Hle.
+    rewrite <- Heq in Hle.
+    unfold fresh_id in Hle.
+    assert (Hgt : max_id A N < max_id A N + 1 + x). { lia. }
+    apply (Nat.lt_irrefl (max_id A N + 1 + x)).
+    exact (Nat.le_lt_trans (max_id A N + 1 + x) (max_id A N) (max_id A N + 1 + x) Hle Hgt).
 Qed.
 
 (** Freshening a port reference is injective. *)
@@ -3183,8 +3232,10 @@ Definition shift (a b x : nat) : nat :=
   if Nat.leb b a then x + (a - b) else x - (b - a).
 
 (** The renaming witnessing [step_commuting]. With
-    [M = max_agent_id N], [M1 = max_agent_id (raw_splice N a b r1)],
-    [M2 = max_agent_id (raw_splice N c d r2)], the agents of
+    [M = max_id N], [M1 = max_id (raw_splice N a b r1)],
+    [M2 = max_id (raw_splice N c d r2)] (the maxima range over ALL ids — agent
+    ids and wire-ends — so the identity block covers every id of the relevant
+    net), the agents of
     [raw_splice (raw_splice N a b r1) c d r2] split into three id-disjoint
     blocks: the common agents of [N] (ids [<= min M M1]), the freshened
     [r1]-RHS agents (ids in [(min M M1, M1]], present only when [M1 > M]),
@@ -3197,14 +3248,15 @@ Definition comm_map (M M1 M2 : nat) (x : nat) : nat :=
   else if Nat.leb x M1 then shift M2 M x
   else shift M M1 x.
 
-(** A freshened id of [N] is strictly greater than every agent id of [N]. *)
+(** A freshened id of [N] is strictly greater than every agent id of [N]
+    (each agent id is [<= max_id A N < fresh_id A N x]). *)
 Lemma fresh_id_above_all (A : Type) (N : Net A) (x y : nat) :
   has_agent A N y -> fresh_id A N x > y.
 Proof.
   intros Hy.
-  apply (proj1 (has_agent_In A N y)) in Hy.
-  specialize (list_max_upper_bound (map fst (nt_agents N)) y Hy) as Hle.
-  unfold fresh_id, max_agent_id in *. lia.
+  specialize (agent_id_le_max_id A N y Hy) as Hle.
+  unfold fresh_id.
+  lia.
 Qed.
 
 (** Filtering the freshened RHS agents of [r] (relative to [N]) by "id not in
@@ -3317,9 +3369,14 @@ Section Commutation.
   Definition sc_N2  := raw_splice A Ar N c d r2.
   Definition sc_N12 := raw_splice A Ar sc_N1 c d r2.
   Definition sc_N21 := raw_splice A Ar sc_N2 a b r1.
-  Local Definition sc_M  := max_agent_id A N.
-  Local Definition sc_M1 := max_agent_id A sc_N1.
-  Local Definition sc_M2 := max_agent_id A sc_N2.
+  (* The base maxima range over ALL ids ([max_id], not just [max_agent_id]):
+     the identity block of [comm_map] must cover every id of the relevant net,
+     including carried wire-ends that may lie in [(max_agent_id, max_id]]. For
+     the wire-free splice results [sc_N1]/[sc_N2] this coincides with
+     [max_agent_id] ([max_id_wirefree]). *)
+  Local Definition sc_M  := max_id A N.
+  Local Definition sc_M1 := max_id A sc_N1.
+  Local Definition sc_M2 := max_id A sc_N2.
 
   (* [sc_rem2 x y p] is [true] when the agent id of [p] is neither [x] nor [y]. *)
   Local Definition sc_rem2 (x y : nat) (p : nat * A) : bool :=
@@ -3546,7 +3603,6 @@ Section Commutation.
   Local Lemma sc_M1_ge_fresh1 (q : nat * A) (Hq : In q (nt_agents (ru_rhs r1))) :
     fresh_id A N (fst q) <= sc_M1.
   Proof.
-    unfold sc_M1, max_agent_id.
     assert (Hag : In (fresh_id A N (fst q), snd q) (nt_agents sc_N1)).
     { unfold sc_N1, raw_splice, splice_agents.
       apply in_or_app. right.
@@ -3555,8 +3611,9 @@ Section Commutation.
       exists q. split.
       - reflexivity.
       - exact Hq. }
-    exact (list_max_upper_bound (map fst (nt_agents sc_N1)) (fresh_id A N (fst q))
-           (In_map fst (nt_agents sc_N1) (fresh_id A N (fst q), snd q) Hag)).
+    apply (agent_id_le_max_id A sc_N1 (fresh_id A N (fst q))).
+    apply (proj2 (has_agent_In A sc_N1 (fresh_id A N (fst q)))).
+    exact (In_map fst (nt_agents sc_N1) (fresh_id A N (fst q), snd q) Hag).
   Qed.
 
   (* --- [cm_pair] acts as the identity on the common block --- *)
@@ -3574,10 +3631,9 @@ Section Commutation.
         destruct Hp as [Hp _].
         apply (proj1 (filter_In (sc_rem2 c d) (pid, plbl) (nt_agents N))) in Hp.
         destruct Hp as [Hp _].
-        specialize (list_max_upper_bound (map fst (nt_agents N)) pid
-                   (In_map fst (nt_agents N) (pid, plbl) Hp)) as HleM.
-        unfold sc_M, max_agent_id in HleM.
-        exact HleM.
+        apply (agent_id_le_max_id A N pid).
+        apply (proj2 (has_agent_In A N pid)).
+        exact (In_map fst (nt_agents N) (pid, plbl) Hp).
       - apply (proj1 (filter_In (sc_rem2 a b) (pid, plbl) (filter (sc_rem2 c d) (nt_agents N)))) in Hp.
         destruct Hp as [Hp Hab].
         apply (proj1 (filter_In (sc_rem2 c d) (pid, plbl) (nt_agents N))) in Hp.
@@ -3589,10 +3645,9 @@ Section Commutation.
         assert (Hp_N1 : In (pid, plbl) (nt_agents sc_N1)).
         { unfold sc_N1, raw_splice, splice_agents.
           apply in_or_app. left. exact Hp_ab. }
-        specialize (list_max_upper_bound (map fst (nt_agents sc_N1)) pid
-                   (In_map fst (nt_agents sc_N1) (pid, plbl) Hp_N1)) as HleM1.
-        unfold sc_M1, max_agent_id in HleM1.
-        exact HleM1. }
+        apply (agent_id_le_max_id A sc_N1 pid).
+        apply (proj2 (has_agent_In A sc_N1 pid)).
+        exact (In_map fst (nt_agents sc_N1) (pid, plbl) Hp_N1). }
     assert (H1 : map cm_pair sc_C = map (fun p : nat * A => p) sc_C).
     { exact (map_ptw cm_pair (fun p : nat * A => p) sc_C Hpt). }
     rewrite H1.
@@ -3614,7 +3669,7 @@ Section Commutation.
     f_equal.
     assert (Hcm : comm_map sc_M sc_M1 sc_M2 (fresh_id A N (fst q)) = shift sc_M2 sc_M (fresh_id A N (fst q))).
     { apply cm_r1.
-      - unfold fresh_id, sc_M, max_agent_id. lia.
+      - unfold fresh_id, sc_M. lia.
       - exact (sc_M1_ge_fresh1 q Hq). }
     rewrite Hcm.
     change (shift sc_M2 sc_M (sc_M + 1 + fst q) = sc_M2 + 1 + fst q).
@@ -3639,7 +3694,7 @@ Section Commutation.
     f_equal.
     assert (Hcm : comm_map sc_M sc_M1 sc_M2 (fresh_id A sc_N1 (fst q)) = shift sc_M sc_M1 (fresh_id A sc_N1 (fst q))).
     { apply cm_r2.
-      - unfold fresh_id, sc_M1, max_agent_id. lia. }
+      - unfold fresh_id, sc_M1. lia. }
     rewrite Hcm.
     change (shift sc_M sc_M1 (sc_M1 + 1 + fst q) = sc_M + 1 + fst q).
     assert (Harg : sc_M1 + 1 + fst q = fst q + sc_M1 + 1). { lia. }
@@ -3729,10 +3784,9 @@ Section Commutation.
       destruct Hp as [Hp _].
       apply (proj1 (filter_In (sc_rem2 c d) p (nt_agents N))) in Hp.
       destruct Hp as [Hp _].
-      specialize (list_max_upper_bound (map fst (nt_agents N)) (fst p)
-                 (In_map fst (nt_agents N) p Hp)) as HleM.
-      unfold sc_M, max_agent_id in HleM.
-      exact HleM.
+      apply (agent_id_le_max_id A N (fst p)).
+      apply (proj2 (has_agent_In A N (fst p))).
+      exact (In_map fst (nt_agents N) p Hp).
     - apply (proj1 (filter_In (sc_rem2 a b) p (filter (sc_rem2 c d) (nt_agents N)))) in Hp.
       destruct Hp as [Hp Hab].
       apply (proj1 (filter_In (sc_rem2 c d) p (nt_agents N))) in Hp.
@@ -3744,10 +3798,9 @@ Section Commutation.
       assert (Hp_N1 : In p (nt_agents sc_N1)).
       { unfold sc_N1, raw_splice, splice_agents.
         apply in_or_app. left. exact Hp_ab. }
-      specialize (list_max_upper_bound (map fst (nt_agents sc_N1)) (fst p)
-                 (In_map fst (nt_agents sc_N1) p Hp_N1)) as HleM1.
-      unfold sc_M1, max_agent_id in HleM1.
-      exact HleM1.
+      apply (agent_id_le_max_id A sc_N1 (fst p)).
+      apply (proj2 (has_agent_In A sc_N1 (fst p))).
+      exact (In_map fst (nt_agents sc_N1) p Hp_N1).
   Qed.
 
   (* [x] in the [r1]-RHS block: [comm_map] shifts it by [sc_M2 - sc_M]. *)
@@ -3757,7 +3810,7 @@ Section Commutation.
     destruct (in_ids_F1 x Hx) as [p [Hp Hxp]].
     subst x.
     apply cm_r1.
-    - unfold fresh_id, sc_M, max_agent_id. lia.
+    - unfold fresh_id, sc_M. lia.
     - exact (sc_M1_ge_fresh1 p Hp).
   Qed.
 
@@ -3768,7 +3821,7 @@ Section Commutation.
     destruct (in_ids_F2p x Hx) as [p [Hp Hxp]].
     subst x.
     apply cm_r2.
-    - unfold fresh_id, sc_M1, max_agent_id. lia.
+    - unfold fresh_id, sc_M1. lia.
   Qed.
 
   (* The common block's ids are bounded by [sc_M2] (it is a subset of [sc_N2]). *)
@@ -3793,10 +3846,9 @@ Section Commutation.
         apply (proj1 (filter_In (sc_rem2 c d) p (nt_agents N))) in Hp.
         destruct Hp as [_ Hcd].
         exact Hcd. }
-    specialize (list_max_upper_bound (map fst (nt_agents sc_N2)) (fst p)
-               (In_map fst (nt_agents sc_N2) p Hp_N2)) as HleM2.
-    unfold sc_M2, max_agent_id in HleM2.
-    exact HleM2.
+    apply (agent_id_le_max_id A sc_N2 (fst p)).
+    apply (proj2 (has_agent_In A sc_N2 (fst p))).
+    exact (In_map fst (nt_agents sc_N2) p Hp_N2).
   Qed.
 
   (* Image bounds: the three blocks land in pairwise disjoint id ranges. *)
@@ -3812,7 +3864,7 @@ Section Commutation.
     subst x.
     assert (Hcm : comm_map sc_M sc_M1 sc_M2 (fresh_id A N (fst p)) = shift sc_M2 sc_M (fresh_id A N (fst p))).
     { apply cm_r1.
-      - unfold fresh_id, sc_M, max_agent_id. lia.
+      - unfold fresh_id, sc_M. lia.
       - exact (sc_M1_ge_fresh1 p Hp). }
     rewrite Hcm.
     change (shift sc_M2 sc_M (sc_M + 1 + fst p) > sc_M2).
@@ -3829,7 +3881,7 @@ Section Commutation.
     subst x.
     assert (Hcm : comm_map sc_M sc_M1 sc_M2 (fresh_id A sc_N1 (fst p)) = shift sc_M sc_M1 (fresh_id A sc_N1 (fst p))).
     { apply cm_r2.
-      - unfold fresh_id, sc_M1, max_agent_id. lia. }
+      - unfold fresh_id, sc_M1. lia. }
     rewrite Hcm.
     change (shift sc_M sc_M1 (sc_M1 + 1 + fst p) > sc_M).
     assert (Harg : sc_M1 + 1 + fst p = fst p + sc_M1 + 1). { lia. }
@@ -3848,7 +3900,7 @@ Section Commutation.
     assert (Hcm : comm_map sc_M sc_M1 sc_M2 (fresh_id A sc_N1 (fst p)) = sc_M + 1 + fst p).
     { assert (Hcm1 : comm_map sc_M sc_M1 sc_M2 (fresh_id A sc_N1 (fst p)) = shift sc_M sc_M1 (fresh_id A sc_N1 (fst p))).
       { apply cm_r2.
-        unfold fresh_id, sc_M1, max_agent_id. lia. }
+        unfold fresh_id, sc_M1. lia. }
       rewrite Hcm1.
       change (shift sc_M sc_M1 (sc_M1 + 1 + fst p) = sc_M + 1 + fst p).
       assert (Harg : sc_M1 + 1 + fst p = fst p + sc_M1 + 1). { lia. }
@@ -3865,10 +3917,9 @@ Section Commutation.
       exists p. split.
       - reflexivity.
       - exact Hp. }
-    specialize (list_max_upper_bound (map fst (nt_agents sc_N2)) (fresh_id A N (fst p))
-               (In_map fst (nt_agents sc_N2) (fresh_id A N (fst p), snd p) Hag)) as Hle.
-    unfold sc_M2, max_agent_id in Hle.
-    exact Hle.
+    apply (agent_id_le_max_id A sc_N2 (fresh_id A N (fst p))).
+    apply (proj2 (has_agent_In A sc_N2 (fresh_id A N (fst p)))).
+    exact (In_map fst (nt_agents sc_N2) (fresh_id A N (fst p), snd p) Hag).
   Qed.
 
   (* The common block's image is bounded by [sc_M] (sharper than [img_C]; needed
@@ -3885,10 +3936,9 @@ Section Commutation.
     destruct Hp as [Hp _].
     apply (proj1 (filter_In (sc_rem2 c d) p (nt_agents N))) in Hp.
     destruct Hp as [Hp _].
-    specialize (list_max_upper_bound (map fst (nt_agents N)) (fst p)
-               (In_map fst (nt_agents N) p Hp)) as HleM.
-    unfold sc_M, max_agent_id in HleM.
-    exact HleM.
+    apply (agent_id_le_max_id A N (fst p)).
+    apply (proj2 (has_agent_In A N (fst p))).
+    exact (In_map fst (nt_agents N) p Hp).
   Qed.
 
   (* --- Exact image values on the two RHS blocks (for within-block injectivity) --- *)
@@ -3912,7 +3962,7 @@ Section Commutation.
     { exact (blkF1 (fresh_id A N (fst p)) Hin). }
     rewrite Hcm.
     unfold fresh_id.
-    assert (Harg : max_agent_id A N + 1 + fst p = fst p + sc_M + 1). { unfold sc_M. lia. }
+    assert (Harg : max_id A N + 1 + fst p = fst p + sc_M + 1). { unfold sc_M. lia. }
     rewrite Harg.
     rewrite (shift_r1 (fst p)).
     reflexivity.
@@ -3937,7 +3987,7 @@ Section Commutation.
     { exact (blkF2p (fresh_id A sc_N1 (fst p)) Hin). }
     rewrite Hcm.
     unfold fresh_id.
-    assert (Harg : max_agent_id A sc_N1 + 1 + fst p = fst p + sc_M1 + 1). { unfold sc_M1. lia. }
+    assert (Harg : max_id A sc_N1 + 1 + fst p = fst p + sc_M1 + 1). { unfold sc_M1. lia. }
     rewrite Harg.
     rewrite (shift_r2 (fst p)).
     reflexivity.
@@ -4123,16 +4173,13 @@ Section Commutation.
   (* A fresh id of [N] is strictly above [sc_M], hence distinct from [a b c d]. *)
   Local Lemma fresh_id_gt_scM (x : nat) : fresh_id A N x > sc_M.
   Proof.
-    unfold fresh_id, sc_M, max_agent_id. lia.
+    unfold fresh_id, sc_M. lia.
   Qed.
 
   (* [a b c d] are agents of [N], hence bounded by [sc_M]. *)
   Local Lemma abcd_le_scM (x : nat) (Hx : has_agent A N x) : x <= sc_M.
   Proof.
-    apply (proj1 (has_agent_In A N x)) in Hx.
-    specialize (list_max_upper_bound (map fst (nt_agents N)) x Hx) as Hle.
-    unfold sc_M, max_agent_id in Hle.
-    exact Hle.
+    exact (agent_id_le_max_id A N x Hx).
   Qed.
 
   (* [rewire_endpoint ... a1 a2 r] leaves [(x, p)] unchanged when [x] is neither [a1] nor [a2]. *)
@@ -5086,9 +5133,9 @@ Section Commutation.
     { apply cm_r1. exact Hgt. exact Hle. }
     rewrite Hcm.
     unfold fresh_id, sc_M, sc_M2.
-    assert (Harg : max_agent_id A N + 1 + fst q = fst q + max_agent_id A N + 1). { lia. }
+    assert (Harg : max_id A N + 1 + fst q = fst q + max_id A N + 1). { lia. }
     rewrite Harg.
-    change (shift sc_M2 sc_M (fst q + sc_M + 1) = max_agent_id A sc_N2 + 1 + fst q).
+    change (shift sc_M2 sc_M (fst q + sc_M + 1) = sc_M2 + 1 + fst q).
     rewrite (shift_r1 (fst q)).
     unfold sc_M2.
     lia.
@@ -5125,7 +5172,7 @@ Section Commutation.
   (* A fresh id of [sc_N1] is strictly above [sc_M1]. *)
   Local Lemma fresh_id_scN1_gt_scM1 (x : nat) : fresh_id A sc_N1 x > sc_M1.
   Proof.
-    unfold fresh_id, sc_M1, max_agent_id. lia.
+    unfold fresh_id, sc_M1. lia.
   Qed.
 
   (* A fresh id of [sc_N1] (relative to the [r2] RHS) is mapped by [comm_map]
@@ -5140,9 +5187,9 @@ Section Commutation.
     { apply cm_r2. exact Hgt. }
     rewrite Hcm.
     unfold fresh_id, sc_M, sc_M1.
-    assert (Harg : max_agent_id A sc_N1 + 1 + x = x + max_agent_id A sc_N1 + 1). { lia. }
+    assert (Harg : max_id A sc_N1 + 1 + x = x + max_id A sc_N1 + 1). { lia. }
     rewrite Harg.
-    change (shift sc_M sc_M1 (x + sc_M1 + 1) = max_agent_id A N + 1 + x).
+    change (shift sc_M sc_M1 (x + sc_M1 + 1) = sc_M + 1 + x).
     rewrite (shift_r2 x).
     unfold sc_M.
     lia.
@@ -5262,9 +5309,9 @@ Section Commutation.
       split.
       - reflexivity.
       - exact Hqf. }
-    specialize (list_max_upper_bound (map fst (nt_agents sc_N1)) (fst q) HxN1) as Hle.
-    unfold sc_M1, max_agent_id in Hle.
-    exact Hle.
+    apply (agent_id_le_max_id A sc_N1 (fst q)).
+    apply (proj2 (has_agent_In A sc_N1 (fst q))).
+    exact HxN1.
   Qed.
 
   (* The crux, endpoint form: for a kept link [l] and one of its endpoints
@@ -5911,15 +5958,19 @@ Section Commutation.
     an isomorphism of its source (the "left" iso-compatibility of [step]).
     The witnessing renaming is [ni_map H] on the surviving agents and a
     [shift] on the freshened RHS block (which sits strictly above
-    [max_agent_id Y]). *)
+    [max_id Y]). *)
 Section RawSpliceIso.
   Variables (A : Type) (Ar : A -> nat) (Y X : Net A) (H : net_iso A Ar Y X)
             (a b : nat) (r : Rule A)
             (Ha : has_agent A Y a) (Hb : has_agent A Y b)
             (HwfY : well_formed A Ar Y).
 
-  Local Definition M  := max_agent_id A Y.
-  Local Definition Mx := max_agent_id A X.
+  (* The base maxima range over ALL ids ([max_id], not just [max_agent_id]):
+     the [ni_map H] branch of [rs_map] must cover every id of [Y] (including
+     carried wire-ends), and the freshened RHS block sits strictly above
+     [max_id Y]. *)
+  Local Definition M  := max_id A Y.
+  Local Definition Mx := max_id A X.
 
   (* The witnessing renaming: [ni_map H] on ids at or below [M] (the surviving
      agents of [Y]) and the [shift] from base [M] to base [Mx] above it (the
@@ -5936,18 +5987,18 @@ Section RawSpliceIso.
     rs_map (fresh_id A Y i) = fresh_id A X i.
   Proof.
     unfold rs_map, fresh_id, M, Mx.
-    assert (Ht : (max_agent_id A Y <? max_agent_id A Y + 1 + i) = true).
-    { apply (proj2 (Nat.ltb_lt (max_agent_id A Y) (max_agent_id A Y + 1 + i))). lia. }
+    assert (Ht : (max_id A Y <? max_id A Y + 1 + i) = true).
+    { apply (proj2 (Nat.ltb_lt (max_id A Y) (max_id A Y + 1 + i))). lia. }
     rewrite Ht.
     unfold shift.
-    destruct (Nat.leb (max_agent_id A Y) (max_agent_id A X)) eqn:Hlm.
-    - apply (proj1 (Nat.leb_le (max_agent_id A Y) (max_agent_id A X))) in Hlm. lia.
-    - assert (Hnot : ~ (max_agent_id A Y <= max_agent_id A X)).
+    destruct (Nat.leb (max_id A Y) (max_id A X)) eqn:Hlm.
+    - apply (proj1 (Nat.leb_le (max_id A Y) (max_id A X))) in Hlm. lia.
+    - assert (Hnot : ~ (max_id A Y <= max_id A X)).
       { intro Hle.
-        assert (Ht2 : (max_agent_id A Y <=? max_agent_id A X) = true).
-        { apply (proj2 (Nat.leb_le (max_agent_id A Y) (max_agent_id A X))). exact Hle. }
+        assert (Ht2 : (max_id A Y <=? max_id A X) = true).
+        { apply (proj2 (Nat.leb_le (max_id A Y) (max_id A X))). exact Hle. }
         rewrite Ht2 in Hlm. discriminate Hlm. }
-      assert (Hmx : max_agent_id A X < max_agent_id A Y). { lia. }
+      assert (Hmx : max_id A X < max_id A Y). { lia. }
       lia.
   Qed.
 
@@ -6062,15 +6113,16 @@ Section RawSpliceIso.
   Local Lemma G_eq_F_on_surv (p : nat * A) (Hpin : In p surv_Y) : G p = F p.
   Proof.
     unfold G, F, rs_map, M.
-    assert (Hle : fst p <= max_agent_id A Y).
-    { apply (list_max_upper_bound (map fst (nt_agents Y)) (fst p)).
+    assert (Hle : fst p <= max_id A Y).
+    { apply (agent_id_le_max_id A Y (fst p)).
+      apply (proj2 (has_agent_In A Y (fst p))).
       apply (In_map fst (nt_agents Y) p).
       exact (proj1 (proj1 (filter_In
               (fun q : nat * A => negb (Nat.eqb (fst q) a) && negb (Nat.eqb (fst q) b))
               p (nt_agents Y)) Hpin)). }
-    destruct (max_agent_id A Y <? fst p) eqn:Hltb.
+    destruct (max_id A Y <? fst p) eqn:Hltb.
     - exfalso.
-      apply (proj1 (Nat.ltb_lt (max_agent_id A Y) (fst p))) in Hltb.
+      apply (proj1 (Nat.ltb_lt (max_id A Y) (fst p))) in Hltb.
       lia.
     - simpl. reflexivity.
   Qed.
@@ -6142,9 +6194,10 @@ Section RawSpliceIso.
   Local Lemma rs_map_surv (x : nat) (Hle : x <= M) : rs_map x = ni_map H x.
   Proof.
     unfold rs_map, M.
-    destruct (max_agent_id A Y <? x) eqn:Hltb.
-    - exfalso. apply (proj1 (Nat.ltb_lt (max_agent_id A Y) x)) in Hltb.
-      change (x <= max_agent_id A Y) in Hle. lia.
+    unfold M in Hle.
+    destruct (max_id A Y <? x) eqn:Hltb.
+    - exfalso. apply (proj1 (Nat.ltb_lt (max_id A Y) x)) in Hltb.
+      lia.
     - simpl. reflexivity.
   Qed.
 
@@ -6152,9 +6205,9 @@ Section RawSpliceIso.
   Local Lemma rs_map_shift (x : nat) (Hgt : M < x) : rs_map x = shift Mx M x.
   Proof.
     unfold rs_map, M.
-    assert (Ht : (max_agent_id A Y <? x) = true).
-    { apply (proj2 (Nat.ltb_lt (max_agent_id A Y) x)).
-      change (max_agent_id A Y < x) in Hgt. exact Hgt. }
+    assert (Ht : (max_id A Y <? x) = true).
+    { apply (proj2 (Nat.ltb_lt (max_id A Y) x)).
+      unfold M in Hgt. exact Hgt. }
     rewrite Ht. simpl. reflexivity.
   Qed.
 
@@ -6196,7 +6249,8 @@ Section RawSpliceIso.
     - exfalso.
       apply (proj1 (in_map_iff fst surv_Y x)) in Hs as [p [Hfp Hpin]].
       assert (Hle : fst p <= M).
-      { apply (list_max_upper_bound (map fst (nt_agents Y)) (fst p)).
+      { apply (agent_id_le_max_id A Y (fst p)).
+        apply (proj2 (has_agent_In A Y (fst p))).
         apply (In_map fst (nt_agents Y) p).
         apply (proj1 (filter_In
                (fun q : nat * A => negb (Nat.eqb (fst q) a) && negb (Nat.eqb (fst q) b))
@@ -6215,8 +6269,9 @@ Section RawSpliceIso.
   Local Lemma ni_map_bound (x : nat) (Hx : has_agent A Y x) : ni_map H x <= Mx.
   Proof.
     apply (net_iso_agent_fwd A Ar Y X H x) in Hx.
+    apply (agent_id_le_max_id A X (ni_map H x)).
+    apply (proj2 (has_agent_In A X (ni_map H x))).
     apply (proj1 (has_agent_In A X (ni_map H x))) in Hx.
-    apply (list_max_upper_bound (map fst (nt_agents X)) (ni_map H x)).
     exact Hx.
   Qed.
 
@@ -6432,19 +6487,13 @@ Section RawSpliceIso.
         exact (proj2 (wf_link_agents A Ar Y HwfY x1 x u1 p Hln)). }
     (* [x <= M], since [x] is an agent of [Y]. *)
     assert (Hlx : x <= M).
-    { unfold M.
-      apply (list_max_upper_bound (map fst (nt_agents Y)) x).
-      apply (proj1 (has_agent_In A Y x)).
-      exact Hx. }
+    { exact (agent_id_le_max_id A Y x Hx). }
     (* Case split on the agent of the endpoint. *)
     destruct (Nat.eqb x a) eqn:Hxa.
     - (* x = a *)
       apply (proj1 (Nat.eqb_eq x a)) in Hxa. subst x.
       assert (Hlea : a <= M).
-      { unfold M.
-        apply (list_max_upper_bound (map fst (nt_agents Y)) a).
-        apply (proj1 (has_agent_In A Y a)).
-        exact Ha. }
+      { exact (agent_id_le_max_id A Y a Ha). }
       assert (Hep : H_ep (a, p) = (ma, p)).
       { unfold H_ep, ma. simpl. reflexivity. }
       rewrite Hep.
@@ -6493,10 +6542,7 @@ Section RawSpliceIso.
           - reflexivity. }
         subst x.
         assert (Hleb : b <= M).
-        { unfold M.
-          apply (list_max_upper_bound (map fst (nt_agents Y)) b).
-          apply (proj1 (has_agent_In A Y b)).
-          exact Hb. }
+        { exact (agent_id_le_max_id A Y b Hb). }
         assert (Hep : H_ep (b, p) = (mb, p)).
         { unfold H_ep, mb. simpl. reflexivity. }
         rewrite Hep.
@@ -6809,6 +6855,7 @@ Proof.
       injection Hqeq as Hcid Hs.
       rewrite Hcp in Hcid.
       unfold fresh_id in Hcid.
+      assert (Hge : max_agent_id A N <= max_id A N). { exact (max_agent_id_le_max_id A N). }
       exfalso. lia. }
     (* Functionality: c appears at most once in the appended list. *)
     assert (Hfun : forall l1 l2, In (c, l1) (filter Q (nt_agents N) ++ fb) -> In (c, l2) (filter Q (nt_agents N) ++ fb) -> l1 = l2).

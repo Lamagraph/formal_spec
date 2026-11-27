@@ -3867,6 +3867,26 @@ Qed.
 Definition max_agent_id (A : Type) (N : Net A) : nat :=
   list_max (map fst (nt_agents N)).
 
+(** The largest wire-end id occurring in [N]'s wire list. [list_max nil = 0],
+    so a wire-free net has [max_wire_end = 0]. Together with [max_agent_id] it
+    bounds ALL of [N]'s ids (agent ids AND wire-ends): wire-ends live in the
+    same [nat] id-space as agent ids and may exceed [max_agent_id N], so any
+    quantity that must range over every id of [N] (freshening, the
+    join-isomorphism boundaries) must take the [max] of the two. *)
+Definition max_wire_end (A : Type) (N : Net A) : nat :=
+  list_max (wire_ends A N).
+
+(** The largest id of [N] over ALL of its ids — agent ids AND wire-ends. This
+    is the bound that freshening ([fresh_id] in [Rewrite]) and the
+    join-isomorphism boundaries must use: a freshened id must avoid every id of
+    [N], and the identity range of a join isomorphism must cover every id of
+    [N] (including carried wire-ends that may lie in
+    [(max_agent_id N, max_id N]]). For a wire-free net [max_id = max_agent_id]
+    ([max_id_wirefree]), which is what makes the [max_id] migration
+    behaviour-preserving on the current wire-free codebase. *)
+Definition max_id (A : Type) (N : Net A) : nat :=
+  max (max_agent_id A N) (max_wire_end A N).
+
 (** Transitivity of [<=] on [nat]. *)
 Lemma nat_le_trans (a b c : nat) : a <= b -> b <= c -> a <= c.
 Proof.
@@ -3897,6 +3917,88 @@ Proof.
   specialize (list_max_upper_bound (map fst (nt_agents N)) (max_agent_id A N + 1) H) as Hle.
   unfold max_agent_id in Hle.
   exfalso. lia.
+Qed.
+
+(** [max_agent_id A N <= max_id A N]: the agent-id bound is the left argument
+    of the [max] in [max_id]. *)
+Lemma max_agent_id_le_max_id (A : Type) (N : Net A) :
+  max_agent_id A N <= max_id A N.
+Proof.
+  unfold max_id. apply Nat.le_max_l.
+Qed.
+
+(** [max_wire_end A N <= max_id A N]: the wire-end bound is the right argument
+    of the [max] in [max_id]. *)
+Lemma max_wire_end_le_max_id (A : Type) (N : Net A) :
+  max_wire_end A N <= max_id A N.
+Proof.
+  unfold max_id. apply Nat.le_max_r.
+Qed.
+
+(** For a wire-free net, [max_id = max_agent_id]: [max_wire_end = list_max nil
+    = 0 <= max_agent_id], so the [max] collapses to [max_agent_id]. This is the
+    no-op fact that makes the [max_id] migration behaviour-preserving on the
+    current (wire-free) codebase. *)
+Lemma max_id_wirefree (A : Type) (N : Net A) :
+  nt_wires N = nil -> max_id A N = max_agent_id A N.
+Proof.
+  intros Hnil.
+  unfold max_id, max_wire_end, wire_ends.
+  rewrite Hnil.
+  change (list_max (concat (map (fun p : nat * nat => fst p :: snd p :: nil) nil))) with 0.
+  lia.
+Qed.
+
+(** Every agent id of [N] is [<= max_id A N]: agent ids are
+    [<= max_agent_id A N <= max_id A N]. *)
+Lemma agent_id_le_max_id (A : Type) (N : Net A) (a : nat) :
+  has_agent A N a -> a <= max_id A N.
+Proof.
+  intros Ha.
+  apply (proj1 (has_agent_In A N a)) in Ha.
+  specialize (list_max_upper_bound (map fst (nt_agents N)) a Ha) as Hle.
+  unfold max_agent_id in Hle.
+  apply (nat_le_trans a (max_agent_id A N) (max_id A N)).
+  - exact Hle.
+  - exact (max_agent_id_le_max_id A N).
+Qed.
+
+(** Every wire-end of [N] is [<= max_id A N]: wire-ends are
+    [<= max_wire_end A N <= max_id A N]. Together with [agent_id_le_max_id]
+    this says [max_id A N] bounds every id of [N] (the [is_id] predicate). *)
+Lemma wire_end_le_max_id (A : Type) (N : Net A) (a : nat) :
+  is_wire_end A N a -> a <= max_id A N.
+Proof.
+  intros Hwe.
+  unfold is_wire_end in Hwe.
+  destruct Hwe as [b Hb].
+  destruct Hb as [Hb|Hb].
+  - (* [In (a, b) (nt_wires N)]: [a] is the first end of wire [(a, b)]. *)
+    assert (Hin : In a (wire_ends A N)).
+    { unfold wire_ends.
+      apply (proj2 (in_concat (map (fun p : nat * nat => fst p :: snd p :: nil) (nt_wires N)) a)).
+      exists (a :: b :: nil).
+      split.
+      + exact (In_map (fun p : nat * nat => fst p :: snd p :: nil) (nt_wires N) (a, b) Hb).
+      + left. reflexivity. }
+    specialize (list_max_upper_bound (wire_ends A N) a Hin) as Hle.
+    unfold max_wire_end in Hle.
+    apply (nat_le_trans a (max_wire_end A N) (max_id A N)).
+    * exact Hle.
+    * exact (max_wire_end_le_max_id A N).
+  - (* [In (b, a) (nt_wires N)]: [a] is the second end of wire [(b, a)]. *)
+    assert (Hin : In a (wire_ends A N)).
+    { unfold wire_ends.
+      apply (proj2 (in_concat (map (fun p : nat * nat => fst p :: snd p :: nil) (nt_wires N)) a)).
+      exists (b :: a :: nil).
+      split.
+      + exact (In_map (fun p : nat * nat => fst p :: snd p :: nil) (nt_wires N) (b, a) Hb).
+      + right. left. reflexivity. }
+    specialize (list_max_upper_bound (wire_ends A N) a Hin) as Hle.
+    unfold max_wire_end in Hle.
+    apply (nat_le_trans a (max_wire_end A N) (max_id A N)).
+    * exact Hle.
+    * exact (max_wire_end_le_max_id A N).
 Qed.
 
 (** For [b] an id of [N2], the preimage of [b] under [f] in [N1]'s id set
