@@ -280,6 +280,2815 @@ Proof.
 Qed.
 
 (**************************************************************************)
+(** ** Wires: transitive reduction *)
+
+(** The reflexive-transitive closure of a binary relation [R]: [rtc R x y]
+    holds when [y] is reachable from [x] by zero or more [R]-steps. This is the
+    standard [rtc]; the [Coq.Logic.Rtc] module is not available in this build,
+    so the inductive is defined here. *)
+Inductive rtc {A : Type} (R : A -> A -> Prop) : A -> A -> Prop :=
+| rtc_refl : forall x, rtc R x x
+| rtc_step : forall x y, R x y -> rtc R x y
+| rtc_trans : forall x y z, rtc R x y -> rtc R y z -> rtc R x z.
+
+(** [nodup_nat l] is the standard-library [nodup] specialized to [nat]: a
+    [NoDup] list of the distinct elements of [l] (each element appears once, in
+    the order of its last occurrence). Used to enumerate the distinct wire-ends
+    without duplicates. The standard [nodup_In] and [NoDup_nodup] lemmas apply
+    to it (with [decA := Nat.eq_dec]). *)
+Definition nodup_nat (l : list nat) : list nat :=
+  nodup Nat.eq_dec l.
+
+(** [classic_bool P] is the [bool] mirror of the proposition [P] (decided by
+    classical logic). It exists so that the propositional connectivity test
+    [wire_connected] can be used inside the [filter] of [wire_tr_reduct]. *)
+Definition classic_bool (P : Prop) : bool :=
+  match excluded_middle_informative P with
+  | left _ => true
+  | right _ => false
+  end.
+
+(** [classic_bool P = true] iff [P]. *)
+Lemma classic_bool_spec (P : Prop) : classic_bool P = true <-> P.
+Proof.
+  unfold classic_bool.
+  destruct (excluded_middle_informative P) as [Hp|Hnp].
+  - (* left case: classic_bool P computes to true. *)
+    simpl.
+    split.
+    + intro H. exact Hp.
+    + intro Hpp. reflexivity.
+  - (* right case: classic_bool P computes to false. *)
+    simpl.
+    split.
+    + intro H. exfalso. discriminate H.
+    + intro Hp. exfalso. apply Hnp. exact Hp.
+Qed.
+
+(** [wire_degree ws x] is the number of wires of [ws] that have [x] as an end:
+    the degree of the vertex [x] in the wire graph. *)
+Definition wire_degree (ws : list (nat * nat)) (x : nat) : nat :=
+  length (filter (fun w => Nat.eqb (fst w) x || Nat.eqb (snd w) x) ws).
+
+(** [wire_adjacent ws u v] holds when [u] and [v] are joined by a wire of [ws]
+    (in either orientation): they are adjacent vertices of the wire graph. *)
+Definition wire_adjacent (ws : list (nat * nat)) (u v : nat) : Prop :=
+  exists w, In w ws /\ ((fst w = u /\ snd w = v) \/ (fst w = v /\ snd w = u)).
+
+(** [wire_connected ws u v] holds when [u] and [v] are in the same wire-chain:
+    the reflexive-transitive closure of [wire_adjacent ws]. Two vertices are
+    [wire_connected] exactly when they lie in the same connected component of
+    the wire graph. *)
+Definition wire_connected (ws : list (nat * nat)) (u v : nat) : Prop :=
+  rtc (wire_adjacent ws) u v.
+
+(** [wire_tr_reduct ws] is the transitive reduction of the wire graph [ws]: it
+    collapses each wire-chain (a connected component that is a path) into the
+    single wire joining its two degree-1 endpoints. Concretely, over the set of
+    distinct wire-ends, it emits the canonical pair [(u, v)] for each [u < v]
+    such that both [u] and [v] have degree 1 and are [wire_connected]. Cycles
+    and branches (components with no two degree-1 endpoints, or with more than
+    two) contribute nothing.
+
+    The result is a total function (defined for every [ws]). Its output is a
+    matching — no shared end, no self-loop — whenever the input graph has
+    maximum degree at most 2 ([wire_tr_reduct_wf]), and it is the identity, up
+    to permutation and canonicalization, on an already-normalized matching
+    ([wire_tr_reduct_idem]). This is the operation the B4 encoder will apply to
+    the wires region. *)
+Definition wire_tr_reduct (ws : list (nat * nat)) : list (nat * nat) :=
+  let ends := concat (map (fun p => fst p :: snd p :: nil) ws) in
+  let distinct_ends := nodup_nat ends in
+  flat_map (fun u =>
+    map (fun v => (u, v))
+      (filter (fun v =>
+        (Nat.ltb u v)
+        && (Nat.eqb (wire_degree ws u) 1)
+        && (Nat.eqb (wire_degree ws v) 1)
+        && (classic_bool (wire_connected ws u v)))
+        distinct_ends))
+    distinct_ends.
+
+(** Every wire emitted by [wire_tr_reduct] is canonical: its first end is
+    strictly less than its second. This holds by construction, since a pair
+    [(u, v)] is emitted only when [u < v]. *)
+Lemma wire_tr_reduct_canonical (ws : list (nat * nat)) (a b : nat) :
+  In (a, b) (wire_tr_reduct ws) -> a < b.
+Proof.
+  intros H.
+  unfold wire_tr_reduct in H.
+  simpl in H.
+  apply in_flat_map in H as [u [Hu Hv]].
+  apply in_map_iff in Hv as [v [Hvpe Hvf]].
+  injection Hvpe as Ha Hb. subst a b.
+  apply filter_In in Hvf as [Hvend Hpred].
+  destruct (Nat.ltb u v) eqn:Hlt.
+  - apply Nat.ltb_lt in Hlt. exact Hlt.
+  - exfalso.
+    cbn in Hpred.
+    discriminate Hpred.
+Qed.
+
+(** [path_steps ws ps] holds when consecutive vertices of [ps] are joined by a
+    wire of [ws]: [ps] is a walk in the wire graph. *)
+Fixpoint path_steps (ws : list (nat * nat)) (ps : list nat) {struct ps} : Prop :=
+  match ps with
+  | nil => True
+  | x :: l =>
+    match l with
+    | nil => True
+    | y :: _ => wire_adjacent ws x y /\ path_steps ws l
+    end
+  end.
+
+(** [find_first l P] is the first element of [l] satisfying [P], if any. *)
+Fixpoint find_first (l : list nat) (P : nat -> bool) : option nat :=
+  match l with
+  | nil => None
+  | x :: rest => if P x then Some x else find_first rest P
+  end.
+
+(** If [find_first l P = Some x], then [x] is in [l] and satisfies [P]. *)
+Lemma find_first_Some (l : list nat) (P : nat -> bool) (x : nat) :
+  find_first l P = Some x -> In x l /\ P x = true.
+Proof.
+  induction l as [|y rest IH]; simpl.
+  - intro H. inversion H.
+  - destruct (P y) eqn:Hy.
+    + intro H.
+      assert (Hyx : y = x) by (injection H as Heq; exact Heq).
+      split.
+      * rewrite <- Hyx. left. reflexivity.
+      * rewrite <- Hyx. exact Hy.
+    + intro H. apply IH in H. destruct H as [Hin Hpp].
+      split; [ right | exact Hpp ]. exact Hin.
+Qed.
+
+(** [next_ws ws prev cur] is the neighbour of [cur] (joined by a wire of [ws])
+    that is neither [prev] nor [cur] itself, if there is one: the next vertex
+    when walking away from [prev] through [cur]. Excluding [cur] means the walk
+    never steps onto itself (even across a self-loop), so it is a genuine path.
+    Under a maximum degree of 2 there is at most one such neighbour, so the
+    value is independent of the search order. *)
+Definition next_ws (ws : list (nat * nat)) (prev cur : nat) : option nat :=
+  let ends := nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws)) in
+  find_first ends (fun x =>
+    classic_bool (wire_adjacent ws cur x)
+    && negb (Nat.eqb x prev)
+    && negb (Nat.eqb x cur)).
+
+(** If [next_ws ws prev cur = Some nxt], then [nxt] is a neighbour of [cur]
+    distinct from both [prev] and [cur]. *)
+Lemma next_ws_adjacent (ws : list (nat * nat)) (prev cur nxt : nat) :
+  next_ws ws prev cur = Some nxt ->
+    wire_adjacent ws cur nxt /\ nxt <> prev /\ nxt <> cur.
+Proof.
+  intros H.
+  unfold next_ws in H.
+  simpl in H.
+  apply find_first_Some in H as [Hn Hpred].
+  cbn in Hpred.
+  apply andb_true_iff in Hpred as [Hfirst Hneqcur].
+  apply andb_true_iff in Hfirst as [Hconn Hneqprev].
+  split; [ | split ].
+  - apply (proj1 (classic_bool_spec (wire_adjacent ws cur nxt))) in Hconn. exact Hconn.
+  - intro Hx. subst nxt.
+    assert (Ht : Nat.eqb prev prev = true). { apply (Nat.eqb_eq prev prev). reflexivity. }
+    rewrite Ht in Hneqprev. simpl in Hneqprev. discriminate Hneqprev.
+  - intro Hx. subst nxt.
+    assert (Ht : Nat.eqb cur cur = true). { apply (Nat.eqb_eq cur cur). reflexivity. }
+    rewrite Ht in Hneqcur. simpl in Hneqcur. discriminate Hneqcur.
+Qed.
+
+(** If [next_ws ws prev cur = Some nxt], then [nxt] is one of the wire-ends:
+    the search is over the (distinct) wire-ends, so whatever it returns lies
+    among them. *)
+Lemma next_ws_in_ends (ws : list (nat * nat)) (prev cur nxt : nat) :
+  next_ws ws prev cur = Some nxt ->
+  In nxt (nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))).
+Proof.
+  intros H.
+  unfold next_ws in H.
+  simpl in H.
+  apply find_first_Some in H as [Hn _].
+  exact Hn.
+Qed.
+
+(** [walk ws budget prev cur] is the list of vertices visited by walking away
+    from [prev] through [cur], taking at most [budget] steps: at each step the
+    walk moves to the forward neighbour (if any) and stops when there is none
+    (a leaf) or the budget is exhausted. The walk always begins at [cur]. *)
+Fixpoint walk (ws : list (nat * nat)) (budget : nat) (prev cur : nat) : list nat :=
+  match budget with
+  | 0 => cur :: nil
+  | S b =>
+    match (next_ws ws prev cur) with
+    | None => cur :: nil
+    | Some nxt => cur :: walk ws b cur nxt
+    end
+  end.
+
+(** The walk always begins at [cur]: [walk ws budget prev cur = cur :: tl ...]. *)
+Lemma walk_hd (ws : list (nat * nat)) (budget : nat) (prev cur : nat) :
+  walk ws budget prev cur = cur :: tl (walk ws budget prev cur).
+Proof.
+  induction budget as [|b]; simpl.
+  - reflexivity.
+  - destruct (next_ws ws prev cur) as [nxt|]; simpl; reflexivity.
+Qed.
+
+(** The walk is a valid walk: consecutive vertices are joined by a wire. *)
+Lemma walk_steps (ws : list (nat * nat)) (budget : nat) :
+  forall prev cur, path_steps ws (walk ws budget prev cur).
+Proof.
+  induction budget as [|b IH]; intros prev cur.
+  - apply I.
+  - destruct (next_ws ws prev cur) as [nxt|] eqn:Hnxt.
+    + simpl.
+      rewrite Hnxt.
+      simpl.
+      rewrite (walk_hd ws b cur nxt).
+      change (wire_adjacent ws cur nxt /\ path_steps ws (nxt :: tl (walk ws b cur nxt))).
+      split.
+      * exact (proj1 (next_ws_adjacent ws prev cur nxt Hnxt)).
+      * rewrite <- (walk_hd ws b cur nxt). exact (IH cur nxt).
+    + simpl.
+      rewrite Hnxt.
+      simpl.
+      apply I.
+Qed.
+
+(** The number of distinct wire-ends of [ws]: an upper bound on the number of
+    vertices the walk can visit, used as the walk's budget. *)
+Definition num_distinct_ends (ws : list (nat * nat)) : nat :=
+  length (nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))).
+
+(** A list that contains three distinct elements has length at least 3. *)
+Lemma three_In_length3 {A} (L : list A) (a b c : A) :
+  In a L -> In b L -> In c L ->
+  a <> b -> a <> c -> b <> c ->
+  length L >= 3.
+Proof.
+  intros Ha Hb Hc Hab Hac Hbc.
+  assert (Hnd : NoDup (a :: b :: c :: nil)).
+  { constructor.
+    - intro H.
+      destruct H as [Heq | Hrest].
+      + apply Hab. symmetry. exact Heq.
+      + destruct Hrest as [Heq | Hnil].
+        * apply Hac. symmetry. exact Heq.
+        * inversion Hnil.
+    - constructor.
+      + intro H.
+        destruct H as [Heq | Hnil].
+        * apply Hbc. symmetry. exact Heq.
+        * inversion Hnil.
+      + constructor.
+        * intro H. inversion H.
+        * apply NoDup_nil. }
+  assert (Hin : incl (a :: b :: c :: nil) L).
+  { intros x Hx.
+    destruct Hx as [Hx | Hx].
+    - subst x. exact Ha.
+    - destruct Hx as [Hx | Hx].
+      + subst x. exact Hb.
+      + destruct Hx as [Hx | Hx].
+        * subst x. exact Hc.
+        * inversion Hx. }
+  assert (Hle : length (a :: b :: c :: nil) <= length L).
+  { apply (NoDup_incl_length Hnd Hin). }
+  simpl in Hle. exact Hle.
+Qed.
+
+(** A list that contains two distinct elements has length at least 2. *)
+Lemma two_In_length2 {A} (L : list A) (a b : A) :
+  In a L -> In b L -> a <> b -> length L >= 2.
+Proof.
+  intros Ha Hb Hab.
+  assert (Hnd : NoDup (a :: b :: nil)).
+  { constructor.
+    - intro H.
+      destruct H as [Heq | Hnil].
+      + apply Hab. symmetry. exact Heq.
+      + inversion Hnil.
+    - constructor.
+      + intro H. inversion H.
+      + apply NoDup_nil. }
+  assert (Hin : incl (a :: b :: nil) L).
+  { intros x Hx.
+    destruct Hx as [Hx | Hx].
+    - subst x. exact Ha.
+    - destruct Hx as [Hx | Hx].
+      + subst x. exact Hb.
+      + inversion Hx. }
+  assert (Hle : length (a :: b :: nil) <= length L).
+  { apply (NoDup_incl_length Hnd Hin). }
+  simpl in Hle. exact Hle.
+Qed.
+
+(** Two wires that are both incident to [cur] and are equal have the same
+    other endpoint. Used to show that distinct neighbours force distinct
+    wires. *)
+Lemma same_wire_same_other (w1 w2 : nat * nat) (cur y1 y2 : nat) :
+  (fst w1 = cur /\ snd w1 = y1) \/ (fst w1 = y1 /\ snd w1 = cur) ->
+  (fst w2 = cur /\ snd w2 = y2) \/ (fst w2 = y2 /\ snd w2 = cur) ->
+  w1 = w2 -> y1 = y2.
+Proof.
+  intros H1 H2 Heq.
+  pose proof (f_equal fst Heq) as Hf.
+  pose proof (f_equal snd Heq) as Hs.
+  (* Hf : fst w1 = fst w2; Hs : snd w1 = snd w2. *)
+  destruct H1 as [H1ab | H1cd].
+  - (* H1ab : fst w1 = cur /\ snd w1 = y1 *)
+    destruct H1ab as [H1a H1b].
+    destruct H2 as [H2ab | H2cd].
+    + (* fst w2 = cur, snd w2 = y2: y1 = snd w1 = snd w2 = y2. *)
+      destruct H2ab as [H2a H2b].
+      exact (eq_trans (eq_sym H1b) (eq_trans Hs H2b)).
+    + (* fst w2 = y2, snd w2 = cur: y1 = snd w1 = snd w2 = cur = fst w1 = fst w2 = y2. *)
+      destruct H2cd as [H2c H2d].
+      exact (eq_trans (eq_trans (eq_sym H1b) (eq_trans Hs H2d))
+                     (eq_trans (eq_trans (eq_sym H1a) Hf) H2c)).
+  - (* H1cd : fst w1 = y1 /\ snd w1 = cur *)
+    destruct H1cd as [H1c H1d].
+    destruct H2 as [H2ab | H2cd].
+    + (* fst w2 = cur, snd w2 = y2: y1 = fst w1 = fst w2 = cur = snd w1 = snd w2 = y2. *)
+      destruct H2ab as [H2a H2b].
+      exact (eq_trans (eq_trans (eq_sym H1c) (eq_trans Hf H2a))
+                     (eq_trans (eq_sym H1d) (eq_trans Hs H2b))).
+    + (* fst w2 = y2, snd w2 = cur: y1 = fst w1 = fst w2 = y2. *)
+      destruct H2cd as [H2c H2d].
+      exact (eq_trans (eq_sym H1c) (eq_trans Hf H2c)).
+Qed.
+
+(** If [cur] is adjacent to three pairwise-distinct vertices, then at least
+    three distinct wires are incident to [cur], so its degree is at least 3.
+    (A self-loop among the three still counts as its own wire.) *)
+Lemma three_adjacent_degree3 (ws : list (nat * nat)) (cur y1 y2 y3 : nat) :
+  wire_adjacent ws cur y1 ->
+  wire_adjacent ws cur y2 ->
+  wire_adjacent ws cur y3 ->
+  y1 <> y2 -> y1 <> y3 -> y2 <> y3 ->
+  wire_degree ws cur >= 3.
+Proof.
+  intros H1 H2 H3 H12 H13 H23.
+  destruct H1 as [w1 [Hw1in Hw1eq]].
+  destruct H2 as [w2 [Hw2in Hw2eq]].
+  destruct H3 as [w3 [Hw3in Hw3eq]].
+  assert (Hw12 : w1 <> w2).
+  { intro Heq. apply H12. apply (same_wire_same_other w1 w2 cur y1 y2 Hw1eq Hw2eq Heq). }
+  assert (Hw13 : w1 <> w3).
+  { intro Heq. apply H13. apply (same_wire_same_other w1 w3 cur y1 y3 Hw1eq Hw3eq Heq). }
+  assert (Hw23 : w2 <> w3).
+  { intro Heq. apply H23. apply (same_wire_same_other w2 w3 cur y2 y3 Hw2eq Hw3eq Heq). }
+  set (P := fun w => Nat.eqb (fst w) cur || Nat.eqb (snd w) cur).
+  change (length (filter P ws) >= 3).
+  pose proof (three_In_length3 (filter P ws) w1 w2 w3) as Hlen.
+  apply Hlen.
+  - apply (proj2 (filter_In P w1 ws)). split; [exact Hw1in | ].
+    apply (proj2 (orb_true_iff (Nat.eqb (fst w1) cur) (Nat.eqb (snd w1) cur))).
+    destruct Hw1eq as [Hw1eq1 | Hw1eq2].
+    + left. apply (Nat.eqb_eq (fst w1) cur).
+      destruct Hw1eq1 as [H1a H1b]. exact H1a.
+    + right. apply (Nat.eqb_eq (snd w1) cur).
+      destruct Hw1eq2 as [H1c H1d]. exact H1d.
+  - apply (proj2 (filter_In P w2 ws)). split; [exact Hw2in | ].
+    apply (proj2 (orb_true_iff (Nat.eqb (fst w2) cur) (Nat.eqb (snd w2) cur))).
+    destruct Hw2eq as [Hw2eq1 | Hw2eq2].
+    + left. apply (Nat.eqb_eq (fst w2) cur).
+      destruct Hw2eq1 as [H2a H2b]. exact H2a.
+    + right. apply (Nat.eqb_eq (snd w2) cur).
+      destruct Hw2eq2 as [H2c H2d]. exact H2d.
+  - apply (proj2 (filter_In P w3 ws)). split; [exact Hw3in | ].
+    apply (proj2 (orb_true_iff (Nat.eqb (fst w3) cur) (Nat.eqb (snd w3) cur))).
+    destruct Hw3eq as [Hw3eq1 | Hw3eq2].
+    + left. apply (Nat.eqb_eq (fst w3) cur).
+      destruct Hw3eq1 as [H3a H3b]. exact H3a.
+    + right. apply (Nat.eqb_eq (snd w3) cur).
+      destruct Hw3eq2 as [H3c H3d]. exact H3d.
+  - exact Hw12.
+  - exact Hw13.
+  - exact Hw23.
+Qed.
+
+(** If [cur] is adjacent to two distinct vertices, then at least two distinct
+    wires are incident to [cur], so its degree is at least 2. (A self-loop
+    among the two still counts as its own wire.) *)
+Lemma two_adjacent_degree2 (ws : list (nat * nat)) (cur y1 y2 : nat) :
+  wire_adjacent ws cur y1 ->
+  wire_adjacent ws cur y2 ->
+  y1 <> y2 ->
+  wire_degree ws cur >= 2.
+Proof.
+  intros H1 H2 H12.
+  destruct H1 as [w1 [Hw1in Hw1eq]].
+  destruct H2 as [w2 [Hw2in Hw2eq]].
+  assert (Hw12 : w1 <> w2).
+  { intro Heq. apply H12. apply (same_wire_same_other w1 w2 cur y1 y2 Hw1eq Hw2eq Heq). }
+  set (P := fun w => Nat.eqb (fst w) cur || Nat.eqb (snd w) cur).
+  change (length (filter P ws) >= 2).
+  pose proof (two_In_length2 (filter P ws) w1 w2) as Hlen.
+  apply Hlen.
+  - apply (proj2 (filter_In P w1 ws)). split; [exact Hw1in | ].
+    apply (proj2 (orb_true_iff (Nat.eqb (fst w1) cur) (Nat.eqb (snd w1) cur))).
+    destruct Hw1eq as [Hw1eq1 | Hw1eq2].
+    + left. apply (Nat.eqb_eq (fst w1) cur).
+      destruct Hw1eq1 as [H1a H1b]. exact H1a.
+    + right. apply (Nat.eqb_eq (snd w1) cur).
+      destruct Hw1eq2 as [H1c H1d]. exact H1d.
+  - apply (proj2 (filter_In P w2 ws)). split; [exact Hw2in | ].
+    apply (proj2 (orb_true_iff (Nat.eqb (fst w2) cur) (Nat.eqb (snd w2) cur))).
+    destruct Hw2eq as [Hw2eq1 | Hw2eq2].
+    + left. apply (Nat.eqb_eq (fst w2) cur).
+      destruct Hw2eq1 as [H2a H2b]. exact H2a.
+    + right. apply (Nat.eqb_eq (snd w2) cur).
+      destruct Hw2eq2 as [H2c H2d]. exact H2d.
+  - exact Hw12.
+Qed.
+
+(** Adjacency is symmetric: a wire joining [u] and [v] joins [v] and [u]. *)
+Lemma wire_adjacent_sym (ws : list (nat * nat)) (u v : nat) :
+  wire_adjacent ws u v -> wire_adjacent ws v u.
+Proof.
+  intros H.
+  destruct H as [w [Hwin Hwo]].
+  exists w. split; [exact Hwin | ].
+  (* The two disjuncts are the same clauses in swapped order. *)
+  destruct Hwo as [Ho1 | Ho2].
+  - right. exact Ho1.
+  - left. exact Ho2.
+Qed.
+
+(** Under a maximum degree of 2, once the walk has moved from [prev] to [cur]
+    (with [prev <> cur]) and is about to move on to [nxt], the vertex [cur]
+    has no neighbour other than [prev] and [nxt]. Indeed [cur] is incident to
+    the wire to [prev] and the wire to [nxt] (two distinct wires, since
+    [nxt <> prev]); a maximum degree of 2 leaves no room for any further wire,
+    so no other neighbour. *)
+Lemma next_ws_only_neighbours (ws : list (nat * nat))
+    (Hdeg : forall x, wire_degree ws x <= 2) (prev cur nxt : nat) :
+  next_ws ws prev cur = Some nxt ->
+  wire_adjacent ws prev cur ->
+  prev <> cur ->
+  forall x, wire_adjacent ws cur x -> x = prev \/ x = nxt.
+Proof.
+  intros Hnxt Hprev Hpc x Hx.
+  pose proof (next_ws_adjacent ws prev cur nxt Hnxt) as Hna.
+  destruct Hna as [Hadj Hnprevcur].
+  destruct Hnprevcur as [Hnprev _].
+  (* Hadj : cur ~ nxt; Hnprev : nxt <> prev. *)
+  destruct (classic (x = prev)) as [Hxp | Hxp].
+  - left. exact Hxp.
+  - (* Hxp : x <> prev *)
+    destruct (classic (x = nxt)) as [Hxn | Hxn].
+    + right. exact Hxn.
+    + (* Hxn : x <> nxt *)
+      exfalso.
+      (* x <> prev and x <> nxt. Whether or not x = cur, cur is adjacent to
+         three pairwise-distinct vertices (prev, nxt, x), so degree >= 3,
+         contradicting the maximum degree of 2. *)
+      assert (H3 : wire_degree ws cur >= 3).
+      { apply (three_adjacent_degree3 ws cur prev nxt x).
+        - exact (wire_adjacent_sym ws prev cur Hprev).
+        - exact Hadj.
+        - exact Hx.
+        - intro H. apply Hnprev. symmetry. exact H.
+        - intro H. apply Hxp. symmetry. exact H.
+        - intro H. apply Hxn. symmetry. exact H. }
+      pose proof (Hdeg cur) as Hdegcur.
+      lia.
+Qed.
+
+(** If some element of [l] satisfies [P], then [find_first l P] is [Some]. *)
+Lemma find_first_exists_notNone (l : list nat) (P : nat -> bool) :
+  (exists x, In x l /\ P x = true) -> find_first l P <> None.
+Proof.
+  induction l as [|y rest IH].
+  - intro H. destruct H as [x [Hxin _]]. inversion Hxin.
+  - destruct (P y) eqn:Hy.
+    + (* P y = true: find_first (y::rest) P = Some y, not None. *)
+      intro Hexists.
+      intro Hnone.
+      assert (Hsf : find_first (y :: rest) P = Some y).
+      { unfold find_first. simpl. rewrite Hy. simpl. reflexivity. }
+      pose proof (eq_trans (eq_sym Hnone) Hsf) as Hcontra.
+      discriminate Hcontra.
+    + (* P y = false: find_first (y::rest) P = find_first rest P, and the
+         witness lies in rest. *)
+      intro Hexists.
+      intro Hnone.
+      assert (Hxrest : exists x, In x rest /\ P x = true).
+      { destruct Hexists as [x [Hxin Hpx]].
+        destruct Hxin as [Hyeq | Hxin'].
+        - subst y. exfalso. rewrite Hy in Hpx. discriminate Hpx.
+        - exists x. split; [exact Hxin' | exact Hpx]. }
+      apply IH in Hxrest.
+      assert (Hft : find_first (y :: rest) P = find_first rest P).
+      { unfold find_first. simpl. rewrite Hy. simpl. reflexivity. }
+      pose proof (eq_trans (eq_sym Hnone) Hft) as Hrest.
+      symmetry in Hrest.
+      apply Hxrest in Hrest.
+      exact Hrest.
+Qed.
+
+(** Membership in a flattened [map]: [x] is in [concat (map f ws)] iff it is in
+    the image of some element of [ws]. *)
+Lemma In_concat_map {A B} (f : A -> list B) (ws : list A) (w : A) (x : B) :
+  In w ws -> In x (f w) -> In x (concat (map f ws)).
+Proof.
+  intros Hwin Hxin.
+  apply (proj2 (in_concat _ x)).
+  exists (f w).
+  split.
+  - apply (proj2 (@in_map_iff _ _ f _ _)).
+    exists w. split; [reflexivity | exact Hwin].
+  - exact Hxin.
+Qed.
+
+(** When [next_ws ws prev cur = None] (with [prev <> cur] and [prev ~ cur]),
+    [cur] has no neighbour other than [prev] (and itself): the walk has reached
+    a dead end. This is the complement of [next_ws_only_neighbours] for the
+    terminating step. *)
+Lemma next_ws_none_neighbours (ws : list (nat * nat))
+    (Hdeg : forall x, wire_degree ws x <= 2) (prev cur : nat) :
+  next_ws ws prev cur = None ->
+  wire_adjacent ws prev cur ->
+  prev <> cur ->
+  forall x, wire_adjacent ws cur x -> x = prev \/ x = cur.
+Proof.
+  intros Hnone Hprev Hpc x Hx.
+  destruct (classic (x = prev)) as [Hxp | Hxp].
+  - left. exact Hxp.
+  - (* Hxp : x <> prev *)
+    destruct (classic (x = cur)) as [Hxc | Hxc].
+    + right. exact Hxc.
+    + (* Hxc : x <> cur. x is a neighbour of cur distinct from prev and cur, so
+       it satisfies the [next_ws] predicate; hence [next_ws] is [Some], not
+       [None]. Contradiction. *)
+      unfold next_ws in Hnone.
+      simpl in Hnone.
+      set (ends := nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))).
+      set (P := fun x =>
+        classic_bool (wire_adjacent ws cur x)
+        && negb (Nat.eqb x prev)
+        && negb (Nat.eqb x cur)).
+      change (find_first ends P = None) in Hnone.
+      assert (Hxends : In x ends).
+      { (* x is an end of the wire joining it to cur, hence in the flattened
+           ends, and [nodup] preserves membership. *)
+        destruct Hx as [w [Hwin Hwo]].
+        destruct Hwo as [Hwo1 | Hwo2].
+        - destruct Hwo1 as [Hf Hs].
+          assert (Hin : In x (concat (map (fun p => fst p :: snd p :: nil) ws))).
+          { apply (In_concat_map (fun p => fst p :: snd p :: nil) ws w x).
+            - exact Hwin.
+            - right. left. exact Hs. }
+          apply (nodup_In Nat.eq_dec) in Hin. exact Hin.
+        - destruct Hwo2 as [Hf Hs].
+          assert (Hin : In x (concat (map (fun p => fst p :: snd p :: nil) ws))).
+          { apply (In_concat_map (fun p => fst p :: snd p :: nil) ws w x).
+            - exact Hwin.
+            - left. exact Hf. }
+          apply (nodup_In Nat.eq_dec) in Hin. exact Hin. }
+      assert (Hpx : P x = true).
+      { unfold P.
+        assert (Hconn : classic_bool (wire_adjacent ws cur x) = true).
+        { apply (proj2 (classic_bool_spec (wire_adjacent ws cur x))). exact Hx. }
+        assert (Hnp : negb (Nat.eqb x prev) = true).
+        { apply (proj2 (negb_true_iff (Nat.eqb x prev))).
+          destruct (Nat.eqb x prev) eqn:Hqb.
+          - exfalso. apply Hxp. apply (proj1 (Nat.eqb_eq x prev)) in Hqb. exact Hqb.
+          - reflexivity. }
+        assert (Hnc : negb (Nat.eqb x cur) = true).
+        { apply (proj2 (negb_true_iff (Nat.eqb x cur))).
+          destruct (Nat.eqb x cur) eqn:Hqb.
+          - exfalso. apply Hxc. apply (proj1 (Nat.eqb_eq x cur)) in Hqb. exact Hqb.
+          - reflexivity. }
+        rewrite Hconn, Hnp, Hnc. simpl. reflexivity. }
+      assert (Hsome : find_first ends P <> None).
+      { apply (find_first_exists_notNone ends P).
+        exists x. split; [exact Hxends | exact Hpx]. }
+      exfalso. apply Hsome. exact Hnone.
+Qed.
+
+(** Splitting a list around an element: if [x] is in [l], then [l] is [pre]
+    followed by [x] followed by [post]. *)
+Lemma in_split {A} (l : list A) (x : A) :
+  In x l -> exists pre post, l = pre ++ x :: post.
+Proof.
+  induction l as [|y rest IH]; intro H.
+  - inversion H.
+  - destruct H as [Hyeq | Hrest].
+    + subst y. exists nil, rest. reflexivity.
+    + destruct (IH Hrest) as [pre [post Heq]].
+      exists (y :: pre), post.
+      rewrite Heq. reflexivity.
+Qed.
+
+(** [three_consec l a b c] holds when [a, b, c] occur as three consecutive
+    elements of [l]. *)
+Definition three_consec (l : list nat) (a b c : nat) : Prop :=
+  exists pre post, l = pre ++ a :: b :: c :: post.
+
+(** [consec_pair l a b] holds when [a, b] occur as two consecutive elements of
+    [l]. *)
+Definition consec_pair (l : list nat) (a b : nat) : Prop :=
+  exists pre post, l = pre ++ a :: b :: post.
+
+(** First-occurrence split: if [x] is in [l], then [l] is [pre] followed by the
+    first [x] followed by [post], with [x] not in [pre]. *)
+Lemma in_first_occ {A} (l : list A) (x : A) :
+  In x l -> exists pre post, l = pre ++ x :: post /\ ~ In x pre.
+Proof.
+  induction l as [|y rest IH]; intro H.
+  - inversion H.
+  - destruct (classic (x = y)) as [Hxy | Hxy].
+    + (* x = y: the first occurrence is at the front. *)
+      subst x. exists nil, rest. split; [reflexivity | intro Hx; inversion Hx].
+    + (* x <> y: the first occurrence lies in [rest]. *)
+      apply in_inv in H as [Hxy' | Hrest].
+      * exfalso. apply Hxy. symmetry. exact Hxy'.
+      * destruct (IH Hrest) as [pre [post [Heq Hnpre]]].
+        exists (y :: pre), post.
+        split; [rewrite Heq; reflexivity | ].
+        intro Hy.
+        destruct Hy as [Hxy2 | Hyrest];
+        [ exfalso; apply Hxy; symmetry; exact Hxy2
+        | exact (Hnpre Hyrest) ].
+Qed.
+
+(** If [x] is in both halves of a [NoDup] concatenation, contradiction: a
+    [NoDup] list contains no value twice, even across the join. *)
+Lemma NoDup_app_disjoint (l1 l2 : list nat) (x : nat) :
+  NoDup (l1 ++ l2) -> In x l1 -> In x l2 -> False.
+Proof.
+  induction l1 as [|y l1' IH]; intros H Hx1 Hx2.
+  - inversion Hx1.
+  - apply NoDup_cons_iff in H as [Hny Hnd].
+    apply in_inv in Hx1 as [Hx1y | Hx1rest].
+    + (* x = y: then x is in l2, hence in l1' ++ l2, contradicting ~ In y (l1' ++ l2). *)
+      subst y.
+      exfalso. apply Hny. apply in_or_app. right. exact Hx2.
+    + (* x in l1' ++ l2 and in l2: descend. *)
+      exfalso. apply IH. exact Hnd. exact Hx1rest. exact Hx2.
+Qed.
+
+(** A list that is not [NoDup] has a first repeat: it is [a] followed by [b]
+    followed by [c], where [b] already occurs in [a] and [a] is [NoDup]. *)
+Lemma notNoDup_first_repeat (L : list nat) :
+  ~ NoDup L -> exists a b c, L = a ++ b :: c /\ In b a /\ NoDup a.
+Proof.
+  induction L as [|x rest IH].
+  - intro H. exfalso. apply H. apply NoDup_nil.
+  - intro Hnn.
+    destruct (classic (NoDup rest)) as [Hnr | Hnr].
+    + (* rest NoDup. *)
+      destruct (classic (In x rest)) as [Hxr | Hxr].
+      * (* x in rest: split rest at the first x. *)
+        apply in_first_occ in Hxr as [ap [cp (Heq & Hnxa)]].
+        (* Heq : rest = ap ++ x :: cp; Hnxa : ~ In x ap. *)
+        assert (H1 : x :: rest = (x :: ap) ++ x :: cp). { rewrite Heq. reflexivity. }
+        assert (H2 : In x (x :: ap)). { left. reflexivity. }
+        assert (H3 : NoDup (x :: ap)).
+        { apply (proj2 (NoDup_cons_iff x ap)).
+          split.
+          - exact Hnxa.
+          - rewrite Heq in Hnr.
+            apply (NoDup_app_remove_r ap (x :: cp)) in Hnr. exact Hnr. }
+        exists (x :: ap), x, cp. exact (conj H1 (conj H2 H3)).
+      * (* x not in rest: x :: rest is NoDup, contradiction. *)
+        exfalso. apply Hnn. apply (proj2 (NoDup_cons_iff x rest)).
+        split; [exact Hxr | exact Hnr].
+    + (* rest not NoDup: descend into rest. *)
+      apply IH in Hnr as [a [b [c (Heq & Hba & Hna)]]].
+      (* Heq : rest = a ++ b :: c; Hba : In b a; Hna : NoDup a. *)
+      destruct (classic (In x a)) as [Hxa | Hxa].
+      * (* x in a: split a at the first x. *)
+        apply in_first_occ in Hxa as [a2 [a3 (Heqa & Hnxa2)]].
+        (* Heqa : a = a2 ++ x :: a3; Hnxa2 : ~ In x a2. *)
+        assert (H1 : x :: rest = (x :: a2) ++ x :: (a3 ++ b :: c)).
+        { rewrite Heq. rewrite Heqa. rewrite <- app_assoc. reflexivity. }
+        assert (H2 : In x (x :: a2)). { left. reflexivity. }
+        assert (H3 : NoDup (x :: a2)).
+        { apply (proj2 (NoDup_cons_iff x a2)).
+          split.
+          - exact Hnxa2.
+          - rewrite Heqa in Hna.
+            apply (NoDup_app_remove_r a2 (x :: a3)) in Hna. exact Hna. }
+        exists (x :: a2), x, (a3 ++ b :: c). exact (conj H1 (conj H2 H3)).
+      * (* x not in a: prepend x to a. *)
+        assert (H1 : x :: rest = (x :: a) ++ b :: c). { rewrite Heq. reflexivity. }
+        assert (H2 : In b (x :: a)). { right. exact Hba. }
+        assert (H3 : NoDup (x :: a)).
+        { apply (proj2 (NoDup_cons_iff x a)).
+          split.
+          - exact Hxa.
+          - exact Hna. }
+        exists (x :: a), b, c. exact (conj H1 (conj H2 H3)).
+Qed.
+
+(** A one-element list [x :: nil] cannot equal [pre ++ a :: b :: post], which
+    has at least two elements. Used to close impossible walk shapes. *)
+Lemma cons_nil_neq_app_cons2 (x a b : nat) (pre post : list nat) :
+  ~ (x :: nil = pre ++ a :: b :: post).
+Proof.
+  intro Heq.
+  pose proof (f_equal (fun l : list nat => length l) Heq) as Hl.
+  rewrite length_app in Hl.
+  simpl in Hl.
+  lia.
+Qed.
+
+(** A one-element list [x :: nil] cannot equal [pre ++ a :: b :: c :: post],
+    which has at least three elements. *)
+Lemma cons_nil_neq_app_cons3 (x a b c : nat) (pre post : list nat) :
+  ~ (x :: nil = pre ++ a :: b :: c :: post).
+Proof.
+  intro Heq.
+  pose proof (f_equal (fun l : list nat => length l) Heq) as Hl.
+  rewrite length_app in Hl.
+  simpl in Hl.
+  lia.
+Qed.
+
+(** Consecutive vertices of the walk are distinct: [next_ws] excludes [cur], so
+    the walk never steps onto the vertex it is leaving. *)
+Lemma walk_consec_distinct (ws : list (nat * nat)) (budget : nat) :
+  forall prev cur a b, consec_pair (walk ws budget prev cur) a b -> a <> b.
+Proof.
+  induction budget as [|bp IH].
+  - intros prev cur a b H2. destruct H2 as [pre [post Heq]].
+    exfalso. apply (cons_nil_neq_app_cons2 cur a b pre post) in Heq. exact Heq.
+  - intros prev cur a b H2.
+    destruct (next_ws ws prev cur) as [nxt | ] eqn:Hnxt.
+    + (* Some nxt: the walk continues as [cur :: walk ws bp cur nxt]. *)
+      destruct H2 as [pre [post Heq]]. simpl in Heq. rewrite Hnxt in Heq. simpl in Heq.
+      destruct pre as [|p pre'].
+      * (* pre = nil: a = cur, and b is the head of the tail walk, hence b = nxt. *)
+        injection Heq as Ha Hb. subst a.
+        rewrite (walk_hd ws bp cur nxt) in Hb.
+        injection Hb as Hb1 Hb2. subst b.
+        intro H.
+        apply (proj2 (proj2 (next_ws_adjacent ws prev cur nxt Hnxt))).
+        symmetry. exact H.
+      * (* pre = p :: pre': the pair lies in the tail walk. *)
+        injection Heq as Hp Hrest'. subst p.
+        apply (IH cur nxt). exists pre', post. exact Hrest'.
+    + (* None: the walk stops at [cur :: nil], which has no consecutive pair. *)
+      destruct H2 as [pre [post Heq]]. simpl in Heq. rewrite Hnxt in Heq. simpl in Heq.
+      exfalso. apply (cons_nil_neq_app_cons2 cur a b pre post) in Heq. exact Heq.
+Qed.
+
+(** The walk never immediately backtracks: no three consecutive vertices [x, y,
+    z] satisfy [x = z]. Indeed [next_ws] excludes [prev], so the step after
+    [y] (which came from [x]) cannot return to [x]. *)
+Lemma walk_no_backtrack (ws : list (nat * nat)) (budget : nat) :
+  forall prev cur x y z, three_consec (walk ws budget prev cur) x y z -> x <> y /\ y <> z /\ x <> z.
+Proof.
+  induction budget as [|b IH].
+  - intros prev cur x y z H3. destruct H3 as [pre [post Heq]].
+    exfalso. apply (cons_nil_neq_app_cons3 cur x y z pre post) in Heq. exact Heq.
+  - intros prev cur x y z H3.
+    destruct (next_ws ws prev cur) as [nxt | ] eqn:Hnxt.
+    + (* Some nxt: the walk continues as [cur :: walk ws b cur nxt]. *)
+      destruct H3 as [pre [post Heq]]. simpl in Heq. rewrite Hnxt in Heq. simpl in Heq.
+      destruct pre as [|p pre'].
+      * (* pre = nil: the triple is [cur, y, z], straddling the join. *)
+        injection Heq as Hx Hy. subst x.
+        (* Hy : walk ws b cur nxt = y :: z :: post. *)
+        rewrite (walk_hd ws b cur nxt) in Hy.
+        (* Hy : nxt :: tl (walk ws b cur nxt) = y :: z :: post. *)
+        injection Hy as Hy1 Hy2. subst y.
+        (* Hy2 : tl (walk ws b cur nxt) = z :: post. *)
+        (* The tail of the walk is non-empty, so the walk took at least two
+            steps: [z] is the forward neighbour of [nxt]. *)
+        assert (Hznxt : exists nxt2, next_ws ws cur nxt = Some nxt2 /\ z = nxt2).
+        { destruct b as [|b'].
+          - (* b = 0: the tail walk is [nxt :: nil], whose tail is empty. *)
+            simpl in Hy2. discriminate Hy2.
+          - (* b = S b': analyse the step after [nxt]. *)
+            destruct (next_ws ws cur nxt) as [nxt2 | ] eqn:Hnxt2.
+            + (* Some nxt2: z is the head of the next tail walk, hence z = nxt2. *)
+              exists nxt2. split.
+              * reflexivity.
+              * assert (Hwalk : walk ws (S b') cur nxt = nxt :: walk ws b' nxt nxt2).
+                { simpl.
+                  change (let o := next_ws ws cur nxt in
+                          match o with
+                          | None => nxt :: nil
+                          | Some nx => nxt :: walk ws b' nxt nx
+                          end = nxt :: walk ws b' nxt nxt2).
+                  rewrite Hnxt2. simpl. reflexivity. }
+                rewrite Hwalk in Hy2. simpl in Hy2.
+                (* Hy2 : walk ws b' nxt nxt2 = z :: post. *)
+                rewrite (walk_hd ws b' nxt nxt2) in Hy2.
+                (* Hy2 : nxt2 :: tl (walk ws b' nxt nxt2) = z :: post. *)
+                injection Hy2 as Hz Hzz. exact (eq_sym Hz).
+            + (* None: the walk stops at [nxt], so its tail is empty. *)
+              assert (Hwalk : walk ws (S b') cur nxt = nxt :: nil).
+              { simpl.
+                change (let o := next_ws ws cur nxt in
+                        match o with
+                        | None => nxt :: nil
+                        | Some nx => nxt :: walk ws b' nxt nx
+                        end = nxt :: nil).
+                rewrite Hnxt2. simpl. reflexivity. }
+              rewrite Hwalk in Hy2. simpl in Hy2. discriminate Hy2.
+        }
+        destruct Hznxt as [nxt2 [Hnxt2 Hz]]. subst z.
+        split; [ | split ].
+        -- intro H.
+           apply (proj2 (proj2 (next_ws_adjacent ws prev cur nxt Hnxt))).
+           symmetry. exact H.
+        -- intro H.
+           apply (proj2 (proj2 (next_ws_adjacent ws cur nxt nxt2 Hnxt2))).
+           symmetry. exact H.
+        -- intro H.
+           apply (proj1 (proj2 (next_ws_adjacent ws cur nxt nxt2 Hnxt2))).
+           symmetry. exact H.
+      * (* pre = p :: pre': the triple lies in the tail walk. *)
+        injection Heq as Hp Hrest'. subst p.
+        apply (IH cur nxt). exists pre', post. exact Hrest'.
+    + (* None: the walk stops at [cur :: nil], which has no three consecutive vertices. *)
+      destruct H3 as [pre [post Heq]]. simpl in Heq. rewrite Hnxt in Heq. simpl in Heq.
+      exfalso. apply (cons_nil_neq_app_cons3 cur x y z pre post) in Heq. exact Heq.
+Qed.
+
+(** A consecutive pair of a valid walk is joined by a wire. *)
+Lemma path_steps_consec (ws : list (nat * nat)) (l : list nat) (x y : nat) :
+  path_steps ws l -> consec_pair l x y -> wire_adjacent ws x y.
+Proof.
+  induction l as [|z rest IH]; intros Hps H2.
+  - destruct H2 as [pre [post Heq]].
+    exfalso.
+    pose proof (f_equal (fun l : list nat => length l) Heq) as Hl.
+    rewrite length_app in Hl. simpl in Hl. lia.
+  - destruct rest as [|w rest'].
+    + destruct H2 as [pre [post Heq]].
+      exfalso. apply (cons_nil_neq_app_cons2 z x y pre post) in Heq. exact Heq.
+    + destruct Hps as [Hpszw Hpsrest].
+      destruct H2 as [pre [post Heq]].
+      destruct pre as [|p pre'].
+      * pose proof (f_equal (fun l : list nat => hd 0 l) Heq) as Hx.
+        pose proof (f_equal (fun l : list nat => hd 0 (tl l)) Heq) as Hy.
+        simpl in Hx. simpl in Hy. subst x. subst y. exact Hpszw.
+      * injection Heq as Hp Hrest'. subst p.
+        apply IH. exact Hpsrest. exists pre', post. exact Hrest'.
+Qed.
+
+(** [last l 0] is an element of [l] when [l] is non-empty. *)
+Lemma last_In (l : list nat) : l <> nil -> In (last l 0) l.
+Proof.
+  intro Hne.
+  destruct (exists_last Hne) as [l' [a Heq]].
+  (* Heq : l = l' ++ a :: nil, so last l 0 = a. *)
+  assert (Hla : last l 0 = a).
+  { rewrite Heq. apply last_last. }
+  rewrite Hla.
+  rewrite Heq.
+  apply in_or_app. right. apply in_eq.
+Qed.
+
+(** In a [NoDup] list of at least two elements, the first and the last are
+    distinct. *)
+Lemma first_last_distinct (l : list nat) :
+  NoDup l -> length l >= 2 -> hd 0 l <> last l 0.
+Proof.
+  intros Hnd Hlen.
+  destruct l as [|x rest].
+  - exfalso. simpl in Hlen. lia.
+  - (* l = x :: rest, with rest non-empty (length l >= 2). *)
+    assert (Hrestne : rest <> nil).
+    { intro H. subst rest. simpl in Hlen. lia. }
+    intro Heq.
+    (* Heq : x = last (x :: rest) 0. Since rest is non-empty, this is last rest 0. *)
+    assert (Hlr : last (x :: rest) 0 = last rest 0).
+    { destruct rest as [|r0 r1].
+      - exfalso. apply Hrestne. reflexivity.
+      - simpl. reflexivity. }
+    rewrite Hlr in Heq.
+    simpl in Heq.
+    (* Heq : x = last rest 0, hence x is in rest. *)
+    assert (Hinx : In x rest).
+    { rewrite Heq. apply (last_In rest). exact Hrestne. }
+    apply NoDup_cons_iff in Hnd as [Hnrx _].
+    exfalso. apply Hnrx. exact Hinx.
+Qed.
+
+(** The walk from a degree-1 vertex is a simple path: no vertex is visited
+    twice. A repeat would force the walk to re-enter a vertex [b] it already
+    visited; the segment between the two visits is a closed sub-walk through
+    [b], so [b] is incident to the two distinct ends of that segment (and, if
+    [b] is not the starting leaf, also to the vertex the walk came from). That
+    gives [b] at least two distinct neighbours (or three), contradicting the
+    degree of 1 of the start (respectively the maximum degree of 2). *)
+Lemma walk_NoDup (ws : list (nat * nat)) (budget : nat) (u : nat) :
+  (forall x, wire_degree ws x <= 2) ->
+  wire_degree ws u = 1 ->
+  NoDup (walk ws budget u u).
+Proof.
+  intros Hdeg Hdu.
+  set (W := walk ws budget u u).
+  (* A repeat in the walk is impossible. *)
+  assert (Hcontra : ~ NoDup W -> False).
+  {
+    intro Hnn.
+    apply notNoDup_first_repeat in Hnn as [a [b [c (Heq & Hba & Hna)]]].
+    (* Heq : W = a ++ b :: c; Hba : In b a; Hna : NoDup a. *)
+    apply in_split in Hba as [a1 [a2 Heqa]].
+    (* Heqa : a = a1 ++ b :: a2 *)
+    assert (HeqW : W = a1 ++ b :: a2 ++ b :: c).
+    {
+      rewrite Heqa in Heq. rewrite Heq.
+      rewrite <- app_assoc.
+      rewrite <- (app_comm_cons a2 (b :: c) b).
+      reflexivity.
+    }
+    assert (Hna12 : NoDup (a1 ++ b :: a2)).
+    { rewrite Heqa in Hna. exact Hna. }
+    assert (Hps : path_steps ws W).
+    { change (path_steps ws (walk ws budget u u)).
+      apply (walk_steps ws budget u u). }
+    destruct a2 as [|x a2rest].
+    - (* a2 = nil: W = a1 ++ b :: b :: c, so b, b are consecutive. *)
+      assert (Hconsec : consec_pair W b b).
+      { exists a1, c. rewrite HeqW. simpl. reflexivity. }
+      exfalso.
+      pose proof (walk_consec_distinct ws budget u u b b Hconsec) as Hbb.
+      apply Hbb. reflexivity.
+    - (* a2 = x :: a2rest. *)
+      destruct a2rest as [|y a2mid].
+      + (* a2 = x :: nil: W = a1 ++ b :: x :: b :: c, so b, x, b three consecutive. *)
+        assert (Hthree : three_consec W b x b).
+        { exists a1, c. rewrite HeqW. simpl. reflexivity. }
+        exfalso.
+        pose proof (walk_no_backtrack ws budget u u b x b Hthree) as Hnb.
+        destruct Hnb as [_ [_ Hbb]].
+        apply Hbb. reflexivity.
+      + (* a2 = x :: y :: a2mid: a2 has at least two elements. *)
+        set (a2l := x :: y :: a2mid).
+        change (W = a1 ++ b :: a2l ++ b :: c) in HeqW.
+        assert (Ha2ne : a2l <> nil). { intro H. inversion H. }
+        destruct (exists_last Ha2ne) as [a2pre [ylast Heqa2l]].
+        (* Heqa2l : a2l = a2pre ++ ylast :: nil *)
+        assert (Hnda2 : NoDup a2l).
+        {
+          pose proof (NoDup_app_remove_l a1 (b :: a2l) Hna12) as Hnb2.
+          exact (NoDup_app_remove_l (b :: nil) a2l Hnb2).
+        }
+        assert (Hlena2 : length a2l >= 2).
+        { simpl. lia. }
+        (* ylast (from exists_last) is the last element of a2l. *)
+        assert (Hyl : last a2l 0 = ylast).
+        { rewrite Heqa2l. apply last_last. }
+        (* x (first of a2l) and ylast (last of a2l) are distinct. *)
+        assert (Hxyl : x <> ylast).
+        {
+          pose proof (first_last_distinct a2l Hnda2 Hlena2) as Hfxl.
+          (* Hfxl : hd 0 a2l <> last a2l 0 *)
+          rewrite Hyl in Hfxl.
+          simpl in Hfxl.
+          exact Hfxl.
+        }
+        (* x is adjacent to the first b; ylast to the second b. *)
+        assert (Hbx : consec_pair W b x).
+        { exists a1, (y :: a2mid ++ b :: c).
+          rewrite HeqW. simpl. reflexivity. }
+        assert (Hyb : consec_pair W ylast b).
+        {
+          exists (a1 ++ b :: a2pre), c.
+          rewrite HeqW. rewrite Heqa2l.
+          rewrite <- app_assoc.
+          simpl.
+          rewrite (app_comm_cons a2pre (ylast :: b :: c) b).
+          rewrite app_assoc.
+          reflexivity.
+        }
+        pose proof (path_steps_consec ws W b x Hps Hbx) as Hadjbx.
+        (* Hadjbx : wire_adjacent ws b x *)
+        pose proof (path_steps_consec ws W ylast b Hps Hyb) as Hadyb.
+        (* Hadyb : wire_adjacent ws ylast b *)
+        pose proof (wire_adjacent_sym ws ylast b Hadyb) as Hadyb'.
+        (* Hadyb' : wire_adjacent ws b ylast *)
+        destruct a1 as [|z a1mid].
+        * (* a1 = nil: b is the head of the walk, hence b = u. *)
+          pose proof (walk_hd ws budget u u) as Hhd.
+          change (W = u :: tl W) in Hhd.
+          (* Hhd : W = u :: tl W *)
+          rewrite HeqW in Hhd. simpl in Hhd.
+          (* Hhd : b :: a2l ++ b :: c = u :: tl W *)
+          pose proof (f_equal (fun l : list nat => hd 0 l) Hhd) as Hbu.
+          simpl in Hbu.
+          (* Hbu : b = u *)
+          subst b.
+          (* u has two distinct neighbours x and ylast. *)
+          pose proof (two_adjacent_degree2 ws u x ylast Hadjbx Hadyb' Hxyl) as Hdeg2.
+          (* Hdeg2 : wire_degree ws u >= 2, contradicting Hdu : wire_degree ws u = 1. *)
+          exfalso.
+          rewrite Hdu in Hdeg2.
+          lia.
+        * (* a1 = z :: a1mid: b has a third neighbour, the last of a1. *)
+          set (a1l := z :: a1mid).
+          change (W = a1l ++ b :: a2l ++ b :: c) in HeqW.
+          assert (Ha1ne : a1l <> nil). { intro H. inversion H. }
+          destruct (exists_last Ha1ne) as [a1pre [zlast Heqa1l]].
+          (* Heqa1l : a1l = a1pre ++ zlast :: nil *)
+          assert (Hzb : consec_pair W zlast b).
+          {
+            exists a1pre, (a2l ++ b :: c).
+            rewrite HeqW. rewrite Heqa1l.
+            rewrite <- app_assoc.
+            simpl.
+            reflexivity.
+          }
+          pose proof (path_steps_consec ws W zlast b Hps Hzb) as Hadjzb.
+          (* Hadjzb : wire_adjacent ws zlast b *)
+          pose proof (wire_adjacent_sym ws zlast b Hadjzb) as Hadjzb'.
+          (* Hadjzb' : wire_adjacent ws b zlast *)
+          (* zlast (in a1l) is distinct from x and ylast (in a2l). *)
+          assert (Hzx : zlast <> x).
+          {
+            intro Hzxheq.
+            assert (Hzina1 : In zlast a1l).
+            { rewrite Heqa1l. apply in_or_app. right. apply in_eq. }
+            assert (Hzina2 : In zlast (b :: a2l)).
+            { rewrite Hzxheq. apply (in_cons b x a2l). apply in_eq. }
+            exfalso.
+            apply (NoDup_app_disjoint a1l (b :: a2l) zlast Hna12 Hzina1 Hzina2).
+          }
+          assert (Hzyl : zlast <> ylast).
+          {
+            intro Hzylheq.
+            assert (Hzina1 : In zlast a1l).
+            { rewrite Heqa1l. apply in_or_app. right. apply in_eq. }
+            assert (Hzina2 : In zlast (b :: a2l)).
+            { rewrite Hzylheq. apply (in_cons b ylast a2l).
+              rewrite Heqa2l. apply in_or_app. right. apply in_eq. }
+            exfalso.
+            apply (NoDup_app_disjoint a1l (b :: a2l) zlast Hna12 Hzina1 Hzina2).
+          }
+          (* b has three distinct neighbours zlast, x, ylast. *)
+          pose proof (three_adjacent_degree3 ws b zlast x ylast
+                       Hadjzb' Hadjbx Hadyb' Hzx Hzyl Hxyl) as Hdeg3.
+          (* Hdeg3 : wire_degree ws b >= 3, contradicting Hdeg b <= 2. *)
+          exfalso.
+          pose proof (Hdeg b) as HdegB.
+          lia.
+  }
+  (* NoDup W by classical logic. *)
+  destruct (classic (NoDup W)) as [Hnd | Hnn].
+  - exact Hnd.
+  - exfalso. apply Hcontra. exact Hnn.
+Qed.
+
+(** The reflexive-transitive closure of a symmetric relation is symmetric. *)
+Lemma rtc_sym {A : Type} (R : A -> A -> Prop) (Hsym : forall x y, R x y -> R y x) :
+  forall x y, rtc R x y -> rtc R y x.
+Proof.
+  intros x y Hrtc.
+  induction Hrtc as [ | x y Hy | x y0 z Hyz1 Hyz2 IH1 IH2].
+  - apply rtc_refl.
+  - apply rtc_step. apply Hsym. exact Hy.
+  - apply (rtc_trans R z y0 x). exact IH2. exact Hyz2.
+Qed.
+
+(** [wire_connected] is symmetric, since [wire_adjacent] is. *)
+Lemma wire_connected_sym (ws : list (nat * nat)) (u v : nat) :
+  wire_connected ws u v -> wire_connected ws v u.
+Proof.
+  intros H.
+  apply (rtc_sym (wire_adjacent ws) (fun x y Hxy => wire_adjacent_sym ws x y Hxy)).
+  exact H.
+Qed.
+
+(** Concatenating two walks that meet at a joint yields a walk: if [p1] and
+    [p2] are walks, [p1] ends where [p2] begins, then [p1 ++ tl p2] is a walk. *)
+Lemma path_steps_app (ws : list (nat * nat)) (p1 p2 : list nat) :
+  path_steps ws p1 -> path_steps ws p2 ->
+  p1 <> nil -> p2 <> nil ->
+  last p1 0 = hd 0 p2 ->
+  path_steps ws (p1 ++ tl p2).
+Proof.
+  revert p2.
+  induction p1 as [|z p1' IH]; intros p2 Hps1 Hps2 Hp1ne Hp2ne Hjl.
+  - exfalso. apply Hp1ne. reflexivity.
+  - destruct p1' as [|w p1''].
+    + (* p1 = z :: nil: p1 ++ tl p2 = z :: tl p2 = p2 (since hd 0 p2 = z). *)
+      assert (Heq : (z :: nil) ++ tl p2 = p2).
+      {
+        simpl.
+        destruct p2 as [|b p2'].
+        - exfalso. apply Hp2ne. reflexivity.
+        - assert (Hzb : z = b).
+          { simpl in Hjl. exact Hjl. }
+          subst b. reflexivity.
+      }
+      rewrite Heq. exact Hps2.
+    + (* p1 = z :: w :: p1'': p1 ++ tl p2 = z :: (w :: p1'' ++ tl p2). *)
+      destruct Hps1 as [Hzw Hps1rest].
+      split.
+      * exact Hzw.
+      * apply (IH p2).
+        -- exact Hps1rest.
+        -- exact Hps2.
+        -- intro Hx. inversion Hx.
+        -- exact Hp2ne.
+        -- exact Hjl.
+Qed.
+
+(** The last element of an append whose second part is a singleton-cons is the
+    last of that second part: [last (l1 ++ c :: l2) 0 = last (c :: l2) 0].
+    Used when splicing two walks at a joint. *)
+Lemma last_app_cons (l1 : list nat) (c : nat) (l2 : list nat) (Hl1 : l1 <> nil) :
+  last (l1 ++ c :: l2) 0 = last (c :: l2) 0.
+Proof.
+  induction l1 as [|x l1' IH].
+  - exfalso. apply Hl1. reflexivity.
+  - simpl.
+    destruct l1' as [|w l1''].
+    + simpl. reflexivity.
+    + simpl.
+      apply IH.
+      intro H. inversion H.
+Qed.
+
+(** The head of an append is the head of its first part (when that part is
+    nonempty): [hd d (l1 ++ l2) = hd d l1]. *)
+Lemma hd_app (l1 l2 : list nat) (d : nat) (Hl1 : l1 <> nil) :
+  hd d (l1 ++ l2) = hd d l1.
+Proof.
+  induction l1 as [|x l1' IH].
+  - exfalso. apply Hl1. reflexivity.
+  - simpl. reflexivity.
+Qed.
+
+(** A [wire_connected] pair [u, v] is joined by a walk from [u] to [v]: there
+    is a nonempty list [ps] of vertices, a valid walk, beginning at [u] and
+    ending at [v]. This extracts a concrete path from the relational
+    connectivity. *)
+Lemma rtc_path (ws : list (nat * nat)) (u v : nat) :
+  wire_connected ws u v ->
+  exists ps, ps <> nil /\ path_steps ws ps /\ hd 0 ps = u /\ last ps 0 = v.
+Proof.
+  intros Hrtc.
+  change (rtc (wire_adjacent ws) u v) in Hrtc.
+  induction Hrtc as [xu | x y Hy | x y0 z Hyz1 IH1 Hyz2 IH2].
+  - (* rtc_refl: u = v = xu; the one-vertex walk [xu] suffices. *)
+    exists (xu :: nil).
+    split.
+    + intro H. inversion H.
+    + split.
+      * apply I.
+      * split.
+        -- simpl. reflexivity.
+        -- simpl. reflexivity.
+  - (* rtc_step: u = x, v = y; the two-vertex walk [x, y] suffices. *)
+    exists (x :: y :: nil).
+    split.
+    + intro H. inversion H.
+    + split.
+      * simpl. split; [exact Hy | apply I].
+      * split.
+        -- simpl. reflexivity.
+        -- simpl. reflexivity.
+  - (* rtc_trans: u = x, v = z, middle y0; concatenate the two walks at y0. *)
+    destruct IH1 as [ps1 Hps1c].
+    destruct Hps1c as [Hps1ne Hps1c].
+    destruct Hps1c as [Hps1 Hps1c].
+    destruct Hps1c as [Hhd1 Hlast1].
+    destruct IH2 as [ps2 Hps2c].
+    destruct Hps2c as [Hps2ne Hps2c].
+    destruct Hps2c as [Hps2 Hps2c].
+    destruct Hps2c as [Hhd2 Hlast2].
+    exists (ps1 ++ tl ps2).
+    split.
+    + (* ps1 ++ tl ps2 <> nil. *)
+      intro H.
+      pose proof (f_equal (fun l : list nat => length l) H) as Hl.
+      rewrite length_app in Hl. simpl in Hl.
+      apply Hps1ne.
+      rewrite <- (length_zero_iff_nil ps1).
+      lia.
+    + (* path_steps /\ hd /\ last. *)
+      split.
+      * (* path_steps of the concatenation. *)
+        apply (path_steps_app ws ps1 ps2 Hps1 Hps2 Hps1ne Hps2ne).
+        change (last ps1 0 = hd 0 ps2).
+        rewrite Hlast1. rewrite <- Hhd2. reflexivity.
+      * (* hd /\ last. *)
+        split.
+        -- (* hd of the concatenation is x (hd_app, since ps1 <> nil). *)
+           rewrite (hd_app ps1 (tl ps2) 0 Hps1ne).
+           exact Hhd1.
+        -- (* last of the concatenation is z. *)
+           destruct ps2 as [|b ps2'];
+           [ exfalso; apply Hps2ne; reflexivity
+           | simpl;
+             destruct ps2' as [|c ps2''];
+             [ (* ps2' = nil: ps1 ++ nil = ps1; last ps1 0 = y0 = z. *)
+               rewrite app_nil_r;
+               simpl in Hhd2; simpl in Hlast2;
+               rewrite <- Hhd2 in Hlast1; rewrite Hlast2 in Hlast1; exact Hlast1
+             | (* ps2' = c :: ps2'': last (ps1 ++ c :: ps2'') 0 = last (c :: ps2'') 0 = z. *)
+               rewrite (last_app_cons ps1 c ps2'' Hps1ne); exact Hlast2 ] ].
+Qed.
+
+(** Every vertex of a walk that starts at a wire-end is itself a wire-end: the
+    walk only moves along wires, so it never leaves the set of wire-ends. *)
+Lemma walk_ends_in (ws : list (nat * nat)) :
+  forall budget prev cur,
+  In cur (nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))) ->
+  forall x, In x (walk ws budget prev cur) ->
+  In x (nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))).
+Proof.
+  induction budget as [|b IH]; intros prev cur Hcur x Hx.
+  - simpl in Hx.
+    destruct Hx as [Heq | Hnil].
+    + subst x. exact Hcur.
+    + inversion Hnil.
+  - destruct (next_ws ws prev cur) as [nxt | ] eqn:Hnxt.
+    + simpl in Hx. rewrite Hnxt in Hx. simpl in Hx.
+      destruct Hx as [Heq | Hrest].
+      * subst x. exact Hcur.
+      * exact (IH cur nxt (next_ws_in_ends ws prev cur nxt Hnxt) x Hrest).
+    + simpl in Hx. rewrite Hnxt in Hx. simpl in Hx.
+      destruct Hx as [Heq | Hnil].
+      * subst x. exact Hcur.
+      * inversion Hnil.
+Qed.
+
+(** A vertex of degree 1 is an end of one of its wires, hence one of the
+    (distinct) wire-ends. *)
+Lemma wire_degree1_in_ends (ws : list (nat * nat)) (u : nat) :
+  wire_degree ws u = 1 ->
+  In u (nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))).
+Proof.
+  intros Hdu.
+  set (P := fun w => Nat.eqb (fst w) u || Nat.eqb (snd w) u).
+  unfold wire_degree in Hdu.
+  change (length (filter P ws) = 1) in Hdu.
+  assert (Hne : filter P ws <> nil).
+  { intro H.
+    pose proof (f_equal (fun l : list (nat * nat) => length l) H) as Hl.
+    simpl in Hl. lia. }
+  destruct (exists_last Hne) as [w' [w Heqw]].
+  assert (Hwin : In w (filter P ws)).
+  { rewrite Heqw. apply in_or_app. right. apply in_eq. }
+  apply (proj1 (filter_In P w ws)) in Hwin as [Hw Hpw].
+  apply (proj1 (orb_true_iff (Nat.eqb (fst w) u) (Nat.eqb (snd w) u))) in Hpw as [Hfu | Hsu].
+  - apply (proj1 (Nat.eqb_eq (fst w) u)) in Hfu.
+    assert (Hin : In u (concat (map (fun p => fst p :: snd p :: nil) ws))).
+    { apply (In_concat_map (fun p => fst p :: snd p :: nil) ws w u).
+      - exact Hw.
+      - subst u. left. reflexivity. }
+    apply (nodup_In Nat.eq_dec) in Hin. exact Hin.
+  - apply (proj1 (Nat.eqb_eq (snd w) u)) in Hsu.
+    assert (Hin : In u (concat (map (fun p => fst p :: snd p :: nil) ws))).
+    { apply (In_concat_map (fun p => fst p :: snd p :: nil) ws w u).
+      - exact Hw.
+      - subst u. right. left. reflexivity. }
+    apply (nodup_In Nat.eq_dec) in Hin. exact Hin.
+Qed.
+
+(** Under a maximum degree of 2, a vertex with two distinct neighbours has no
+    other neighbour: a third would raise its degree to 3. *)
+Lemma maxdeg2_two_neighbours (ws : list (nat * nat))
+    (Hdeg : forall x, wire_degree ws x <= 2) (x y1 y2 : nat) :
+  wire_adjacent ws x y1 ->
+  wire_adjacent ws x y2 ->
+  y1 <> y2 ->
+  forall z, wire_adjacent ws x z -> z = y1 \/ z = y2.
+Proof.
+  intros H1 H2 H12 z Hz.
+  destruct (classic (z = y1)) as [Hz1 | Hz1].
+  - left. exact Hz1.
+  - destruct (classic (z = y2)) as [Hz2 | Hz2].
+    + right. exact Hz2.
+    + exfalso.
+      assert (H3 : wire_degree ws x >= 3).
+      { apply (three_adjacent_degree3 ws x y1 y2 z).
+        - exact H1.
+        - exact H2.
+        - exact Hz.
+        - exact H12.
+        - intro H. apply Hz1. symmetry. exact H.
+        - intro H. apply Hz2. symmetry. exact H. }
+      pose proof (Hdeg x) as Hdegx.
+      lia.
+Qed.
+
+(** The walk from a degree-1 vertex visits only distinct wire-ends, so it has
+    at most as many vertices as there are distinct wire-ends. In particular,
+    with budget [num_distinct_ends ws] it never stops from exhausting the
+    budget: it always stops at a dead end. *)
+Lemma walk_len_le_ends (ws : list (nat * nat)) (N : nat) (u : nat)
+    (Hdeg : forall x, wire_degree ws x <= 2) (Hdu : wire_degree ws u = 1) :
+  length (walk ws N u u) <= num_distinct_ends ws.
+Proof.
+  set (W := walk ws N u u).
+  set (ends := nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))).
+  assert (Hnd : NoDup W). { apply (walk_NoDup ws N u). exact Hdeg. exact Hdu. }
+  assert (Hin : incl W ends).
+  { intros x Hx.
+    apply (walk_ends_in ws N u u).
+    - exact (wire_degree1_in_ends ws u Hdu).
+    - exact Hx. }
+  assert (Hle : length W <= length ends).
+  { apply (NoDup_incl_length Hnd Hin). }
+  unfold num_distinct_ends.
+  exact Hle.
+Qed.
+
+(** Boundary crossing: if a list begins in [W] and ends outside [W], then some
+    two consecutive elements of the list straddle the boundary — the first in
+    [W], the next outside. *)
+Lemma list_boundary_crossing (p : list nat) (W : list nat) :
+  p <> nil ->
+  In (hd 0 p) W ->
+  ~ In (last p 0) W ->
+  exists a b pre post, p = pre ++ a :: b :: post /\ In a W /\ ~ In b W.
+Proof.
+  induction p as [|x rest IH]; intros Hne Hhd Hlast.
+  - exfalso. apply Hne. reflexivity.
+  - destruct rest as [|y rest'].
+    + (* x :: rest = [x]: hd 0 = last 0 = x, in W and not in W. *)
+      exfalso.
+      simpl in Hlast.
+      apply Hlast. exact Hhd.
+    + (* x :: rest = x :: y :: rest'. *)
+      destruct (classic (In y W)) as [HyW | HyW].
+      * (* y in W: the crossing (if any) lies in the tail. *)
+        assert (Hlastrest : last (y :: rest') 0 = last (x :: y :: rest') 0).
+        { simpl. reflexivity. }
+        assert (Hlastnotin : ~ In (last (y :: rest') 0) W).
+        { intro H. apply Hlast. rewrite <- Hlastrest. exact H. }
+        assert (Hrestne : y :: rest' <> nil). { intro H. inversion H. }
+        destruct (IH Hrestne HyW Hlastnotin) as [a [b [pre [post (Heq & HaW & HbW)]]]].
+        exists a, b, (x :: pre), post.
+        split; [rewrite Heq; simpl; reflexivity | split; [exact HaW | exact HbW]].
+      * (* y not in W: the crossing is x (in W) to y (not in W). *)
+        exists x, y, nil, rest'.
+        split; [simpl; reflexivity | split; [exact Hhd | exact HyW]].
+Qed.
+
+(** If [x] is in [W] but is not its head, then [x] has a predecessor in [W]. *)
+Lemma in_nothead_has_pred (W : list nat) (x : nat) :
+  In x W -> x <> hd 0 W -> exists pre a post, W = pre ++ a :: x :: post.
+Proof.
+  intros Hx Hxne.
+  apply in_split in Hx as [pre [post Heq]].
+  (* Heq : W = pre ++ x :: post *)
+  destruct (classic (pre = nil)) as [Hprenil | Hprene].
+  - (* pre = nil: W = x :: post, so hd 0 W = x, contradicting x <> hd 0 W. *)
+    exfalso.
+    subst pre.
+    rewrite Heq in Hxne. simpl in Hxne.
+    apply Hxne. reflexivity.
+  - (* pre <> nil: pre = pre2 ++ a' :: nil for some a' (its last element). *)
+    destruct (exists_last Hprene) as [pre2 [a' Heqpre]].
+    exists pre2, a', post.
+    rewrite Heq. rewrite Heqpre. rewrite <- app_assoc. simpl. reflexivity.
+Qed.
+
+(** If [x] is in [W] but is not its last element, then [x] has a successor in
+    [W]. *)
+Lemma in_notlast_has_succ (W : list nat) (x : nat) :
+  In x W -> x <> last W 0 -> exists pre post, W = pre ++ x :: post /\ post <> nil.
+Proof.
+  intros Hx Hxne.
+  apply in_split in Hx as [pre [post Heq]].
+  (* Heq : W = pre ++ x :: post *)
+  destruct (classic (post = nil)) as [Hpostnil | Hpostne].
+  - (* post = nil: W = pre ++ x :: nil, so last W 0 = x, contradicting x <> last W 0. *)
+    exfalso.
+    subst post.
+    assert (Hlast : last W 0 = x). { rewrite Heq. simpl. apply last_last. }
+    apply Hxne. symmetry. exact Hlast.
+  - exists pre, post. split; [rewrite Heq; reflexivity | exact Hpostne].
+Qed.
+
+(** A degree-1 vertex of the walk that is not the starting leaf must be the
+    walk's last element: if it were internal it would have two distinct
+    neighbours (its predecessor and successor), raising its degree to 2. *)
+Lemma walk_deg1_is_last (ws : list (nat * nat)) (N : nat) (u : nat)
+    (Hdeg : forall x, wire_degree ws x <= 2) (Hdu : wire_degree ws u = 1)
+    (x : nat) (Hx : In x (walk ws N u u)) (Hxne : x <> u) (Hdx : wire_degree ws x = 1) :
+  x = last (walk ws N u u) 0.
+Proof.
+  set (W := walk ws N u u).
+  change (x = last W 0).
+  destruct (classic (x = last W 0)) as [Hxlast | Hxne_last].
+  - exact Hxlast.
+  - (* Hxne_last : x <> last W 0; show x is internal, hence degree >= 2. *)
+    assert (Hhd : hd 0 W = u).
+    { change (hd 0 (walk ws N u u) = u).
+      rewrite (walk_hd ws N u u). simpl. reflexivity. }
+    assert (Hps : path_steps ws W). { apply (walk_steps ws N u u). }
+    change (In x (walk ws N u u)) in Hx.
+    apply in_split in Hx as [pre [post Heq]].
+    (* Heq : walk ws N u u = pre ++ x :: post *)
+    assert (Hprene : pre <> nil).
+    { intro H. subst pre.
+      assert (Hhd_x : hd 0 (walk ws N u u) = x).
+      { rewrite Heq. simpl. reflexivity. }
+      change (hd 0 (walk ws N u u) = u) in Hhd.
+      apply Hxne. exact (eq_trans (eq_sym Hhd_x) Hhd). }
+    assert (Hpostne : post <> nil).
+    { intro H. subst post.
+      assert (Hlast : last (walk ws N u u) 0 = x).
+      { rewrite Heq. apply last_last. }
+      change (x <> last (walk ws N u u) 0) in Hxne_last.
+      apply Hxne_last. symmetry. exact Hlast. }
+    (* pre is nonempty: x is not the head. *)
+    destruct (exists_last Hprene) as [pre2 [apred Heqpre]].
+    (* Heqpre : pre = pre2 ++ apred :: nil; apred is x's predecessor. *)
+    destruct post as [|asucc post2].
+    + (* post = nil: x is the last element, contradicting Hxne_last. *)
+      exfalso. apply Hpostne. reflexivity.
+    + (* post = asucc :: post2: asucc is x's successor. *)
+      assert (Hthree : three_consec (walk ws N u u) apred x asucc).
+      { exists pre2, post2.
+        rewrite Heq. rewrite Heqpre. rewrite <- app_assoc. simpl. reflexivity. }
+      pose proof (walk_no_backtrack ws N u u apred x asucc Hthree) as Hnb.
+      destruct Hnb as [_ [_ Hapred_asucc]].
+      assert (Hapred_adj : wire_adjacent ws apred x).
+      { apply (path_steps_consec ws (walk ws N u u) apred x).
+        - exact Hps.
+        - exists pre2, (asucc :: post2).
+          rewrite Heq. rewrite Heqpre. rewrite <- app_assoc. simpl. reflexivity. }
+      assert (Hasucc_adj : wire_adjacent ws x asucc).
+      { apply (path_steps_consec ws (walk ws N u u) x asucc).
+        - exact Hps.
+        - exists pre, post2. rewrite Heq. simpl. reflexivity. }
+      pose proof (wire_adjacent_sym ws apred x Hapred_adj) as Hx_apred_adj.
+      pose proof (two_adjacent_degree2 ws x apred asucc Hx_apred_adj Hasucc_adj Hapred_asucc) as Hdeg2.
+      exfalso.
+      lia.
+Qed.
+
+(** An endpoint of a wire is one of the (distinct) wire-ends: the search space
+    of [next_ws] contains every vertex a wire touches. *)
+Lemma wire_adjacent_in_ends (ws : list (nat * nat)) (u v : nat) :
+  wire_adjacent ws u v ->
+  In v (nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))).
+Proof.
+  intros H.
+  destruct H as [w [Hwin Hwo]].
+  assert (Hin : In v (concat (map (fun p => fst p :: snd p :: nil) ws))).
+  { apply (In_concat_map (fun p => fst p :: snd p :: nil) ws w v).
+    - exact Hwin.
+    - destruct Hwo as [Hwo1 | Hwo2].
+      + destruct Hwo1 as [Hf Hs].
+        subst v. right. left. reflexivity.
+      + destruct Hwo2 as [Hf Hs].
+        subst v. left. reflexivity. }
+  apply (nodup_In Nat.eq_dec) in Hin. exact Hin.
+Qed.
+
+(** A degree-1 vertex has at most one neighbour: two distinct neighbours would
+    be incident to two distinct wires, raising its degree to 2. *)
+Lemma deg1_unique_neighbour (ws : list (nat * nat)) (u : nat)
+    (Hdu : wire_degree ws u = 1) (x y : nat) :
+  wire_adjacent ws u x ->
+  wire_adjacent ws u y ->
+  x = y.
+Proof.
+  intros Hux Huy.
+  destruct (classic (x = y)) as [Hxy | Hxy].
+  - exact Hxy.
+  - exfalso.
+    assert (H2 : wire_degree ws u >= 2).
+    { apply (two_adjacent_degree2 ws u x y Hux Huy Hxy). }
+    lia.
+Qed.
+
+(** Removing the head of an append whose second part has at least two elements
+    removes it from the first part:
+    [tl (pre ++ p :: a :: nil) = tl pre ++ p :: a :: nil]. *)
+Lemma tl_app_cons2 (pre : list nat) (p a : nat) :
+  pre <> nil ->
+  tl (pre ++ p :: a :: nil) = tl pre ++ p :: a :: nil.
+Proof.
+  induction pre as [|x rest IH]; intros Hpre.
+  - exfalso. apply Hpre. reflexivity.
+  - simpl. reflexivity.
+Qed.
+
+(** The walk stops at its last vertex either because there is no forward
+    neighbour (a dead end) or because the budget is exhausted (the walk then
+    has [S N] vertices: one per step, plus the start). *)
+Lemma walk_last_stop (ws : list (nat * nat)) (N : nat) (prev cur : nat)
+    (p a : nat) (pre : list nat)
+    (Heq : walk ws N prev cur = pre ++ p :: a :: nil) :
+  next_ws ws p a = None \/ length (walk ws N prev cur) = S N.
+Proof.
+  revert Heq.
+  revert prev cur p a pre.
+  induction N as [|b IH]; intros prev cur p a pre Heq.
+  - (* N = 0: the walk is [cur], of length 1, but pre ++ p :: a :: nil has
+       length at least 2. *)
+    exfalso.
+    simpl in Heq.
+    pose proof (f_equal (fun l : list nat => length l) Heq) as Hl.
+    simpl in Hl.
+    rewrite length_app in Hl.
+    simpl in Hl.
+    lia.
+  - (* N = S b. *)
+    destruct (next_ws ws prev cur) as [nxt | ] eqn:Hnxt.
+    + (* Some nxt: the walk continues as [cur :: walk ws b cur nxt]. *)
+      simpl in Heq. rewrite Hnxt in Heq. simpl in Heq.
+      destruct pre as [|q pre'].
+      * (* pre = nil: cur = p, and the tail walk is [a :: nil]. *)
+        injection Heq as Hcur Htail. subst p.
+        (* Htail : walk ws b cur nxt = a :: nil *)
+        destruct b as [|b'].
+        -- (* b = 0: the walk took its only step; length W = 2 = S N. *)
+           right.
+           assert (Hl0 : walk ws (S 0) prev cur = cur :: nxt :: nil).
+           { simpl. rewrite Hnxt. simpl. reflexivity. }
+           rewrite Hl0. simpl. reflexivity.
+        -- (* b = S b': the tail walk stopped immediately at [nxt]. *)
+           destruct (next_ws ws cur nxt) as [nxt2 | ] eqn:Hnxt2.
+           --- (* Some nxt2: the tail walk is [nxt :: _], not [a :: nil]. *)
+               exfalso.
+               simpl in Htail.
+               rewrite Hnxt2 in Htail. simpl in Htail.
+               injection Htail as Hnxta Hwalknil.
+               assert (Hne : walk ws b' nxt nxt2 <> nil).
+               { intro H.
+                 rewrite (walk_hd ws b' nxt nxt2) in H.
+                 simpl in H. inversion H. }
+               apply Hne. exact Hwalknil.
+           --- (* None: the tail walk is [nxt :: nil], so a = nxt and
+                 next_ws ws p a = next_ws ws cur nxt = None. *)
+               simpl in Htail.
+               rewrite Hnxt2 in Htail. simpl in Htail.
+               injection Htail as Ha. subst a.
+               left. exact Hnxt2.
+      * (* pre = q :: pre': cur = q, and the tail walk is [pre' ++ p :: a :: nil]. *)
+        injection Heq as Hcur Htail. subst cur.
+        (* Htail : walk ws b q nxt = pre' ++ p :: a :: nil *)
+        apply (IH q nxt) in Htail as [Hnone | Hlen].
+        -- left. exact Hnone.
+        -- right.
+          assert (Hl0 : walk ws (S b) prev q = q :: walk ws b q nxt).
+          { simpl. rewrite Hnxt. simpl. reflexivity. }
+          rewrite Hl0. simpl.
+          rewrite Hlen.
+          reflexivity.
+    + (* None: the walk is [cur], of length 1, contradiction. *)
+      exfalso.
+      simpl in Heq. rewrite Hnxt in Heq. simpl in Heq.
+      pose proof (f_equal (fun l : list nat => length l) Heq) as Hl.
+      simpl in Hl.
+      rewrite length_app in Hl.
+      simpl in Hl.
+      lia.
+Qed.
+
+(** When the walk's length does not exceed its budget, the walk cannot have
+    stopped from exhausting the budget: it stopped at a dead end, so the last
+    vertex (with its predecessor in the walk) has no forward neighbour. *)
+Lemma walk_last_next_none (ws : list (nat * nat)) (N : nat) (prev cur : nat)
+    (p a : nat) (pre : list nat)
+    (Heq : walk ws N prev cur = pre ++ p :: a :: nil)
+    (Hlen : length (walk ws N prev cur) <= N) :
+  next_ws ws p a = None.
+Proof.
+  intros.
+  pose proof (walk_last_stop ws N prev cur p a pre Heq) as Hstop.
+  destruct Hstop as [Hnone | Hlen2].
+  - exact Hnone.
+  - exfalso.
+    lia.
+Qed.
+
+(** The walk from a degree-1 vertex, given a budget of [num_distinct_ends ws],
+    reaches every vertex connected to it. Under a maximum degree of 2 the walk
+    follows the unique path out of [u] and cannot stop before the end of the
+    component: a boundary crossing of the walk would put a neighbour of a walk
+    vertex outside the walk, which no position (head, internal, last) allows. *)
+Lemma walk_coverage (ws : list (nat * nat)) (u : nat)
+    (Hdeg : forall x, wire_degree ws x <= 2) (Hdu : wire_degree ws u = 1)
+    (v : nat) (Hv : wire_connected ws u v) :
+  In v (walk ws (num_distinct_ends ws) u u).
+Proof.
+  set (N := num_distinct_ends ws).
+  set (W := walk ws N u u).
+  change (In v W).
+  destruct (classic (In v W)) as [HvW | HvW].
+  - exact HvW.
+  - (* v not in W: the path from u to v crosses the boundary of W, but no
+       vertex of W has a neighbour outside W. *)
+    assert (Hps : exists ps, ps <> nil /\ path_steps ws ps /\ hd 0 ps = u /\ last ps 0 = v).
+    { apply (rtc_path ws u v). exact Hv. }
+    destruct Hps as [ps [Hpsne [Hpsps [Hhdps Hlastps]]]].
+    assert (HhdW : hd 0 W = u).
+    { change (hd 0 (walk ws N u u) = u).
+      rewrite (walk_hd ws N u u). simpl. reflexivity. }
+    assert (Huin : In u W).
+    { change (In u (walk ws N u u)).
+      rewrite (walk_hd ws N u u). left. reflexivity. }
+    assert (Hcross : exists a b pre post, ps = pre ++ a :: b :: post /\ In a W /\ ~ In b W).
+    { apply (list_boundary_crossing ps W).
+      - exact Hpsne.
+      - rewrite Hhdps. change (In u (walk ws N u u)).
+        rewrite (walk_hd ws N u u). left. reflexivity.
+      - intro H. apply HvW. rewrite Hlastps in H. exact H. }
+    destruct Hcross as [a [b [pre [post (Hpsab & HaW & HbW)]]]].
+    assert (Hab : wire_adjacent ws a b).
+    { apply (path_steps_consec ws ps a b).
+      - exact Hpsps.
+      - exists pre, post. exact Hpsab. }
+    assert (Hps : path_steps ws W).
+    { change (path_steps ws (walk ws N u u)). apply (walk_steps ws N u u). }
+    assert (Hnd : NoDup W).
+    { apply (walk_NoDup ws N u). exact Hdeg. exact Hdu. }
+    (* a is in W; case-split on its position in W. *)
+    destruct (classic (a = hd 0 W)) as [Hahead | Hahead].
+    + (* a = hd W = u: b is a neighbour of u, but u's only neighbour (other
+         than itself) is the walk's first step, which lies in W. *)
+      rewrite HhdW in Hahead.
+      subst a.
+      assert (Hub : u <> b).
+      { intro H. subst b. apply HbW. exact Huin. }
+      apply in_split in Huin as [preu [postu Hequ]].
+      (* Hequ : W = preu ++ u :: postu; u = hd W, so preu = nil. *)
+      assert (Hupreu : ~ In u preu).
+      { intro H.
+        assert (Hnd' : NoDup (preu ++ u :: postu)).
+        { rewrite <- Hequ. exact Hnd. }
+        apply (NoDup_remove_2 preu postu u Hnd').
+        apply in_or_app. left. exact H. }
+      assert (Hprenil : preu = nil).
+      { destruct preu as [|p preu'].
+        - reflexivity.
+        - assert (Hhdpre : hd 0 W = p).
+          { rewrite Hequ. simpl. reflexivity. }
+          rewrite Hhdpre in HhdW.
+          exfalso.
+          apply Hupreu.
+          rewrite HhdW. left. reflexivity. }
+      subst preu.
+      (* Hequ : W = u :: postu. *)
+      destruct (classic (postu = nil)) as [Hpostnil | Hpostne].
+      * (* W = [u]: the walk stopped at u immediately, so next_ws ws u u = None. *)
+        assert (HNpos : N > 0).
+        { unfold N. unfold num_distinct_ends.
+          pose proof (wire_degree1_in_ends ws u Hdu) as Hin.
+          destruct (nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))) as [|x xs].
+          - exfalso.
+            inversion Hin.
+          - simpl. lia. }
+        assert (Hnone : next_ws ws u u = None).
+        { destruct N as [|N'].
+          - exfalso. lia.
+          - assert (Hwalk : walk ws (S N') u u = u :: nil).
+            { change (W = u :: nil).
+              rewrite Hequ. subst postu. simpl. reflexivity. }
+            destruct (next_ws ws u u) as [nxt | ] eqn:Hnxt.
+            ++ exfalso.
+               change (match (next_ws ws u u) with
+                       | None => u :: nil
+                       | Some nxt' => u :: walk ws N' u nxt'
+                       end = u :: nil) in Hwalk.
+               rewrite Hnxt in Hwalk. simpl in Hwalk.
+               injection Hwalk as Hwalknil.
+               assert (Hne : walk ws N' u nxt <> nil).
+               { intro H.
+                 rewrite (walk_hd ws N' u nxt) in H.
+                 simpl in H. inversion H. }
+               apply Hne. exact Hwalknil.
+            ++ reflexivity. }
+        (* b satisfies the next_ws predicate at (u, u), so next_ws <> None. *)
+        set (ends := nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))).
+        set (P := fun x =>
+          classic_bool (wire_adjacent ws u x)
+          && negb (Nat.eqb x u)
+          && negb (Nat.eqb x u)).
+        assert (Hbends : In b ends).
+        { apply (wire_adjacent_in_ends ws u b). exact Hab. }
+        assert (Hbp : P b = true).
+        { unfold P.
+          assert (Hconn : classic_bool (wire_adjacent ws u b) = true).
+          { apply (proj2 (classic_bool_spec (wire_adjacent ws u b))). exact Hab. }
+          assert (Hnu : negb (Nat.eqb b u) = true).
+          { apply (proj2 (negb_true_iff (Nat.eqb b u))).
+            destruct (Nat.eqb b u) eqn:Hqb.
+            - exfalso. apply Hub. apply (proj1 (Nat.eqb_eq b u)) in Hqb.
+              symmetry. exact Hqb.
+            - reflexivity. }
+          rewrite Hconn, Hnu. simpl. reflexivity. }
+        assert (Hsome : next_ws ws u u <> None).
+        { unfold next_ws. simpl.
+          apply (find_first_exists_notNone ends P).
+          exists b. split; [exact Hbends | exact Hbp]. }
+        exfalso.
+        apply Hsome. exact Hnone.
+      * (* W = u :: s' :: rest': the walk moved to s', u's neighbour. *)
+        destruct postu as [|s' rest'].
+        -- (* postu = nil contradicts Hpostne. *)
+           exfalso. apply Hpostne. reflexivity.
+        -- (* postu = s' :: rest'. *)
+           assert (Hus : wire_adjacent ws u s').
+           { apply (path_steps_consec ws W u s').
+             - exact Hps.
+             - exists nil, rest'.
+               rewrite Hequ. simpl. reflexivity. }
+           (* b and s' are both neighbours of u; u has degree 1, so b = s'. *)
+           assert (Hbs : b = s').
+           { apply (deg1_unique_neighbour ws u Hdu b s').
+             - exact Hab.
+             - exact Hus. }
+           subst b.
+           exfalso. apply HbW.
+           rewrite Hequ. simpl.
+           simpl. right. simpl. left. reflexivity.
+    + (* a <> hd W. *)
+      destruct (classic (a = last W 0)) as [Halast | Halast].
+      * (* a = last W: the walk's dead end. *)
+        assert (HWnd : W <> nil).
+        { intro H.
+          rewrite H in HaW. simpl in HaW. exact HaW. }
+        destruct (exists_last HWnd) as [l' [a' HeqW]].
+        (* HeqW : W = l' ++ a' :: nil; a' is the last element of W. *)
+        assert (Ha'a : a' = a).
+        { assert (Hla : last W 0 = a').
+          { rewrite HeqW. apply last_last. }
+          exact (eq_trans (eq_sym Hla) (eq_sym Halast)). }
+        subst a'.
+        (* HeqW : W = l' ++ a :: nil *)
+        assert (Hl'ne : l' <> nil).
+        { intro H.
+          subst l'.
+          rewrite HeqW in Hahead.
+          simpl in Hahead.
+          apply Hahead. reflexivity. }
+        destruct (exists_last Hl'ne) as [l'' [p Heql']].
+        (* Heql' : l' = l'' ++ p :: nil; p is a's predecessor in W. *)
+        assert (HeqW2 : W = l'' ++ p :: a :: nil).
+        { rewrite HeqW. rewrite Heql'. rewrite <- app_assoc. simpl. reflexivity. }
+        (* p ~ a: consecutive in W. *)
+        assert (Hpa : wire_adjacent ws p a).
+        { apply (path_steps_consec ws W p a).
+          - exact Hps.
+          - exists l'', nil.
+            rewrite HeqW2. simpl. reflexivity. }
+        (* b ~ a, b <> p (b not in W, p in W), b <> a (b not in W, a in W). *)
+        assert (Hpb : p <> b).
+        { intro H.
+          subst b.
+          apply HbW.
+          rewrite HeqW2.
+          apply in_or_app. right. apply in_eq. }
+        assert (Hba : b <> a).
+        { intro H.
+          subst b.
+          apply HbW.
+          rewrite HeqW2.
+          apply in_or_app. right. apply in_cons. left. reflexivity. }
+        (* b satisfies the next_ws predicate at (p, a), so the walk could not
+           have stopped at a from a dead end. *)
+        set (ends := nodup_nat (concat (map (fun q => fst q :: snd q :: nil) ws))).
+        set (P := fun x =>
+          classic_bool (wire_adjacent ws a x)
+          && negb (Nat.eqb x p)
+          && negb (Nat.eqb x a)).
+        assert (Hbends : In b ends).
+        { apply (wire_adjacent_in_ends ws a b). exact Hab. }
+        assert (Hbp : P b = true).
+        { unfold P.
+          assert (Hconn : classic_bool (wire_adjacent ws a b) = true).
+          { apply (proj2 (classic_bool_spec (wire_adjacent ws a b))). exact Hab. }
+          assert (Hnp : negb (Nat.eqb b p) = true).
+          { apply (proj2 (negb_true_iff (Nat.eqb b p))).
+            destruct (Nat.eqb b p) eqn:Hqb.
+            - exfalso. apply Hpb. apply (proj1 (Nat.eqb_eq b p)) in Hqb. symmetry. exact Hqb.
+            - reflexivity. }
+          assert (Hna : negb (Nat.eqb b a) = true).
+          { apply (proj2 (negb_true_iff (Nat.eqb b a))).
+            destruct (Nat.eqb b a) eqn:Hqb.
+            - exfalso. apply Hba. apply (proj1 (Nat.eqb_eq b a)) in Hqb. exact Hqb.
+            - reflexivity. }
+          rewrite Hconn, Hnp, Hna. simpl. reflexivity. }
+        assert (Hsome : next_ws ws p a <> None).
+        { unfold next_ws. simpl.
+          apply (find_first_exists_notNone ends P).
+          exists b. split; [exact Hbends | exact Hbp]. }
+        (* But the walk stopped at a: with budget num_distinct_ends it cannot
+           have exhausted the budget, so it stopped at a dead end. *)
+        assert (Hlen : length W <= N).
+        { change (length (walk ws N u u) <= num_distinct_ends ws).
+          apply (walk_len_le_ends ws N u).
+          - exact Hdeg.
+          - exact Hdu. }
+        assert (Hnone : next_ws ws p a = None).
+        { change (walk ws N u u = l'' ++ p :: a :: nil) in HeqW2.
+          apply (walk_last_next_none ws N u u p a l'').
+          - exact HeqW2.
+          - exact Hlen. }
+        exfalso.
+        apply Hsome. exact Hnone.
+      * (* a is internal: a <> hd W and a <> last W. *)
+        apply in_split in HaW as [prei [posti Heqi]].
+        (* Heqi : W = prei ++ a :: posti *)
+        assert (Hprene : prei <> nil).
+        { intro H.
+          subst prei.
+          rewrite Heqi in Hahead. simpl in Hahead.
+          apply Hahead. reflexivity. }
+        assert (Hpostne : posti <> nil).
+        { intro H.
+          subst posti.
+          rewrite Heqi in Halast.
+          rewrite (last_app_cons prei a nil Hprene) in Halast.
+          simpl in Halast.
+          apply Halast. reflexivity. }
+        (* a is internal: predecessor and successor. *)
+        destruct (exists_last Hprene) as [pre2 [apred Heqpre]].
+        (* Heqpre : prei = pre2 ++ apred :: nil *)
+        destruct posti as [|asucc post2].
+        -- (* posti = nil contradicts Hpostne. *)
+           exfalso. apply Hpostne. reflexivity.
+        -- (* posti = asucc :: post2: asucc is a's successor. *)
+        assert (Hthree : three_consec W apred a asucc).
+        { exists pre2, post2.
+          rewrite Heqi. rewrite Heqpre. rewrite <- app_assoc. simpl. reflexivity. }
+        pose proof (walk_no_backtrack ws N u u apred a asucc Hthree) as Hnb.
+        destruct Hnb as [_ [_ Hapred_asucc]].
+        assert (Hapred_a : wire_adjacent ws apred a).
+        { apply (path_steps_consec ws W apred a).
+          - exact Hps.
+          - exists pre2, (asucc :: post2).
+            rewrite Heqi. rewrite Heqpre. rewrite <- app_assoc. simpl. reflexivity. }
+        assert (Hasucc_a : wire_adjacent ws a asucc).
+        { apply (path_steps_consec ws W a asucc).
+          - exact Hps.
+          - exists prei, post2. rewrite Heqi. simpl. reflexivity. }
+        pose proof (wire_adjacent_sym ws apred a Hapred_a) as Ha_apred.
+        (* Under max degree 2, a's only neighbours are apred and asucc. *)
+        pose proof (maxdeg2_two_neighbours ws Hdeg a apred asucc Ha_apred Hasucc_a Hapred_asucc) as Honly.
+        destruct (Honly b Hab) as [Hbapred | Hbasucc].
+        --- (* b = apred, in W. *)
+           exfalso. apply HbW.
+           rewrite Heqi. rewrite Heqpre. rewrite <- app_assoc. simpl.
+           apply in_or_app. right. simpl. left. symmetry. exact Hbapred.
+        --- (* b = asucc, in W. *)
+           exfalso. apply HbW.
+           rewrite Heqi.
+           apply in_or_app. right. simpl. right. simpl. left. symmetry. exact Hbasucc.
+Qed.
+
+(** In the walk from a degree-1 vertex, there is at most one degree-1 vertex
+    other than the start: any such vertex must be the walk's last element, and
+    the last element is unique. *)
+Lemma unique_leaf (ws : list (nat * nat)) (u : nat)
+    (Hdeg : forall x, wire_degree ws x <= 2) (Hdu : wire_degree ws u = 1)
+    (v w : nat)
+    (Hv : In v (walk ws (num_distinct_ends ws) u u))
+    (Hw : In w (walk ws (num_distinct_ends ws) u u))
+    (Hvu : v <> u)
+    (Hwu : w <> u)
+    (Hdv : wire_degree ws v = 1)
+    (Hdw : wire_degree ws w = 1) :
+  v = w.
+Proof.
+  set (W := walk ws (num_distinct_ends ws) u u).
+  change (In v W) in Hv.
+  change (In w W) in Hw.
+  assert (Hvl : v = last W 0).
+  { apply (walk_deg1_is_last ws (num_distinct_ends ws) u Hdeg Hdu v).
+    - exact Hv.
+    - exact Hvu.
+    - exact Hdv. }
+  assert (Hwl : w = last W 0).
+  { apply (walk_deg1_is_last ws (num_distinct_ends ws) u Hdeg Hdu w).
+    - exact Hw.
+    - exact Hwu.
+    - exact Hdw. }
+  subst v.
+  symmetry. exact Hwl.
+Qed.
+
+(** Characterization of the wires emitted by [wire_tr_reduct] (the converse of
+    [wire_tr_reduct_canonical]): an emitted pair [(a, b)] satisfies [a < b],
+    both ends have degree 1, and the ends are [wire_connected]. Together with
+    [wire_tr_reduct_canonical] this pins down the output exactly: it is the set
+    of canonical pairs of connected degree-1 vertices. *)
+Lemma wire_tr_reduct_char (ws : list (nat * nat)) (a b : nat) :
+  In (a, b) (wire_tr_reduct ws) ->
+  a < b /\ wire_degree ws a = 1 /\ wire_degree ws b = 1 /\ wire_connected ws a b.
+Proof.
+  intros H.
+  unfold wire_tr_reduct in H.
+  simpl in H.
+  apply in_flat_map in H as [u [Hu Hv]].
+  apply in_map_iff in Hv as [v [Hvpe Hvf]].
+  injection Hvpe as Ha Hb. subst a b.
+  apply filter_In in Hvf as [Hvend Hpred].
+  (* Hpred : (Nat.ltb u v) && (Nat.eqb (wire_degree ws u) 1)
+              && (Nat.eqb (wire_degree ws v) 1)
+              && (classic_bool (wire_connected ws u v)) = true.
+     [&&] is left-associative, so peel off the last operand first. *)
+  apply (proj1 (andb_true_iff _ _)) in Hpred as [Hmid HD].
+  apply (proj1 (andb_true_iff _ _)) in Hmid as [HAB HC].
+  apply (proj1 (andb_true_iff _ _)) in HAB as [HA HB].
+  (* HA : Nat.ltb u v = true. HB : Nat.eqb (wire_degree ws u) 1 = true.
+     HC : Nat.eqb (wire_degree ws v) 1 = true.
+     HD : classic_bool (wire_connected ws u v) = true. *)
+  split.
+  - apply Nat.ltb_lt in HA. exact HA.
+  - split.
+    + apply (proj1 (Nat.eqb_eq _ _)) in HB. exact HB.
+    + split.
+      * apply (proj1 (Nat.eqb_eq _ _)) in HC. exact HC.
+      * apply (proj1 (classic_bool_spec _)) in HD. exact HD.
+Qed.
+
+(** Generalised [NoDup] fact behind [tr_reduct_nodup]. The block for a vertex
+    [u] is [map (fun v => (u, v)) (filter (fun v => P u v) E)]: pairs [(u, v)]
+    with [v] drawn from a fixed ambient list [E]. The [flat_map] ranges over a
+    (possibly different) list [D] of first components. The block for [u] depends
+    only on [E], not on [D], which is what makes the induction on [D] go
+    through: the tail blocks are unchanged when the head is peeled off. The
+    result is [NoDup] because (i) each block is an injective [map] over a
+    [NoDup] filter, (ii) the tail is [NoDup] by the induction hypothesis, and
+    (iii) the head block is disjoint from the tail: an element of the head block
+    has first component [u], while an element of the tail has first component in
+    [D'], and [u] is not in [D'] (by [NoDup D]). *)
+Lemma tr_reduct_nodup_aux (P : nat -> nat -> bool) (E D : list nat)
+      (HndE : NoDup E) (HndD : NoDup D)
+      (Hsub : forall u, In u D -> In u E) :
+  NoDup (flat_map (fun u => map (fun v => (u, v)) (filter (fun v => P u v) E)) D).
+Proof.
+  induction D as [|u D' IH]; simpl.
+  - apply NoDup_nil.
+  - apply NoDup_app.
+    + (* The head block is [NoDup]: an injective [map] over a [NoDup] filter. *)
+      apply (@NoDup_map_NoDup_ForallPairs nat (nat * nat) (fun v => (u, v)) (filter (fun v => P u v) E)).
+      * intros v1 v2 _ _. intro Heq. injection Heq as H. exact H.
+      * apply NoDup_filter. exact HndE.
+    + (* The tail is [NoDup] by the induction hypothesis. *)
+      apply IH.
+      * exact (proj2 ((proj1 (NoDup_cons_iff u D')) HndD)).
+      * intros u0 Hu0. apply Hsub. right. exact Hu0.
+    + (* The head block is disjoint from the tail: an element of the head block
+         has first component [u]; an element of the tail has first component in
+         [D']; but [u] is not in [D']. *)
+      intros x Hx Hx'.
+      apply (proj1 (in_map_iff (fun v => (u, v)) (filter (fun v => P u v) E) x)) in Hx as [v [Hxv HvE]].
+      apply (proj1 (in_flat_map (fun u => map (fun v => (u, v)) (filter (fun v => P u v) E)) D' x)) in Hx' as [u0 [Hu0D Hx'u0]].
+      apply (proj1 (in_map_iff (fun v => (u0, v)) (filter (fun v => P u0 v) E) x)) in Hx'u0 as [v' [Hx'v' Hv'E]].
+      subst x.
+      injection Hx'v' as Hueq Hveq.
+      subst u0.
+      exfalso.
+      apply (proj1 ((proj1 (NoDup_cons_iff u D')) HndD)).
+      exact Hu0D.
+Qed.
+
+(** The output of [wire_tr_reduct] is [NoDup]: no pair is emitted twice. This is
+    [tr_reduct_nodup_aux] with the ambient list [E] and the first-component list
+    [D] both instantiated to the [NoDup] list of distinct wire-ends. *)
+Lemma tr_reduct_nodup (ws : list (nat * nat)) : NoDup (wire_tr_reduct ws).
+Proof.
+  set (out := wire_tr_reduct ws).
+  unfold out.
+  set (D := nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))).
+  set (P := fun (u v : nat) =>
+    (Nat.ltb u v)
+    && (Nat.eqb (wire_degree ws u) 1)
+    && (Nat.eqb (wire_degree ws v) 1)
+    && (classic_bool (wire_connected ws u v))).
+  change (NoDup (flat_map (fun u => map (fun v => (u, v)) (filter (fun v => P u v) D)) D)).
+  apply (tr_reduct_nodup_aux P D D).
+  - apply NoDup_nodup.
+  - apply NoDup_nodup.
+  - intros u Hu. exact Hu.
+Qed.
+
+(** In a graph of maximum degree 2, two distinct degree-1 vertices that are both
+    connected to a fixed degree-1 vertex [u] coincide: the connected component
+    of [u] is a path, and a path has at most two degree-1 endpoints, so there is
+    at most one degree-1 vertex (other than [u]) in [u]'s component. This is
+    [unique_leaf] restated in terms of [wire_connected] (via [walk_coverage]). *)
+Lemma deg1_same_component_unique (ws : list (nat * nat))
+    (Hdeg : forall x, wire_degree ws x <= 2) (u v w : nat)
+    (Hdu : wire_degree ws u = 1) (Hdv : wire_degree ws v = 1) (Hdw : wire_degree ws w = 1)
+    (Huv : wire_connected ws u v) (Huw : wire_connected ws u w)
+    (Hvu : v <> u) (Hwu : w <> u) :
+  v = w.
+Proof.
+  apply (unique_leaf ws u Hdeg Hdu v w).
+  - apply (walk_coverage ws u Hdeg Hdu v). exact Huv.
+  - apply (walk_coverage ws u Hdeg Hdu w). exact Huw.
+  - exact Hvu.
+  - exact Hwu.
+  - exact Hdv.
+  - exact Hdw.
+Qed.
+
+(** Two distinct wires emitted by [wire_tr_reduct] (under a maximum degree of 2)
+    share no end. If an end [a] of [(u1, v1)] were also an end of [(u2, v2)], the
+    degree-1 / connectivity characterization ([wire_tr_reduct_char]) together with
+    [deg1_same_component_unique] would force the two wires to coincide. The four
+    cases are which end of the first wire equals which end of the second. *)
+Lemma block_disjoint (ws : list (nat * nat))
+    (Hdeg : forall x, wire_degree ws x <= 2)
+    (p p' : nat * nat)
+    (Hp : In p (wire_tr_reduct ws)) (Hp' : In p' (wire_tr_reduct ws)) (Hne : p <> p') :
+  forall a, In a (fst p :: snd p :: nil) -> ~ In a (fst p' :: snd p' :: nil).
+Proof.
+  destruct p as [u1 v1]. destruct p' as [u2 v2].
+  apply (wire_tr_reduct_char ws u1 v1) in Hp as [H11 [Hd11 [Hd12 Hc1]]].
+  apply (wire_tr_reduct_char ws u2 v2) in Hp' as [H21 [Hd21 [Hd22 Hc2]]].
+  intro a. intros Ha1 Ha2.
+  simpl in Ha1, Ha2.
+  destruct Ha1 as [Ha1u | Ha1v].
+  - (* a = u1 *)
+    subst a.
+    destruct Ha2 as [Ha2u | Ha2v].
+    + (* a = u1 = u2: v1 and v2 are both the unique other degree-1 end of
+         u1's component, so v1 = v2 and the wires coincide. *)
+      subst u2.
+      assert (Hv1ne : v1 <> u1). { intro H. subst v1. lia. }
+      assert (Hv2ne : v2 <> u1). { intro H. subst v2. lia. }
+      assert (Hv12 : v1 = v2).
+      { apply (deg1_same_component_unique ws Hdeg u1 v1 v2).
+        - exact Hd11.
+        - exact Hd12.
+        - exact Hd22.
+        - exact Hc1.
+        - exact Hc2.
+        - exact Hv1ne.
+        - exact Hv2ne. }
+      subst v2.
+      exfalso. apply Hne. reflexivity.
+    + (* a = u1 = v2: u2, u1, v1 are three degree-1 vertices in a chain
+         u2 ~ u1 ~ v1, forcing u2 = v1 and hence u2 < u1 < v1 = u2. *)
+      destruct Ha2v as [Ha2v_eq | Hnil2].
+      * subst v2.
+        assert (Hu2ne : u2 <> u1). { intro H. subst u2. lia. }
+        assert (Hv1ne : v1 <> u1). { intro H. subst v1. lia. }
+        assert (Hu2v1 : u2 = v1).
+        { apply (deg1_same_component_unique ws Hdeg u1 u2 v1).
+          - exact Hd11.
+          - exact Hd21.
+          - exact Hd12.
+          - apply (wire_connected_sym ws u2 u1). exact Hc2.
+          - exact Hc1.
+          - exact Hu2ne.
+          - exact Hv1ne. }
+        subst u2.
+        exfalso. lia.
+      * inversion Hnil2.
+  - (* a = v1 *)
+    destruct Ha1v as [Ha1v_eq | Hnil1].
+    + subst a.
+      destruct Ha2 as [Ha2u | Ha2v].
+      * (* a = v1 = u2: u1, u2, v2 are three degree-1 vertices in a chain
+           u1 ~ u2 ~ v2, forcing u1 = v2 and hence u1 < u2 < v2 = u1. *)
+        subst u2.
+        assert (Hu1ne : u1 <> v1). { intro H. subst u1. lia. }
+        assert (Hv2ne : v2 <> v1). { intro H. subst v2. lia. }
+        assert (Hu1v2 : u1 = v2).
+        { apply (deg1_same_component_unique ws Hdeg v1 u1 v2).
+          - exact Hd12.
+          - exact Hd11.
+          - exact Hd22.
+          - apply (wire_connected_sym ws u1 v1). exact Hc1.
+          - exact Hc2.
+          - exact Hu1ne.
+          - exact Hv2ne. }
+        subst u1.
+        exfalso. lia.
+      * (* a = v1 = v2: u1 and u2 are both the unique other degree-1 end of
+           v1's component, so u1 = u2 and the wires coincide. *)
+        destruct Ha2v as [Ha2v_eq | Hnil2].
+        -- subst v2.
+           assert (Hu1ne : u1 <> v1). { intro H. subst u1. lia. }
+           assert (Hu2ne : u2 <> v1). { intro H. subst u2. lia. }
+           assert (Hu12 : u1 = u2).
+           { apply (deg1_same_component_unique ws Hdeg v1 u1 u2).
+             - exact Hd12.
+             - exact Hd11.
+             - exact Hd21.
+             - apply (wire_connected_sym ws u1 v1). exact Hc1.
+             - apply (wire_connected_sym ws u2 v1). exact Hc2.
+             - exact Hu1ne.
+             - exact Hu2ne. }
+           subst u2.
+           exfalso. apply Hne. reflexivity.
+        -- inversion Hnil2.
+    + inversion Hnil1.
+Qed.
+
+(** Ordered pairwise disjointness of a mapped list (a general list fact used by
+    [wire_tr_reduct_wf]): if [l] has no duplicates and the blocks [f a] of
+    distinct elements of [l] are disjoint, then the blocks of [map f l] are
+    pairwise disjoint in the ordered sense ([ForallOrdPairs]). *)
+Lemma ForallOrdPairs_map_disjoint [A B] (f : A -> list B) (l : list A)
+    (Hnd : NoDup l)
+    (Hdisj : forall a b, In a l -> In b l -> a <> b -> forall x, In x (f a) -> ~ In x (f b)) :
+  ForallOrdPairs (fun l1 l2 => forall a, In a l1 -> ~ In a l2) (map f l).
+Proof.
+  set (R := fun (l1 l2 : list B) => forall a, In a l1 -> ~ In a l2).
+  change (ForallOrdPairs R (map f l)).
+  induction l as [|a l IH]; simpl.
+  - apply FOP_nil.
+  - apply FOP_cons.
+    + (* Forall (R (f a)) (map f l) *)
+      apply (proj2 (@Forall_forall (list B) (R (f a)) (map f l))).
+      intro b. intro Hb.
+      apply (proj1 (in_map_iff f l b)) in Hb as [b' [Hbfb Hbin]].
+      rewrite <- Hbfb.
+      intro x. intro Hx. intro Hxb.
+      assert (Hne : a <> b').
+      { intro H. subst b'.
+        apply (proj1 ((proj1 (NoDup_cons_iff a l)) Hnd)).
+        exact Hbin. }
+      exact ((Hdisj a b' (or_introl eq_refl) (or_intror Hbin) Hne x Hx) Hxb).
+    + (* ForallOrdPairs R (map f l) *)
+      apply IH.
+      * exact (proj2 ((proj1 (NoDup_cons_iff a l)) Hnd)).
+      * intros a0 b Ha0 Hb Hne x Hx.
+        exact (Hdisj a0 b (or_intror Ha0) (or_intror Hb) Hne x Hx).
+Qed.
+
+(** Well-definedness of the transitive reduction: under a maximum degree of 2,
+    the flattened ends of the emitted wires are [NoDup] — no end is shared by two
+    emitted wires and no emitted wire is a self-loop. Each emitted block
+    [(u, v)] has [u < v] (so [u <> v]), and distinct emitted blocks are disjoint
+    ([block_disjoint]). *)
+Lemma wire_tr_reduct_wf (ws : list (nat * nat))
+    (Hdeg : forall x, wire_degree ws x <= 2) :
+  NoDup (concat (map (fun p => fst p :: snd p :: nil) (wire_tr_reduct ws))).
+Proof.
+  set (out := wire_tr_reduct ws).
+  set (block := fun p => fst p :: snd p :: nil).
+  change (NoDup (concat (map block out))).
+  apply NoDup_concat.
+  - (* Each block is [NoDup]: [u < v] so [u <> v]. *)
+    apply (proj2 (@Forall_forall (list nat) (@NoDup nat) (map block out))).
+    intro b'. intro Hb'.
+    apply (proj1 (in_map_iff block out b')) in Hb' as [p [Hb'p' Hp'in]].
+    rewrite <- Hb'p'.
+    destruct p as [u v].
+    apply (wire_tr_reduct_char ws u v) in Hp'in as [Huv [Hdu [Hdv Hconn]]].
+    simpl.
+    apply (proj2 (NoDup_cons_iff u (v :: nil))).
+    split.
+    + intro H. destruct H as [Huv_eq | Hnil].
+      * subst u. lia.
+      * inversion Hnil.
+    + apply NoDup_cons.
+      * intro H. inversion H.
+      * apply NoDup_nil.
+  - (* Distinct blocks are disjoint. *)
+    apply (ForallOrdPairs_map_disjoint block out).
+    + apply tr_reduct_nodup.
+    + intros p q Hp Hq Hne x Hx.
+      pose proof (block_disjoint ws Hdeg p q) Hp Hq Hne x Hx as Hc.
+      exact Hc.
+Qed.
+
+(** A [NoDup] list contains any given element at most once (counted with
+    [count_occ]). A general list fact used by the matching lemmas below. *)
+Lemma NoDup_count_occ_le1 (l : list nat) (x : nat) :
+  NoDup l -> count_occ Nat.eq_dec l x <= 1.
+Proof.
+  induction l as [|a l IH]; simpl; intro Hnd.
+  - lia.
+  - destruct (Nat.eq_dec a x) as [Ha | Ha].
+    + subst a.
+      apply Nat.succ_le_mono.
+      assert (H : ~ In x l).
+      { intro Hx.
+        apply (proj1 ((proj1 (NoDup_cons_iff x l)) Hnd)).
+        exact Hx. }
+      rewrite (proj1 (count_occ_not_In Nat.eq_dec l x) H).
+      lia.
+    + apply IH.
+      exact (proj2 ((proj1 (NoDup_cons_iff a l)) Hnd)).
+Qed.
+
+(** The occurrence count of [x] in a [concat] is at least its count in any one
+    sublist. A general list fact used by the matching lemmas. *)
+Lemma count_occ_concat_ge (L : list (list nat)) (x : nat) (b : list nat)
+    (Hb : In b L) :
+  count_occ Nat.eq_dec (concat L) x >= count_occ Nat.eq_dec b x.
+Proof.
+  induction L as [|a L IH].
+  - inversion Hb.
+  - simpl.
+    destruct Hb as [Hba | HbL].
+    + (* b = a *)
+      subst b.
+      rewrite (count_occ_app Nat.eq_dec a (concat L) x).
+      lia.
+    + (* b in L *)
+      rewrite (count_occ_app Nat.eq_dec a (concat L) x).
+      pose proof (IH HbL) as HIH.
+      lia.
+Qed.
+
+(** The occurrence count of [x] in a [concat] is at least the sum of its counts
+    in two distinct sublists. A general list fact used by the matching lemmas. *)
+Lemma count_occ_concat_two (L : list (list nat)) (x : nat) (b1 b2 : list nat)
+    (Hb1 : In b1 L) (Hb2 : In b2 L) (Hne : b1 <> b2) :
+  count_occ Nat.eq_dec (concat L) x >= count_occ Nat.eq_dec b1 x + count_occ Nat.eq_dec b2 x.
+Proof.
+  induction L as [|a L IH].
+  - inversion Hb1.
+  - simpl.
+    destruct Hb1 as [Hb1a | Hb1L].
+    + (* b1 = a *)
+      subst b1.
+      destruct Hb2 as [Hb2a | Hb2L].
+      * (* b2 = a *)
+        exfalso. exact (Hne Hb2a).
+      * (* b2 in L *)
+        rewrite (count_occ_app Nat.eq_dec a (concat L) x).
+        assert (Hge : count_occ Nat.eq_dec (concat L) x >= count_occ Nat.eq_dec b2 x).
+        { apply count_occ_concat_ge. exact Hb2L. }
+        lia.
+    + (* b1 in L *)
+      destruct Hb2 as [Hb2a | Hb2L].
+      * (* b2 = a *)
+        subst b2.
+        rewrite (count_occ_app Nat.eq_dec a (concat L) x).
+        assert (Hge : count_occ Nat.eq_dec (concat L) x >= count_occ Nat.eq_dec b1 x).
+        { apply count_occ_concat_ge. exact Hb1L. }
+        lia.
+      * (* b2 in L *)
+        rewrite (count_occ_app Nat.eq_dec a (concat L) x).
+        pose proof (IH Hb1L Hb2L) as HIH.
+        lia.
+Qed.
+
+(** In a wire-list whose flattened ends are [NoDup] (a matching), a vertex
+    cannot be an end of two distinct wires: doing so would place it twice among
+    the flattened ends. This is the core "matching" fact behind the idempotence
+    lemmas. *)
+Lemma matching_endpoint_once (ws : list (nat * nat)) (x : nat)
+    (Hnd : NoDup (concat (map (fun p => fst p :: snd p :: nil) ws)))
+    (w1 w2 : nat * nat) (Hw1 : In w1 ws) (Hw2 : In w2 ws) (Hne : w1 <> w2)
+    (Hx1 : x = fst w1 \/ x = snd w1) (Hx2 : x = fst w2 \/ x = snd w2) :
+  False.
+Proof.
+  set (ends := concat (map (fun p => fst p :: snd p :: nil) ws)).
+  change (NoDup ends) in Hnd.
+  assert (Hx1b : In x (fst w1 :: snd w1 :: nil)).
+  { destruct Hx1 as [Hx1f | Hx1s].
+    - subst x. left. reflexivity.
+    - subst x. right. left. reflexivity. }
+  assert (Hx2b : In x (fst w2 :: snd w2 :: nil)).
+  { destruct Hx2 as [Hx2f | Hx2s].
+    - subst x. left. reflexivity.
+    - subst x. right. left. reflexivity. }
+  assert (Hnb : fst w1 :: snd w1 :: nil <> fst w2 :: snd w2 :: nil).
+  { intro H.
+    injection H as Hf Hs.
+    exfalso. apply Hne.
+    destruct w1 as [a1 b1]. destruct w2 as [a2 b2].
+    simpl in Hf, Hs.
+    subst a1. subst b1.
+    reflexivity. }
+  (* x lies in two distinct sublists of map block ws, hence at least twice in
+     ends, contradicting NoDup ends. *)
+  assert (Hc1 : count_occ Nat.eq_dec ends x >= 2).
+  { (* ends = concat (map block ws); both block w1 and block w2 contribute x. *)
+    change (count_occ Nat.eq_dec (concat (map (fun p => fst p :: snd p :: nil) ws)) x >= 2).
+    assert (Hs1 : In (fst w1 :: snd w1 :: nil) (map (fun p => fst p :: snd p :: nil) ws)).
+    { apply (proj2 (in_map_iff (fun p => fst p :: snd p :: nil) ws (fst w1 :: snd w1 :: nil))).
+      exists w1. split; [ reflexivity | exact Hw1 ]. }
+    assert (Hs2 : In (fst w2 :: snd w2 :: nil) (map (fun p => fst p :: snd p :: nil) ws)).
+    { apply (proj2 (in_map_iff (fun p => fst p :: snd p :: nil) ws (fst w2 :: snd w2 :: nil))).
+      exists w2. split; [ reflexivity | exact Hw2 ]. }
+    (* count_occ over a concat is at least the sum over two distinct sublists. *)
+    assert (Hsum : count_occ Nat.eq_dec (concat (map (fun p => fst p :: snd p :: nil) ws)) x
+                 >= count_occ Nat.eq_dec (fst w1 :: snd w1 :: nil) x
+                  + count_occ Nat.eq_dec (fst w2 :: snd w2 :: nil) x).
+    { apply (count_occ_concat_two (map (fun p => fst p :: snd p :: nil) ws) x
+                     (fst w1 :: snd w1 :: nil) (fst w2 :: snd w2 :: nil)).
+      - exact Hs1.
+      - exact Hs2.
+      - exact Hnb. }
+    assert (Hb1 : count_occ Nat.eq_dec (fst w1 :: snd w1 :: nil) x >= 1).
+    { apply (proj1 (count_occ_In Nat.eq_dec (fst w1 :: snd w1 :: nil) x)). exact Hx1b. }
+    assert (Hb2 : count_occ Nat.eq_dec (fst w2 :: snd w2 :: nil) x >= 1).
+    { apply (proj1 (count_occ_In Nat.eq_dec (fst w2 :: snd w2 :: nil) x)). exact Hx2b. }
+    lia. }
+  assert (Hc2 : count_occ Nat.eq_dec ends x <= 1).
+  { apply NoDup_count_occ_le1. exact Hnd. }
+  lia.
+Qed.
+
+(** A [NoDup] list all of whose elements equal [w] and which contains [w] has
+    exactly one element. A general list fact used by the matching lemmas. *)
+Lemma NoDup_all_same_len1 {A : Type} (l : list A) (w : A) :
+  NoDup l -> In w l -> (forall z, In z l -> z = w) -> length l = 1.
+Proof.
+  induction l as [|c l' IH]; intros Hnd Hin Hall.
+  - inversion Hin.
+  - destruct Hin as [Hcw | Hin'].
+    + (* c = w; the tail must be empty, else it holds another w, breaking NoDup. *)
+      assert (Hcw' : c = w). { apply Hall. left. reflexivity. }
+      subst c.
+      destruct l' as [|c' l''].
+      * (* l' = nil *)
+        simpl. lia.
+      * (* l' = c' :: l'': c' = w (Hall) and In w l', contradicting NoDup (w :: l'). *)
+        assert (Hc'w : c' = w). { apply Hall. right. left. reflexivity. }
+        subst c'.
+        exfalso.
+        apply (proj1 ((proj1 (NoDup_cons_iff w (w :: l''))) Hnd)).
+        left. reflexivity.
+    + (* c = w and the tail already holds w: contradicts NoDup (w :: l'). *)
+      assert (Hcw' : c = w). { apply Hall. left. reflexivity. }
+      subst c.
+      exfalso.
+      apply (proj1 ((proj1 (NoDup_cons_iff w l')) Hnd)).
+      exact Hin'.
+Qed.
+
+(** In a matching, no wire is a self-loop: a wire [(a, a)] would place [a] twice
+    among the flattened ends, contradicting [NoDup]. *)
+Lemma matching_no_selfloop (ws : list (nat * nat)) (w : nat * nat)
+    (Hnd : NoDup (concat (map (fun p => fst p :: snd p :: nil) ws)))
+    (Hw : In w ws) :
+  fst w <> snd w.
+Proof.
+  intro Heq.
+  destruct w as [a b].
+  simpl in Heq.
+  subst b.
+  (* w = (a, a); its block [a; a] places a at least twice in the flattened ends. *)
+  assert (Hb : count_occ Nat.eq_dec (a :: a :: nil) a >= 2).
+  { rewrite (@count_occ_cons_eq nat Nat.eq_dec (a :: nil) a a eq_refl),
+            (@count_occ_cons_eq nat Nat.eq_dec nil a a eq_refl),
+            (@count_occ_nil nat Nat.eq_dec a).
+    lia. }
+  assert (Hc : count_occ Nat.eq_dec (concat (map (fun p => fst p :: snd p :: nil) ws)) a
+               >= count_occ Nat.eq_dec (a :: a :: nil) a).
+  { apply count_occ_concat_ge.
+    apply (proj2 (in_map_iff (fun p => fst p :: snd p :: nil) ws (a :: a :: nil))).
+    exists (a, a). split; [ reflexivity | exact Hw ]. }
+  assert (Hc2 : count_occ Nat.eq_dec (concat (map (fun p => fst p :: snd p :: nil) ws)) a >= 2).
+  { lia. }
+  assert (Hnd1 : count_occ Nat.eq_dec (concat (map (fun p => fst p :: snd p :: nil) ws)) a <= 1).
+  { apply NoDup_count_occ_le1. exact Hnd. }
+  lia.
+Qed.
+
+(** In a matching, no wire appears twice: a duplicate wire would place its ends
+    twice among the flattened ends, contradicting [NoDup]. *)
+Lemma matching_no_dup_wires (ws : list (nat * nat))
+    (Hnd : NoDup (concat (map (fun p => fst p :: snd p :: nil) ws))) :
+  NoDup ws.
+Proof.
+  induction ws as [|w ws IH].
+  - apply NoDup_nil.
+  - destruct w as [a b].
+    apply (proj2 (NoDup_cons_iff (a, b) ws)).
+    split.
+    + (* ~ In (a, b) ws: if the wire were also in ws, its end a would occur twice. *)
+      intro Hw.
+      assert (Hh : count_occ Nat.eq_dec (a :: b :: nil) a >= 1).
+      { apply (proj1 (count_occ_In Nat.eq_dec (a :: b :: nil) a)).
+        left. reflexivity. }
+      assert (Hmem : In (a :: b :: nil) (map (fun p => fst p :: snd p :: nil) ws)).
+      { apply (proj2 (in_map_iff (fun p => fst p :: snd p :: nil) ws (a :: b :: nil))).
+        exists (a, b). split; [ reflexivity | exact Hw ]. }
+      assert (Ht : count_occ Nat.eq_dec (concat (map (fun p => fst p :: snd p :: nil) ws)) a >= 1).
+      { pose proof (count_occ_concat_ge (map (fun p => fst p :: snd p :: nil) ws) a (a :: b :: nil) Hmem) as Hge.
+        lia. }
+      assert (Hc : count_occ Nat.eq_dec (concat (map (fun p => fst p :: snd p :: nil) ((a, b) :: ws))) a >= 2).
+      { change (count_occ Nat.eq_dec ((a :: b :: nil) ++ concat (map (fun p => fst p :: snd p :: nil) ws)) a >= 2).
+        rewrite (count_occ_app Nat.eq_dec (a :: b :: nil) (concat (map (fun p => fst p :: snd p :: nil) ws)) a).
+        lia. }
+      assert (Hnd1 : count_occ Nat.eq_dec (concat (map (fun p => fst p :: snd p :: nil) ((a, b) :: ws))) a <= 1).
+      { apply NoDup_count_occ_le1. exact Hnd. }
+      lia.
+    + (* NoDup ws: the flattened ends of (w :: ws) are [block w] ++ [ends ws], so
+         NoDup of the whole yields NoDup of the tail. *)
+      apply IH.
+      simpl in Hnd.
+      apply (NoDup_app_remove_l (a :: b :: nil) (concat (map (fun p => fst p :: snd p :: nil) ws))).
+      exact Hnd.
+Qed.
+
+(** In a matching, an end [x] of a wire [w] has degree exactly 1: the only wire
+    containing [x] is [w] itself (any other would share [x] with [w], which the
+    [NoDup] ends forbid). *)
+Lemma matching_endpoint_degree1 (ws : list (nat * nat)) (x : nat)
+    (Hnd : NoDup (concat (map (fun p => fst p :: snd p :: nil) ws)))
+    (w : nat * nat) (Hw : In w ws) (Hx : x = fst w \/ x = snd w) :
+  wire_degree ws x = 1.
+Proof.
+  unfold wire_degree.
+  set (P := fun w' : nat * nat => Nat.eqb (fst w') x || Nat.eqb (snd w') x).
+  change (length (filter P ws) = 1).
+  (* (1) w is kept by P. *)
+  assert (Hkeep : In w (filter P ws)).
+  { apply (proj2 (filter_In P w ws)).
+    split.
+    - exact Hw.
+    - destruct Hx as [Hxf | Hxs].
+      + (* x = fst w: the first disjunct of P w is true. *)
+        subst x.
+        change (Nat.eqb (fst w) (fst w) || Nat.eqb (snd w) (fst w) = true).
+        assert (H1 : Nat.eqb (fst w) (fst w) = true).
+        { apply (proj2 (Nat.eqb_eq _ _)). reflexivity. }
+        rewrite H1. simpl. reflexivity.
+      + (* x = snd w: the second disjunct of P w is true. *)
+        subst x.
+        change (Nat.eqb (fst w) (snd w) || Nat.eqb (snd w) (snd w) = true).
+        assert (H1 : Nat.eqb (snd w) (snd w) = true).
+        { apply (proj2 (Nat.eqb_eq _ _)). reflexivity. }
+        rewrite H1, (orb_true_r (Nat.eqb (fst w) (snd w))).
+        reflexivity. }
+  (* (2) any wire kept by P is w. *)
+  assert (Honly : forall z, In z (filter P ws) -> z = w).
+  { intros z Hz.
+    apply filter_In in Hz as [Hzws Hpz].
+    assert (Hzend : x = fst z \/ x = snd z).
+    { apply orb_prop in Hpz as [Hpf | Hsf].
+      - apply (proj1 (Nat.eqb_eq _ _)) in Hpf. left. symmetry. exact Hpf.
+      - apply (proj1 (Nat.eqb_eq _ _)) in Hsf. right. symmetry. exact Hsf. }
+    destruct (classic (z = w)) as [Hzw | Hnz].
+    + subst z. reflexivity.
+    + exfalso.
+      apply (matching_endpoint_once ws x Hnd z w Hzws Hw Hnz).
+      - exact Hzend.
+      - exact Hx. }
+  (* (3) NoDup (filter P ws). *)
+  assert (Hndws : NoDup ws). { apply matching_no_dup_wires. exact Hnd. }
+  assert (Hndf : NoDup (filter P ws)). { apply NoDup_filter. exact Hndws. }
+  (* (4) length (filter P ws) = 1. *)
+  apply (NoDup_all_same_len1 (filter P ws) w).
+  - exact Hndf.
+  - exact Hkeep.
+  - exact Honly.
+Qed.
+
+(** The two ends of a wire are determined up to order: if [y], [x] and [z] are
+    all ends of the same wire [w], and [x] and [z] are both distinct from [y],
+    then [x = z] (they are both "the other end" of [w] besides [y]). *)
+Lemma wire_other_endpoint (w : nat * nat) (y x z : nat)
+    (Hy : y = fst w \/ y = snd w)
+    (Hx : x = fst w \/ x = snd w)
+    (Hz : z = fst w \/ z = snd w)
+    (Hxy : x <> y) (Hzy : z <> y) :
+  x = z.
+Proof.
+  destruct w as [a b].
+  destruct Hy as [Hya | Hyb].
+  + (* y = fst (a, b) *)
+    subst y.
+    destruct Hx as [Hxa | Hxb].
+    * (* x = fst (a, b) = y: contradicts x <> y. *)
+      exfalso. apply Hxy. exact Hxa.
+    * (* x = snd (a, b) *)
+      subst x.
+      destruct Hz as [Hza | Hzb].
+      - (* z = fst (a, b) = y: contradicts z <> y. *)
+        exfalso. apply Hzy. exact Hza.
+      - (* z = snd (a, b) = x. *)
+        subst z. reflexivity.
+  + (* y = snd (a, b) *)
+    subst y.
+    destruct Hx as [Hxa | Hxb].
+    * (* x = fst (a, b) *)
+      subst x.
+      destruct Hz as [Hza | Hzb].
+      - (* z = fst (a, b) = x. *)
+        subst z. reflexivity.
+      - (* z = snd (a, b) = y: contradicts z <> y. *)
+        exfalso. apply Hzy. exact Hzb.
+    * (* x = snd (a, b) = y: contradicts x <> y. *)
+      exfalso. apply Hxy. exact Hxb.
+Qed.
+
+(** In a matching, two distinct connected vertices are joined by a single wire,
+    so their canonical pair is among [map canon ws]. Connectivity between
+    distinct vertices in a matching is just adjacency: a path of length >= 2
+    would force an intermediate vertex to lie in two wires. *)
+Lemma matching_conn_in_map (ws : list (nat * nat))
+    (Hnd : NoDup (concat (map (fun p => fst p :: snd p :: nil) ws)))
+    (u v : nat) (Hne : u <> v)
+    (Hconn : wire_connected ws u v) :
+  In (canon (u, v)) (map canon ws).
+Proof.
+  assert (Hadj : wire_adjacent ws u v).
+  { (* In a matching, connectivity between distinct vertices implies adjacency. *)
+    revert Hne.
+    induction Hconn as [ | x y Hxy | x y0 z H1 IH1 H2 IH2]; intros Hne.
+    - exfalso. apply Hne. reflexivity.
+    - exact Hxy.
+    - destruct (classic (x = y0)) as [Hxy0 | Hnxy0].
+      + (* x = y0: then H2 : rtc x z, and IH2 gives adjacency x z. *)
+        subst y0.
+        exact (IH2 Hne).
+      + destruct (classic (y0 = z)) as [Hy0z | Hny0z].
+        * (* y0 = z: then H1 : rtc x z, and IH1 gives adjacency x z. *)
+          subst y0.
+          exact (IH1 Hne).
+        * (* x <> y0 and y0 <> z: y0 lies in two wires, forcing x = z. *)
+          pose proof (IH1 Hnxy0) as Hw1.
+          pose proof (IH2 Hny0z) as Hw2.
+          destruct Hw1 as [w1 [Hw1in Hor1]].
+          destruct Hw2 as [w2 [Hw2in Hor2]].
+          assert (Hy0e1 : y0 = fst w1 \/ y0 = snd w1).
+          { destruct Hor1 as [H1a | H1b].
+            --- destruct H1a as [_ H1s]. right. symmetry. exact H1s.
+            --- destruct H1b as [H1f _]. left. symmetry. exact H1f. }
+          assert (Hy0e2 : y0 = fst w2 \/ y0 = snd w2).
+          { destruct Hor2 as [H2a | H2b].
+            --- destruct H2a as [H2f _]. left. symmetry. exact H2f.
+            --- destruct H2b as [_ H2s]. right. symmetry. exact H2s. }
+          destruct (classic (w1 = w2)) as [Hw12 | Hnw12].
+          -- (* w1 = w2: x, y0, z are all ends of the same wire, x <> y0, z <> y0. *)
+            subst w2.
+            assert (Hxe : x = fst w1 \/ x = snd w1).
+            { destruct Hor1 as [H1a | H1b].
+              --- destruct H1a as [H1f _]. left. symmetry. exact H1f.
+              --- destruct H1b as [_ H1s]. right. symmetry. exact H1s. }
+            assert (Hze : z = fst w1 \/ z = snd w1).
+            { destruct Hor2 as [H2a | H2b].
+              --- destruct H2a as [_ H2s]. right. symmetry. exact H2s.
+              --- destruct H2b as [H2f _]. left. symmetry. exact H2f. }
+            assert (Hxz : x = z).
+            { apply (wire_other_endpoint w1 y0 x z).
+              --- exact Hy0e1.
+              --- exact Hxe.
+              --- exact Hze.
+              --- exact Hnxy0.
+              --- exact (fun Hz => Hny0z (eq_sym Hz)). }
+            exfalso. apply Hne. exact Hxz.
+          -- (* w1 <> w2: y0 is an end of two distinct wires, impossible. *)
+            exfalso.
+            apply (matching_endpoint_once ws y0 Hnd w1 w2 Hw1in Hw2in Hnw12).
+            --- exact Hy0e1.
+            --- exact Hy0e2.
+  }
+  (* Hadj : wire_adjacent ws u v: a wire joins u and v, so canon (u, v) is in
+     map canon ws. *)
+  destruct Hadj as [w [Hw Hor]].
+  destruct Hor as [Hor1 | Hor2].
+  + (* fst w = u /\ snd w = v: canon w = canon (u, v). *)
+    destruct Hor1 as [Hfu Hsv].
+    apply (proj2 (in_map_iff canon ws (canon (u, v)))).
+    exists w.
+    split.
+    - destruct w as [a b]. simpl.
+      simpl in Hfu, Hsv.
+      rewrite Hfu, Hsv.
+      reflexivity.
+    - exact Hw.
+  + (* fst w = v /\ snd w = u: canon w = canon (v, u) = canon (u, v). *)
+    destruct Hor2 as [Hfv Hus].
+    apply (proj2 (in_map_iff canon ws (canon (u, v)))).
+    exists w.
+    split.
+    - assert (H1 : canon w = canon (v, u)).
+      { destruct w as [a b]. simpl.
+        simpl in Hfv, Hus.
+        rewrite Hfv, Hus.
+        reflexivity. }
+      rewrite H1.
+      exact (canon_swap v u).
+    - exact Hw.
+Qed.
+
+(** In a matching, [canon] is injective on the wires: two wires with the same
+    canonical form are the same wire. Their common minimum end is an end of both
+    wires, which the matching forbids for distinct wires. *)
+Lemma matching_canon_inj (ws : list (nat * nat))
+    (Hnd : NoDup (concat (map (fun p => fst p :: snd p :: nil) ws)))
+    (w1 w2 : nat * nat) (Hw1 : In w1 ws) (Hw2 : In w2 ws) :
+  canon w1 = canon w2 -> w1 = w2.
+Proof.
+  intros Hc.
+  destruct w1 as [a1 b1]. destruct w2 as [a2 b2].
+  set (m := Nat.min a1 b1).
+  unfold canon in Hc.
+  simpl in Hc.
+  injection Hc as Hmin Hmax.
+  (* Hmin : m = min a2 b2, so m is an end of w1 and of w2. *)
+  assert (Hm1 : m = a1 \/ m = b1).
+  { destruct (Nat.leb a1 b1) eqn:Hle.
+    - left. apply Nat.min_l. apply Nat.leb_le. exact Hle.
+    - right.
+      apply Nat.min_r.
+      assert (Hn : ~(a1 <= b1)).
+      { intro Ha. rewrite <- Nat.leb_le in Ha. rewrite Hle in Ha. discriminate Ha. }
+      lia. }
+  assert (Hm2 : m = a2 \/ m = b2).
+  { unfold m.
+    rewrite Hmin.
+    destruct (Nat.leb a2 b2) eqn:Hle.
+    - left. apply Nat.min_l. apply Nat.leb_le. exact Hle.
+    - right.
+      apply Nat.min_r.
+      assert (Hn : ~(a2 <= b2)).
+      { intro Ha. rewrite <- Nat.leb_le in Ha. rewrite Hle in Ha. discriminate Ha. }
+      lia. }
+  destruct (classic ((a1, b1) = (a2, b2))) as [Hw12 | Hnw12].
+  + exact Hw12.
+  + exfalso.
+    apply (matching_endpoint_once ws m Hnd (a1, b1) (a2, b2) Hw1 Hw2 Hnw12).
+    - exact Hm1.
+    - exact Hm2.
+Qed.
+
+(** Soundness of the emission test: if [u] and [v] are distinct wire-ends,
+    [u < v], both have degree 1, and they are connected, then [(u, v)] is
+    emitted by [wire_tr_reduct ws]. This is the converse of
+    [wire_tr_reduct_char]: together they pin down the output exactly. *)
+Lemma wire_tr_reduct_emit (ws : list (nat * nat)) (u v : nat)
+    (Hue : In u (nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))))
+    (Hve : In v (nodup_nat (concat (map (fun p => fst p :: snd p :: nil) ws))))
+    (Hlt : u < v)
+    (Hdu : wire_degree ws u = 1)
+    (Hdv : wire_degree ws v = 1)
+    (Hconn : wire_connected ws u v) :
+  In (u, v) (wire_tr_reduct ws).
+Proof.
+  set (ends := concat (map (fun p => fst p :: snd p :: nil) ws)).
+  set (D := nodup_nat ends).
+  set (P := fun u0 v0 : nat =>
+         (Nat.ltb u0 v0)
+         && (Nat.eqb (wire_degree ws u0) 1)
+         && (Nat.eqb (wire_degree ws v0) 1)
+         && (classic_bool (wire_connected ws u0 v0))).
+  set (F := fun u0 : nat => map (fun v0 => (u0, v0)) (filter (P u0) D)).
+  change (In (u, v) (flat_map F D)).
+  apply (proj2 (in_flat_map F D (u, v))).
+  exists u.
+  split.
+  - exact Hue.
+  - apply (proj2 (in_map_iff (fun v0 => (u, v0)) (filter (P u) D) (u, v))).
+    exists v.
+    split.
+    + reflexivity.
+    + apply (proj2 (filter_In (P u) v D)).
+      split.
+      * exact Hve.
+      * (* P u v = true: all four conjuncts hold by hypothesis. *)
+        exact (proj2 (andb_true_iff
+                        (((Nat.ltb u v) && (Nat.eqb (wire_degree ws u) 1))
+                         && (Nat.eqb (wire_degree ws v) 1))
+                        (classic_bool (wire_connected ws u v)))
+                 (conj (proj2 (andb_true_iff
+                                ((Nat.ltb u v) && (Nat.eqb (wire_degree ws u) 1))
+                                (Nat.eqb (wire_degree ws v) 1))
+                           (conj (proj2 (andb_true_iff (Nat.ltb u v)
+                                                       (Nat.eqb (wire_degree ws u) 1))
+                                   (conj (proj2 (Nat.ltb_lt u v) Hlt)
+                                         (proj2 (Nat.eqb_eq (wire_degree ws u) 1) Hdu)))
+                                 (proj2 (Nat.eqb_eq (wire_degree ws v) 1) Hdv)))
+                       (proj2 (classic_bool_spec (wire_connected ws u v)) Hconn))).
+Qed.
+
+(** Idempotence: on an already-normalized matching (NoDup ends), the
+    transitive reduction is the identity up to permutation and canonicalization:
+    [wire_tr_reduct ws] is a permutation of [map canon ws].
+
+    Note on the statement: under the matching assumption alone,
+    [Permutation (wire_tr_reduct ws) ws] is FALSE in general — a wire
+    [(3, 1)] is emitted as [(1, 3)] — so the right-hand side is [map canon ws],
+    the canonical form of the input wires. *)
+Lemma wire_tr_reduct_idem (ws : list (nat * nat)) :
+  NoDup (concat (map (fun p => fst p :: snd p :: nil) ws)) ->
+  Permutation (wire_tr_reduct ws) (map canon ws).
+Proof.
+  intro Hnd.
+  apply NoDup_Permutation.
+  - (* Left NoDup: the output has no duplicate pairs. *)
+    apply tr_reduct_nodup.
+  - (* Right NoDup: canon is injective on the wires of a matching. *)
+    apply NoDup_map_NoDup_ForallPairs.
+    + intros w1 w2 Hw1 Hw2 Heq.
+      apply (matching_canon_inj ws Hnd w1 w2 Hw1 Hw2).
+      exact Heq.
+    + apply matching_no_dup_wires. exact Hnd.
+  - (* In-equivalence. *)
+    intros p.
+    split.
+    + (* Forward: an emitted pair (a, b) satisfies a < b and its endpoints are
+         connected; (a, b) is already canonical, so it is among map canon ws. *)
+      intro H.
+      destruct p as [a b].
+      pose proof (wire_tr_reduct_char ws a b H) as Hchar.
+      destruct Hchar as [Hlt [Hda [Hdb Hconn]]].
+      assert (Hne : a <> b).
+      { intro He. subst a. lia. }
+      pose proof (matching_conn_in_map ws Hnd a b Hne Hconn) as Hmem.
+      (* Hmem : In (canon (a, b)) (map canon ws); since a < b, canon (a, b) = (a, b). *)
+      assert (Hcanon : canon (a, b) = (a, b)).
+      { unfold canon. simpl.
+        f_equal.
+        - apply Nat.min_l. lia.
+        - apply Nat.max_r. lia. }
+      rewrite Hcanon in Hmem.
+      exact Hmem.
+    + (* Backward: canon (a, b) of a wire (a, b) of the matching is emitted:
+         a and b are degree-1 connected ends. *)
+      intro H.
+      apply (proj1 (in_map_iff canon ws p)) in H as [w [Hpw Hw]].
+      destruct w as [a b].
+      destruct (Nat.leb a b) eqn:Hle.
+      * (* a <= b: canon (a, b) = (a, b) (a <> b by no-selfloop), so p = (a, b). *)
+        assert (Hne : a <> b).
+        { exact (matching_no_selfloop ws (a, b) Hnd Hw). }
+        assert (Hlt : a < b).
+        { apply Nat.leb_le in Hle. lia. }
+        assert (Hcanon : canon (a, b) = (a, b)).
+        { unfold canon. simpl.
+          f_equal.
+          - apply Nat.min_l. apply Nat.leb_le. exact Hle.
+          - apply Nat.max_r. apply Nat.leb_le. exact Hle. }
+        rewrite Hcanon in Hpw.
+        subst p.
+        apply (wire_tr_reduct_emit ws a b).
+        -- (* a is a distinct end. *)
+          apply (proj2 (nodup_In Nat.eq_dec (concat (map (fun p0 => fst p0 :: snd p0 :: nil) ws)) a)).
+          apply (proj2 (in_concat (map (fun p0 => fst p0 :: snd p0 :: nil) ws) a)).
+          exists (a :: b :: nil).
+          split.
+          --- apply (proj2 (in_map_iff (fun p0 => fst p0 :: snd p0 :: nil) ws (a :: b :: nil))).
+            exists (a, b). split; [ reflexivity | exact Hw ].
+          --- left. reflexivity.
+        -- (* b is a distinct end. *)
+          apply (proj2 (nodup_In Nat.eq_dec (concat (map (fun p0 => fst p0 :: snd p0 :: nil) ws)) b)).
+          apply (proj2 (in_concat (map (fun p0 => fst p0 :: snd p0 :: nil) ws) b)).
+          exists (a :: b :: nil).
+          split.
+          --- apply (proj2 (in_map_iff (fun p0 => fst p0 :: snd p0 :: nil) ws (a :: b :: nil))).
+            exists (a, b). split; [ reflexivity | exact Hw ].
+          --- right. left. reflexivity.
+        -- exact Hlt.
+        -- (* a has degree 1. *)
+          apply (matching_endpoint_degree1 ws a Hnd (a, b) Hw).
+          left. reflexivity.
+        -- (* b has degree 1. *)
+          apply (matching_endpoint_degree1 ws b Hnd (a, b) Hw).
+          right. reflexivity.
+        -- (* a and b are connected: the wire (a, b) joins them. *)
+          apply rtc_step.
+          exists (a, b).
+          split.
+          --- exact Hw.
+          --- left. split; [ reflexivity | reflexivity ].
+      * (* a > b: canon (a, b) = (b, a), so p = (b, a). *)
+        assert (Hne : a <> b).
+        { exact (matching_no_selfloop ws (a, b) Hnd Hw). }
+        assert (Hnle : ~(a <= b)).
+        { intro Ha. rewrite <- Nat.leb_le in Ha. rewrite Hle in Ha. discriminate Ha. }
+        assert (Hlt : b < a).
+        { lia. }
+        assert (Hcanon : canon (a, b) = (b, a)).
+        { unfold canon. simpl.
+          f_equal.
+          - apply Nat.min_r. lia.
+          - apply Nat.max_l. lia. }
+        rewrite Hcanon in Hpw.
+        subst p.
+        apply (wire_tr_reduct_emit ws b a).
+        -- (* b is a distinct end. *)
+          apply (proj2 (nodup_In Nat.eq_dec (concat (map (fun p0 => fst p0 :: snd p0 :: nil) ws)) b)).
+          apply (proj2 (in_concat (map (fun p0 => fst p0 :: snd p0 :: nil) ws) b)).
+          exists (a :: b :: nil).
+          split.
+          --- apply (proj2 (in_map_iff (fun p0 => fst p0 :: snd p0 :: nil) ws (a :: b :: nil))).
+            exists (a, b). split; [ reflexivity | exact Hw ].
+          --- right. left. reflexivity.
+        -- (* a is a distinct end. *)
+          apply (proj2 (nodup_In Nat.eq_dec (concat (map (fun p0 => fst p0 :: snd p0 :: nil) ws)) a)).
+          apply (proj2 (in_concat (map (fun p0 => fst p0 :: snd p0 :: nil) ws) a)).
+          exists (a :: b :: nil).
+          split.
+          --- apply (proj2 (in_map_iff (fun p0 => fst p0 :: snd p0 :: nil) ws (a :: b :: nil))).
+            exists (a, b). split; [ reflexivity | exact Hw ].
+          --- left. reflexivity.
+        -- exact Hlt.
+        -- (* b has degree 1. *)
+          apply (matching_endpoint_degree1 ws b Hnd (a, b) Hw).
+          right. reflexivity.
+        -- (* a has degree 1. *)
+          apply (matching_endpoint_degree1 ws a Hnd (a, b) Hw).
+          left. reflexivity.
+        -- (* b and a are connected: the wire (a, b) joins them. *)
+          apply rtc_step.
+          exists (a, b).
+          split.
+          --- exact Hw.
+          --- right. split; [ reflexivity | reflexivity ].
+Qed.
+
+(**************************************************************************)
 (** ** Basic facts *)
 
 (** [has_link] is symmetric: a link between [pr1] and [pr2] is the same as a
