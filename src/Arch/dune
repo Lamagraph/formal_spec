@@ -1,0 +1,5 @@
+(rocq.theory
+ (name LamaGraph.Arch)
+ (package lamagraph-formal-spec)
+ (synopsis "The co-processor architecture (concrete RTL-like model)")
+ (theories LamaGraph))
