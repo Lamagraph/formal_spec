@@ -47,9 +47,17 @@ Definition port_of (pr : port_ref) : nat := snd pr.
 (** ** Nets *)
 
 (** A net over the label type [A] (the signature [Σ]) is a graph of labelled
-    agents joined by undirected links.
+    agents joined by undirected links, together with a set of wires.
     * [nt_agents] stores the agents as a list of (id, label) pairs;
-    * [nt_links] stores the links as a list of pairs of port references.
+    * [nt_links] stores the links as a list of pairs of port references;
+    * [nt_wires] stores the wires as a list of pairs of ids.
+
+    A wire is a standalone edge whose two ends are not agent ports — a
+    separate object, not a connection between agents. A wire's two ends are
+    unordered and are stored canonically ([a < b]). A wire is a legal part of
+    any net, not only a rule's right-hand side. The wire-matching and
+    canonicality invariants, and the transitive reduction of wire-chains, are
+    added in later increments.
 
     Agents and links are kept as separate data, faithful to the graph
     definition: no symmetry invariant is imposed on [nt_links] (a link may be
@@ -57,13 +65,15 @@ Definition port_of (pr : port_ref) : nat := snd pr.
     meaningful are captured by the [well_formed] predicate below. *)
 Record Net (A : Type) := mkNet {
   nt_agents : list (nat * A);
-  nt_links  : list (port_ref * port_ref)
+  nt_links  : list (port_ref * port_ref);
+  nt_wires  : list (nat * nat)
 }.
 
 (* The label type [A] is recoverable from the net, so make it implicit in the
-   projections: [nt_agents N] and [nt_links N] read naturally. *)
+   projections: [nt_agents N], [nt_links N] and [nt_wires N] read naturally. *)
 Arguments nt_agents {A} _.
 Arguments nt_links {A} _.
+Arguments nt_wires {A} _.
 
 (**************************************************************************)
 (** ** Lookup helpers *)

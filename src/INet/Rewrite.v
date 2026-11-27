@@ -126,7 +126,7 @@ Definition splice_links (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r 
 
     The result is well-formed under the premises of [raw_splice_wf]. *)
 Definition raw_splice (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) : Net A :=
-  mkNet A (splice_agents A N a1 a2 r) (splice_links A Ar N a1 a2 r).
+  mkNet A (splice_agents A N a1 a2 r) (splice_links A Ar N a1 a2 r) nil.
 
 (**************************************************************************)
 (** ** Freshening facts *)
