@@ -128,6 +128,16 @@ Definition splice_links (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r 
 Definition raw_splice (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) : Net A :=
   mkNet A (splice_agents A N a1 a2 r) (splice_links A Ar N a1 a2 r) nil.
 
+(** [raw_splice] produces a wire-free net: in A1 it passes [nil] for
+    [nt_wires] (carrying wires is A3). Hence every net reached by a splice —
+    and therefore every net reached by [step]/[step_star] — is wire-free, and
+    the wire-end cases of [is_id] are vacuous for them. *)
+Lemma raw_splice_wires_nil (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) :
+  nt_wires (raw_splice A Ar N a1 a2 r) = nil.
+Proof.
+  unfold raw_splice. reflexivity.
+Qed.
+
 (**************************************************************************)
 (** ** Freshening facts *)
 
@@ -2685,6 +2695,11 @@ Proof.
       simpl in Heq.
       apply (freshen_pr_inj A N (fst lr) (snd lr)) in Heq.
       exact (wf_ends Hrhs lr Hlr Heq).
+  (* ==================== wf_wires ==================== *)
+  - (* [raw_splice] does not yet carry wires (A3), so the result is wire-free:
+       the wire-matching invariant is [NoDup nil]. *)
+    simpl.
+    apply NoDup_nil.
 Qed.
 
 (**************************************************************************)
@@ -3989,9 +4004,10 @@ Section Commutation.
     reflexivity.
   Qed.
 
-  (* --- [ni_inj]: [comm_map] is injective on the agents of [sc_N12] --- *)
+  (* --- [ni_inj]: [comm_map] is injective on the ids of [sc_N12] --- *)
 
-  Local Lemma sc_ni_inj : forall a1 a2,
+  (* [comm_map] is injective on the agents of [sc_N12]. *)
+  Local Lemma sc_ni_inj_agent : forall a1 a2,
     has_agent A sc_N12 a1 -> has_agent A sc_N12 a2 ->
     comm_map sc_M sc_M1 sc_M2 a1 = comm_map sc_M sc_M1 sc_M2 a2 -> a1 = a2.
   Proof.
@@ -4052,6 +4068,22 @@ Section Commutation.
               rewrite Heq in Hf2. lia.
             - (* a2 in the [r2]-RHS block *)
               exact (inj_F2p a1 a2 H1f2p H2f2p Heq). }
+  Qed.
+
+  (* The [ni_inj] field, stated for [is_id] (agents and wire-ends). [sc_N12] is
+     a [raw_splice] result and hence wire-free, so [is_id] coincides with
+     [has_agent] ([wire_free_is_id]) and the wire-end cases are vacuous. *)
+  Local Lemma sc_ni_inj : forall a1 a2,
+    is_id A sc_N12 a1 -> is_id A sc_N12 a2 ->
+    comm_map sc_M sc_M1 sc_M2 a1 = comm_map sc_M sc_M1 sc_M2 a2 -> a1 = a2.
+  Proof.
+    intros a1 a2 H1 H2 Heq.
+    assert (Hnil : nt_wires sc_N12 = nil).
+    { unfold sc_N12, raw_splice. reflexivity. }
+    exact (sc_ni_inj_agent a1 a2
+           (wire_free_is_id A sc_N12 a1 Hnil H1)
+           (wire_free_is_id A sc_N12 a2 Hnil H2)
+           Heq).
   Qed.
 
   (* ========================================================================== *)
@@ -5861,8 +5893,11 @@ Section Commutation.
 
   (* The commutation isomorphism: splicing [r2] over [sc_N1] and splicing [r1]
      over [sc_N2] yield isomorphic nets, related by [comm_map]. *)
-  Definition step_commuting : net_iso A Ar sc_N12 sc_N21 :=
-    mkNetIso (comm_map sc_M sc_M1 sc_M2) sc_ni_agents sc_ni_inj sc_ni_links.
+  Definition step_commuting : net_iso A Ar sc_N12 sc_N21.
+    Proof.
+    refine (mkNetIso (comm_map sc_M sc_M1 sc_M2) sc_ni_agents sc_ni_inj sc_ni_links _).
+    simpl. apply perm_nil.
+    Defined.
 
   End Commutation.
 
@@ -6013,7 +6048,7 @@ Section RawSpliceIso.
         (apply (proj2 (has_agent_In A Y (fst p)));
          apply (In_map fst (nt_agents Y) p); exact Hpin);
       assert (Hpa : fst p = c) by
-        (exact (ni_inj H (fst p) c Hha Hc H2eq));
+        (exact (ni_inj H (fst p) c (or_introl Hha) (or_introl Hc) H2eq));
       assert (Ht : (fst p =? c) = true) by
         (apply (proj2 (Nat.eqb_eq (fst p) c)); exact Hpa);
       rewrite Ht in H1; discriminate H1
@@ -6204,12 +6239,12 @@ Section RawSpliceIso.
     exact (rs_map_fresh i).
   Qed.
 
-  (* The [ni_inj] field: [rs_map] is injective on the agents of [rsY]. The
-     agents split into survivors (ids [<= M], carried by [ni_map H], injective
-     by [ni_inj H]) and the freshened RHS block (ids [> M], carried by the
-     [shift], which is a translation and hence injective); the two image ranges
-     are disjoint (survivors land [<= Mx], the RHS block lands [> Mx]). *)
-  Local Lemma rs_ni_inj :
+  (* [rs_map] is injective on the agents of [rsY]. The agents split into
+     survivors (ids [<= M], carried by [ni_map H], injective by [ni_inj H]) and
+     the freshened RHS block (ids [> M], carried by the [shift], which is a
+     translation and hence injective); the two image ranges are disjoint
+     (survivors land [<= Mx], the RHS block lands [> Mx]). *)
+  Local Lemma rs_ni_inj_agent :
     forall a1 a2, has_agent A rsY a1 -> has_agent A rsY a2
       -> rs_map a1 = rs_map a2 -> a1 = a2.
   Proof.
@@ -6221,7 +6256,7 @@ Section RawSpliceIso.
       assert (Hya1 : has_agent A Y a1). { exact (rsY_surv_is_Y_agent a1 Ha1 H1). }
       assert (Hya2 : has_agent A Y a2). { exact (rsY_surv_is_Y_agent a2 Ha2 H2). }
       rewrite (rs_map_surv a1 H1), (rs_map_surv a2 H2) in Heq.
-      exact (ni_inj H a1 a2 Hya1 Hya2 Heq).
+      exact (ni_inj H a1 a2 (or_introl Hya1) (or_introl Hya2) Heq).
     - (* a1 <= M, a2 > M: a1 survivor, a2 RHS. *)
       apply (proj1 (Nat.leb_le a1 M)) in H1.
       apply (leb_false_to_lt a2 M) in H2.
@@ -6260,6 +6295,22 @@ Section RawSpliceIso.
       rewrite Hf1, Hf2.
       rewrite Hii.
       reflexivity.
+  Qed.
+
+  (* The [ni_inj] field, stated for [is_id] (agents and wire-ends). [rsY] is a
+     [raw_splice] result and hence wire-free, so [is_id] coincides with
+     [has_agent] ([wire_free_is_id]) and the wire-end cases are vacuous. *)
+  Local Lemma rs_ni_inj :
+    forall a1 a2, is_id A rsY a1 -> is_id A rsY a2
+      -> rs_map a1 = rs_map a2 -> a1 = a2.
+  Proof.
+    intros a1 a2 Ha1 Ha2 Heq.
+    assert (Hnil : nt_wires rsY = nil).
+    { unfold rsY, raw_splice. reflexivity. }
+    exact (rs_ni_inj_agent a1 a2
+           (wire_free_is_id A rsY a1 Hnil Ha1)
+           (wire_free_is_id A rsY a2 Hnil Ha2)
+           Heq).
   Qed.
 
   (* ========================================================================== *)
@@ -6454,7 +6505,7 @@ Section RawSpliceIso.
           destruct (Nat.eqb (ni_map H b) (ni_map H a)) eqn:Hm.
           - exfalso.
             apply (proj1 (Nat.eqb_eq (ni_map H b) (ni_map H a))) in Hm.
-            assert (Hba_eq : b = a). { exact (ni_inj H b a Hb Ha Hm). }
+            assert (Hba_eq : b = a). { exact (ni_inj H b a (or_introl Hb) (or_introl Ha) Hm). }
             assert (Hba_ne : b <> a).
             { intro Heq. rewrite Heq in Hba_f.
               assert (Ht : Nat.eqb a a = true). { apply (proj2 (Nat.eqb_eq a a)). reflexivity. }
@@ -6510,7 +6561,7 @@ Section RawSpliceIso.
           destruct (Nat.eqb (ni_map H x) (ni_map H a)) eqn:Hm.
           - exfalso.
             apply (proj1 (Nat.eqb_eq (ni_map H x) (ni_map H a))) in Hm.
-            assert (Hxa_eq : x = a). { exact (ni_inj H x a Hx Ha Hm). }
+            assert (Hxa_eq : x = a). { exact (ni_inj H x a (or_introl Hx) (or_introl Ha) Hm). }
             exfalso. apply Hxa_f. exact Hxa_eq.
           - reflexivity. }
         assert (Hnx_mb : Nat.eqb (ni_map H x) mb = false).
@@ -6518,7 +6569,7 @@ Section RawSpliceIso.
           destruct (Nat.eqb (ni_map H x) (ni_map H b)) eqn:Hm.
           - exfalso.
             apply (proj1 (Nat.eqb_eq (ni_map H x) (ni_map H b))) in Hm.
-            assert (Hxb_eq : x = b). { exact (ni_inj H x b Hx Hb Hm). }
+            assert (Hxb_eq : x = b). { exact (ni_inj H x b (or_introl Hx) (or_introl Hb) Hm). }
             exfalso. apply Hxb_f. exact Hxb_eq.
           - reflexivity. }
         assert (HrXe : rwXe (ni_map H x, p) = (ni_map H x, p)).
@@ -6630,7 +6681,8 @@ Section RawSpliceIso.
   Theorem raw_splice_iso_compat :
     net_iso A Ar rsY rsX.
   Proof.
-    exact (@mkNetIso A Ar rsY rsX rs_map rs_ni_agents rs_ni_inj rs_ni_links).
+    refine (@mkNetIso A Ar rsY rsX rs_map rs_ni_agents rs_ni_inj rs_ni_links _).
+    simpl. apply perm_nil.
   Qed.
 
   End RawSpliceIso.
