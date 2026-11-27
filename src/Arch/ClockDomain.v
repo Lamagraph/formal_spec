@@ -1,0 +1,206 @@
+(**
+ * ClockDomain — the pure clock-domain time abstraction.
+ *
+ * This is the **pure clock-domain time abstraction** for the [Arch] layer. A
+ * first-class [ClockDomain] is a strictly-increasing embedding of a domain's
+ * local cycles into the global timeline: [cd_ticks dom k] is the global step
+ * at which the domain's local cycle [k] occurs, and [cd_ticks] is strictly
+ * increasing in [k]. The global timeline is the **explicit interleaving** of
+ * all domains' ticks — every domain contributes a (sparse) subsequence of one
+ * shared global [nat] timeline, and the interleaving is made explicit by
+ * treating each domain's ticks as a function into that same global [nat].
+ *
+ * This module is **memory-agnostic** (it mentions no [mem] and no [PortOp])
+ * and is **reusable** by later [Arch] components: the next subtask places each
+ * actor's operations on the global timeline via [cd_local_at].
+ *
+ * This module sits in the [Arch] layer of the {@ docs/design.md} layout and
+ * depends **only on Stdlib** — it never depends on [Bram] or [INet] (the
+ * dependency direction is acyclic and points downward).
+ *
+ * **Design decision** (recorded here because the rendered code is the
+ * specification): a domain's *frequency* is the **density** of its tick
+ * function [cd_ticks] (how often it ticks relative to the global timeline),
+ * and its *phase* is the **offset** of [cd_ticks] (where its ticks land).
+ * "Several clock domains" is therefore just **several such embeddings into one
+ * global [nat]** — no separate clock machinery is needed.
+ *)
+
+Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Logic.Classical.
+Require Import Stdlib.Logic.ClassicalDescription.
+Require Import Stdlib.micromega.Lia.
+
+(* [Stdlib.Arith.PeanoNat] opens [nat_scope], and [Stdlib.micromega.Lia] opens
+   [Z_scope]. We reopen [nat_scope] explicitly, *after* the imports, so that the
+   scope handling is self-documenting and consistent with the other modules:
+   the infix [<=] and [<] denote [Nat.le] and [Nat.lt] throughout this module
+   (later-opened scopes win, so the final [Open Scope nat_scope] keeps them as
+   natural-number comparison despite [Z_scope] being open). The [lia] tactic
+   discharges the small linear-arithmetic obligations in the proofs below. *)
+Open Scope nat_scope.
+
+(**************************************************************************)
+(** ** The clock domain *)
+
+(** A clock domain: a strictly-increasing embedding of the domain's local
+    cycles into the global timeline.
+    * [cd_ticks] — [cd_ticks dom k] is the global step at which the domain's
+      local cycle [k] occurs;
+    * [cd_mono] — [cd_ticks] is strictly increasing: a later local cycle
+      occurs at a later global step.
+
+    Strict monotonicity is what makes the embedding injective (see
+    [cd_ticks_inj]) and bounds each local cycle by its global step (see
+    [cd_ticks_ge]); that bound is in turn what makes the global-to-local
+    search [cd_local_at] well-founded. *)
+Record ClockDomain := mkClockDomain {
+  cd_ticks : nat -> nat;
+  cd_mono  : forall k k', k < k' -> cd_ticks k < cd_ticks k'
+}.
+
+(* Unlike the sibling modules, where a *recoverable type parameter* ([A] in
+   [Agent], [D] in [Bram]) is made implicit in the projections, [dom] here is a
+   *data* argument: it cannot be inferred from the other arguments, so it must
+   stay explicit. The projections therefore keep their default (all-explicit)
+   argument structure and read as [cd_ticks dom k], [cd_mono dom k k' H], with
+   [cd_ticks dom] / [cd_mono dom] as partial applications; the constructor
+   reads as [mkClockDomain ticks mono]. *)
+
+(**************************************************************************)
+(** ** Basic properties of the embedding *)
+
+(** Each local cycle occurs no earlier than its index: [k <= cd_ticks dom k].
+    This bound is what makes the [cd_local_at] search well-founded — the
+    candidate local cycles for a global step [g] are bounded above by [g]. *)
+Lemma cd_ticks_ge (dom : ClockDomain) (k : nat) : k <= cd_ticks dom k.
+Proof.
+  induction k as [|k IH].
+  - lia.
+  - assert (H : cd_ticks dom k < cd_ticks dom (S k))
+      by (apply (cd_mono dom k (S k)); lia).
+    lia.
+Qed.
+
+(** The embedding is injective: two local cycles occur at the same global step
+    only if they are the same cycle. Strict monotonicity implies injectivity. *)
+Lemma cd_ticks_inj (dom : ClockDomain) (k k' : nat) :
+  cd_ticks dom k = cd_ticks dom k' -> k = k'.
+Proof.
+  intros Heq.
+  (* Neither [k' < k] nor [k < k'] can hold: each would, by strict
+     monotonicity, make [cd_ticks] strictly smaller at one of the two cycles,
+     contradicting [Heq]. Hence [k <= k'] and [k' <= k], so [k = k']. *)
+  assert (H1 : ~ (k' < k)).
+  { intro Hlt.
+    assert (H : cd_ticks dom k' < cd_ticks dom k)
+        by exact (cd_mono dom k' k Hlt).
+    rewrite Heq in H. lia. }
+  assert (H2 : ~ (k < k')).
+  { intro Hlt.
+    assert (H : cd_ticks dom k < cd_ticks dom k')
+        by exact (cd_mono dom k k' Hlt).
+    rewrite Heq in H. lia. }
+  lia.
+Qed.
+
+(**************************************************************************)
+(** ** The global-to-local inverse *)
+
+(** If a local cycle [k <= g] with [cd_ticks dom k = g] exists, it is unique:
+    [exists! k, k <= g /\ cd_ticks dom k = g]. This is the unique-existence
+    proof that [cd_local_at] feeds to [constructive_definite_description] to
+    extract the witness. *)
+Lemma cd_tick_unique_exists (dom : ClockDomain) (g : nat)
+      (Hleft : exists k, k <= g /\ cd_ticks dom k = g) :
+  exists! k, k <= g /\ cd_ticks dom k = g.
+Proof.
+  destruct Hleft as [k [Hk Htk]].
+  refine (ex_intro _ k _).
+  split.
+  - exact (conj Hk Htk).
+  - intros k' Hk'.
+    destruct Hk' as [_ Hk'tk].
+    symmetry.
+    apply (cd_ticks_inj dom k' k).
+    rewrite Htk. exact Hk'tk.
+Qed.
+
+(** [cd_local_at dom g] is the unique local cycle [k <= g] with
+    [cd_ticks dom k = g], or [None] if no such [k] exists (i.e. [g] is not a
+    tick of [dom]).
+
+    The search first decides classically whether such a [k] exists
+    ([excluded_middle_informative], a [Type]-valued sum) over the bounded
+    predicate [exists k, k <= g /\ cd_ticks dom k = g]. When it does, the
+    witness is extracted via [constructive_definite_description] — the same
+    [Type]-level mechanism as [net_iso_inv_map] in [LamaGraph.INet.Net] — fed
+    by the unique-existence proof [cd_tick_unique_exists]. (The witness cannot
+    be read off the existential directly: the left branch is a [Prop]-level
+    [ex], and eliminating [ex] to build a [nat] is forbidden.) The bound
+    [k <= g] (from [cd_ticks_ge]) is what makes the search well-founded, and
+    the result is well-defined because the witness is unique (from
+    [cd_ticks_inj]). *)
+Definition cd_local_at (dom : ClockDomain) (g : nat) : option nat :=
+  match excluded_middle_informative (exists k, k <= g /\ cd_ticks dom k = g) with
+  | left Hleft =>
+    Some (proj1_sig (constructive_definite_description
+                     (fun k : nat => k <= g /\ cd_ticks dom k = g)
+                     (cd_tick_unique_exists dom g Hleft)))
+  | right _ => None
+  end.
+
+(** [cd_local_at dom g = Some k] iff [g] is exactly the global step of local
+    cycle [k], i.e. [cd_ticks dom k = g]. The forward direction reads off the
+    definite-description witness (which must be [k]); the backward direction
+    uses [cd_ticks_ge] to obtain [k <= g], so [k] is a witness, and uses
+    [cd_ticks_inj] to identify it with the definite-description witness. *)
+Lemma cd_local_at_spec (dom : ClockDomain) (g k : nat) :
+  cd_local_at dom g = Some k <-> cd_ticks dom k = g.
+Proof.
+  split.
+  - (* Forward: the search found a witness, and it must be [k]. *)
+    intros Heq.
+    unfold cd_local_at in Heq.
+    destruct (excluded_middle_informative
+               (exists k0, k0 <= g /\ cd_ticks dom k0 = g))
+      as [Hleft | Hnone].
+    + (* Left: the match reduces to [Some (the unique witness [w])]. *)
+      set (W := constructive_definite_description
+                 (fun k0 : nat => k0 <= g /\ cd_ticks dom k0 = g)
+                 (cd_tick_unique_exists dom g Hleft)).
+      change (Some (proj1_sig W) = Some k) in Heq.
+      injection Heq as Hwk.
+      assert (Hw : cd_ticks dom (proj1_sig W) = g)
+          by exact (proj2 (proj2_sig W)).
+      rewrite <- Hwk. exact Hw.
+    + (* Right: no witness, so the match reduces to [None], contradicting
+         [None = Some k]. *)
+      discriminate Heq.
+  - (* Backward: [cd_ticks dom k = g] makes [k] a witness (with [k <= g] from
+       [cd_ticks_ge]), so the search returns [Some k]. *)
+    intros Htk.
+    unfold cd_local_at.
+    destruct (excluded_middle_informative
+               (exists k0, k0 <= g /\ cd_ticks dom k0 = g))
+      as [Hleft | Hnone].
+    + (* Left: the match reduces to [Some (the unique witness [w])]; both [w]
+         and [k] are witnesses, so [w = k] by injectivity. *)
+      set (W := constructive_definite_description
+                 (fun k0 : nat => k0 <= g /\ cd_ticks dom k0 = g)
+                 (cd_tick_unique_exists dom g Hleft)).
+      change (Some (proj1_sig W) = Some k).
+      assert (Hw : cd_ticks dom (proj1_sig W) = g)
+          by exact (proj2 (proj2_sig W)).
+      rewrite <- (cd_ticks_inj dom (proj1_sig W) k
+                   (eq_trans Hw (eq_sym Htk))).
+      reflexivity.
+    + (* Right: no witness, but [k] is one — contradiction. *)
+      exfalso.
+      apply Hnone.
+      exists k.
+      split.
+      * assert (H : k <= cd_ticks dom k) by exact (cd_ticks_ge dom k).
+        lia.
+      * exact Htk.
+Qed.
