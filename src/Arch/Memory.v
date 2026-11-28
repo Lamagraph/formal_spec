@@ -1673,6 +1673,204 @@ Proof.
   lia.
 Qed.
 
+(**************************************************************************)
+(** ** Agent-level write primitives *)
+
+(* ------------------------------------------------------------------ *)
+(* Local proof helpers for the agent-level write primitives. These are
+    facts about [bits_get] / [bits_set] locality and [pack_pf] range,
+    used only to discharge the obligations in the lemmas below. They are
+    [Local] because they are proof scaffolding, not part of the module's
+    public API. *)
+
+(* [bits_get_ext]: [bits_get] is determined by the stream bits in the range:
+    if [m] and [m'] agree on every stream bit in [start .. start+len-1],
+    then [bits_get m W start len = bits_get m' W start len]. This is the
+    extensionality principle that lets us reason about [bits_get] in terms
+    of individual stream bits. *)
+Local Lemma bits_get_ext (m m' : mem nat) (W start len : nat) :
+  (forall l, l < len -> mem_bit m W (start + l) = mem_bit m' W (start + l)) ->
+  bits_get m W start len = bits_get m' W start len.
+Proof.
+  intro Hagree.
+  induction len as [|l IHl]; intros.
+  { simpl. reflexivity. }
+  { simpl.
+    rewrite (Hagree l (ltac:(lia))).
+    rewrite (IHl (fun l' Hl' => Hagree l' (ltac:(lia)))).
+    reflexivity. }
+Qed.
+
+(* [bits_set_outside_get]: writing a run [start2 .. start2+len2-1] leaves
+    [bits_get] of a disjoint run [start1 .. start1+len1-1] unchanged: if
+    [start1 + len1 <= start2] or [start2 + len2 <= start1], then
+    [bits_get (bits_set m W start2 len2 v) W start1 len1 = bits_get m W
+    start1 len1]. This is the "no side effects outside the write region"
+    guarantee lifted from [mem_bit] to [bits_get]. *)
+Local Lemma bits_set_outside_get (m : mem nat) (W start1 len1 start2 len2 : nat) (v : nat) :
+  (start1 + len1 <= start2 \/ start2 + len2 <= start1) ->
+  bits_get (bits_set m W start2 len2 v) W start1 len1 = bits_get m W start1 len1.
+Proof.
+  intro Hdisj.
+  assert (Hagree : forall l, l < len1 -> mem_bit (bits_set m W start2 len2 v) W (start1 + l) = mem_bit m W (start1 + l)).
+  { intros l Hl.
+    destruct Hdisj as [Hbefore | Hafter].
+    { assert (Hlt : start1 + l < start2) by lia.
+      rewrite (bits_set_outside m W start2 len2 (start1 + l) v (or_introl Hlt)).
+      reflexivity. }
+    { assert (Hge : start1 + l >= start2 + len2) by lia.
+      rewrite (bits_set_outside m W start2 len2 (start1 + l) v (or_intror Hge)).
+      reflexivity. } }
+  apply bits_get_ext.
+  exact Hagree.
+Qed.
+
+(* [pack_pf_range]: under [valid_pf P pf], the packed value fits the [b]
+    bits: [pack_pf P pf < 2 ^ ep_b P]. This makes the [mod 2^ep_b] in the
+    read-back lemmas a no-op. *)
+Local Lemma pack_pf_range (P : EncParams) (pf : port_field P) :
+  valid_pf P pf -> pack_pf P pf < 2 ^ ep_b P.
+Proof.
+  intro Hv.
+  destruct Hv as [Hty [Had Hpo]].
+  unfold pack_pf, ep_b.
+  rewrite (Nat.pow_add_r 2 (1 + ep_n P + ep_l P) (ep_p P)).
+  apply add_mul_lt.
+  { apply pow2_pos. }
+  { (* low + addr < 2^(1+n+l). *)
+    rewrite (Nat.pow_add_r 2 (1 + ep_n P) (ep_l P)).
+    apply add_mul_lt.
+    { apply pow2_pos. }
+    { (* (if flag then 1 else 0) + 2*type < 2^(1+n). *)
+      assert (Hle : (if pf_flag pf then 1 else 0) + 2 * pf_type pf <= 1 + 2 * pf_type pf).
+      { destruct (pf_flag pf); simpl; lia. }
+      assert (Ht1 : pf_type pf + 1 <= 2 ^ ep_n P).
+      { lia. }
+      assert (H1 : 1 + 2 * pf_type pf < 2 * (pf_type pf + 1)).
+      { lia. }
+      assert (H2 : 2 * (pf_type pf + 1) <= 2 * 2 ^ ep_n P).
+      { apply Nat.mul_le_mono_l.
+        exact Ht1. }
+      assert (H3 : 2 * 2 ^ ep_n P = 2 ^ (1 + ep_n P)).
+      { change (2 ^ (1 + ep_n P)) with (2 * 2 ^ ep_n P).
+        reflexivity. }
+      rewrite H3 in H2.
+      apply Nat.le_lt_trans with (1 + 2 * pf_type pf).
+      { exact Hle. }
+      { apply Nat.lt_le_trans with (2 * (pf_type pf + 1)).
+        { exact H1. }
+        { exact H2. } } }
+    { exact Had. } }
+  { exact Hpo. }
+Qed.
+
+(* [write_pfs_from]: the fold that writes the port fields of an agent.
+    [write_pfs_from m W base P j pfs] writes the port fields in [pfs]
+    starting at index [j]: the first element of [pfs] is written at stream
+    offset [base + j * ep_b P], the second at [base + (S j) * ep_b P], and
+    so on. This is the building block of [agent_write]. *)
+Local Fixpoint write_pfs_from (m : mem nat) (W : nat) (base : nat)
+    (P : EncParams) (j : nat) (pfs : list (port_field P)) : mem nat :=
+  match pfs with
+  | nil => m
+  | pf :: rest =>
+      write_pfs_from (bits_set m W (base + j * ep_b P) (ep_b P) (pack_pf P pf))
+                     W base P (S j) rest
+  end.
+
+(* [write_pfs_from_outside]: the fold [write_pfs_from m W base P j pfs]
+    does not affect a stream run that ends before the first port-field
+    write: if [start1 + len1 <= base + j * ep_b P], then
+    [bits_get (write_pfs_from m W base P j pfs) W start1 len1 = bits_get
+    m W start1 len1]. *)
+Local Lemma write_pfs_from_outside (m : mem nat) (W base : nat)
+    (P : EncParams) (j : nat) (pfs : list (port_field P)) (start1 len1 : nat) :
+  start1 + len1 <= base + j * ep_b P ->
+  bits_get (write_pfs_from m W base P j pfs) W start1 len1 = bits_get m W start1 len1.
+Proof.
+  revert m j start1 len1.
+  induction pfs as [|pf0 rest IHPF]; intros m j start1 len1 Hbound.
+  { simpl. reflexivity. }
+  { change (bits_get (write_pfs_from (bits_set m W (base + j * ep_b P) (ep_b P) (pack_pf P pf0)) W base P (S j) rest) W start1 len1
+          = bits_get m W start1 len1).
+    assert (Hih : start1 + len1 <= base + (S j) * ep_b P).
+    { lia. }
+    rewrite (IHPF (bits_set m W (base + j * ep_b P) (ep_b P) (pack_pf P pf0)) (S j) start1 len1 Hih).
+    rewrite (bits_set_outside_get m W start1 len1 (base + j * ep_b P) (ep_b P) (pack_pf P pf0) (or_introl Hbound)).
+    reflexivity. }
+Qed.
+
+(* [write_pfs_from_get_j]: the fold [write_pfs_from m W base P j0 pfs]
+    writes the [j]-th port field of [pfs] (for [j < length pfs]) at stream
+    offset [base + (j0 + j) * ep_b P]: reading back that run yields
+    [pack_pf P (nth j pfs default) mod 2^ep_b P]. *)
+Local Lemma write_pfs_from_get_j (m : mem nat) (W base : nat)
+    (P : EncParams) (j0 : nat) (j : nat) (pfs : list (port_field P)) :
+  j < length pfs ->
+  bits_get (write_pfs_from m W base P j0 pfs) W (base + (j0 + j) * ep_b P) (ep_b P)
+  = pack_pf P (nth j pfs (mkPortField false 0 0 0)) mod 2 ^ ep_b P.
+Proof.
+  revert m j0 j.
+  induction pfs as [|pf0 rest IHPF]; intros m j0 j Hj.
+  { inversion Hj. }
+  { destruct j as [|j'].
+    { change (bits_get (write_pfs_from m W base P j0 (pf0 :: rest)) W (base + (j0 + 0) * ep_b P) (ep_b P)
+             = pack_pf P (nth 0 (pf0 :: rest) (mkPortField false 0 0 0)) mod 2 ^ ep_b P)
+             with (bits_get (write_pfs_from (bits_set m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)) W base P (S j0) rest) W (base + (j0 + 0) * ep_b P) (ep_b P)
+             = pack_pf P pf0 mod 2 ^ ep_b P).
+      rewrite Nat.add_0_r.
+      assert (Hout : base + j0 * ep_b P + ep_b P <= base + (S j0) * ep_b P).
+      { rewrite <- Nat.add_assoc.
+        apply Nat.add_le_mono_l.
+        simpl.
+        rewrite Nat.add_comm.
+        reflexivity. }
+      assert (Hstep : bits_get (write_pfs_from (bits_set m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)) W base P (S j0) rest) W (base + j0 * ep_b P) (ep_b P)
+               = bits_get (bits_set m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)) W (base + j0 * ep_b P) (ep_b P)).
+      { exact (write_pfs_from_outside (bits_set m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)) W base P (S j0) rest (base + j0 * ep_b P) (ep_b P) Hout). }
+      rewrite Hstep.
+      rewrite (bits_set_get m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)).
+      reflexivity. }
+    { change (bits_get (write_pfs_from m W base P j0 (pf0 :: rest)) W (base + (j0 + S j') * ep_b P) (ep_b P)
+             = pack_pf P (nth (S j') (pf0 :: rest) (mkPortField false 0 0 0)) mod 2 ^ ep_b P)
+             with (bits_get (write_pfs_from (bits_set m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)) W base P (S j0) rest) W (base + (j0 + S j') * ep_b P) (ep_b P)
+             = pack_pf P (nth j' rest (mkPortField false 0 0 0)) mod 2 ^ ep_b P).
+      assert (Heq : base + (j0 + S j') * ep_b P = base + (S j0 + j') * ep_b P).
+      { f_equal.
+        f_equal.
+        rewrite Nat.add_succ_r.
+        rewrite <- Nat.add_succ_l.
+        reflexivity. }
+      rewrite Heq.
+      assert (Hj' : j' < length rest).
+      { simpl in Hj. lia. }
+      rewrite (IHPF (bits_set m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)) (S j0) j' Hj').
+      reflexivity. } }
+Qed.
+
+(* [pos_before]: if [j' + 1 <= j] then the [j']-th port-field slot
+    [base + j' * e .. base + j' * e + e) ends before the [j]-th slot
+    [base + j * e]: [base + j' * e + e <= base + j * e]. This is the
+    disjointness direction used to show that rewriting one port field does
+    not disturb an earlier one. *)
+Local Lemma pos_before (base j j' e : nat) :
+  j' + 1 <= j -> base + j' * e + e <= base + j * e.
+Proof.
+  intro H.
+  assert (H1 : (j' + 1) * e <= j * e).
+  { apply Nat.mul_le_mono_r.
+    exact H. }
+  assert (H2 : j' * e + e = (j' + 1) * e).
+  { rewrite Nat.add_1_r.
+    change ((S j') * e) with (e + j' * e).
+    rewrite Nat.add_comm.
+    reflexivity. }
+  rewrite <- Nat.add_assoc.
+  rewrite H2.
+  apply Nat.add_le_mono_l.
+  exact H1.
+Qed.
+
 (** If [ref_type P pf] yields [Some t], then the port field is connected and
     [t] is its type: [ref_type P pf = Some t -> pf_flag pf = true /\
     pf_type pf = t]. *)
@@ -1941,6 +2139,171 @@ Arguments wires_free {P} {L} _.
 Arguments types_free {P} {L} _.
 Arguments ap_height {P} {L} _.
 Arguments mkMemory {P} {L} _ _ _ _ _ _ _ _ _.
+
+(**************************************************************************)
+(** ** Agent-level write primitives *)
+
+(** [agent_write M s k r pl pfs] writes an **agent** into the IN region of
+    [M]: the [k]-bit payload [pl] at stream offset [s * W] and the port
+    fields [pfs] (one per element, the [j]-th at stream offset
+    [s * W + k + j * ep_b P]) into the word run starting at word [s]. It
+    changes only [mem_in]; the allocator state ([in_alloc], [in_free], …)
+    is untouched. The number of port fields written is [length pfs] (the
+    caller supplies [pfs] of length [r + 1]). The writes are to disjoint
+    stream ranges, so the order does not matter. *)
+Definition agent_write {P : EncParams} {L : Layout} (M : Memory P L)
+    (s : nat) (k r : nat) (pl : nat) (pfs : list (port_field P)) : Memory P L :=
+  let W := in_word_width L in
+  let m1 := bits_set (mem_in M) W (s * W) k pl in
+  let m2 := write_pfs_from m1 W (s * W + k) P 0 pfs in
+  mkMemory m2 (mem_ap M) (mem_wires M) (mem_types M)
+           (in_alloc M) (in_free M) (wires_free M) (types_free M) (ap_height M).
+
+(** [pf_rewrite M s k r j pf] rewrites the [j]-th port field of the agent
+    at word [s] in the IN region of [M] to [pf]: it writes [pack_pf P pf]
+    at stream offset [s * W + k + j * ep_b P] (a read-modify-write at the
+    bit level). It changes only [mem_in]; the allocator state is
+    untouched. *)
+Definition pf_rewrite {P : EncParams} {L : Layout} (M : Memory P L)
+    (s : nat) (k r : nat) (j : nat) (pf : port_field P) : Memory P L :=
+  let W := in_word_width L in
+  let m1 := bits_set (mem_in M) W (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf) in
+  mkMemory m1 (mem_ap M) (mem_wires M) (mem_types M)
+           (in_alloc M) (in_free M) (wires_free M) (types_free M) (ap_height M).
+
+(* ------------------------------------------------------------------ *)
+(* Public lemmas about the agent-level write primitives. These are the
+    properties the rest of the specification relies on: the read-back
+    round-trips (writing then reading yields the written value), the
+    locality (writes do not affect other fields), and the [in_wf]
+    preservation (the writes do not touch the allocator state). *)
+
+(** Reading back the payload after [agent_write] yields the written payload
+    masked to [k] bits: [agent_payload (mem_in (agent_write M s k r pl pfs))
+    W P k s = pl mod 2^k]. The port-field writes are to stream ranges after
+    the payload range, so they do not affect the payload read-back. *)
+Lemma agent_write_read_payload {P : EncParams} {L : Layout} (M : Memory P L)
+    (s k r : nat) (pl : nat) (pfs : list (port_field P)) :
+  agent_payload (mem_in (agent_write M s k r pl pfs)) (in_word_width L) P k s
+  = pl mod 2 ^ k.
+Proof.
+  set (W := in_word_width L).
+  change (agent_payload (mem_in (agent_write M s k r pl pfs)) W P k s) with
+         (bits_get (write_pfs_from (bits_set (mem_in M) W (s * W) k pl) W (s * W + k) P 0 pfs) W (s * W) k).
+  assert (Hout : s * W + k <= s * W + k + 0 * ep_b P).
+  { lia. }
+  rewrite (write_pfs_from_outside (bits_set (mem_in M) W (s * W) k pl) W (s * W + k) P 0 pfs (s * W) k Hout).
+  rewrite (bits_set_get (mem_in M) W (s * W) k pl).
+  reflexivity.
+Qed.
+
+(** Reading back the [j]-th port field after [agent_write] yields the
+    written port field: [agent_pf (mem_in (agent_write M s k r pl pfs)) W P
+    k s j = unpack_pf P (pack_pf P (nth j pfs default))] for [j < r+1]
+    (under [length pfs = r+1] and [valid_pf]). *)
+Lemma agent_write_read_pf {P : EncParams} {L : Layout} (M : Memory P L)
+    (s k r : nat) (pl : nat) (pfs : list (port_field P)) (j : nat) :
+  length pfs = r + 1 -> j < r + 1 ->
+  valid_pf P (nth j pfs (mkPortField false 0 0 0)) ->
+  agent_pf (mem_in (agent_write M s k r pl pfs)) (in_word_width L) P k s j
+  = unpack_pf P (pack_pf P (nth j pfs (mkPortField false 0 0 0))).
+Proof.
+  intros Hlen Hj Hv.
+  set (W := in_word_width L).
+  set (m1 := bits_set (mem_in M) W (s * W) k pl).
+  set (pfj := nth j pfs (mkPortField false 0 0 0)).
+  change (agent_pf (mem_in (agent_write M s k r pl pfs)) W P k s j) with
+         (unpack_pf P (bits_get (write_pfs_from m1 W (s * W + k) P 0 pfs) W (s * W + k + j * ep_b P) (ep_b P))).
+  assert (Hjl : j < length pfs).
+  { rewrite Hlen. exact Hj. }
+  assert (Hget : bits_get (write_pfs_from m1 W (s * W + k) P 0 pfs) W (s * W + k + j * ep_b P) (ep_b P)
+           = pack_pf P pfj mod 2 ^ ep_b P).
+  { exact (write_pfs_from_get_j m1 W (s * W + k) P 0 j pfs Hjl). }
+  rewrite Hget.
+  assert (Hrange : pack_pf P pfj < 2 ^ ep_b P).
+  { exact (pack_pf_range P pfj Hv). }
+  assert (Hmod : pack_pf P pfj mod 2 ^ ep_b P = pack_pf P pfj).
+  { exact (Nat.mod_small (pack_pf P pfj) (2 ^ ep_b P) Hrange). }
+  rewrite Hmod.
+  reflexivity.
+Qed.
+
+(** Reading back the rewritten port field after [pf_rewrite] yields the
+    written port field: [agent_pf (mem_in (pf_rewrite M s k r j pf)) W P k s
+    j = unpack_pf P (pack_pf P pf)] under [valid_pf]. *)
+Lemma pf_rewrite_read {P : EncParams} {L : Layout} (M : Memory P L)
+    (s k r : nat) (j : nat) (pf : port_field P) :
+  valid_pf P pf ->
+  agent_pf (mem_in (pf_rewrite M s k r j pf)) (in_word_width L) P k s j
+  = unpack_pf P (pack_pf P pf).
+Proof.
+  intro Hv.
+  set (W := in_word_width L).
+  change (agent_pf (mem_in (pf_rewrite M s k r j pf)) W P k s j) with
+         (unpack_pf P (bits_get (bits_set (mem_in M) W (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf)) W (s * W + k + j * ep_b P) (ep_b P))).
+  rewrite (bits_set_get (mem_in M) W (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf)).
+  assert (Hrange : pack_pf P pf < 2 ^ ep_b P).
+  { exact (pack_pf_range P pf Hv). }
+  assert (Hmod : pack_pf P pf mod 2 ^ ep_b P = pack_pf P pf).
+  { exact (Nat.mod_small (pack_pf P pf) (2 ^ ep_b P) Hrange). }
+  rewrite Hmod.
+  reflexivity.
+Qed.
+
+(** Rewriting port field [j] leaves every other port field unchanged: for
+    [j' <> j], [agent_pf (mem_in (pf_rewrite M s k r j pf)) W P k s j' =
+    agent_pf (mem_in M) W P k s j']. The write is to a disjoint stream
+    range. *)
+Lemma pf_rewrite_other {P : EncParams} {L : Layout} (M : Memory P L)
+    (s k r : nat) (j j' : nat) (pf : port_field P) :
+  j' <> j ->
+  agent_pf (mem_in (pf_rewrite M s k r j pf)) (in_word_width L) P k s j'
+  = agent_pf (mem_in M) (in_word_width L) P k s j'.
+Proof.
+  intro Hneq.
+  set (W := in_word_width L).
+  change (agent_pf (mem_in (pf_rewrite M s k r j pf)) W P k s j') with
+         (unpack_pf P (bits_get (bits_set (mem_in M) W (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf)) W (s * W + k + j' * ep_b P) (ep_b P))).
+  change (agent_pf (mem_in M) W P k s j') with
+         (unpack_pf P (bits_get (mem_in M) W (s * W + k + j' * ep_b P) (ep_b P))).
+  assert (Hdisj : s * W + k + j' * ep_b P + ep_b P <= s * W + k + j * ep_b P
+          \/ s * W + k + j * ep_b P + ep_b P <= s * W + k + j' * ep_b P).
+  { destruct (Nat.ltb j' j) eqn:H.
+    { left.
+      rewrite (Nat.ltb_lt j' j) in H.
+      assert (H1 : j' + 1 <= j).
+      { lia. }
+      exact (pos_before (s * W + k) j j' (ep_b P) H1). }
+    { right.
+      rewrite (Nat.ltb_ge j' j) in H.
+      assert (Hlt' : j < j').
+      { lia. }
+      assert (H1 : j + 1 <= j').
+      { lia. }
+      exact (pos_before (s * W + k) j' j (ep_b P) H1). } }
+  rewrite (bits_set_outside_get (mem_in M) W (s * W + k + j' * ep_b P) (ep_b P) (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf) Hdisj).
+  reflexivity.
+Qed.
+
+(** Rewriting a port field leaves the payload unchanged:
+    [agent_payload (mem_in (pf_rewrite M s k r j pf)) W P k s = agent_payload
+    (mem_in M) W P k s]. The write is to a stream range after the payload
+    range. *)
+Lemma pf_rewrite_payload {P : EncParams} {L : Layout} (M : Memory P L)
+    (s k r : nat) (j : nat) (pf : port_field P) :
+  agent_payload (mem_in (pf_rewrite M s k r j pf)) (in_word_width L) P k s
+  = agent_payload (mem_in M) (in_word_width L) P k s.
+Proof.
+  set (W := in_word_width L).
+  change (agent_payload (mem_in (pf_rewrite M s k r j pf)) W P k s) with
+         (bits_get (bits_set (mem_in M) W (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf)) W (s * W) k).
+  change (agent_payload (mem_in M) W P k s) with
+         (bits_get (mem_in M) W (s * W) k).
+  assert (Hdisj : s * W + k <= s * W + k + j * ep_b P).
+  { lia. }
+  rewrite (bits_set_outside_get (mem_in M) W (s * W) k (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf) (or_introl Hdisj)).
+  reflexivity.
+Qed.
 
 (** [ap_capacity L] is the **capacity** of the active-pairs stack: the
     number of stack words, excluding the reserved head word 0, i.e.
@@ -2253,6 +2616,30 @@ Definition in_wf {P : EncParams} {L : Layout} (M : Memory P L) : Prop :=
   (forall s l, In (s, l) rs -> in_range L s l)
   /\ ranges_disjoint rs
   /\ ranges_sum rs = in_area_len L.
+
+(** Writing an agent within an allocated run preserves [in_wf]: the write
+    touches only [mem_in], and [in_wf] depends only on the allocator state
+    ([in_alloc], [in_free]), which is untouched. *)
+Lemma agent_write_wf {P : EncParams} {L : Layout} (M : Memory P L)
+    (s k r : nat) (pl : nat) (pfs : list (port_field P)) :
+  in_wf M -> in_wf (agent_write M s k r pl pfs).
+Proof.
+  intros H.
+  change (in_wf (agent_write M s k r pl pfs)) with (in_wf M).
+  exact H.
+Qed.
+
+(** Rewriting a port field preserves [in_wf]: the write touches only
+    [mem_in], and [in_wf] depends only on the allocator state ([in_alloc],
+    [in_free]), which is untouched. *)
+Lemma pf_rewrite_wf {P : EncParams} {L : Layout} (M : Memory P L)
+    (s k r : nat) (j : nat) (pf : port_field P) :
+  in_wf M -> in_wf (pf_rewrite M s k r j pf).
+Proof.
+  intros H.
+  change (in_wf (pf_rewrite M s k r j pf)) with (in_wf M).
+  exact H.
+Qed.
 
 (** [in_full M k r] holds when the IN region of [M] is **full for the
     ([k], [r]) pair**: no free word run is long enough to hold an agent with
