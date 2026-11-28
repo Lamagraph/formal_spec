@@ -32,6 +32,7 @@
 
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
+Require Import Stdlib.Lists.List.
 Require Import Bram.
 
 (* [Stdlib.Arith.PeanoNat] opens [nat_scope], and [Stdlib.micromega.Lia] opens
@@ -41,7 +42,10 @@ Require Import Bram.
    this module (later-opened scopes win, so the final [Open Scope nat_scope]
    keeps them as natural-number operations despite [Z_scope] being open). The
    [lia] tactic discharges the small linear-arithmetic obligations in the
-   proofs below. *)
+   proofs below. [Stdlib.Lists.List] provides the list operations ([length],
+   [NoDup], [In], the append [++], …) used by the memory-layout definitions;
+   lists are built with [::] and [nil] (the [x; y; …] literal notation is not
+   used in this module). *)
 Open Scope nat_scope.
 
 (**************************************************************************)
@@ -1147,4 +1151,371 @@ Proof.
     rewrite <- Hdm in Hrem.
     lia. }
   lia.
+Qed.
+
+(**************************************************************************)
+(** ** Memory layout *)
+
+(** This section fixes the **memory layout** of the co-processor: the four
+    on-chip memory regions (the interaction-net (IN) region, the
+    active-pairs stack, the wires region, and the isolated-agent-types
+    table), their sizes, and the [Memory] bundle that ties them together
+    with the allocator state.
+
+    **The four regions** ([Layout]). Each region is a separate [Bram.mem]
+    instance (real hardware uses separate BRAMs), and [Layout] records
+    their sizes:
+    * **IN region** — [in_depth] words of [in_word_width]-bit words. The IN
+      region stores the agents (word-aligned, see the agent encoding). Its
+      first [status_words] words form a **reserved status prefix**
+      [0 .. status_words-1] (its content is defined by the control logic);
+      the remaining words [status_words .. in_depth-1] form the **agent
+      area**, of length [in_area_len = in_depth - status_words].
+    * **Active-pairs region** — [ap_depth] words. It is a **stack** (LIFO)
+      of active-pair records; word 0 is a **reserved head cell** (excluded
+      from the stack), so the stack uses words [1 .. ap_depth-1] and has
+      capacity [ap_capacity = ap_depth - 1].
+    * **Wires region** — [wires_depth] slots, each holding a [wire_entry].
+    * **Types region** — [types_depth] slots, each holding a [type_entry].
+
+    **Word types.** The non-IN regions have their own word types:
+    [ap_cell] (an active-pair record: two virtual addresses + a type hint),
+    [wire_entry] (a wire: two endpoints), and [type_entry] (an
+    isolated-agent type: an address + a type). Each carries a validity
+    predicate ([valid_ap_cell], [wire_entry_canonical], [valid_type_entry])
+    stating that its fields fit their bit widths.
+
+    **The [Memory] bundle.** [Memory P L] packages the four [Bram.mem]
+    instances together with the **allocator state**: [in_alloc] (the
+    allocated agents, as (start_word, arity) pairs), [in_free] (the free
+    word runs, as (start_word, num_words) pairs), [wires_free] (the free
+    wires slots), [types_free] (the free types slots), and [ap_height] (the
+    current active-pairs stack height). Bundling them into one record makes
+    the allocators (the later subtasks) functional updates over a single
+    object.
+
+    **Initial state** ([fresh_memory]). [fresh_memory P L] is the empty
+    initial state: no agents, one free word run covering the whole agent
+    area, all wires/types slots free, and an empty active-pairs stack. *)
+
+(** [Layout] records the sizes of the four memory regions and the IN word
+    width:
+    * [in_depth] — the IN region depth (number of words);
+    * [in_word_width] — the IN word width [W] (bits per word);
+    * [status_words] — the reserved status word-prefix length (the IN words
+      [0 .. status_words-1] are reserved for status; the agent area is the
+      word range [status_words .. in_depth-1]);
+    * [ap_depth] — the active-pairs region depth (words, **including** the
+      reserved head word 0);
+    * [wires_depth] — the wires region depth (number of slots);
+    * [types_depth] — the types region depth (number of slots). *)
+Record Layout := mkLayout {
+  in_depth : nat;
+  in_word_width : nat;
+  status_words : nat;
+  ap_depth : nat;
+  wires_depth : nat;
+  types_depth : nat
+}.
+
+(** [in_area_len L] is the length (in words) of the IN **agent area**: the
+    IN region minus the reserved status prefix, i.e. [in_depth L -
+    status_words L]. The agent area is the word range
+    [status_words L .. in_depth L - 1]. *)
+Definition in_area_len (L : Layout) : nat := in_depth L - status_words L.
+
+(** [ap_cell P] is one **active-pair record**: two virtual addresses
+    ([ap_va1], [ap_va2]) and a type hint ([ap_hint]). The active-pairs
+    region is a stack of these records. *)
+Record ap_cell (P : EncParams) := mkApCell {
+  ap_va1 : nat;
+  ap_va2 : nat;
+  ap_hint : nat
+}.
+
+(* [P] is recoverable from an [ap_cell] (through its type), so make it
+   implicit in the projections and the constructor: [ap_va1 c], [ap_va2 c],
+   [ap_hint c], and [mkApCell va1 va2 hint] read naturally. *)
+Arguments ap_va1 {P} _.
+Arguments ap_va2 {P} _.
+Arguments ap_hint {P} _.
+Arguments mkApCell {P} _ _ _.
+
+(** [valid_ap_cell P c] holds when the fields of the active-pair record [c]
+    fit their bit widths: [ap_va1 < 2^l], [ap_va2 < 2^l], [ap_hint < 2^n]
+    (where [l] and [n] are the virtual-address and type widths of [P]). *)
+Definition valid_ap_cell (P : EncParams) (c : ap_cell P) : Prop :=
+  ap_va1 c < 2 ^ ep_l P /\ ap_va2 c < 2 ^ ep_l P /\ ap_hint c < 2 ^ ep_n P.
+
+(** [wire_entry P] is one **wire**: two endpoints ([we_a], [we_b]). The
+    wires region holds the normalized wire list (each entry canonical and
+    the endpoints forming a matching). *)
+Record wire_entry (P : EncParams) := mkWireEntry {
+  we_a : nat;
+  we_b : nat
+}.
+
+(* [P] is recoverable from a [wire_entry] (through its type), so make it
+   implicit in the projections and the constructor: [we_a e], [we_b e], and
+   [mkWireEntry a b] read naturally. *)
+Arguments we_a {P} _.
+Arguments we_b {P} _.
+Arguments mkWireEntry {P} _ _.
+
+(** [wire_entry_canonical P e] holds when the wire [e] is **canonical**
+    (its endpoints are ordered, [we_a < we_b]) and both endpoints fit the
+    virtual-address width ([we_a < 2^l], [we_b < 2^l]). *)
+Definition wire_entry_canonical (P : EncParams) (e : wire_entry P) : Prop :=
+  we_a e < we_b e /\ we_a e < 2 ^ ep_l P /\ we_b e < 2 ^ ep_l P.
+
+(** [type_entry P] is one **isolated-agent type** record: an agent virtual
+    address ([te_addr]) and its type ([te_type]). The types region is the
+    external table that carries the type of isolated agents (agents
+    referenced by no other). *)
+Record type_entry (P : EncParams) := mkTypeEntry {
+  te_addr : nat;
+  te_type : nat
+}.
+
+(* [P] is recoverable from a [type_entry] (through its type), so make it
+   implicit in the projections and the constructor: [te_addr e], [te_type
+   e], and [mkTypeEntry addr type] read naturally. *)
+Arguments te_addr {P} _.
+Arguments te_type {P} _.
+Arguments mkTypeEntry {P} _ _.
+
+(** [valid_type_entry P e] holds when the fields of the type record [e] fit
+    their bit widths: [te_addr < 2^l], [te_type < 2^n]. *)
+Definition valid_type_entry (P : EncParams) (e : type_entry P) : Prop :=
+  te_addr e < 2 ^ ep_l P /\ te_type e < 2 ^ ep_n P.
+
+(** [Memory P L] is the **memory bundle**: the four [Bram.mem] instances
+    (one per region) together with the allocator state.
+    * [mem_in] — the IN region (a [mem nat] of [W]-bit words);
+    * [mem_ap] — the active-pairs region (a [mem] of [ap_cell P]);
+    * [mem_wires] — the wires region (a [mem] of [wire_entry P]);
+    * [mem_types] — the types region (a [mem] of [type_entry P]);
+    * [in_alloc] — the allocated agents, as (start_word, arity) pairs;
+    * [in_free] — the free word runs, as (start_word, num_words) pairs;
+    * [wires_free] — the free slots in the wires region;
+    * [types_free] — the free slots in the types region;
+    * [ap_height] — the current active-pairs stack height.
+
+    Bundling the four memories and the allocator state into one record makes
+    the allocators (the later subtasks) functional updates over a single
+    object. *)
+Record Memory (P : EncParams) (L : Layout) := mkMemory {
+  mem_in : mem nat;
+  mem_ap : mem (ap_cell P);
+  mem_wires : mem (wire_entry P);
+  mem_types : mem (type_entry P);
+  in_alloc : list (nat * nat);
+  in_free : list (nat * nat);
+  wires_free : list nat;
+  types_free : list nat;
+  ap_height : nat
+}.
+
+(* [P] and [L] are recoverable from a [Memory] (through its type), so make
+   them implicit in the projections and the constructor: [in_alloc M],
+   [in_free M], …, and [mkMemory …] read naturally. *)
+Arguments mem_in {P} {L} _.
+Arguments mem_ap {P} {L} _.
+Arguments mem_wires {P} {L} _.
+Arguments mem_types {P} {L} _.
+Arguments in_alloc {P} {L} _.
+Arguments in_free {P} {L} _.
+Arguments wires_free {P} {L} _.
+Arguments types_free {P} {L} _.
+Arguments ap_height {P} {L} _.
+Arguments mkMemory {P} {L} _ _ _ _ _ _ _ _ _.
+
+(** [ap_capacity L] is the **capacity** of the active-pairs stack: the
+    number of stack words, excluding the reserved head word 0, i.e.
+    [ap_depth L - 1]. The stack uses words [1 .. ap_depth L - 1]. *)
+Definition ap_capacity (L : Layout) : nat := ap_depth L - 1.
+
+(** [range_lt n] is the list of the naturals strictly below [n], in
+    ascending order ([range_lt 0] is empty, [range_lt 1] is the singleton
+    list containing 0, and so on). This is the [0 ..< n] range helper used
+    to initialize the free-slot lists. *)
+Fixpoint range_lt (n : nat) : list nat :=
+  match n with
+  | O => nil
+  | S m => range_lt m ++ m :: nil
+  end.
+
+(** [fresh_memory P L] is the **empty initial state** of the memory:
+    * the four regions hold a fixed default word (all-zero fields);
+    * [in_alloc] is empty (no agents allocated);
+    * [in_free] is the singleton list [(status_words L, in_area_len L)]
+      (one free word run covering the whole agent area);
+    * [wires_free = range_lt (wires_depth L)] (all wires slots free);
+    * [types_free = range_lt (types_depth L)] (all types slots free);
+    * [ap_height = 0] (empty active-pairs stack). *)
+Definition fresh_memory (P : EncParams) (L : Layout) : Memory P L :=
+  mkMemory
+    (fun _ => 0)
+    (fun _ => mkApCell 0 0 0)
+    (fun _ => mkWireEntry 0 0)
+    (fun _ => mkTypeEntry 0 0)
+    nil
+    ((status_words L, in_area_len L) :: nil)
+    (range_lt (wires_depth L))
+    (range_lt (types_depth L))
+    0.
+
+(**************************************************************************)
+(** ** Properties of the memory layout *)
+
+(* ------------------------------------------------------------------ *)
+(* Public lemmas about the memory layout. These are the properties the
+    rest of the specification relies on: the agent area (starting at
+    [status_words] with length [in_area_len]) exactly reaches [in_depth],
+    the active-pairs capacity is [ap_depth - 1], and [fresh_memory] is the
+    empty initial state (no agents, one free run tiling the agent area,
+    all wires/types slots free, empty stack). *)
+
+(** The **agent-area sanity** fact: when the status prefix fits in the IN
+    region ([status_words L <= in_depth L]), the agent area — starting at
+    [status_words L] with length [in_area_len L] — exactly reaches
+    [in_depth L]: [status_words L + in_area_len L = in_depth L]. This is the
+    key coverage fact the IN allocator builds on: the single free run
+    [status_words .. in_depth) tiles the whole agent area. *)
+Lemma in_area_sane (L : Layout) :
+  status_words L <= in_depth L -> status_words L + in_area_len L = in_depth L.
+Proof.
+  intro H.
+  unfold in_area_len.
+  lia.
+Qed.
+
+(** The active-pairs capacity is the depth minus the reserved head word:
+    [ap_capacity L = ap_depth L - 1] (under the intended precondition
+    [ap_depth L >= 1], so the subtraction is exact). *)
+Lemma ap_capacity_sane (L : Layout) : ap_depth L >= 1 -> ap_capacity L = ap_depth L - 1.
+Proof.
+  intros.
+  reflexivity.
+Qed.
+
+(** The initial state is empty: [fresh_memory P L] has no allocated agents
+    ([in_alloc] is empty), one free word run covering the whole agent area
+    ([in_free] is the singleton list [(status_words L, in_area_len L)]), and
+    that run exactly fills the agent area
+    ([status_words L + in_area_len L = in_depth L]). The tiling is stated
+    directly here (the IN well-formedness invariant [in_wf] is defined by
+    the IN-allocator subtask, which reuses this fact). *)
+Lemma fresh_memory_wf0 (P : EncParams) (L : Layout) :
+  status_words L <= in_depth L ->
+  in_alloc (fresh_memory P L) = nil
+  /\ in_free (fresh_memory P L) = (status_words L, in_area_len L) :: nil
+  /\ status_words L + in_area_len L = in_depth L.
+Proof.
+  intro H.
+  split.
+  { (* [in_alloc = nil]. *)
+    simpl. reflexivity. }
+  { split.
+    { (* [in_free = (status_words, in_area_len) :: nil]. *)
+      simpl. reflexivity. }
+    { (* [status_words + in_area_len = in_depth]. *)
+      exact (in_area_sane L H). } }
+Qed.
+
+(** The initial active-pairs stack is within capacity:
+    [ap_height (fresh_memory P L) <= ap_capacity L] (the stack is empty,
+    [ap_height = 0]). *)
+Lemma fresh_ap_sane (P : EncParams) (L : Layout) :
+  ap_depth L >= 1 -> ap_height (fresh_memory P L) <= ap_capacity L.
+Proof.
+  intros.
+  simpl.
+  lia.
+Qed.
+
+(** [range_lt n] has [n] elements: [length (range_lt n) = n]. *)
+Lemma range_lt_length (n : nat) : length (range_lt n) = n.
+Proof.
+  induction n as [|n' IH].
+  { simpl. reflexivity. }
+  { simpl.
+    rewrite length_app.
+    rewrite IH.
+    simpl.
+    lia. }
+Qed.
+
+(** Every element of [range_lt n] is strictly below [n]:
+    [forall s, In s (range_lt n) -> s < n]. *)
+Lemma range_lt_bound (n : nat) : forall s, In s (range_lt n) -> s < n.
+Proof.
+  induction n as [|n' IH]; intros s H.
+  { (* [n = 0]: [range_lt 0 = []], so [In s []] is impossible. *)
+    simpl in H.
+    exfalso.
+    exact H. }
+  { (* [n = S n']: [range_lt (S n') = range_lt n' ++ [n']]. *)
+    simpl in H.
+    apply in_app_or in H.
+    destruct H as [H1 | H2].
+    - (* [s] in [range_lt n']: by the IH, [s < n' < S n']. *)
+      apply IH in H1.
+      lia.
+    - (* [s] in [[n']]: [s = n'] (the [In s []] branch is impossible). *)
+      simpl in H2.
+      destruct H2 as [Heq | Hnil].
+      { subst s.
+        lia. }
+      { exfalso.
+        exact Hnil. } }
+Qed.
+
+(** [range_lt n] has no duplicates: [NoDup (range_lt n)]. *)
+Lemma range_lt_nodup (n : nat) : NoDup (range_lt n).
+Proof.
+  induction n as [|n' IH].
+  { simpl. apply NoDup_nil. }
+  { (* [n = S n']: [range_lt (S n') = range_lt n' ++ [n']]. *)
+    simpl.
+    apply NoDup_app.
+    - (* [NoDup (range_lt n')]: the IH. *)
+      assumption.
+    - (* [NoDup [n']]. *)
+      simpl.
+      apply NoDup_cons.
+      { intros H. exfalso. exact H. }
+      { apply NoDup_nil. }
+    - (* [forall a, In a (range_lt n') -> ~ In a [n']]: an element of
+          [range_lt n'] is [a < n'], hence [a <> n'], so it is not in
+          [[n']]. *)
+      intros a Ha.
+      apply range_lt_bound in Ha.
+      intros Hin.
+      simpl in Hin.
+      destruct Hin as [Heq | Hnil].
+      { subst a. lia. }
+      { exfalso. exact Hnil. } }
+Qed.
+
+(** The initial wires free-list is well-formed: [NoDup] and every slot is
+    in range ([s < wires_depth L]). *)
+Lemma fresh_wires_sane (P : EncParams) (L : Layout) :
+  NoDup (wires_free (fresh_memory P L))
+  /\ forall s, In s (wires_free (fresh_memory P L)) -> s < wires_depth L.
+Proof.
+  split.
+  { simpl. apply range_lt_nodup. }
+  { simpl. apply range_lt_bound. }
+Qed.
+
+(** The initial types free-list is well-formed: [NoDup] and every slot is
+    in range ([s < types_depth L]). *)
+Lemma fresh_types_sane (P : EncParams) (L : Layout) :
+  NoDup (types_free (fresh_memory P L))
+  /\ forall s, In s (types_free (fresh_memory P L)) -> s < types_depth L.
+Proof.
+  split.
+  { simpl. apply range_lt_nodup. }
+  { simpl. apply range_lt_bound. }
 Qed.
