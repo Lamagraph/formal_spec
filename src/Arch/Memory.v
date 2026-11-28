@@ -3394,3 +3394,652 @@ Proof.
     simpl in Hdealloc.
     inversion Hdealloc. }
 Qed.
+
+(**************************************************************************)
+(** ** Auxiliary regions: wires and types allocators, and type recovery *)
+
+(** This section implements the **wires** and **types** allocators — the two
+    fixed-size auxiliary regions of the memory — together with the
+    **type-recovery** machinery that reads an agent's type back out of the
+    memory.
+
+    **Fixed-size regions.** Unlike the IN region (a variable-size,
+    word-granular first-fit allocator), the wires and types regions are
+    **fixed-size**: the wires region has [wires_depth L] slots and the types
+    region has [types_depth L] slots, each slot holding one entry. Each
+    region is managed by a **free-slot list** ([wires_free] / [types_free]):
+    the list of slots that are currently unoccupied. The well-formedness
+    invariant ([wires_wf] / [types_wf]) requires the free list to have no
+    duplicates ([NoDup]) and every slot to be in range ([s < depth]).
+
+    **Allocation** ([alloc_wires] / [alloc_types]). Allocating a slot pops
+    the **head** of the free list: if the free list is non-empty, the head
+    slot is removed and the updated memory is returned ([Some]); if the free
+    list is empty, the region is full and [None] is returned (the OOM
+    signal).
+
+    **Deallocation** ([dealloc_wires] / [dealloc_types]). Deallocating a
+    slot [s] returns it to the free list (consing [s] onto the front). It is
+    **guarded** against two errors: [s] must not already be free (no
+    double-free) and [s] must be in range ([s < depth]). If either guard
+    fails, [None] is returned.
+
+    **Full** ([wires_full] / [types_full]). A region is **full** exactly
+    when its free list is empty. The no-spurious-OOM properties
+    ([oom_wires_iff_full] / [oom_types_iff_full]) state that the allocator
+    reports OOM ([None]) **iff** the region is full — a direct consequence
+    of the pop-on-alloc definition.
+
+    **Type recovery.** The agent's type is **not stored in the agent** (see
+    the agent encoding): it is recovered from the memory by [agent_type].
+    [agent_type M a] recovers the type of the agent at virtual address [a]:
+    * **Common case** — a *connected* port field that references [a]: the
+      type is the [pf_type] of the first such port field among all allocated
+      agents' port fields ([in_port_fields]).
+    * **Isolated agents** — an agent referenced by no other port field: its
+      type is carried in the **external isolated-agent-types table** (the
+      types region), looked up by [type_table_lookup] (a scan of the
+      allocated type entries for one whose [te_addr] is [a]).
+    [agent_type] tries the port-field route first and falls back to the type
+    table. *)
+
+(* ------------------------------------------------------------------ *)
+(* Local proof helpers. *)
+
+(* [inb_nat s l] is the boolean "is [s] a member of [l]" test over a
+   [list nat]. It is the boolean counterpart of [In s l] used to guard the
+   fixed-size deallocators (which must decide, computationally, whether a
+   slot is already free). *)
+Fixpoint inb_nat (s : nat) (l : list nat) : bool :=
+  match l with
+  | nil => false
+  | h :: t => Nat.eqb h s || inb_nat s t
+  end.
+
+(* [inb_nat_In]: the boolean membership test reflects [In] (no [NoDup]
+   precondition — unlike the Stdlib [list_elemb_eq]). *)
+Local Lemma inb_nat_In (s : nat) (l : list nat) : inb_nat s l = true <-> In s l.
+Proof.
+  induction l as [|h t IH]; simpl.
+  { split.
+    - intros H. discriminate H.
+    - intros H. exfalso. exact H. }
+  { split.
+    - intros H.
+      destruct (Nat.eqb h s) eqn:Heq.
+      { apply (proj1 (Nat.eqb_eq h s)) in Heq.
+        subst h.
+        left.
+        reflexivity. }
+      { simpl in H.
+        right.
+        apply IH in H.
+        assumption. }
+    - intros H.
+      destruct H as [Hh | Ht].
+      { (* [Hh : h = s]. *)
+        assert (Heq : Nat.eqb h s = true).
+        { apply (proj2 (Nat.eqb_eq h s)).
+          exact Hh. }
+        rewrite Heq.
+        simpl.
+        reflexivity. }
+      { (* [Ht : In s t]. *)
+        apply IH in Ht.
+        destruct (Nat.eqb h s) eqn:Heq.
+        { simpl. reflexivity. }
+        { simpl. assumption. } } }
+Qed.
+
+(* ------------------------------------------------------------------ *)
+(* Wires allocator. *)
+
+(** [wires_wf M] is the **well-formedness invariant** of the wires
+    free-slot list of [M]: the list has no duplicates ([NoDup]) and every
+    slot in it is in range ([s < wires_depth L]). *)
+Definition wires_wf {P : EncParams} {L : Layout} (M : Memory P L) : Prop :=
+  NoDup (wires_free M) /\ forall s, In s (wires_free M) -> s < wires_depth L.
+
+(** [wires_full M] holds when the wires region of [M] is **full**: its
+    free-slot list is empty (no slot is left to hand out). *)
+Definition wires_full {P : EncParams} {L : Layout} (M : Memory P L) : Prop :=
+  wires_free M = nil.
+
+(** [alloc_wires M] **allocates** one wires slot in [M]: it pops the head
+    of the free list. If [wires_free M] is non-empty ([s :: rest]), it
+    returns [Some M'] where [M'] is [M] with [wires_free] set to [rest];
+    otherwise (the free list is empty, i.e. the region is full) it returns
+    [None] (the OOM signal). *)
+Definition alloc_wires {P : EncParams} {L : Layout} (M : Memory P L) : option (Memory P L) :=
+  match wires_free M with
+  | s :: rest =>
+      Some (mkMemory (mem_in M) (mem_ap M) (mem_wires M) (mem_types M)
+                     (in_alloc M) (in_free M) rest (types_free M) (ap_height M))
+  | nil => None
+  end.
+
+(** [dealloc_wires M s] **deallocates** the wires slot [s] in [M],
+    returning it to the free list (consing [s] onto the front). It is
+    **guarded** against two errors: [s] must not already be free (no
+    double-free, tested by [~ In s (wires_free M)]) and [s] must be in range
+    ([s < wires_depth L]). If both guards hold it returns [Some M'] where
+    [M'] is [M] with [wires_free] set to [s :: wires_free M]; otherwise it
+    returns [None]. *)
+Definition dealloc_wires {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) : option (Memory P L) :=
+  if negb (inb_nat s (wires_free M)) && Nat.ltb s (wires_depth L) then
+    Some (mkMemory (mem_in M) (mem_ap M) (mem_wires M) (mem_types M)
+                   (in_alloc M) (in_free M) (s :: wires_free M) (types_free M) (ap_height M))
+  else None.
+
+(* ------------------------------------------------------------------ *)
+(* Types allocator (mirrors the wires allocator over the types region). *)
+
+(** [types_wf M] is the **well-formedness invariant** of the types
+    free-slot list of [M]: the list has no duplicates ([NoDup]) and every
+    slot in it is in range ([s < types_depth L]). *)
+Definition types_wf {P : EncParams} {L : Layout} (M : Memory P L) : Prop :=
+  NoDup (types_free M) /\ forall s, In s (types_free M) -> s < types_depth L.
+
+(** [types_full M] holds when the types region of [M] is **full**: its
+    free-slot list is empty. *)
+Definition types_full {P : EncParams} {L : Layout} (M : Memory P L) : Prop :=
+  types_free M = nil.
+
+(** [alloc_types M] **allocates** one types slot in [M]: it pops the head
+    of the free list. If [types_free M] is non-empty ([s :: rest]), it
+    returns [Some M'] where [M'] is [M] with [types_free] set to [rest];
+    otherwise it returns [None] (the OOM signal). *)
+Definition alloc_types {P : EncParams} {L : Layout} (M : Memory P L) : option (Memory P L) :=
+  match types_free M with
+  | s :: rest =>
+      Some (mkMemory (mem_in M) (mem_ap M) (mem_wires M) (mem_types M)
+                     (in_alloc M) (in_free M) (wires_free M) rest (ap_height M))
+  | nil => None
+  end.
+
+(** [dealloc_types M s] **deallocates** the types slot [s] in [M],
+    returning it to the free list. It is **guarded** by [s] not already
+    being free ([~ In s (types_free M)]) and [s] being in range
+    ([s < types_depth L]); if both hold it returns [Some M'] with
+    [types_free] set to [s :: types_free M], else [None]. *)
+Definition dealloc_types {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) : option (Memory P L) :=
+  if negb (inb_nat s (types_free M)) && Nat.ltb s (types_depth L) then
+    Some (mkMemory (mem_in M) (mem_ap M) (mem_wires M) (mem_types M)
+                   (in_alloc M) (in_free M) (wires_free M) (s :: types_free M) (ap_height M))
+  else None.
+
+(* ------------------------------------------------------------------ *)
+(* Type recovery. *)
+
+(** [type_table_scan M a s] scans the types-region slots [0 .. s-1] in
+    **ascending slot order** and returns the [te_type] of the **first**
+    (lowest-index) **allocated** slot whose [te_addr] is [a]; a slot is
+    *allocated* when it is not in the free list ([~ In slot (types_free
+    M)]). If no such slot exists it returns [None]. This is the scan that
+    [type_table_lookup] runs over the whole region ([s = types_depth L]). *)
+(* [type_slot_check M a m] inspects a **single** types-region slot [m]: it
+   returns [Some (te_type (mem_types M m))] when the slot is **allocated**
+   (not in the free list) and its [te_addr] is [a], else [None]. This is the
+   per-slot step that [type_table_scan] composes over the slot range. *)
+Definition type_slot_check {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) (m : nat) : option nat :=
+  if inb_nat m (types_free M) then None
+  else if Nat.eqb (te_addr (mem_types M m)) a then Some (te_type (mem_types M m))
+  else None.
+
+Fixpoint type_table_scan {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) (s : nat) : option nat :=
+  match s with
+  | O => None
+  | S m =>
+      match type_table_scan M a m with
+      | Some t => Some t
+      | None => type_slot_check M a m
+      end
+  end.
+
+(** [type_table_lookup M a] looks up the type of the isolated agent at
+    virtual address [a] in the **external isolated-agent-types table** (the
+    types region): it scans the allocated type entries (those slots not in
+    [types_free M]) in ascending slot order and returns the [te_type] of
+    the first entry whose [te_addr] is [a], else [None]. This is the
+    fallback route of type recovery for **isolated** agents (agents
+    referenced by no other port field). *)
+Definition type_table_lookup {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) : option nat :=
+  type_table_scan M a (types_depth L).
+
+(** [in_port_fields M] is the list of **every port field of every allocated
+    agent** in [M]: for each allocated agent [(o, k, r)] (start word [o],
+    payload width [k], arity [r]) in [in_alloc M], and for each port index
+    [j] in [0 .. r] (i.e. [range_lt (r + 1)]), the port field
+    [agent_pf (mem_in M) (in_word_width L) P k o j]. It is a [flat_map] over
+    [in_alloc M]. This is the pool of port fields that [agent_type] searches
+    for a connected reference to a given address. *)
+Definition in_port_fields {P : EncParams} {L : Layout} (M : Memory P L) : list (port_field P) :=
+  flat_map (fun (p : nat * nat * nat) =>
+    let o := fst (fst p) in
+    let k := snd (fst p) in
+    let r := snd p in
+    map (fun j => agent_pf (mem_in M) (in_word_width L) P k o j) (range_lt (r + 1)))
+    (in_alloc M).
+
+(** [agent_type_search pfs a] scans the port-field list [pfs] and returns
+    the [pf_type] of the **first** port field that is **connected**
+    ([pf_flag = true]) and references address [a] ([pf_addr = a]); if no
+    such port field exists it returns [None]. This is the search that
+    [agent_type] runs over [in_port_fields M]. *)
+Fixpoint agent_type_search (P : EncParams) (pfs : list (port_field P)) (a : nat) : option nat :=
+  match pfs with
+  | nil => None
+  | pf :: rest =>
+      if pf_flag pf && Nat.eqb (pf_addr pf) a then
+        Some (pf_type pf)
+      else
+        agent_type_search P rest a
+      end.
+
+(** [agent_type M a] **recovers the type** of the agent at virtual address
+    [a] from the memory [M]. It tries the two routes in order:
+    * **port-field route** (the common case): the [pf_type] of the first
+      *connected* port field among all allocated agents' port fields
+      ([in_port_fields M]) that references [a] — an agent that is referenced
+      by some other agent's port field;
+    * **type-table route** (isolated agents): if no connected port field
+      references [a], the type is looked up in the external
+      isolated-agent-types table ([type_table_lookup M a]).
+    The result is [Some t] when a type is recovered by either route, else
+    [None]. *)
+Definition agent_type {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) : option nat :=
+  match agent_type_search P (in_port_fields M) a with
+  | Some t => Some t
+  | None => type_table_lookup M a
+  end.
+
+(**************************************************************************)
+(** ** Properties of the auxiliary-region allocators and type recovery *)
+
+(* ------------------------------------------------------------------ *)
+(* Well-formedness preservation for the fixed-size allocators. *)
+
+(** [alloc_wires_pres_wf]: allocating a wires slot preserves the
+    well-formedness invariant. Popping the head of a [NoDup], in-range free
+    list leaves a [NoDup], in-range list. *)
+Lemma alloc_wires_pres_wf {P : EncParams} {L : Layout} (M : Memory P L) (M' : Memory P L) :
+  wires_wf M -> alloc_wires M = Some M' -> wires_wf M'.
+Proof.
+  intros Hwf Halloc.
+  unfold wires_wf in Hwf.
+  destruct Hwf as [Hnd Hir].
+  unfold alloc_wires in Halloc.
+  destruct (wires_free M) as [| sw rest].
+  { (* [wires_free M = nil]: [alloc_wires M = None], contradicting [Halloc]. *)
+    cbn in Halloc.
+    inversion Halloc. }
+  { (* [wires_free M = sw :: rest]: the allocation succeeds. *)
+    cbn in Halloc.
+    injection Halloc as Hm.
+    subst M'.
+    inversion Hnd.
+    unfold wires_wf.
+    split.
+    { (* [NoDup rest]: the tail of a [NoDup] cons is [NoDup]. *)
+      exact H2. }
+    { (* every slot of [rest] is in range. *)
+      intros s Hins.
+      exact (Hir s (or_intror Hins)). } }
+Qed.
+
+(** [dealloc_wires_pres_wf]: deallocating a wires slot (under the guard)
+    preserves the well-formedness invariant. Consing a slot that is not
+    already free and is in range onto a [NoDup], in-range list leaves a
+    [NoDup], in-range list. *)
+Lemma dealloc_wires_pres_wf {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (M' : Memory P L) :
+  wires_wf M -> dealloc_wires M s = Some M' -> wires_wf M'.
+Proof.
+  intros Hwf Hdealloc.
+  unfold wires_wf in Hwf.
+  destruct Hwf as [Hnd Hir].
+  unfold dealloc_wires in Hdealloc.
+  destruct (negb (inb_nat s (wires_free M)) && Nat.ltb s (wires_depth L)) eqn:Hguard.
+  { (* guard = true: the deallocation succeeds. *)
+    cbn in Hdealloc.
+    pose proof (f_equal (fun o => match o with Some z => z | None => M end) Hdealloc) as Hm.
+    simpl in Hm.
+    subst M'.
+    pose proof (proj1 (Bool.andb_true_iff (negb (inb_nat s (wires_free M))) (Nat.ltb s (wires_depth L))) Hguard) as Hparts.
+    destruct Hparts as [Hnotfree Hlt].
+    apply (proj1 (Bool.negb_true_iff (inb_nat s (wires_free M)))) in Hnotfree.
+    apply (proj1 (Nat.ltb_lt s (wires_depth L))) in Hlt.
+    assert (Hnotin : ~ In s (wires_free M)).
+    { intros Hin.
+      apply (proj2 (inb_nat_In s (wires_free M))) in Hin.
+      rewrite Hnotfree in Hin.
+      discriminate Hin. }
+    unfold wires_wf.
+    split.
+    { (* [NoDup (s :: wires_free M)]: [s] is not already free, and the tail
+          is [NoDup]. *)
+      apply NoDup_cons.
+      { exact Hnotin. }
+      { exact Hnd. } }
+    { (* every slot of [s :: wires_free M] is in range. *)
+      intros s0 Hins.
+      destruct Hins as [Hh | Ht].
+      { (* [s0 = s]: in range by the guard. *)
+        subst s0.
+        exact Hlt. }
+      { (* [s0] in [wires_free M]: in range by the invariant. *)
+        exact (Hir s0 Ht). } } }
+  { (* guard = false: [dealloc_wires M s = None], contradicting [Hdealloc]. *)
+    cbn in Hdealloc.
+    discriminate Hdealloc. }
+Qed.
+
+(** [alloc_types_pres_wf]: allocating a types slot preserves the
+    well-formedness invariant (mirror of [alloc_wires_pres_wf]). *)
+Lemma alloc_types_pres_wf {P : EncParams} {L : Layout} (M : Memory P L) (M' : Memory P L) :
+  types_wf M -> alloc_types M = Some M' -> types_wf M'.
+Proof.
+  intros Hwf Halloc.
+  unfold types_wf in Hwf.
+  destruct Hwf as [Hnd Hir].
+  unfold alloc_types in Halloc.
+  destruct (types_free M) as [| sw rest].
+  { (* [types_free M = nil]: [alloc_types M = None], contradicting [Halloc]. *)
+    cbn in Halloc.
+    inversion Halloc. }
+  { (* [types_free M = sw :: rest]: the allocation succeeds. *)
+    cbn in Halloc.
+    injection Halloc as Hm.
+    subst M'.
+    inversion Hnd.
+    unfold types_wf.
+    split.
+    { (* [NoDup rest]: the tail of a [NoDup] cons is [NoDup]. *)
+      exact H2. }
+    { (* every slot of [rest] is in range. *)
+      intros s Hins.
+      exact (Hir s (or_intror Hins)). } }
+Qed.
+
+(** [dealloc_types_pres_wf]: deallocating a types slot (under the guard)
+    preserves the well-formedness invariant (mirror of
+    [dealloc_wires_pres_wf]). *)
+Lemma dealloc_types_pres_wf {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (M' : Memory P L) :
+  types_wf M -> dealloc_types M s = Some M' -> types_wf M'.
+Proof.
+  intros Hwf Hdealloc.
+  unfold types_wf in Hwf.
+  destruct Hwf as [Hnd Hir].
+  unfold dealloc_types in Hdealloc.
+  destruct (negb (inb_nat s (types_free M)) && Nat.ltb s (types_depth L)) eqn:Hguard.
+  { (* guard = true: the deallocation succeeds. *)
+    cbn in Hdealloc.
+    pose proof (f_equal (fun o => match o with Some z => z | None => M end) Hdealloc) as Hm.
+    simpl in Hm.
+    subst M'.
+    pose proof (proj1 (Bool.andb_true_iff (negb (inb_nat s (types_free M))) (Nat.ltb s (types_depth L))) Hguard) as Hparts.
+    destruct Hparts as [Hnotfree Hlt].
+    apply (proj1 (Bool.negb_true_iff (inb_nat s (types_free M)))) in Hnotfree.
+    apply (proj1 (Nat.ltb_lt s (types_depth L))) in Hlt.
+    assert (Hnotin : ~ In s (types_free M)).
+    { intros Hin.
+      apply (proj2 (inb_nat_In s (types_free M))) in Hin.
+      rewrite Hnotfree in Hin.
+      discriminate Hin. }
+    unfold types_wf.
+    split.
+    { (* [NoDup (s :: types_free M)]: [s] is not already free, and the tail
+          is [NoDup]. *)
+      apply NoDup_cons.
+      { exact Hnotin. }
+      { exact Hnd. } }
+    { (* every slot of [s :: types_free M] is in range. *)
+      intros s0 Hins.
+      destruct Hins as [Hh | Ht].
+      { (* [s0 = s]: in range by the guard. *)
+        subst s0.
+        exact Hlt. }
+      { (* [s0] in [types_free M]: in range by the invariant. *)
+        exact (Hir s0 Ht). } } }
+  { (* guard = false: [dealloc_types M s = None], contradicting [Hdealloc]. *)
+    cbn in Hdealloc.
+    discriminate Hdealloc. }
+Qed.
+
+(* ------------------------------------------------------------------ *)
+(* No-spurious-OOM for the fixed-size allocators. *)
+
+(** [oom_wires_iff_full]: the wires allocator reports OOM ([alloc_wires M =
+    None]) **iff** the wires region is full ([wires_full M] — the free list
+    is empty). A direct consequence of the pop-on-alloc definition. *)
+Lemma oom_wires_iff_full {P : EncParams} {L : Layout} (M : Memory P L) :
+  alloc_wires M = None <-> wires_full M.
+Proof.
+  split.
+  { (* [alloc_wires M = None] implies the free list is empty. *)
+    intros H.
+    unfold wires_full.
+    unfold alloc_wires in H.
+    destruct (wires_free M) as [| sw rest].
+    { (* [wires_free M = nil]: the goal [wires_free M = nil] is trivial. *)
+      reflexivity. }
+    { (* [wires_free M = sw :: rest]: [alloc_wires M = Some ...], contradicting [H]. *)
+      cbn in H.
+      discriminate H. } }
+  { (* the free list is empty implies [alloc_wires M = None]. *)
+    intros H.
+    unfold wires_full in H.
+    unfold alloc_wires.
+    rewrite H.
+    simpl.
+    reflexivity. }
+Qed.
+
+(** [oom_types_iff_full]: the types allocator reports OOM
+    ([alloc_types M = None]) **iff** the types region is full
+    ([types_full M] — the free list is empty). A direct consequence of the
+    pop-on-alloc definition. *)
+Lemma oom_types_iff_full {P : EncParams} {L : Layout} (M : Memory P L) :
+  alloc_types M = None <-> types_full M.
+Proof.
+  split.
+  { (* [alloc_types M = None] implies the free list is empty. *)
+    intros H.
+    unfold types_full.
+    unfold alloc_types in H.
+    destruct (types_free M) as [| sw rest].
+    { (* [types_free M = nil]: the goal [types_free M = nil] is trivial. *)
+      reflexivity. }
+    { (* [types_free M = sw :: rest]: [alloc_types M = Some ...], contradicting [H]. *)
+      cbn in H.
+      discriminate H. } }
+  { (* the free list is empty implies [alloc_types M = None]. *)
+    intros H.
+    unfold types_full in H.
+    unfold alloc_types.
+    rewrite H.
+    simpl.
+    reflexivity. }
+Qed.
+
+(**************************************************************************)
+(** ** Soundness of type recovery *)
+
+(* ------------------------------------------------------------------ *)
+(* Local proof helpers for type recovery. *)
+
+(* [type_table_scan_sound]: if the scan of the types-region slots
+   [0 .. s-1] returns [Some t], then there is a slot [m < s] that is
+   **allocated** (not in the free list), whose [te_addr] is [a] and whose
+   [te_type] is [t]. This is the induction that [type_table_lookup_sound]
+   runs over the whole region. *)
+Local Lemma type_table_scan_sound {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) (s : nat) (t : nat) :
+  type_table_scan M a s = Some t ->
+  exists m, m < s /\ ~ In m (types_free M) /\ te_addr (mem_types M m) = a /\ te_type (mem_types M m) = t.
+Proof.
+  induction s as [| m IH]; intros H.
+  { (* [s = 0]: [type_table_scan M a 0 = None]. *)
+    simpl in H.
+    discriminate H. }
+  { (* [s = S m]. *)
+    simpl in H.
+    destruct (type_table_scan M a m) as [t' | ] eqn:Hscan.
+    { (* [type_table_scan M a m = Some t']: the result came from a smaller slot. *)
+      apply IH in H.
+      destruct H as [m' Hm'].
+      destruct Hm' as [Hlt Hrest].
+      destruct Hrest as [Hnotfree Haddr].
+      destruct Haddr as [Haddr Hty].
+      exists m'.
+      split.
+      { (* [m' < S m] from [m' < m]. *)
+        lia. }
+      { split.
+        { exact Hnotfree. }
+        { split.
+          { exact Haddr. }
+          { exact Hty. } } } }
+    { (* [type_table_scan M a m = None]: the result came from slot [m] itself. *)
+      unfold type_slot_check in H.
+      destruct (inb_nat m (types_free M)) eqn:Hfree.
+      { (* slot [m] is free: [type_slot_check = None], contradicting [H]. *)
+        cbn in H.
+        discriminate H. }
+      { (* slot [m] is allocated. *)
+        destruct (Nat.eqb (te_addr (mem_types M m)) a) eqn:Haddrb.
+        { (* [te_addr (mem_types M m) = a]: [type_slot_check = Some (te_type ...)]. *)
+          cbn in H.
+          injection H as Ht.
+          subst t.
+          exists m.
+          split.
+          { (* [m < S m]. *)
+            lia. }
+          { split.
+            { (* [~ In m (types_free M)] from [Hfree = false]. *)
+              intros Hin.
+              apply (proj2 (inb_nat_In m (types_free M))) in Hin.
+              rewrite Hfree in Hin.
+              discriminate Hin. }
+            { split.
+              { (* [te_addr (mem_types M m) = a] from [Haddrb = true]. *)
+                apply (proj1 (Nat.eqb_eq (te_addr (mem_types M m)) a)) in Haddrb.
+                exact Haddrb. }
+              { (* [te_type (mem_types M m) = t]: by [subst t]. *)
+                reflexivity. } } } }
+        { (* [te_addr (mem_types M m) <> a]: [type_slot_check = None], contradicting [H]. *)
+          cbn in H.
+          discriminate H. } } } }
+Qed.
+
+(* [agent_type_search_sound]: if the port-field search returns [Some t],
+   then there is a port field [pf] in the list that is **connected**
+   ([pf_flag = true]), references address [a] ([pf_addr = a]), and has
+   type [t] ([pf_type = t]). This is the induction that [agent_type_ref]
+   runs over [in_port_fields M]. *)
+Local Lemma agent_type_search_sound {P : EncParams} (pfs : list (port_field P)) (a : nat) (t : nat) :
+  agent_type_search P pfs a = Some t ->
+  exists pf, In pf pfs /\ pf_flag pf = true /\ pf_addr pf = a /\ pf_type pf = t.
+Proof.
+  induction pfs as [| pf rest IH]; intros H.
+  { (* [pfs = nil]: [agent_type_search P nil a = None]. *)
+    simpl in H.
+    discriminate H. }
+  { (* [pfs = pf :: rest]. *)
+    simpl in H.
+    destruct (pf_flag pf && Nat.eqb (pf_addr pf) a) eqn:Hguard.
+    { (* guard = true: the result is [pf_type pf]. *)
+      injection H as Ht.
+      subst t.
+      pose proof (proj1 (Bool.andb_true_iff (pf_flag pf) (Nat.eqb (pf_addr pf) a)) Hguard) as Hparts.
+      destruct Hparts as [Hflag Haddrb].
+      exists pf.
+      split.
+      { (* [In pf (pf :: rest)]. *)
+        left.
+        reflexivity. }
+      { split.
+        { exact Hflag. }
+        { split.
+          { (* [pf_addr pf = a] from [Haddrb = true]. *)
+            apply (proj1 (Nat.eqb_eq (pf_addr pf) a)) in Haddrb.
+            exact Haddrb. }
+          { (* [pf_type pf = t]: by [subst t]. *)
+            reflexivity. } } } }
+    { (* guard = false: the result came from [rest]. *)
+      apply IH in H.
+      destruct H as [pf' Hpf'].
+      destruct Hpf' as [Hin Hrest].
+      destruct Hrest as [Hflag Haddr].
+      destruct Haddr as [Haddr Hty].
+      exists pf'.
+      split.
+      { (* [In pf' (pf :: rest)] from [In pf' rest]. *)
+        right.
+        exact Hin. }
+      { split.
+        { exact Hflag. }
+        { split.
+          { exact Haddr. }
+          { exact Hty. } } } } }
+Qed.
+
+(* ------------------------------------------------------------------ *)
+(* Public soundness properties for type recovery. *)
+
+(** [type_table_lookup_sound]: if the isolated-agent-types table lookup
+    returns [Some t] for address [a], then there is an **allocated**
+    types-region slot [s] (not in the free list, in range) whose
+    [te_addr] is [a] and whose [te_type] is [t]. This certifies that the
+    type [t] recovered from the table genuinely belongs to the isolated
+    agent at [a]. *)
+Lemma type_table_lookup_sound {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) (t : nat) :
+  type_table_lookup M a = Some t ->
+  exists s, ~ In s (types_free M) /\ s < types_depth L /\ te_addr (mem_types M s) = a /\ te_type (mem_types M s) = t.
+Proof.
+  intros H.
+  unfold type_table_lookup in H.
+  apply type_table_scan_sound in H.
+  destruct H as [s Hs].
+  destruct Hs as [Hlt Hrest].
+  destruct Hrest as [Hnotfree Haddr].
+  destruct Haddr as [Haddr Hty].
+  exists s.
+  split.
+  { exact Hnotfree. }
+  { split.
+    { exact Hlt. }
+    { split.
+      { exact Haddr. }
+      { exact Hty. } } }
+Qed.
+
+(** [agent_type_ref]: if [agent_type M a] recovers a type [Some t] for the
+    agent at address [a], then the type was recovered by one of the two
+    routes:
+    * **port-field route** — there is a **connected** port field
+      ([pf_flag = true]) among all allocated agents' port fields
+      ([in_port_fields M]) that references [a] ([pf_addr = a]) and has type
+      [t] ([pf_type = t]); or
+    * **type-table route** — the isolated-agent-types table lookup
+      ([type_table_lookup M a]) returns [Some t].
+    This certifies that the recovered type is grounded in the memory. *)
+Lemma agent_type_ref {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) (t : nat) :
+  agent_type M a = Some t ->
+  (exists pf, In pf (in_port_fields M) /\ pf_flag pf = true /\ pf_addr pf = a /\ pf_type pf = t)
+  \/ type_table_lookup M a = Some t.
+Proof.
+  intros H.
+  unfold agent_type in H.
+  destruct (agent_type_search P (in_port_fields M) a) as [t' | ] eqn:Hsearch.
+  { (* port-field route: [agent_type M a = Some t']. *)
+    simpl in H.
+    injection H as Ht.
+    subst t.
+    left.
+    apply agent_type_search_sound in Hsearch.
+    exact Hsearch. }
+  { (* type-table route: [agent_type M a = type_table_lookup M a]. *)
+    simpl in H.
+    right.
+    exact H. }
+Qed.
