@@ -34,7 +34,6 @@ Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Lists.List.
-Require Import Stdlib.Program.Equality.
 Require Import Bram.
 
 (* [Stdlib.Arith.PeanoNat] opens [nat_scope], and [Stdlib.micromega.Lia] opens
@@ -1670,11 +1669,11 @@ Definition in_full {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat) : P
     nw < agent_words P (in_word_width L) k r.
 
 (* ------------------------------------------------------------------ *)
-(* Local proof helpers for the allocator. These are small list
-    primitives (a boolean membership test and a first-match removal) and
-    facts about them, used only to discharge the obligations in the
-    allocator lemmas below. They are [Local] because they are proof
-    scaffolding, not part of the module's public API. *)
+(* List primitives and proof helpers for the allocator. [list_elemb] (a
+    boolean membership test) and [list_remove] (a first-match removal) are
+    **public** — [dealloc_in] calls them — while the facts about them
+    ([list_elemb_pair], [list_remove_In], [map_list_remove_sum]) are [Local]
+    proof scaffolding, not part of the module's public API. *)
 
 (* [list_elemb P l] is the boolean "some element of [l] satisfies [P]". The
     elements are (start_word, k, arity) triples — the elements of [in_alloc]. *)
@@ -4751,7 +4750,7 @@ Proof.
     (* [Heq : (we_a e, we_b e) = (a, b)], [Hin : In e (wires_region_entries M)]. *)
     assert (Hcan : wire_entry_canonical P e).
     { apply (proj1 Hwf). assumption. }
-    destruct Hcan as [Hlt _ _].
+    pose proof (proj1 Hcan) as Hlt.
     pose proof (f_equal fst Heq) as Ha.
     pose proof (f_equal snd Heq) as Hb.
     simpl in Ha, Hb.
