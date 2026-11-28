@@ -352,3 +352,799 @@ Proof.
         exact (IHlen Hlt). } }
   }
 Qed.
+
+
+(**************************************************************************)
+(** ** Agent encoding *)
+
+(** This section formalizes the **agent encoding** of the co-processor's
+    interaction-net (IN) region: the bit layout of a *port field* and the
+    way an agent is packed into whole [W]-bit words of the IN region.
+
+    **The encoding.** An agent of arity [r] is a [k]-bit **payload**
+    followed by [r+1] **port fields**, each [b = 1 + n + l + p] bits, laid
+    out **LSB-first** as
+    [[connected-flag (1) | agent-type (n) | agent-addr (l) | port-number (p)]]:
+    the connected-flag at bit 0, the referenced agent's type at bits
+    [1 .. 1+n-1], its virtual address at bits [1+n .. 1+n+l-1], and the port
+    number at bits [1+n+l .. 1+n+l+p-1]. The fields after the flag are
+    meaningful only when the port is connected ([pf_flag = true]). The
+    agent's type is **not stored in the agent**: it is recovered from a
+    *connected* port field that references it ([ref_type]); isolated agents
+    (referenced by no other) carry their type in the external
+    isolated-agent-types table (S5).
+
+    **Parameters** ([EncParams]). The encoding is parametrized by four bit
+    widths:
+    * [ep_k] — the **payload** width [k] (bits);
+    * [ep_n] — the **agent-type** width [n] (bits);
+    * [ep_p] — the **port-number** width [p] (bits);
+    * [ep_l] — the **virtual-address** width [l] (bits).
+    The port-field width [b] is **derived** from these as [b = 1 + n + l + p]
+    (see [ep_b]) — one flag bit plus the three numeric fields.
+
+    **Port fields** ([port_field], [pack_pf], [unpack_pf]). The four fields
+    tile the [b] bits exactly ([pf_offsets_sane]). [pack_pf] places each
+    field in its bit range and [unpack_pf] extracts them; under [valid_pf]
+    (each field fits its range) they are mutual inverses ([unpack_pack_pf] /
+    [pack_unpack_pf]).
+
+    **Agent size** ([agent_bits], [agent_words]). An arity-[r] agent is
+    [agent_bits r = k + (r+1) * b] bits. It is stored **word-aligned** in
+    the IN region, occupying [agent_words r = ceil(agent_bits r / W)] whole
+    [W]-bit words (up to [W-1] bits wasted — Design Note 1). The
+    word-aligned readers [agent_payload] / [agent_pf] recover the payload
+    and the [j]-th port field of the agent at word [a] (whose first stream
+    bit is [a * W]). *)
+
+(** [EncParams] carries the four bit-width parameters of the agent encoding:
+    [ep_k] (payload width [k]), [ep_n] (type width [n]), [ep_p] (port-number
+    width [p]), [ep_l] (virtual-address width [l]). The port-field width [b]
+    is derived from these (see [ep_b]). *)
+Record EncParams := mkEncParams {
+  ep_k : nat;
+  ep_n : nat;
+  ep_p : nat;
+  ep_l : nat
+}.
+
+(** [ep_b P] is the width [b] of a port field in bits: [b = 1 + n + l + p]
+    (one flag bit + [n] type bits + [l] address bits + [p] port-number
+    bits). This is the derived parameter of the agent encoding. *)
+Definition ep_b (P : EncParams) : nat := 1 + ep_n P + ep_l P + ep_p P.
+
+(** [port_field P] is one port field of the agent encoding:
+    * [pf_flag] — the connected-flag (1 bit);
+    * [pf_type] — the referenced agent's type ([n] bits);
+    * [pf_addr] — the referenced agent's virtual address ([l] bits);
+    * [pf_port] — the port number ([p] bits).
+    The fields after the flag are meaningful only when [pf_flag = true]. *)
+Record port_field (P : EncParams) := mkPortField {
+  pf_flag : bool;
+  pf_type : nat;
+  pf_addr : nat;
+  pf_port : nat
+}.
+
+(* [P] is recoverable from a [port_field] (through [pf_type], [pf_addr],
+   [pf_port]), so make it implicit in the projections and the constructor:
+   [pf_flag pf], [pf_type pf], …, and [mkPortField flag type addr port] read
+   naturally. *)
+Arguments pf_flag {P} _.
+Arguments pf_type {P} _.
+Arguments pf_addr {P} _.
+Arguments pf_port {P} _.
+Arguments mkPortField {P} _ _ _ _.
+
+(** [valid_pf P pf] holds when every numeric field of [pf] fits its allotted
+    bit width: [pf_type < 2^n], [pf_addr < 2^l], [pf_port < 2^p]. This is the
+    range predicate that makes [pack_pf] / [unpack_pf] inverses (no field
+    overflows into the next field's bit range). *)
+Definition valid_pf (P : EncParams) (pf : port_field P) : Prop :=
+  pf_type pf < 2 ^ ep_n P /\ pf_addr pf < 2 ^ ep_l P /\ pf_port pf < 2 ^ ep_p P.
+
+(* Field offsets (LSB-first, within a [b]-bit port field). The four fields
+   tile the [b] bits exactly (see [pf_offsets_sane]). *)
+
+(** [pf_flag_off] — the offset (in bits) of the flag field: bit 0 (1 bit). *)
+Definition pf_flag_off (P : EncParams) : nat := 0.
+
+(** [pf_type_off] — the offset (in bits) of the type field: bit 1 ([n] bits). *)
+Definition pf_type_off (P : EncParams) : nat := 1.
+
+(** [pf_addr_off] — the offset (in bits) of the address field: bit [1 + n]
+    ([l] bits). *)
+Definition pf_addr_off (P : EncParams) : nat := 1 + ep_n P.
+
+(** [pf_port_off] — the offset (in bits) of the port-number field: bit
+    [1 + n + l] ([p] bits). *)
+Definition pf_port_off (P : EncParams) : nat := 1 + ep_n P + ep_l P.
+
+(** [unpack_pf P v] decodes the [b]-bit value [v] into a [port_field P] by
+    extracting each field's bit range (LSB-first):
+    * flag = bit 0 of [v] ([Nat.testbit v 0]);
+    * type = bits [1 .. 1+n-1] = [(v / 2^1) mod 2^n];
+    * addr = bits [1+n .. 1+n+l-1] = [(v / 2^(1+n)) mod 2^l];
+    * port = bits [1+n+l .. 1+n+l+p-1] = [(v / 2^(1+n+l)) mod 2^p]. *)
+Definition unpack_pf (P : EncParams) (v : nat) : port_field P :=
+  mkPortField
+    (Nat.testbit v 0)
+    ((v / 2 ^ 1) mod 2 ^ ep_n P)
+    ((v / 2 ^ (1 + ep_n P)) mod 2 ^ ep_l P)
+    ((v / 2 ^ (1 + ep_n P + ep_l P)) mod 2 ^ ep_p P).
+
+(** [pack_pf P pf] encodes a [port_field P] into a [b]-bit value by placing
+    each field in its bit range (LSB-first): the flag at bit 0, the type at
+    bits [1 .. 1+n-1], the address at bits [1+n .. 1+n+l-1], and the port
+    number at bits [1+n+l .. 1+n+l+p-1]. Under [valid_pf P pf] (each field
+    fits its range) this is the inverse of [unpack_pf] (see
+    [unpack_pack_pf]). *)
+Definition pack_pf (P : EncParams) (pf : port_field P) : nat :=
+  (if pf_flag pf then 1 else 0) + 2 ^ 1 * pf_type pf
+  + 2 ^ (1 + ep_n P) * pf_addr pf + 2 ^ (1 + ep_n P + ep_l P) * pf_port pf.
+
+(** [valid_payload P pl] holds when the [k]-bit payload [pl] fits its width:
+    [pl < 2^k]. *)
+Definition valid_payload (P : EncParams) (pl : nat) : Prop := pl < 2 ^ ep_k P.
+
+(** [agent_bits P r] is the number of bits an arity-[r] agent occupies: a
+    [k]-bit payload followed by [r+1] port fields of [b] bits each, i.e.
+    [k + (r+1) * b]. *)
+Definition agent_bits (P : EncParams) (r : nat) : nat := ep_k P + (r + 1) * ep_b P.
+
+(** [agent_words P W r] is the number of **whole [W]-bit words** an
+    arity-[r] agent occupies: [ceil(agent_bits r / W)] =
+    [(agent_bits r + W - 1) / W]. The agent is **word-aligned** (it starts
+    at a word boundary), so up to [W-1] bits are wasted (Design Note 1). *)
+Definition agent_words (P : EncParams) (W : nat) (r : nat) : nat :=
+  (agent_bits P r + W - 1) / W.
+
+(** [agent_payload m W P a] reads the [k]-bit payload of the agent at word
+    [a] (whose first stream bit is [a * W]): [bits_get m W (a * W) k]. *)
+Definition agent_payload (m : mem nat) (W : nat) (P : EncParams) (a : nat) : nat :=
+  bits_get m W (a * W) (ep_k P).
+
+(** [agent_pf m W P a j] reads the [j]-th port field of the agent at word
+    [a]: the [b]-bit run starting at stream bit [a * W + k + j * b], decoded
+    by [unpack_pf]. *)
+Definition agent_pf (m : mem nat) (W : nat) (P : EncParams) (a : nat) (j : nat) : port_field P :=
+  unpack_pf P (bits_get m W (a * W + ep_k P + j * ep_b P) (ep_b P)).
+
+(** [ref_type P pf] recovers the referenced agent's type from a port field
+    [pf]: [Some (pf_type pf)] when the field is connected ([pf_flag pf =
+    true]), else [None]. This is the type-recovery primitive: the type of
+    the agent a *connected* port field references. Isolated agents
+    (referenced by no other) carry their type in the external
+    isolated-agent-types table (S5). *)
+Definition ref_type (P : EncParams) (pf : port_field P) : option nat :=
+  if pf_flag pf then Some (pf_type pf) else None.
+
+(**************************************************************************)
+(** ** Properties of the agent encoding *)
+
+(* ------------------------------------------------------------------ *)
+(* Local proof helpers. Standard facts about division / modulo by powers
+    of two, about packing a port field into its bit ranges, and about the
+    parity of the packed value; used only to discharge the obligations in
+    the lemmas below. They are [Local] because they are proof scaffolding,
+    not part of the module's public API. *)
+
+(* [mod_lt]: the remainder of [a mod b] is bounded by [b]. *)
+Local Lemma mod_lt (a b : nat) : 0 < b -> a mod b < b.
+Proof.
+  intro Hb.
+  assert (H : 0 <= a mod b < b) by (apply Nat.mod_bound_pos; [apply Nat.le_0_l | assumption]).
+  exact (proj2 H).
+Qed.
+
+(* [mul_lt_mono]: strict monotonicity of multiplication in the right
+    argument (positive multiplier). *)
+Local Lemma mul_lt_mono (p x y : nat) : 0 < p -> x < y -> p * x < p * y.
+Proof.
+  intros Hp Hxy.
+  assert (H1 : x + 1 <= y).
+  { lia. }
+  assert (H2 : p * (x + 1) <= p * y).
+  { apply Nat.mul_le_mono_l.
+    assumption. }
+  rewrite Nat.mul_add_distr_l in H2.
+  rewrite Nat.mul_1_r in H2.
+  lia.
+Qed.
+
+(* [mul_lt_cancel]: cancellation of a positive multiplier in a strict
+    inequality. *)
+Local Lemma mul_lt_cancel (b x y : nat) : 0 < b -> b * x < b * y -> x < y.
+Proof.
+  intros Hb H.
+  destruct (Nat.leb_spec y x) as [Hle | Hlt].
+  { (* y <= x: b*y <= b*x, contradicting b*x < b*y. *)
+    exfalso.
+    assert (H2 : b * y <= b * x).
+    { apply Nat.mul_le_mono_l.
+      assumption. }
+    lia. }
+  { (* x < y. *)
+    exact Hlt. }
+Qed.
+
+(* [div_lt_mul]: if [a < b * c] then [a / b < c] (positive divisor). *)
+Local Lemma div_lt_mul (a b c : nat) : 0 < b -> a < b * c -> a / b < c.
+Proof.
+  intros Hb Ha.
+  assert (Hd : a = b * (a / b) + a mod b).
+  { apply Nat.div_mod_eq. }
+  assert (H1 : b * (a / b) < b * c).
+  { (* b*(a/b) <= a < b*c. *)
+    assert (H2 : b * (a / b) <= a).
+    { lia. }
+    lia. }
+  apply (mul_lt_cancel b (a / b) c).
+  { assumption. }
+  { assumption. }
+Qed.
+
+(* [add_mul_lt]: if [a < A] and [b < B] then [a + A * b < A * B]
+    (positive [A]): [b] copies of [A] plus a low part below [A] cannot
+    reach [B] copies of [A]. *)
+Local Lemma add_mul_lt (a A b B : nat) : 0 < A -> a < A -> b < B -> a + A * b < A * B.
+Proof.
+  intros HA Ha Hb.
+  assert (Hb1 : b + 1 <= B).
+  { lia. }
+  assert (H1 : a + A * b < A + A * b).
+  { lia. }
+  assert (H2 : A + A * b = A * (b + 1)).
+  { rewrite Nat.mul_add_distr_l.
+    rewrite Nat.mul_1_r.
+    rewrite Nat.add_comm.
+    reflexivity. }
+  rewrite H2 in H1.
+  assert (H3 : A * (b + 1) <= A * B).
+  { apply Nat.mul_le_mono_l.
+    assumption. }
+  lia.
+Qed.
+
+(* [pow2_pos]: [2^n] is strictly positive for every [n]. Needed to discharge
+    the [c <> 0] side-conditions of [Nat.mod_add] / [Nat.div_add] when the
+    modulus / divisor is a power of two. *)
+Local Lemma pow2_pos (n : nat) : 0 < 2 ^ n.
+Proof.
+  induction n.
+  - simpl. lia.
+  - assert (Hp : 2 ^ S n = 2 * 2 ^ n) by (apply Nat.pow_succ_r; lia).
+    rewrite Hp.
+    apply Nat.mul_pos_pos; [lia | assumption].
+Qed.
+
+(* [pow2_neq_0]: [2^n <> 0] — the [c <> 0] side-condition form of
+    [pow2_pos]. *)
+Local Lemma pow2_neq_0 (n : nat) : 2 ^ n <> 0.
+Proof.
+  intro H0.
+  assert (Hpos : 0 < 2 ^ n) by apply pow2_pos.
+  rewrite H0 in Hpos.
+  lia.
+Qed.
+
+(* [mod_pow_add]: masking [a + 2^l*port] with [2^l] yields [a] when
+    [a < 2^l] ([2^l*port] is a multiple of [2^l]). The "keep the low [l]
+    bits" step for the address field. *)
+Local Lemma mod_pow_add (a l : nat) (port : nat) :
+  a < 2 ^ l -> (a + 2 ^ l * port) mod 2 ^ l = a.
+Proof.
+  intro H.
+  rewrite (Nat.mul_comm (2 ^ l) port).
+  rewrite (Nat.mod_add a port (2 ^ l) (pow2_neq_0 l)).
+  exact (Nat.mod_small a (2 ^ l) H).
+Qed.
+
+(* [mod_pow_add2]: masking [a + 2^n*addr + 2^(n+l)*port] with [2^n] yields
+    [a] when [a < 2^n] (both [2^n*addr] and [2^(n+l)*port] are multiples of
+    [2^n]). The "keep the low [n] bits" step for the type field. *)
+Local Lemma mod_pow_add2 (a n l : nat) (addr port : nat) :
+  a < 2 ^ n -> (a + 2 ^ n * addr + 2 ^ (n + l) * port) mod 2 ^ n = a.
+Proof.
+  intro H.
+  assert (Hr : 2 ^ (n + l) * port = (2 ^ l * port) * 2 ^ n).
+  { rewrite (Nat.pow_add_r 2 n l).
+    rewrite <- Nat.mul_assoc.
+    apply Nat.mul_comm. }
+  rewrite Hr.
+  rewrite (Nat.mod_add (a + 2 ^ n * addr) (2 ^ l * port) (2 ^ n) (pow2_neq_0 n)).
+  rewrite (Nat.mul_comm (2 ^ n) addr).
+  rewrite (Nat.mod_add a addr (2 ^ n) (pow2_neq_0 n)).
+  exact (Nat.mod_small a (2 ^ n) H).
+Qed.
+
+(* [pack_form]: the packed port-field value
+    [f + 2*type + 2^(1+n)*addr + 2^(1+n+l)*port] is
+    [f + (type + 2^n*addr + 2^(n+l)*port) * 2] — i.e. the even tail is two
+    times the "shifted-down" value. Used to expose the [Nat.div_add] form
+    for the type field. *)
+Local Lemma pack_form (f type addr port n l : nat) :
+  f + 2 * type + 2 ^ (1 + n) * addr + 2 ^ (1 + n + l) * port
+  = f + (type + 2 ^ n * addr + 2 ^ (n + l) * port) * 2.
+Proof.
+  change (2 ^ (1 + n)) with (2 * 2 ^ n).
+  change (2 ^ (1 + n + l)) with (2 * 2 ^ (n + l)).
+  rewrite (Nat.mul_add_distr_r (type + 2 ^ n * addr) (2 ^ (n + l) * port) 2).
+  rewrite (Nat.mul_add_distr_r type (2 ^ n * addr) 2).
+  rewrite (Nat.mul_comm type 2).
+  rewrite (Nat.mul_comm (2 ^ n * addr) 2).
+  rewrite (Nat.mul_comm (2 ^ (n + l) * port) 2).
+  rewrite (Nat.mul_assoc 2 (2 ^ n) addr).
+  rewrite (Nat.mul_assoc 2 (2 ^ (n + l)) port).
+  rewrite (Nat.add_assoc f (2 * type + 2 * 2 ^ n * addr) (2 * 2 ^ (n + l) * port)).
+  rewrite (Nat.add_assoc f (2 * type) (2 * 2 ^ n * addr)).
+  reflexivity.
+Qed.
+
+(* [pack_form2]: the packed port-field value
+    [f + 2*type + 2^(1+n)*addr + 2^(1+n+l)*port] is
+    [f + 2*type + 2^(1+n) * (addr + 2^l*port)] — i.e. shifted right by
+    [1+n] bits it is [addr + 2^l*port] (plus the low [1+n] bits). Used to
+    expose the [Nat.div_add] form for the addr field. *)
+Local Lemma pack_form2 (f type addr port n l : nat) :
+  f + 2 * type + 2 ^ (1 + n) * addr + 2 ^ (1 + n + l) * port
+  = f + 2 * type + 2 ^ (1 + n) * (addr + 2 ^ l * port).
+Proof.
+  assert (Hp : 2 ^ (1 + n + l) = 2 ^ (1 + n) * 2 ^ l) by (apply Nat.pow_add_r).
+  assert (Hr : 2 ^ (1 + n + l) * port = 2 ^ (1 + n) * (2 ^ l * port)).
+  { rewrite Hp.
+    rewrite <- Nat.mul_assoc.
+    reflexivity. }
+  rewrite Hr.
+  rewrite <- (Nat.add_assoc (f + 2 * type) (2 ^ (1 + n) * addr) (2 ^ (1 + n) * (2 ^ l * port))).
+  rewrite <- (Nat.mul_add_distr_l (2 ^ (1 + n)) addr (2 ^ l * port)).
+  reflexivity.
+Qed.
+
+(* [xorb_false_r]: [xorb b false = b] — dropping the redundant [false]
+    operand of an exclusive-or. The Stdlib ships no such lemma. *)
+Local Lemma xorb_false_r (b : bool) : xorb b false = b.
+Proof.
+  destruct b; simpl; reflexivity.
+Qed.
+
+(* [even_2_1pn]: [2^(1+n)] is even (it is [2 * 2^n]). *)
+Local Lemma even_2_1pn (n : nat) : Nat.even (2 ^ (1 + n)) = true.
+Proof.
+  change (2 ^ (1 + n)) with (2 * 2 ^ n).
+  rewrite (Nat.even_mul 2 (2 ^ n)).
+  simpl.
+  reflexivity.
+Qed.
+
+(* [even_2_1pnl]: [2^(1+n+l)] is even (it is [2 * 2^(n+l)]). *)
+Local Lemma even_2_1pnl (n l : nat) : Nat.even (2 ^ (1 + n + l)) = true.
+Proof.
+  change (2 ^ (1 + n + l)) with (2 * 2 ^ (n + l)).
+  rewrite (Nat.even_mul 2 (2 ^ (n + l))).
+  simpl.
+  reflexivity.
+Qed.
+
+(* [mod2_testbit]: the remainder modulo 2 is the flag bit:
+    [v mod 2 = (if Nat.testbit v 0 then 1 else 0)]. *)
+Local Lemma mod2_testbit (v : nat) : v mod 2 = (if Nat.testbit v 0 then 1 else 0).
+Proof.
+  remember (v mod 2) as r.
+  destruct r as [| m].
+  { (* r = 0: v = 2*(v/2), even, so testbit v 0 = false. *)
+    assert (Hd0 : v = 2 * (v / 2) + v mod 2) by (apply Nat.div_mod_eq).
+    rewrite <- Heqr in Hd0.
+    rewrite Nat.add_0_r in Hd0.
+    assert (He : Nat.even v = true).
+    { rewrite Hd0.
+      rewrite (Nat.even_mul 2 (v / 2)).
+      simpl.
+      reflexivity. }
+    simpl.
+    unfold Nat.odd.
+    rewrite He.
+    simpl.
+    reflexivity. }
+  { (* r = S m, S m < 2, so m = 0 and v mod 2 = 1. *)
+    assert (Hb : v mod 2 < 2).
+    { apply mod_lt.
+      lia. }
+    rewrite <- Heqr in Hb.
+    assert (Hm : m = 0).
+    { lia. }
+    subst m.
+    assert (Hd0 : v = 2 * (v / 2) + v mod 2) by (apply Nat.div_mod_eq).
+    rewrite <- Heqr in Hd0.
+    assert (He : Nat.even v = false).
+    { rewrite Hd0.
+      rewrite (Nat.even_add (2 * (v / 2)) 1).
+      rewrite (Nat.even_mul 2 (v / 2)).
+      simpl.
+      reflexivity. }
+    simpl.
+    unfold Nat.odd.
+    rewrite He.
+    simpl.
+    reflexivity. }
+Qed.
+
+(* [testbit0_of_pack]: bit 0 of the packed value
+    [(if flag then 1 else 0) + 2*type + 2^(1+n)*addr + 2^(1+n+l)*port] is
+    exactly [flag] — the flag term decides the parity and the even tail
+    does not affect bit 0. This is the flag-field half of the round-trip. *)
+Local Lemma testbit0_of_pack (flag : bool) (type addr port n l : nat) :
+  Nat.testbit ((if flag then 1 else 0) + 2 * type + 2 ^ (1 + n) * addr + 2 ^ (1 + n + l) * port) 0 = flag.
+Proof.
+  change (Nat.testbit ((if flag then 1 else 0) + 2 * type + 2 ^ (1 + n) * addr + 2 ^ (1 + n + l) * port) 0)
+    with (Nat.odd ((if flag then 1 else 0) + 2 * type + 2 ^ (1 + n) * addr + 2 ^ (1 + n + l) * port)).
+  rewrite <- (Nat.add_assoc ((if flag then 1 else 0) + 2 * type) (2 ^ (1 + n) * addr) (2 ^ (1 + n + l) * port)).
+  rewrite (Nat.odd_add ((if flag then 1 else 0) + 2 * type) (2 ^ (1 + n) * addr + 2 ^ (1 + n + l) * port)).
+  assert (H1 : Nat.odd (2 ^ (1 + n) * addr + 2 ^ (1 + n + l) * port) = false).
+  { (* the tail is a sum of even terms, hence even. *)
+    unfold Nat.odd.
+    rewrite (Nat.even_add (2 ^ (1 + n) * addr) (2 ^ (1 + n + l) * port)).
+    rewrite (Nat.even_mul (2 ^ (1 + n)) addr).
+    rewrite (Nat.even_mul (2 ^ (1 + n + l)) port).
+    rewrite (even_2_1pn n).
+    rewrite (even_2_1pnl n l).
+    simpl.
+    reflexivity. }
+  rewrite H1.
+  rewrite (xorb_false_r (Nat.odd ((if flag then 1 else 0) + 2 * type))).
+  rewrite (Nat.odd_add (if flag then 1 else 0) (2 * type)).
+  assert (H2 : Nat.odd (2 * type) = false).
+  { (* 2*type is even. *)
+    unfold Nat.odd.
+    rewrite (Nat.even_mul 2 type).
+    simpl.
+    reflexivity. }
+  rewrite H2.
+  rewrite (xorb_false_r (Nat.odd (if flag then 1 else 0))).
+  destruct flag.
+  - simpl. reflexivity.
+  - simpl. reflexivity.
+Qed.
+
+(* [agent_bits_pos]: an arity-[r] agent occupies at least one bit
+    ([1 <= agent_bits r]) — the [r+1] port fields alone contribute
+    [(r+1) * b >= b >= 1] bits. Used to show the word count is positive. *)
+Local Lemma agent_bits_pos (P : EncParams) (r : nat) : 1 <= agent_bits P r.
+Proof.
+  unfold agent_bits.
+  assert (Hm : 1 <= (r + 1) * ep_b P).
+  { apply Nat.le_trans with (1 * ep_b P).
+    - rewrite Nat.mul_1_l. unfold ep_b. lia.
+    - apply Nat.mul_le_mono_r. lia. }
+  lia.
+Qed.
+
+(* [mod_mod_pow2]: masking twice by powers of two collapses to the smaller
+    mask: when [b <= c], [(a mod 2^c) mod 2^b = a mod 2^b] (the low [b] bits
+    are unchanged by the larger [2^c] mask). The "a remainder is stable under
+    a coarser mask" step for the unpack round-trip. *)
+Local Lemma mod_mod_pow2 (a b c : nat) : b <= c -> (a mod 2 ^ c) mod 2 ^ b = a mod 2 ^ b.
+Proof.
+  intro Hbc.
+  assert (Hc : c = b + (c - b)).
+  { lia. }
+  assert (Hpow : 2 ^ c = 2 ^ b * 2 ^ (c - b)).
+  { rewrite Hc at 1.
+    rewrite (Nat.pow_add_r 2 b (c - b)).
+    reflexivity. }
+  assert (Hmult : 2 ^ c * (a / 2 ^ c) = 2 ^ b * (2 ^ (c - b) * (a / 2 ^ c))).
+  { rewrite Hpow.
+    rewrite <- Nat.mul_assoc.
+    reflexivity. }
+  assert (Hdm : a = 2 ^ c * (a / 2 ^ c) + a mod 2 ^ c) by (apply Nat.div_mod_eq).
+  rewrite Hdm at 2.
+  rewrite Hmult.
+  rewrite <- (Nat.mul_comm (2 ^ (c - b) * (a / 2 ^ c)) (2 ^ b)).
+  rewrite (Nat.add_comm (2 ^ (c - b) * (a / 2 ^ c) * 2 ^ b) (a mod 2 ^ c)).
+  rewrite (Nat.mod_add (a mod 2 ^ c) (2 ^ (c - b) * (a / 2 ^ c)) (2 ^ b) (pow2_neq_0 b)).
+  reflexivity.
+Qed.
+
+(* [div_mod_shift]: shifting a masked value down by [a] bits and re-masking
+    with [2^b] equals masking the original value by [2^(a+b)] and shifting
+    down by [a] bits: [(v mod 2^(a+b)) / 2^a = (v / 2^a) mod 2^b]. This is
+    the "extract a bit range" identity underlying [unpack_pf]. *)
+Local Lemma div_mod_shift (v a b : nat) :
+  (v mod 2 ^ (a + b)) / 2 ^ a = (v / 2 ^ a) mod 2 ^ b.
+Proof.
+  assert (Hdiv : v / 2 ^ a = 2 ^ b * (v / 2 ^ (a + b)) + (v mod 2 ^ (a + b)) / 2 ^ a).
+  { assert (Hdm : v = 2 ^ (a + b) * (v / 2 ^ (a + b)) + v mod 2 ^ (a + b)) by (apply Nat.div_mod_eq).
+    rewrite Hdm at 1.
+    rewrite (Nat.pow_add_r 2 a b) at 1.
+    rewrite <- Nat.mul_assoc.
+    rewrite (Nat.add_comm (2 ^ a * (2 ^ b * (v / 2 ^ (a + b)))) (v mod 2 ^ (a + b))).
+    rewrite <- (Nat.mul_comm (2 ^ b * (v / 2 ^ (a + b))) (2 ^ a)).
+    rewrite (Nat.div_add (v mod 2 ^ (a + b)) (2 ^ b * (v / 2 ^ (a + b))) (2 ^ a) (pow2_neq_0 a)).
+    rewrite Nat.add_comm.
+    reflexivity. }
+  rewrite Hdiv.
+  rewrite (Nat.add_comm (2 ^ b * (v / 2 ^ (a + b))) ((v mod 2 ^ (a + b)) / 2 ^ a)).
+  rewrite <- (Nat.mul_comm (v / 2 ^ (a + b)) (2 ^ b)).
+  rewrite (Nat.mod_add ((v mod 2 ^ (a + b)) / 2 ^ a) (v / 2 ^ (a + b)) (2 ^ b) (pow2_neq_0 b)).
+  assert (Hr : v mod 2 ^ (a + b) < 2 ^ (a + b)) by (apply Nat.mod_bound_pos; [lia | apply pow2_pos]).
+  assert (Hr2 : (v mod 2 ^ (a + b)) / 2 ^ a < 2 ^ b).
+  { apply div_lt_mul.
+    { apply pow2_pos. }
+    { rewrite <- (Nat.pow_add_r 2 a b).
+      exact Hr. } }
+  rewrite (Nat.mod_small ((v mod 2 ^ (a + b)) / 2 ^ a) (2 ^ b) Hr2).
+  reflexivity.
+Qed.
+
+(**************************************************************************)
+(** ** Round-trip and sizing properties *)
+
+(* ------------------------------------------------------------------ *)
+(* Public lemmas about the agent encoding. These are the properties the
+    rest of the specification relies on: the port-field offsets tile the
+    [b] bits exactly, [pack_pf] / [unpack_pf] are mutual inverses under
+    their range predicates, an arity-[r] agent occupies a whole number of
+    words, and [ref_type] recovers the type of a connected port field. *)
+
+(** The four port-field offsets tile the [b] bits exactly: the port-number
+    field ends exactly at the end of the field ([pf_port_off P + ep_p P =
+    ep_b P]). *)
+Lemma pf_offsets_sane (P : EncParams) : pf_port_off P + ep_p P = ep_b P.
+Proof.
+  simpl. reflexivity.
+Qed.
+
+(** Packing then unpacking a valid port field is the identity: under
+    [valid_pf P pf] (each field fits its bit range),
+    [unpack_pf P (pack_pf P pf) = pf]. The "encode then decode" half of the
+    round-trip — each field is recovered from its own bit range because the
+    other fields sit in disjoint higher ranges. *)
+Lemma unpack_pack_pf (P : EncParams) (pf : port_field P) :
+  valid_pf P pf -> unpack_pf P (pack_pf P pf) = pf.
+Proof.
+  intro Hv.
+  destruct Hv as [Hty [Had Hpo]].
+  set (V := pack_pf P pf).
+  set (U := unpack_pf P V).
+  assert (Hf2 : (if pf_flag pf then 1 else 0) < 2).
+  { destruct (pf_flag pf); simpl; lia. }
+  assert (Hf : pf_flag U = pf_flag pf).
+  { (* flag = bit 0 of the packed value. *)
+    change (pf_flag U) with (Nat.testbit V 0).
+    change V with (pack_pf P pf).
+    unfold pack_pf.
+    change (2 ^ 1) with 2.
+    apply testbit0_of_pack. }
+  assert (Ht : pf_type U = pf_type pf).
+  { (* type = bits [1 .. 1+n-1]: shift right by 1, mask with [2^n]. *)
+    change (pf_type U) with ((V / 2) mod 2 ^ ep_n P).
+    change V with (pack_pf P pf).
+    unfold pack_pf.
+    change (2 ^ 1) with 2.
+    rewrite (pack_form (if pf_flag pf then 1 else 0) (pf_type pf) (pf_addr pf) (pf_port pf) (ep_n P) (ep_l P)).
+    set (B := pf_type pf + 2 ^ ep_n P * pf_addr pf + 2 ^ (ep_n P + ep_l P) * pf_port pf).
+    rewrite (Nat.div_add (if pf_flag pf then 1 else 0) B 2 (pow2_neq_0 1)).
+    rewrite (Nat.div_small (if pf_flag pf then 1 else 0) 2 Hf2).
+    rewrite Nat.add_0_l.
+    exact (mod_pow_add2 (pf_type pf) (ep_n P) (ep_l P) (pf_addr pf) (pf_port pf) Hty). }
+  assert (Ha : pf_addr U = pf_addr pf).
+  { (* addr = bits [1+n .. 1+n+l-1]: shift right by [1+n], mask with [2^l]. *)
+    change (pf_addr U) with ((V / 2 ^ (1 + ep_n P)) mod 2 ^ ep_l P).
+    change V with (pack_pf P pf).
+    unfold pack_pf.
+    change (2 ^ 1) with 2.
+    rewrite (pack_form2 (if pf_flag pf then 1 else 0) (pf_type pf) (pf_addr pf) (pf_port pf) (ep_n P) (ep_l P)).
+    set (A := (if pf_flag pf then 1 else 0) + 2 * pf_type pf).
+    set (C := pf_addr pf + 2 ^ ep_l P * pf_port pf).
+    rewrite (Nat.mul_comm (2 ^ (1 + ep_n P)) C).
+    rewrite (Nat.div_add A C (2 ^ (1 + ep_n P)) (pow2_neq_0 (1 + ep_n P))).
+    assert (HA0 : A / 2 ^ (1 + ep_n P) = 0).
+    { (* the low [1+n] bits (flag + type) vanish on the shift. *)
+      apply Nat.div_small.
+      change A with ((if pf_flag pf then 1 else 0) + 2 * pf_type pf).
+      exact (add_mul_lt (if pf_flag pf then 1 else 0) 2 (pf_type pf) (2 ^ ep_n P) (pow2_pos 1) Hf2 Hty). }
+    rewrite HA0.
+    rewrite Nat.add_0_l.
+    exact (mod_pow_add (pf_addr pf) (ep_l P) (pf_port pf) Had). }
+  assert (Hp : pf_port U = pf_port pf).
+  { (* port = bits [1+n+l .. 1+n+l+p-1]: shift right by [1+n+l], mask with
+         [2^p]. *)
+    change (pf_port U) with ((V / 2 ^ (1 + ep_n P + ep_l P)) mod 2 ^ ep_p P).
+    change V with (pack_pf P pf).
+    unfold pack_pf.
+    change (2 ^ 1) with 2.
+    set (A := (if pf_flag pf then 1 else 0) + 2 * pf_type pf + 2 ^ (1 + ep_n P) * pf_addr pf).
+    set (D := 2 ^ (1 + ep_n P + ep_l P)).
+    rewrite (Nat.mul_comm D (pf_port pf)).
+    rewrite (Nat.div_add A (pf_port pf) D (pow2_neq_0 (1 + ep_n P + ep_l P))).
+    assert (HA0 : A / D = 0).
+    { (* the low [1+n+l] bits (flag + type + addr) vanish on the shift. *)
+      apply Nat.div_small.
+      assert (HB : A < 2 ^ (1 + ep_n P) * 2 ^ ep_l P).
+      { exact (add_mul_lt ((if pf_flag pf then 1 else 0) + 2 * pf_type pf) (2 ^ (1 + ep_n P)) (pf_addr pf) (2 ^ ep_l P)
+             (pow2_pos (1 + ep_n P))
+             (add_mul_lt (if pf_flag pf then 1 else 0) 2 (pf_type pf) (2 ^ ep_n P) (pow2_pos 1) Hf2 Hty)
+             Had). }
+      rewrite <- (Nat.pow_add_r 2 (1 + ep_n P) (ep_l P)) in HB.
+      exact HB. }
+    rewrite HA0.
+    rewrite Nat.add_0_l.
+    exact (Nat.mod_small (pf_port pf) (2 ^ ep_p P) Hpo). }
+  destruct U as [uf ut ua up].
+  destruct pf as [fl tl al pl].
+  simpl in Hf, Ht, Ha, Hp.
+  rewrite Hf, Ht, Ha, Hp.
+  reflexivity.
+Qed.
+
+(** Unpacking then packing a [b]-bit value is the identity: when [v < 2^b]
+    (the value fits the field), [pack_pf P (unpack_pf P v) = v]. The "decode
+    then encode" half of the round-trip — [v] decomposes uniquely into its
+    four bit-range digits, and repacking them reconstructs [v]. *)
+Lemma pack_unpack_pf (P : EncParams) (v : nat) :
+  v < 2 ^ ep_b P -> pack_pf P (unpack_pf P v) = v.
+Proof.
+  intro Hv.
+  set (n := ep_n P).
+  set (l := ep_l P).
+  set (p := ep_p P).
+  set (d0 := v mod 2).
+  set (d1 := (v / 2) mod 2 ^ n).
+  set (d2 := (v / 2 ^ (1 + n)) mod 2 ^ l).
+  set (d3 := (v / 2 ^ (1 + n + l)) mod 2 ^ p).
+  (* [v] decomposes into its four bit-range digits:
+       v = 2^(1+n+l)*d3 + 2^(1+n)*d2 + 2*d1 + d0. *)
+  assert (Hdecomp : v = 2 ^ (1 + n + l) * d3 + 2 ^ (1 + n) * d2 + 2 * d1 + d0).
+  { assert (Hvd : v = 2 ^ (1 + n + l) * (v / 2 ^ (1 + n + l)) + v mod 2 ^ (1 + n + l)) by (apply Nat.div_mod_eq).
+    assert (Hq3 : v / 2 ^ (1 + n + l) < 2 ^ p).
+    { (* v < 2^(1+n+l+p) = 2^(1+n+l) * 2^p, so the quotient is < 2^p. *)
+      apply div_lt_mul.
+      { apply pow2_pos. }
+      { rewrite <- (Nat.pow_add_r 2 (1 + n + l) p).
+        change (2 ^ (1 + n + l + p)) with (2 ^ ep_b P).
+        assumption. } }
+    assert (Hd3 : d3 = v / 2 ^ (1 + n + l)).
+    { change d3 with ((v / 2 ^ (1 + n + l)) mod 2 ^ p).
+      apply Nat.mod_small.
+      assumption. }
+    rewrite <- Hd3 in Hvd.
+    assert (Hr1 : v mod 2 ^ (1 + n + l) = 2 ^ (1 + n) * d2 + v mod 2 ^ (1 + n)).
+    { (* split the remainder at the [1+n] boundary. *)
+      assert (Hdm : v mod 2 ^ (1 + n + l) = 2 ^ (1 + n) * ((v mod 2 ^ (1 + n + l)) / 2 ^ (1 + n)) + (v mod 2 ^ (1 + n + l)) mod 2 ^ (1 + n)) by (apply Nat.div_mod_eq).
+      rewrite Hdm.
+      assert (Hq2 : (v mod 2 ^ (1 + n + l)) / 2 ^ (1 + n) = d2).
+      { change d2 with ((v / 2 ^ (1 + n)) mod 2 ^ l).
+        rewrite (div_mod_shift v (1 + n) l).
+        reflexivity. }
+      rewrite Hq2.
+      assert (Hr2 : (v mod 2 ^ (1 + n + l)) mod 2 ^ (1 + n) = v mod 2 ^ (1 + n)).
+      { apply (mod_mod_pow2 v (1 + n) (1 + n + l)).
+        lia. }
+      rewrite Hr2.
+      reflexivity. }
+    rewrite Hr1 in Hvd.
+    assert (Hr3 : v mod 2 ^ (1 + n) = 2 * d1 + d0).
+    { (* split the low remainder at the 1-bit boundary. *)
+      assert (Hdm : v mod 2 ^ (1 + n) = 2 * ((v mod 2 ^ (1 + n)) / 2) + (v mod 2 ^ (1 + n)) mod 2) by (apply Nat.div_mod_eq).
+      rewrite Hdm.
+      assert (Hq1 : (v mod 2 ^ (1 + n)) / 2 = d1).
+      { change d1 with ((v / 2) mod 2 ^ n).
+        exact (div_mod_shift v 1 n). }
+      rewrite Hq1.
+      assert (Hr4 : (v mod 2 ^ (1 + n)) mod 2 = d0).
+      { change d0 with (v mod 2).
+        apply (mod_mod_pow2 v 1 (1 + n)).
+        lia. }
+      rewrite Hr4.
+      reflexivity. }
+    rewrite Hr3 in Hvd.
+    repeat rewrite Nat.add_assoc in Hvd.
+    exact Hvd. }
+  unfold pack_pf.
+  change (pf_flag (unpack_pf P v)) with (Nat.testbit v 0).
+  change (pf_type (unpack_pf P v)) with ((v / 2) mod 2 ^ n).
+  change (pf_addr (unpack_pf P v)) with ((v / 2 ^ (1 + n)) mod 2 ^ l).
+  change (pf_port (unpack_pf P v)) with ((v / 2 ^ (1 + n + l)) mod 2 ^ p).
+  change (2 ^ 1) with 2.
+  change (2 ^ (1 + ep_n P)) with (2 ^ (1 + n)).
+  change (2 ^ (1 + ep_n P + ep_l P)) with (2 ^ (1 + n + l)).
+  rewrite <- mod2_testbit.
+  change (v mod 2) with d0.
+  change ((v / 2) mod 2 ^ n) with d1.
+  change ((v / 2 ^ (1 + n)) mod 2 ^ l) with d2.
+  change ((v / 2 ^ (1 + n + l)) mod 2 ^ p) with d3.
+  rewrite Hdecomp.
+  lia.
+Qed.
+
+(** If [ref_type P pf] yields [Some t], then the port field is connected and
+    [t] is its type: [ref_type P pf = Some t -> pf_flag pf = true /\
+    pf_type pf = t]. *)
+Lemma ref_type_sound (P : EncParams) (pf : port_field P) (t : nat) :
+  ref_type P pf = Some t -> pf_flag pf = true /\ pf_type pf = t.
+Proof.
+  intro H.
+  destruct pf as [flag ty ad po].
+  simpl in H.
+  destruct flag.
+  - (* flag = true: ref_type = Some ty. *)
+    simpl in H.
+    injection H.
+    intro Hty.
+    split; [reflexivity | assumption].
+  - (* flag = false: ref_type = None, contradicting Some t. *)
+    simpl in H.
+    discriminate H.
+Qed.
+
+(** The [agent_words] whole words cover the agent's bits: for a positive word
+    width [W], [agent_bits P r <= agent_words P W r * W]. The ceiling
+    division rounds [agent_bits r / W] up, so the allocated words span at
+    least the agent's bits. *)
+Lemma agent_words_ge (P : EncParams) (W : nat) (r : nat) :
+  0 < W -> agent_bits P r <= agent_words P W r * W.
+Proof.
+  intro HW.
+  unfold agent_words.
+  set (N := agent_bits P r).
+  set (q := (N + W - 1) / W).
+  set (rem := (N + W - 1) mod W).
+  (* q * W = N + W - 1 - rem, by the division identity. *)
+  assert (Hqw : q * W = N + W - 1 - rem).
+  { assert (Hdm : N + W - 1 = W * q + rem) by (apply Nat.div_mod_eq).
+    rewrite Hdm.
+    rewrite (Nat.mul_comm q W).
+    lia. }
+  rewrite Hqw.
+  assert (Hrem : rem < W) by (apply Nat.mod_bound_pos; [lia | assumption]).
+  lia.
+Qed.
+
+(** At most one partial word is wasted: for a positive word width [W],
+    [agent_words P W r * W < agent_bits P r + W]. The ceiling division
+    overshoots by less than one word. *)
+Lemma agent_words_lt (P : EncParams) (W : nat) (r : nat) :
+  0 < W -> agent_words P W r * W < agent_bits P r + W.
+Proof.
+  intro HW.
+  unfold agent_words.
+  set (N := agent_bits P r).
+  set (q := (N + W - 1) / W).
+  set (rem := (N + W - 1) mod W).
+  (* q * W = N + W - 1 - rem, by the division identity. *)
+  assert (Hqw : q * W = N + W - 1 - rem).
+  { assert (Hdm : N + W - 1 = W * q + rem) by (apply Nat.div_mod_eq).
+    rewrite Hdm.
+    rewrite (Nat.mul_comm q W).
+    lia. }
+  rewrite Hqw.
+  assert (Hrem : rem < W) by (apply Nat.mod_bound_pos; [lia | assumption]).
+  lia.
+Qed.
+
+(** A positive word width gives a positive word count: [W > 0 ->
+    agent_words P W r > 0]. An agent occupies at least one bit, so it needs
+    at least one word. *)
+Lemma agent_words_pos (P : EncParams) (W : nat) (r : nat) :
+  W > 0 -> agent_words P W r > 0.
+Proof.
+  intro HW.
+  unfold agent_words.
+  set (N := agent_bits P r).
+  set (q := (N + W - 1) / W).
+  set (rem := (N + W - 1) mod W).
+  assert (HN : 1 <= N) by apply agent_bits_pos.
+  assert (HNW : W <= N + W - 1).
+  { lia. }
+  assert (Hdm : N + W - 1 = W * q + rem) by (apply Nat.div_mod_eq).
+  assert (Hrem : rem < W) by (apply Nat.mod_bound_pos; [lia | assumption]).
+  (* q <> 0: if q = 0 then N + W - 1 = rem < W, contradicting W <= N + W - 1. *)
+  assert (Hq : q <> 0).
+  { intro Hq0.
+    rewrite Hq0 in Hdm.
+    rewrite Nat.mul_0_r in Hdm.
+    simpl in Hdm.
+    rewrite <- Hdm in Hrem.
+    lia. }
+  lia.
+Qed.
