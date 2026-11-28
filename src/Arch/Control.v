@@ -8,11 +8,11 @@
  * [LamaGraph.Arch.Bram] (the BRAM abstraction), and **never on [INet]** (the
  * dependency direction is acyclic and points downward).
  *
- * **This subtask contributes the active-pairs stack behavior**: the [ap_push]
+ * **This module contributes the active-pairs stack behavior** — the [ap_push]
  * and [ap_pop] operations on the active-pairs region, together with their
- * soundness, OOM, and height-invariant-preservation properties. The status
- * region (the [status] and [err_code] definitions) is contributed by a later
- * subtask.
+ * soundness, OOM, and height-invariant-preservation properties — **and the
+ * status region** — the [status] and [err_code] definitions, together with
+ * their pairwise-distinctness properties.
  *
  * **Design decisions** (recorded here because the rendered code is the
  * specification):
@@ -329,4 +329,134 @@ Proof.
      Apply it at [w = 0]; [0 <> ap_height M + 1] since [ap_height M + 1 >= 1]. *)
   apply (Hrest 0).
   lia.
+Qed.
+
+(**************************************************************************)
+(** ** Status region *)
+
+(** This section defines the **status region** — the co-processor's result
+    state — as a **logical** value: the [status] inductive (three states) and
+    the [err_code] inductive (four error codes, one per memory region).
+
+    **Where the status lives.** The status is stored in the **status region**,
+    the reserved word prefix [0 .. status_words-1] of the IN region (the
+    [status_words L] field of [LamaGraph.Arch.Memory.Layout]; the agent area is
+    the remaining word range [status_words L .. in_depth L - 1]). This reserved
+    prefix is part of the memory layout (B1); the status region is where the
+    control logic records the co-processor's result.
+
+    **Logical status, physical encoding deferred.** This subtask defines the
+    *logical* status ([status P]) and the four error codes ([err_code]). The
+    *physical encoding* of the logical status into the status-region words
+    (and its decoding) is **deferred to the converter (B4)**, which owns the
+    word-level encoding. This subtask establishes the logical status and the
+    fact that it lives in the status region.
+
+    **The three states** ([status P]). The status is parameterized by the
+    encoding parameters [P : EncParams] (which determine the bit widths of the
+    root-node address and the wires-list start); the three states are:
+    * [st_in_progress P n] — the reduction is **in progress**; [n] is the
+      reduction count (the number of reductions performed so far).
+    * [st_failed P e n] — the reduction **failed** with error code [e]; [n] is
+      the reduction count at failure.
+    * [st_succeeded P root wires_start iso_start] — the reduction
+      **succeeded**; [root] is the root-node address, [wires_start] is the
+      wires-list start ([Some s] if wires exist, [None] if no wires), and
+      [iso_start] is the isolated-nodes start (a handle to the isolated-nodes
+      area, which reuses the types region — see below).
+
+    **The four error codes** ([err_code]). One per memory region, naming the
+    region that ran out of space:
+    * [OOM_IN] — the IN region (the agent area) is full;
+    * [OOM_AP] — the active-pairs stack is full;
+    * [OOM_WIRES] — the wires region is full;
+    * [OOM_TYPES] — the types region is full.
+
+    **The isolated-nodes area reuses the types region.** The [st_succeeded]
+    state's [iso_start] is a handle to the **isolated-nodes area**, which
+    **reuses the isolated-agent-types region** (the types region, B1): that
+    region already holds the final net's isolated agents' (address, type)
+    entries, so it doubles as the isolated-nodes area. The final net may
+    contain several isolated nodes, none reachable from the root via port
+    fields, so the decoder needs this handle to enumerate them. The decoder
+    enumerates the isolated nodes by **scanning the allocated type slots**
+    (those slots not in [LamaGraph.Arch.Memory.types_free]); no reorganization
+    of the types region is needed (the [LamaGraph.Arch.Memory.Memory] bundle
+    already carries [types_free]). *)
+
+(** [err_code] is the **error code** of a failed reduction: one constructor
+    per memory region, naming the region that ran out of space.
+    * [OOM_IN] — the IN region (the agent area) is full;
+    * [OOM_AP] — the active-pairs stack is full;
+    * [OOM_WIRES] — the wires region is full;
+    * [OOM_TYPES] — the types region is full. *)
+Inductive err_code : Type :=
+    | OOM_IN
+    | OOM_AP
+    | OOM_WIRES
+    | OOM_TYPES.
+
+(** [status P] is the **logical status** of the co-processor's reduction,
+    parameterized by the encoding parameters [P : EncParams] (which determine
+    the bit widths of the root-node address and the wires-list start). It has
+    three states:
+    * [st_in_progress P n] — the reduction is in progress; [n] is the
+      reduction count;
+    * [st_failed P e n] — the reduction failed with error code [e]; [n] is the
+      reduction count at failure;
+    * [st_succeeded P root wires_start iso_start] — the reduction succeeded;
+      [root] is the root-node address, [wires_start] is the wires-list start
+      ([Some s] if wires exist, [None] if no wires), and [iso_start] is the
+      isolated-nodes start (a handle to the isolated-nodes area, which reuses
+      the types region).
+
+    The constructors carry the encoding-parameter [P] as an **explicit**
+    argument (inductive parameters are explicit in the constructors in this
+    toolchain).
+
+    The status is stored in the **status region** (the reserved word prefix
+    [0 .. status_words-1] of the IN region, reserved by B1). The *physical
+    encoding* of this logical status into the status-region words (and its
+    decoding) is **deferred to the converter (B4)**. *)
+Inductive status (P : EncParams) : Type :=
+    | st_in_progress : nat -> status P
+    | st_failed : err_code -> nat -> status P
+    | st_succeeded : nat -> option nat -> nat -> status P.
+
+(**************************************************************************)
+(** ** Properties of the status region *)
+
+(** [err_code_distinct]: the four error codes are **pairwise distinct** — no
+    two of [OOM_IN], [OOM_AP], [OOM_WIRES], [OOM_TYPES] are equal. This is the
+    injectivity of the [err_code] constructors: a failed reduction's error code
+    names exactly one region. *)
+Lemma err_code_distinct :
+  OOM_IN <> OOM_AP /\ OOM_IN <> OOM_WIRES /\ OOM_IN <> OOM_TYPES
+  /\ OOM_AP <> OOM_WIRES /\ OOM_AP <> OOM_TYPES /\ OOM_WIRES <> OOM_TYPES.
+Proof.
+  repeat split.
+  - intros H. discriminate H.
+  - intros H. discriminate H.
+  - intros H. discriminate H.
+  - intros H. discriminate H.
+  - intros H. discriminate H.
+  - intros H. discriminate H.
+Qed.
+
+(** [status_states_distinct]: the three status states are **pairwise
+    distinct** — an [st_in_progress] status is never equal to an [st_failed]
+    or [st_succeeded] status, and an [st_failed] status is never equal to an
+    [st_succeeded] status. This is the injectivity of the [status]
+    constructors: the three states of the co-processor's result are mutually
+    exclusive. *)
+Lemma status_states_distinct {P : EncParams} :
+    (forall n e n', st_in_progress P n <> st_failed P e n')
+    /\ (forall n root ws iso, st_in_progress P n <> st_succeeded P root ws iso)
+    /\ (forall e n root ws iso, st_failed P e n <> st_succeeded P root ws iso).
+Proof.
+  split.
+  - intros n e n' H. discriminate H.
+  - split.
+    + intros n root ws iso H. discriminate H.
+    + intros e n root ws iso H. discriminate H.
 Qed.
