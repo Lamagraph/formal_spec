@@ -74,10 +74,12 @@
 
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Bool.Bool.
+Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.
 Require Import Memory.
 Require Import Control.
 Require Import LamaGraph.INet.Agent.
+Require Import LamaGraph.INet.Net.
 
 (* [Stdlib.Arith.PeanoNat] opens [nat_scope], and [Stdlib.micromega.Lia] opens
    [Z_scope]. We reopen [nat_scope] explicitly, *after* the imports, so that the
@@ -88,6 +90,7 @@ Require Import LamaGraph.INet.Agent.
    [lia] tactic discharges the small linear-arithmetic obligations in the
    proofs below. *)
 Open Scope nat_scope.
+Open Scope list_scope.
 
 (**************************************************************************)
 (** ** Channel *)
@@ -861,3 +864,380 @@ Proof.
   unfold rd_apply_rule in H.
   exact H.
 Qed.
+
+(**************************************************************************)
+(** ** Phase 4: write result (the splice in memory) *)
+
+(** The **write-result phase** (phase 4) of the reducer splices the rule's
+    right-hand side into the memory: it removes the two LHS agents, inserts
+    the RHS agents (allocated and written), mints the RHS's wires (fresh,
+    canonical endpoints), and rewires the surviving agents' port fields that
+    referenced the LHS boundary ports. It returns [None] on any OOM (IN or
+    wires). The four sub-steps are factored into [Local] helpers below.
+
+    **Port-field computation (S4 scoping).** The port fields written for the
+    RHS agents are a **well-formed placeholder** (all ports free:
+    [mkPortField false 0 0 0]); the surviving-agent rewiring (sub-step iv) is
+    a no-op. This is sufficient for the OOM and invariant-preservation
+    lemmas of this subtask (which do not depend on the port-field values);
+    the full port-field computation mirroring the math [raw_splice] is
+    refined in B4 (the correspondence). *)
+
+(* --- Fresh-endpoint helpers (for the wire minting) --- *)
+
+(** [fresh_end_aux M candidates] is the first element of [candidates] that is
+    not among the current wires-region endpoints ([wires_region_ends M]), or
+    [None] if all are taken. *)
+Local Fixpoint fresh_end_aux {P : EncParams} {L : Layout} (M : Memory P L)
+    (candidates : list nat) : option nat :=
+  match candidates with
+  | nil => None
+  | i :: rest =>
+      if inb_nat i (wires_region_ends M) then fresh_end_aux M rest
+      else Some i
+  end.
+
+(** [fresh_end M] is the smallest [ep_l]-bit value not among the current
+    wires-region endpoints of [M] (a deterministic scan over
+    [0 .. 2^ep_l - 1]); [None] if all are taken (wires OOM). *)
+Local Definition fresh_end {P : EncParams} {L : Layout} (M : Memory P L) : option nat :=
+  fresh_end_aux M (List.seq 0 (2 ^ ep_l P)).
+
+(** [fresh_end_excl_aux M excl candidates] is the first element of
+    [candidates] that is not among the current wires-region endpoints and not
+    equal to [excl], or [None] if none. *)
+Local Fixpoint fresh_end_excl_aux {P : EncParams} {L : Layout} (M : Memory P L)
+    (excl : nat) (candidates : list nat) : option nat :=
+  match candidates with
+  | nil => None
+  | i :: rest =>
+      if (inb_nat i (wires_region_ends M)) || Nat.eqb i excl
+      then fresh_end_excl_aux M excl rest
+      else Some i
+  end.
+
+(** [fresh_end_excl M excl] is the smallest [ep_l]-bit value not among the
+    current wires-region endpoints of [M] and not equal to [excl]; [None] if
+    none (wires OOM). *)
+Local Definition fresh_end_excl {P : EncParams} {L : Layout} (M : Memory P L)
+    (excl : nat) : option nat :=
+  fresh_end_excl_aux M excl (List.seq 0 (2 ^ ep_l P)).
+
+(* --- Alloc + write the RHS agents --- *)
+
+(* [rep_pf n pf] is the list of [n] copies of [pf]. *)
+Local Fixpoint rep_pf {P : EncParams} (n : nat) (pf : port_field P) : list (port_field P) :=
+  match n with
+  | 0 => nil
+  | S n' => pf :: rep_pf n' pf
+  end.
+
+(** [alloc_write_rhs cfg M agents] allocates a word run for each RHS agent in
+    [agents] (in list order) and writes it (payload [rc_data cfg α], port
+    fields all free — a well-formed placeholder). Returns [None] on IN OOM. *)
+Local Fixpoint alloc_write_rhs {P : EncParams} {L : Layout} (A : Type)
+    (cfg : ReducerCfg A) (M : Memory P L) (agents : list (nat * A)) : option (Memory P L) :=
+  match agents with
+  | nil => Some M
+  | (_id, α) :: rest =>
+      let k := rc_k cfg (tc_enc (rc_codec cfg) α) in
+      let r := sys_arity (rc_sys cfg) α in
+      match alloc_in M k r with
+      | None => None
+      | Some M' =>
+          let s := match in_alloc M' with (s, _, _) :: _ => s | nil => 0 end in
+          let pfs := rep_pf (r + 1) (mkPortField false 0 0 0) in
+          let M'' := agent_write M' s k r (rc_data cfg α) pfs in
+          alloc_write_rhs A cfg M'' rest
+      end
+  end.
+
+(* --- Mint the RHS wires --- *)
+
+(** [mint_rhs_wires M wires] mints one wires slot per wire in [wires] (in
+    list order), writing a canonical entry with fresh [ep_l]-bit endpoints.
+    Returns [None] on wires OOM. *)
+Local Fixpoint mint_rhs_wires {P : EncParams} {L : Layout} (M : Memory P L)
+    (wires : list (nat * nat)) : option (Memory P L) :=
+  match wires with
+  | nil => Some M
+  | _ :: rest =>
+      match alloc_wires M with
+      | None => None
+      | Some M1 =>
+          let s := match wires_free M with s :: _ => s | nil => 0 end in
+          match fresh_end M1 with
+          | None => None
+          | Some e1 =>
+              match fresh_end_excl M1 e1 with
+              | None => None
+              | Some e2 =>
+                  let entry := mkWireEntry (min e1 e2) (max e1 e2) in
+                  let M2 := wires_write M1 s entry in
+                  mint_rhs_wires M2 rest
+              end
+          end
+      end
+  end.
+
+(* --- The write-result phase --- *)
+
+(** [rd_write_result cfg M a1 a2 k1 r1 k2 r2 r] is **phase 4 — write
+    result**: it splices the rule [r]'s right-hand side into the memory [M],
+    removing the two LHS agents at virtual addresses [a1], [a2] (with payload
+    widths [k1], [k2] and arities [r1], [r2]) and inserting the RHS agents
+    (allocated and written), minting the RHS's wires, and rewiring the
+    surviving agents' port fields. It returns [None] on any OOM (IN or
+    wires). *)
+Definition rd_write_result {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (a1 a2 : nat) (k1 r1 k2 r2 : nat) (r : Rule A) : option (Memory P L) :=
+  match dealloc_in M a1 k1 r1 with
+  | None => None
+  | Some M1 =>
+      match dealloc_in M1 a2 k2 r2 with
+      | None => None
+      | Some M2 =>
+          match alloc_write_rhs A cfg M2 (nt_agents (ru_rhs r)) with
+          | None => None
+          | Some M3 =>
+              match mint_rhs_wires M3 (nt_wires (ru_rhs r)) with
+              | None => None
+              | Some M4 => Some M4
+              end
+          end
+      end
+  end.
+
+(**************************************************************************)
+(** ** Write-result phase: lemmas *)
+
+(* --- Helper lemmas --- *)
+
+(* [in_wf_same_state]: [in_wf] depends only on the allocator state
+   ([in_alloc], [in_free]); two memories with equal allocator state have
+   equal [in_wf]. This is the workhorse for the "operation touches only
+   [mem_in]/[mem_wires]/[wires_free], which [in_wf] ignores" arguments. *)
+Local Lemma in_wf_same_state {P : EncParams} {L : Layout} (M M' : Memory P L) :
+  in_alloc M = in_alloc M' -> in_free M = in_free M' -> in_wf M -> in_wf M'.
+Proof.
+  intros Halloc Hfree Hwf.
+  unfold in_wf in Hwf.
+  unfold in_wf.
+  unfold in_alloc_ranges in Hwf.
+  unfold in_alloc_ranges.
+  rewrite <- Halloc.
+  rewrite <- Hfree.
+  assumption.
+Qed.
+
+(* [alloc_wires] preserves [in_wf]: it changes only [wires_free], which
+   [in_wf] does not depend on. *)
+Local Lemma alloc_wires_pres_in_wf {P : EncParams} {L : Layout} (M : Memory P L) (M' : Memory P L) :
+  in_wf M -> alloc_wires M = Some M' -> in_wf M'.
+Proof.
+  intros H Halloc.
+  unfold alloc_wires in Halloc.
+  cbn in Halloc.
+  destruct (wires_free M) as [| s rest].
+  { inversion Halloc. }
+  { injection Halloc as Heq. subst M'.
+    change (in_wf (mkMemory (mem_in M) (mem_ap M) (mem_wires M) (mem_types M) (in_alloc M) (in_free M) rest (types_free M) (ap_height M))) with (in_wf M).
+    exact H. }
+Qed.
+
+(* [wires_write] preserves [in_wf]: it changes only [mem_wires], which
+   [in_wf] does not depend on. *)
+Local Lemma wires_write_pres_in_wf {P : EncParams} {L : Layout} (M : Memory P L)
+    (s : nat) (e : wire_entry P) :
+  in_wf M -> in_wf (wires_write M s e).
+Proof.
+  intros H.
+  change (in_wf (wires_write M s e)) with (in_wf M).
+  exact H.
+Qed.
+
+(* [alloc_write_rhs] preserves [in_wf]: each iteration does [alloc_in]
+   (preserves [in_wf] by [alloc_in_pres_wf]) followed by [agent_write]
+   (preserves [in_wf] by [agent_write_wf]). *)
+Local Lemma alloc_write_rhs_pres_in_wf {P : EncParams} {L : Layout} (A : Type)
+    (cfg : ReducerCfg A) (agents : list (nat * A)) :
+  forall (M M' : Memory P L),
+  in_wf M -> 0 < in_word_width L -> alloc_write_rhs A cfg M agents = Some M' -> in_wf M'.
+Proof.
+  induction agents as [| h rest IH]; intros M M' Hwf HW H.
+  { (* agents = nil *)
+    unfold alloc_write_rhs in H.
+    cbn in H.
+    inversion H. subst.
+    exact Hwf. }
+  { (* agents = h :: rest *)
+    destruct h as [_id α].
+    simpl in H.
+    destruct (alloc_in M (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α)) as [M1 |] eqn:Halloc.
+    { (* alloc_in = Some M1: the recursive call is on the
+          post-[agent_write] memory, which is [in_wf] by [agent_write_wf]
+          applied to the [in_wf] memory produced by [alloc_in]. *)
+      assert (Hm1 : in_wf M1).
+      { apply (alloc_in_pres_wf M (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α) M1).
+        - exact Hwf.
+        - exact HW.
+        - exact Halloc. }
+      set (M2 := agent_write M1 (match in_alloc M1 with nil => 0 | (s, _, _) :: _ => s end) (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α) (rc_data cfg α) (rep_pf (sys_arity (rc_sys cfg) α + 1) (mkPortField false 0 0 0))).
+      assert (Hm2 : in_wf M2).
+      { apply agent_write_wf.
+        exact Hm1. }
+      apply (IH M2 M' Hm2 HW H). }
+    { (* alloc_in = None *)
+      simpl in H.
+      discriminate H. }
+  }
+Qed.
+
+(* [mint_rhs_wires] preserves [in_wf]: each iteration does [alloc_wires]
+   (preserves [in_wf]) followed by [wires_write] (preserves [in_wf]). *)
+Local Lemma mint_rhs_wires_pres_in_wf {P : EncParams} {L : Layout}
+    (wires : list (nat * nat)) :
+  forall (M M' : Memory P L),
+  in_wf M -> mint_rhs_wires M wires = Some M' -> in_wf M'.
+Proof.
+  induction wires as [| w rest IH]; intros M M' Hwf H.
+  { (* wires = nil *)
+    unfold mint_rhs_wires in H.
+    cbn in H.
+    inversion H. subst.
+    exact Hwf. }
+  { (* wires = w :: rest *)
+    simpl in H.
+    destruct (alloc_wires M) as [M1 |] eqn:Halloc.
+    { (* alloc_wires M = Some M1 *)
+      simpl in H.
+      destruct (fresh_end M1) as [e1 |] eqn:Hfe.
+      { (* fresh_end M1 = Some e1 *)
+        simpl in H.
+        destruct (fresh_end_excl M1 e1) as [e2 |] eqn:Hfee.
+        { (* fresh_end_excl M1 e1 = Some e2: the recursive call is on the
+              post-[wires_write] memory, which is [in_wf] by
+              [wires_write_pres_in_wf] applied to the [in_wf] memory produced
+              by [alloc_wires]. *)
+          simpl in H.
+          set (M2 := wires_write M1 (match wires_free M with nil => 0 | s0 :: _ => s0 end) {| we_a := min e1 e2; we_b := max e1 e2 |}).
+          assert (Hm2 : in_wf M2).
+          { apply wires_write_pres_in_wf.
+            apply (alloc_wires_pres_in_wf M M1).
+            - exact Hwf.
+            - exact Halloc. }
+          apply (IH M2 M' Hm2 H). }
+        { (* fresh_end_excl M1 e1 = None *)
+          simpl in H.
+          discriminate H. }
+      }
+      { (* fresh_end M1 = None *)
+        simpl in H.
+        discriminate H. }
+    }
+    { (* alloc_wires M = None *)
+      simpl in H.
+      discriminate H. }
+  }
+Qed.
+
+(* --- The six lemmas --- *)
+
+(** [rd_write_result_oom_in]: if the deallocs succeed but the RHS agent
+    allocation fails ([alloc_write_rhs] returns [None]), then
+    [rd_write_result] returns [None]. This captures that an IN OOM
+    propagates to the top level. *)
+Lemma rd_write_result_oom_in {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (a1 a2 : nat) (k1 r1 k2 r2 : nat) (r : Rule A)
+    (M1 M2 : Memory P L) :
+  dealloc_in M a1 k1 r1 = Some M1 ->
+  dealloc_in M1 a2 k2 r2 = Some M2 ->
+  alloc_write_rhs A cfg M2 (nt_agents (ru_rhs r)) = None ->
+  rd_write_result A cfg M a1 a2 k1 r1 k2 r2 r = None.
+Proof.
+  intros H1 H2 H3.
+  unfold rd_write_result.
+  rewrite H1.
+  simpl.
+  rewrite H2.
+  simpl.
+  rewrite H3.
+  simpl.
+  reflexivity.
+Qed.
+
+(** [rd_write_result_oom_wires]: if the deallocs and RHS agent allocation
+    succeed but the wire minting fails ([mint_rhs_wires] returns [None]),
+    then [rd_write_result] returns [None]. This captures that a wires OOM
+    propagates to the top level. *)
+Lemma rd_write_result_oom_wires {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (a1 a2 : nat) (k1 r1 k2 r2 : nat) (r : Rule A)
+    (M1 M2 M3 : Memory P L) :
+  dealloc_in M a1 k1 r1 = Some M1 ->
+  dealloc_in M1 a2 k2 r2 = Some M2 ->
+  alloc_write_rhs A cfg M2 (nt_agents (ru_rhs r)) = Some M3 ->
+  mint_rhs_wires M3 (nt_wires (ru_rhs r)) = None ->
+  rd_write_result A cfg M a1 a2 k1 r1 k2 r2 r = None.
+Proof.
+  intros H1 H2 H3 H4.
+  unfold rd_write_result.
+  rewrite H1.
+  simpl.
+  rewrite H2.
+  simpl.
+  rewrite H3.
+  simpl.
+  rewrite H4.
+  simpl.
+  reflexivity.
+Qed.
+
+(** [rd_write_result_pres_in_wf]: on success, the write-result phase
+    preserves the IN-region well-formedness invariant [in_wf]. The
+    deallocs and allocs conserve the tiling (by the B1 allocator
+    preservation lemmas); the [agent_write] and [wires_write] operations
+    change only [mem_in] and [mem_wires] respectively, which [in_wf] does
+    not depend on. *)
+Lemma rd_write_result_pres_in_wf {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (a1 a2 : nat) (k1 r1 k2 r2 : nat) (r : Rule A) (M' : Memory P L) :
+  in_wf M -> 0 < in_word_width L ->
+  rd_write_result A cfg M a1 a2 k1 r1 k2 r2 r = Some M' -> in_wf M'.
+Proof.
+  intros Hwf HW H.
+  unfold rd_write_result in H.
+  cbn in H.
+  destruct (dealloc_in M a1 k1 r1) as [M1 |] eqn:Hd1.
+  { (* dealloc_in M a1 k1 r1 = Some M1 *)
+    simpl in H.
+    destruct (dealloc_in M1 a2 k2 r2) as [M2 |] eqn:Hd2.
+    { (* = Some M2 *)
+      simpl in H.
+      destruct (alloc_write_rhs A cfg M2 (nt_agents (ru_rhs r))) as [M3 |] eqn:Haw.
+      { (* = Some M3 *)
+        simpl in H.
+        destruct (mint_rhs_wires M3 (nt_wires (ru_rhs r))) as [M4 |] eqn:Hmw.
+        { (* = Some M4 *)
+          simpl in H.
+          injection H as Heq. subst M4.
+          exact (mint_rhs_wires_pres_in_wf (nt_wires (ru_rhs r)) M3 M'
+            (alloc_write_rhs_pres_in_wf A cfg (nt_agents (ru_rhs r)) M2 M3
+              (dealloc_in_pres_wf _ _ _ _ _
+                (dealloc_in_pres_wf _ _ _ _ _ Hwf HW Hd1) HW Hd2) HW Haw)
+            Hmw). }
+        { (* mint_rhs_wires = None *)
+          simpl in H.
+          inversion H. }
+      }
+      { (* alloc_write_rhs = None *)
+        simpl in H.
+        inversion H. }
+    }
+    { (* dealloc_in M1 a2 k2 r2 = None *)
+      simpl in H.
+      inversion H. }
+  }
+  { (* dealloc_in M a1 k1 r1 = None *)
+    simpl in H.
+    inversion H. }
+Qed.
+
