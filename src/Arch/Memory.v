@@ -380,14 +380,17 @@ Qed.
     (referenced by no other) carry their type in the external
     isolated-agent-types table (S5).
 
-    **Parameters** ([EncParams]). The encoding is parametrized by four bit
+    **Parameters** ([EncParams]). The encoding is parametrized by three bit
     widths:
-    * [ep_k] — the **payload** width [k] (bits);
     * [ep_n] — the **agent-type** width [n] (bits);
     * [ep_p] — the **port-number** width [p] (bits);
     * [ep_l] — the **virtual-address** width [l] (bits).
     The port-field width [b] is **derived** from these as [b = 1 + n + l + p]
-    (see [ep_b]) — one flag bit plus the three numeric fields.
+    (see [ep_b]) — one flag bit plus the three numeric fields. The **payload**
+    width [k] is deliberately **not** a parameter of [EncParams]: it depends
+    on the agent *type*, so it is supplied by the caller as an argument to
+    the size and reader functions ([agent_bits], [agent_words],
+    [agent_payload], [agent_pf], [valid_payload]).
 
     **Port fields** ([port_field], [pack_pf], [unpack_pf]). The four fields
     tile the [b] bits exactly ([pf_offsets_sane]). [pack_pf] places each
@@ -395,20 +398,25 @@ Qed.
     (each field fits its range) they are mutual inverses ([unpack_pack_pf] /
     [pack_unpack_pf]).
 
-    **Agent size** ([agent_bits], [agent_words]). An arity-[r] agent is
-    [agent_bits r = k + (r+1) * b] bits. It is stored **word-aligned** in
-    the IN region, occupying [agent_words r = ceil(agent_bits r / W)] whole
+    **Agent size** ([agent_bits], [agent_words]). An agent with a [k]-bit
+    payload and arity [r] is [agent_bits P k r = k + (r+1) * b] bits — the
+    size depends on the pair ([k], [r]), since the payload width [k] varies
+    with the agent type. It is stored **word-aligned** in the IN region,
+    occupying [agent_words P W k r = ceil(agent_bits P k r / W)] whole
     [W]-bit words (up to [W-1] bits wasted — Design Note 1). The
     word-aligned readers [agent_payload] / [agent_pf] recover the payload
     and the [j]-th port field of the agent at word [a] (whose first stream
     bit is [a * W]). *)
 
-(** [EncParams] carries the four bit-width parameters of the agent encoding:
-    [ep_k] (payload width [k]), [ep_n] (type width [n]), [ep_p] (port-number
-    width [p]), [ep_l] (virtual-address width [l]). The port-field width [b]
-    is derived from these (see [ep_b]). *)
+(** [EncParams] carries the three bit-width parameters of the agent encoding
+    that are uniform over all agent types: [ep_n] (type width [n]), [ep_p]
+    (port-number width [p]), [ep_l] (virtual-address width [l]). The
+    port-field width [b] is derived from these (see [ep_b]). The **payload**
+    width [k] is deliberately **not** a field: it depends on the agent type,
+    so it is supplied by the caller as an argument to the size and reader
+    functions ([agent_bits], [agent_words], [agent_payload], [agent_pf],
+    [valid_payload]). *)
 Record EncParams := mkEncParams {
-  ep_k : nat;
   ep_n : nat;
   ep_p : nat;
   ep_l : nat
@@ -489,32 +497,38 @@ Definition pack_pf (P : EncParams) (pf : port_field P) : nat :=
   (if pf_flag pf then 1 else 0) + 2 ^ 1 * pf_type pf
   + 2 ^ (1 + ep_n P) * pf_addr pf + 2 ^ (1 + ep_n P + ep_l P) * pf_port pf.
 
-(** [valid_payload P pl] holds when the [k]-bit payload [pl] fits its width:
-    [pl < 2^k]. *)
-Definition valid_payload (P : EncParams) (pl : nat) : Prop := pl < 2 ^ ep_k P.
+(** [valid_payload P k pl] holds when the [k]-bit payload [pl] fits its width:
+    [pl < 2^k]. The width [k] is the per-type payload width, supplied by the
+    caller. *)
+Definition valid_payload (P : EncParams) (k pl : nat) : Prop := pl < 2 ^ k.
 
-(** [agent_bits P r] is the number of bits an arity-[r] agent occupies: a
-    [k]-bit payload followed by [r+1] port fields of [b] bits each, i.e.
-    [k + (r+1) * b]. *)
-Definition agent_bits (P : EncParams) (r : nat) : nat := ep_k P + (r + 1) * ep_b P.
+(** [agent_bits P k r] is the number of bits an agent with a [k]-bit payload
+    and arity [r] occupies: the [k]-bit payload followed by [r+1] port fields
+    of [b] bits each, i.e. [k + (r+1) * b]. The size depends on the pair
+    ([k], [r]) — the payload width [k] varies with the agent type and is
+    supplied by the caller. *)
+Definition agent_bits (P : EncParams) (k r : nat) : nat := k + (r + 1) * ep_b P.
 
-(** [agent_words P W r] is the number of **whole [W]-bit words** an
-    arity-[r] agent occupies: [ceil(agent_bits r / W)] =
-    [(agent_bits r + W - 1) / W]. The agent is **word-aligned** (it starts
-    at a word boundary), so up to [W-1] bits are wasted (Design Note 1). *)
-Definition agent_words (P : EncParams) (W : nat) (r : nat) : nat :=
-  (agent_bits P r + W - 1) / W.
+(** [agent_words P W k r] is the number of **whole [W]-bit words** an agent
+    with a [k]-bit payload and arity [r] occupies:
+    [ceil(agent_bits P k r / W)] = [(agent_bits P k r + W - 1) / W]. The
+    agent is **word-aligned** (it starts at a word boundary), so up to [W-1]
+    bits are wasted (Design Note 1). *)
+Definition agent_words (P : EncParams) (W k r : nat) : nat :=
+  (agent_bits P k r + W - 1) / W.
 
-(** [agent_payload m W P a] reads the [k]-bit payload of the agent at word
-    [a] (whose first stream bit is [a * W]): [bits_get m W (a * W) k]. *)
-Definition agent_payload (m : mem nat) (W : nat) (P : EncParams) (a : nat) : nat :=
-  bits_get m W (a * W) (ep_k P).
+(** [agent_payload m W P k a] reads the [k]-bit payload of the agent at word
+    [a] (whose first stream bit is [a * W]): [bits_get m W (a * W) k]. The
+    width [k] is the per-type payload width, supplied by the caller. *)
+Definition agent_payload (m : mem nat) (W : nat) (P : EncParams) (k a : nat) : nat :=
+  bits_get m W (a * W) k.
 
-(** [agent_pf m W P a j] reads the [j]-th port field of the agent at word
+(** [agent_pf m W P k a j] reads the [j]-th port field of the agent at word
     [a]: the [b]-bit run starting at stream bit [a * W + k + j * b], decoded
-    by [unpack_pf]. *)
-Definition agent_pf (m : mem nat) (W : nat) (P : EncParams) (a : nat) (j : nat) : port_field P :=
-  unpack_pf P (bits_get m W (a * W + ep_k P + j * ep_b P) (ep_b P)).
+    by [unpack_pf]. The payload width [k] (which determines where the port
+    fields begin) is the per-type payload width, supplied by the caller. *)
+Definition agent_pf (m : mem nat) (W : nat) (P : EncParams) (k a j : nat) : port_field P :=
+  unpack_pf P (bits_get m W (a * W + k + j * ep_b P) (ep_b P)).
 
 (** [ref_type P pf] recovers the referenced agent's type from a port field
     [pf]: [Some (pf_type pf)] when the field is connected ([pf_flag pf =
@@ -812,10 +826,11 @@ Proof.
   - simpl. reflexivity.
 Qed.
 
-(* [agent_bits_pos]: an arity-[r] agent occupies at least one bit
-    ([1 <= agent_bits r]) — the [r+1] port fields alone contribute
-    [(r+1) * b >= b >= 1] bits. Used to show the word count is positive. *)
-Local Lemma agent_bits_pos (P : EncParams) (r : nat) : 1 <= agent_bits P r.
+(* [agent_bits_pos]: an agent with a [k]-bit payload and arity [r] occupies
+    at least one bit ([1 <= agent_bits P k r]) — the [r+1] port fields alone
+    contribute [(r+1) * b >= b >= 1] bits, independently of [k]. Used to
+    show the word count is positive. *)
+Local Lemma agent_bits_pos (P : EncParams) (k r : nat) : 1 <= agent_bits P k r.
 Proof.
   unfold agent_bits.
   assert (Hm : 1 <= (r + 1) * ep_b P).
@@ -1084,15 +1099,15 @@ Proof.
 Qed.
 
 (** The [agent_words] whole words cover the agent's bits: for a positive word
-    width [W], [agent_bits P r <= agent_words P W r * W]. The ceiling
-    division rounds [agent_bits r / W] up, so the allocated words span at
+    width [W], [agent_bits P k r <= agent_words P W k r * W]. The ceiling
+    division rounds [agent_bits P k r / W] up, so the allocated words span at
     least the agent's bits. *)
-Lemma agent_words_ge (P : EncParams) (W : nat) (r : nat) :
-  0 < W -> agent_bits P r <= agent_words P W r * W.
+Lemma agent_words_ge (P : EncParams) (W k r : nat) :
+  0 < W -> agent_bits P k r <= agent_words P W k r * W.
 Proof.
   intro HW.
   unfold agent_words.
-  set (N := agent_bits P r).
+  set (N := agent_bits P k r).
   set (q := (N + W - 1) / W).
   set (rem := (N + W - 1) mod W).
   (* q * W = N + W - 1 - rem, by the division identity. *)
@@ -1107,14 +1122,14 @@ Proof.
 Qed.
 
 (** At most one partial word is wasted: for a positive word width [W],
-    [agent_words P W r * W < agent_bits P r + W]. The ceiling division
+    [agent_words P W k r * W < agent_bits P k r + W]. The ceiling division
     overshoots by less than one word. *)
-Lemma agent_words_lt (P : EncParams) (W : nat) (r : nat) :
-  0 < W -> agent_words P W r * W < agent_bits P r + W.
+Lemma agent_words_lt (P : EncParams) (W k r : nat) :
+  0 < W -> agent_words P W k r * W < agent_bits P k r + W.
 Proof.
   intro HW.
   unfold agent_words.
-  set (N := agent_bits P r).
+  set (N := agent_bits P k r).
   set (q := (N + W - 1) / W).
   set (rem := (N + W - 1) mod W).
   (* q * W = N + W - 1 - rem, by the division identity. *)
@@ -1129,14 +1144,14 @@ Proof.
 Qed.
 
 (** A positive word width gives a positive word count: [W > 0 ->
-    agent_words P W r > 0]. An agent occupies at least one bit, so it needs
-    at least one word. *)
-Lemma agent_words_pos (P : EncParams) (W : nat) (r : nat) :
-  W > 0 -> agent_words P W r > 0.
+    agent_words P W k r > 0]. An agent occupies at least one bit, so it
+    needs at least one word. *)
+Lemma agent_words_pos (P : EncParams) (W k r : nat) :
+  W > 0 -> agent_words P W k r > 0.
 Proof.
   intro HW.
   unfold agent_words.
-  set (N := agent_bits P r).
+  set (N := agent_bits P k r).
   set (q := (N + W - 1) / W).
   set (rem := (N + W - 1) mod W).
   assert (HN : 1 <= N) by apply agent_bits_pos.
@@ -1189,7 +1204,7 @@ Qed.
 
     **The [Memory] bundle.** [Memory P L] packages the four [Bram.mem]
     instances together with the **allocator state**: [in_alloc] (the
-    allocated agents, as (start_word, arity) pairs), [in_free] (the free
+    allocated agents, as (start_word, k, arity) triples), [in_free] (the free
     word runs, as (start_word, num_words) pairs), [wires_free] (the free
     wires slots), [types_free] (the free types slots), and [ap_height] (the
     current active-pairs stack height). Bundling them into one record makes
@@ -1297,7 +1312,7 @@ Definition valid_type_entry (P : EncParams) (e : type_entry P) : Prop :=
     * [mem_ap] — the active-pairs region (a [mem] of [ap_cell P]);
     * [mem_wires] — the wires region (a [mem] of [wire_entry P]);
     * [mem_types] — the types region (a [mem] of [type_entry P]);
-    * [in_alloc] — the allocated agents, as (start_word, arity) pairs;
+    * [in_alloc] — the allocated agents, as (start_word, k, arity) triples;
     * [in_free] — the free word runs, as (start_word, num_words) pairs;
     * [wires_free] — the free slots in the wires region;
     * [types_free] — the free slots in the types region;
@@ -1311,7 +1326,7 @@ Record Memory (P : EncParams) (L : Layout) := mkMemory {
   mem_ap : mem (ap_cell P);
   mem_wires : mem (wire_entry P);
   mem_types : mem (type_entry P);
-  in_alloc : list (nat * nat);
+  in_alloc : list (nat * nat * nat); (* allocated agents: (start_word, k, arity) *)
   in_free : list (nat * nat);
   wires_free : list nat;
   types_free : list nat;
@@ -1531,11 +1546,12 @@ Qed.
     [oom_in_iff_full].
 
     **State.** The allocator state is the pair [in_alloc] (the allocated
-    agents, as (start_word, arity) pairs) and [in_free] (the free word runs,
-    as (start_word, num_words) pairs), both fields of the [Memory] bundle. An
-    allocated agent of arity [r] at word [s] occupies the word range
-    [(s, agent_words P (in_word_width L) r)] (see [in_alloc_ranges]); a free
-    run [(s, nw)] is the contiguous word range [s .. s+nw-1].
+    agents, as (start_word, k, arity) triples) and [in_free] (the free word
+    runs, as (start_word, num_words) pairs), both fields of the [Memory]
+    bundle. An allocated agent with payload width [k] and arity [r] at word
+    [s] occupies the word range [(s, agent_words P (in_word_width L) k r)]
+    (see [in_alloc_ranges]); a free run [(s, nw)] is the contiguous word
+    range [s .. s+nw-1].
 
     **Well-formedness** ([in_wf]). [in_wf M] holds when the allocated ranges
     and the free runs together **tile the agent area exactly**: every range is
@@ -1548,37 +1564,41 @@ Qed.
     coincides with "no contiguous free word run of the required length", the
     correct notion for variable-size allocation.
 
-    **Allocation** ([alloc_in]). [alloc_in M r] is a **first-fit** search over
-    [in_free M]: it finds the first free run [(s, nw)] with
-    [nw >= agent_words P (in_word_width L) r], allocates the agent at word [s]
-    (recording [(s, r)] in [in_alloc]), and, if [nw > agent_words P
-    (in_word_width L) r], splits the remainder [(s + agent_words P
-    (in_word_width L) r, nw - agent_words P (in_word_width L) r)] back into
-    [in_free]. If no run is long enough it returns [None] (the OOM signal).
+    **Allocation** ([alloc_in]). [alloc_in M k r] is a **first-fit** search
+    over [in_free M]: it finds the first free run [(s, nw)] with
+    [nw >= agent_words P (in_word_width L) k r], allocates the agent at word
+    [s] (recording [(s, k, r)] in [in_alloc]), and, if [nw > agent_words P
+    (in_word_width L) k r], splits the remainder [(s + agent_words P
+    (in_word_width L) k r, nw - agent_words P (in_word_width L) k r)] back
+    into [in_free]. If no run is long enough it returns [None] (the OOM
+    signal). The payload width [k] is supplied by the caller (the interface
+    loader computes it from the agent type).
 
-    **Deallocation** ([dealloc_in]). [dealloc_in M s r] is **guarded** by the
-    allocation [(s, r)] being present in [in_alloc M]; it removes it and
-    returns its words [(s, agent_words P (in_word_width L) r)] to [in_free].
-    There is **no coalescing** of adjacent free runs on deallocation: the
-    returned run is simply prepended to [in_free]. Fragmentation is
-    acceptable, because "full" means "no contiguous free word run of the
-    required length" (see [in_full]), which is the correct notion for
-    variable-size allocation.
+    **Deallocation** ([dealloc_in]). [dealloc_in M s k r] is **guarded** by
+    the allocation [(s, k, r)] being present in [in_alloc M]; it removes it
+    and returns its words [(s, agent_words P (in_word_width L) k r)] to
+    [in_free]. There is **no coalescing** of adjacent free runs on
+    deallocation: the returned run is simply prepended to [in_free].
+    Fragmentation is acceptable, because "full" means "no contiguous free
+    word run of the required length" (see [in_full]), which is the correct
+    notion for variable-size allocation.
 
-    **No spurious OOM** ([oom_in_iff_full]). [alloc_in M r = None] **iff**
-    [in_full M r] (no free run is long enough for an arity-[r] agent). This is
-    the IN no-spurious-OOM property: the allocator reports OOM exactly when
-    the region is genuinely full for that arity. It holds **without** [in_wf]
-    and **without** a positivity assumption on the word width — it is a direct
-    consequence of the exhaustive first-fit search. *)
+    **No spurious OOM** ([oom_in_iff_full]). [alloc_in M k r = None] **iff**
+    [in_full M k r] (no free run is long enough for an agent with payload
+    width [k] and arity [r]). This is the IN no-spurious-OOM property: the
+    allocator reports OOM exactly when the region is genuinely full for that
+    ([k], [r]) pair. It holds **without** [in_wf] and **without** a
+    positivity assumption on the word width — it is a direct consequence of
+    the exhaustive first-fit search. *)
 
 (** [in_alloc_ranges M] is the list of **word ranges** occupied by the
-    allocated agents of [M]: each allocated agent [(o, r)] (start word [o],
-    arity [r]) occupies the word range [(o, agent_words P (in_word_width L)
-    r)]. This is the form in which the allocated blocks participate in the
-    [in_wf] invariant (alongside the free runs). *)
+    allocated agents of [M]: each allocated agent [(o, k, r)] (start word
+    [o], payload width [k], arity [r]) occupies the word range
+    [(o, agent_words P (in_word_width L) k r)]. This is the form in which the
+    allocated blocks participate in the [in_wf] invariant (alongside the free
+    runs). *)
 Definition in_alloc_ranges {P : EncParams} {L : Layout} (M : Memory P L) : list (nat * nat) :=
-  map (fun p => (fst p, agent_words P (in_word_width L) (snd p))) (in_alloc M).
+  map (fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))) (in_alloc M).
 
 (** [in_range L s l] holds when the word range [s .. s+l-1] lies within the IN
     agent area: it starts at or after the reserved status prefix
@@ -1639,14 +1659,15 @@ Definition in_wf {P : EncParams} {L : Layout} (M : Memory P L) : Prop :=
   /\ ranges_disjoint rs
   /\ ranges_sum rs = in_area_len L.
 
-(** [in_full M r] holds when the IN region of [M] is **full for arity [r]**:
-    no free word run is long enough to hold an arity-[r] agent, i.e. every
-    free run [(s, nw)] has [nw < agent_words P (in_word_width L) r]. This is
-    the "genuinely full" notion that the no-spurious-OOM property
-    ([oom_in_iff_full]) equates with the allocator's OOM signal. *)
-Definition in_full {P : EncParams} {L : Layout} (M : Memory P L) (r : nat) : Prop :=
+(** [in_full M k r] holds when the IN region of [M] is **full for the
+    ([k], [r]) pair**: no free word run is long enough to hold an agent with
+    payload width [k] and arity [r], i.e. every free run [(s, nw)] has
+    [nw < agent_words P (in_word_width L) k r]. This is the "genuinely full"
+    notion that the no-spurious-OOM property ([oom_in_iff_full]) equates with
+    the allocator's OOM signal. *)
+Definition in_full {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat) : Prop :=
   forall s nw, In (s, nw) (in_free M) ->
-    nw < agent_words P (in_word_width L) r.
+    nw < agent_words P (in_word_width L) k r.
 
 (* ------------------------------------------------------------------ *)
 (* Local proof helpers for the allocator. These are small list
@@ -1655,8 +1676,9 @@ Definition in_full {P : EncParams} {L : Layout} (M : Memory P L) (r : nat) : Pro
     allocator lemmas below. They are [Local] because they are proof
     scaffolding, not part of the module's public API. *)
 
-(* [list_elemb P l] is the boolean "some element of [l] satisfies [P]". *)
-Fixpoint list_elemb (P : nat * nat -> bool) (l : list (nat * nat)) : bool :=
+(* [list_elemb P l] is the boolean "some element of [l] satisfies [P]". The
+    elements are (start_word, k, arity) triples — the elements of [in_alloc]. *)
+Fixpoint list_elemb (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) : bool :=
   match l with
   | nil => false
   | h :: t => P h || list_elemb P t
@@ -1668,30 +1690,34 @@ Fixpoint list_elemb (P : nat * nat -> bool) (l : list (nat * nat)) : bool :=
    from [in_alloc]. (The Stdlib [remove] removes *all* equal occurrences and
    requires an explicit [eq_dec]; a first-match predicate removal is the
    cleaner fit here.) *)
-Fixpoint list_remove (P : nat * nat -> bool) (l : list (nat * nat)) : list (nat * nat) :=
+Fixpoint list_remove (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) : list (nat * nat * nat) :=
   match l with
   | nil => nil
   | h :: t => if P h then t else h :: list_remove P t
   end.
 
-(* [list_elemb_pair]: the boolean membership test for the pair [(s, r)]
-   reflects [In (s, r) l]. *)
-Local Lemma list_elemb_pair (l : list (nat * nat)) (s r : nat) :
-  list_elemb (fun p => Nat.eqb (fst p) s && Nat.eqb (snd p) r) l = true <-> In (s, r) l.
+(* [list_elemb_pair]: the boolean membership test for the triple [(s, k, r)]
+   reflects [In (s, k, r) l]. *)
+Local Lemma list_elemb_pair (l : list (nat * nat * nat)) (s k r : nat) :
+  list_elemb (fun p => Nat.eqb (fst (fst p)) s && Nat.eqb (snd (fst p)) k && Nat.eqb (snd p) r) l = true <-> In (s, k, r) l.
 Proof.
   split.
   - induction l as [|h t IH]; simpl.
     { intros H. discriminate H. }
     { intros H.
-      destruct (Nat.eqb (fst h) s && Nat.eqb (snd h) r) eqn:He.
-      { (* [He : true]: [fst h = s] and [snd h = r], so [h = (s, r)]. *)
-        destruct h as [hs hr].
+      destruct (Nat.eqb (fst (fst h)) s && Nat.eqb (snd (fst h)) k && Nat.eqb (snd h) r) eqn:He.
+      { (* [He : true]: [fst (fst h) = s], [snd (fst h) = k] and [snd h = r],
+           so [h = (s, k, r)]. *)
+        destruct h as [[hs hk] hr].
         simpl in He.
         apply (proj1 (Bool.andb_true_iff _ _)) in He.
-        destruct He as [He1 He2].
-        apply Nat.eqb_eq in He1.
-        apply Nat.eqb_eq in He2.
-        subst hs hr.
+        destruct He as [He1 He3].
+        apply (proj1 (Bool.andb_true_iff _ _)) in He1.
+        destruct He1 as [He1a He1b].
+        apply Nat.eqb_eq in He1a.
+        apply Nat.eqb_eq in He1b.
+        apply Nat.eqb_eq in He3.
+        subst hs hk hr.
         left.
         reflexivity. }
       { (* [He : false]: by the IH. *)
@@ -1702,24 +1728,26 @@ Proof.
     { intros H. exfalso. exact H. }
     { intros H.
       destruct H as [Hh | Ht].
-      { (* [h = (s, r)]: the test is [true] at the head. *)
+      { (* [h = (s, k, r)]: the test is [true] at the head. *)
         subst h.
         simpl.
         assert (Hss : Nat.eqb s s = true) by (apply (proj2 (Nat.eqb_eq s s)); reflexivity).
+        assert (Hkk : Nat.eqb k k = true) by (apply (proj2 (Nat.eqb_eq k k)); reflexivity).
         assert (Hrr : Nat.eqb r r = true) by (apply (proj2 (Nat.eqb_eq r r)); reflexivity).
-        rewrite Hss, Hrr.
+        rewrite Hss, Hkk, Hrr.
         simpl.
         reflexivity. }
-      { (* [(s, r)] in [t]: by the IH, the test is [true] on the tail. *)
+      { (* [(s, k, r)] in [t]: by the IH, the test is [true] on the tail. *)
         apply IH in Ht.
         rewrite Ht.
-        (* Goal: [(Nat.eqb (fst h) s && Nat.eqb (snd h) r) || true = true]. *)
-        destruct (Nat.eqb (fst h) s && Nat.eqb (snd h) r); simpl; reflexivity. } }
+        (* Goal: [(Nat.eqb (fst (fst h)) s && Nat.eqb (snd (fst h)) k &&
+                  Nat.eqb (snd h) r) || true = true]. *)
+        destruct (Nat.eqb (fst (fst h)) s && Nat.eqb (snd (fst h)) k && Nat.eqb (snd h) r); simpl; reflexivity. } }
 Qed.
 
 (* [list_remove_In]: an element of [list_remove P l] is an element of [l]
    (removal only drops elements, never adds them). *)
-Local Lemma list_remove_In (P : nat * nat -> bool) (l : list (nat * nat)) (x : nat * nat) :
+Local Lemma list_remove_In (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) (x : nat * nat * nat) :
   In x (list_remove P l) -> In x l.
 Proof.
   induction l as [|h t IH]; intros Hx.
@@ -1746,8 +1774,8 @@ Qed.
    [l] satisfying [P]. This is the coverage-conservation step for
    [dealloc_in_pres_wf]: removing the deallocated allocation removes exactly
    its word range from the allocated word-sum. *)
-Local Lemma map_list_remove_sum (f : nat * nat -> nat * nat) (P : nat * nat -> bool)
-    (l : list (nat * nat)) (x : nat * nat) :
+Local Lemma map_list_remove_sum (f : nat * nat * nat -> nat * nat) (P : nat * nat * nat -> bool)
+    (l : list (nat * nat * nat)) (x : nat * nat * nat) :
   P x = true -> In x l -> (forall y, In y l -> P y = true -> y = x) ->
   ranges_sum (map f l) = snd (f x) + ranges_sum (map f (list_remove P l)).
 Proof.
@@ -1801,16 +1829,17 @@ Qed.
 
 (* ------------------------------------------------------------------ *)
 
-(** [alloc_search M r free] is the **first-fit search** over the free word
-    runs [free] for a run long enough to hold an arity-[r] agent (i.e. with
-    [num_words >= agent_words P (in_word_width L) r]). It returns a pair:
+(** [alloc_search M k r free] is the **first-fit search** over the free word
+    runs [free] for a run long enough to hold an agent with payload width
+    [k] and arity [r] (i.e. with [num_words >= agent_words P (in_word_width
+    L) k r]). It returns a pair:
     * the first component is [Some (s, r)] when a suitable run [(s, nw)] is
       found (at word [s]), else [None];
     * the second component is the **updated free list**: the chosen run is
-      removed, and if [nw > agent_words P (in_word_width L) r] its remainder
-      [(s + agent_words P (in_word_width L) r, nw - agent_words P
-      (in_word_width L) r)] is inserted; runs examined before the chosen one
-      (too small) are re-inserted, preserving order.
+      removed, and if [nw > agent_words P (in_word_width L) k r] its
+      remainder [(s + agent_words P (in_word_width L) k r, nw - agent_words P
+      (in_word_width L) k r)] is inserted; runs examined before the chosen
+      one (too small) are re-inserted, preserving order.
 
     The search is **first-fit**: it scans [free] in order and stops at the
     first suitable run. (Worked example: with [free = (0,1) :: (2,3) ::
@@ -1819,45 +1848,47 @@ Qed.
     (4,1) :: (5,2) :: nil)] — the too-small run [(0,1)] is re-prepended during
     the recursive unwind, the remainder [(4,1)] is inserted, and [(5,2)] is
     preserved.) *)
-Fixpoint alloc_search {P : EncParams} {L : Layout} (M : Memory P L) (r : nat) (free : list (nat * nat))
+Fixpoint alloc_search {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat) (free : list (nat * nat))
     : option (nat * nat) * list (nat * nat) :=
   match free with
   | nil => (None, nil)
   | (s, nw) :: rest =>
-      let aw := agent_words P (in_word_width L) r in
+      let aw := agent_words P (in_word_width L) k r in
       if Nat.leb aw nw then
         let split_rem := if Nat.ltb aw nw then (s + aw, nw - aw) :: rest else rest in
         (Some (s, r), split_rem)
       else
-        let res' := alloc_search M r rest in
+        let res' := alloc_search M k r rest in
         (fst res', (s, nw) :: snd res')
   end.
 
-(** [alloc_in M r] **allocates** an arity-[r] agent in the IN region of [M]
-    by a first-fit search over the free word runs ([alloc_search]). On success
-    it returns [Some M'] where [M'] is [M] with the allocated agent [(s, r)]
-    prepended to [in_alloc] and the updated free list (the chosen run removed,
-    its remainder split back in if any) stored in [in_free]. On failure (no
-    free run long enough) it returns [None] (the OOM signal). *)
-Definition alloc_in {P : EncParams} {L : Layout} (M : Memory P L) (r : nat) : option (Memory P L) :=
-  match alloc_search M r (in_free M) with
+(** [alloc_in M k r] **allocates** an agent with payload width [k] and arity
+    [r] in the IN region of [M] by a first-fit search over the free word runs
+    ([alloc_search]). On success it returns [Some M'] where [M'] is [M] with
+    the allocated agent [(s, k, r)] prepended to [in_alloc] and the updated
+    free list (the chosen run removed, its remainder split back in if any)
+    stored in [in_free]. On failure (no free run long enough) it returns
+    [None] (the OOM signal). The payload width [k] is supplied by the caller
+    (the interface loader computes it from the agent type). *)
+Definition alloc_in {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat) : option (Memory P L) :=
+  match alloc_search M k r (in_free M) with
   | (None, _) => None
   | (Some (s, r'), nf) =>
       Some (mkMemory (mem_in M) (mem_ap M) (mem_wires M) (mem_types M)
-                    ((s, r') :: (in_alloc M)) nf (wires_free M) (types_free M) (ap_height M))
+                    ((s, k, r') :: (in_alloc M)) nf (wires_free M) (types_free M) (ap_height M))
   end.
 
-(** [dealloc_in M s r] **deallocates** the arity-[r] agent at word [s] in the
-    IN region of [M]. It is **guarded** by the allocation [(s, r)] being
-    present in [in_alloc M]: if so, it returns [Some M'] where [M'] is [M]
-    with [(s, r)] removed from [in_alloc] and its word range
-    [(s, agent_words P (in_word_width L) r)] returned to [in_free]; otherwise
-    it returns [None]. There is **no coalescing** of adjacent free runs: the
-    returned run is simply prepended to [in_free] (fragmentation is
-    acceptable — see [in_full]). *)
-Definition dealloc_in {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (r : nat) : option (Memory P L) :=
-  let aw := agent_words P (in_word_width L) r in
-  let pred := fun p => Nat.eqb (fst p) s && Nat.eqb (snd p) r in
+(** [dealloc_in M s k r] **deallocates** the agent with payload width [k] and
+    arity [r] at word [s] in the IN region of [M]. It is **guarded** by the
+    allocation [(s, k, r)] being present in [in_alloc M]: if so, it returns
+    [Some M'] where [M'] is [M] with [(s, k, r)] removed from [in_alloc] and
+    its word range [(s, agent_words P (in_word_width L) k r)] returned to
+    [in_free]; otherwise it returns [None]. There is **no coalescing** of
+    adjacent free runs: the returned run is simply prepended to [in_free]
+    (fragmentation is acceptable — see [in_full]). *)
+Definition dealloc_in {P : EncParams} {L : Layout} (M : Memory P L) (s k r : nat) : option (Memory P L) :=
+  let aw := agent_words P (in_word_width L) k r in
+  let pred := fun p => Nat.eqb (fst (fst p)) s && Nat.eqb (snd (fst p)) k && Nat.eqb (snd p) r in
   if list_elemb pred (in_alloc M) then
     Some (mkMemory (mem_in M) (mem_ap M) (mem_wires M) (mem_types M)
                   (list_remove pred (in_alloc M))
@@ -1867,17 +1898,18 @@ Definition dealloc_in {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (r
 (* ------------------------------------------------------------------ *)
 (* Local proof helpers for the no-spurious-OOM property. *)
 
-(* [alloc_search_None]: the first-fit search [alloc_search M r free] reports
-   [None] (no suitable run) **exactly** when no free run in [free] is long
-   enough for an arity-[r] agent. This is the exhaustive-search fact that the
-   no-spurious-OOM property ([oom_in_iff_full]) rests on. It holds for an
-   arbitrary free list [free] (no well-formedness assumption). *)
-Local Lemma alloc_search_None {P : EncParams} {L : Layout} (M : Memory P L) (r : nat)
+(* [alloc_search_None]: the first-fit search [alloc_search M k r free]
+   reports [None] (no suitable run) **exactly** when no free run in [free]
+   is long enough for an agent with payload width [k] and arity [r]. This is
+   the exhaustive-search fact that the no-spurious-OOM property
+   ([oom_in_iff_full]) rests on. It holds for an arbitrary free list [free]
+   (no well-formedness assumption). *)
+Local Lemma alloc_search_None {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat)
     (free : list (nat * nat)) :
-  fst (alloc_search M r free) = None <->
-  forall s nw, In (s, nw) free -> nw < agent_words P (in_word_width L) r.
+  fst (alloc_search M k r free) = None <->
+  forall s nw, In (s, nw) free -> nw < agent_words P (in_word_width L) k r.
 Proof.
-  set (aw := agent_words P (in_word_width L) r).
+  set (aw := agent_words P (in_word_width L) k r).
   induction free as [| (s, nw) rest IH]; simpl.
   { (* [free = nil]: [fst = None] and the universal is vacuous. *)
     split.
@@ -1890,7 +1922,7 @@ Proof.
     - (* Forward: [fst = None] implies every run is too small. *)
       intros H.
       simpl in H.
-      destruct (Nat.leb (agent_words P (in_word_width L) r) nw) eqn:Hleb.
+      destruct (Nat.leb (agent_words P (in_word_width L) k r) nw) eqn:Hleb.
       { (* [aw <= nw]: the search stops here with [Some (s, r)]. *)
         simpl in H.
         discriminate H. }
@@ -1901,9 +1933,9 @@ Proof.
         destruct Hin as [Hh | Ht].
         { inversion Hh.
           subst s' nw'.
-          assert (Hnot : ~((agent_words P (in_word_width L) r) <= nw)).
+          assert (Hnot : ~((agent_words P (in_word_width L) k r) <= nw)).
           { intros Hawle.
-            apply (Nat.leb_le (agent_words P (in_word_width L) r) nw) in Hawle.
+            apply (Nat.leb_le (agent_words P (in_word_width L) k r) nw) in Hawle.
             rewrite Hawle in Hleb.
             discriminate Hleb. }
           now lia. }
@@ -1911,7 +1943,7 @@ Proof.
     - (* Backward: every run too small implies [fst = None]. *)
       intros Hfull.
       simpl.
-      destruct (Nat.leb (agent_words P (in_word_width L) r) nw) eqn:Hleb.
+      destruct (Nat.leb (agent_words P (in_word_width L) k r) nw) eqn:Hleb.
       { (* [aw <= nw]: the run [(s, nw)] itself contradicts [Hfull], so the
            goal follows ex falso. *)
         exfalso.
@@ -1919,7 +1951,7 @@ Proof.
         { apply (Hfull s nw).
           left.
           reflexivity. }
-        apply (proj1 (Nat.leb_le (agent_words P (in_word_width L) r) nw)) in Hleb.
+        apply (proj1 (Nat.leb_le (agent_words P (in_word_width L) k r) nw)) in Hleb.
         now lia. }
       { (* [nw < aw]: the search continues on [rest]; apply the IH. *)
         simpl.
@@ -1930,21 +1962,21 @@ Proof.
         assumption. } }
 Qed.
 
-(* [alloc_in_None_iff]: the allocator's OOM signal ([alloc_in M r = None]) is
-   **exactly** the search reporting no suitable run
-   ([fst (alloc_search M r (in_free M)) = None]). This is a direct unfolding
-   of [alloc_in]: the [None] arm of the match fires precisely when the search
-   result is [None], and the [Some] arm yields [Some _] (which is never
-   [None]). It is the bridge that lets [oom_in_iff_full] reduce to
+(* [alloc_in_None_iff]: the allocator's OOM signal ([alloc_in M k r = None])
+   is **exactly** the search reporting no suitable run
+   ([fst (alloc_search M k r (in_free M)) = None]). This is a direct
+   unfolding of [alloc_in]: the [None] arm of the match fires precisely when
+   the search result is [None], and the [Some] arm yields [Some _] (which is
+   never [None]). It is the bridge that lets [oom_in_iff_full] reduce to
    [alloc_search_None]. *)
-Local Lemma alloc_in_None_iff {P : EncParams} {L : Layout} (M : Memory P L) (r : nat) :
-  alloc_in M r = None <-> fst (alloc_search M r (in_free M)) = None.
+Local Lemma alloc_in_None_iff {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat) :
+  alloc_in M k r = None <-> fst (alloc_search M k r (in_free M)) = None.
 Proof.
   split.
-  - (* [alloc_in M r = None] implies the search found no run. *)
+  - (* [alloc_in M k r = None] implies the search found no run. *)
     intros H.
     unfold alloc_in in H.
-    destruct (alloc_search M r (in_free M)) as [res nf].
+    destruct (alloc_search M k r (in_free M)) as [res nf].
     destruct res.
     { (* [res = Some p] (note: [destruct] yields the [Some] arm first in
          this toolchain). Destruct [p] to reduce the let in [H] to
@@ -1955,10 +1987,10 @@ Proof.
     { (* [res = None]: the goal is [None = None]. *)
       simpl.
       reflexivity. }
-  - (* The search found no run implies [alloc_in M r = None]. *)
+  - (* The search found no run implies [alloc_in M k r = None]. *)
     intros H.
     unfold alloc_in.
-    destruct (alloc_search M r (in_free M)) as [res nf].
+    destruct (alloc_search M k r (in_free M)) as [res nf].
     destruct res.
     { (* [res = Some _] ([destruct] yields the [Some] arm first here):
          [H] is [Some _ = None]. *)
@@ -1970,16 +2002,18 @@ Proof.
 Qed.
 
 (** [oom_in_iff_full] is the **IN no-spurious-OOM property**: the allocator
-    [alloc_in M r] reports OOM (returns [None]) **exactly** when the IN region
-    is genuinely full for arity [r] ([in_full M r] — no free word run is long
-    enough). This is a direct consequence of the exhaustive first-fit search
-    ([alloc_search_None]): it holds **without** the well-formedness invariant
-    [in_wf] and **without** any positivity assumption on the word width. *)
-Lemma oom_in_iff_full {P : EncParams} {L : Layout} (M : Memory P L) (r : nat) :
-  alloc_in M r = None <-> in_full M r.
+    [alloc_in M k r] reports OOM (returns [None]) **exactly** when the IN
+    region is genuinely full for the ([k], [r]) pair ([in_full M k r] — no
+    free word run is long enough for an agent with payload width [k] and
+    arity [r]). This is a direct consequence of the exhaustive first-fit
+    search ([alloc_search_None]): it holds **without** the well-formedness
+    invariant [in_wf] and **without** any positivity assumption on the word
+    width. *)
+Lemma oom_in_iff_full {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat) :
+  alloc_in M k r = None <-> in_full M k r.
 Proof.
   rewrite alloc_in_None_iff.
-  exact (alloc_search_None M r (in_free M)).
+  exact (alloc_search_None M k r (in_free M)).
 Qed.
 
 (* ------------------------------------------------------------------ *)
@@ -2022,12 +2056,12 @@ Proof.
   { lia. }
 Qed.
 
-(* [alloc_search_arity]: when the first-fit search [alloc_search M r free]
+(* [alloc_search_arity]: when the first-fit search [alloc_search M k r free]
     succeeds, the arity it reports is the requested arity [r] (not the word
     count of the chosen run). *)
-Local Lemma alloc_search_arity {P : EncParams} {L : Layout} (M : Memory P L) (r : nat)
+Local Lemma alloc_search_arity {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat)
     (free : list (nat * nat)) (s r' : nat) :
-  fst (alloc_search M r free) = Some (s, r') -> r' = r.
+  fst (alloc_search M k r free) = Some (s, r') -> r' = r.
 Proof.
   induction free as [| (s0, nw) rest IH]; simpl.
   { (* [free = nil]: [fst = None], so [Some (s, r') = None] is absurd. *)
@@ -2035,7 +2069,7 @@ Proof.
   { (* [free = (s0, nw) :: rest]. Destruct the literal [leb] term so the
        [if] in [H] is rewritten in place. *)
     intros H.
-    destruct (Nat.leb (agent_words P (in_word_width L) r) nw) eqn:Hleb.
+    destruct (Nat.leb (agent_words P (in_word_width L) k r) nw) eqn:Hleb.
     { (* [aw <= nw]: the search stops here with [Some (s0, r)]. *)
       simpl in H.
       inversion H.
@@ -2049,14 +2083,14 @@ Qed.
 
 (* [alloc_search_nf_props]: the **characterization** of the updated free list
     [nf] returned by a successful first-fit search. When
-    [alloc_search M r free = (Some (s, r), nf)] and [free] is pairwise
+    [alloc_search M k r free = (Some (s, r), nf)] and [free] is pairwise
     disjoint, there is a word count [nw] such that:
     * the chosen run [(s, nw)] is in [free] and is long enough
-      ([agent_words P (in_word_width L) r <= nw]);
+      ([agent_words P (in_word_width L) k r <= nw]);
     * the chosen run itself is **not** in [nf] (it was consumed);
     * every element of [nf] is either a run of [free] or the split
       remainder [(s + aw, nw - aw)] (where [aw = agent_words P
-      (in_word_width L) r]);
+      (in_word_width L) k r]);
     * every run of [free] is either the chosen run [(s, nw)] or an element
       of [nf] (nothing is lost except the consumed run);
     * the word sum is conserved up to the allocated amount:
@@ -2064,24 +2098,24 @@ Qed.
 
     This is the single fact the well-formedness-preservation and soundness
     lemmas about [alloc_in] are built on. *)
-Local Lemma alloc_search_nf_props {P : EncParams} {L : Layout} (M : Memory P L) (r : nat)
+Local Lemma alloc_search_nf_props {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat)
     (free : list (nat * nat)) (s : nat) (nf : list (nat * nat)) :
   0 < in_word_width L ->
   ranges_disjoint free ->
-  alloc_search M r free = (Some (s, r), nf) ->
+  alloc_search M k r free = (Some (s, r), nf) ->
   exists nw,
     In (s, nw) free /\
-    agent_words P (in_word_width L) r <= nw /\
+    agent_words P (in_word_width L) k r <= nw /\
     ~ In (s, nw) nf /\
     (forall s' nw', In (s', nw') nf ->
        In (s', nw') free \/
-       (s', nw') = (s + agent_words P (in_word_width L) r,
-                   nw - agent_words P (in_word_width L) r)) /\
+       (s', nw') = (s + agent_words P (in_word_width L) k r,
+                   nw - agent_words P (in_word_width L) k r)) /\
     (forall s' nw', In (s', nw') free ->
        (s', nw') = (s, nw) \/ In (s', nw') nf) /\
-    ranges_sum free = agent_words P (in_word_width L) r + ranges_sum nf.
+    ranges_sum free = agent_words P (in_word_width L) k r + ranges_sum nf.
 Proof.
-  set (aw := agent_words P (in_word_width L) r).
+  set (aw := agent_words P (in_word_width L) k r).
   revert nf s.
   (* Induct on [free] with [nf] and [s] generalized, via the explicit
      [list_ind] principle (the plain [induction] tactic refuses because
@@ -2091,7 +2125,7 @@ Proof.
     forall nf s,
       0 < in_word_width L ->
       ranges_disjoint free ->
-      alloc_search M r free = (Some (s, r), nf) ->
+      alloc_search M k r free = (Some (s, r), nf) ->
       exists nw,
         In (s, nw) free /\
         aw <= nw /\
@@ -2110,8 +2144,8 @@ Proof.
     destruct a as [s0 nw0].
     simpl.
     intros nf s HW Hrd H.
-    pose proof (agent_words_pos P (in_word_width L) r HW) as Hawpos.
-    destruct (Nat.leb (agent_words P (in_word_width L) r) nw0) eqn:Hleb.
+    pose proof (agent_words_pos P (in_word_width L) k r HW) as Hawpos.
+    destruct (Nat.leb (agent_words P (in_word_width L) k r) nw0) eqn:Hleb.
     { (* [aw <= nw0]: the search stops here; [nf] is the split remainder
          (if any) followed by [rest]. *)
       simpl in H.
@@ -2124,7 +2158,7 @@ Proof.
       rewrite <- Hnf.
       (* [nf := if Nat.ltb ... then (s + aw, nw0 - aw) :: rest else rest].
          Destruct the literal [ltb] term to split the [if]. *)
-      destruct (Nat.ltb (agent_words P (in_word_width L) r) nw0) eqn:Hltb.
+      destruct (Nat.ltb (agent_words P (in_word_width L) k r) nw0) eqn:Hltb.
       { (* [aw < nw0]: [nf = (s + aw, nw0 - aw) :: rest]. *)
         exists nw0.
         split.
@@ -2200,7 +2234,7 @@ Proof.
          [nf = (s0, nw0) :: nf'] where [nf'] is the recursive result. *)
       simpl in H.
       rewrite Hleb in H.
-      destruct (alloc_search M r rest) as [res nf'] eqn:Hsearch.
+      destruct (alloc_search M k r rest) as [res nf'] eqn:Hsearch.
       simpl in H.
       destruct res.
       { (* [res = Some p] ([destruct] yields the [Some] arm first here). *)
@@ -2495,7 +2529,7 @@ Qed.
     shape [l1 ++ (x :: l2)] with [x] occurring again in [l2]: the first
     [P]-match (which is [x] itself, by uniqueness) was dropped, and a later
     copy of [x] remained. *)
-Local Lemma list_remove_self_later (P : nat * nat -> bool) (l : list (nat * nat)) (x : nat * nat) :
+Local Lemma list_remove_self_later (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) (x : nat * nat * nat) :
   P x = true -> (forall y, In y l -> P y = true -> y = x) -> In x (list_remove P l) ->
   exists l1 l2, l = l1 ++ (x :: l2) /\ In x l2.
 Proof.
@@ -2541,53 +2575,57 @@ Proof.
         { assumption. } } } }
 Qed.
 
-(* [dealloc_removed_range_absent]: the allocation [(s, r)] **does not survive**
-    its own removal by [dealloc_in]'s guard predicate: if [(s, r)] is present
-    in [in_alloc M] and the memory is well-formed with a positive word width,
-    then [list_remove] of the first [(s, r)]-shaped element leaves no
-    [(s, r)] behind. A surviving copy would mean [(s, r)] occurred twice
-    ([list_remove_self_later]), i.e. the same positive-length range appeared
-    twice in [in_alloc_ranges M] — contradicting [ranges_disjoint]. This is
-    what makes [dealloc_in_sound]'s "the range is no longer allocated" clause
-    hold. *)
-Local Lemma dealloc_removed_range_absent {P : EncParams} {L : Layout} (M : Memory P L) (s r : nat) :
+(* [dealloc_removed_range_absent]: the allocation [(s, k, r)] **does not
+    survive** its own removal by [dealloc_in]'s guard predicate: if
+    [(s, k, r)] is present in [in_alloc M] and the memory is well-formed with
+    a positive word width, then [list_remove] of the first [(s, k, r)]-shaped
+    element leaves no [(s, k, r)] behind. A surviving copy would mean
+    [(s, k, r)] occurred twice ([list_remove_self_later]), i.e. the same
+    positive-length range appeared twice in [in_alloc_ranges M] —
+    contradicting [ranges_disjoint]. This is what makes
+    [dealloc_in_sound]'s "the range is no longer allocated" clause hold. *)
+Local Lemma dealloc_removed_range_absent {P : EncParams} {L : Layout} (M : Memory P L) (s k r : nat) :
   in_wf M -> 0 < in_word_width L ->
-  In (s, r) (in_alloc M) ->
-  ~ In (s, r) (list_remove (fun p => Nat.eqb (fst p) s && Nat.eqb (snd p) r) (in_alloc M)).
+  In (s, k, r) (in_alloc M) ->
+  ~ In (s, k, r) (list_remove (fun p => Nat.eqb (fst (fst p)) s && Nat.eqb (snd (fst p)) k && Nat.eqb (snd p) r) (in_alloc M)).
 Proof.
   intros Hwf HW Helem Hsurv.
-  set (pred := fun p => Nat.eqb (fst p) s && Nat.eqb (snd p) r).
-  set (f := fun (p : nat * nat) => (fst p, agent_words P (in_word_width L) (snd p))).
-  set (aw := agent_words P (in_word_width L) r).
-  assert (Hpr : pred (s, r) = true).
+  set (pred := fun p => Nat.eqb (fst (fst p)) s && Nat.eqb (snd (fst p)) k && Nat.eqb (snd p) r).
+  set (f := fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))).
+  set (aw := agent_words P (in_word_width L) k r).
+  assert (Hpr : pred (s, k, r) = true).
   { unfold pred.
     simpl.
     assert (Hss : Nat.eqb s s = true). { apply (proj2 (Nat.eqb_eq s s)). reflexivity. }
+    assert (Hkk : Nat.eqb k k = true). { apply (proj2 (Nat.eqb_eq k k)). reflexivity. }
     assert (Hrr : Nat.eqb r r = true). { apply (proj2 (Nat.eqb_eq r r)). reflexivity. }
-    rewrite Hss, Hrr.
+    rewrite Hss, Hkk, Hrr.
     simpl.
     reflexivity. }
-  (* Every [pred]-match is [(s, r)] itself. *)
-  assert (Huniq : forall y, In y (in_alloc M) -> pred y = true -> y = (s, r)).
+  (* Every [pred]-match is [(s, k, r)] itself. *)
+  assert (Huniq : forall y, In y (in_alloc M) -> pred y = true -> y = (s, k, r)).
   { intros y Hy HyP.
-    destruct y as [ys yr].
+    destruct y as [[ys yk] yr].
     simpl in HyP.
     apply (proj1 (Bool.andb_true_iff _ _)) in HyP.
-    destruct HyP as [HyP1 HyP2].
-    apply (proj1 (Nat.eqb_eq ys s)) in HyP1.
-    apply (proj1 (Nat.eqb_eq yr r)) in HyP2.
-    subst ys yr.
+    destruct HyP as [HyP1 HyP3].
+    apply (proj1 (Bool.andb_true_iff _ _)) in HyP1.
+    destruct HyP1 as [HyP1a HyP1b].
+    apply (proj1 (Nat.eqb_eq ys s)) in HyP1a.
+    apply (proj1 (Nat.eqb_eq yk k)) in HyP1b.
+    apply (proj1 (Nat.eqb_eq yr r)) in HyP3.
+    subst ys yk yr.
     reflexivity. }
-  pose proof (list_remove_self_later pred (in_alloc M) (s, r) Hpr Huniq Hsurv) as Hdec.
+  pose proof (list_remove_self_later pred (in_alloc M) (s, k, r) Hpr Huniq Hsurv) as Hdec.
   destruct Hdec as [l1 [l2 [Heq Hl2]]].
-  (* [in_alloc M = l1 ++ ((s, r) :: l2)] and [(s, r)] occurs again in [l2]:
-     two copies of the same positive-length range. *)
+  (* [in_alloc M = l1 ++ ((s, k, r) :: l2)] and [(s, k, r)] occurs again in
+     [l2]: two copies of the same positive-length range. *)
   pose proof (in_wf_disjoint M Hwf) as Hwd.
   pose proof (ranges_disjoint_app_split (in_alloc_ranges M) (in_free M) Hwd) as Hsp.
   destruct Hsp as [Hda _].
   change (ranges_disjoint (map f (in_alloc M))) in Hda.
   rewrite Heq in Hda.
-  pose proof (map_app f l1 ((s, r) :: l2)) as Hma.
+  pose proof (map_app f l1 ((s, k, r) :: l2)) as Hma.
   rewrite Hma in Hda.
   simpl in Hda.
   pose proof (ranges_disjoint_app_split (map f l1) ((s, aw) :: map f l2) Hda) as Hsp2.
@@ -2595,14 +2633,14 @@ Proof.
   destruct Hcross2 as [Hhead3 _].
   simpl in Hhead3.
   destruct Hhead3 as [Hhead3a _].
-  pose proof (in_map f l2 (s, r) Hl2) as Hl2m.
+  pose proof (in_map f l2 (s, k, r) Hl2) as Hl2m.
   pose proof (Hhead3a s aw Hl2m) as Hself.
   apply Hself.
   unfold overlap.
   split.
-  { pose proof (agent_words_pos P (in_word_width L) r HW) as Hawpos.
+  { pose proof (agent_words_pos P (in_word_width L) k r HW) as Hawpos.
     lia. }
-  { pose proof (agent_words_pos P (in_word_width L) r HW) as Hawpos.
+  { pose proof (agent_words_pos P (in_word_width L) k r HW) as Hawpos.
     lia. }
 Qed.
 
@@ -2613,11 +2651,11 @@ Qed.
     is the range of an element of [t]); the tail is disjoint by the IH.
     (The map is the specific agent-words map, whose images are pair
     constructors, so [ranges_disjoint] reduces on it.) *)
-Local Lemma map_list_remove_disjoint_aw {P : EncParams} {L : Layout} (Q : nat * nat -> bool) (l : list (nat * nat)) :
-  ranges_disjoint (map (fun p => (fst p, agent_words P (in_word_width L) (snd p))) l) ->
-  ranges_disjoint (map (fun p => (fst p, agent_words P (in_word_width L) (snd p))) (list_remove Q l)).
+Local Lemma map_list_remove_disjoint_aw {P : EncParams} {L : Layout} (Q : nat * nat * nat -> bool) (l : list (nat * nat * nat)) :
+  ranges_disjoint (map (fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))) l) ->
+  ranges_disjoint (map (fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))) (list_remove Q l)).
 Proof.
-  set (f := fun (p : nat * nat) => (fst p, agent_words P (in_word_width L) (snd p))).
+  set (f := fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))).
   induction l as [|h t IH]; intros Hrd.
   { simpl.
     trivial. }
@@ -2652,12 +2690,12 @@ Qed.
     original free list: the too-small runs are re-inserted unchanged, the
     chosen run's remainder is a subrange of the chosen run, and the runs after
     the chosen one are preserved. *)
-Local Lemma alloc_search_nf_subrange {P : EncParams} {L : Layout} (M : Memory P L) (r : nat) (free : list (nat * nat)) (s : nat) :
-  fst (alloc_search M r free) = Some (s, r) ->
-  forall s' l', In (s', l') (snd (alloc_search M r free)) ->
+Local Lemma alloc_search_nf_subrange {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat) (free : list (nat * nat)) (s : nat) :
+  fst (alloc_search M k r free) = Some (s, r) ->
+  forall s' l', In (s', l') (snd (alloc_search M k r free)) ->
   exists s'' l'', In (s'', l'') free /\ s' >= s'' /\ s' + l' <= s'' + l''.
 Proof.
-  set (aw := agent_words P (in_word_width L) r).
+  set (aw := agent_words P (in_word_width L) k r).
   induction free as [| (s0, nw0) rest IH]; simpl.
   { (* [free = nil]: the search cannot succeed. *)
     intros H.
@@ -2665,10 +2703,10 @@ Proof.
   { (* [free = (s0, nw0) :: rest]. Destruct the **literal** [leb] term so
        the [eqn] matches the one inside the reduced [alloc_search]. *)
     intros H s' l' Hnf.
-    destruct (Nat.leb (agent_words P (in_word_width L) r) nw0) eqn:Hleb.
+    destruct (Nat.leb (agent_words P (in_word_width L) k r) nw0) eqn:Hleb.
     { (* [aw <= nw0]: the head run is chosen; [Hnf] is already resolved to
          the split remainder. *)
-      destruct (Nat.ltb (agent_words P (in_word_width L) r) nw0) eqn:Hltb.
+      destruct (Nat.ltb (agent_words P (in_word_width L) k r) nw0) eqn:Hltb.
       { (* [aw < nw0]: nf = (s0 + aw, nw0 - aw) :: rest. *)
         destruct Hnf as [Hnfh | Hnft].
         { (* The remainder: a subrange of the chosen run. *)
@@ -2682,7 +2720,7 @@ Proof.
           { split.
             { lia. }
             { apply (proj1 (Nat.leb_le aw nw0)) in Hleb.
-              assert (Hsub : agent_words P (in_word_width L) r + (nw0 - agent_words P (in_word_width L) r) = nw0).
+              assert (Hsub : agent_words P (in_word_width L) k r + (nw0 - agent_words P (in_word_width L) k r) = nw0).
               { rewrite Nat.add_comm.
                 apply Nat.sub_add.
                   assumption. }
@@ -2739,23 +2777,23 @@ Qed.
     runs keep their mutual disjointness, the chosen run's remainder is a
     subrange of the chosen run (hence disjoint from every other run), and the
     runs after the chosen one are preserved. *)
-Local Lemma alloc_search_nf_disjoint {P : EncParams} {L : Layout} (M : Memory P L) (r : nat) (free : list (nat * nat)) (s : nat) :
+Local Lemma alloc_search_nf_disjoint {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat) (free : list (nat * nat)) (s : nat) :
   ranges_disjoint free ->
-  fst (alloc_search M r free) = Some (s, r) ->
-  ranges_disjoint (snd (alloc_search M r free)).
+  fst (alloc_search M k r free) = Some (s, r) ->
+  ranges_disjoint (snd (alloc_search M k r free)).
 Proof.
-  set (aw := agent_words P (in_word_width L) r).
+  set (aw := agent_words P (in_word_width L) k r).
   induction free as [| (s0, nw0) rest IH]; simpl.
   { (* [free = nil]: the search cannot succeed. *)
     intros _ H.
     inversion H. }
   { (* [free = (s0, nw0) :: rest]. *)
     intros Hrd H.
-    destruct (Nat.leb (agent_words P (in_word_width L) r) nw0) eqn:Hleb.
+    destruct (Nat.leb (agent_words P (in_word_width L) k r) nw0) eqn:Hleb.
     { (* [aw <= nw0]: the head run is chosen. *)
       simpl in Hrd.
       destruct Hrd as [Hhead Htail].
-      destruct (Nat.ltb (agent_words P (in_word_width L) r) nw0) eqn:Hltb.
+      destruct (Nat.ltb (agent_words P (in_word_width L) k r) nw0) eqn:Hltb.
       { (* [aw < nw0]: nf = (s0 + aw, nw0 - aw) :: rest. *)
         simpl.
         split.
@@ -2779,7 +2817,7 @@ Proof.
            element of the recursive nf is a subrange of some free run other
            than the head, and the head is disjoint from all of them. *)
         intros s2 l2 Hx.
-        pose proof (alloc_search_nf_subrange M r rest s H s2 l2 Hx) as Hsub.
+        pose proof (alloc_search_nf_subrange M k r rest s H s2 l2 Hx) as Hsub.
         destruct Hsub as [s'' [l'' [Hin'' [Hge Hle]]]].
         pose proof (Hhead s'' l'' Hin'') as Hdisj.
         intros Ho.
@@ -2794,35 +2832,39 @@ Qed.
 
 (* [alloc_range_unique_aux]: under a positive word width and pairwise
     disjointness of the [f]-images of [al] (together with the free runs), the
-    allocation [(s, r)] is the **unique** element of [al] whose start word is
-    [s] and whose word count equals that of [(s, r)]: any other such element
-    would place the same positive-length range twice in [map f al], contradicting
-    [ranges_disjoint]. *)
-Local Lemma alloc_range_unique_aux {P : EncParams} {L : Layout} (M : Memory P L) (s r : nat) (al : list (nat * nat)) :
+    allocation [(s, k, r)] is the **unique** element of [al] whose start word
+    is [s] and whose word count equals that of [(s, k, r)]: any other such
+    element would place the same positive-length range twice in [map f al],
+    contradicting [ranges_disjoint]. *)
+Local Lemma alloc_range_unique_aux {P : EncParams} {L : Layout} (M : Memory P L) (s k r : nat) (al : list (nat * nat * nat)) :
   0 < in_word_width L ->
-  ranges_disjoint (map (fun p => (fst p, agent_words P (in_word_width L) (snd p))) al ++ in_free M) ->
-  In (s, r) al ->
-  forall p', In p' al -> fst p' = s ->
-  agent_words P (in_word_width L) (snd p') = agent_words P (in_word_width L) r ->
-  p' = (s, r).
+  ranges_disjoint (map (fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))) al ++ in_free M) ->
+  In (s, k, r) al ->
+  forall p', In p' al -> fst (fst p') = s ->
+  agent_words P (in_word_width L) (snd (fst p')) (snd p') = agent_words P (in_word_width L) k r ->
+  p' = (s, k, r).
 Proof.
-  set (f := fun (p : nat * nat) => (fst p, agent_words P (in_word_width L) (snd p))).
-  set (awr := agent_words P (in_word_width L) r).
+  set (f := fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))).
+  set (awr := agent_words P (in_word_width L) k r).
   induction al as [|h t IHal]; intros HW Hda Hguard p' Hp' Hfp' Haweq.
-  { (* [al = nil]: [(s, r)] is not in the empty list. *)
+  { (* [al = nil]: [(s, k, r)] is not in the empty list. *)
     inversion Hguard. }
   { (* [al = h :: t]. *)
-    destruct h as [sh rh].
+    destruct h as [[sh kh] rh].
     destruct (Nat.eqb sh s) eqn:Hsh.
     { (* [sh = s]. *)
       apply (proj1 (Nat.eqb_eq sh s)) in Hsh.
       subst sh.
-      destruct (Nat.eqb rh r) eqn:Hrh.
-      { (* [h = (s, r)]. *)
+      destruct (Nat.eqb kh k && Nat.eqb rh r) eqn:Hkr.
+      { (* [h = (s, k, r)]. *)
+        apply (proj1 (Bool.andb_true_iff _ _)) in Hkr.
+        destruct Hkr as [Hkh Hrh].
+        apply (proj1 (Nat.eqb_eq kh k)) in Hkh.
+        subst kh.
         apply (proj1 (Nat.eqb_eq rh r)) in Hrh.
         subst rh.
         destruct Hp' as [Hph | Hpt].
-        { (* [p' = h = (s, r)]: done. *)
+        { (* [p' = h = (s, k, r)]: done. *)
           subst p'.
           reflexivity. }
         { (* [p' in tail]: its range is (s, awr), overlapping the head. *)
@@ -2832,7 +2874,7 @@ Proof.
           pose proof (in_map f t p' Hpt) as Hptm.
           assert (Hfpeq : f p' = (s, awr)).
           { unfold f.
-            destruct p' as [ps pr].
+            destruct p' as [[ps ks] pr].
             simpl.
             simpl in Hfp'.
             simpl in Haweq.
@@ -2844,35 +2886,48 @@ Proof.
           apply Hhead in Hptm2.
           exfalso.
           apply Hptm2.
-          pose proof (agent_words_pos P (in_word_width L) r HW) as Hawpos.
+          pose proof (agent_words_pos P (in_word_width L) k r HW) as Hawpos.
           unfold overlap.
           split.
           { lia. }
           { lia. } } }
-      { (* [sh = s, rh <> r]. *)
-        assert (Hrhneq : rh <> r).
-        { intros Heq.
-          apply (proj2 (Nat.eqb_eq rh r)) in Heq.
-          rewrite Hrh in Heq.
+      { (* [sh = s, (kh, rh) <> (k, r)]. *)
+        assert (Hkrneq : ~(k = kh /\ r = rh)).
+        { intros H.
+          destruct H as [Hkh Hrh].
+          assert (Hkhb : Nat.eqb kh k = true).
+          { apply (proj2 (Nat.eqb_eq kh k)). symmetry. exact Hkh. }
+          assert (Hrhb : Nat.eqb rh r = true).
+          { apply (proj2 (Nat.eqb_eq rh r)). symmetry. exact Hrh. }
+          rewrite Hkhb, Hrhb in Hkr.
+          simpl in Hkr.
           discriminate. }
         destruct Hp' as [Hph | Hpt].
-        { (* [p' = h = (s, rh)]. *)
+        { (* [p' = h = (s, kh, rh)]. *)
           destruct Hguard as [Hgh | Hgt].
-          { (* [(s, r) = h = (s, rh)]: forces rh = r, contradicting Hrhneq. *)
+          { (* [(s, k, r) = h = (s, kh, rh)]: forces (kh, rh) = (k, r),
+               contradicting Hkrneq. *)
             exfalso.
-            apply Hrhneq.
-            exact (f_equal snd Hgh). }
-          { (* [(s, r) in tail]: its range (s, awr) overlaps the head (s, aw rh). *)
+            apply Hkrneq.
+            pose proof (f_equal (fun q => snd (fst q)) Hgh) as Hkh.
+            simpl in Hkh.
+            pose proof (f_equal snd Hgh) as Hrh.
+            simpl in Hrh.
+            split.
+            { symmetry. exact Hkh. }
+            { symmetry. exact Hrh. } }
+          { (* [(s, k, r) in tail]: its range (s, awr) overlaps the head
+               (s, aw (kh, rh)). *)
             unfold f in Hda.
             simpl in Hda.
             destruct Hda as [Hhead _].
-            pose proof (in_map f t (s, r) Hgt) as Hgtm.
+            pose proof (in_map f t (s, k, r) Hgt) as Hgtm.
             pose proof (In_app (map f t) (in_free M) (s, awr) Hgtm) as Hgtm2.
             apply Hhead in Hgtm2.
             exfalso.
             apply Hgtm2.
-            pose proof (agent_words_pos P (in_word_width L) r HW) as Hawpos.
-            pose proof (agent_words_pos P (in_word_width L) rh HW) as Hawposh.
+            pose proof (agent_words_pos P (in_word_width L) k r HW) as Hawpos.
+            pose proof (agent_words_pos P (in_word_width L) kh rh HW) as Hawposh.
             unfold overlap.
             split.
             { lia. }
@@ -2882,11 +2937,18 @@ Proof.
           simpl in Hda.
           destruct Hda as [_ Htail].
           destruct Hguard as [Hgh | Hgt].
-          { (* [(s, r) = (s, rh)]: forces rh = r, contradicting Hrhneq. *)
+          { (* [(s, k, r) = (s, kh, rh)]: forces (kh, rh) = (k, r),
+               contradicting Hkrneq. *)
             exfalso.
-            apply Hrhneq.
-            exact (f_equal snd Hgh). }
-          { (* [(s, r) in tail]: IH. *)
+            apply Hkrneq.
+            pose proof (f_equal (fun q => snd (fst q)) Hgh) as Hkh.
+            simpl in Hkh.
+            pose proof (f_equal snd Hgh) as Hrh.
+            simpl in Hrh.
+            split.
+            { symmetry. exact Hkh. }
+            { symmetry. exact Hrh. } }
+          { (* [(s, k, r) in tail]: IH. *)
             exact (IHal HW Htail Hgt p' Hpt Hfp' Haweq). } } } }
     { (* [sh <> s]. *)
       assert (Hshneq : sh <> s).
@@ -2895,19 +2957,22 @@ Proof.
         rewrite Hsh in Heq.
         discriminate. }
       destruct Hp' as [Hph | Hpt].
-      { (* [p' = h = (sh, rh)], but fst p' = s and sh <> s. *)
+      { (* [p' = h = (sh, kh, rh)], but fst (fst p') = s and sh <> s. *)
         exfalso.
         apply Hshneq.
-        pose proof (f_equal fst Hph) as Hphfst.
+        pose proof (f_equal (fun q => fst (fst q)) Hph) as Hphfst.
+        simpl in Hphfst.
         rewrite Hfp' in Hphfst.
         exact Hphfst. }
       { (* [p' in tail]. *)
         destruct Hguard as [Hgh | Hgt].
-        { (* [(s, r) = h = (sh, rh)], but sh <> s. *)
+        { (* [(s, k, r) = h = (sh, kh, rh)], but sh <> s. *)
           exfalso.
           apply Hshneq.
-          exact (f_equal fst Hgh). }
-        { (* [(s, r) in tail]: IH. *)
+          pose proof (f_equal (fun q => fst (fst q)) Hgh) as Hghfst.
+          simpl in Hghfst.
+          exact Hghfst. }
+        { (* [(s, k, r) in tail]: IH. *)
           unfold f in Hda.
           simpl in Hda.
           destruct Hda as [_ Htail].
@@ -2915,41 +2980,41 @@ Proof.
 Qed.
 
 (* [alloc_range_unique]: under [in_wf] and a positive word width, the
-    allocation [(s, r)] is the **unique** element of [in_alloc M] whose start
-    word is [s] and whose word count equals that of [(s, r)]: two distinct such
-    elements would place the same positive-length range twice in
+    allocation [(s, k, r)] is the **unique** element of [in_alloc M] whose
+    start word is [s] and whose word count equals that of [(s, k, r)]: two
+    distinct such elements would place the same positive-length range twice in
     [in_alloc_ranges M], contradicting the pairwise disjointness that
     [in_wf] guarantees. *)
-Local Lemma alloc_range_unique {P : EncParams} {L : Layout} (M : Memory P L) (s r : nat) :
-  in_wf M -> 0 < in_word_width L -> In (s, r) (in_alloc M) ->
-  forall p', In p' (in_alloc M) -> fst p' = s ->
-  agent_words P (in_word_width L) (snd p') = agent_words P (in_word_width L) r ->
-  p' = (s, r).
+Local Lemma alloc_range_unique {P : EncParams} {L : Layout} (M : Memory P L) (s k r : nat) :
+  in_wf M -> 0 < in_word_width L -> In (s, k, r) (in_alloc M) ->
+  forall p', In p' (in_alloc M) -> fst (fst p') = s ->
+  agent_words P (in_word_width L) (snd (fst p')) (snd p') = agent_words P (in_word_width L) k r ->
+  p' = (s, k, r).
 Proof.
   intros Hwf HW Hguard p' Hp' Hfp' Haweq.
   pose proof (in_wf_disjoint M Hwf) as Hdisj.
-  exact (alloc_range_unique_aux M s r (in_alloc M) HW Hdisj Hguard p' Hp' Hfp' Haweq).
+  exact (alloc_range_unique_aux M s k r (in_alloc M) HW Hdisj Hguard p' Hp' Hfp' Haweq).
 Qed.
 
 (** ** Well-formedness preservation and soundness of the IN allocator ** *)
 
-(** [alloc_in_pres_wf]: allocating an arity-[r] agent preserves well-formedness.
-    The new allocation [(s, r)] occupies the word range [(s, aw)] where
-    [aw = agent_words P (in_word_width L) r]; this range is a subrange of the
-    chosen free run [(s, nw)] (so it is in-range and disjoint from every other
-    allocated range), and the updated free list [nf] is still pairwise disjoint
-    and covers exactly the words not occupied by allocations. The coverage is
-    preserved because the search removes [aw] words from the free list
-    ([ranges_sum free = aw + ranges_sum nf]) and the allocation adds exactly
-    [aw] words. *)
-Lemma alloc_in_pres_wf {P : EncParams} {L : Layout} (M : Memory P L) (r : nat) (M' : Memory P L) :
-  in_wf M -> 0 < in_word_width L -> alloc_in M r = Some M' -> in_wf M'.
+(** [alloc_in_pres_wf]: allocating an agent with payload width [k] and arity
+    [r] preserves well-formedness. The new allocation [(s, k, r)] occupies the
+    word range [(s, aw)] where [aw = agent_words P (in_word_width L) k r];
+    this range is a subrange of the chosen free run [(s, nw)] (so it is
+    in-range and disjoint from every other allocated range), and the updated
+    free list [nf] is still pairwise disjoint and covers exactly the words not
+    occupied by allocations. The coverage is preserved because the search
+    removes [aw] words from the free list ([ranges_sum free = aw +
+    ranges_sum nf]) and the allocation adds exactly [aw] words. *)
+Lemma alloc_in_pres_wf {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat) (M' : Memory P L) :
+  in_wf M -> 0 < in_word_width L -> alloc_in M k r = Some M' -> in_wf M'.
 Proof.
-  set (f := fun (p : nat * nat) => (fst p, agent_words P (in_word_width L) (snd p))).
-  set (aw := agent_words P (in_word_width L) r).
+  set (f := fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))).
+  set (aw := agent_words P (in_word_width L) k r).
   intros Hwf HW Halloc.
   unfold alloc_in in Halloc.
-  destruct (alloc_search M r (in_free M)) as [o nf] eqn:Hsearchdef.
+  destruct (alloc_search M k r (in_free M)) as [o nf] eqn:Hsearchdef.
   destruct o as [p | ].
   { (* [o = Some (s, r')]: the allocation succeeds at word [s]. *)
     destruct p as [s r'].
@@ -2957,13 +3022,13 @@ Proof.
     inversion Halloc.
     subst M'.
     pose proof (f_equal fst Hsearchdef) as Hfst.
-    pose proof (alloc_search_arity M r (in_free M) s r' Hfst) as Hr'r.
+    pose proof (alloc_search_arity M k r (in_free M) s r' Hfst) as Hr'r.
     subst r'.
     pose proof (in_wf_range M Hwf) as Hwr.
     pose proof (in_wf_disjoint M Hwf) as Hwd.
     pose proof (ranges_disjoint_app_split (in_alloc_ranges M) (in_free M) Hwd) as Hsp.
     destruct Hsp as [Hdal [Hdfree Hcross]].
-    pose proof (alloc_search_nf_props M r (in_free M) s nf HW Hdfree Hsearchdef) as Hprops.
+    pose proof (alloc_search_nf_props M k r (in_free M) s nf HW Hdfree Hsearchdef) as Hprops.
     destruct Hprops as [nw [Hinfree [Hawle [Hnotinnf [Hnf2free [Hfree2nf Hsum]]]]]].
     unfold in_wf.
     simpl.
@@ -3054,7 +3119,7 @@ Proof.
       { (* Tail: in_alloc_ranges M ++ nf is pairwise disjoint. *)
         apply (ranges_disjoint_app (in_alloc_ranges M) nf).
         { exact Hdal. }
-        { pose proof (alloc_search_nf_disjoint M r (in_free M) s Hdfree Hfst) as Hnfdisj.
+        { pose proof (alloc_search_nf_disjoint M k r (in_free M) s Hdfree Hfst) as Hnfdisj.
           rewrite (f_equal snd Hsearchdef) in Hnfdisj.
           exact Hnfdisj. }
         { (* Cross: every allocated range is disjoint from every nf run. *)
@@ -3090,7 +3155,7 @@ Proof.
       cbn.
       pose proof (in_wf_cov M Hwf) as Hwc.
       rewrite <- Hwc.
-      rewrite (ranges_sum_app (map (fun (p : nat * nat) => (fst p, agent_words P (in_word_width L) (snd p))) (in_alloc M)) nf).
+      rewrite (ranges_sum_app (map (fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))) (in_alloc M)) nf).
       rewrite (ranges_sum_app (in_alloc_ranges M) (in_free M)).
       rewrite Hsum.
       change (aw + (ranges_sum (map f (in_alloc M)) + ranges_sum nf) = ranges_sum (map f (in_alloc M)) + (aw + ranges_sum nf)).
@@ -3100,19 +3165,20 @@ Proof.
     inversion Halloc. }
 Qed.
 
-(** [alloc_in_sound]: a successful allocation places the agent's word range
-    [(s, aw)] in the allocated-ranges list and keeps it in-range. Disjointness
-    from every other allocated range follows from [alloc_in_pres_wf] (the
-    updated state is well-formed). *)
-Lemma alloc_in_sound {P : EncParams} {L : Layout} (M : Memory P L) (r : nat) (M' : Memory P L) :
-  in_wf M -> 0 < in_word_width L -> alloc_in M r = Some M' ->
-  exists s, In (s, agent_words P (in_word_width L) r) (in_alloc_ranges M') /\ in_range L s (agent_words P (in_word_width L) r).
+(** [alloc_in_sound]: a successful allocation of an agent with payload width
+    [k] and arity [r] places the agent's word range [(s, aw)] (where
+    [aw = agent_words P (in_word_width L) k r]) in the allocated-ranges list
+    and keeps it in-range. Disjointness from every other allocated range
+    follows from [alloc_in_pres_wf] (the updated state is well-formed). *)
+Lemma alloc_in_sound {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat) (M' : Memory P L) :
+  in_wf M -> 0 < in_word_width L -> alloc_in M k r = Some M' ->
+  exists s, In (s, agent_words P (in_word_width L) k r) (in_alloc_ranges M') /\ in_range L s (agent_words P (in_word_width L) k r).
 Proof.
-  set (f := fun (p : nat * nat) => (fst p, agent_words P (in_word_width L) (snd p))).
-  set (aw := agent_words P (in_word_width L) r).
+  set (f := fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))).
+  set (aw := agent_words P (in_word_width L) k r).
   intros Hwf HW Halloc.
   unfold alloc_in in Halloc.
-  destruct (alloc_search M r (in_free M)) as [o nf] eqn:Hsearchdef.
+  destruct (alloc_search M k r (in_free M)) as [o nf] eqn:Hsearchdef.
   destruct o as [p | ].
   { (* [o = Some (s, r')]: the allocation succeeds at word [s]. *)
     destruct p as [s r'].
@@ -3120,13 +3186,13 @@ Proof.
     inversion Halloc.
     subst M'.
     pose proof (f_equal fst Hsearchdef) as Hfst.
-    pose proof (alloc_search_arity M r (in_free M) s r' Hfst) as Hr'r.
+    pose proof (alloc_search_arity M k r (in_free M) s r' Hfst) as Hr'r.
     subst r'.
     pose proof (in_wf_range M Hwf) as Hwr.
     pose proof (in_wf_disjoint M Hwf) as Hwd.
     pose proof (ranges_disjoint_app_split (in_alloc_ranges M) (in_free M) Hwd) as Hsp.
     destruct Hsp as [Hdal [Hdfree Hcross]].
-    pose proof (alloc_search_nf_props M r (in_free M) s nf HW Hdfree Hsearchdef) as Hprops.
+    pose proof (alloc_search_nf_props M k r (in_free M) s nf HW Hdfree Hsearchdef) as Hprops.
     destruct Hprops as [nw [Hinfree [Hawle _]]].
     exists s.
     split.
@@ -3145,25 +3211,26 @@ Proof.
     inversion Halloc. }
 Qed.
 
-(** [dealloc_in_pres_wf]: deallocating an allocation [(s, r)] preserves
-    well-formedness. The deallocated word range [(s, aw)] is returned to the free
-    list; the surviving allocations remain pairwise disjoint (removing an element
-    from a disjoint list preserves disjointness), and coverage is preserved because
-    the removed allocation contributed exactly [aw] words. *)
-Lemma dealloc_in_pres_wf {P : EncParams} {L : Layout} (M : Memory P L) (s r : nat) (M' : Memory P L) :
-  in_wf M -> 0 < in_word_width L -> dealloc_in M s r = Some M' -> in_wf M'.
+(** [dealloc_in_pres_wf]: deallocating an allocation [(s, k, r)] preserves
+    well-formedness. The deallocated word range [(s, aw)] (where
+    [aw = agent_words P (in_word_width L) k r]) is returned to the free list;
+    the surviving allocations remain pairwise disjoint (removing an element
+    from a disjoint list preserves disjointness), and coverage is preserved
+    because the removed allocation contributed exactly [aw] words. *)
+Lemma dealloc_in_pres_wf {P : EncParams} {L : Layout} (M : Memory P L) (s k r : nat) (M' : Memory P L) :
+  in_wf M -> 0 < in_word_width L -> dealloc_in M s k r = Some M' -> in_wf M'.
 Proof.
-  set (f := fun (p : nat * nat) => (fst p, agent_words P (in_word_width L) (snd p))).
-  set (aw := agent_words P (in_word_width L) r).
-  set (pred := fun p => Nat.eqb (fst p) s && Nat.eqb (snd p) r).
+  set (f := fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))).
+  set (aw := agent_words P (in_word_width L) k r).
+  set (pred := fun p => Nat.eqb (fst (fst p)) s && Nat.eqb (snd (fst p)) k && Nat.eqb (snd p) r).
   intros Hwf HW Hdealloc.
   unfold dealloc_in in Hdealloc.
   cbn in Hdealloc.
-  destruct (list_elemb (fun p => Nat.eqb (fst p) s && Nat.eqb (snd p) r) (in_alloc M)) eqn:Helem.
-  { (* [list_elemb pred (in_alloc M) = true]: (s, r) is allocated. *)
+  destruct (list_elemb (fun p => Nat.eqb (fst (fst p)) s && Nat.eqb (snd (fst p)) k && Nat.eqb (snd p) r) (in_alloc M)) eqn:Helem.
+  { (* [list_elemb pred (in_alloc M) = true]: (s, k, r) is allocated. *)
     inversion Hdealloc.
     subst M'.
-    pose proof (proj1 (list_elemb_pair (in_alloc M) s r) Helem) as HelemIn.
+    pose proof (proj1 (list_elemb_pair (in_alloc M) s k r) Helem) as HelemIn.
     pose proof (in_wf_range M Hwf) as Hwr.
     pose proof (in_wf_disjoint M Hwf) as Hwd.
     pose proof (ranges_disjoint_app_split (in_alloc_ranges M) (in_free M) Hwd) as Hsp.
@@ -3180,7 +3247,7 @@ Proof.
         pose proof (proj1 (in_map_iff f (list_remove pred (in_alloc M)) (s2, l2)) Hx1) as Hdecomp.
         destruct Hdecomp as [p [Hfeq Hp']].
         pose proof (list_remove_In pred (in_alloc M) p Hp') as HpM.
-        pose proof (Hwr (fst p) (snd (f p)) (In_app (in_alloc_ranges M) (in_free M) (f p) (in_map f (in_alloc M) p HpM))) as Hir.
+        pose proof (Hwr (fst (fst p)) (snd (f p)) (In_app (in_alloc_ranges M) (in_free M) (f p) (in_map f (in_alloc M) p HpM))) as Hir.
         pose proof (f_equal fst Hfeq) as Hfps.
         simpl in Hfps.
         pose proof (f_equal snd Hfeq) as Hfsl.
@@ -3196,7 +3263,7 @@ Proof.
           simpl in Hxhl.
           rewrite <- Hxhs.
           rewrite <- Hxhl.
-          pose proof (Hwr s aw (In_app (in_alloc_ranges M) (in_free M) (s, aw) (in_map f (in_alloc M) (s, r) HelemIn))) as Hir.
+          pose proof (Hwr s aw (In_app (in_alloc_ranges M) (in_free M) (s, aw) (in_map f (in_alloc M) (s, k, r) HelemIn))) as Hir.
           exact Hir. }
         { (* (s2, l2) is a free run: in-range. *)
           pose proof (Hwr s2 l2 (In_app2 (in_alloc_ranges M) (in_free M) (s2, l2) Hxt)) as Hir.
@@ -3211,7 +3278,7 @@ Proof.
         split.
         { (* (s, aw) vs every free run. *)
           intros s2 l2 Hx.
-          exact (Hcross (s, aw) (s2, l2) (in_map f (in_alloc M) (s, r) HelemIn) Hx). }
+          exact (Hcross (s, aw) (s2, l2) (in_map f (in_alloc M) (s, k, r) HelemIn) Hx). }
         { exact Hdfree. } }
       { (* Cross: every surviving allocation is disjoint from (s, aw) :: in_free M. *)
         intros x y Hx Hy.
@@ -3225,13 +3292,13 @@ Proof.
             pose proof (f_equal fst Hfpeq) as Hfps.
             simpl in Hfps.
             pose proof (f_equal snd Hfpeq) as Hfaw.
-            pose proof (alloc_range_unique M s r Hwf HW HelemIn p HpM Hfps Hfaw) as Huniq.
+            pose proof (alloc_range_unique M s k r Hwf HW HelemIn p HpM Hfps Hfaw) as Huniq.
             subst p.
-            pose proof (dealloc_removed_range_absent M s r Hwf HW HelemIn) as Habs.
+            pose proof (dealloc_removed_range_absent M s k r Hwf HW HelemIn) as Habs.
             exfalso.
             apply Habs.
             exact Hp'. }
-          pose proof (ranges_disjoint_In (in_alloc_ranges M) Hdal (f p) (s, aw) (in_map f (in_alloc M) p HpM) (in_map f (in_alloc M) (s, r) HelemIn) Hfpneq) as Hdisj.
+          pose proof (ranges_disjoint_In (in_alloc_ranges M) Hdal (f p) (s, aw) (in_map f (in_alloc M) p HpM) (in_map f (in_alloc M) (s, k, r) HelemIn) Hfpneq) as Hdisj.
           rewrite <- Hfeq.
           rewrite <- Hyh.
           simpl.
@@ -3241,26 +3308,32 @@ Proof.
           exact (Hcross (f p) y (in_map f (in_alloc M) p HpM) Hyt). } } }
     { (* Coverage: the removed allocation contributed exactly [aw] words. *)
       assert (Hsum : ranges_sum (map f (in_alloc M)) = aw + ranges_sum (map f (list_remove pred (in_alloc M)))).
-      { apply (map_list_remove_sum f pred (in_alloc M) (s, r)).
-        { change (Nat.eqb s s && Nat.eqb r r = true).
+      { apply (map_list_remove_sum f pred (in_alloc M) (s, k, r)).
+        { change (Nat.eqb s s && Nat.eqb k k && Nat.eqb r r = true).
           assert (Hss : Nat.eqb s s = true).
           { apply (proj2 (Nat.eqb_eq s s)).
+            reflexivity. }
+          assert (Hkk : Nat.eqb k k = true).
+          { apply (proj2 (Nat.eqb_eq k k)).
             reflexivity. }
           assert (Hrr : Nat.eqb r r = true).
           { apply (proj2 (Nat.eqb_eq r r)).
             reflexivity. }
-          rewrite Hss, Hrr.
+          rewrite Hss, Hkk, Hrr.
           simpl.
           reflexivity. }
         { exact HelemIn. }
         { intros y Hy HyP.
-          destruct y as [ys yr].
+          destruct y as [[ys yk] yr].
           simpl in HyP.
           apply (proj1 (Bool.andb_true_iff _ _)) in HyP.
-          destruct HyP as [HyP1 HyP2].
-          apply (proj1 (Nat.eqb_eq ys s)) in HyP1.
-          apply (proj1 (Nat.eqb_eq yr r)) in HyP2.
-          subst ys yr.
+          destruct HyP as [HyP1 HyP3].
+          apply (proj1 (Bool.andb_true_iff _ _)) in HyP1.
+          destruct HyP1 as [HyP1a HyP1b].
+          apply (proj1 (Nat.eqb_eq ys s)) in HyP1a.
+          apply (proj1 (Nat.eqb_eq yk k)) in HyP1b.
+          apply (proj1 (Nat.eqb_eq yr r)) in HyP3.
+          subst ys yk yr.
           reflexivity. } }
       change (ranges_sum (map f (list_remove pred (in_alloc M)) ++ (s, aw) :: in_free M) = in_area_len L).
       rewrite (ranges_sum_app (map f (list_remove pred (in_alloc M))) ((s, aw) :: in_free M)).
@@ -3271,32 +3344,33 @@ Proof.
       rewrite Hsum in Hwc.
       rewrite <- Hwc.
       lia. } }
-  { (* [list_elemb pred (in_alloc M) = false]: (s, r) is not allocated. *)
+  { (* [list_elemb pred (in_alloc M) = false]: (s, k, r) is not allocated. *)
     simpl in Hdealloc.
     inversion Hdealloc. }
 Qed.
 
 (** [dealloc_in_sound]: a successful deallocation removes the agent's word range
-    [(s, aw)] from the allocated-ranges list and returns it to the free list.
-    The "no longer allocated" clause relies on the uniqueness of the allocation
-    at word [s] spanning [aw] words (under [in_wf] and a positive word width)
-    together with the fact that [list_remove] drops the first [(s, r)]-shaped
-    element, leaving no copy of [(s, r)] behind. *)
-Lemma dealloc_in_sound {P : EncParams} {L : Layout} (M : Memory P L) (s r : nat) (M' : Memory P L) :
-  in_wf M -> 0 < in_word_width L -> dealloc_in M s r = Some M' ->
-  ~ In (s, agent_words P (in_word_width L) r) (in_alloc_ranges M') /\ In (s, agent_words P (in_word_width L) r) (in_free M').
+    [(s, aw)] (where [aw = agent_words P (in_word_width L) k r]) from the
+    allocated-ranges list and returns it to the free list. The "no longer
+    allocated" clause relies on the uniqueness of the allocation at word [s]
+    spanning [aw] words (under [in_wf] and a positive word width) together with
+    the fact that [list_remove] drops the first [(s, k, r)]-shaped element,
+    leaving no copy of [(s, k, r)] behind. *)
+Lemma dealloc_in_sound {P : EncParams} {L : Layout} (M : Memory P L) (s k r : nat) (M' : Memory P L) :
+  in_wf M -> 0 < in_word_width L -> dealloc_in M s k r = Some M' ->
+  ~ In (s, agent_words P (in_word_width L) k r) (in_alloc_ranges M') /\ In (s, agent_words P (in_word_width L) k r) (in_free M').
 Proof.
-  set (f := fun (p : nat * nat) => (fst p, agent_words P (in_word_width L) (snd p))).
-  set (aw := agent_words P (in_word_width L) r).
-  set (pred := fun p => Nat.eqb (fst p) s && Nat.eqb (snd p) r).
+  set (f := fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))).
+  set (aw := agent_words P (in_word_width L) k r).
+  set (pred := fun p => Nat.eqb (fst (fst p)) s && Nat.eqb (snd (fst p)) k && Nat.eqb (snd p) r).
   intros Hwf HW Hdealloc.
   unfold dealloc_in in Hdealloc.
   cbn in Hdealloc.
-  destruct (list_elemb (fun p => Nat.eqb (fst p) s && Nat.eqb (snd p) r) (in_alloc M)) eqn:Helem.
-  { (* [list_elemb pred (in_alloc M) = true]: (s, r) is allocated. *)
+  destruct (list_elemb (fun p => Nat.eqb (fst (fst p)) s && Nat.eqb (snd (fst p)) k && Nat.eqb (snd p) r) (in_alloc M)) eqn:Helem.
+  { (* [list_elemb pred (in_alloc M) = true]: (s, k, r) is allocated. *)
     inversion Hdealloc.
     subst M'.
-    pose proof (proj1 (list_elemb_pair (in_alloc M) s r) Helem) as HelemIn.
+    pose proof (proj1 (list_elemb_pair (in_alloc M) s k r) Helem) as HelemIn.
     split.
     { (* (s, aw) is no longer allocated. *)
       intros Hbad.
@@ -3306,9 +3380,9 @@ Proof.
       pose proof (f_equal fst Hfeq') as Hfp's.
       simpl in Hfp's.
       pose proof (f_equal snd Hfeq') as Hfp'aw.
-      pose proof (alloc_range_unique M s r Hwf HW HelemIn p' Hp'M Hfp's Hfp'aw) as Huniq.
+      pose proof (alloc_range_unique M s k r Hwf HW HelemIn p' Hp'M Hfp's Hfp'aw) as Huniq.
       subst p'.
-      pose proof (dealloc_removed_range_absent M s r Hwf HW HelemIn) as Habs.
+      pose proof (dealloc_removed_range_absent M s k r Hwf HW HelemIn) as Habs.
       exfalso.
       apply Habs.
       exact Hp'. }
@@ -3316,7 +3390,7 @@ Proof.
       simpl.
       left.
       reflexivity. } }
-  { (* [list_elemb pred (in_alloc M) = false]: (s, r) is not allocated. *)
+  { (* [list_elemb pred (in_alloc M) = false]: (s, k, r) is not allocated. *)
     simpl in Hdealloc.
     inversion Hdealloc. }
 Qed.
