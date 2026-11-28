@@ -13,7 +13,7 @@
  * [INet]** (the dependency direction is acyclic and points downward).
  *
  * **This subtask (S1) contributes the read-only bit primitives** that the
- * section-6 field encoding (S2) builds on: the IN region is viewed as a
+ * agent-encoding field layout (S2) builds on: the IN region is viewed as a
  * stream of bits grouped into [W]-bit words, and [mem_bit] / [bits_get] read
  * individual bits and runs of bits from that stream. Writing bits back
  * ([bits_set]) is **deferred to the converter (B4)** — B1 only *reads* the IN
@@ -53,8 +53,8 @@ Open Scope nat_scope.
     significant, i.e. the **LSB-first** ordering). Thus [mem_bit m W i] is bit
     [i % W] of the word [m (i / W)].
 
-    This is the read primitive that the section-6 field encoding (S2) builds
-    on: a field occupying stream bits [start .. start+len-1] is read by
+    This is the read primitive that the agent-encoding field layout (S2)
+    builds on: a field occupying stream bits [start .. start+len-1] is read by
     [bits_get m W start len]. *)
 Definition mem_bit (m : mem nat) (W : nat) (i : nat) : bool :=
   Nat.testbit (m (i / W)) (i mod W).

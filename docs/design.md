@@ -110,16 +110,16 @@ them. Format: a short title, the decision, and the *why*.
   joins two agents by their *main* ports, and each agent has exactly one main
   port). Hence reducing one pair preserves every other active pair, and two
   reductions at disjoint pairs commute (up to renaming). This yields the
-  one-step diamond, then confluence, then unique normal forms (4.7(2)), for
+  one-step diamond, then confluence, then unique normal forms, for
   **general rules** (RHS may contain active pairs). The swapped-orientation
   subcase (firing `(a,b)` vs `(b,a)` of a same-label rule) is joinable under the
   `orientation_symmetric` condition (the two splices are isomorphic) — strictly
   weaker than `distinct_lhs`, and satisfied by the λ-calculus (its `δ⊗δ` rule's
   RHS is symmetric under swapping the two interface halves).
-- **4.7(1) (normalizable ⇒ SN) is an open conjecture (task #9).** The spec's
-  4.7(1) — normalizable nets are strongly normalizable — is *not* proved. It is
+- **Normalizable ⇒ SN is an open conjecture (task #9).** That normalizable
+  nets are strongly normalizable is *not* proved. It is
   false for the general model (the λ/Ω loop needs duplication, a same-label
-  LHS), and under the 4.9 restriction (`pair_free_rhs`) it is believed true but
+  LHS), and under the `pair_free_rhs` restriction it is believed true but
   unproved: an executable model found no counterexample in 30,000 randomized
   iterations, and the only diverging constructions are "pump"-like self-
   sustaining cycles that are immortal (hence not normalizable). The proof is

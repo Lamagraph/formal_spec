@@ -40,7 +40,7 @@ Open Scope nat_scope.
     live in the same [nat] id-space as agent ids and may exceed
     [max_agent_id N], so a freshened id based on [max_agent_id] alone could
     collide with one of [N]'s wire-ends. This is the freshening scheme used by
-    [raw_splice] (§4.5a). *)
+    [raw_splice]. *)
 Definition fresh_id (A : Type) (N : Net A) (a : nat) : nat :=
   max_id A N + 1 + a.
 
@@ -2516,8 +2516,8 @@ Qed.
 
 (** The raw splice of a well-formed net at an active pair, using a rule whose
     RHS is well-formed and whose interface matches the RHS, is well-formed.
-    This is the central correctness lemma of §4.5a: [step_pres_wf] invokes it
-    with the system-validity premises supplying the RHS premises.
+    This is the central correctness lemma of [raw_splice]: [step_pres_wf]
+    invokes it with the system-validity premises supplying the RHS premises.
 
     The four fields are proved by origin: every agent or link of the splice is
     either *kept* from [N] (or *rewired*, in the case of links) or *freshened*
@@ -3024,12 +3024,12 @@ Definition step_star_iso (A : Type) (S : System A) (N1 N2 : Net A) : Type :=
 (** ** Normal forms and normalizability *)
 
 (** [is_normal_form A Ar N] holds when [N] contains no active (reducible)
-    pair: no rule can fire on it (§4.6). *)
+    pair: no rule can fire on it. *)
 Definition is_normal_form (A : Type) (Ar : A -> nat) (N : Net A) : Prop :=
   forall a b, ~ is_active_pair A Ar N a b.
 
 (** [normalizes_to A S N N'] holds when [N'] is a normal form reachable
-    from [N] by a (possibly empty) sequence of steps of [S] (§4.6).
+    from [N] by a (possibly empty) sequence of steps of [S].
     [Type]-sorted (a pair of the normal-form proof and the star witness)
     because [step_star] is [Type]-sorted; a [Prop] conjunction cannot hold a
     [Type] component. *)
@@ -3037,7 +3037,7 @@ Definition normalizes_to (A : Type) (S : System A) (N N' : Net A) : Type :=
   is_normal_form A (sys_arity S) N' * step_star A S N N'.
 
 (** [is_normalizable A S N] holds when some normal form is reachable from
-    [N] by a (possibly empty) sequence of steps of [S] (§4.6). [Type]-sorted
+    [N] by a (possibly empty) sequence of steps of [S]. [Type]-sorted
     (a sig carrying the witnessing normal form) because [normalizes_to] is
     [Type]-sorted; a [Prop] existential cannot hold a [Type] component. *)
 Definition is_normalizable (A : Type) (S : System A) (N : Net A) : Type :=
@@ -3045,9 +3045,9 @@ Definition is_normalizable (A : Type) (S : System A) (N : Net A) : Type :=
 
 (** [is_strongly_normalizable A S N] holds when no infinite step-sequence
     starts from [N] — equivalently, every reduction sequence from [N] is
-    finite (§4.6). This is the "no infinite sequence" characterization,
-    chosen over the inductive one because it is the form used by the §4.7(1)
-    result. *)
+    finite. This is the "no infinite sequence" characterization,
+    chosen over the inductive one because it is the form used by the
+    normalizable-implies-SN result. *)
 Definition is_strongly_normalizable (A : Type) (S : System A) (N : Net A) : Prop :=
   forall (f : nat -> Net A), f 0 = N -> (forall n, step A S (f n) (f (n + 1))) -> False.
 
@@ -3086,7 +3086,7 @@ Proof.
 Qed.
 
 (**************************************************************************)
-(** ** Pair preservation and commutation (§4.7 setup) *)
+(** ** Pair preservation and commutation *)
 
 (** Two DISTINCT active pairs in a well-formed net share no agents at all:
     they are pairwise disjoint. This is the four-inequality form of
@@ -3338,7 +3338,7 @@ Proof.
 Qed.
 
 (**************************************************************************)
-(** ** Disjoint-pair commutation (§4.7) *)
+(** ** Disjoint-pair commutation *)
 
 (** [shift a b x] is the signed translation [x + (a - b)] computed in [nat]:
     it adds [a - b] when [a >= b] and subtracts [b - a] otherwise. The two
@@ -3417,7 +3417,7 @@ Proof.
 Qed.
 
 (**************************************************************************)
-(** ** Disjoint-pair commutation: the isomorphism witness (§4.7) *)
+(** ** Disjoint-pair commutation: the isomorphism witness *)
 
 (** Reducing two DISJOINT active pairs commutes up to renaming: the two
     double-splices [raw_splice (raw_splice N a b r1) c d r2] and
@@ -6656,7 +6656,7 @@ Section Commutation.
 
 
 (**************************************************************************)
-(** ** Raw splice commutes with isomorphism (§4.7 setup) *)
+(** ** Raw splice commutes with isomorphism *)
 
 (** Splicing a rule at a pair of [Y] and at the corresponding pair of an
     isomorphic net [X] yield isomorphic nets. This is the single-splice
@@ -7827,8 +7827,8 @@ Qed.
     rules out the swapped-orientation subcase of the diamond (firing [a, b]
     versus [b, a] with a rule whose LHS is [(α, α)]), which would require
     [raw_splice N a b r] to be isomorphic to [raw_splice N b a r] — false in
-    general (the two splices can be non-isomorphic normal forms). Spec §4.4
-    says rules are for *unordered* pairs, so such a rule must be symmetric
+    general (the two splices can be non-isomorphic normal forms). Rules are
+    for *unordered* pairs, so such a rule must be symmetric
     under swapping the two interface halves; our encoding does not enforce
     that symmetry. The general condition that makes the swapped case joinable
     is [orientation_symmetric] (the two splices are isomorphic); [distinct_lhs]
@@ -7847,7 +7847,7 @@ Definition distinct_lhs (A : Type) (S : System A) : Prop :=
     outright): [distinct_lhs] implies [orientation_symmetric] vacuously (see
     [distinct_lhs_implies_orientation_symmetric]). It is the condition the
     λ-calculus satisfies — its [δ ⊗ δ] rule's RHS is symmetric under swapping
-    the two interface halves — so NF-uniqueness (4.7(2)) extends to systems
+    the two interface halves — so NF-uniqueness extends to systems
     with same-label pairs. *)
 Definition orientation_symmetric (A : Type) (S : System A) : Type :=
   forall (N : Net A) (a b : nat) (α : A) (r : Rule A),
@@ -7992,9 +7992,9 @@ Proof.
 Qed.
 
 (**************************************************************************)
-(** ** The diamond property (strong confluence, §4.7) *)
+(** ** The diamond property (strong confluence) *)
 
-(** The one-step diamond, up to renaming (§4.7): if [N] reduces to [N1] and
+(** The one-step diamond, up to renaming: if [N] reduces to [N1] and
     to [N2] (two steps of [S]), then there is a net [M] reachable from both
     [N1] and [N2] (each in finitely many steps, up to renaming). Stated with
     [step_star_iso] because the model is "nets up to renaming": the concrete
@@ -8311,10 +8311,10 @@ Proof.
 Qed.
 
 (**************************************************************************)
-(** ** Confluence (section 4.7) *)
+(** ** Confluence *)
 
 (** The [diamond] above concludes a [step_star_iso] join (a star sequence on
-    each side). The spec's 4.7 diamond property is stronger: the join is
+    each side). The one-step diamond property is stronger: the join is
     reached in AT MOST ONE step on each side (zero steps when the two fired
     pairs coincide, one step when they are disjoint). That one-step strength
     is exactly what the Church-Rosser argument needs: in the inductive case
@@ -8411,7 +8411,7 @@ Proof.
     exact (pair (step_star_step A S N M' Hstep) Hiso).
 Qed.
 
-(** The [diamond] restated with the spec's 4.7 one-step strength: the join [M]
+(** The [diamond] restated with the one-step strength: the join [M]
     is reached from [N1] and [N2] in AT MOST ONE step each (up to renaming),
     not by an arbitrary star sequence. This is the form the Church-Rosser
     argument needs (see [atmost1_step_iso]). The proof is the same case
@@ -8800,7 +8800,7 @@ Qed.
 
 (** Confluence (Church-Rosser), up to renaming: any two star sequences from
     the same net reach nets that have a common reduct (up to renaming). This
-    is the 4.7 consequence of the diamond property.
+    is a consequence of the diamond property.
 
     The binders are ordered so that the star the proof inducts on (the second
     one) is introduced first: the induction hypothesis must be polymorphic in
@@ -8864,7 +8864,7 @@ Proof.
     exact Hstep.
 Qed.
 
-(** Unique normal forms (4.7(2)): if [N] normalizes to two normal forms [N1]
+(** Unique normal forms: if [N] normalizes to two normal forms [N1]
     and [N2], then [N1] and [N2] are isomorphic (equal up to renaming).
     Confluence gives a common reduct [M] (up to renaming); a normal form has
     no outgoing step, so the star from [N1] (resp. [N2]) to its witness is

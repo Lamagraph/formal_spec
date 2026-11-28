@@ -30,14 +30,14 @@ Open Scope nat_scope.
 (**************************************************************************)
 (** ** Rules *)
 
-(** A rule of an interaction system (§4.1): the raw data of one rewrite.
+(** A rule of an interaction system: the raw data of one rewrite.
     * [ru_lhs] — the two agent labels that interact;
     * [ru_rhs] — the replacement net fragment;
     * [ru_iface] — the rule's interface: the free ports of [ru_rhs].
 
     The record carries no proofs: the invariants that make a rule meaningful
     (well-formedness of the RHS, exactness of the interface, the rule being
-    for its pair) are validated by the enclosing [System] (§4.4). *)
+    for its pair) are validated by the enclosing [System]. *)
 Record Rule (A : Type) := mkRule {
   ru_lhs   : A * A;
   ru_rhs   : Net A;
@@ -55,16 +55,16 @@ Arguments mkRule {A} _ _ _.
 (**************************************************************************)
 (** ** Systems *)
 
-(** An interaction system (§4.1, §4.4): an arity function on agent labels
+(** An interaction system: an arity function on agent labels
     together with a validated rule table.
     * [sys_arity] — the arity of each label (the number of its auxiliary
       ports);
     * [sys_rules] — the rule table: for each ordered pair of labels, the
       rule for that pair, or [None];
     * [sys_sym] — the table is symmetric in its arguments: at most one rule
-      per unordered agent pair (§4.4);
+      per unordered agent pair;
     * [sys_valid] — every rule in the table is valid for the pair it is
-      looked up under (§4.4): the RHS is well-formed under [sys_arity]; the
+      looked up under: the RHS is well-formed under [sys_arity]; the
       declared interface is exactly the RHS's free ports ([interface], in
       the right quantity — its [length] is the sum of the two arities); and
       the rule's LHS is that pair, in either order. *)
@@ -94,8 +94,7 @@ Arguments mkSystem {A} _ _ _ _.
 (**************************************************************************)
 (** ** The validation conjuncts *)
 
-(** The RHS of a rule in the table is well-formed under the system's arity
-    (§4.4). *)
+(** The RHS of a rule in the table is well-formed under the system's arity. *)
 Lemma sys_valid_wf (A : Type) (S : System A) (α β : A) (r : Rule A)
       (H : sys_rules S α β = Some r) :
   well_formed A (sys_arity S) (ru_rhs r).
@@ -105,7 +104,7 @@ Proof.
 Qed.
 
 (** The declared interface of a rule in the table is exactly the free ports
-    of its RHS (§4.4). *)
+    of its RHS. *)
 Lemma sys_valid_iface (A : Type) (S : System A) (α β : A) (r : Rule A)
       (H : sys_rules S α β = Some r) :
   ru_iface r = interface A (sys_arity S) (ru_rhs r).
@@ -115,7 +114,7 @@ Proof.
 Qed.
 
 (** The interface of a rule in the table has the right quantity: its length
-    is the sum of the arities of the two labels it interacts (§4.4). *)
+    is the sum of the arities of the two labels it interacts. *)
 Lemma sys_valid_len (A : Type) (S : System A) (α β : A) (r : Rule A)
       (H : sys_rules S α β = Some r) :
   length (ru_iface r)
@@ -126,7 +125,7 @@ Proof.
 Qed.
 
 (** A rule in the table is for the pair it is looked up under: its LHS is
-    that pair, in either order (§4.4). *)
+    that pair, in either order. *)
 Lemma sys_valid_lhs (A : Type) (S : System A) (α β : A) (r : Rule A)
       (H : sys_rules S α β = Some r) :
   ru_lhs r = (α, β) \/ ru_lhs r = (β, α).

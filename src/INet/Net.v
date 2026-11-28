@@ -4594,7 +4594,7 @@ Qed.
     source agent set ([ni_inj]); valid links survive because a link of [N2]
     pulls back to a valid link of [N1]; port-injectivity and distinct ends
     survive because the link map is a bijection on the links of a well-formed
-    net. (§4.2: the net invariants are invariant under renaming.) *)
+    net. (The net invariants are invariant under renaming.) *)
 Lemma net_iso_pres_wf (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
       (H : net_iso A Ar N1 N2) (Hwf : well_formed A Ar N1) :
   well_formed A Ar N2.
@@ -4801,7 +4801,7 @@ Qed.
     by [ni_inj] (the images of two distinct agents of [N1] differ); the agent
     conditions survive by [net_iso_agent_fwd]; and the link between port 0 of
     [a] and port 0 of [b] is carried to the corresponding link of [N2] by the
-    link permutation [ni_links]. (§4.3: reduction steps are preserved.) *)
+    link permutation [ni_links]. (Reduction steps are preserved.) *)
 Lemma net_iso_pres_active_pair (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
       (H : net_iso A Ar N1 N2) (a b : nat) :
   is_active_pair A Ar N1 a b -> is_active_pair A Ar N2 (ni_map H a) (ni_map H b).
@@ -4839,7 +4839,7 @@ Qed.
     pulls a free port of [N2] back to the unique free port of [N1] mapping to
     it (surjectivity of [ni_map] on agents, [net_iso_surj]). Both interfaces
     are duplicate-free, so the elementwise inclusion yields a [Permutation].
-    (§4.3: the observable boundary of the net is invariant under renaming.) *)
+    (The observable boundary of the net is invariant under renaming.) *)
 Lemma net_iso_pres_interface (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
       (H : net_iso A Ar N1 N2) (Hwf : well_formed A Ar N1) :
   Permutation (map (fun pr : port_ref => (ni_map H (fst pr), snd pr))
