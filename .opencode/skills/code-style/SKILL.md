@@ -27,7 +27,9 @@ per `docs/developer.md`).
 - **No `Admitted` / `Admit` / `Abort`** in committed code, ever.
 - **Proofs.** Prefer readable, structured proofs. Factor repeated tactic
   sequences into named `Lemma`s or a small custom tactic rather than
-  copy-pasting. Keep `Set`/`Unset` flags local to where they are needed.
+  copy-pasting. Prefer standard tactics and standard-library lemmas over
+  ad-hoc ones — consult the references in `AGENTS.md` (References) when
+  choosing tactics. Keep `Set`/`Unset` flags local to where they are needed.
 - **Comments.** `{** ... *}` for rendered documentation; `(* ... *)` for private
   proof scratch. No commented-out dead code or abandoned proof attempts in
   committed files.

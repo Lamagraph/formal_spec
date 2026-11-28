@@ -50,3 +50,7 @@ QuickChick properties and extraction tests run *inside* the build (a
 - **Stale state.** If the build behaves inconsistently after manual edits or
   partial deletes, `dune clean` and rebuild from scratch rather than debugging
   phantom dependencies.
+- **Unclear errors.** When a tactic or kernel error is unclear, consult the
+  references in `AGENTS.md` (References) — the project cheatsheet's
+  symptom → fix entries first, then the Rocq reference manual for
+  authoritative semantics — before guessing.

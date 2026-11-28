@@ -15,6 +15,21 @@ At the start of every session, load the `workflow-management` skill
 else. It drives the loop: plan → feature branch → subtasks → review → quality
 gate → merge, and points to the other workflow skills below.
 
+## References
+
+References for writing and reviewing Rocq proofs. Consult them when writing
+or debugging proofs, and when reviewing proof quality:
+
+- **Project cheatsheet** — `docs/rocq-cheatsheet.md`: the first stop.
+  Distilled from the two official sources below, plus field notes from proof
+  subagents (symptom → fix). Its curation policy keeps the official content
+  authoritative.
+- **Rocq reference manual** — the authoritative reference for the Rocq
+  language, tactics, and standard library:
+  <https://rocq-prover.org/refman/index.html>
+- **Coq tactics cheatsheet** — a quick tactic reference:
+  <https://www.cs.cornell.edu/courses/cs3110/2018sp/a5/coq-tactics-cheatsheet.html>
+
 ## Main Principles
 
 * **Documentation is about "What" and "Why". Skills are about "How".**

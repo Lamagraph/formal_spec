@@ -44,6 +44,11 @@ the full gate (rocqchk + `@doc`) remains task-level (parent).
      that worked, pitfalls/dead ends, module-map changes. The standard: the
      child must never need to re-investigate what a prior report already
      states;
+   - **proof aids** — for proof-heavy subtasks (and after any Blocked
+     report), consult the references in `AGENTS.md` (References) and distill
+     concrete hints into the prompt: applicable tactics, standard-library
+     lemmas, known patterns. The child must never have to rediscover what the
+     references already state;
    - the instruction to load this skill, follow the cycle, and end with the
      structured report.
 3. Spawn the fresh subagent and wait for it to finish.
@@ -91,7 +96,8 @@ a single commit.
 ### 1. Implement
 
 Write the Rocq specified in the subtask's **Code** section (definitions,
-records, theorems, tactics).
+records, theorems, tactics). When writing or debugging proofs, consult the
+references in `AGENTS.md` (References).
 
 ### 2. Prove / Test
 
@@ -254,8 +260,11 @@ The subagent (child):
 
 The parent:
 
-5. Relays the report to the user and asks for guidance: additional subtasks,
-   a different encoding, descoping, or splitting the task.
+5. Before asking, consults the references in `AGENTS.md` (References) for
+   candidate resolutions (a tactic, a standard-library lemma, library
+   support) and relays the report to the user with those concrete options
+   alongside the usual guidance questions: additional subtasks, a different
+   encoding, descoping, or splitting the task.
 6. Transfers the user guidance to the task per the `user-guidance-transfer`
    skill — posted verbatim as a comment on the task issue.
 7. Starts a **fresh** subagent whose prompt includes the guidance and the

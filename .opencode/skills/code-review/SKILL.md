@@ -25,6 +25,11 @@ the entire repo's diff for the task and iterate until there are zero findings.
       requires and no weaker than needed; no accidentally-overstrong hypotheses.
 - [ ] **Proofs** — proofs are complete and not weakened; no goal discharged by
       `admit`/`exact I` on a wrong term.
+- [ ] **Proof best practices** — against the references in `AGENTS.md`
+      (References): flag ad-hoc tactic sequences a standard tactic discharges
+      (`tauto`, `firstorder`, `ring`, `omega`, `decide equality`, …),
+      non-idiomatic tactic usage, and lemmas duplicating standard-library
+      results.
 - [ ] **Docs** — rocqdoc comments updated per the `documentation` skill; each
       public item states its contract.
 - [ ] **Duplication** — no copy-pasted or near-identical lemmas/encodings (see

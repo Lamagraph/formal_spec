@@ -38,8 +38,10 @@ The checklist extends to the ecosystem: before defining foundational
 material, prefer an existing Rocq/Coq library over a local re-implementation
 (the "adopt existing libraries" principle in `AGENTS.md`).
 
-- **Search:** `opam search` (opam-coq-archive is the canonical registry for
-  Rocq/Coq packages), GitHub, the Rocq/Coq community.
+- **Search:** start with the Rocq standard library (reference manual — the
+  references in `AGENTS.md` (References)), then `opam search` (opam-coq-archive
+  is the canonical registry for Rocq/Coq packages), GitHub, the Rocq/Coq
+  community.
 - **Evaluate:** compatibility with the pinned toolchain (Rocq 9.3, dune >=
   3.24 — check the library's opam bounds and CI); maintenance status; license
   compatibility (the project is MIT); fit (does it provide the
