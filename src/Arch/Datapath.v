@@ -1,12 +1,21 @@
 (**
  * Datapath — the datapath layer of the co-processor.
  *
- * This is the **datapath layer** module of the [Arch] layer: it models the
- * co-processor's **channel abstraction** — a communication link between two
- * components, with a direction, a data width, a parameterized set of control
- * lines, connectors (transmitter/receiver state machines), and the transfer
- * protocol. It depends **only on Stdlib** (never on [Memory], [Bram], or
- * [INet]): the channel is a standalone datapath element.
+ * This is the **datapath layer** module of the [Arch] layer. It has **two
+ * parts**:
+ *
+ * 1. The **channel abstraction** (the first part of this module): a
+ *    communication link between two components, with a direction, a data
+ *    width, a parameterized set of control lines, connectors
+ *    (transmitter/receiver state machines), and the transfer protocol. This
+ *    part depends **only on Stdlib** (never on [Memory], [Bram], or [INet]):
+ *    the channel is a standalone datapath element.
+ *
+ * 2. The **reducer** (the second part of this module): the multi-cycle step
+ *    state machine that applies one rule per (multi-cycle) reduction. It
+ *    depends on [Memory] (the memory model and the [agent_type] lookup),
+ *    [Control] (the active-pairs stack, via [ap_pop]), and
+ *    [LamaGraph.INet.Agent] (the [System] rule table and the [Rule] type).
  *
  * **Design decisions** (recorded here because the rendered code is the
  * specification):
@@ -39,11 +48,36 @@
  * * **(g) Positive width.** The data width is assumed **positive** (the
  *   degenerate [width = 0] case is not handled); lemmas that need it carry a
  *   [ch_width ch > 0] hypothesis.
+ *
+ * **The reducer** (second part). The reducer is a **multi-cycle step state
+ * machine**: one rule application is one (multi-cycle) reduction. A single
+ * step proceeds through **five phases**, in order:
+ *   (1) **load pair** — pop the top active-pair record off the stack;
+ *   (2) **load both agents** — recover the (encoded) types of the two agents
+ *       named by that record;
+ *   (3) **apply rule** — decode the two types to labels and look up the rule
+ *       for that pair in the rule table;
+ *   (4) **write result** — write the rule's RHS into memory;
+ *   (5) **update stack** — push the new active pairs produced by the rule.
+ * Phases (4) and (5) are added by later subtasks; this subtask implements the
+ * **configuration** and phases (1)-(3).
+ *
+ * The **rule table is a design parameter** (a [System A]), not stored in
+ * memory: it is carried by the [ReducerCfg] configuration record, together
+ * with a [TypeCodec] bridging the [nat]-typed memory (encoded types) and the
+ * label-typed math model (agent labels of type [A]), and the per-label payload
+ * width/value used by the write-result phase.
+ *
+ * On **OOM** in any memory region, the reducer halts and sets the status to
+ * [failed] with the corresponding error code (handled in a later subtask).
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.micromega.Lia.
+Require Import Memory.
+Require Import Control.
+Require Import LamaGraph.INet.Agent.
 
 (* [Stdlib.Arith.PeanoNat] opens [nat_scope], and [Stdlib.micromega.Lia] opens
    [Z_scope]. We reopen [nat_scope] explicitly, *after* the imports, so that the
@@ -635,4 +669,195 @@ Lemma chan_dir_cases (ch : Channel) :
   ch_dir ch = dir_one_way \/ ch_dir ch = dir_two_way.
 Proof.
   destruct (ch_dir ch); [left | right]; reflexivity.
+Qed.
+
+(**************************************************************************)
+(** ** The reducer *)
+
+(* The **reducer** is the multi-cycle step state machine of the co-processor:
+   one rule application is one (multi-cycle) reduction. A single step proceeds
+   through **five phases**, in order:
+     (1) **load pair** — pop the top active-pair record off the stack;
+     (2) **load both agents** — recover the (encoded) types of the two agents
+         named by that record;
+     (3) **apply rule** — decode the two types to labels and look up the rule
+         for that pair in the rule table;
+     (4) **write result** — write the rule's RHS into memory;
+     (5) **update stack** — push the new active pairs produced by the rule.
+   Phases (4) and (5) are added by later subtasks; this section implements the
+   **configuration** and phases (1)-(3).
+
+   The **rule table is a design parameter** (a [System A]), not stored in
+   memory: it is carried by the [ReducerCfg] configuration record, together
+   with a [TypeCodec] bridging the [nat]-typed memory (encoded types) and the
+   label-typed math model (agent labels of type [A]), and the per-label payload
+   width/value used by the write-result phase.
+
+   On **OOM** in any memory region, the reducer halts and sets the status to
+   [failed] with the corresponding error code (handled in a later subtask). *)
+
+(**************************************************************************)
+(** ** Configuration *)
+
+(** [TypeCodec A] bridges the [nat]-typed memory (encoded types) and the
+    label-typed math model (agent labels of type [A]):
+    * [tc_enc] — encodes a label to its [nat] code;
+    * [tc_dec] — decodes a [nat] code back to a label.
+    The **design invariant** [tc_dec (tc_enc α) = α] (decoding an encoding is
+    the identity) is a property the co-processor designer ensures; it is
+    documented here but **not enforced** in the record (no proof field). *)
+Record TypeCodec (A : Type) := mkTypeCodec {
+  tc_enc : A -> nat;
+  tc_dec : nat -> A
+}.
+
+(* [A] is recoverable from a [TypeCodec] (through [tc_dec]), so make it
+   implicit in the projections and the constructor: [tc_enc α], [tc_dec t],
+   and [mkTypeCodec enc dec] read naturally. *)
+Arguments tc_enc {A} _.
+Arguments tc_dec {A} _.
+Arguments mkTypeCodec {A} _ _.
+
+(** [ReducerCfg A] bundles the reducer's **design parameters**:
+    * [rc_sys] — the interaction system (the rule table [sys_rules (rc_sys cfg)]
+      plus arities [sys_arity (rc_sys cfg)]). The rule table is a **design
+      parameter, not stored in memory**;
+    * [rc_codec] — the type codec bridging labels and encoded types;
+    * [rc_k] — the payload **width** (in bits) per encoded type:
+      [rc_k (tc_enc α)] is the payload width of label [α];
+    * [rc_data] — the payload **value** per label: [rc_data α] is the payload
+      value written for label [α].
+    (The payload width/value are consumed by the write-result phase, S4.) *)
+Record ReducerCfg (A : Type) := mkReducerCfg {
+  rc_sys   : System A;
+  rc_codec : TypeCodec A;
+  rc_k     : nat -> nat;
+  rc_data  : A -> nat
+}.
+
+(* [A] is recoverable from a [ReducerCfg] (through [rc_sys]), so make it
+   implicit in the projections and the constructor: [rc_sys cfg],
+   [rc_codec cfg], [rc_k cfg t], [rc_data cfg α], and
+   [mkReducerCfg sys codec k data] read naturally. *)
+Arguments rc_sys {A} _.
+Arguments rc_codec {A} _.
+Arguments rc_k {A} _.
+Arguments rc_data {A} _.
+Arguments mkReducerCfg {A} _ _ _ _.
+
+(**************************************************************************)
+(** ** Phase helpers (phases 1-3) *)
+
+(** [rd_load_pair M] is **phase 1 — load pair**: it pops the top active-pair
+    record off the active-pairs stack. This is exactly [ap_pop] (B2), wrapped
+    under the phase name. It returns [None] when the stack is empty. *)
+Definition rd_load_pair {P : EncParams} {L : Layout} (M : Memory P L) : option (ap_cell P * Memory P L) :=
+  ap_pop M.
+
+(** [rd_load_agents M c] is **phase 2 — load both agents**: it recovers the
+    (encoded) types of the two agents named by the active-pair record [c] (via
+    [agent_type], B1). It returns [Some (t1, t2)] when both types are
+    recoverable, else [None] (a stale / malformed pair — the step discards it). *)
+Definition rd_load_agents {P : EncParams} {L : Layout} (M : Memory P L) (c : ap_cell P) : option (nat * nat) :=
+  match agent_type M (ap_va1 c), agent_type M (ap_va2 c) with
+  | Some t1, Some t2 => Some (t1, t2)
+  | _, _             => None
+  end.
+
+(** [rd_apply_rule A cfg t1 t2] is **phase 3 — apply rule**: it decodes the two
+    encoded types [t1], [t2] to labels ([tc_dec]) and looks up the rule for
+    that pair in the rule table ([sys_rules (rc_sys cfg)]). It returns [Some r]
+    when a rule exists, else [None] (the pair is not reducible — the step
+    discards it). It deliberately does **not** take [P], [L], or a [Memory]:
+    it only needs the configuration and the two encoded types. *)
+Definition rd_apply_rule (A : Type) (cfg : ReducerCfg A) (t1 t2 : nat) : option (Rule A) :=
+  sys_rules (rc_sys cfg) (tc_dec (rc_codec cfg) t1) (tc_dec (rc_codec cfg) t2).
+
+(**************************************************************************)
+(** ** Soundness of the phase helpers *)
+
+(** [rd_load_pair_sound]: if [rd_load_pair M = Some (c, M')], then the stack
+    was non-empty ([ap_height M > 0]), the height is decremented to
+    [ap_height M - 1], and the popped record [c] is the old top word
+    [(mem_ap M) (ap_height M)]. This wraps [ap_pop_sound]. *)
+Lemma rd_load_pair_sound {P : EncParams} {L : Layout} (M : Memory P L) (c : ap_cell P) (M' : Memory P L) :
+  rd_load_pair M = Some (c, M') ->
+  ap_height M > 0 /\ ap_height M' = ap_height M - 1 /\ c = (mem_ap M) (ap_height M).
+Proof.
+  intro H.
+  unfold rd_load_pair in H.
+  exact (ap_pop_sound M c M' H).
+Qed.
+
+(** [rd_load_pair_oom]: [rd_load_pair M = None] **iff** the stack is empty
+    ([ap_height M = 0]). This is the OOM property of the load-pair phase: the
+    phase halts exactly when there is no active pair to reduce. *)
+Lemma rd_load_pair_oom {P : EncParams} {L : Layout} (M : Memory P L) :
+  rd_load_pair M = None <-> ap_height M = 0.
+Proof.
+  split.
+  - (* Forward: [rd_load_pair M = None] implies the stack is empty. *)
+    intro Hnone.
+    unfold rd_load_pair in Hnone.
+    unfold ap_pop in Hnone.
+    destruct (Nat.eqb (ap_height M) 0) eqn:Hh0.
+    + (* [Nat.eqb (ap_height M) 0 = true]: [ap_height M = 0]. *)
+      apply (proj1 (Nat.eqb_eq (ap_height M) 0)) in Hh0.
+      exact Hh0.
+    + (* [Nat.eqb (ap_height M) 0 = false]: [ap_pop M = Some _],
+         contradicting [None]. *)
+      simpl in Hnone.
+      discriminate Hnone.
+  - (* Backward: the stack is empty implies [rd_load_pair M = None]. *)
+    intro Hh0.
+    unfold rd_load_pair.
+    unfold ap_pop.
+    assert (Hb : Nat.eqb (ap_height M) 0 = true).
+    { apply (proj2 (Nat.eqb_eq (ap_height M) 0)).
+      exact Hh0. }
+    rewrite Hb.
+    simpl.
+    reflexivity.
+Qed.
+
+(** [rd_load_agents_sound]: if [rd_load_agents M c = Some (t1, t2)], then the
+    (encoded) type of the first agent is [t1] and the (encoded) type of the
+    second agent is [t2] — i.e. [agent_type M (ap_va1 c) = Some t1] and
+    [agent_type M (ap_va2 c) = Some t2]. This is the soundness property of the
+    load-agents phase. *)
+Lemma rd_load_agents_sound {P : EncParams} {L : Layout} (M : Memory P L) (c : ap_cell P) (t1 t2 : nat) :
+  rd_load_agents M c = Some (t1, t2) ->
+  agent_type M (ap_va1 c) = Some t1 /\ agent_type M (ap_va2 c) = Some t2.
+Proof.
+  intro H.
+  unfold rd_load_agents in H.
+  destruct (agent_type M (ap_va1 c)) as [t1' | ].
+  - (* [agent_type M (ap_va1 c) = Some t1']. *)
+    destruct (agent_type M (ap_va2 c)) as [t2' | ].
+    + (* Both [Some]: the match reduces to [Some (t1', t2')]. *)
+      simpl in H.
+      injection H as H1 H2.
+      subst t1 t2.
+      split; reflexivity.
+    + (* Second agent [None]: the match reduces to [None], contradicting
+         [Some (t1, t2)]. *)
+      simpl in H.
+      discriminate H.
+  - (* First agent [None]: the match reduces to [None], contradicting
+       [Some (t1, t2)]. *)
+    simpl in H.
+    discriminate H.
+Qed.
+
+(** [rd_apply_rule_sound]: if [rd_apply_rule A cfg t1 t2 = Some r], then the
+    rule table lookup for the decoded pair returns [Some r] — i.e.
+    [sys_rules (rc_sys cfg) (tc_dec (rc_codec cfg) t1) (tc_dec (rc_codec cfg)
+    t2) = Some r]. This is the soundness property of the apply-rule phase. *)
+Lemma rd_apply_rule_sound (A : Type) (cfg : ReducerCfg A) (t1 t2 : nat) (r : Rule A) :
+  rd_apply_rule A cfg t1 t2 = Some r ->
+  sys_rules (rc_sys cfg) (tc_dec (rc_codec cfg) t1) (tc_dec (rc_codec cfg) t2) = Some r.
+Proof.
+  intro H.
+  unfold rd_apply_rule in H.
+  exact H.
 Qed.
