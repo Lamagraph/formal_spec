@@ -4112,3 +4112,657 @@ Proof.
   unfold oom_ap, ap_full.
   exact (Nat.eqb_eq (ap_height M) (ap_capacity L)).
 Qed.
+
+(**************************************************************************)
+(** ** Wires-region normalization *)
+
+(** This section defines the **wires-region normalization invariant**
+    [wires_region_wf] and proves its preservation under the [wires_write]
+    operation.
+
+    **The invariant.** The wires region holds the **normalized** wire list:
+    every allocated entry is **canonical** (its endpoints are ordered,
+    [we_a < we_b], and both fit the virtual-address width), and the endpoints
+    form a **matching** — no endpoint is shared by two wires, i.e. the
+    flattened list of all endpoints has no duplicates. A matching is the
+    **normal form** of a wire list: it has no wire-chains (a wire-chain is a
+    sequence of wires in which the end of one is the start of the next; a
+    matching admits no such chain because no endpoint is shared).
+
+    **The writer.** [wires_write] writes a single entry into a slot. The
+    preservation lemma [wires_write_pres_wf] states that writing a canonical,
+    in-range entry whose two endpoints are **fresh** (not already among the
+    region's endpoints) preserves the invariant. The converter (B4) applies
+    the transitive reduction before writing, so the region always holds the
+    normalized (transitively reduced) list.
+
+    **Relation to the math model.** [wires_region_wf] states the same two
+    properties that the math model of interaction nets expresses as
+    *canonicality* (every wire [a, b] satisfies [a < b]) and the
+    *wire-matching invariant* (the flattened list of wire ends has no
+    duplicates). The lemma [wires_region_wf_matches_math] makes this
+    connection explicit: the region's wire list, viewed as a list of
+    [(a, b)] pairs, satisfies [a < b] (canonicality) and [NoDup] of the
+    flattened ends (matching). *)
+
+(* ------------------------------------------------------------------ *)
+(* Local proof helpers. *)
+
+(* [wires_region_entries_aux M s] is the list of entries in the **allocated**
+   wires slots [0 .. s-1] (in ascending slot order), skipping free slots. A
+   slot [m] is *allocated* when it is not in the free list ([~ In m
+   (wires_free M)]). This is the scan that [wires_region_entries] runs over
+   the whole region ([s = wires_depth L]). *)
+Local Fixpoint wires_region_entries_aux {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) : list (wire_entry P) :=
+  match s with
+  | O => nil
+  | S m =>
+      let rest := wires_region_entries_aux M m in
+      if inb_nat m (wires_free M) then rest
+      else rest ++ (mem_wires M m) :: nil
+  end.
+
+(** [wires_region_entries M] is the list of entries in the **allocated** wires
+    slots of [M] (those slots [s] with [~ In s (wires_free M)] and [s <
+    wires_depth L]), in ascending slot order. Free slots are skipped. This is
+    the wire list that the normalization invariant [wires_region_wf]
+    constrains. *)
+Definition wires_region_entries {P : EncParams} {L : Layout} (M : Memory P L) : list (wire_entry P) :=
+  wires_region_entries_aux M (wires_depth L).
+
+(* [wires_region_ends M] is the **flattened list of endpoints** of the
+   allocated wires entries of [M]: for each entry [e] in [wires_region_entries
+   M], the two endpoints [we_a e] and [we_b e] are appended. This is the list
+   whose [NoDup] is the matching clause of [wires_region_wf]. *)
+Definition wires_region_ends {P : EncParams} {L : Layout} (M : Memory P L) : list nat :=
+  concat (map (fun e => we_a e :: we_b e :: nil) (wires_region_entries M)).
+
+(** [wires_region_wf M] is the **wires-region normalization invariant**:
+    * **canonical** — every allocated entry is canonical ([wire_entry_canonical
+      P e]: [we_a e < we_b e] and both endpoints fit the virtual-address
+      width);
+    * **matching** — the flattened list of endpoints ([wires_region_ends M])
+      has no duplicates ([NoDup]), i.e. no endpoint is shared by two wires.
+    A matching is the **normal form** of a wire list: it has no wire-chains. *)
+Definition wires_region_wf {P : EncParams} {L : Layout} (M : Memory P L) : Prop :=
+  (forall e, In e (wires_region_entries M) -> wire_entry_canonical P e)
+  /\ NoDup (wires_region_ends M).
+
+(** [wires_write M s e] is the memory obtained from [M] by writing the entry
+    [e] into wires slot [s] (a single-cell write of the wires region, via
+    [mem_update]). The other regions and the allocator state are unchanged.
+    This is the primitive the converter (B4) uses to install a normalized wire
+    into the region. *)
+Definition wires_write {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (e : wire_entry P) : Memory P L :=
+  mkMemory (mem_in M) (mem_ap M) (mem_update (wire_entry P) (mem_wires M) s e)
+           (mem_types M) (in_alloc M) (in_free M) (wires_free M) (types_free M) (ap_height M).
+
+(* [wires_write_mem]: [wires_write] changes only the wires region, and only at
+   slot [s]: the cell at [s] now holds [e], every other cell is unchanged, and
+   the free list (and every other field) is untouched. *)
+Local Lemma wires_write_mem {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (e : wire_entry P) (m : nat) :
+  mem_wires (wires_write M s e) m = (if Nat.eqb m s then e else mem_wires M m)
+  /\ wires_free (wires_write M s e) = wires_free M.
+Proof.
+  split.
+  { unfold wires_write.
+    unfold mem_update.
+    simpl.
+    reflexivity. }
+  { unfold wires_write.
+    simpl.
+    reflexivity. }
+Qed.
+
+(* [wires_region_entries_aux_write_prefix]: writing into slot [s] does not
+   affect the scan of the slots strictly below [s]: for [k <= s], the entry
+   list of the first [k] slots is unchanged by [wires_write M s e]. This is
+   the "the write is invisible below [s]" fact the structural lemmas below
+   build on. *)
+Local Lemma wires_region_entries_aux_write_prefix {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (e : wire_entry P) (k : nat) :
+  k <= s -> wires_region_entries_aux (wires_write M s e) k = wires_region_entries_aux M k.
+Proof.
+  induction k as [|m IH]; intros Hk.
+  { (* [k = 0]. *)
+    simpl.
+    reflexivity. }
+  { (* [k = S m], [S m <= s]. [simpl] normalizes the free list (unchanged by
+        the write); [unfold mem_update; simpl] normalizes the cell at [m] to
+        [if Nat.eqb m s then e else mem_wires M m]. Both sides then test the
+        same [inb_nat m (wires_free M)]; destruct it to resolve both ifs at
+        once. *)
+    simpl.
+    unfold mem_update.
+    simpl.
+    destruct (inb_nat m (wires_free M)) eqn:Hfree.
+    { (* [m] is free: both sides are the scan of the first [m] slots. *)
+      apply IH.
+      lia. }
+    { (* [m] is allocated. [m < s] (since [S m <= s]), so the write at [s]
+          does not touch slot [m]. *)
+      assert (Hmne : m <> s).
+      { intros Hms.
+        subst s.
+        lia. }
+      destruct (Nat.eqb m s) eqn:Hmsb.
+      { exfalso.
+        apply Hmne.
+        apply (proj1 (Nat.eqb_eq m s)) in Hmsb.
+        exact Hmsb. }
+      { assert (Hih : wires_region_entries_aux (wires_write M s e) m = wires_region_entries_aux M m).
+        { apply IH.
+          lia. }
+        rewrite Hih.
+        reflexivity. } } }
+Qed.
+
+(* [wires_region_entries_aux_write]: when slot [s] is **allocated**
+   ([~ In s (wires_free M)]) and lies below the scan bound ([s < k]), writing
+   [e] into slot [s] replaces exactly the entry [mem_wires M s] by [e] in the
+   scanned entry list: both lists share the same prefix [l1] and suffix [l2],
+   differing only in the middle element. This is the structural fact the
+   preservation lemma is built on. *)
+Local Lemma wires_region_entries_aux_write {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (e : wire_entry P) (k : nat) :
+  s < k -> ~ In s (wires_free M) ->
+  exists l1 l2,
+    wires_region_entries_aux M k = l1 ++ (mem_wires M s) :: l2 /\
+    wires_region_entries_aux (wires_write M s e) k = l1 ++ e :: l2.
+Proof.
+  induction k as [|m IH]; intros Hks Hsalloc.
+  { (* [k = 0]: [s < 0] is impossible. *)
+    exfalso.
+    lia. }
+  { (* [k = S m]. [simpl] normalizes the free list (unchanged by the write);
+        [unfold mem_update; simpl] normalizes the cell at [m] to
+        [if Nat.eqb m s then e else mem_wires M m]. Both sides then test the
+        same [inb_nat m (wires_free M)]; destruct it to resolve both ifs at
+        once. *)
+    simpl.
+    unfold mem_update.
+    simpl.
+    destruct (inb_nat m (wires_free M)) eqn:Hfree.
+    { (* [m] is free: the scan of the first [S m] slots is the scan of the
+          first [m] slots. [s < m] (since [s < S m] and [s <> m]: [m] is free,
+          [s] is allocated). *)
+      assert (Hsm : s < m).
+      { assert (Hsne : s <> m).
+        { intros Hsm_eq.
+          subst m.
+          apply (proj1 (inb_nat_In s (wires_free M))) in Hfree.
+          apply Hsalloc.
+          exact Hfree. }
+        lia. }
+      pose proof (IH Hsm Hsalloc) as HIH.
+      destruct HIH as [l1 [l2 [Heq1 Heq2]]].
+      exists l1.
+      exists l2.
+      split.
+      { exact Heq1. }
+      { exact Heq2. } }
+    { (* [m] is allocated. *)
+      destruct (Nat.eqb m s) eqn:Hms.
+      { (* [m = s]: the scanned slot is the written slot. The scan of the
+            first [m] slots is unchanged by the write (prefix lemma), so the
+            lists share the prefix [wires_region_entries_aux M m] and the
+            empty suffix. *)
+        assert (Hmse : m = s).
+        { apply (proj1 (Nat.eqb_eq m s)).
+          exact Hms. }
+        exists (wires_region_entries_aux M m).
+        exists nil.
+        split.
+        { (* [entries_aux M (S m) = (entries_aux M m) ++ (mem_wires M s) :: nil]:
+              slot [m] is allocated, so the scan appends it; and [m = s]. *)
+          rewrite Hmse.
+          reflexivity. }
+        { (* [entries_aux (wires_write M s e) (S m) = (entries_aux M m) ++ e :: nil]:
+              the write replaces the cell at [m] (= [s]) by [e] and leaves the
+              prefix scan unchanged. *)
+          assert (Hrest : wires_region_entries_aux (wires_write M s e) m = wires_region_entries_aux M m).
+          { apply wires_region_entries_aux_write_prefix.
+            rewrite Hmse.
+            lia. }
+          rewrite Hrest.
+          reflexivity. } }
+      { (* [m <> s]: the scanned slot is not the written slot; the write does
+            not touch it, and the structural fact holds for the scan of the
+            first [m] slots (by the IH, since [s < m]). *)
+        assert (Hmne : m <> s).
+        { intros Heq.
+          subst s.
+          assert (Htt : Nat.eqb m m = true).
+          { apply (proj2 (Nat.eqb_eq m m)).
+            reflexivity. }
+          rewrite Htt in Hms.
+          discriminate Hms. }
+        assert (Hsm : s < m).
+        { lia. }
+        pose proof (IH Hsm Hsalloc) as HIH.
+        destruct HIH as [l1 [l2 [Heq1 Heq2]]].
+        exists l1.
+        exists (l2 ++ (mem_wires M m) :: nil).
+        split.
+        { rewrite Heq1.
+          rewrite <- app_assoc.
+          rewrite <- app_comm_cons.
+          reflexivity. }
+        { rewrite Heq2.
+          rewrite <- app_assoc.
+          rewrite <- app_comm_cons.
+          reflexivity. } } } }
+Qed.
+
+(* [wires_region_entries_aux_write_free]: when slot [s] is **free**, writing
+   into it does not change the scanned entry list at **any** bound [k] (the
+   slot is skipped by the scan, and the write touches only slot [s]). *)
+Local Lemma wires_region_entries_aux_write_free {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (e : wire_entry P) (k : nat) :
+  In s (wires_free M) -> wires_region_entries_aux (wires_write M s e) k = wires_region_entries_aux M k.
+Proof.
+  intro Hsfree.
+  induction k as [|m IH]; simpl.
+  { (* [k = 0]. *)
+    reflexivity. }
+  { (* [k = S m]. [simpl] (from the induction line) normalizes the free list
+        (unchanged by the write); [unfold mem_update; simpl] normalizes the
+        cell at [m] to [if Nat.eqb m s then e else mem_wires M m]. Both sides
+        then test the same [inb_nat m (wires_free M)]; destruct it to resolve
+        both ifs at once. *)
+    unfold mem_update.
+    simpl.
+    destruct (inb_nat m (wires_free M)) eqn:Hfree.
+    { (* [m] is free: both sides are the scan of the first [m] slots. *)
+      rewrite IH.
+      reflexivity. }
+    { (* [m] is allocated. [m <> s] ([m] allocated, [s] free), so the write
+          does not touch slot [m]. *)
+      assert (Hmne : m <> s).
+      { intros Hms.
+        subst s.
+        (* Now [Hsfree : In m (wires_free M)], but [m] is allocated
+           ([inb_nat m (wires_free M) = false]). *)
+        assert (Hmnot : ~ In m (wires_free M)).
+        { intros Hin.
+          apply (proj2 (inb_nat_In m (wires_free M))) in Hin.
+          rewrite Hfree in Hin.
+          discriminate Hin. }
+        apply Hmnot.
+        exact Hsfree. }
+      destruct (Nat.eqb m s) eqn:Hmsb.
+      { exfalso.
+        apply Hmne.
+        apply (proj1 (Nat.eqb_eq m s)) in Hmsb.
+        exact Hmsb. }
+      { rewrite IH.
+        reflexivity. } } }
+Qed.
+
+(* [wires_region_entries_write_free]: when slot [s] is **free**, writing into
+   it does not change the entry list at all (the slot is skipped by the
+   scan). *)
+Local Lemma wires_region_entries_write_free {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (e : wire_entry P) :
+  In s (wires_free M) -> wires_region_entries (wires_write M s e) = wires_region_entries M.
+Proof.
+  intro Hsfree.
+  unfold wires_region_entries.
+  apply wires_region_entries_aux_write_free.
+  assumption.
+Qed.
+
+(* ------------------------------------------------------------------ *)
+(* Main lemmas. *)
+
+(* [range_lt_In]: the converse of [range_lt_bound]: every [s < n] is an
+   element of [range_lt n]. *)
+Local Lemma range_lt_In (n : nat) (s : nat) : s < n -> In s (range_lt n).
+Proof.
+  induction n as [|n' IH]; intros Hs.
+  { exfalso. lia. }
+  { simpl.
+    assert (Hcases : s < n' \/ s = n').
+    { lia. }
+    destruct Hcases as [Hlt | Hse].
+    { apply in_or_app. left.
+      apply IH.
+      assumption. }
+    { subst s.
+      apply in_or_app. right.
+      simpl.
+      left.
+      reflexivity. } }
+Qed.
+
+(* [wires_region_entries_aux_free_scan]: if every slot below [k] is free
+   ([inb_nat m (wires_free M) = true] for all [m < k]), the scan of the first
+   [k] slots is empty. *)
+Local Lemma wires_region_entries_aux_free_scan {P : EncParams} {L : Layout} (M : Memory P L) (k : nat) :
+  (forall m, m < k -> inb_nat m (wires_free M) = true) -> wires_region_entries_aux M k = nil.
+Proof.
+  induction k as [|m IH]; intros Hfree_all; simpl.
+  { reflexivity. }
+  { assert (Hm : inb_nat m (wires_free M) = true) by (apply Hfree_all; lia).
+    rewrite Hm.
+    simpl.
+    refine (IH _).
+    intros mm Hmm.
+    apply Hfree_all; lia. }
+Qed.
+
+(* [fresh_wires_entries_nil]: in the initial state, every wires slot is free,
+   so the entry list is empty. *)
+Local Lemma fresh_wires_entries_nil (P : EncParams) (L : Layout) :
+  wires_region_entries (fresh_memory P L) = nil.
+Proof.
+  unfold wires_region_entries.
+  apply wires_region_entries_aux_free_scan.
+  intros m Hm.
+  simpl.
+  apply (proj2 (inb_nat_In m (range_lt (wires_depth L)))).
+  apply range_lt_In.
+  assumption.
+Qed.
+
+(* [NoDup_app_disjoint]: a consequence of [NoDup (l1 ++ l2)]: no element of
+   [l1] occurs in [l2] (otherwise it would appear at least twice in the
+   concatenation). *)
+Local Lemma NoDup_app_disjoint (l1 l2 : list nat) :
+  NoDup (l1 ++ l2) -> forall x, In x l1 -> ~ In x l2.
+Proof.
+  intros H.
+  revert H.
+  induction l1 as [|h l1 IH]; intros H x Hx Hy.
+  { (* [l1 = nil]: [In x nil] is impossible. *)
+    exfalso.
+    exact Hx. }
+  { (* [l1 = h :: l1]. *)
+    rewrite <- app_comm_cons in H.
+    destruct Hx as [Hxh | Hxt].
+    { (* [x = h]: [NoDup (h :: (l1 ++ l2))] gives [~ In h (l1 ++ l2)]. *)
+      subst x.
+      apply (proj1 (NoDup_cons_iff h (l1 ++ l2))) in H as [Hnot _].
+      apply Hnot.
+      apply in_or_app.
+      right.
+      assumption. }
+    { (* [In x l1]: by the IH, with [NoDup (l1 ++ l2)] extracted from
+          [NoDup (h :: (l1 ++ l2))]. *)
+      apply (proj1 (NoDup_cons_iff h (l1 ++ l2))) in H as [_ Hnd_l1l2].
+      apply (IH Hnd_l1l2) in Hxt.
+      apply Hxt.
+      assumption. } }
+Qed.
+
+(** [wires_region_wf_init]: the initial state satisfies the wires-region
+    normalization invariant (vacuously: there are no allocated wires slots). *)
+Lemma wires_region_wf_init (P : EncParams) (L : Layout) :
+  wires_region_wf (fresh_memory P L).
+Proof.
+  unfold wires_region_wf.
+  split.
+  { (* canonicality: vacuous (no allocated entries). *)
+    intros e He.
+    rewrite fresh_wires_entries_nil in He.
+    exfalso.
+    exact He. }
+  { (* matching: [NoDup nil]. *)
+    unfold wires_region_ends.
+    rewrite fresh_wires_entries_nil.
+    simpl.
+    apply NoDup_nil. }
+Qed.
+
+(** [wires_write_pres_wf]: writing a canonical entry [e] whose two endpoints
+    are **fresh** (not already among the region's endpoints) into slot [s]
+    preserves the wires-region normalization invariant. The slot [s] need not
+    be freshly allocated: if [s] is free, the write is invisible to the entry
+    list; if [s] is allocated and in range, the write replaces the entry at
+    [s] (the old entry's endpoints are discarded and the new entry's fresh
+    endpoints take their place); if [s] is out of range, the write is outside
+    the scanned region and the entry list is unchanged. *)
+Lemma wires_write_pres_wf {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (e : wire_entry P) :
+  wires_region_wf M ->
+  wire_entry_canonical P e ->
+  ~ In (we_a e) (wires_region_ends M) ->
+  ~ In (we_b e) (wires_region_ends M) ->
+  wires_region_wf (wires_write M s e).
+Proof.
+  intros Hwf Hcan Hna Hnb.
+  unfold wires_region_wf in Hwf.
+  unfold wires_region_wf.
+  destruct (inb_nat s (wires_free M)) eqn:Hsfree_bool.
+  { (* [s] is free: the entry list is unchanged by the write. *)
+    assert (Hsfree : In s (wires_free M)).
+    { apply (proj1 (inb_nat_In s (wires_free M))) in Hsfree_bool.
+      exact Hsfree_bool. }
+    split.
+    { intros e' He'.
+      apply (proj1 Hwf).
+      rewrite (wires_region_entries_write_free M s e Hsfree) in He'.
+      exact He'. }
+    { unfold wires_region_ends.
+      rewrite (wires_region_entries_write_free M s e Hsfree).
+      exact (proj2 Hwf). } }
+  { (* [s] is allocated. *)
+    assert (Hsalloc : ~ In s (wires_free M)).
+    { intros Hin.
+      apply (proj2 (inb_nat_In s (wires_free M))) in Hin.
+      rewrite Hsfree_bool in Hin.
+      discriminate Hin. }
+    destruct (Nat.leb (S s) (wires_depth L)) eqn:Hleb.
+    { (* [S s <= wires_depth L], i.e. [s < wires_depth L]: the write
+          replaces the entry at slot [s]. *)
+      assert (Hsdepth : s < wires_depth L).
+      { apply (proj1 (Nat.leb_le (S s) (wires_depth L))) in Hleb. lia. }
+      pose proof (wires_region_entries_aux_write M s e (wires_depth L) Hsdepth Hsalloc) as Hstruct.
+      destruct Hstruct as [l1 [l2 [Heq1 Heq2]]].
+      split.
+      { (* canonicality: every entry in the new list is canonical. *)
+        intros e' He'.
+        unfold wires_region_entries in He'.
+        rewrite Heq2 in He'.
+        apply in_app_or in He'.
+        destruct He' as [He'l1 | He'rest].
+        { (* [e' in l1]: [e'] is in the old entry list. *)
+          apply (proj1 Hwf).
+          unfold wires_region_entries.
+          rewrite Heq1.
+          apply in_or_app.
+          left.
+          assumption. }
+        { (* [e' in e :: l2]. *)
+          destruct He'rest as [He'eq | He'l2].
+          { (* [e' = e]: canonical by hypothesis. *)
+            subst e'.
+            exact Hcan. }
+          { (* [e' in l2]: [e'] is in the old entry list. *)
+            apply (proj1 Hwf).
+            unfold wires_region_entries.
+            rewrite Heq1.
+            apply in_or_app.
+            right.
+            right.
+            assumption. } } }
+      { (* matching: [NoDup] of the new ends list. *)
+        set (f := fun (e' : wire_entry P) => we_a e' :: we_b e' :: nil).
+        set (A := concat (map f l1)).
+        set (C := concat (map f l2)).
+        set (B' := we_a e :: we_b e :: nil).
+        set (B := we_a (mem_wires M s) :: we_b (mem_wires M s) :: nil).
+        unfold wires_region_ends.
+        unfold wires_region_entries.
+        rewrite Heq2.
+        change (NoDup (concat (map f (l1 ++ e :: l2)))).
+        (* Goal: NoDup (concat (map f (l1 ++ e :: l2))). *)
+        assert (Hends : concat (map f (l1 ++ e :: l2)) = A ++ B' ++ C).
+        { rewrite map_app.
+          rewrite map_cons.
+          rewrite concat_app.
+          rewrite concat_cons.
+          cbn [A B' C f].
+          reflexivity. }
+        rewrite Hends.
+        (* Goal: NoDup (A ++ B' ++ C) = NoDup (A ++ (B' ++ C)). *)
+        (* Establish the old ends equation. *)
+        assert (Hends_old : wires_region_ends M = A ++ B ++ C).
+        { unfold wires_region_ends.
+          unfold wires_region_entries.
+          rewrite Heq1.
+          change (concat (map f (l1 ++ (mem_wires M s) :: l2)) = A ++ B ++ C).
+          rewrite map_app.
+          rewrite map_cons.
+          rewrite concat_app.
+          rewrite concat_cons.
+          cbn [A B C f].
+          reflexivity. }
+        (* Extract the old NoDup fact. *)
+        assert (Hnd : NoDup (A ++ B ++ C)).
+        { rewrite <- Hends_old.
+          exact (proj2 Hwf). }
+        (* Prove NoDup (A ++ (B' ++ C)) by NoDup_app. *)
+        apply NoDup_app.
+        { (* NoDup A. *)
+          apply NoDup_app_remove_r in Hnd.
+          exact Hnd. }
+        { (* NoDup (B' ++ C). *)
+          apply NoDup_app.
+          { (* NoDup B'. *)
+            apply NoDup_cons.
+            { (* we_a e notin (we_b e :: nil). *)
+              intros H.
+              destruct H as [Heq | Hnil].
+              { exfalso.
+                assert (Hlt : we_a e < we_b e).
+                { exact (proj1 Hcan). }
+                rewrite <- Heq in Hlt.
+                lia. }
+              { exfalso.
+                exact Hnil. } }
+            { (* NoDup (we_b e :: nil). *)
+              apply NoDup_cons.
+              { intros H. exfalso. exact H. }
+              { apply NoDup_nil. } } }
+          { (* NoDup C. *)
+            apply NoDup_app_remove_l in Hnd.
+            apply NoDup_app_remove_l in Hnd.
+            exact Hnd. }
+          { (* forall a, In a B' -> ~ In a C: the new endpoints are fresh. *)
+            intros x Hx Hx'.
+            destruct Hx as [Hx1 | Hx2].
+            { (* x = we_a e. *)
+              subst x.
+              apply Hna.
+              rewrite Hends_old.
+              apply in_or_app.
+              right.
+              apply in_or_app.
+              right.
+              exact Hx'. }
+            { (* x in (we_b e :: nil). *)
+              destruct Hx2 as [Hx2a | Hx2b].
+              { (* x = we_b e. *)
+                subst x.
+                apply Hnb.
+                rewrite Hends_old.
+                apply in_or_app.
+                right.
+                apply in_or_app.
+                right.
+                exact Hx'. }
+              { (* x in nil: impossible. *)
+                exfalso.
+                exact Hx2b. } } } }
+        { (* forall a, In a A -> ~ In a (B' ++ C). *)
+          intros x Hx Hy.
+          apply in_app_or in Hy.
+          destruct Hy as [HyB | HyC].
+          { (* y in B': the new endpoints are fresh. *)
+            destruct HyB as [HyB1 | HyB2].
+            { (* y = we_a e. *)
+              apply Hna.
+              rewrite Hends_old.
+              apply in_or_app.
+              left.
+              (* Goal: In (we_a e) A; HyB1 : we_a e = x *)
+              rewrite HyB1.
+              exact Hx. }
+            { (* y in (we_b e :: nil). *)
+              destruct HyB2 as [HyB2a | HyB2b].
+              { (* y = we_b e. *)
+                apply Hnb.
+                rewrite Hends_old.
+                apply in_or_app.
+                left.
+                (* Goal: In (we_b e) A; HyB2a : we_b e = x *)
+                rewrite HyB2a.
+                exact Hx. }
+              { (* y in nil: impossible. *)
+                exfalso.
+                exact HyB2b. } } }
+          { (* y in C: A and C are disjoint (old NoDup). *)
+            pose proof (NoDup_app_disjoint A (B ++ C) Hnd x Hx) as Hcontra.
+            (* Hcontra : ~ In x (B ++ C) *)
+            apply Hcontra.
+            (* Goal: In x (B ++ C) *)
+            apply in_or_app.
+            right.
+            exact HyC. } } } }
+    { (* [S s > wires_depth L], i.e. [s >= wires_depth L]: the write is
+          outside the scanned region; the entry list is unchanged. *)
+      assert (Hsdepth : wires_depth L <= s).
+      { assert (Hnot : ~ (S s <= wires_depth L)).
+        { intro H.
+          pose proof (eq_trans (eq_sym (proj2 (Nat.leb_le (S s) (wires_depth L)) H)) Hleb) as Hcontra.
+          discriminate Hcontra. }
+        lia. }
+      split.
+      { intros e' He'.
+        apply (proj1 Hwf).
+        unfold wires_region_entries in *.
+        rewrite (wires_region_entries_aux_write_prefix M s e (wires_depth L) Hsdepth) in He'.
+        exact He'. }
+      { unfold wires_region_ends, wires_region_entries.
+        assert (Haux : wires_region_entries_aux (wires_write M s e) (wires_depth L)
+                   = wires_region_entries_aux M (wires_depth L)).
+        { exact (wires_region_entries_aux_write_prefix M s e (wires_depth L) Hsdepth). }
+        rewrite Haux.
+        exact (proj2 Hwf). } } }
+Qed.
+
+(** [wires_region_wf_matches_math]: the wires-region normalization invariant
+    states the same two properties that the math model of interaction nets
+    expresses as *canonicality* and the *wire-matching invariant*: the
+    region's wire list, viewed as a list of [(a, b)] pairs, satisfies [a < b]
+    for every pair (canonicality) and the flattened list of wire ends has no
+    duplicates (matching). *)
+Lemma wires_region_wf_matches_math {P : EncParams} {L : Layout} (M : Memory P L) :
+  wires_region_wf M ->
+  let ws := map (fun e => (we_a e, we_b e)) (wires_region_entries M) in
+  (forall a b, In (a, b) ws -> a < b)
+  /\ NoDup (concat (map (fun p => fst p :: snd p :: nil) ws)).
+Proof.
+  intro Hwf.
+  unfold wires_region_wf in Hwf.
+  set (ws := map (fun e => (we_a e, we_b e)) (wires_region_entries M)).
+  change ((forall a b, In (a, b) ws -> a < b) /\ NoDup (concat (map (fun p => fst p :: snd p :: nil) ws))).
+  split.
+  { (* canonicality: [a < b] for each pair in [ws]. *)
+    intros a b Hpair.
+    apply (proj1 (in_map_iff _ _ _)) in Hpair.
+    destruct Hpair as [e [Heq Hin]].
+    (* [Heq : (we_a e, we_b e) = (a, b)], [Hin : In e (wires_region_entries M)]. *)
+    assert (Hcan : wire_entry_canonical P e).
+    { apply (proj1 Hwf). assumption. }
+    destruct Hcan as [Hlt _ _].
+    pose proof (f_equal fst Heq) as Ha.
+    pose proof (f_equal snd Heq) as Hb.
+    simpl in Ha, Hb.
+    rewrite Ha, Hb in Hlt.
+    exact Hlt. }
+  { (* matching: [NoDup] of the flattened ends. *)
+    assert (Hends : concat (map (fun p => fst p :: snd p :: nil) ws) = wires_region_ends M).
+    { unfold wires_region_ends, ws.
+      f_equal.
+      exact (eq_trans (map_map _ _ _)
+                      (map_ext _ _ (fun e => eq_refl) _)). }
+    rewrite Hends.
+    exact (proj2 Hwf). }
+Qed.
