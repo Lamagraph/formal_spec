@@ -4043,3 +4043,72 @@ Proof.
     right.
     exact H. }
 Qed.
+
+(**************************************************************************)
+(** ** Active-pairs OOM-detecting unit *)
+
+(** This section defines the **active-pairs OOM-detecting unit** for the
+    active-pairs stack.
+
+    **The active-pairs region.** The active-pairs region is a **stack**
+    (LIFO) of active-pair records ([ap_cell]) over the words
+    [1 .. ap_depth L - 1]. Word 0 is a **reserved head cell** that is
+    **excluded** from the stack (it is not a stack slot). The stack's
+    **capacity** is therefore the number of usable words, [ap_capacity L =
+    ap_depth L - 1] (see [ap_capacity]; the exactness of this subtraction
+    under the intended precondition [ap_depth L >= 1] is [ap_capacity_sane]).
+    The current **stack height** is the field [ap_height M] of the [Memory]
+    bundle (the number of records currently on the stack).
+
+    **Full** ([ap_full]). The stack is **full** exactly when its height
+    reaches the capacity: [ap_full M] holds when [ap_height M =
+    ap_capacity L].
+
+    **OOM-detecting unit** ([oom_ap]). [oom_ap M] is the **computational**
+    OOM-detecting unit for the active-pairs region: it is the boolean
+    [Nat.eqb (ap_height M) (ap_capacity L)], which is [true] exactly when
+    the stack height reaches the capacity (i.e. when [ap_full M] holds).
+    The reflection [oom_ap_iff_full] states this equivalence.
+
+    **Height invariant** ([ap_height_sane]). [ap_height_sane M] holds when
+    the stack height is within the capacity: [ap_height M <= ap_capacity
+    L]. This is the invariant that the stack's push and pop operations
+    maintain.
+
+    **Scope.** This subtask (B1) provides only the OOM-detecting unit
+    ([oom_ap]), the capacity ([ap_capacity]), and the height invariant
+    ([ap_height_sane]). The actual **push** and **pop** operations on the
+    stack are the control logic (B2); they are not defined here. *)
+
+(** [ap_full M] holds when the active-pairs stack of [M] is **full**: its
+    height [ap_height M] has reached the capacity [ap_capacity L] (the
+    number of usable stack words, excluding the reserved head word 0). *)
+Definition ap_full {P : EncParams} {L : Layout} (M : Memory P L) : Prop :=
+  ap_height M = ap_capacity L.
+
+(** [oom_ap M] is the **active-pairs OOM-detecting unit**: the boolean
+    [Nat.eqb (ap_height M) (ap_capacity L)], which is [true] exactly when
+    the stack height reaches the capacity (i.e. when [ap_full M] holds).
+    This is the computational OOM signal for the active-pairs region. *)
+Definition oom_ap {P : EncParams} {L : Layout} (M : Memory P L) : bool :=
+  Nat.eqb (ap_height M) (ap_capacity L).
+
+(** [ap_height_sane M] is the **height invariant** of the active-pairs
+    stack of [M]: the stack height is within the capacity, [ap_height M <=
+    ap_capacity L]. This is the invariant that the stack's push and pop
+    operations (the control logic, B2) maintain. *)
+Definition ap_height_sane {P : EncParams} {L : Layout} (M : Memory P L) : Prop :=
+  ap_height M <= ap_capacity L.
+
+(**************************************************************************)
+(** ** Properties of the active-pairs OOM-detecting unit *)
+
+(** [oom_ap_iff_full]: the active-pairs OOM-detecting unit [oom_ap M] is
+    [true] **iff** the stack is full ([ap_full M] — the height reaches the
+    capacity). This is the reflection of [Nat.eqb] (near-trivial). *)
+Lemma oom_ap_iff_full {P : EncParams} {L : Layout} (M : Memory P L) :
+  oom_ap M = true <-> ap_full M.
+Proof.
+  unfold oom_ap, ap_full.
+  exact (Nat.eqb_eq (ap_height M) (ap_capacity L)).
+Qed.
