@@ -12,22 +12,26 @@
  * depends on [LamaGraph.Arch.Bram] (same layer) and Stdlib, and **never on
  * [INet]** (the dependency direction is acyclic and points downward).
  *
- * **This subtask (S1) contributes the read-only bit primitives** that the
- * agent-encoding field layout (S2) builds on: the IN region is viewed as a
- * stream of bits grouped into [W]-bit words, and [mem_bit] / [bits_get] read
- * individual bits and runs of bits from that stream. Writing bits back
- * ([bits_set]) is **deferred to the converter (B4)** — B1 only *reads* the IN
- * region (type recovery).
+ * **The bit primitives** that the agent-encoding field layout builds on: the
+ * IN region is viewed as a stream of bits grouped into [W]-bit words, and
+ * [mem_bit] / [bits_get] read individual bits and runs of bits from that
+ * stream, while [set_stream_bit] / [bits_set] write them back. [bits_set] is
+ * the **inverse** of [bits_get] (see [bits_set_get]).
  *
  * **Design decisions** (recorded here because the rendered code is the
  * specification):
  * * **(a) Bit-stream view of the IN region.** The IN region is a [mem nat] of
  *   [W]-bit words. A *stream bit index* [i] addresses word [i / W], bit
- *   [i % W] within that word (see [mem_bit]). Bits are ordered **LSB-first**:
+ *   [i mod W] within that word (see [mem_bit]). Bits are ordered **LSB-first**:
  *   bit 0 is the least significant.
- * * **(b) Read-only in B1.** B1 defines only the read primitives
- *   ([mem_bit], [bits_get]); the writer ([bits_set]) is the converter's (B4)
- *   job, since B1's use of the IN region is type recovery (reading).
+ * * **(b) Read and write primitives.** The read primitives ([mem_bit],
+ *   [bits_get]) recover bits and runs of bits from the IN region (type
+ *   recovery); the write primitives ([set_stream_bit], [bits_set]) place bits
+ *   and runs of bits back. [bits_set] is the inverse of [bits_get]: writing a
+ *   run and reading it back yields the written value masked to the run's
+ *   length. The bit-level writer [bits_set] is defined here (rather than in
+ *   the converter) because the reducer needs it to write agents and rewire
+ *   port fields.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -76,12 +80,48 @@ Definition mem_bit (m : mem nat) (W : nat) (i : nat) : bool :=
     l) then 2 ^ l else 0)] — the [l]-th bit of the result is stream bit
     [start + l], shifted up by [2 ^ l].
 
-    **Writing** a run of bits back into the region ([bits_set]) is **deferred
-    to the converter (B4)**: B1 only *reads* the IN region (type recovery). *)
+    [bits_set] (below) is the **inverse** of [bits_get]: it writes a run of
+    bits back into the region, and [bits_get (bits_set m W start len v) W start
+    len = v mod 2 ^ len] (see [bits_set_get]). *)
 Fixpoint bits_get (m : mem nat) (W : nat) (start : nat) (len : nat) : nat :=
   match len with
   | O => O
   | S l => bits_get m W start l + (if mem_bit m W (start + l) then 2 ^ l else O)
+  end.
+
+(** [set_stream_bit m W i b] is the memory obtained from [m] by setting the
+    **single stream bit** at index [i] to [b]: stream bit [i] (bit [i mod W]
+    of word [i / W]) becomes [b], and every other stream bit is unchanged. It
+    is the single-bit building block that [bits_set] composes. The word update
+    is a [mem_update] of word [i / W] with bit [i mod W] set (when [b = true])
+    or cleared (when [b = false]) via [Nat.setbit] / [Nat.clearbit]. *)
+Definition set_stream_bit (m : mem nat) (W : nat) (i : nat) (b : bool) : mem nat :=
+  mem_update nat m (i / W)
+    (if b then Nat.setbit (m (i / W)) (i mod W)
+     else Nat.clearbit (m (i / W)) (i mod W)).
+
+(** [bits_set m W start len v] is the memory obtained from [m] by writing the
+    **run of [len] stream bits** starting at stream index [start] to the bits
+    of [v], **LSB-first**: for each [l < len], stream bit [start + l] is set to
+    bit [l] of [v] ([Nat.testbit v l]), and every stream bit outside
+    [start .. start+len-1] is unchanged. It is the **inverse** of [bits_get]:
+    reading back the written run yields the written value masked to [len] bits
+    ([bits_set_get]).
+
+    The construction mirrors [bits_get] by induction on [len]:
+    [bits_set m W start 0 v = m], and [bits_set m W start (S l) v] first sets
+    the top stream bit [start + l] to [Nat.testbit v l] (via [set_stream_bit]),
+    then writes the low [l] bits ([v mod 2 ^ l]) into the run
+    [start .. start+l-1] (the recursive call). Thus the set of stream bits
+    modified is exactly [start .. start+len-1].
+
+    The word width [W] is assumed **positive** ([W > 0]) in the lemmas that
+    divide by [W] (the stream-bit-to-word/bit decomposition is well-defined
+    only then); the definition itself is total for any [W]. *)
+Fixpoint bits_set (m : mem nat) (W : nat) (start : nat) (len : nat) (v : nat) : mem nat :=
+  match len with
+  | O => m
+  | S l => bits_set (set_stream_bit m W (start + l) (Nat.testbit v l)) W start l (v mod 2 ^ l)
   end.
 
 (**************************************************************************)
@@ -89,8 +129,10 @@ Fixpoint bits_get (m : mem nat) (W : nat) (start : nat) (len : nat) : nat :=
 
 (* ------------------------------------------------------------------ *)
 (* Local proof helpers. These are standard facts about [Nat.testbit]
-   (number-first, index-second) and powers of two, used only to discharge the
-   obligations in [bits_get_range] / [bits_get_bit] below. They are [Local]
+   (number-first, index-second), [Nat.setbit] / [Nat.clearbit], and powers of
+   two, used only to discharge the obligations in the bit-primitive lemmas
+   below ([bits_get_range] / [bits_get_bit] / [bits_set_get] /
+   [bits_set_outside] / [bits_set_idem] / [bits_set_range]). They are [Local]
    because they are proof scaffolding, not part of the module's public API. *)
 
 (* [div2_lt]: halving a number strictly below [2*b] lands strictly below [b].
@@ -264,6 +306,30 @@ Proof.
   }
 Qed.
 
+(* [pow2_pos]: [2^n] is strictly positive for every [n]. Discharges the
+    [c <> 0] side-conditions of [Nat.mod_add] / [Nat.div_add] /
+    [Nat.mod_mul_r] when the modulus or divisor is a power of two. Shared by
+    the bit-primitive lemmas below and the agent-encoding lemmas further
+    down (hoisted here so both sections can reuse it). *)
+Local Lemma pow2_pos (n : nat) : 0 < 2 ^ n.
+Proof.
+  induction n.
+  - simpl. lia.
+  - assert (Hp : 2 ^ S n = 2 * 2 ^ n) by (apply Nat.pow_succ_r; lia).
+    rewrite Hp.
+    apply Nat.mul_pos_pos; [lia | assumption].
+Qed.
+
+(* [pow2_neq_0]: [2^n <> 0] — the [c <> 0] side-condition form of
+    [pow2_pos]. *)
+Local Lemma pow2_neq_0 (n : nat) : 2 ^ n <> 0.
+Proof.
+  intro H0.
+  assert (Hpos : 0 < 2 ^ n) by apply pow2_pos.
+  rewrite H0 in Hpos.
+  lia.
+Qed.
+
 (* ------------------------------------------------------------------ *)
 
 (** Extracting zero bits yields zero: [bits_get m W start 0 = 0]. *)
@@ -358,6 +424,566 @@ Proof.
   }
 Qed.
 
+(* ------------------------------------------------------------------ *)
+(* Local proof helpers for the bit-level writer [bits_set]. Standard facts
+   about [Nat.setbit] / [Nat.clearbit] / [Nat.testbit] used only to discharge
+   the obligations of the [bits_set_*] lemmas below. [Local]: proof
+   scaffolding, not part of the module's public API. *)
+
+(* [set_stream_bit_target]: setting stream bit [i] to [b] makes stream bit
+   [i] equal to [b]. *)
+Local Lemma set_stream_bit_target (m : mem nat) (W i : nat) (b : bool) :
+  mem_bit (set_stream_bit m W i b) W i = b.
+Proof.
+  unfold set_stream_bit, mem_bit, mem_update.
+  destruct b.
+  { (* [b = true]. Reduce the [mem_update]'s [if] (its guard is
+       [Nat.eqb (i / W) (i / W) = true]) so the [Nat.setbit] subterm is exposed. *)
+    assert (Heq : Nat.eqb (i / W) (i / W) = true).
+    { now (apply (proj2 (Nat.eqb_eq _ _)); reflexivity). }
+    rewrite Heq.
+    simpl.
+    rewrite (Nat.setbit_eqb (m (i / W)) (i mod W) (i mod W)).
+    assert (Heq2 : (i mod W =? i mod W) = true).
+    { now (apply (proj2 (Nat.eqb_eq _ _)); reflexivity). }
+    rewrite Heq2.
+    simpl.
+    reflexivity. }
+  { (* [b = false]. *)
+    assert (Heq : Nat.eqb (i / W) (i / W) = true).
+    { now (apply (proj2 (Nat.eqb_eq _ _)); reflexivity). }
+    rewrite Heq.
+    simpl.
+    rewrite (Nat.clearbit_eqb (m (i / W)) (i mod W) (i mod W)).
+    assert (Heq2 : (i mod W =? i mod W) = true).
+    { now (apply (proj2 (Nat.eqb_eq _ _)); reflexivity). }
+    rewrite Heq2.
+    simpl.
+    (* Goal: [X && false = false]; [simpl] leaves [X && false] stuck on [X],
+       so case-split on it. *)
+    destruct (Nat.testbit (m (i / W)) (i mod W)).
+    - simpl. reflexivity.
+    - simpl. reflexivity. }
+Qed.
+
+(* [set_stream_bit_other]: setting stream bit [i] leaves every other stream
+   bit [j <> i] unchanged. *)
+Local Lemma set_stream_bit_other (m : mem nat) (W i j : nat) (b : bool) :
+  j <> i -> mem_bit (set_stream_bit m W i b) W j = mem_bit m W j.
+Proof.
+  intros Hne.
+  unfold set_stream_bit, mem_bit, mem_update.
+  (* [simpl] beta-reduces the [mem_update] lambda so the [Nat.eqb (j / W)
+     (i / W)] guard is a direct subterm of the goal. *)
+  simpl.
+  destruct (Nat.eqb (j / W) (i / W)) eqn:Hword.
+  { (* [Hword = true]: same word, [j / W = i / W]. Then [j mod W <> i mod W]
+       (else [j = i], contradicting [Hne]). *)
+    assert (Hword_eq : j / W = i / W).
+    { exact (proj1 (Nat.eqb_eq (j / W) (i / W)) Hword). }
+    assert (Hbit : j mod W <> i mod W).
+    { intros Hbm.
+      assert (Heqj : j = W * (j / W) + j mod W) by exact (Nat.div_mod_eq j W).
+      assert (Heqi : i = W * (i / W) + i mod W) by exact (Nat.div_mod_eq i W).
+      rewrite Hword_eq in Heqj.
+      rewrite Hbm in Heqj.
+      rewrite <- Heqi in Heqj.
+      apply Hne in Heqj.
+      exact Heqj. }
+    destruct b.
+    { (* [b = true]. *)
+      simpl.
+      rewrite (Nat.setbit_eqb (m (i / W)) (i mod W) (j mod W)).
+      assert (Hneq : (i mod W =? j mod W) = false).
+      { destruct (Nat.eqb (i mod W) (j mod W)) eqn:Hqb.
+        - apply (proj1 (Nat.eqb_eq (i mod W) (j mod W))) in Hqb.
+          symmetry in Hqb.
+          apply Hbit in Hqb.
+          exfalso.
+          exact Hqb.
+        - reflexivity. }
+      rewrite Hneq.
+      simpl.
+      rewrite Hword_eq.
+      reflexivity. }
+    { (* [b = false]. *)
+      simpl.
+      rewrite (Nat.clearbit_eqb (m (i / W)) (i mod W) (j mod W)).
+      assert (Hneq : (i mod W =? j mod W) = false).
+      { destruct (Nat.eqb (i mod W) (j mod W)) eqn:Hqb.
+        - apply (proj1 (Nat.eqb_eq (i mod W) (j mod W))) in Hqb.
+          symmetry in Hqb.
+          apply Hbit in Hqb.
+          exfalso.
+          exact Hqb.
+        - reflexivity. }
+      rewrite Hneq.
+      simpl.
+      rewrite Hword_eq.
+      (* Goal: [X = X && true]; [simpl] leaves [X && true] stuck on [X], so
+         case-split on it. *)
+      destruct (Nat.testbit (m (i / W)) (j mod W)).
+      - simpl. reflexivity.
+      - simpl. reflexivity. } }
+  { (* [Hword = false]: different words, the [else] branch [m (j / W)]; the
+       bit is unchanged. *)
+    simpl.
+    reflexivity. }
+Qed.
+
+(* [mod_pow_succ]: [v mod 2^(S l)] splits into the low [l] bits ([v mod 2^l])
+   plus the [l]-th bit of [v] shifted up by [2^l]:
+   [v mod (2 * 2^l) = v mod 2^l + (if testbit v l then 2^l else 0)]. The
+   [l]-th bit of [v] is the parity of [v / 2^l]. Closes the [bits_set_get]
+   round-trip. *)
+Local Lemma mod_pow_succ (v l : nat) :
+  v mod (2 * 2 ^ l) = v mod 2 ^ l + (if Nat.testbit v l then 2 ^ l else 0).
+Proof.
+  rewrite <- Nat.mul_comm.
+  assert (H2 : 2 <> 0) by lia.
+  rewrite (Nat.mod_mul_r v (2 ^ l) 2 (pow2_neq_0 l) H2).
+  rewrite <- (Nat.testbit_spec' v l).
+  destruct (Nat.testbit v l).
+  { (* [testbit v l = true]: the [l]-th bit contributes [2^l]. *)
+    simpl.
+    rewrite Nat.mul_1_r.
+    reflexivity. }
+  { (* [testbit v l = false]: the [l]-th bit contributes [0]. *)
+    simpl.
+    rewrite Nat.mul_0_r.
+    reflexivity. }
+Qed.
+
+ (* [pow2_le]: powers of two are monotone in the exponent:
+    [a <= b -> 2^a <= 2^b]. Stdlib has no pow-monotonicity lemma, so this
+    small fact is proved locally. *)
+ Local Lemma pow2_ge_1 (k : nat) : 1 <= 2 ^ k.
+Proof.
+  induction k as [|k IHk]; simpl.
+  { lia. }
+  { (* [2^(S k) = 2 * 2^k >= 2^k >= 1]. *)
+    change (2 ^ (S k)) with (2 * 2 ^ k).
+    assert (H1 : 2 ^ k <= 2 * 2 ^ k) by lia.
+    apply (Nat.le_trans 1 (2 ^ k) (2 * 2 ^ k)).
+    - exact IHk.
+    - exact H1. }
+Qed.
+
+Local Lemma pow2_le (a b : nat) : a <= b -> 2 ^ a <= 2 ^ b.
+Proof.
+  intro Hab.
+  (* [b = a + (b - a)], so [2^b = 2^a * 2^(b - a)] with [2^(b - a) >= 1]. *)
+  assert (Hb : b = a + (b - a)).
+  { lia. }
+  rewrite Hb.
+  rewrite (Nat.pow_add_r 2 a (b - a)).
+  (* Goal: [2^a <= 2^a * 2^(b - a)]; since [2^(b - a) >= 1],
+     [2^a * 2^(b - a) >= 2^a * 1 = 2^a]. *)
+  assert (H1 : 1 <= 2 ^ (b - a)) by (apply pow2_ge_1).
+  assert (H2 : 1 * 2 ^ a <= 2 ^ (b - a) * 2 ^ a).
+  { exact (Nat.mul_le_mono_r 1 (2 ^ (b - a)) (2 ^ a) H1). }
+  rewrite Nat.mul_1_l in H2.
+  rewrite <- Nat.mul_comm in H2.
+  exact H2.
+Qed.
+
+ (* [testbit_ge_lt]: a number below [2^W] has no bits at or above [W]:
+    [a < 2^W -> W <= j -> testbit a j = false]. Generalizes [testbit_lt]
+    from the single position [W] to all positions [j >= W]. *)
+ Local Lemma testbit_ge_lt (a W j : nat) :
+   a < 2 ^ W -> W <= j -> Nat.testbit a j = false.
+ Proof.
+   intros Hlt Hle.
+   apply testbit_lt.
+   exact (Nat.lt_le_trans a (2 ^ W) (2 ^ j) Hlt (pow2_le W j Hle)).
+ Qed.
+
+  (* [lt_pow2_testbit]: the converse of [testbit_ge_lt]: if every bit of [n]
+     at or above [W] is clear, then [n < 2^W]. For [n <> 0] this is
+     [Nat.log2_lt_pow2] plus the observation that [log2 n < W]: if
+     [W <= log2 n], then bit [log2 n] of [n] is both true
+     ([Nat.bit_log2]) and false ([Hhigh]). *)
+  Local Lemma lt_pow2_testbit (n W : nat) :
+    (forall j : nat, W <= j -> Nat.testbit n j = false) -> n < 2 ^ W.
+  Proof.
+    intros Hhigh.
+    destruct (Nat.eqb n 0) eqn:Hq.
+    { (* [n = 0]: [0 < 2^W]. *)
+      apply (proj1 (Nat.eqb_eq n 0)) in Hq.
+      subst n.
+      exact (pow2_pos W). }
+    { (* [n <> 0]. *)
+      assert (Hne : n <> 0).
+      { intro H.
+        assert (Ht : (n =? 0) = true).
+        { apply (proj2 (Nat.eqb_eq n 0)).
+          exact H. }
+        rewrite Ht in Hq.
+        discriminate Hq. }
+      assert (Hpos : 0 < n) by lia.
+      apply (proj2 (Nat.log2_lt_pow2 n W Hpos)).
+      destruct (Nat.log2 n <? W) eqn:Hq2.
+      { (* [log2 n < W]: done. *)
+        apply (proj1 (Nat.ltb_lt (Nat.log2 n) W)).
+        exact Hq2. }
+      { (* [W <= log2 n]: bit [log2 n] of [n] is both true and false. *)
+        assert (Hle : W <= Nat.log2 n).
+        { apply (proj1 (Nat.ltb_ge (Nat.log2 n) W)).
+          exact Hq2. }
+        assert (Hb : Nat.testbit n (Nat.log2 n) = true).
+        { apply Nat.bit_log2.
+          exact Hne. }
+        specialize (Hhigh (Nat.log2 n) Hle).
+        rewrite Hhigh in Hb.
+        discriminate Hb. } }
+  Qed.
+
+(* [mod_lt]: the remainder of [a mod b] is bounded by [b]. *)
+Local Lemma mod_lt (a b : nat) : 0 < b -> a mod b < b.
+Proof.
+  intro Hb.
+  assert (H : 0 <= a mod b < b) by (apply Nat.mod_bound_pos; [apply Nat.le_0_l | assumption]).
+  exact (proj2 H).
+Qed.
+
+(* [bits_set_agree]: two memories that agree outside the write region
+   [start .. start+l-1] produce [bits_set] results that agree everywhere.
+   The "extensionality" step for [bits_set_idem]: writing the same value [v1]
+   into the same region of two memories that match outside the region yields
+   memories that match everywhere (inside the region both hold [v1]'s bits,
+   outside both are unchanged). *)
+Local Lemma bits_set_agree (m1 m2 : mem nat) (W start l : nat) (v1 : nat) :
+  (forall i, i < start \/ i >= start + l -> mem_bit m1 W i = mem_bit m2 W i) ->
+  forall i, mem_bit (bits_set m1 W start l v1) W i = mem_bit (bits_set m2 W start l v1) W i.
+Proof.
+  revert v1 m2 m1.
+  induction l as [|l' IHl']; intros v1 m2 m1 Hagree i.
+  { (* [l = 0]: [bits_set m W start 0 v1 = m]; the premise covers all [i]
+       (since [i < start \/ i >= start] is a tautology). *)
+    simpl.
+    destruct (Nat.lt_ge_cases i start) as [Hlt | Hge].
+    { exact (Hagree i (or_introl Hlt)). }
+    { exact (Hagree i (ltac:(lia))). } }
+  { (* [l = S l']. *)
+    simpl.
+    set (m1' := set_stream_bit m1 W (start + l') (Nat.testbit v1 l')).
+    set (m2' := set_stream_bit m2 W (start + l') (Nat.testbit v1 l')).
+    change (mem_bit (bits_set m1' W start l' (v1 mod 2 ^ l')) W i
+          = mem_bit (bits_set m2' W start l' (v1 mod 2 ^ l')) W i).
+    (* [m1'] and [m2'] agree outside [start .. start+l'-1]. *)
+    assert (Hagree' : forall j, j < start \/ j >= start + l' -> mem_bit m1' W j = mem_bit m2' W j).
+    { intros j Hout.
+      change (mem_bit (set_stream_bit m1 W (start + l') (Nat.testbit v1 l')) W j
+            = mem_bit (set_stream_bit m2 W (start + l') (Nat.testbit v1 l')) W j).
+      destruct Hout as [Hlt | Hge].
+      { (* [j < start]: [j <> start + l']; both sides reduce to [m1]/[m2]. *)
+        assert (Hne : j <> start + l').
+        { intros Heq.
+          rewrite Heq in Hlt.
+          lia. }
+        rewrite (set_stream_bit_other _ _ _ _ _ Hne).
+        rewrite (set_stream_bit_other _ _ _ _ _ Hne).
+        exact (Hagree j (or_introl Hlt)). }
+      { (* [j >= start + l']. *)
+        destruct (Nat.eqb j (start + l')) eqn:Heq.
+        { (* [j = start + l']: both sides are [testbit v1 l']. *)
+          apply (proj1 (Nat.eqb_eq j (start + l'))) in Heq.
+          subst j.
+          rewrite (set_stream_bit_target _ _ _ _).
+          rewrite (set_stream_bit_target _ _ _ _).
+          reflexivity. }
+        { (* [j <> start + l']. *)
+          assert (Hne : j <> start + l').
+          { intros Heqj.
+            assert (Ht : (j =? start + l') = true).
+            { apply (proj2 (Nat.eqb_eq j (start + l'))).
+              exact Heqj. }
+            rewrite Ht in Heq.
+            discriminate Heq. }
+          rewrite (set_stream_bit_other _ _ _ _ _ Hne).
+          rewrite (set_stream_bit_other _ _ _ _ _ Hne).
+          (* [j >= start + l'] and [j <> start + l'] give [j >= start + S l']. *)
+          assert (Hge' : j >= start + S l').
+          { rewrite Nat.add_succ_r.
+            apply (proj2 (Nat.le_neq (start + l') j)).
+            split.
+            - exact Hge.
+            - exact (Nat.neq_sym j (start + l') Hne). }
+          exact (Hagree j (or_intror Hge')). } } }
+    apply (IHl' (v1 mod 2 ^ l') m2' m1' Hagree').
+  }
+Qed.
+
+(* [setbit_lt_pow2]: setting a bit below [W] of a word below [2^W] keeps it
+   below [2^W] (the set bit is within the word width, so no bit at or above
+   position [W] is introduced). *)
+Local Lemma setbit_lt_pow2 (a n W : nat) :
+  a < 2 ^ W -> n < W -> Nat.setbit a n < 2 ^ W.
+Proof.
+  intros Ha Hn.
+  apply lt_pow2_testbit.
+  intros j HjW.
+  rewrite (Nat.setbit_eqb a n j).
+  (* [(n =? j) = false] since [n < W <= j]. *)
+  assert (Hne : (n =? j) = false).
+  { destruct (Nat.eqb n j) eqn:Hq.
+    { apply (proj1 (Nat.eqb_eq n j)) in Hq.
+      exfalso.
+      lia. }
+    { reflexivity. } }
+  rewrite Hne.
+  (* [Nat.testbit a j = false] by [testbit_ge_lt]. *)
+  rewrite (testbit_ge_lt a W j Ha HjW).
+  simpl.
+  reflexivity.
+Qed.
+
+(* [clearbit_lt_pow2]: clearing a bit of a word below [2^W] keeps it below
+   [2^W] (clearing a bit can only clear bits, never set a high one). *)
+Local Lemma clearbit_lt_pow2 (a n W : nat) :
+  a < 2 ^ W -> n < W -> Nat.clearbit a n < 2 ^ W.
+Proof.
+  intros Ha Hn.
+  apply lt_pow2_testbit.
+  intros j HjW.
+  rewrite (Nat.clearbit_eqb a n j).
+  (* [(n =? j) = false] since [n < W <= j], so [negb (n =? j) = true]. *)
+  assert (Hne : (n =? j) = false).
+  { destruct (Nat.eqb n j) eqn:Hq.
+    { apply (proj1 (Nat.eqb_eq n j)) in Hq.
+      exfalso.
+      lia. }
+    { reflexivity. } }
+  rewrite Hne.
+  (* [Nat.testbit a j = false] by [testbit_ge_lt]; [false && true = false]. *)
+  rewrite (testbit_ge_lt a W j Ha HjW).
+  simpl.
+  reflexivity.
+Qed.
+
+(* [set_stream_bit_range]: a single-bit write preserves the word-width bound:
+   if every word of [m] is below [2^W], so is every word of
+   [set_stream_bit m W i b] (only bit [i mod W < W] of word [i / W] is
+   flipped). *)
+Local Lemma set_stream_bit_range (m : mem nat) (W i : nat) (b : bool) :
+  0 < W -> (forall w, m w < 2 ^ W) -> forall w, (set_stream_bit m W i b) w < 2 ^ W.
+Proof.
+  intros HW Hbound w.
+  unfold set_stream_bit, mem_update.
+  simpl.
+  destruct (Nat.eqb w (i / W)) eqn:Hword.
+  { (* [w = i / W]: the word is updated; only bit [i mod W < W] is flipped. *)
+    apply (proj1 (Nat.eqb_eq w (i / W))) in Hword.
+    subst w.
+    assert (Hbit : i mod W < W).
+    { apply mod_lt.
+      assumption. }
+    destruct b.
+    { (* [b = true]: [Nat.setbit (m (i/W)) (i mod W) < 2^W]. *)
+      apply (setbit_lt_pow2 (m (i / W)) (i mod W) W).
+      { exact (Hbound (i / W)). }
+      { assumption. } }
+    { (* [b = false]: [Nat.clearbit (m (i/W)) (i mod W) < 2^W]. *)
+      apply (clearbit_lt_pow2 (m (i / W)) (i mod W) W).
+      { exact (Hbound (i / W)). }
+      { assumption. } } }
+  { (* [w <> i / W]: the word is untouched. *)
+    exact (Hbound w). }
+Qed.
+
+(* ------------------------------------------------------------------ *)
+
+(** Writing a run never touches a stream bit outside the run: if
+    [i < start] or [i >= start + len], then
+    [mem_bit (bits_set m W start len v) W i = mem_bit m W i]. This is the
+    "no side effects outside the write region" guarantee that makes
+    [bits_set] a localized update. *)
+Lemma bits_set_outside (m : mem nat) (W start len i : nat) (v : nat) :
+  (i < start \/ i >= start + len) -> mem_bit (bits_set m W start len v) W i = mem_bit m W i.
+Proof.
+  revert v.
+  revert m.
+  induction len as [|l IHl]; intros m v Hout.
+  { (* [len = 0]: [bits_set m W start 0 v = m]. *)
+    simpl.
+    reflexivity. }
+  { (* [len = S l]: [bits_set m W start (S l) v = bits_set m' W start l v']
+       with [m' = set_stream_bit m W (start+l) (testbit v l)],
+       [v' = v mod 2^l]. *)
+    simpl.
+    set (m' := set_stream_bit m W (start + l) (Nat.testbit v l)).
+    set (v' := v mod 2 ^ l).
+    change (mem_bit (bits_set m' W start l v') W i = mem_bit m W i).
+    destruct Hout as [Hlt | Hge].
+    { (* [i < start]: IH applies to [m']/[v'] (premise [i < start]);
+         [i <> start + l]. *)
+      assert (Hne : i <> start + l).
+      { intros Heq.
+        rewrite Heq in Hlt.
+        lia. }
+      rewrite (IHl m' v' (or_introl Hlt)).
+      change (mem_bit (set_stream_bit m W (start + l) (Nat.testbit v l)) W i
+            = mem_bit m W i).
+      rewrite (set_stream_bit_other _ _ _ _ _ Hne).
+      reflexivity. }
+    { (* [i >= start + S l]: IH applies (premise [i >= start + l]);
+         [i <> start + l]. *)
+      assert (Hge' : i >= start + l) by lia.
+      assert (Hne : i <> start + l).
+      { intros Heq.
+        rewrite Heq in Hge.
+        lia. }
+      rewrite (IHl m' v' (or_intror Hge')).
+      change (mem_bit (set_stream_bit m W (start + l) (Nat.testbit v l)) W i
+            = mem_bit m W i).
+      rewrite (set_stream_bit_other _ _ _ _ _ Hne).
+      reflexivity. } }
+Qed.
+
+(** Reading back a written run yields the written value masked to the run's
+    length: [bits_get (bits_set m W start len v) W start len = v mod 2^len].
+    This is the **round-trip** (inverse) property: [bits_set] is the inverse
+    of [bits_get] on the written region. *)
+Lemma bits_set_get (m : mem nat) (W start len : nat) (v : nat) :
+  bits_get (bits_set m W start len v) W start len = v mod 2 ^ len.
+Proof.
+  revert v.
+  revert m.
+  induction len as [|l IHl]; intros m v.
+  { (* [len = 0]: both sides [0] ([2^0 = 1], [v mod 1 = 0]). *)
+    rewrite (Nat.pow_0_r 2).
+    rewrite Nat.mod_1_r.
+    simpl.
+    reflexivity. }
+  { (* [len = S l]: [bits_set m W start (S l) v = bits_set m' W start l v']
+       with [m' = set_stream_bit m W (start+l) (testbit v l)],
+       [v' = v mod 2^l]. *)
+    simpl.
+    (* LOW part: [bits_get (bits_set m' W start l v') W start l = v' mod 2^l]
+       by IH. *)
+    rewrite (IHl (set_stream_bit m W (start + l) (Nat.testbit v l)) (v mod 2 ^ l)).
+    (* [(v mod 2^l) mod 2^l = v mod 2^l] since [v mod 2^l < 2^l]. *)
+    rewrite (Nat.mod_small (v mod 2 ^ l) (2 ^ l)
+                 (mod_lt v (2 ^ l) (pow2_pos l))).
+    (* TOP part: the recursive [bits_set m' W start l v'] writes into
+       [start .. start+l-1], which excludes [start+l]; so the top bit is
+       unchanged by the recursion. *)
+    rewrite (bits_set_outside (set_stream_bit m W (start + l) (Nat.testbit v l)) W start l (start + l) (v mod 2 ^ l) (ltac:(lia))).
+    (* [mem_bit (set_stream_bit m W (start+l) (testbit v l)) W (start+l) =
+       testbit v l]. *)
+    rewrite (set_stream_bit_target m W (start + l) (Nat.testbit v l)).
+    (* Goal: [v mod 2^l + (if testbit v l then 2^l else 0) = v mod 2^(S l)];
+       [simpl] reduced the RHS to [v mod (2^l + (2^l + 0))], which is
+       convertible to [v mod (2 * 2^l)]. *)
+    change (v mod 2 ^ l + (if Nat.testbit v l then 2 ^ l else 0)
+          = v mod (2 * 2 ^ l)).
+    (* [v mod (2 * 2^l) = v mod 2^l + (if testbit v l then 2^l else 0)] by
+       [mod_pow_succ]. *)
+    rewrite (mod_pow_succ v l).
+    reflexivity. }
+Qed.
+
+(** Writing the same run twice is idempotent, pointwise: for every stream bit
+    [i], [mem_bit (bits_set (bits_set m W start len v) W start len v) W i =
+    mem_bit (bits_set m W start len v) W i]. Writing a run is a fixed point:
+    the second write changes nothing. This is the form consumed by the
+    reducer-correctness proofs (which reason about decoded bits, not memory
+    identity). *)
+Lemma bits_set_idem (m : mem nat) (W start len i : nat) (v : nat) :
+  mem_bit (bits_set (bits_set m W start len v) W start len v) W i = mem_bit (bits_set m W start len v) W i.
+Proof.
+  induction len as [|l IHl].
+  { (* [len = 0]: [bits_set m W start 0 v = m]. *)
+    intros.
+    simpl.
+    reflexivity. }
+  { (* [len = S l]. *)
+    simpl.
+    set (m1 := set_stream_bit m W (start + l) (Nat.testbit v l)).
+    set (v1 := v mod 2 ^ l).
+    set (m2 := bits_set m1 W start l v1).
+    set (m3 := set_stream_bit m2 W (start + l) (Nat.testbit v l)).
+    (* [bits_set m W start (S l) v = m2] and
+       [bits_set m2 W start (S l) v = bits_set m3 W start l v1]. *)
+    change (mem_bit (bits_set m3 W start l v1) W i = mem_bit m2 W i).
+    (* [m3] and [m1] agree outside [start .. start+l-1]. *)
+    assert (Hagree : forall j, j < start \/ j >= start + l -> mem_bit m3 W j = mem_bit m1 W j).
+    { intros j Hout.
+      change (mem_bit (set_stream_bit m2 W (start + l) (Nat.testbit v l)) W j
+            = mem_bit (set_stream_bit m W (start + l) (Nat.testbit v l)) W j).
+      destruct Hout as [Hlt | Hge].
+      { (* [j < start]: [j <> start + l]. *)
+        assert (Hne : j <> start + l).
+        { intros Heq.
+          rewrite Heq in Hlt.
+          lia. }
+        (* [mem_bit m3 W j = mem_bit m2 W j]. *)
+        rewrite (set_stream_bit_other _ _ _ _ _ Hne).
+        (* [mem_bit m2 W j = mem_bit m1 W j] by [bits_set_outside] on [m2]. *)
+        change (mem_bit (bits_set m1 W start l v1) W j = mem_bit m1 W j).
+        rewrite (bits_set_outside m1 W start l j v1 (or_introl Hlt)).
+        (* [mem_bit m1 W j = mem_bit m1 W j]. *)
+        reflexivity. }
+      { (* [j >= start + l]. *)
+        destruct (Nat.eqb j (start + l)) eqn:Heq.
+        { (* [j = start + l]: both sides are [testbit v l]. *)
+          apply (proj1 (Nat.eqb_eq j (start + l))) in Heq.
+          subst j.
+          rewrite (set_stream_bit_target _ _ _ _).
+          rewrite (set_stream_bit_target _ _ _ _).
+          reflexivity. }
+        { (* [j <> start + l]. *)
+          assert (Hne : j <> start + l).
+          { intros Heqj.
+            assert (Ht : (j =? start + l) = true).
+            { apply (proj2 (Nat.eqb_eq j (start + l))).
+              exact Heqj. }
+            rewrite Ht in Heq.
+            discriminate Heq. }
+          (* [mem_bit m3 W j = mem_bit m2 W j]. *)
+          rewrite (set_stream_bit_other _ _ _ _ _ Hne).
+          (* [mem_bit m2 W j = mem_bit m1 W j] by [bits_set_outside] on [m2]. *)
+          change (mem_bit (bits_set m1 W start l v1) W j = mem_bit m1 W j).
+          rewrite (bits_set_outside m1 W start l j v1 (or_intror Hge)).
+          (* [mem_bit m1 W j = mem_bit m1 W j]. *)
+          reflexivity. } } }
+    (* [bits_set_agree]: [m3] and [m1] agree outside the region, so the
+       [bits_set] results agree everywhere. *)
+    apply (bits_set_agree m3 m1 W start l v1 Hagree).
+  }
+Qed.
+
+(** Writing bits never overflows the word width: if [0 < W], [v < 2^len], and
+    every word of [m] is below [2^W], then every word of
+    [bits_set m W start len v] is below [2^W]. Only bits at positions [< W]
+    within each word are flipped, so no word gains a bit at or above position
+    [W]. *)
+Lemma bits_set_range (m : mem nat) (W start len : nat) (v : nat) :
+  0 < W -> v < 2 ^ len -> (forall w, m w < 2 ^ W) -> forall w, (bits_set m W start len v) w < 2 ^ W.
+Proof.
+  revert v.
+  revert m.
+  induction len as [|l IHl]; intros m v HW Hv Hbound w.
+  { (* [len = 0]: [bits_set m W start 0 v = m]. *)
+    simpl.
+    exact (Hbound w). }
+  { (* [len = S l]. *)
+    simpl.
+    (* [set_stream_bit m W (start+l) (testbit v l)] preserves the bound. *)
+    assert (Hsbr : forall w, (set_stream_bit m W (start + l) (Nat.testbit v l)) w < 2 ^ W).
+    { apply (set_stream_bit_range m W (start + l) (Nat.testbit v l)).
+      { assumption. }
+      { assumption. } }
+    (* The recursive [bits_set ... l (v mod 2^l)] preserves the bound by IH;
+       its value premise [v mod 2^l < 2^l] follows from [mod_lt]. *)
+    assert (Hvl : v mod 2 ^ l < 2 ^ l).
+    { apply mod_lt.
+      apply pow2_pos. }
+    apply (IHl (set_stream_bit m W (start + l) (Nat.testbit v l)) (v mod 2 ^ l)).
+    { assumption. }
+    { exact Hvl. }
+    { exact Hsbr. } }
+Qed.
 
 (**************************************************************************)
 (** ** Agent encoding *)
@@ -548,14 +1174,6 @@ Definition ref_type (P : EncParams) (pf : port_field P) : option nat :=
     the lemmas below. They are [Local] because they are proof scaffolding,
     not part of the module's public API. *)
 
-(* [mod_lt]: the remainder of [a mod b] is bounded by [b]. *)
-Local Lemma mod_lt (a b : nat) : 0 < b -> a mod b < b.
-Proof.
-  intro Hb.
-  assert (H : 0 <= a mod b < b) by (apply Nat.mod_bound_pos; [apply Nat.le_0_l | assumption]).
-  exact (proj2 H).
-Qed.
-
 (* [mul_lt_mono]: strict monotonicity of multiplication in the right
     argument (positive multiplier). *)
 Local Lemma mul_lt_mono (p x y : nat) : 0 < p -> x < y -> p * x < p * y.
@@ -622,28 +1240,6 @@ Proof.
   assert (H3 : A * (b + 1) <= A * B).
   { apply Nat.mul_le_mono_l.
     assumption. }
-  lia.
-Qed.
-
-(* [pow2_pos]: [2^n] is strictly positive for every [n]. Needed to discharge
-    the [c <> 0] side-conditions of [Nat.mod_add] / [Nat.div_add] when the
-    modulus / divisor is a power of two. *)
-Local Lemma pow2_pos (n : nat) : 0 < 2 ^ n.
-Proof.
-  induction n.
-  - simpl. lia.
-  - assert (Hp : 2 ^ S n = 2 * 2 ^ n) by (apply Nat.pow_succ_r; lia).
-    rewrite Hp.
-    apply Nat.mul_pos_pos; [lia | assumption].
-Qed.
-
-(* [pow2_neq_0]: [2^n <> 0] — the [c <> 0] side-condition form of
-    [pow2_pos]. *)
-Local Lemma pow2_neq_0 (n : nat) : 2 ^ n <> 0.
-Proof.
-  intro H0.
-  assert (Hpos : 0 < 2 ^ n) by apply pow2_pos.
-  rewrite H0 in Hpos.
   lia.
 Qed.
 
