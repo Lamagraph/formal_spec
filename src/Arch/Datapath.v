@@ -2025,3 +2025,1330 @@ Proof.
     inversion H. }
 Qed.
 
+
+(**************************************************************************)
+(** ** Phase 5: update stack *)
+
+(** [rd_update_stack A cfg M new_pairs] is **phase 5 — update stack**: it
+    pushes the new active pairs [new_pairs] onto the active-pairs stack, one
+    by one (in list order), via repeated [ap_push] (B2). It returns [None]
+    (the OOM_AP signal) when a push overflows the stack (the stack is full).
+    On success it returns [Some M'] where [M'] is [M] with all of
+    [new_pairs] pushed onto the stack (the height incremented by
+    [length new_pairs]).
+
+    The parameters [A] and [cfg] are carried for uniformity with the other
+    phase helpers; they are not used by this phase (the pairs are already
+    computed by [new_active_pairs]). *)
+Fixpoint rd_update_stack {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (new_pairs : list (ap_cell P)) : option (Memory P L) :=
+  match new_pairs with
+  | nil => Some M
+  | c :: rest =>
+      match ap_push M c with
+      | None => None
+      | Some M' => rd_update_stack A cfg M' rest
+      end
+  end.
+
+(**************************************************************************)
+(** ** New active pairs (the main–main links) *)
+
+(** After the splice (phase 4), the **new active pairs** are the
+    **main–main links** present in the memory: an agent [a] whose main port
+    (port 0) is connected to another agent [b]'s main port (port 0), and
+    [b]'s main port references back to [a] on port 0. Each unordered pair is
+    emitted once (deduplicated by the [a < b] guard). The type hint
+    ([ap_hint]) is the encoded type of one of the agents (the type of [b] as
+    recorded in [a]'s main port field).
+
+    The helpers below are [Local] definition scaffolding for
+    [new_active_pairs]. *)
+
+(* [agent_dims_aux a alloc] scans the allocator-state list [alloc] for the
+   entry whose start word is [a], returning its (payload width, arity), or
+   [None] if absent. *)
+Local Fixpoint agent_dims_aux (a : nat) (alloc : list (nat * nat * nat)) : option (nat * nat) :=
+  match alloc with
+  | nil => None
+  | p :: rest =>
+      match p with
+      | (a', k, r) =>
+          if Nat.eqb a' a then Some (k, r)
+          else agent_dims_aux a rest
+      end
+  end.
+
+(** [agent_dims M a] is the (payload width, arity) of the agent whose start
+    word is [a], looked up in the IN allocator state ([in_alloc M]); it is
+    [None] when [a] is not the start word of an allocated agent. This is the
+    inverse of the allocation: given a start word, recover the (payload
+    width, arity) that was allocated there. *)
+Definition agent_dims {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) : option (nat * nat) :=
+  agent_dims_aux a (in_alloc M).
+
+(** [main_port_of M a] is the **main port field** (port 0) of the agent whose
+    start word is [a], or [None] when [a] is not an allocated agent. The main
+    port is port 0 of the agent (the port that carries the agent's principal
+    connection). *)
+Definition main_port_of {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) : option (port_field P) :=
+  match agent_dims M a with
+  | Some (k, r) => Some (agent_pf (mem_in M) (in_word_width L) P k a 0)
+  | None => None
+  end.
+
+(** [main_main_link M a b] is [true] when the main port (port 0) of agent [a]
+    is connected to the main port (port 0) of agent [b] **and vice versa**:
+    both main ports are connected ([pf_flag = true]), each references the
+    other ([pf_addr]), and both are on port 0 ([pf_port = 0]). This is the
+    **main–main link** predicate: it characterizes exactly the pairs that
+    [new_active_pairs] emits. *)
+Definition main_main_link {P : EncParams} {L : Layout} (M : Memory P L) (a b : nat) : bool :=
+  match main_port_of M a, main_port_of M b with
+  | Some pa, Some pb =>
+      (pf_flag pa && Nat.eqb (pf_addr pa) b && Nat.eqb (pf_port pa) 0)
+      && (pf_flag pb && Nat.eqb (pf_addr pb) a && Nat.eqb (pf_port pb) 0)
+  | _, _ => false
+  end.
+
+(* [agent_words M] is the list of start words of the allocated agents. *)
+Local Definition agent_words {P : EncParams} {L : Layout} (M : Memory P L) : list nat :=
+  map (fun (p : nat * nat * nat) => fst (fst p)) (in_alloc M).
+
+(* [hint_of M a b] is the encoded type of one of the agents [a], [b] (the
+   type of [b] as recorded in [a]'s main port field); [0] if [a]'s main port
+   is not available. *)
+Local Definition hint_of {P : EncParams} {L : Layout} (M : Memory P L) (a b : nat) : nat :=
+  match main_port_of M a with
+  | Some pa => pf_type pa
+  | None => 0
+  end.
+
+(* [links_from M a ws] is the list of active-pair records for the main-main
+   links from agent [a] to agents [b] in [ws] with [a < b]. *)
+Local Fixpoint links_from {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) (ws : list nat) : list (ap_cell P) :=
+  match ws with
+  | nil => nil
+  | b :: rest =>
+      if Nat.ltb a b && main_main_link M a b then
+        (mkApCell a b (hint_of M a b)) :: links_from M a rest
+      else
+        links_from M a rest
+  end.
+
+(* [new_active_pairs_rec M ws] is the list of active-pair records for all
+   main-main links among the agents in [ws] (each unordered pair emitted
+   once, by the [a < b] guard). *)
+Local Fixpoint new_active_pairs_rec {P : EncParams} {L : Layout} (M : Memory P L) (ws : list nat) : list (ap_cell P) :=
+  match ws with
+  | nil => nil
+  | a :: rest => links_from M a ws ++ new_active_pairs_rec M rest
+  end.
+
+(** [new_active_pairs A cfg M] is the list of **new active pairs** present
+    in the memory [M] (after the splice): the main–main links (an agent [a]
+    whose main port (port 0) is connected to another agent [b]'s main port
+    (port 0), and [b]'s main port references back to [a] on port 0). Each
+    unordered pair is emitted once (deduplicated by the [a < b] guard). The
+    type hint ([ap_hint]) is the encoded type of one of the agents (the type
+    of [b] as recorded in [a]'s main port field).
+
+    The parameters [A] and [cfg] are carried for uniformity with the other
+    phase helpers; they are not used by this function. *)
+Definition new_active_pairs {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (M : Memory P L) : list (ap_cell P) :=
+  new_active_pairs_rec M (agent_words M).
+
+(**************************************************************************)
+(** ** The main reducer: reduce_step *)
+
+(** [reduce_step A cfg M st] is the **main reducer**: it composes the five
+    phases of the multi-cycle step state machine:
+    (1) **load pair** — pop the top active-pair record ([rd_load_pair]);
+    (2) **load both agents** — recover the (encoded) types of the two agents
+        named by that record ([rd_load_agents]);
+    (3) **apply rule** — decode the two types to labels and look up the rule
+        for that pair in the rule table ([rd_apply_rule]);
+    (4) **write result** — splice the rule's RHS into memory
+        ([rd_write_result]);
+    (5) **update stack** — push the new active pairs (the main–main links
+        created by the splice, [new_active_pairs]) onto the active-pairs
+        stack ([rd_update_stack]).
+
+    **Outcomes.** The step is a **total function** (it always returns a
+    memory + status + cycle count); OOM is signalled through the status, not
+    through an exception:
+    * **No reduction** (empty stack, stale pair, or non-reducible pair): the
+      memory is unchanged apart from the pop (the popped record is discarded),
+      the status is unchanged, and the cycle count is [0]. A **stale pair**
+      is one whose agents' types are not both recoverable ([rd_load_agents]
+      returns [None]) or whose agents are not both allocated (their
+      (payload width, arity) are not found in the IN allocator state); a
+      **non-reducible pair** is one for which the rule table has no rule
+      ([rd_apply_rule] returns [None]).
+    * **OOM** (IN, wires, or AP region full): the memory is the post-pop,
+      pre-splice memory (the splice is treated as **atomic** on failure — no
+      partial changes are retained), the status is [st_failed] with the
+      corresponding error code ([OOM_IN] / [OOM_WIRES] / [OOM_AP]), and the
+      cycle count is [0]. The IN-vs-wires code is determined by re-running
+      the splice's allocation steps and reporting the first that fails.
+    * **Success**: the memory is the post-splice, post-push memory, the
+      status is [st_in_progress (n + 1)] (the reduction count incremented),
+      and the cycle count is [0] (a placeholder; the exact cycle accounting
+      is refined in a later subtask).
+
+    **Precondition.** [reduce_step] is only called when the status is
+    [st_in_progress n] (the reduction is in progress); the reduction count
+    [n] is extracted from the input status (a non-[st_in_progress] status
+    yields the fallback count [0], but such a call is outside the
+    precondition). *)
+Definition reduce_step {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (M : Memory P L) (st : status P) : Memory P L * status P * nat :=
+  let n := match st with
+           | st_in_progress _ n0 => n0
+           | _ => 0
+           end in
+  match rd_load_pair M with
+  | None => (M, st, 0)
+  | Some (c, M1) =>
+      match rd_load_agents M1 c with
+      | None => (M1, st, 0)
+      | Some (t1, t2) =>
+          match rd_apply_rule A cfg t1 t2 with
+          | None => (M1, st, 0)
+          | Some r =>
+              let a1 := ap_va1 c in
+              let a2 := ap_va2 c in
+              match agent_dims M1 a1, agent_dims M1 a2 with
+              | None, _ => (M1, st, 0)
+              | _, None => (M1, st, 0)
+              | Some (k1, r1), Some (k2, r2) =>
+                  match rd_write_result A cfg M1 a1 a2 k1 r1 k2 r2 r with
+                  | None =>
+                      let code :=
+                        match dealloc_in M1 a1 k1 r1 with
+                        | None => OOM_IN
+                        | Some M1' =>
+                            match dealloc_in M1' a2 k2 r2 with
+                            | None => OOM_IN
+                            | Some M2' =>
+                                match alloc_write_rhs A cfg M2' (nt_agents (ru_rhs r)) with
+                                | None => OOM_IN
+                                | Some _ => OOM_WIRES
+                                end
+                            end
+                        end in
+                      (M1, st_failed P code n, 0)
+                  | Some M2 =>
+                      let new_pairs := new_active_pairs A cfg M2 in
+                      match rd_update_stack A cfg M2 new_pairs with
+                      | None => (M2, st_failed P OOM_AP n, 0)
+                      | Some M3 => (M3, st_in_progress P (n + 1), 0)
+                      end
+                  end
+              end
+          end
+      end
+  end.
+
+(**************************************************************************)
+(** ** Phase 5: lemmas *)
+
+(* [rd_update_stack_pres_below]: a successful [rd_update_stack] leaves every
+   word at or below the initial height unchanged (the pushes only write to
+   words strictly above the initial height). This is the "the pushes are
+   invisible below the old top" fact the soundness lemma builds on. *)
+Local Lemma rd_update_stack_pres_below {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (new_pairs : list (ap_cell P)) (M' : Memory P L) :
+  rd_update_stack A cfg M new_pairs = Some M' ->
+  forall w, w <= ap_height M -> (mem_ap M') w = (mem_ap M) w.
+Proof.
+  revert M M'.
+  induction new_pairs as [| c rest IH]; intros M M' H w Hw.
+  { (* new_pairs = nil: M' = M. *)
+    simpl in H.
+    injection H as Heq. subst M'.
+    reflexivity. }
+  { (* new_pairs = c :: rest. *)
+    simpl in H.
+    destruct (ap_push M c) as [M1 |] eqn:Hpush.
+    { (* ap_push M c = Some M1. *)
+      simpl in H.
+      pose proof (ap_push_sound M c M1 Hpush) as Hps.
+      destruct Hps as [Hh1 Hbc].
+      destruct Hbc as [_ Hrest].
+      (* w <= ap_height M < ap_height M + 1, so w <> ap_height M + 1. *)
+      assert (Hwne : w <> ap_height M + 1).
+      { intros Heq.
+        rewrite Heq in Hw.
+        lia. }
+      (* (mem_ap M1) w = (mem_ap M) w (the push only writes to ap_height M + 1). *)
+      pose proof (Hrest w Hwne) as Hm1.
+      (* w <= ap_height M1 (since ap_height M1 = ap_height M + 1). *)
+      assert (Hw1 : w <= ap_height M1).
+      { rewrite Hh1.
+        lia. }
+      (* (mem_ap M') w = (mem_ap M1) w (by IH). *)
+      pose proof (IH M1 M' H w Hw1) as Hm.
+      rewrite Hm.
+      exact Hm1. }
+    { (* ap_push M c = None. *)
+      simpl in H.
+      discriminate H. } }
+Qed.
+
+(** [rd_update_stack_oom]: [rd_update_stack A cfg M new_pairs = None]
+    **iff** (given the stack is sane) pushing all of [new_pairs] would
+    overflow the stack, i.e. [ap_height M + length new_pairs > ap_capacity
+    L]. This reuses B2's [ap_push_oom] (a push fails exactly when the stack
+    is full). *)
+Lemma rd_update_stack_oom {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (M : Memory P L) (new_pairs : list (ap_cell P)) :
+  ap_height_sane M ->
+  rd_update_stack A cfg M new_pairs = None <-> ap_height M + length new_pairs > ap_capacity L.
+Proof.
+  revert M.
+  induction new_pairs as [| c rest IH]; intros M Hsane.
+  { (* new_pairs = nil: rd_update_stack = Some M (never None); and
+        ap_height M + 0 > ap_capacity L is false (sane). *)
+    split.
+    - intro Hnone.
+      simpl in Hnone.
+      inversion Hnone.
+    - intro Hgt.
+      unfold ap_height_sane in Hsane.
+      simpl in Hgt.
+      lia. }
+  { (* new_pairs = c :: rest. *)
+    split.
+    - (* Forward: rd_update_stack A cfg M (c :: rest) = None. *)
+      intro Hnone.
+      simpl in Hnone.
+      destruct (ap_push M c) as [M1 |] eqn:Hpush.
+      { (* ap_push M c = Some M1: the recursion on [rest] fails. *)
+        assert (Hsane1 : ap_height_sane M1).
+        { apply (ap_push_pres_sane M c M1).
+          - exact Hsane.
+          - exact Hpush. }
+        apply (proj1 (IH M1 Hsane1)) in Hnone.
+        pose proof (ap_push_sound M c M1 Hpush) as Hps.
+        destruct Hps as [Hh _].
+        assert (Heq : ap_height M1 + length rest = ap_height M + S (length rest)).
+        { rewrite Hh.
+          lia. }
+        rewrite Heq in Hnone.
+        exact Hnone. }
+      { (* ap_push M c = None: the stack is full. *)
+        apply (proj1 (ap_push_oom M c)) in Hpush.
+        unfold ap_full in Hpush.
+        rewrite Hpush.
+        (* Goal: ap_capacity L + S (length rest) > ap_capacity L. *)
+        simpl.
+        apply (Nat.le_lt_trans _ (ap_capacity L + length rest) _).
+        { apply Nat.le_add_r. }
+        { lia. } }
+    - (* Backward: ap_height M + S (length rest) > ap_capacity L. *)
+      intro Hgt.
+      simpl.
+      destruct (ap_push M c) as [M1 |] eqn:Hpush.
+      { (* ap_push M c = Some M1. *)
+        pose proof (ap_push_sound M c M1 Hpush) as Hps.
+        destruct Hps as [Hh _].
+        assert (Hsane1 : ap_height_sane M1).
+        { apply (ap_push_pres_sane M c M1).
+          - exact Hsane.
+          - exact Hpush. }
+        assert (Hgt1 : ap_height M1 + length rest > ap_capacity L).
+        { assert (Heq : ap_height M1 + length rest = ap_height M + S (length rest)).
+          { rewrite Hh.
+            lia. }
+          rewrite Heq.
+          exact Hgt. }
+        apply (proj2 (IH M1 Hsane1)) in Hgt1.
+        exact Hgt1. }
+      { (* ap_push M c = None: rd_update_stack = None. *)
+        reflexivity. }
+  }
+Qed.
+
+(** [rd_update_stack_sound]: on success, the height is incremented by
+    [length new_pairs], and the [i]-th pushed pair (0-indexed) is at word
+    [ap_height M + 1 + i] (the pushed pairs sit on top of the stack, in list
+    order). This reuses B2's [ap_push_sound]. *)
+Lemma rd_update_stack_sound {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (M : Memory P L) (new_pairs : list (ap_cell P)) (M' : Memory P L) :
+  rd_update_stack A cfg M new_pairs = Some M' ->
+  ap_height M' = ap_height M + length new_pairs
+  /\ forall i, i < length new_pairs -> (mem_ap M') (ap_height M + 1 + i) = nth i new_pairs (mkApCell 0 0 0).
+Proof.
+  revert M M'.
+  induction new_pairs as [| c rest IH]; intros M M' H.
+  { (* new_pairs = nil: rd_update_stack = Some M, so M' = M. *)
+    simpl in H.
+    injection H as Heq. subst M'.
+    split.
+    - simpl.
+      rewrite Nat.add_0_r.
+      reflexivity.
+    - intros i Hi.
+      exfalso.
+      simpl in Hi.
+      lia. }
+  { (* new_pairs = c :: rest. *)
+    simpl in H.
+    destruct (ap_push M c) as [M1 |] eqn:Hpush.
+    { (* ap_push M c = Some M1: the recursion on [rest] succeeds. *)
+      simpl in H.
+      (* H : rd_update_stack A cfg M1 rest = Some M'. *)
+      pose proof (ap_push_sound M c M1 Hpush) as Hps.
+      destruct Hps as [Hh1 Hbc].
+      destruct Hbc as [Hcell _].
+      assert (Hw1 : ap_height M + 1 <= ap_height M1).
+      { rewrite Hh1.
+        lia. }
+      pose proof (rd_update_stack_pres_below A cfg M1 rest M' H (ap_height M + 1) Hw1) as Hm0.
+      apply (IH M1) in H.
+      destruct H as [Hh Htop].
+      split.
+      { (* ap_height M' = ap_height M + S (length rest). *)
+        rewrite Hh.
+        assert (Heq : ap_height M1 + length rest = ap_height M + S (length rest)).
+        { rewrite Hh1.
+          clear Hh Htop Hcell Hw1 Hm0 Hpush.
+          lia. }
+        rewrite Heq.
+        reflexivity. }
+      { (* forall i, i < S (length rest) -> (mem_ap M') (ap_height M + 1 + i)
+              = nth i (c :: rest) _. *)
+        intros i Hi.
+        destruct i as [| i0].
+        { (* i = 0: the word is ap_height M + 1, which holds c and is
+              untouched by the subsequent pushes. *)
+          simpl.
+          rewrite Nat.add_0_r.
+          rewrite Hm0.
+          exact Hcell. }
+        { (* i = S i0: the word is ap_height M + 1 + S i0 = ap_height M1 + 1 + i0. *)
+          simpl.
+          assert (Hi0 : i0 < length rest).
+          { simpl in Hi.
+            clear Hh Htop Hcell Hw1 Hm0 Hpush Hh1 M M' M1 c.
+            lia. }
+          assert (Heqidx : ap_height M + 1 + S i0 = ap_height M1 + 1 + i0).
+          { rewrite Hh1.
+            simpl.
+            lia. }
+          rewrite Heqidx.
+          rewrite (Htop i0 Hi0).
+          simpl.
+          reflexivity. } } }
+    { (* ap_push M c = None: contradicts Some M'. *)
+      simpl in H.
+      discriminate H. }
+  }
+Qed.
+
+(**************************************************************************)
+(** ** Soundness of new_active_pairs *)
+
+(** [links_from_sound]: every cell emitted by [links_from M a ws] is
+    [mkApCell a b (hint_of M a b)] for some [b] such that [a] and [b] are
+    main–main linked. This is the building block for
+    [new_active_pairs_sound]. *)
+Local Lemma links_from_sound {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) (ws : list nat) (c : ap_cell P) :
+  In c (links_from M a ws) ->
+  exists b : nat, c = mkApCell a b (hint_of M a b) /\ main_main_link M a b = true.
+Proof.
+  induction ws as [| w rest IH]; intros H.
+  { (* ws = nil: links_from M a nil = nil. *)
+    simpl in H.
+    inversion H. }
+  { (* ws = w :: rest. *)
+    simpl in H.
+    assert (Hlt : Nat.ltb a w = true \/ Nat.ltb a w = false).
+    { destruct (Nat.ltb a w); [left | right]; reflexivity. }
+    destruct Hlt as [Hlt | Hlt].
+    { (* a < w = true. *)
+      rewrite Hlt in H.
+      simpl in H.
+      assert (Hlink : main_main_link M a w = true \/ main_main_link M a w = false).
+      { destruct (main_main_link M a w); [left | right]; reflexivity. }
+      destruct Hlink as [Hlink | Hlink].
+      { (* main_main_link = true: the head is mkApCell a w (hint_of M a w). *)
+        rewrite Hlink in H.
+        simpl in H.
+        destruct H as [Hhead | Htail].
+        { (* c = mkApCell a w (hint_of M a w). *)
+          subst c.
+          exists w.
+          split.
+          { reflexivity. }
+          { exact Hlink. } }
+        { (* c is in the tail. *)
+          apply IH in Htail.
+          exact Htail. } }
+      { (* main_main_link = false: links_from M a (w :: rest) = links_from M a rest. *)
+        rewrite Hlink in H.
+        simpl in H.
+        apply IH in H.
+        exact H. } }
+    { (* a < w = false: links_from M a (w :: rest) = links_from M a rest. *)
+      rewrite Hlt in H.
+      simpl in H.
+      apply IH in H.
+      exact H. }
+  }
+Qed.
+
+(** [new_active_pairs_rec_sound]: every cell emitted by
+    [new_active_pairs_rec M ws] is [mkApCell a b (hint_of M a b)] for some
+    [a], [b] that are main–main linked. *)
+Local Lemma new_active_pairs_rec_sound {P : EncParams} {L : Layout} (M : Memory P L) (ws : list nat) (c : ap_cell P) :
+  In c (new_active_pairs_rec M ws) ->
+  exists a b : nat, c = mkApCell a b (hint_of M a b) /\ main_main_link M a b = true.
+Proof.
+  induction ws as [| a rest IH]; intros H.
+  { (* ws = nil: new_active_pairs_rec M nil = nil. *)
+    simpl in H.
+    inversion H. }
+  { (* ws = a :: rest. *)
+    simpl in H.
+    (* H : In c (links_from M a (a :: rest) ++ new_active_pairs_rec M rest). *)
+    apply List.in_app_or in H.
+    destruct H as [Hleft | Hright].
+    { (* c is in links_from M a (a :: rest). *)
+      pose proof (links_from_sound M a (a :: rest) c Hleft) as Hls.
+      destruct Hls as [b Hconj].
+      exists a, b.
+      exact Hconj. }
+    { (* c is in new_active_pairs_rec M rest. *)
+      apply IH in Hright.
+      exact Hright. }
+  }
+Qed.
+
+(** [new_active_pairs_sound]: every active pair emitted by
+    [new_active_pairs A cfg M] is a genuine main–main link: if
+    [c = mkApCell a b h] is in the list, then [a]'s main port and [b]'s main
+    port are mutually connected on port 0 ([main_main_link M a b = true]). *)
+Lemma new_active_pairs_sound {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (M : Memory P L) (c : ap_cell P) :
+  In c (new_active_pairs A cfg M) ->
+  main_main_link M (ap_va1 c) (ap_va2 c) = true.
+Proof.
+  intros H.
+  unfold new_active_pairs in H.
+  pose proof (new_active_pairs_rec_sound M (agent_words M) c H) as Hrec.
+  destruct Hrec as [a Hinner].
+  destruct Hinner as [b Hconj].
+  destruct Hconj as [Heqc Hlink].
+  subst c.
+  simpl.
+  exact Hlink.
+Qed.
+
+(**************************************************************************)
+(** ** Field-preservation and AP-height helpers for reduce_step *)
+
+(* The active-pairs stack ops touch only the AP region: [ap_push] changes
+   [mem_ap] and [ap_height]; [ap_pop] changes only [ap_height]. Both leave
+   the IN region ([in_alloc], [in_free]) and the wires region ([mem_wires],
+   [wires_free]) untouched. Conversely, the IN- and wires-region operations
+   used by the splice ([dealloc_in], [alloc_in], [agent_write],
+   [alloc_wires], [wires_write]) all thread the input's [ap_height] field
+   through unchanged. These short lemmas capture those facts and are the
+   building blocks for the [reduce_step] invariant-preservation lemmas. *)
+
+Local Lemma ap_push_pres_in_state {P : EncParams} {L : Layout} (M : Memory P L) (c : ap_cell P) (M' : Memory P L) :
+  ap_push M c = Some M' -> in_alloc M' = in_alloc M /\ in_free M' = in_free M.
+Proof.
+  intro H.
+  unfold ap_push in H.
+  cbn in H.
+  destruct (oom_ap M) eqn:Hoom.
+  { simpl in H. inversion H. }
+  { simpl in H.
+    inversion H. subst M'.
+    split; reflexivity. }
+Qed.
+
+Local Lemma ap_pop_pres_in_state {P : EncParams} {L : Layout} (M : Memory P L) (c : ap_cell P) (M' : Memory P L) :
+  ap_pop M = Some (c, M') -> in_alloc M' = in_alloc M /\ in_free M' = in_free M.
+Proof.
+  intro H.
+  unfold ap_pop in H.
+  cbn in H.
+  destruct (Nat.eqb (ap_height M) 0) eqn:Hh0.
+  { simpl in H. inversion H. }
+  { simpl in H.
+    injection H as _ Heq. subst M'.
+    split; reflexivity. }
+Qed.
+
+Local Lemma ap_push_pres_wires_state {P : EncParams} {L : Layout} (M : Memory P L) (c : ap_cell P) (M' : Memory P L) :
+  ap_push M c = Some M' -> mem_wires M' = mem_wires M /\ wires_free M' = wires_free M.
+Proof.
+  intro H.
+  unfold ap_push in H.
+  cbn in H.
+  destruct (oom_ap M) eqn:Hoom.
+  { simpl in H. inversion H. }
+  { simpl in H.
+    inversion H. subst M'.
+    split; reflexivity. }
+Qed.
+
+Local Lemma ap_pop_pres_wires_state {P : EncParams} {L : Layout} (M : Memory P L) (c : ap_cell P) (M' : Memory P L) :
+  ap_pop M = Some (c, M') -> mem_wires M' = mem_wires M /\ wires_free M' = wires_free M.
+Proof.
+  intro H.
+  unfold ap_pop in H.
+  cbn in H.
+  destruct (Nat.eqb (ap_height M) 0) eqn:Hh0.
+  { simpl in H. inversion H. }
+  { simpl in H.
+    injection H as _ Heq. subst M'.
+    split; reflexivity. }
+Qed.
+
+(* [rd_update_stack] (a sequence of [ap_push]es) preserves [in_wf]: each push
+   leaves [in_alloc] and [in_free] untouched, and [in_wf] depends only on
+   those two fields. *)
+Local Lemma rd_update_stack_pres_in_state {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (new_pairs : list (ap_cell P)) (M' : Memory P L) :
+  rd_update_stack A cfg M new_pairs = Some M' -> in_wf M -> in_wf M'.
+Proof.
+  revert M M'.
+  induction new_pairs as [| c rest IH]; intros M M' H Hwf.
+  { (* new_pairs = nil: M' = M. *)
+    simpl in H.
+    injection H as Heq. subst M'.
+    exact Hwf. }
+  { (* new_pairs = c :: rest. *)
+    simpl in H.
+    destruct (ap_push M c) as [M1 |] eqn:Hpush.
+    { (* ap_push M c = Some M1. *)
+      simpl in H.
+      pose proof (ap_push_pres_in_state M c M1 Hpush) as Hps.
+      destruct Hps as [Halloc Hfree].
+      assert (Hwf1 : in_wf M1).
+      { apply (in_wf_same_state M M1).
+        - exact (eq_sym Halloc).
+        - exact (eq_sym Hfree).
+        - exact Hwf. }
+      exact (IH M1 M' H Hwf1). }
+    { (* ap_push M c = None: contradicts Some M'. *)
+      simpl in H.
+      discriminate H. }
+  }
+Qed.
+
+(* [rd_update_stack] preserves [wires_region_wf]: each push leaves
+   [mem_wires] and [wires_free] untouched, and [wires_region_wf] depends only
+   on those two fields. *)
+Local Lemma rd_update_stack_pres_wires_state {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (new_pairs : list (ap_cell P)) (M' : Memory P L) :
+  rd_update_stack A cfg M new_pairs = Some M' -> wires_region_wf M -> wires_region_wf M'.
+Proof.
+  revert M M'.
+  induction new_pairs as [| c rest IH]; intros M M' H Hregwf.
+  { (* new_pairs = nil: M' = M. *)
+    simpl in H.
+    injection H as Heq. subst M'.
+    exact Hregwf. }
+  { (* new_pairs = c :: rest. *)
+    simpl in H.
+    destruct (ap_push M c) as [M1 |] eqn:Hpush.
+    { (* ap_push M c = Some M1. *)
+      simpl in H.
+      pose proof (ap_push_pres_wires_state M c M1 Hpush) as Hps.
+      destruct Hps as [Hmem Hfree].
+      assert (Hregwf1 : wires_region_wf M1).
+      { apply (wires_region_wf_of_fields M M1).
+        - exact (eq_sym Hmem).
+        - exact (eq_sym Hfree).
+        - exact Hregwf. }
+      exact (IH M1 M' H Hregwf1). }
+    { (* ap_push M c = None: contradicts Some M'. *)
+      simpl in H.
+      discriminate H. }
+  }
+Qed.
+
+(* [rd_update_stack] preserves the height invariant: a sequence of successful
+   pushes keeps the height within the capacity (by [ap_push_pres_sane] at each
+   step). *)
+Local Lemma rd_update_stack_pres_sane {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (new_pairs : list (ap_cell P)) (M' : Memory P L) :
+  ap_height_sane M -> rd_update_stack A cfg M new_pairs = Some M' -> ap_height_sane M'.
+Proof.
+  revert M M'.
+  induction new_pairs as [| c rest IH]; intros M M' Hsane H.
+  { (* new_pairs = nil: M' = M. *)
+    simpl in H.
+    injection H as Heq. subst M'.
+    exact Hsane. }
+  { (* new_pairs = c :: rest. *)
+    simpl in H.
+    destruct (ap_push M c) as [M1 |] eqn:Hpush.
+    { (* ap_push M c = Some M1. *)
+      simpl in H.
+      assert (Hsane1 : ap_height_sane M1).
+      { apply (ap_push_pres_sane M c M1).
+        - exact Hsane.
+        - exact Hpush. }
+      exact (IH M1 M' Hsane1 H). }
+    { (* ap_push M c = None: contradicts Some M'. *)
+      simpl in H.
+      discriminate H. }
+  }
+Qed.
+
+(* The splice's sub-steps all thread [ap_height] through unchanged, so the
+   write-result phase preserves [ap_height]. *)
+Local Lemma dealloc_in_pres_ap {P : EncParams} {L : Layout} (M : Memory P L) (s k r : nat) (M' : Memory P L) :
+  dealloc_in M s k r = Some M' -> ap_height M' = ap_height M.
+Proof.
+  intro H.
+  unfold dealloc_in in H.
+  cbn in H.
+  destruct (list_elemb (fun p => Nat.eqb (fst (fst p)) s && Nat.eqb (snd (fst p)) k && Nat.eqb (snd p) r) (in_alloc M)) eqn:Hle.
+  { simpl in H.
+    inversion H. subst M'.
+    reflexivity. }
+  { simpl in H.
+    inversion H. }
+Qed.
+
+Local Lemma alloc_in_pres_ap {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat) (M' : Memory P L) :
+  alloc_in M k r = Some M' -> ap_height M' = ap_height M.
+Proof.
+  intro H.
+  unfold alloc_in in H.
+  simpl in H.
+  destruct (alloc_search M k r (in_free M)) as [hs nf] eqn:Has.
+  simpl in H.
+  destruct hs as [s |].
+  { destruct s as [sa sb].
+    simpl in H.
+    injection H as Heq. subst M'.
+    reflexivity. }
+  { simpl in H.
+    inversion H. }
+Qed.
+
+Local Lemma agent_write_pres_ap {P : EncParams} {L : Layout} (M : Memory P L) (s k r pl : nat) (pfs : list (port_field P)) :
+  ap_height (agent_write M s k r pl pfs) = ap_height M.
+Proof.
+  simpl.
+  reflexivity.
+Qed.
+
+Local Lemma alloc_wires_pres_ap {P : EncParams} {L : Layout} (M : Memory P L) (M' : Memory P L) :
+  alloc_wires M = Some M' -> ap_height M' = ap_height M.
+Proof.
+  intro H.
+  unfold alloc_wires in H.
+  cbn in H.
+  destruct (wires_free M) as [| s rest].
+  { inversion H. }
+  { injection H as Heq. subst M'.
+    reflexivity. }
+Qed.
+
+Local Lemma wires_write_pres_ap {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (e : wire_entry P) :
+  ap_height (wires_write M s e) = ap_height M.
+Proof.
+  simpl.
+  reflexivity.
+Qed.
+
+Local Lemma alloc_write_rhs_pres_ap {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (agents : list (nat * A)) (M' : Memory P L) :
+  alloc_write_rhs A cfg M agents = Some M' -> ap_height M' = ap_height M.
+Proof.
+  revert M M'.
+  induction agents as [| h rest IH]; intros M M' H.
+  { (* agents = nil: M' = M. *)
+    simpl in H.
+    injection H as Heq. subst M'.
+    reflexivity. }
+  { (* agents = h :: rest. *)
+    destruct h as [_id α].
+    cbn in H.
+    destruct (alloc_in M (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α)) as [M1 |] eqn:Ha.
+    { (* alloc_in = Some M1. *)
+      cbn in H.
+      set (M'' := agent_write M1 (match in_alloc M1 with (s, _, _) :: _ => s | nil => 0 end)
+                          (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α)
+                          (rc_data cfg α) (rep_pf ((sys_arity (rc_sys cfg) α) + 1) (mkPortField false 0 0 0))) in *.
+      cbn in H.
+      (* H : alloc_write_rhs A cfg M'' rest = Some M'. *)
+      pose proof (IH M'' M' H) as Ha3.
+      assert (Ha2 : ap_height M'' = ap_height M1).
+      { unfold M''.
+        exact (agent_write_pres_ap M1 _ _ _ _ _). }
+      assert (Ha1 : ap_height M1 = ap_height M).
+      { exact (alloc_in_pres_ap M _ _ M1 Ha). }
+      rewrite Ha3.
+      rewrite Ha2.
+      rewrite Ha1.
+      reflexivity. }
+    { (* alloc_in = None: contradicts Some M'. *)
+      cbn in H.
+      discriminate H. }
+  }
+Qed.
+
+Local Lemma mint_rhs_wires_pres_ap {P : EncParams} {L : Layout} (M : Memory P L)
+    (wires : list (nat * nat)) (M' : Memory P L) :
+  mint_rhs_wires M wires = Some M' -> ap_height M' = ap_height M.
+Proof.
+  revert M M'.
+  induction wires as [| w rest IH]; intros M M' H.
+  { (* wires = nil: M' = M. *)
+    simpl in H.
+    injection H as Heq. subst M'.
+    reflexivity. }
+  { (* wires = w :: rest. *)
+    cbn in H.
+    destruct (alloc_wires M) as [M1 |] eqn:Hal.
+    { (* alloc_wires M = Some M1. *)
+      cbn in H.
+      destruct (fresh_end M1) as [e1 |] eqn:Hfe1.
+      { cbn in H.
+        destruct (fresh_end_excl M1 e1) as [e2 |] eqn:Hfe2.
+        { cbn in H.
+          set (M2 := wires_write M1 (match wires_free M with s :: _ => s | nil => 0 end)
+                               (mkWireEntry (min e1 e2) (max e1 e2))) in *.
+          cbn in H.
+          (* H : mint_rhs_wires M2 rest = Some M'. *)
+          pose proof (IH M2 M' H) as Ha3.
+          assert (Ha2 : ap_height M2 = ap_height M1).
+          { unfold M2.
+            exact (wires_write_pres_ap M1 _ _). }
+          assert (Ha1 : ap_height M1 = ap_height M).
+          { exact (alloc_wires_pres_ap M M1 Hal). }
+          rewrite Ha3.
+          rewrite Ha2.
+          rewrite Ha1.
+          reflexivity. }
+        { cbn in H.
+          discriminate H. } }
+      { cbn in H.
+        discriminate H. } }
+    { (* alloc_wires M = None: contradicts Some M'. *)
+      cbn in H.
+      discriminate H. }
+  }
+Qed.
+
+Local Lemma rd_write_result_pres_ap {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (a1 a2 : nat) (k1 r1 k2 r2 : nat) (r : Rule A) (M' : Memory P L) :
+  rd_write_result A cfg M a1 a2 k1 r1 k2 r2 r = Some M' -> ap_height M' = ap_height M.
+Proof.
+  intro H.
+  unfold rd_write_result in H.
+  cbn in H.
+  destruct (dealloc_in M a1 k1 r1) as [M1 |] eqn:Hd1.
+  { simpl in H.
+    assert (Ha1 : ap_height M1 = ap_height M).
+    { exact (dealloc_in_pres_ap M a1 k1 r1 M1 Hd1). }
+    destruct (dealloc_in M1 a2 k2 r2) as [M2 |] eqn:Hd2.
+    { simpl in H.
+      assert (Ha2 : ap_height M2 = ap_height M1).
+      { exact (dealloc_in_pres_ap M1 a2 k2 r2 M2 Hd2). }
+      destruct (alloc_write_rhs A cfg M2 (nt_agents (ru_rhs r))) as [M3 |] eqn:Haw.
+      { simpl in H.
+        assert (Ha3 : ap_height M3 = ap_height M2).
+        { exact (alloc_write_rhs_pres_ap A cfg M2 (nt_agents (ru_rhs r)) M3 Haw). }
+        destruct (mint_rhs_wires M3 (nt_wires (ru_rhs r))) as [M4 |] eqn:Hmw.
+        { simpl in H.
+          assert (Ha4 : ap_height M4 = ap_height M3).
+          { exact (mint_rhs_wires_pres_ap M3 (nt_wires (ru_rhs r)) M4 Hmw). }
+          injection H as Heq. subst M'.
+          rewrite Ha4.
+          rewrite Ha3.
+          rewrite Ha2.
+          rewrite Ha1.
+          reflexivity. }
+        { simpl in H.
+          inversion H. } }
+      { simpl in H.
+        inversion H. } }
+    { simpl in H.
+      inversion H. } }
+  { simpl in H.
+    inversion H. }
+Qed.
+
+(**************************************************************************)
+(** ** reduce_step invariant-preservation lemmas *)
+
+(* The main reducer [reduce_step] threads the memory through five phases.
+   The result memory is one of: the input [M] (the stack was empty), the
+   post-pop memory [M1] (a later phase halted, or the splice OOM'd), or the
+   post-push memory [M3] (a full reduction succeeded). These lemmas show that
+   the memory invariants are preserved in every outcome. The proofs case-split
+   on the phases in order; the pure phases ([rd_load_agents], [rd_apply_rule],
+   [agent_dims]) do not change the memory, so the only memory transitions to
+   reason about are the pop, the splice ([rd_write_result]), and the push
+   ([rd_update_stack]). *)
+
+(** [reduce_step_pres_in_wf]: a [reduce_step] preserves the IN-region
+    well-formedness invariant [in_wf]. The pop and the push leave the IN
+    allocator state untouched; the splice preserves [in_wf] by
+    [rd_write_result_pres_in_wf]. *)
+Lemma reduce_step_pres_in_wf {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (st : status P) (M' : Memory P L) (st' : status P) (cyc : nat) :
+  in_wf M -> 0 < in_word_width L ->
+  reduce_step A cfg M st = (M', st', cyc) -> in_wf M'.
+Proof.
+  intros Hwf HW Hres.
+  unfold reduce_step in Hres.
+  cbn in Hres.
+  destruct (rd_load_pair M) as [p |] eqn:Hlp.
+  { (* rd_load_pair = Some (c, M1). *)
+    destruct p as [c M1].
+    (* in_wf M1: the pop leaves the IN allocator state untouched. *)
+    assert (Hwf1 : in_wf M1).
+    { pose proof (ap_pop_pres_in_state M c M1 Hlp) as Hps.
+      destruct Hps as [Halloc Hfree].
+      apply (in_wf_same_state M M1).
+      - exact (eq_sym Halloc).
+      - exact (eq_sym Hfree).
+      - exact Hwf. }
+    destruct (rd_load_agents M1 c) as [p |] eqn:Hla.
+    { (* rd_load_agents = Some (t1, t2). *)
+      destruct p as [t1 t2].
+      destruct (rd_apply_rule A cfg t1 t2) as [r |] eqn:Har.
+      { (* rd_apply_rule = Some r. *)
+        destruct (agent_dims M1 (ap_va1 c)) as [d1 |] eqn:Hd1.
+        { (* agent_dims a1 = Some d1. *)
+          destruct d1 as [k1 r1].
+          destruct (agent_dims M1 (ap_va2 c)) as [d2 |] eqn:Hd2.
+          { (* agent_dims a2 = Some d2. *)
+            destruct d2 as [k2 r2].
+            destruct (rd_write_result A cfg M1 (ap_va1 c) (ap_va2 c) k1 r1 k2 r2 r) as [M2 |] eqn:Hwr.
+            { (* rd_write_result = Some M2. *)
+              (* in_wf M2: the splice preserves [in_wf]. *)
+              assert (Hwf2 : in_wf M2).
+              { apply (rd_write_result_pres_in_wf A cfg M1 (ap_va1 c) (ap_va2 c) k1 r1 k2 r2 r M2).
+                - exact Hwf1.
+                - exact HW.
+                - exact Hwr. }
+              destruct (rd_update_stack A cfg M2 (new_active_pairs A cfg M2)) as [M3 |] eqn:Hus.
+              { (* rd_update_stack = Some M3: result (M3, st_in_progress _, 0). *)
+                simpl in Hres.
+                injection Hres as Heqm _. subst M'.
+                apply (rd_update_stack_pres_in_state A cfg M2 (new_active_pairs A cfg M2) M3).
+                - exact Hus.
+                - exact Hwf2. }
+              { (* rd_update_stack = None: result (M2, st_failed OOM_AP _, 0). *)
+                simpl in Hres.
+                injection Hres as Heqm _. subst M'.
+                exact Hwf2. } }
+            { (* rd_write_result = None: result (M1, st_failed _, 0). *)
+              simpl in Hres.
+              injection Hres as Heqm _. subst M'.
+              exact Hwf1. } }
+          { (* agent_dims a2 = None: result (M1, st, 0). *)
+            simpl in Hres.
+            injection Hres as Heqm _. subst M'.
+            exact Hwf1. } }
+        { (* agent_dims a1 = None: result (M1, st, 0). *)
+          simpl in Hres.
+          injection Hres as Heqm _. subst M'.
+          exact Hwf1. } }
+      { (* rd_apply_rule = None: result (M1, st, 0). *)
+        simpl in Hres.
+        injection Hres as Heqm _. subst M'.
+        exact Hwf1. } }
+    { (* rd_load_agents = None: result (M1, st, 0). *)
+      simpl in Hres.
+      injection Hres as Heqm _. subst M'.
+      exact Hwf1. } }
+  { (* rd_load_pair = None: result (M, st, 0). *)
+    simpl in Hres.
+    injection Hres as Heqm _. subst M'.
+    exact Hwf. }
+Qed.
+
+(** [reduce_step_pres_wires_wf]: a [reduce_step] preserves the wires-region
+    normalization invariant [wires_region_wf]. The pop and the push leave the
+    wires region ([mem_wires], [wires_free]) untouched; the splice preserves
+    [wires_region_wf] by [rd_write_result_pres_wires_wf] (the minted wires have
+    canonical entries with fresh endpoints). *)
+Lemma reduce_step_pres_wires_wf {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (st : status P) (M' : Memory P L) (st' : status P) (cyc : nat) :
+  wires_wf M -> wires_region_wf M ->
+  reduce_step A cfg M st = (M', st', cyc) -> wires_region_wf M'.
+Proof.
+  intros Hwf Hregwf Hres.
+  unfold reduce_step in Hres.
+  cbn in Hres.
+  destruct (rd_load_pair M) as [p |] eqn:Hlp.
+  { (* rd_load_pair = Some (c, M1). *)
+    destruct p as [c M1].
+    (* wires_region_wf M1 and wires_wf M1: the pop leaves the wires region
+       untouched. *)
+    assert (Hregwf1 : wires_region_wf M1).
+    { pose proof (ap_pop_pres_wires_state M c M1 Hlp) as Hps.
+      destruct Hps as [Hmem Hfree].
+      apply (wires_region_wf_of_fields M M1).
+      - exact (eq_sym Hmem).
+      - exact (eq_sym Hfree).
+      - exact Hregwf. }
+    assert (Hwf1 : wires_wf M1).
+    { pose proof (ap_pop_pres_wires_state M c M1 Hlp) as Hps.
+      destruct Hps as [Hmem Hfree].
+      apply (wires_wf_of_fields M M1).
+      - exact (eq_sym Hfree).
+      - exact Hwf. }
+    destruct (rd_load_agents M1 c) as [q |] eqn:Hla.
+    { (* rd_load_agents = Some (t1, t2). *)
+      destruct q as [t1 t2].
+      destruct (rd_apply_rule A cfg t1 t2) as [r |] eqn:Har.
+      { (* rd_apply_rule = Some r. *)
+        destruct (agent_dims M1 (ap_va1 c)) as [d1 |] eqn:Hd1.
+        { (* agent_dims a1 = Some d1. *)
+          destruct d1 as [k1 r1].
+          destruct (agent_dims M1 (ap_va2 c)) as [d2 |] eqn:Hd2.
+          { (* agent_dims a2 = Some d2. *)
+            destruct d2 as [k2 r2].
+            destruct (rd_write_result A cfg M1 (ap_va1 c) (ap_va2 c) k1 r1 k2 r2 r) as [M2 |] eqn:Hwr.
+            { (* rd_write_result = Some M2. *)
+              (* wires_region_wf M2: the splice preserves it. *)
+              assert (Hregwf2 : wires_region_wf M2).
+              { apply (rd_write_result_pres_wires_wf A cfg M1 (ap_va1 c) (ap_va2 c) k1 r1 k2 r2 r M2).
+                - exact Hwf1.
+                - exact Hregwf1.
+                - exact Hwr. }
+              destruct (rd_update_stack A cfg M2 (new_active_pairs A cfg M2)) as [M3 |] eqn:Hus.
+              { (* rd_update_stack = Some M3: result (M3, st_in_progress _, 0). *)
+                simpl in Hres.
+                injection Hres as Heqm _. subst M'.
+                (* wires_region_wf M3: the push leaves the wires region
+                   untouched. *)
+                exact (rd_update_stack_pres_wires_state A cfg M2 (new_active_pairs A cfg M2) M3 Hus Hregwf2). }
+              { (* rd_update_stack = None: result (M2, st_failed OOM_AP _, 0). *)
+                simpl in Hres.
+                injection Hres as Heqm _. subst M'.
+                exact Hregwf2. } }
+            { (* rd_write_result = None: result (M1, st_failed _, 0). *)
+              simpl in Hres.
+              injection Hres as Heqm _. subst M'.
+              exact Hregwf1. } }
+          { (* agent_dims a2 = None: result (M1, st, 0). *)
+            simpl in Hres.
+            injection Hres as Heqm _. subst M'.
+            exact Hregwf1. } }
+        { (* agent_dims a1 = None: result (M1, st, 0). *)
+          simpl in Hres.
+          injection Hres as Heqm _. subst M'.
+          exact Hregwf1. } }
+      { (* rd_apply_rule = None: result (M1, st, 0). *)
+        simpl in Hres.
+        injection Hres as Heqm _. subst M'.
+        exact Hregwf1. } }
+    { (* rd_load_agents = None: result (M1, st, 0). *)
+      simpl in Hres.
+      injection Hres as Heqm _. subst M'.
+      exact Hregwf1. } }
+  { (* rd_load_pair = None: result (M, st, 0). *)
+    simpl in Hres.
+    injection Hres as Heqm _. subst M'.
+    exact Hregwf. }
+Qed.
+
+(** [reduce_step_pres_ap_sane]: a [reduce_step] preserves the active-pairs
+    height invariant [ap_height_sane]. The pop decrements the height (staying
+    within capacity, by [ap_pop_pres_sane]); the splice threads the height
+    through unchanged (by [rd_write_result_pres_ap]); the push keeps the height
+    within capacity (by [rd_update_stack_pres_sane]). *)
+Lemma reduce_step_pres_ap_sane {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (st : status P) (M' : Memory P L) (st' : status P) (cyc : nat) :
+  ap_height_sane M ->
+  reduce_step A cfg M st = (M', st', cyc) -> ap_height_sane M'.
+Proof.
+  intros Hsane Hres.
+  unfold reduce_step in Hres.
+  cbn in Hres.
+  destruct (rd_load_pair M) as [p |] eqn:Hlp.
+  { (* rd_load_pair = Some (c, M1). *)
+    destruct p as [c M1].
+    (* ap_height_sane M1: the pop stays within capacity. *)
+    assert (Hsane1 : ap_height_sane M1).
+    { exact (ap_pop_pres_sane M c M1 Hsane Hlp). }
+    destruct (rd_load_agents M1 c) as [q |] eqn:Hla.
+    { (* rd_load_agents = Some (t1, t2). *)
+      destruct q as [t1 t2].
+      destruct (rd_apply_rule A cfg t1 t2) as [r |] eqn:Har.
+      { (* rd_apply_rule = Some r. *)
+        destruct (agent_dims M1 (ap_va1 c)) as [d1 |] eqn:Hd1.
+        { (* agent_dims a1 = Some d1. *)
+          destruct d1 as [k1 r1].
+          destruct (agent_dims M1 (ap_va2 c)) as [d2 |] eqn:Hd2.
+          { (* agent_dims a2 = Some d2. *)
+            destruct d2 as [k2 r2].
+            destruct (rd_write_result A cfg M1 (ap_va1 c) (ap_va2 c) k1 r1 k2 r2 r) as [M2 |] eqn:Hwr.
+            { (* rd_write_result = Some M2. *)
+              (* ap_height_sane M2: the splice threads the height unchanged. *)
+              assert (Hsane2 : ap_height_sane M2).
+              { unfold ap_height_sane.
+                rewrite (rd_write_result_pres_ap A cfg M1 (ap_va1 c) (ap_va2 c) k1 r1 k2 r2 r M2 Hwr).
+                exact Hsane1. }
+              destruct (rd_update_stack A cfg M2 (new_active_pairs A cfg M2)) as [M3 |] eqn:Hus.
+              { (* rd_update_stack = Some M3: result (M3, st_in_progress _, 0). *)
+                simpl in Hres.
+                injection Hres as Heqm _. subst M'.
+                exact (rd_update_stack_pres_sane A cfg M2 (new_active_pairs A cfg M2) M3 Hsane2 Hus). }
+              { (* rd_update_stack = None: result (M2, st_failed OOM_AP _, 0). *)
+                simpl in Hres.
+                injection Hres as Heqm _. subst M'.
+                exact Hsane2. } }
+            { (* rd_write_result = None: result (M1, st_failed _, 0). *)
+              simpl in Hres.
+              injection Hres as Heqm _. subst M'.
+              exact Hsane1. } }
+          { (* agent_dims a2 = None: result (M1, st, 0). *)
+            simpl in Hres.
+            injection Hres as Heqm _. subst M'.
+            exact Hsane1. } }
+        { (* agent_dims a1 = None: result (M1, st, 0). *)
+          simpl in Hres.
+          injection Hres as Heqm _. subst M'.
+          exact Hsane1. } }
+      { (* rd_apply_rule = None: result (M1, st, 0). *)
+        simpl in Hres.
+        injection Hres as Heqm _. subst M'.
+        exact Hsane1. } }
+    { (* rd_load_agents = None: result (M1, st, 0). *)
+      simpl in Hres.
+      injection Hres as Heqm _. subst M'.
+      exact Hsane1. } }
+  { (* rd_load_pair = None: result (M, st, 0). *)
+    simpl in Hres.
+    injection Hres as Heqm _. subst M'.
+    exact Hsane. }
+Qed.
+
+(** [reduce_step_oom_status]: the only failure codes a [reduce_step] can
+    report are the three OOM codes it actually tests for — [OOM_IN] (the IN
+    region ran out during the splice), [OOM_WIRES] (the wires region ran out
+    while minting the RHS wires), and [OOM_AP] (the active-pairs stack ran out
+    while pushing the new pairs). In particular, it never reports
+    [OOM_TYPES] (the types region is not touched by the reducer).
+
+    The precondition [st = st_in_progress n0] is the documented contract that
+    [reduce_step] is only called while a reduction is in progress; under it,
+    the "no reduction" outcomes leave the status as [st_in_progress n0] (never
+    a failure), so any [st_failed] result must come from one of the three OOM
+    branches. *)
+Lemma reduce_step_oom_status {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (st : status P) (M' : Memory P L) (st' : status P) (cyc : nat)
+    (n0 : nat) (Hstip : st = st_in_progress P n0) (e : err_code) (n : nat) :
+  reduce_step A cfg M st = (M', st', cyc) ->
+  st' = st_failed P e n ->
+  e = OOM_IN \/ e = OOM_WIRES \/ e = OOM_AP.
+Proof.
+  intros Hres Hfail.
+  unfold reduce_step in Hres.
+  cbn in Hres.
+  rewrite Hstip in Hres.
+  destruct (rd_load_pair M) as [p |] eqn:Hlp.
+  { (* rd_load_pair = Some (c, M1). *)
+    destruct p as [c M1].
+    destruct (rd_load_agents M1 c) as [q |] eqn:Hla.
+    { (* rd_load_agents = Some (t1, t2). *)
+      destruct q as [t1 t2].
+      destruct (rd_apply_rule A cfg t1 t2) as [r |] eqn:Har.
+      { (* rd_apply_rule = Some r. *)
+        destruct (agent_dims M1 (ap_va1 c)) as [d1 |] eqn:Hd1.
+        { (* agent_dims a1 = Some d1. *)
+          destruct d1 as [k1 r1].
+          destruct (agent_dims M1 (ap_va2 c)) as [d2 |] eqn:Hd2.
+          { (* agent_dims a2 = Some d2. *)
+            destruct d2 as [k2 r2].
+            destruct (rd_write_result A cfg M1 (ap_va1 c) (ap_va2 c) k1 r1 k2 r2 r) as [M2 |] eqn:Hwr.
+            { (* rd_write_result = Some M2. *)
+              destruct (rd_update_stack A cfg M2 (new_active_pairs A cfg M2)) as [M3 |] eqn:Hus.
+              { (* Some M3: st' = st_in_progress (n0 + 1), not a failure. *)
+                simpl in Hres.
+                injection Hres as _ Hstp _.
+                rewrite <- Hstp in Hfail.
+                discriminate Hfail. }
+              { (* None: st' = st_failed OOM_AP n0. *)
+                simpl in Hres.
+                injection Hres as _ Hstp _.
+                rewrite <- Hstp in Hfail.
+                injection Hfail as Heq _.
+                right. right. exact (eq_sym Heq). } }
+            { (* rd_write_result = None: st' = st_failed code n0, where code is
+                 OOM_IN or OOM_WIRES (the first allocation step that fails). *)
+              simpl in Hres.
+              injection Hres as _ Hstp _.
+              rewrite <- Hstp in Hfail.
+              destruct (dealloc_in M1 (ap_va1 c) k1 r1) as [M1' |] eqn:Hd1'.
+              { (* dealloc a1 = Some: continue. *)
+                destruct (dealloc_in M1' (ap_va2 c) k2 r2) as [M2' |] eqn:Hd2'.
+                { (* dealloc a2 = Some: continue. *)
+                  destruct (alloc_write_rhs A cfg M2' (nt_agents (ru_rhs r))) as [M3' |] eqn:Haw'.
+                  { (* alloc RHS = Some: code = OOM_WIRES. *)
+                    simpl in Hfail.
+                    injection Hfail as Heq _.
+                    right. left. exact (eq_sym Heq). }
+                  { (* alloc RHS = None: code = OOM_IN. *)
+                    simpl in Hfail.
+                    injection Hfail as Heq _.
+                    left. exact (eq_sym Heq). } }
+                { (* dealloc a2 = None: code = OOM_IN. *)
+                  simpl in Hfail.
+                  injection Hfail as Heq _.
+                  left. exact (eq_sym Heq). } }
+              { (* dealloc a1 = None: code = OOM_IN. *)
+                simpl in Hfail.
+                injection Hfail as Heq _.
+                left. exact (eq_sym Heq). } } }
+          { (* agent_dims a2 = None: st' = st_in_progress n0, not a failure. *)
+            simpl in Hres.
+            injection Hres as _ Hstp _.
+            rewrite <- Hstp in Hfail.
+            discriminate Hfail. } }
+        { (* agent_dims a1 = None: st' = st_in_progress n0, not a failure. *)
+          simpl in Hres.
+          injection Hres as _ Hstp _.
+          rewrite <- Hstp in Hfail.
+          discriminate Hfail. } }
+      { (* rd_apply_rule = None: st' = st_in_progress n0, not a failure. *)
+        simpl in Hres.
+        injection Hres as _ Hstp _.
+        rewrite <- Hstp in Hfail.
+        discriminate Hfail. } }
+    { (* rd_load_agents = None: st' = st_in_progress n0, not a failure. *)
+      simpl in Hres.
+      injection Hres as _ Hstp _.
+      rewrite <- Hstp in Hfail.
+      discriminate Hfail. } }
+  { (* rd_load_pair = None: st' = st_in_progress n0, not a failure. *)
+    simpl in Hres.
+    injection Hres as _ Hstp _.
+    rewrite <- Hstp in Hfail.
+    discriminate Hfail. }
+Qed.
+
+(* [triple_cyc_zero] / [triple_first_eq]: project the third / first component
+   out of a triple equality whose LHS third component is the constant [0].
+   These are the two facts every "no reduction" branch of
+   [reduce_step_no_reduction] needs from its result triple
+   [(X, st, 0) = (M', st', cyc)]; factoring them keeps the case-split proof
+   free of repeated [f_equal] boilerplate. *)
+Local Lemma triple_cyc_zero {P : EncParams} {L : Layout} (M M' : Memory P L)
+    (st st' : status P) (cyc : nat) :
+  (M, st, 0) = (M', st', cyc) -> cyc = 0.
+Proof.
+  intro H.
+  pose proof (f_equal (fun t => match t with (_, _, z) => z end) H) as Hcyc.
+  exact (eq_sym Hcyc).
+Qed.
+
+Local Lemma triple_first_eq {P : EncParams} {L : Layout} (M M' : Memory P L)
+    (st st' : status P) (cyc : nat) :
+  (M, st, 0) = (M', st', cyc) -> M' = M.
+Proof.
+  intro H.
+  pose proof (f_equal (fun t => match t with (m, _, _) => m end) H) as Heqm.
+  exact (eq_sym Heqm).
+Qed.
+
+(** [reduce_step_no_reduction]: the "no reduction" outcome of a [reduce_step]
+    is characterized *exactly* by the status being left unchanged. Under the
+    documented precondition that [reduce_step] is only called while a reduction
+    is in progress ([st = st_in_progress n0]), a successful reduction advances
+    the status to [st_in_progress (n0 + 1)] and an OOM leaves a [st_failed]
+    status — in both cases the status *changes*, so [st' = st] rules them out.
+    The only outcomes that leave [st' = st] are the "no reduction" ones (empty
+    stack, stale pair, non-reducible pair, or an agent whose dimensions cannot
+    be recovered), and in all of them the cycle count is [0] (the placeholder;
+    refined later) and the memory is either the input [M] (empty stack) or the
+    post-pop memory [M1] (a pair was popped but could not be reduced). *)
+Lemma reduce_step_no_reduction {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (st : status P) (M' : Memory P L) (st' : status P) (cyc : nat)
+    (n0 : nat) (Hstip : st = st_in_progress P n0) :
+  reduce_step A cfg M st = (M', st', cyc) ->
+  st' = st ->
+  cyc = 0 /\
+  (M' = M \/ exists (c : ap_cell P) (M1 : Memory P L),
+              rd_load_pair M = Some (c, M1) /\ M' = M1).
+Proof.
+  intros Hres Hst.
+  unfold reduce_step in Hres.
+  cbn in Hres.
+  (* Reduce the let-bound reduction count [n] using the precondition: with
+     [st = st_in_progress n0], [n = n0]. *)
+  rewrite Hstip in Hres.
+  simpl in Hres.
+  destruct (rd_load_pair M) as [p |] eqn:Hlp.
+  { (* rd_load_pair = Some (c, M1). The goal's [rd_load_pair M] is now
+       substituted by [Some (c, M1)]. *)
+    destruct p as [c M1].
+    destruct (rd_load_agents M1 c) as [q |] eqn:Hla.
+    { (* rd_load_agents = Some (t1, t2). *)
+      destruct q as [t1 t2].
+      destruct (rd_apply_rule A cfg t1 t2) as [r |] eqn:Har.
+      { (* rd_apply_rule = Some r. *)
+        destruct (agent_dims M1 (ap_va1 c)) as [d1 |] eqn:Hd1.
+        { (* agent_dims a1 = Some d1. *)
+          destruct d1 as [k1 r1].
+          destruct (agent_dims M1 (ap_va2 c)) as [d2 |] eqn:Hd2.
+          { (* agent_dims a2 = Some d2. *)
+            destruct d2 as [k2 r2].
+            destruct (rd_write_result A cfg M1 (ap_va1 c) (ap_va2 c) k1 r1 k2 r2 r) as [M2 |] eqn:Hwr.
+            { (* rd_write_result = Some M2. *)
+              destruct (rd_update_stack A cfg M2 (new_active_pairs A cfg M2)) as [M3 |] eqn:Hus.
+              { (* Some M3: success. st' = st_in_progress (n0+1) <> st. *)
+                simpl in Hres.
+                injection Hres as _ Hstp _.
+                rewrite <- Hstp in Hst.
+                rewrite Hstip in Hst.
+                injection Hst as Hnat.
+                exfalso.
+                lia. }
+              { (* None: OOM_AP. st' = st_failed OOM_AP n0 <> st. *)
+                simpl in Hres.
+                injection Hres as _ Hstp _.
+                rewrite <- Hstp in Hst.
+                rewrite Hstip in Hst.
+                discriminate Hst. } }
+            { (* rd_write_result = None: OOM. st' = st_failed _ n0 <> st. *)
+              simpl in Hres.
+              injection Hres as _ Hstp _.
+              rewrite <- Hstp in Hst.
+              rewrite Hstip in Hst.
+              discriminate Hst. } }
+          { (* agent_dims a2 = None: no reduction. result (M1, st, 0). *)
+            simpl in Hres.
+            split.
+            { exact (triple_cyc_zero _ _ _ _ _ Hres). }
+            { right. exists c, M1. split. { reflexivity. }
+              { exact (triple_first_eq _ _ _ _ _ Hres). } } } }
+        { (* agent_dims a1 = None: no reduction. result (M1, st, 0). *)
+          simpl in Hres.
+          split.
+          { exact (triple_cyc_zero _ _ _ _ _ Hres). }
+          { right. exists c, M1. split. { reflexivity. }
+            { exact (triple_first_eq _ _ _ _ _ Hres). } } } }
+      { (* rd_apply_rule = None: no reduction. result (M1, st, 0). *)
+        simpl in Hres.
+        split.
+        { exact (triple_cyc_zero _ _ _ _ _ Hres). }
+        { right. exists c, M1. split. { reflexivity. }
+          { exact (triple_first_eq _ _ _ _ _ Hres). } } } }
+    { (* rd_load_agents = None: no reduction. result (M1, st, 0). *)
+      simpl in Hres.
+      split.
+      { exact (triple_cyc_zero _ _ _ _ _ Hres). }
+      { right. exists c, M1. split. { reflexivity. }
+        { exact (triple_first_eq _ _ _ _ _ Hres). } } } }
+  { (* rd_load_pair = None: no reduction. result (M, st, 0). The goal's
+       [rd_load_pair M] is now substituted by [None]. *)
+    simpl in Hres.
+    split.
+    { exact (triple_cyc_zero _ _ _ _ _ Hres). }
+    { left. exact (triple_first_eq _ _ _ _ _ Hres). } }
+Qed.
