@@ -105,7 +105,9 @@ Complete the proofs and add the QuickChick / extraction tests specified in the
 subtask's **Tests** section. **The gate for this step is `dune build`
 succeeding** —
 every proof in the touched modules checks, and any `QuickCheck` runs pass. See
-the `build` skill. No `Admitted`, `Admit`, or `Abort` may remain.
+the `build` skill. When a proof is stuck or a kernel error is unclear, debug
+it interactively per the `coqtop` skill. No `Admitted`, `Admit`, or `Abort`
+may remain.
 
 ### 3. Update Documentation
 

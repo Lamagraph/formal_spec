@@ -53,4 +53,5 @@ QuickChick properties and extraction tests run *inside* the build (a
 - **Unclear errors.** When a tactic or kernel error is unclear, consult the
   references in `AGENTS.md` (References) — the project cheatsheet's
   symptom → fix entries first, then the Rocq reference manual for
-  authoritative semantics — before guessing.
+  authoritative semantics — before guessing. To debug interactively (inspect
+  goal state, experiment with tactics), use the `coqtop` skill.
