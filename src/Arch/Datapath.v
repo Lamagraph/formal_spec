@@ -2159,9 +2159,162 @@ Definition new_active_pairs {P : EncParams} {L : Layout} (A : Type) (cfg : Reduc
   new_active_pairs_rec M (agent_words M).
 
 (**************************************************************************)
+(** ** Cycle accounting *)
+
+(* The **cycle accounting** assigns a cycle cost to every transfer the step
+   performs and sums them to the step's total cycle count. The transfer
+   **sizes** are expressed in bits, in terms of the record bit-widths
+   ([ap_cell_bits], [wire_entry_bits]) and the agent bit-widths ([agent_bits],
+   B1); the **cycle cost** of a transfer reuses [transfer_cycles] /
+   [data_cycles] (B2) — they are not redefined here.
+
+   The bit-widths of the [ap_cell] and [wire_entry] records are derived from
+   the field bounds of [P]: an [ap_cell] carries two [ep_l]-bit virtual
+   addresses and one [ep_n]-bit type hint, and a [wire_entry] carries two
+   [ep_l]-bit endpoints. The [Schedule] module (the cycle timing) builds on
+   these sizes to map the step's local phases to the global timeline. *)
+
+(** [ap_cell_bits P] is the bit-width of an [ap_cell P] record: the two
+    [ep_l]-bit virtual addresses ([ap_va1], [ap_va2]) plus the [ep_n]-bit type
+    hint ([ap_hint]), i.e. [2 * ep_l P + ep_n P]. *)
+Definition ap_cell_bits (P : EncParams) : nat := 2 * ep_l P + ep_n P.
+
+(** [wire_entry_bits P] is the bit-width of a [wire_entry P] record: the two
+    [ep_l]-bit endpoints ([we_a], [we_b]), i.e. [2 * ep_l P]. *)
+Definition wire_entry_bits (P : EncParams) : nat := 2 * ep_l P.
+
+(** [agent_dims_default M a] is the (payload width, arity) of the agent whose
+    start word is [a], or [(0, 0)] when [a] is not an allocated agent (i.e.
+    [agent_dims M a = None]). This is the total-function version of
+    [agent_dims] used by the cycle accounting: a missing agent contributes the
+    zero size rather than aborting the size computation. *)
+Definition agent_dims_default {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) : nat * nat :=
+  match agent_dims M a with
+  | Some d => d
+  | None => (0, 0)
+  end.
+
+(** [rhs_agent_sizes P cfg r] is the list of the bit-sizes of the rule [r]'s
+    RHS agents: for each RHS agent label [α], the size is
+    [agent_bits P (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg)
+    α)] — the payload width [rc_k] of [α]'s encoded type and its arity
+    [sys_arity]. This is the shared subexpression the write-result phase's
+    transfer sizes and the [Schedule] phase partition both use. *)
+Definition rhs_agent_sizes (P : EncParams) {A : Type} (cfg : ReducerCfg A) (r : Rule A) : list nat :=
+  map (fun p => agent_bits P (rc_k cfg (tc_enc (rc_codec cfg) (snd p))) (sys_arity (rc_sys cfg) (snd p)))
+      (nt_agents (ru_rhs r)).
+
+(** [step_transfer_sizes cfg M c t1 t2 r] is the list of the **sizes** (in
+    bits) of every transfer the step performs, in transfer order:
+    (1) load the active-pair record [c] (size [ap_cell_bits P]);
+    (2) load agent 1 (size [agent_bits P k1 r1], where [(k1, r1)] is
+        [agent_dims_default M (ap_va1 c)]);
+    (3) load agent 2 (size [agent_bits P k2 r2], where [(k2, r2)] is
+        [agent_dims_default M (ap_va2 c)]);
+    (4) write each RHS agent (sizes [rhs_agent_sizes P cfg r]);
+    (5) mint each RHS wire (size [wire_entry_bits P] per wire);
+    (6) push each new active pair (size [ap_cell_bits P] per new pair).
+
+    The sizes are read from the **input** memory [M]: the agent dimensions are
+    looked up in [M] (the pop of phase 1 leaves the IN allocator state
+    untouched, so [M] and the post-pop memory agree on [agent_dims]), and the
+    new-pair count is [length (new_active_pairs A cfg M)]. The list is always
+    non-empty (it begins with the load-pair transfer). *)
+Definition step_transfer_sizes {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (c : ap_cell P) (t1 t2 : nat) (r : Rule A) : list nat :=
+  let d1 := agent_dims_default M (ap_va1 c) in
+  let d2 := agent_dims_default M (ap_va2 c) in
+  ap_cell_bits P
+  :: agent_bits P (fst d1) (snd d1)
+  :: agent_bits P (fst d2) (snd d2)
+  :: (rhs_agent_sizes P cfg r
+      ++ repeat (wire_entry_bits P) (length (nt_wires (ru_rhs r)))
+      ++ repeat (ap_cell_bits P) (length (new_active_pairs A cfg M))).
+
+(** [step_transfer_cycle_list cfg ch M c t1 t2 r] is the list of the **cycle
+    costs** of the step's transfers: [map (transfer_cycles ch)] over
+    [step_transfer_sizes]. Each entry is [2 + data_cycles size (ch_width ch)]
+    (the handshake overhead plus the data cycles, B2). *)
+Definition step_transfer_cycle_list {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (ch : Channel) (M : Memory P L) (c : ap_cell P) (t1 t2 : nat) (r : Rule A) : list nat :=
+  map (transfer_cycles ch) (step_transfer_sizes A cfg M c t1 t2 r).
+
+(** [step_cycles cfg ch M c t1 t2 r] is the **total number of cycles** the step
+    performs: the sum of the cycle costs of its transfers, i.e.
+    [list_sum (step_transfer_cycle_list ...)]. This refines [reduce_step]'s
+    cycle count (the success case returns [step_cycles] instead of the
+    placeholder [0]). *)
+Definition step_cycles {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (ch : Channel) (M : Memory P L) (c : ap_cell P) (t1 t2 : nat) (r : Rule A) : nat :=
+  list_sum (step_transfer_cycle_list A cfg ch M c t1 t2 r).
+
+(** [step_cycles_sum]: [step_cycles] is the sum of the [transfer_cycles] of the
+    transfer sizes — by construction ([step_cycles] is defined as
+    [list_sum (map (transfer_cycles ch) (step_transfer_sizes ...))]). *)
+Lemma step_cycles_sum {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (ch : Channel)
+    (M : Memory P L) (c : ap_cell P) (t1 t2 : nat) (r : Rule A) :
+  step_cycles A cfg ch M c t1 t2 r =
+    list_sum (map (transfer_cycles ch) (step_transfer_sizes A cfg M c t1 t2 r)).
+Proof.
+  unfold step_cycles, step_transfer_cycle_list.
+  reflexivity.
+Qed.
+
+(* [list_sum_pos_head]: the sum of a list whose head is positive is positive
+   (the tail is a [nat], hence non-negative). *)
+Local Lemma list_sum_pos_head (a : nat) (l : list nat) : a > 0 -> list_sum (a :: l) > 0.
+Proof.
+  intros Ha.
+  cbn.
+  lia.
+Qed.
+
+(* [list_sum_map_pos_head]: the sum of [map f (x :: l)] is positive when every
+   [f _] is positive (the head [f x] is positive and the tail is a [nat]). *)
+Local Lemma list_sum_map_pos_head {A} (f : A -> nat) (Hf : forall x, f x > 0) (x : A) (l : list A) :
+  list_sum (map f (x :: l)) > 0.
+Proof.
+  assert (H : map f (x :: l) = f x :: map f l).
+  { cbn. reflexivity. }
+  rewrite H.
+  apply list_sum_pos_head.
+  apply Hf.
+Qed.
+
+(* [list_sum_map_pos]: the sum of [map f l] is positive when [l] is non-empty
+   and every [f _] is positive. *)
+Local Lemma list_sum_map_pos {A} (f : A -> nat) (Hf : forall x, f x > 0) (l : list A) (Hne : l <> nil) :
+  list_sum (map f l) > 0.
+Proof.
+  destruct l as [|x l].
+  - exfalso. apply Hne. reflexivity.
+  - apply list_sum_map_pos_head. apply Hf.
+Qed.
+
+(** [step_cycles_pos]: when the channel width is positive, [step_cycles] is
+    positive. The transfer-size list is always non-empty (it begins with the
+    load-pair transfer), and every transfer takes [2 + data_cycles ... >= 2]
+    cycles, so the sum of the cycle costs is positive. *)
+Lemma step_cycles_pos {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (ch : Channel)
+    (M : Memory P L) (c : ap_cell P) (t1 t2 : nat) (r : Rule A) :
+  ch_width ch > 0 -> step_cycles A cfg ch M c t1 t2 r > 0.
+Proof.
+  intro Hw.
+  unfold step_cycles, step_transfer_cycle_list.
+  apply list_sum_map_pos.
+  - (* Every transfer takes [2 + data_cycles ... >= 2] cycles. *)
+    intros. unfold transfer_cycles, data_cycles. lia.
+  - (* The size list is non-empty (it begins with the load-pair transfer). *)
+    unfold step_transfer_sizes.
+    cbn.
+    intros Hnil.
+    discriminate Hnil.
+Qed.
+
+(**************************************************************************)
 (** ** The main reducer: reduce_step *)
 
-(** [reduce_step A cfg M st] is the **main reducer**: it composes the five
+(** [reduce_step A cfg ch M st] is the **main reducer**: it composes the five
     phases of the multi-cycle step state machine:
     (1) **load pair** — pop the top active-pair record ([rd_load_pair]);
     (2) **load both agents** — recover the (encoded) types of the two agents
@@ -2179,29 +2332,30 @@ Definition new_active_pairs {P : EncParams} {L : Layout} (A : Type) (cfg : Reduc
     through an exception:
     * **No reduction** (empty stack, stale pair, or non-reducible pair): the
       memory is unchanged apart from the pop (the popped record is discarded),
-      the status is unchanged, and the cycle count is [0]. A **stale pair**
-      is one whose agents' types are not both recoverable ([rd_load_agents]
-      returns [None]) or whose agents are not both allocated (their
-      (payload width, arity) are not found in the IN allocator state); a
-      **non-reducible pair** is one for which the rule table has no rule
-      ([rd_apply_rule] returns [None]).
+      the status is unchanged, and the cycle count is [0] (no successful
+      reduction, so no full step is counted). A **stale pair** is one whose
+      agents' types are not both recoverable ([rd_load_agents] returns [None])
+      or whose agents are not both allocated (their (payload width, arity) are
+      not found in the IN allocator state); a **non-reducible pair** is one
+      for which the rule table has no rule ([rd_apply_rule] returns [None]).
     * **OOM** (IN, wires, or AP region full): the memory is the post-pop,
       pre-splice memory (the splice is treated as **atomic** on failure — no
       partial changes are retained), the status is [st_failed] with the
       corresponding error code ([OOM_IN] / [OOM_WIRES] / [OOM_AP]), and the
-      cycle count is [0]. The IN-vs-wires code is determined by re-running
-      the splice's allocation steps and reporting the first that fails.
+      cycle count is [0] (the step did not complete, so no full step is
+      counted). The IN-vs-wires code is determined by re-running the splice's
+      allocation steps and reporting the first that fails.
     * **Success**: the memory is the post-splice, post-push memory, the
       status is [st_in_progress (n + 1)] (the reduction count incremented),
-      and the cycle count is [0] (a placeholder; the exact cycle accounting
-      is refined in a later subtask).
+      and the cycle count is [step_cycles cfg ch M c t1 t2 r] — the total
+      cycles of the step's transfers (the cycle-accounting section above).
 
     **Precondition.** [reduce_step] is only called when the status is
     [st_in_progress n] (the reduction is in progress); the reduction count
     [n] is extracted from the input status (a non-[st_in_progress] status
     yields the fallback count [0], but such a call is outside the
     precondition). *)
-Definition reduce_step {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (M : Memory P L) (st : status P) : Memory P L * status P * nat :=
+Definition reduce_step {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (ch : Channel) (M : Memory P L) (st : status P) : Memory P L * status P * nat :=
   let n := match st with
            | st_in_progress _ n0 => n0
            | _ => 0
@@ -2241,7 +2395,7 @@ Definition reduce_step {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg
                       let new_pairs := new_active_pairs A cfg M2 in
                       match rd_update_stack A cfg M2 new_pairs with
                       | None => (M2, st_failed P OOM_AP n, 0)
-                      | Some M3 => (M3, st_in_progress P (n + 1), 0)
+                      | Some M3 => (M3, st_in_progress P (n + 1), step_cycles A cfg ch M c t1 t2 r)
                       end
                   end
               end
@@ -2894,10 +3048,10 @@ Qed.
     well-formedness invariant [in_wf]. The pop and the push leave the IN
     allocator state untouched; the splice preserves [in_wf] by
     [rd_write_result_pres_in_wf]. *)
-Lemma reduce_step_pres_in_wf {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+Lemma reduce_step_pres_in_wf {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (ch : Channel)
     (M : Memory P L) (st : status P) (M' : Memory P L) (st' : status P) (cyc : nat) :
   in_wf M -> 0 < in_word_width L ->
-  reduce_step A cfg M st = (M', st', cyc) -> in_wf M'.
+  reduce_step A cfg ch M st = (M', st', cyc) -> in_wf M'.
 Proof.
   intros Hwf HW Hres.
   unfold reduce_step in Hres.
@@ -2974,10 +3128,10 @@ Qed.
     wires region ([mem_wires], [wires_free]) untouched; the splice preserves
     [wires_region_wf] by [rd_write_result_pres_wires_wf] (the minted wires have
     canonical entries with fresh endpoints). *)
-Lemma reduce_step_pres_wires_wf {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+Lemma reduce_step_pres_wires_wf {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (ch : Channel)
     (M : Memory P L) (st : status P) (M' : Memory P L) (st' : status P) (cyc : nat) :
   wires_wf M -> wires_region_wf M ->
-  reduce_step A cfg M st = (M', st', cyc) -> wires_region_wf M'.
+  reduce_step A cfg ch M st = (M', st', cyc) -> wires_region_wf M'.
 Proof.
   intros Hwf Hregwf Hres.
   unfold reduce_step in Hres.
@@ -3061,10 +3215,10 @@ Qed.
     within capacity, by [ap_pop_pres_sane]); the splice threads the height
     through unchanged (by [rd_write_result_pres_ap]); the push keeps the height
     within capacity (by [rd_update_stack_pres_sane]). *)
-Lemma reduce_step_pres_ap_sane {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+Lemma reduce_step_pres_ap_sane {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (ch : Channel)
     (M : Memory P L) (st : status P) (M' : Memory P L) (st' : status P) (cyc : nat) :
   ap_height_sane M ->
-  reduce_step A cfg M st = (M', st', cyc) -> ap_height_sane M'.
+  reduce_step A cfg ch M st = (M', st', cyc) -> ap_height_sane M'.
 Proof.
   intros Hsane Hres.
   unfold reduce_step in Hres.
@@ -3140,10 +3294,10 @@ Qed.
     the "no reduction" outcomes leave the status as [st_in_progress n0] (never
     a failure), so any [st_failed] result must come from one of the three OOM
     branches. *)
-Lemma reduce_step_oom_status {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+Lemma reduce_step_oom_status {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (ch : Channel)
     (M : Memory P L) (st : status P) (M' : Memory P L) (st' : status P) (cyc : nat)
     (n0 : nat) (Hstip : st = st_in_progress P n0) (e : err_code) (n : nat) :
-  reduce_step A cfg M st = (M', st', cyc) ->
+  reduce_step A cfg ch M st = (M', st', cyc) ->
   st' = st_failed P e n ->
   e = OOM_IN \/ e = OOM_WIRES \/ e = OOM_AP.
 Proof.
@@ -3267,10 +3421,10 @@ Qed.
     be recovered), and in all of them the cycle count is [0] (the placeholder;
     refined later) and the memory is either the input [M] (empty stack) or the
     post-pop memory [M1] (a pair was popped but could not be reduced). *)
-Lemma reduce_step_no_reduction {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+Lemma reduce_step_no_reduction {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (ch : Channel)
     (M : Memory P L) (st : status P) (M' : Memory P L) (st' : status P) (cyc : nat)
     (n0 : nat) (Hstip : st = st_in_progress P n0) :
-  reduce_step A cfg M st = (M', st', cyc) ->
+  reduce_step A cfg ch M st = (M', st', cyc) ->
   st' = st ->
   cyc = 0 /\
   (M' = M \/ exists (c : ap_cell P) (M1 : Memory P L),
