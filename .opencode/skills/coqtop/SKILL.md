@@ -43,9 +43,10 @@ printf 'Goal <stmt>.\nProof.\n  <tactics>.\nQed.\nQuit.\n' \
 - **Check axiom dependencies.** `Print Assumptions <ident>.` — e.g. does a
   lemma rest on classical logic?
 - **Find existing material.** `Search (forall …).` over the loaded
-  environment (the `reusing` skill's checklist, executed live); `Locate
-  <ident>.` to resolve a name. For names/occurrences/call sites, ripgrep the
-  source — coqtop is semantic, ripgrep is syntactic.
+  environment (the `reusing` skill's checklist, executed live; also the
+  `code-review` duplication check); `Locate <ident>.` to resolve a name.
+  For names/occurrences/call sites, ripgrep the source — coqtop is
+  semantic, ripgrep is syntactic.
 - **Probe a conjecture.** State it as a `Goal`, see how far you get, then
   decide whether to commit it as a lemma.
 

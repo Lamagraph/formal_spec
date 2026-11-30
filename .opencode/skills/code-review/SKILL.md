@@ -33,7 +33,10 @@ the entire repo's diff for the task and iterate until there are zero findings.
 - [ ] **Docs** — rocqdoc comments updated per the `documentation` skill; each
       public item states its contract.
 - [ ] **Duplication** — no copy-pasted or near-identical lemmas/encodings (see
-      `reusing`).
+      `reusing`). Beyond visual scanning of the diff, run the mechanical check
+      per the `coqtop` skill: `Search` each new lemma's statement against the
+      project + Stdlib; same- or similar-shaped hits are candidates for
+      detailed analysis (consolidate, or justify the difference).
 - [ ] **Layering** — dependency direction in `docs/design.md` respected
       (`INet` never depends on `Arch`; `Basics` depends on neither).
 - [ ] **Style** — `code-style` conventions clean; naming consistent with the
