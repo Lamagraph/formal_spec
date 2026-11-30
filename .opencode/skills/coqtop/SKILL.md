@@ -1,13 +1,13 @@
 ---
 name: coqtop
-description: Use when a proof fails or is stuck and you need to debug it interactively, or to experiment with tactics without touching the file. coqtop (Rocq 9.3's top-level) is the fast inner loop for hard proofs; dune build + rocqchk remain the gate.
+description: Use when a proof is stuck, when experimenting with tactics, or when investigating spec definitions (signatures, bodies, computed behavior, axiom dependencies, existing lemmas). coqtop (Rocq 9.3's top-level) is the fast inner loop for hard proofs and the semantic lens on the spec; dune build + rocqchk remain the gate.
 ---
 
-# coqtop (interactive proof development)
+# coqtop (interactive proofs and code investigation)
 
 The build is the gate (`docs/developer.md`); coqtop is the fast loop *inside*
-it. Use it when `dune build` reports a stuck or failed proof and editing blind
-is slower than experimenting live.
+it, and the semantic lens on the spec: it answers questions about types,
+bodies, computed values, and dependencies that grep cannot.
 
 ## Launch recipes
 
@@ -26,13 +26,42 @@ printf 'Goal <stmt>.\nProof.\n  <tactics>.\nQed.\nQuit.\n' \
   | coqtop -Q _build/default/src LamaGraph 2>&1 | grep -E 'Error|goal'
 ```
 
-## The loop
+## Scenarios
 
-1. `coqtop -l <file>` → you are in proof mode at the stuck point.
-2. `Show.` to see the exact goals; `Print <hyp>.` / `Set Printing All.` for
-   full terms.
-3. Experiment. `Undo n` retreats; `Abort.` discards the whole attempt.
-4. Port the working proof back into the `.v` file. `dune build` — the gate.
+- **Debug a stuck/failed proof.** `coqtop -l <file>` lands you in proof mode
+  at the failure point with full context. `Show.` for the exact goals,
+  `Print <hyp>.` / `Set Printing All.` for full terms. Experiment, `Undo n`
+  to retreat, `Abort.` to discard. Port the working proof back; `dune build`.
+- **Prototype tactics.** Try risky tactics (`destruct`, `inversion`,
+  `case_analysis`) without touching the file; the `.v` stays clean until the
+  proof works. The scripted trial above batch-tests candidates.
+- **Inspect a definition.** `Check <ident>.` for the signature, `Print
+  <ident>.` for the body, `Set Printing All.` for unreduced terms.
+- **Probe behavior on concrete inputs.** `Compute <term>.` / `Eval
+  vm_compute in <term>.` — guess invariants and hunt counterexamples before
+  committing to a lemma (the manual precursor of QuickChick).
+- **Check axiom dependencies.** `Print Assumptions <ident>.` — e.g. does a
+  lemma rest on classical logic?
+- **Find existing material.** `Search (forall …).` over the loaded
+  environment (the `reusing` skill's checklist, executed live); `Locate
+  <ident>.` to resolve a name. For names/occurrences/call sites, ripgrep the
+  source — coqtop is semantic, ripgrep is syntactic.
+- **Probe a conjecture.** State it as a `Goal`, see how far you get, then
+  decide whether to commit it as a lemma.
+
+## Investigation quick reference
+
+Verified examples (illustrative — constants may move, the commands are
+stable):
+
+| Question | Command | Example output |
+|---|---|---|
+| Exact signature? | `Check LamaGraph.Arch.Datapath.data_cycles.` | `nat -> nat -> nat` |
+| Actual body? | `Print LamaGraph.Arch.Datapath.data_cycles.` | `fun size width => Nat.div (size + width - 1) width` |
+| Value on concrete inputs? | `Compute (LamaGraph.Arch.Datapath.data_cycles 10 3).` | `4` |
+| Axiom dependencies? | `Print Assumptions LamaGraph.Arch.Datapath.data_cycles.` | `Closed under the global context` (none) |
+| Where is a name defined? | `Locate LamaGraph.Arch.Datapath.ctrl_start.` | constant + shorter name in context |
+| Existing lemma of this shape? | `Search (forall n : nat, n + 0 = n).` | `Nat.add_0_r` |
 
 ## Rocq 9.3 pitfalls (verified on this machine)
 
@@ -45,6 +74,9 @@ printf 'Goal <stmt>.\nProof.\n  <tactics>.\nQed.\nQuit.\n' \
 - **`Search`**: fully-quantified patterns only (`Search (forall n : nat,
   n + 0 = n).`); searches only the loaded environment — `Require Import`
   what you need first.
+- **`Locate` takes an unquoted identifier** — `Locate "Nat.add".` fails with
+  "Unknown notation"; `Locate Nat.add.` works. No wildcard/module
+  enumeration: ripgrep the source for that.
 - `Show`/`Undo` are proof-mode commands; at toplevel they error.
 
 ## Boundaries

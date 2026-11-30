@@ -95,7 +95,7 @@ Dependency direction is acyclic and points downward; `INet` never depends on
 | `.opencode/skills/add-theory` | Adding a new `.v` module to the specification |
 | `.opencode/skills/build-docs` | Rendering the rocqdoc documentation |
 | `.opencode/skills/code-style` | Rocq conventions before commit |
-| `.opencode/skills/coqtop` | Debugging stuck proofs and experimenting with tactics interactively |
+| `.opencode/skills/coqtop` | Debugging stuck proofs, experimenting with tactics, and investigating definitions (signatures, bodies, computed behavior, dependencies) |
 
 ### Workflow / process
 
