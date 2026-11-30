@@ -31,7 +31,10 @@
  *   run and reading it back yields the written value masked to the run's
  *   length. The bit-level writer [bits_set] is defined here (rather than in
  *   the converter) because the reducer needs it to write agents and rewire
- *   port fields.
+ *   port fields. The higher-level writers [agent_write] (write a whole agent:
+ *   its payload and port fields) and [pf_rewrite] (rewrite a single port field
+ *   in place) are built on [bits_set] and change only the IN region, leaving
+ *   the allocator state (and every other memory field) untouched.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.

@@ -51,16 +51,16 @@
  *
  * **The reducer** (second part). The reducer is a **multi-cycle step state
  * machine**: one rule application is one (multi-cycle) reduction. A single
- * step proceeds through **five phases**, in order:
+ * step ([reduce_step]) proceeds through **five phases**, in order:
  *   (1) **load pair** — pop the top active-pair record off the stack;
  *   (2) **load both agents** — recover the (encoded) types of the two agents
  *       named by that record;
  *   (3) **apply rule** — decode the two types to labels and look up the rule
  *       for that pair in the rule table;
- *   (4) **write result** — write the rule's RHS into memory;
+ *   (4) **write result** — splice the rule's RHS into memory (allocate and
+ *       write the RHS agents, mint the RHS wires, rewire the surviving
+ *       agents' port fields);
  *   (5) **update stack** — push the new active pairs produced by the rule.
- * Phases (4) and (5) are added by later subtasks; this subtask implements the
- * **configuration** and phases (1)-(3).
  *
  * The **rule table is a design parameter** (a [System A]), not stored in
  * memory: it is carried by the [ReducerCfg] configuration record, together
@@ -68,8 +68,22 @@
  * label-typed math model (agent labels of type [A]), and the per-label payload
  * width/value used by the write-result phase.
  *
- * On **OOM** in any memory region, the reducer halts and sets the status to
- * [failed] with the corresponding error code (handled in a later subtask).
+ * **Outcomes.** A step returns a (memory, status, cycle-count) triple. On a
+ * successful reduction the status advances to [st_in_progress] with the
+ * reduction count incremented by one, and the cycle count is [step_cycles];
+ * when no reduction is possible (empty stack, stale pair, or non-reducible
+ * pair) the status is left unchanged and the cycle count is [0]; on **OOM** in
+ * a memory region the reducer **halts** (it is a total function — it never
+ * diverges) and sets the status to [st_failed] with the corresponding error
+ * code ([OOM_IN], [OOM_AP], or [OOM_WIRES]) and cycle count [0]. The reducer
+ * never reports [OOM_TYPES]: the types region is not touched by the step.
+ *
+ * **Cycle accounting.** The cycle cost of a successful step is [step_cycles] —
+ * the sum, over the step's transfers, of [transfer_cycles] (the handshake
+ * overhead plus the data cycles). The transfers and their bit sizes are
+ * enumerated by [step_transfer_sizes] (load pair, load both agents, write each
+ * RHS agent, mint each RHS wire, push each new active pair); [step_cycles] is
+ * [list_sum (map (transfer_cycles ch) (step_transfer_sizes ...))].
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -3505,4 +3519,408 @@ Proof.
     split.
     { exact (triple_cyc_zero _ _ _ _ _ Hres). }
     { left. exact (triple_first_eq _ _ _ _ _ Hres). } }
+Qed.
+
+(**************************************************************************)
+(** ** types_wf preservation, step totality, and the invariant summary (S7) *)
+
+(* The **types region** (the isolated-agent-types table) is **not touched** by
+   the reducer in B3: none of the operations the step threads the memory
+   through ([ap_pop], [ap_push], [dealloc_in], [alloc_in], [agent_write],
+   [alloc_wires], [wires_write]) allocates or frees a types slot — each passes
+   the [types_free] list (and the [mem_types] table) through unchanged. The
+   lemmas below make this precise: the step preserves the types-region
+   well-formedness invariant [types_wf] (the [types_free] list stays
+   duplicate-free and in range). This is the fourth invariant the full step
+   preserves, completing the set {[in_wf], [wires_region_wf],
+   [ap_height_sane], [types_wf]} that the B4 correspondence and the B5
+   progress / no-spurious-OOM arguments build on.
+
+   The field-preservation lemmas below are [Local] proof scaffolding: each
+   states that one operation threads [types_free] through unchanged. They are
+   the building blocks of [reduce_step_pres_types_wf]. *)
+
+(* [types_wf_of_fields]: [types_wf] depends only on the [types_free] list; two
+   memories with equal [types_free] lists have equal [types_wf]. This is the
+   workhorse for the "the operation touches only fields that [types_wf]
+   ignores" arguments. *)
+Local Lemma types_wf_of_fields {P : EncParams} {L : Layout} (M M' : Memory P L) :
+  types_free M = types_free M' -> types_wf M -> types_wf M'.
+Proof.
+  intros Hfree Hwf.
+  unfold types_wf in Hwf.
+  unfold types_wf.
+  rewrite <- Hfree.
+  exact Hwf.
+Qed.
+
+(* [ap_pop] threads [types_free] through unchanged: it changes only the AP
+   region ([mem_ap], [ap_height]). *)
+Local Lemma ap_pop_pres_types_state {P : EncParams} {L : Layout} (M : Memory P L) (c : ap_cell P) (M' : Memory P L) :
+  ap_pop M = Some (c, M') -> types_free M' = types_free M.
+Proof.
+  intro H.
+  unfold ap_pop in H.
+  cbn in H.
+  destruct (Nat.eqb (ap_height M) 0) eqn:Hh0.
+  { simpl in H. inversion H. }
+  { simpl in H.
+    injection H as _ Heq. subst M'.
+    reflexivity. }
+Qed.
+
+(* [ap_push] threads [types_free] through unchanged: it changes only the AP
+   region ([mem_ap], [ap_height]). *)
+Local Lemma ap_push_pres_types_state {P : EncParams} {L : Layout} (M : Memory P L) (c : ap_cell P) (M' : Memory P L) :
+  ap_push M c = Some M' -> types_free M' = types_free M.
+Proof.
+  intro H.
+  unfold ap_push in H.
+  cbn in H.
+  destruct (oom_ap M) eqn:Hoom.
+  { simpl in H. inversion H. }
+  { simpl in H.
+    injection H as Heq. subst M'.
+    reflexivity. }
+Qed.
+
+(* [dealloc_in] threads [types_free] through unchanged: it changes only the IN
+   allocator state ([in_alloc], [in_free]). *)
+Local Lemma dealloc_in_pres_types {P : EncParams} {L : Layout} (M : Memory P L) (s k r : nat) (M' : Memory P L) :
+  dealloc_in M s k r = Some M' -> types_free M' = types_free M.
+Proof.
+  intro H.
+  unfold dealloc_in in H.
+  cbn in H.
+  destruct (list_elemb (fun p => Nat.eqb (fst (fst p)) s && Nat.eqb (snd (fst p)) k && Nat.eqb (snd p) r) (in_alloc M)) eqn:Hle.
+  { simpl in H.
+    injection H as Heq. subst M'.
+    reflexivity. }
+  { simpl in H.
+    inversion H. }
+Qed.
+
+(* [alloc_write_rhs] threads [types_free] through unchanged: each iteration
+   does [alloc_in] (threads [types_free]) followed by [agent_write] (threads
+   [types_free]). *)
+Local Lemma alloc_write_rhs_pres_types {P : EncParams} {L : Layout} (A : Type)
+    (cfg : ReducerCfg A) (agents : list (nat * A)) :
+  forall (M M' : Memory P L),
+  alloc_write_rhs A cfg M agents = Some M' -> types_free M' = types_free M.
+Proof.
+  induction agents as [| h rest IH]; intros M M' H.
+  { (* agents = nil: M' = M. *)
+    simpl in H.
+    injection H as Heq. subst M'.
+    reflexivity. }
+  { (* agents = h :: rest. *)
+    destruct h as [_id α].
+    cbn in H.
+    destruct (alloc_in M (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α)) as [M1 |] eqn:Ha.
+    { (* alloc_in = Some M1. *)
+      cbn in H.
+      set (M'' := agent_write M1 (match in_alloc M1 with (s, _, _) :: _ => s | nil => 0 end)
+                          (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α)
+                          (rc_data cfg α) (rep_pf ((sys_arity (rc_sys cfg) α) + 1) (mkPortField false 0 0 0))) in *.
+      (* H : alloc_write_rhs A cfg M'' rest = Some M'. *)
+      pose proof (IH M'' M' H) as Ht3.
+      (* types_free M'' = types_free M1 (agent_write threads types_free). *)
+      assert (Ht2 : types_free M'' = types_free M1).
+      { unfold M''.
+        simpl.
+        reflexivity. }
+      (* types_free M1 = types_free M (alloc_in threads types_free). *)
+      assert (Ht1 : types_free M1 = types_free M).
+      { unfold alloc_in in Ha.
+        cbn in Ha.
+        destruct (alloc_search M (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α) (in_free M)) as [hs nf] eqn:Has.
+        simpl in Ha.
+        destruct hs as [s |].
+        { destruct s as [sa sb].
+          simpl in Ha.
+          injection Ha as Heq. subst M1.
+          reflexivity. }
+        { simpl in Ha.
+          inversion Ha. } }
+      rewrite Ht3.
+      rewrite Ht2.
+      rewrite Ht1.
+      reflexivity. }
+    { (* alloc_in = None: contradicts Some M'. *)
+      cbn in H.
+      discriminate H. }
+  }
+Qed.
+
+(* [mint_rhs_wires] threads [types_free] through unchanged: each iteration
+   does [alloc_wires] (threads [types_free]) followed by [wires_write]
+   (threads [types_free]). *)
+Local Lemma mint_rhs_wires_pres_types {P : EncParams} {L : Layout} (M : Memory P L)
+    (wires : list (nat * nat)) (M' : Memory P L) :
+  mint_rhs_wires M wires = Some M' -> types_free M' = types_free M.
+Proof.
+  revert M M'.
+  induction wires as [| w rest IH]; intros M M' H.
+  { (* wires = nil: M' = M. *)
+    simpl in H.
+    injection H as Heq. subst M'.
+    reflexivity. }
+  { (* wires = w :: rest. *)
+    cbn in H.
+    destruct (alloc_wires M) as [M1 |] eqn:Hal.
+    { (* alloc_wires M = Some M1. *)
+      cbn in H.
+      destruct (fresh_end M1) as [e1 |] eqn:Hfe1.
+      { cbn in H.
+        destruct (fresh_end_excl M1 e1) as [e2 |] eqn:Hfe2.
+        { cbn in H.
+          set (M2 := wires_write M1 (match wires_free M with s :: _ => s | nil => 0 end)
+                             (mkWireEntry (min e1 e2) (max e1 e2))) in *.
+          (* H : mint_rhs_wires M2 rest = Some M'. *)
+          pose proof (IH M2 M' H) as Ht3.
+          (* types_free M2 = types_free M1 (wires_write threads types_free). *)
+          assert (Ht2 : types_free M2 = types_free M1).
+          { unfold M2.
+            simpl.
+            reflexivity. }
+          (* types_free M1 = types_free M (alloc_wires threads types_free). *)
+          assert (Ht1 : types_free M1 = types_free M).
+          { unfold alloc_wires in Hal.
+            cbn in Hal.
+            destruct (wires_free M) as [| s wfree].
+            { inversion Hal. }
+            { injection Hal as Heq. subst M1.
+              reflexivity. } }
+          rewrite Ht3.
+          rewrite Ht2.
+          rewrite Ht1.
+          reflexivity. }
+        { cbn in H.
+          discriminate H. } }
+      { cbn in H.
+        discriminate H. } }
+    { (* alloc_wires M = None: contradicts Some M'. *)
+      cbn in H.
+      discriminate H. }
+  }
+Qed.
+
+(* [rd_write_result] threads [types_free] through unchanged: the deallocs and
+   the RHS agent allocation / wire minting all thread [types_free] through
+   (by the lemmas above). *)
+Local Lemma rd_write_result_pres_types_free {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (a1 a2 : nat) (k1 r1 k2 r2 : nat) (r : Rule A) (M' : Memory P L) :
+  rd_write_result A cfg M a1 a2 k1 r1 k2 r2 r = Some M' -> types_free M' = types_free M.
+Proof.
+  intro H.
+  unfold rd_write_result in H.
+  cbn in H.
+  destruct (dealloc_in M a1 k1 r1) as [M1 |] eqn:Hd1.
+  { (* dealloc_in M a1 k1 r1 = Some M1. *)
+    simpl in H.
+    assert (Ht1 : types_free M1 = types_free M).
+    { exact (dealloc_in_pres_types M a1 k1 r1 M1 Hd1). }
+    destruct (dealloc_in M1 a2 k2 r2) as [M2 |] eqn:Hd2.
+    { (* = Some M2. *)
+      simpl in H.
+      assert (Ht2 : types_free M2 = types_free M1).
+      { exact (dealloc_in_pres_types M1 a2 k2 r2 M2 Hd2). }
+      destruct (alloc_write_rhs A cfg M2 (nt_agents (ru_rhs r))) as [M3 |] eqn:Haw.
+      { (* = Some M3. *)
+        simpl in H.
+        assert (Ht3 : types_free M3 = types_free M2).
+        { exact (alloc_write_rhs_pres_types A cfg (nt_agents (ru_rhs r)) M2 M3 Haw). }
+        destruct (mint_rhs_wires M3 (nt_wires (ru_rhs r))) as [M4 |] eqn:Hmw.
+        { (* = Some M4. *)
+          simpl in H.
+          assert (Ht4 : types_free M4 = types_free M3).
+          { exact (mint_rhs_wires_pres_types M3 (nt_wires (ru_rhs r)) M4 Hmw). }
+          injection H as Heq. subst M'.
+          rewrite Ht4.
+          rewrite Ht3.
+          rewrite Ht2.
+          rewrite Ht1.
+          reflexivity. }
+        { (* mint_rhs_wires = None. *)
+          simpl in H.
+          inversion H. } }
+      { (* alloc_write_rhs = None. *)
+        simpl in H.
+        inversion H. } }
+    { (* dealloc_in M1 a2 k2 r2 = None. *)
+      simpl in H.
+      inversion H. } }
+  { (* dealloc_in M a1 k1 r1 = None. *)
+    simpl in H.
+    inversion H. }
+Qed.
+
+(* [rd_update_stack] threads [types_free] through unchanged: each push
+   ([ap_push]) threads [types_free] through. *)
+Local Lemma rd_update_stack_pres_types_free {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (new_pairs : list (ap_cell P)) (M' : Memory P L) :
+  rd_update_stack A cfg M new_pairs = Some M' -> types_free M' = types_free M.
+Proof.
+  revert M M'.
+  induction new_pairs as [| c rest IH]; intros M M' H.
+  { (* new_pairs = nil: M' = M. *)
+    simpl in H.
+    injection H as Heq. subst M'.
+    reflexivity. }
+  { (* new_pairs = c :: rest. *)
+    simpl in H.
+    destruct (ap_push M c) as [M1 |] eqn:Hpush.
+    { (* ap_push M c = Some M1. *)
+      simpl in H.
+      assert (Ht1 : types_free M1 = types_free M).
+      { exact (ap_push_pres_types_state M c M1 Hpush). }
+      pose proof (IH M1 M' H) as Ht2.
+      rewrite Ht2.
+      rewrite Ht1.
+      reflexivity. }
+    { (* ap_push M c = None: contradicts Some M'. *)
+      simpl in H.
+      discriminate H. }
+  }
+Qed.
+
+(** [reduce_step_pres_types_wf]: a [reduce_step] preserves the types-region
+    well-formedness invariant [types_wf]. The reducer does **not** allocate or
+    free any types slot in B3: the pop and the push leave the types region
+    untouched, and the splice ([rd_write_result]) threads the [types_free]
+    list through unchanged. Hence the [types_free] list of the output memory
+    is exactly that of the input, and [types_wf] (which depends only on
+    [types_free]) is preserved.
+
+    (This is about the [types_free] **list** invariant, not the content of the
+    types table [mem_types]; the latter is a separate concern.) *)
+Lemma reduce_step_pres_types_wf {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (ch : Channel)
+    (M : Memory P L) (st : status P) (M' : Memory P L) (st' : status P) (cyc : nat) :
+  types_wf M ->
+  reduce_step A cfg ch M st = (M', st', cyc) -> types_wf M'.
+Proof.
+  intros Htwf Hres.
+  unfold reduce_step in Hres.
+  cbn in Hres.
+  destruct (rd_load_pair M) as [p |] eqn:Hlp.
+  { (* rd_load_pair = Some (c, M1). *)
+    destruct p as [c M1].
+    (* types_wf M1: the pop leaves the types region untouched. *)
+    assert (Htwf1 : types_wf M1).
+    { apply (types_wf_of_fields M M1).
+      - exact (eq_sym (ap_pop_pres_types_state M c M1 Hlp)).
+      - exact Htwf. }
+    destruct (rd_load_agents M1 c) as [q |] eqn:Hla.
+    { (* rd_load_agents = Some (t1, t2). *)
+      destruct q as [t1 t2].
+      destruct (rd_apply_rule A cfg t1 t2) as [r |] eqn:Har.
+      { (* rd_apply_rule = Some r. *)
+        destruct (agent_dims M1 (ap_va1 c)) as [d1 |] eqn:Hd1.
+        { (* agent_dims a1 = Some d1. *)
+          destruct d1 as [k1 r1].
+          destruct (agent_dims M1 (ap_va2 c)) as [d2 |] eqn:Hd2.
+          { (* agent_dims a2 = Some d2. *)
+            destruct d2 as [k2 r2].
+            destruct (rd_write_result A cfg M1 (ap_va1 c) (ap_va2 c) k1 r1 k2 r2 r) as [M2 |] eqn:Hwr.
+            { (* rd_write_result = Some M2. *)
+              (* types_wf M2: the splice leaves the types region untouched. *)
+              assert (Htwf2 : types_wf M2).
+              { apply (types_wf_of_fields M1 M2).
+                - exact (eq_sym (rd_write_result_pres_types_free A cfg M1 (ap_va1 c) (ap_va2 c) k1 r1 k2 r2 r M2 Hwr)).
+                - exact Htwf1. }
+              destruct (rd_update_stack A cfg M2 (new_active_pairs A cfg M2)) as [M3 |] eqn:Hus.
+              { (* rd_update_stack = Some M3: result (M3, st_in_progress _, ...). *)
+                simpl in Hres.
+                injection Hres as Heqm _. subst M'.
+                (* types_wf M3: the push leaves the types region untouched. *)
+                apply (types_wf_of_fields M2 M3).
+                - exact (eq_sym (rd_update_stack_pres_types_free A cfg M2 (new_active_pairs A cfg M2) M3 Hus)).
+                - exact Htwf2. }
+              { (* rd_update_stack = None: result (M2, st_failed OOM_AP _, 0). *)
+                simpl in Hres.
+                injection Hres as Heqm _. subst M'.
+                exact Htwf2. } }
+            { (* rd_write_result = None: result (M1, st_failed _, 0). *)
+              simpl in Hres.
+              injection Hres as Heqm _. subst M'.
+              exact Htwf1. } }
+          { (* agent_dims a2 = None: result (M1, st, 0). *)
+            simpl in Hres.
+            injection Hres as Heqm _. subst M'.
+            exact Htwf1. } }
+        { (* agent_dims a1 = None: result (M1, st, 0). *)
+          simpl in Hres.
+          injection Hres as Heqm _. subst M'.
+          exact Htwf1. } }
+      { (* rd_apply_rule = None: result (M1, st, 0). *)
+        simpl in Hres.
+        injection Hres as Heqm _. subst M'.
+        exact Htwf1. } }
+    { (* rd_load_agents = None: result (M1, st, 0). *)
+      simpl in Hres.
+      injection Hres as Heqm _. subst M'.
+      exact Htwf1. } }
+  { (* rd_load_pair = None: result (M, st, 0). *)
+    simpl in Hres.
+    injection Hres as Heqm _. subst M'.
+    exact Htwf. }
+Qed.
+
+(** [reduce_step_total]: the step is a **total function**: for every input
+    (configuration, channel, memory, status) it returns a well-defined
+    (memory, status, cycle-count) triple. There is no partiality and no
+    exception — an OOM is signalled **through the status** ([st_failed] with
+    the corresponding error code), not through divergence. This is stated as
+    the existence of the result triple for every input. *)
+Lemma reduce_step_total {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (ch : Channel)
+    (M : Memory P L) (st : status P) :
+  exists (M' : Memory P L) (st' : status P) (cyc : nat),
+    reduce_step A cfg ch M st = (M', st', cyc).
+Proof.
+  destruct (reduce_step A cfg ch M st) as [[M' st'] cyc].
+  exists M', st', cyc.
+  reflexivity.
+Qed.
+
+(** [reduce_step_invariants]: the **summary** invariant-preservation fact for
+    the full step: on any outcome (success, OOM, or no reduction), the output
+    memory preserves all four memory invariants — [in_wf] (the IN-region
+    tiling), [wires_region_wf] (the wires-region normalization),
+    [ap_height_sane] (the active-pairs height bound), and [types_wf] (the
+    types-region free-list well-formedness). This bundles the four
+    invariant-preservation lemmas ([reduce_step_pres_in_wf],
+    [reduce_step_pres_wires_wf], [reduce_step_pres_ap_sane],
+    [reduce_step_pres_types_wf]) into a single fact for reuse by the B4
+    correspondence and the B5 progress / no-spurious-OOM arguments. *)
+Lemma reduce_step_invariants {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A) (ch : Channel)
+    (M : Memory P L) (st : status P) (M' : Memory P L) (st' : status P) (cyc : nat) :
+  in_wf M -> 0 < in_word_width L ->
+  wires_wf M -> wires_region_wf M ->
+  ap_height_sane M ->
+  types_wf M ->
+  reduce_step A cfg ch M st = (M', st', cyc) ->
+  in_wf M' /\ wires_region_wf M' /\ ap_height_sane M' /\ types_wf M'.
+Proof.
+  intros Hwf HW Hwwf Hregwf Hsane Htwf Hres.
+  split.
+  { (* in_wf M'. *)
+    apply (reduce_step_pres_in_wf A cfg ch M st M' st' cyc).
+    - exact Hwf.
+    - exact HW.
+    - exact Hres. }
+  split.
+  { (* wires_region_wf M'. *)
+    apply (reduce_step_pres_wires_wf A cfg ch M st M' st' cyc).
+    - exact Hwwf.
+    - exact Hregwf.
+    - exact Hres. }
+  split.
+  { (* ap_height_sane M'. *)
+    apply (reduce_step_pres_ap_sane A cfg ch M st M' st' cyc).
+    - exact Hsane.
+    - exact Hres. }
+  { (* types_wf M'. *)
+    apply (reduce_step_pres_types_wf A cfg ch M st M' st' cyc).
+    - exact Htwf.
+    - exact Hres. }
 Qed.
