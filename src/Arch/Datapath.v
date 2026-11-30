@@ -76,6 +76,7 @@ Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.
+Require Import Bram.
 Require Import Memory.
 Require Import Control.
 Require Import LamaGraph.INet.Agent.
@@ -923,6 +924,113 @@ Local Definition fresh_end_excl {P : EncParams} {L : Layout} (M : Memory P L)
     (excl : nat) : option nat :=
   fresh_end_excl_aux M excl (List.seq 0 (2 ^ ep_l P)).
 
+(* --- Properties of the fresh-endpoint scans --- *)
+
+(** [fresh_end_aux_fresh]: the endpoint returned by [fresh_end_aux] is not
+    among the current wires-region endpoints: the scan skips exactly the
+    taken endpoints, so any endpoint it returns is free. *)
+Local Lemma fresh_end_aux_fresh {P : EncParams} {L : Layout} (M : Memory P L) (cs : list nat) :
+  forall i, fresh_end_aux M cs = Some i -> ~ In i (wires_region_ends M).
+Proof.
+  induction cs as [| c rest IH]; intros i H.
+  { (* [cs = nil]: the scan returns [None]. *)
+    simpl in H.
+    inversion H. }
+  { (* [cs = c :: rest]. *)
+    simpl in H.
+    destruct (inb_nat c (wires_region_ends M)) eqn:Hin.
+    { (* [c] is taken: the scan skips it. *)
+      apply IH in H.
+      exact H. }
+    { (* [c] is free: the scan returns it, so [i = c]. *)
+      injection H as Heq. subst i.
+      intros Hin_c.
+      apply (proj2 (inb_nat_In c (wires_region_ends M))) in Hin_c.
+      rewrite Hin in Hin_c.
+      discriminate Hin_c. } }
+Qed.
+
+(** [fresh_end_aux_bound]: the endpoint returned by [fresh_end_aux] is one
+    of the scanned candidates. *)
+Local Lemma fresh_end_aux_bound {P : EncParams} {L : Layout} (M : Memory P L) (cs : list nat) :
+  forall i, fresh_end_aux M cs = Some i -> In i cs.
+Proof.
+  induction cs as [| c rest IH]; intros i H.
+  { (* [cs = nil]: the scan returns [None]. *)
+    simpl in H.
+    inversion H. }
+  { (* [cs = c :: rest]. *)
+    simpl in H.
+    destruct (inb_nat c (wires_region_ends M)) eqn:Hin.
+    { (* [c] is taken: the scan skips it. *)
+      apply IH in H.
+      right.
+      exact H. }
+    { (* [c] is free: the scan returns it, so [i = c]. *)
+      injection H as Heq. subst i.
+      left.
+      reflexivity. } }
+Qed.
+
+(** [fresh_end_excl_aux_fresh]: the endpoint returned by
+    [fresh_end_excl_aux] is not among the current wires-region endpoints and
+    is not equal to the excluded endpoint [excl]: the scan skips exactly the
+    taken endpoints and [excl]. *)
+Local Lemma fresh_end_excl_aux_fresh {P : EncParams} {L : Layout} (M : Memory P L) (excl : nat) (cs : list nat) :
+  forall i, fresh_end_excl_aux M excl cs = Some i -> ~ In i (wires_region_ends M) /\ i <> excl.
+Proof.
+  induction cs as [| c rest IH]; intros i H.
+  { (* [cs = nil]: the scan returns [None]. *)
+    simpl in H.
+    inversion H. }
+  { (* [cs = c :: rest]. *)
+    simpl in H.
+    destruct (inb_nat c (wires_region_ends M) || Nat.eqb c excl) eqn:Hskip.
+    { (* [c] is taken or excluded: the scan skips it. *)
+      apply IH in H.
+      destruct H as [Hfresh Hne].
+      split.
+      { exact Hfresh. }
+      { exact Hne. } }
+    { (* [c] is free and not excluded: the scan returns it, so [i = c]. *)
+      injection H as Heq. subst i.
+      split.
+      { (* [c] is not taken. *)
+        intros Hin_c.
+        apply (proj2 (inb_nat_In c (wires_region_ends M))) in Hin_c.
+        rewrite Hin_c in Hskip.
+        simpl in Hskip.
+        discriminate Hskip. }
+      { (* [c] is not [excl]. *)
+        intros Heq_c.
+        apply (proj2 (Nat.eqb_eq c excl)) in Heq_c.
+        rewrite Heq_c in Hskip.
+        rewrite (orb_true_r (inb_nat c (wires_region_ends M))) in Hskip.
+        discriminate Hskip. } } }
+Qed.
+
+(** [fresh_end_excl_aux_bound]: the endpoint returned by
+    [fresh_end_excl_aux] is one of the scanned candidates. *)
+Local Lemma fresh_end_excl_aux_bound {P : EncParams} {L : Layout} (M : Memory P L) (excl : nat) (cs : list nat) :
+  forall i, fresh_end_excl_aux M excl cs = Some i -> In i cs.
+Proof.
+  induction cs as [| c rest IH]; intros i H.
+  { (* [cs = nil]: the scan returns [None]. *)
+    simpl in H.
+    inversion H. }
+  { (* [cs = c :: rest]. *)
+    simpl in H.
+    destruct (inb_nat c (wires_region_ends M) || Nat.eqb c excl) eqn:Hskip.
+    { (* [c] is taken or excluded: the scan skips it. *)
+      apply IH in H.
+      right.
+      exact H. }
+    { (* [c] is free and not excluded: the scan returns it, so [i = c]. *)
+      injection H as Heq. subst i.
+      left.
+      reflexivity. } }
+Qed.
+
 (* --- Alloc + write the RHS agents --- *)
 
 (* [rep_pf n pf] is the list of [n] copies of [pf]. *)
@@ -1141,6 +1249,462 @@ Proof.
   }
 Qed.
 
+(* --- Preservation of the wires region by the IN-region operations --- *)
+
+(* [dealloc_in] touches only the IN allocator state ([in_alloc], [in_free]);
+   the wires region ([mem_wires], [wires_free]) is left untouched. *)
+Local Lemma dealloc_in_pres_wires_fields {P : EncParams} {L : Layout} (M M' : Memory P L) (s k r : nat) :
+  dealloc_in M s k r = Some M' -> mem_wires M = mem_wires M' /\ wires_free M = wires_free M'.
+Proof.
+  intros H.
+  unfold dealloc_in in H.
+  cbn in H.
+  destruct (list_elemb _ (in_alloc M)) eqn:He.
+  { injection H as Hm. subst M'.
+    split; reflexivity. }
+  { inversion H. }
+Qed.
+
+(* [alloc_write_rhs] touches only the IN region ([in_alloc], [in_free],
+   [mem_in]); the wires region ([mem_wires], [wires_free]) is left
+   untouched. *)
+Local Lemma alloc_write_rhs_pres_wires_fields {P : EncParams} {L : Layout} (A : Type)
+    (cfg : ReducerCfg A) (agents : list (nat * A)) :
+  forall (M M' : Memory P L),
+  alloc_write_rhs A cfg M agents = Some M' ->
+  mem_wires M = mem_wires M' /\ wires_free M = wires_free M'.
+Proof.
+  induction agents as [| h rest IH]; intros M M' H.
+  { (* agents = nil: the memory is unchanged. *)
+    unfold alloc_write_rhs in H.
+    cbn in H.
+    inversion H. subst.
+    split; reflexivity. }
+  { (* agents = h :: rest. *)
+    simpl in H.
+    destruct h as [_id α].
+    destruct (alloc_in M (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α)) as [M1 |] eqn:Halloc.
+    { (* alloc_in = Some M1: [alloc_in] touches only the IN allocator state. *)
+      simpl in H.
+      assert (Hfields1 : mem_wires M = mem_wires M1 /\ wires_free M = wires_free M1).
+      { unfold alloc_in in Halloc.
+        cbn in Halloc.
+        destruct (alloc_search M (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α) (in_free M)) as [Hsr nf] eqn:Hs.
+        destruct Hsr as [[s r'] |].
+        { cbn in Halloc.
+          injection Halloc as Hm. subst M1.
+          split; reflexivity. }
+        { cbn in Halloc.
+          inversion Halloc. } }
+      set (M2 := agent_write M1 (match in_alloc M1 with (s, _, _) :: _ => s | nil => 0 end) (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α) (rc_data cfg α) (rep_pf (sys_arity (rc_sys cfg) α + 1) (mkPortField false 0 0 0))).
+      (* [agent_write] touches only [mem_in]. *)
+      assert (Hfields2 : mem_wires M1 = mem_wires M2 /\ wires_free M1 = wires_free M2).
+      { split.
+        { change (mem_wires M2) with (mem_wires M1).
+          reflexivity. }
+        { change (wires_free M2) with (wires_free M1).
+          reflexivity. } }
+      change (alloc_write_rhs A cfg M2 rest = Some M') in H.
+      apply (IH M2 M') in H.
+      destruct H as [Hmw Hff].
+      destruct Hfields1 as [Hmw1 Hff1].
+      destruct Hfields2 as [Hmw2 Hff2].
+      split.
+      { (* mem_wires M = mem_wires M'. *)
+        rewrite <- Hmw.
+        rewrite <- Hmw2.
+        rewrite <- Hmw1.
+        reflexivity. }
+      { (* wires_free M = wires_free M'. *)
+        rewrite <- Hff.
+        rewrite <- Hff2.
+        rewrite <- Hff1.
+        reflexivity. } }
+    { (* alloc_in = None. *)
+      simpl in H.
+      discriminate H. } }
+Qed.
+
+(* [wires_wf] depends only on [wires_free]. *)
+Local Lemma wires_wf_of_fields {P : EncParams} {L : Layout} (M M' : Memory P L) :
+  wires_free M = wires_free M' -> wires_wf M -> wires_wf M'.
+Proof.
+  intros Hfree Hwf.
+  unfold wires_wf in Hwf.
+  unfold wires_wf.
+  rewrite <- Hfree.
+  exact Hwf.
+Qed.
+
+(* [wires_region_wf] depends only on [mem_wires] and [wires_free] (through
+   [wires_region_entries], by [wires_region_entries_same_state]). *)
+Local Lemma wires_region_wf_of_fields {P : EncParams} {L : Layout} (M M' : Memory P L) :
+  mem_wires M = mem_wires M' -> wires_free M = wires_free M' ->
+  wires_region_wf M -> wires_region_wf M'.
+Proof.
+  intros Hmem Hfree Hwf.
+  unfold wires_region_wf in Hwf.
+  unfold wires_region_wf.
+  split.
+  { (* canonicality: the entry list of [M'] is that of [M]. *)
+    intros e' He'.
+    rewrite <- (wires_region_entries_same_state M M' Hmem Hfree) in He'.
+    apply (proj1 Hwf) in He'.
+    exact He'. }
+  { (* matching: the ends list of [M'] is that of [M]. *)
+    unfold wires_region_ends.
+    rewrite <- (wires_region_entries_same_state M M' Hmem Hfree).
+    exact (proj2 Hwf). }
+Qed.
+
+(* [mint_rhs_wires] preserves [wires_region_wf] (given [wires_wf]): each
+   iteration pops a fresh slot from [wires_free] and writes a canonical
+   entry with fresh endpoints into it, so the region stays canonical and
+   matching. *)
+Local Lemma mint_rhs_wires_pres_wires_wf {P : EncParams} {L : Layout}
+    (wires : list (nat * nat)) :
+  forall (M M' : Memory P L),
+  wires_wf M -> wires_region_wf M -> mint_rhs_wires M wires = Some M' -> wires_region_wf M'.
+Proof.
+  induction wires as [| w rest IH]; intros M M' Hwf Hregwf H.
+  { (* wires = nil: the memory is unchanged. *)
+    unfold mint_rhs_wires in H.
+    cbn in H.
+    inversion H. subst.
+    exact Hregwf. }
+  { (* wires = w :: rest. *)
+    simpl in H.
+    destruct (alloc_wires M) as [M1 |] eqn:Halloc.
+    { (* alloc_wires M = Some M1. *)
+      simpl in H.
+      destruct (fresh_end M1) as [e1 |] eqn:Hfe.
+      { (* fresh_end M1 = Some e1. *)
+        simpl in H.
+        destruct (fresh_end_excl M1 e1) as [e2 |] eqn:Hfee.
+        { (* fresh_end_excl M1 e1 = Some e2. *)
+          simpl in H.
+          set (s := match wires_free M with s0 :: _ => s0 | nil => 0 end).
+          set (entry := (mkWireEntry (min e1 e2) (max e1 e2) : wire_entry P)).
+          set (M2 := wires_write M1 s entry).
+          (* [wires_wf M2]: [alloc_wires] preserves [wires_wf]; [wires_write]
+                 does not touch [wires_free]. *)
+          assert (Hwf1 : wires_wf M1).
+          { apply (alloc_wires_pres_wf M M1).
+            - exact Hwf.
+            - exact Halloc. }
+          assert (Hwf2 : wires_wf M2).
+          { change (wires_wf M2) with (wires_wf M1).
+            exact Hwf1. }
+          (* [wires_region_wf M2]: the minted entry is canonical with fresh
+                 endpoints (by the fresh-endpoint lemmas), so
+                 [alloc_wires_mint_pres_wf] applies. *)
+          assert (Hregwf2 : wires_region_wf M2).
+          { apply (alloc_wires_mint_pres_wf M M1 s entry).
+            - exact Halloc.
+            - (* wires_free M = s :: wires_free M1. *)
+              unfold alloc_wires in Halloc.
+              cbn in Halloc.
+              destruct (wires_free M) as [| s0 rest1].
+              { inversion Halloc. }
+              { injection Halloc as Hm. subst M1.
+                simpl.
+                reflexivity. }
+            - exact Hwf.
+            - exact Hregwf.
+            - (* [entry] is canonical: ordered, in-range endpoints. *)
+              unfold wire_entry_canonical.
+              assert (He2ne : e2 <> e1).
+              { unfold fresh_end_excl in Hfee.
+                exact (proj2 (fresh_end_excl_aux_fresh M1 e1 (List.seq 0 (2 ^ ep_l P)) e2 Hfee)). }
+              assert (He1bound : e1 < 2 ^ ep_l P).
+              { unfold fresh_end in Hfe.
+                apply (fresh_end_aux_bound M1 (List.seq 0 (2 ^ ep_l P))) in Hfe.
+                apply (proj1 (List.in_seq (2 ^ ep_l P) 0 e1)) in Hfe.
+                destruct Hfe as [_ Hlt].
+                simpl in Hlt.
+                exact Hlt. }
+              assert (He2bound : e2 < 2 ^ ep_l P).
+              { unfold fresh_end_excl in Hfee.
+                apply (fresh_end_excl_aux_bound M1 e1 (List.seq 0 (2 ^ ep_l P))) in Hfee.
+                apply (proj1 (List.in_seq (2 ^ ep_l P) 0 e2)) in Hfee.
+                destruct Hfee as [_ Hlt].
+                simpl in Hlt.
+                exact Hlt. }
+              split.
+              { (* min e1 e2 < max e1 e2: the endpoints are distinct. *)
+                assert (Hminltmax : min e1 e2 < max e1 e2).
+                { destruct (Nat.min_spec e1 e2) as [[Hlt Hmeq] | [Hle Hmeq]].
+                  { (* e1 < e2, min e1 e2 = e1. *)
+                    rewrite Hmeq.
+                    destruct (Nat.max_spec e1 e2) as [[Hlt2 HXeq] | [Hle2 HXeq]].
+                    { (* max e1 e2 = e2. *)
+                      rewrite HXeq.
+                      exact Hlt. }
+                    { (* max e1 e2 = e1: contradicts e1 < e2. *)
+                      exfalso.
+                      lia. } }
+                  { (* e2 <= e1, min e1 e2 = e2. *)
+                    rewrite Hmeq.
+                    destruct (Nat.max_spec e1 e2) as [[Hlt2 HXeq] | [Hle2 HXeq]].
+                    { (* max e1 e2 = e2: contradicts e2 <= e1. *)
+                      exfalso.
+                      lia. }
+                    { (* max e1 e2 = e1: e2 < e1 from e2 <= e1 and e2 <> e1. *)
+                      rewrite HXeq.
+                      lia. } } }
+                exact Hminltmax. }
+              { (* both endpoints < 2^ep_l. *)
+                split.
+                { (* min e1 e2 < 2^ep_l. *)
+                  change (we_a entry < 2 ^ ep_l P) with (min e1 e2 < 2 ^ ep_l P).
+                  apply (Nat.min_case e1 e2 (fun x => x < 2 ^ ep_l P)).
+                  - exact He1bound.
+                  - exact He2bound. }
+                { (* max e1 e2 < 2^ep_l. *)
+                  change (we_b entry < 2 ^ ep_l P) with (max e1 e2 < 2 ^ ep_l P).
+                  apply (Nat.max_case e1 e2 (fun x => x < 2 ^ ep_l P)).
+                  - exact He1bound.
+                  - exact He2bound. } }
+            - (* [we_a entry] is fresh in [M1]. *)
+              destruct (Nat.min_spec e1 e2) as [[Hlt Hmeq] | [Hle Hmeq]].
+              { (* min e1 e2 = e1: fresh by [fresh_end]. *)
+                change (we_a entry) with (min e1 e2).
+                rewrite Hmeq.
+                unfold fresh_end in Hfe.
+                apply (fresh_end_aux_fresh M1 (List.seq 0 (2 ^ ep_l P))).
+                exact Hfe. }
+              { (* min e1 e2 = e2: fresh by [fresh_end_excl]. *)
+                change (we_a entry) with (min e1 e2).
+                rewrite Hmeq.
+                unfold fresh_end_excl in Hfee.
+                apply (fresh_end_excl_aux_fresh M1 e1 (List.seq 0 (2 ^ ep_l P)) e2) in Hfee.
+                exact (proj1 Hfee). }
+            - (* [we_b entry] is fresh in [M1]. *)
+              destruct (Nat.max_spec e1 e2) as [[Hlt HXeq] | [Hle HXeq]].
+              { (* max e1 e2 = e2: fresh by [fresh_end_excl]. *)
+                change (we_b entry) with (max e1 e2).
+                rewrite HXeq.
+                unfold fresh_end_excl in Hfee.
+                apply (fresh_end_excl_aux_fresh M1 e1 (List.seq 0 (2 ^ ep_l P)) e2) in Hfee.
+                exact (proj1 Hfee). }
+              { (* max e1 e2 = e1: fresh by [fresh_end]. *)
+                change (we_b entry) with (max e1 e2).
+                rewrite HXeq.
+                unfold fresh_end in Hfe.
+                apply (fresh_end_aux_fresh M1 (List.seq 0 (2 ^ ep_l P))).
+                exact Hfe. } }
+          (* The recursive call is on [M2]. *)
+          change (mint_rhs_wires M2 rest = Some M') in H.
+          apply (IH M2 M' Hwf2 Hregwf2 H). }
+        { (* fresh_end_excl M1 e1 = None. *)
+          simpl in H.
+          discriminate H. } }
+      { (* fresh_end M1 = None. *)
+        simpl in H.
+        discriminate H. } }
+    { (* alloc_wires M = None. *)
+      simpl in H.
+      discriminate H. } }
+Qed.
+
+(** [mint_rhs_wires_pres_mem_wires_at]: [mint_rhs_wires] only writes the
+    slots it pops from [wires_free]; a slot [s] that is not free in the
+    initial memory keeps its cell throughout the minting. This is the
+    "the mint is invisible at [s]" fact the [rd_write_result] lemmas build
+    on. *)
+Local Lemma mint_rhs_wires_pres_mem_wires_at {P : EncParams} {L : Layout}
+    (wires : list (nat * nat)) (s : nat) :
+  forall (M M' : Memory P L),
+  mint_rhs_wires M wires = Some M' -> ~ In s (wires_free M) ->
+  mem_wires M' s = mem_wires M s.
+Proof.
+  induction wires as [| w rest IH]; intros M M' H Hsalloc.
+  { (* wires = nil: the memory is unchanged. *)
+    unfold mint_rhs_wires in H.
+    cbn in H.
+    inversion H. subst.
+    reflexivity. }
+  { (* wires = w :: rest. *)
+    simpl in H.
+    destruct (alloc_wires M) as [M1 |] eqn:Halloc.
+    { (* alloc_wires M = Some M1. *)
+      simpl in H.
+      destruct (fresh_end M1) as [e1 |] eqn:Hfe.
+      { (* fresh_end M1 = Some e1. *)
+        simpl in H.
+        destruct (fresh_end_excl M1 e1) as [e2 |] eqn:Hfee.
+        { (* fresh_end_excl M1 e1 = Some e2. *)
+          simpl in H.
+          unfold alloc_wires in Halloc.
+          cbn in Halloc.
+          destruct (wires_free M) as [| s0 rest1].
+          { (* wires_free M = nil: alloc_wires fails. *)
+            inversion Halloc. }
+          { (* wires_free M = s0 :: rest1: the minted slot is [s0]. *)
+            injection Halloc as Hm.
+            set (entry := (mkWireEntry (min e1 e2) (max e1 e2) : wire_entry P)).
+            set (M2 := wires_write M1 s0 entry).
+            subst M1.
+            change (mint_rhs_wires M2 rest = Some M') in H.
+            (* [s <> s0]: [s] is not free in [M]; [s0] is the head of the
+                   free list. *)
+            assert (Hsne : s <> s0).
+            { intros Heq.
+              rewrite Heq in Hsalloc.
+              apply Hsalloc.
+              left.
+              reflexivity. }
+            (* [s] is not in the tail of the free list either. *)
+            assert (Hsrest : ~ In s rest1).
+            { intros Hin.
+              apply Hsalloc.
+              right.
+              exact Hin. }
+            (* [s] is not free in [M2]: the free list of [M2] is [rest1]. *)
+            assert (Hsalloc2 : ~ In s (wires_free M2)).
+            { change (wires_free M2) with rest1.
+              intros Hin.
+              apply Hsrest.
+              exact Hin. }
+            (* The write at [s0] leaves the cell at [s] unchanged. *)
+            assert (Hmem2 : mem_wires M2 s = mem_wires M s).
+            { change (mem_wires M2 s) with (mem_update (wire_entry P) (mem_wires M) s0 entry s).
+              unfold mem_update.
+              simpl.
+              destruct (Nat.eqb s s0) eqn:Heq.
+              { (* s = s0: contradicts [s <> s0]. *)
+                apply (proj1 (Nat.eqb_eq s s0)) in Heq.
+                exfalso.
+                apply Hsne.
+                exact Heq. }
+              { (* s <> s0: the cell at [s] is unchanged. *)
+                reflexivity. } }
+            pose proof (IH M2 M' H Hsalloc2) as Him.
+            rewrite Him.
+            exact Hmem2. } }
+        { (* fresh_end_excl M1 e1 = None. *)
+          simpl in H.
+          discriminate H. } }
+      { (* fresh_end M1 = None. *)
+        simpl in H.
+        discriminate H. } }
+    { (* alloc_wires M = None. *)
+      simpl in H.
+      discriminate H. } }
+Qed.
+
+(** [mint_rhs_wires_length]: [mint_rhs_wires] adds exactly one wires-region
+    entry per minted wire: the entry list of the result is the entry list of
+    the initial memory extended by one entry per wire. *)
+Local Lemma mint_rhs_wires_length {P : EncParams} {L : Layout}
+    (wires : list (nat * nat)) :
+  forall (M M' : Memory P L),
+  wires_wf M -> mint_rhs_wires M wires = Some M' ->
+  length (wires_region_entries M') = length (wires_region_entries M) + length wires.
+Proof.
+  induction wires as [| w rest IH]; intros M M' Hwf H.
+  { (* wires = nil: the memory is unchanged. *)
+    unfold mint_rhs_wires in H.
+    cbn in H.
+    inversion H. subst.
+    simpl.
+    rewrite Nat.add_0_r.
+    reflexivity. }
+  { (* wires = w :: rest. *)
+    simpl in H.
+    destruct (alloc_wires M) as [M1 |] eqn:Halloc.
+    { (* alloc_wires M = Some M1. *)
+      simpl in H.
+      destruct (fresh_end M1) as [e1 |] eqn:Hfe.
+      { (* fresh_end M1 = Some e1. *)
+        simpl in H.
+        destruct (fresh_end_excl M1 e1) as [e2 |] eqn:Hfee.
+        { (* fresh_end_excl M1 e1 = Some e2. *)
+          simpl in H.
+          set (entry := (mkWireEntry (min e1 e2) (max e1 e2) : wire_entry P)).
+          unfold alloc_wires in Halloc.
+          cbn in Halloc.
+          destruct (wires_free M) as [| s0 rest1] eqn:Hdestr.
+          { (* wires_free M = nil: alloc_wires fails. *)
+            inversion Halloc. }
+          { (* wires_free M = s0 :: rest1: the minted slot is [s0]. *)
+            injection Halloc as Hm.
+            set (M2 := wires_write M1 s0 entry).
+            change (mint_rhs_wires M2 rest = Some M') in H.
+            (* [wires_wf M2]: [alloc_wires] preserves [wires_wf];
+                   [wires_write] does not touch [wires_free]. *)
+            assert (Halloc2 : alloc_wires M = Some M1).
+            { unfold alloc_wires.
+              rewrite Hdestr.
+              simpl.
+              rewrite Hm.
+              reflexivity. }
+            assert (Hwf1 : wires_wf M1).
+            { apply (alloc_wires_pres_wf M M1).
+              - exact Hwf.
+              - exact Halloc2. }
+            assert (Hwf2 : wires_wf M2).
+            { change (wires_wf M2) with (wires_wf M1).
+              exact Hwf1. }
+            (* One entry is added: the structural fact
+                   [wires_region_entries_alloc_write]. *)
+            assert (Hlen1 : length (wires_region_entries M2) = length (wires_region_entries M) + 1).
+            { (* [wires_free M1 = rest1]: [M1] is the result of popping [s0]. *)
+              assert (Hff1 : rest1 = wires_free M1).
+              { pose proof (f_equal wires_free Hm) as Hm'.
+                simpl in Hm'.
+                exact Hm'. }
+              (* [wires_free M = s0 :: wires_free M1]. *)
+              assert (Hfree_eq : wires_free M = s0 :: wires_free M1).
+              { rewrite Hdestr.
+                rewrite Hff1.
+                reflexivity. }
+              (* [s0] is not in the tail: the free list has no duplicates. *)
+              assert (Hsalloc : ~ In s0 (wires_free M1)).
+              { unfold wires_wf in Hwf.
+                destruct Hwf as [Hnd _].
+                rewrite Hfree_eq in Hnd.
+                inversion Hnd.
+                assumption. }
+              (* [s0] is in range. *)
+              assert (Hsdepth : s0 < wires_depth L).
+              { unfold wires_wf in Hwf.
+                destruct Hwf as [_ Hir].
+                apply (Hir s0).
+                rewrite Hfree_eq.
+                left.
+                reflexivity. }
+              (* [mem_wires] is unchanged by [alloc_wires]. *)
+              assert (Hmem : mem_wires M = mem_wires M1).
+              { pose proof (f_equal mem_wires Hm) as Hm'.
+                simpl in Hm'.
+                exact Hm'. }
+              pose proof (wires_region_entries_alloc_write M s0 entry M1 Hfree_eq Hsalloc Hsdepth Hmem) as Hstruct.
+              destruct Hstruct as [l1 [l2 [Heq1 Heq2]]].
+              change (wires_region_entries M2) with (wires_region_entries (wires_write M1 s0 entry)).
+              rewrite Heq2.
+              rewrite Heq1.
+              rewrite length_app.
+              simpl.
+              rewrite length_app.
+              simpl.
+              lia. }
+            apply (IH M2 M' Hwf2) in H.
+            rewrite H.
+            rewrite Hlen1.
+            simpl.
+            lia. } }
+        { (* fresh_end_excl M1 e1 = None. *)
+          simpl in H.
+          discriminate H. } }
+      { (* fresh_end M1 = None. *)
+        simpl in H.
+        discriminate H. } }
+    { (* alloc_wires M = None. *)
+      simpl in H.
+      discriminate H. } }
+Qed.
+
 (* --- The six lemmas --- *)
 
 (** [rd_write_result_oom_in]: if the deallocs succeed but the RHS agent
@@ -1224,6 +1788,226 @@ Proof.
               (dealloc_in_pres_wf _ _ _ _ _
                 (dealloc_in_pres_wf _ _ _ _ _ Hwf HW Hd1) HW Hd2) HW Haw)
             Hmw). }
+        { (* mint_rhs_wires = None *)
+          simpl in H.
+          inversion H. }
+      }
+      { (* alloc_write_rhs = None *)
+        simpl in H.
+        inversion H. }
+    }
+    { (* dealloc_in M1 a2 k2 r2 = None *)
+      simpl in H.
+      inversion H. }
+  }
+  { (* dealloc_in M a1 k1 r1 = None *)
+    simpl in H.
+    inversion H. }
+Qed.
+
+(** [rd_write_result_pres_wires_wf]: on success, the write-result phase
+    preserves the wires-region normalization invariant [wires_region_wf].
+    The deallocs and the RHS agent allocation touch only the IN region,
+    which [wires_region_wf] does not depend on; the minted wires have
+    canonical entries with fresh endpoints (by construction of
+    [fresh_end] / [fresh_end_excl]). *)
+Lemma rd_write_result_pres_wires_wf {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (a1 a2 : nat) (k1 r1 k2 r2 : nat) (r : Rule A) (M' : Memory P L) :
+  wires_wf M -> wires_region_wf M ->
+  rd_write_result A cfg M a1 a2 k1 r1 k2 r2 r = Some M' -> wires_region_wf M'.
+Proof.
+  intros Hwf Hregwf H.
+  unfold rd_write_result in H.
+  cbn in H.
+  destruct (dealloc_in M a1 k1 r1) as [M1 |] eqn:Hd1.
+  { (* dealloc_in M a1 k1 r1 = Some M1 *)
+    simpl in H.
+    (* [wires_region_wf M1] and [wires_wf M1]: the dealloc touches only the
+           IN region. *)
+    assert (Hregwf1 : wires_region_wf M1).
+    { apply (wires_region_wf_of_fields M M1).
+      - exact (proj1 (dealloc_in_pres_wires_fields M M1 a1 k1 r1 Hd1)).
+      - exact (proj2 (dealloc_in_pres_wires_fields M M1 a1 k1 r1 Hd1)).
+      - exact Hregwf. }
+    assert (Hwf1 : wires_wf M1).
+    { apply (wires_wf_of_fields M M1).
+      - exact (proj2 (dealloc_in_pres_wires_fields M M1 a1 k1 r1 Hd1)).
+      - exact Hwf. }
+    destruct (dealloc_in M1 a2 k2 r2) as [M2 |] eqn:Hd2.
+    { (* = Some M2 *)
+      simpl in H.
+      assert (Hregwf2 : wires_region_wf M2).
+      { apply (wires_region_wf_of_fields M1 M2).
+        - exact (proj1 (dealloc_in_pres_wires_fields M1 M2 a2 k2 r2 Hd2)).
+        - exact (proj2 (dealloc_in_pres_wires_fields M1 M2 a2 k2 r2 Hd2)).
+        - exact Hregwf1. }
+      assert (Hwf2 : wires_wf M2).
+      { apply (wires_wf_of_fields M1 M2).
+        - exact (proj2 (dealloc_in_pres_wires_fields M1 M2 a2 k2 r2 Hd2)).
+        - exact Hwf1. }
+      destruct (alloc_write_rhs A cfg M2 (nt_agents (ru_rhs r))) as [M3 |] eqn:Haw.
+      { (* = Some M3 *)
+        simpl in H.
+        assert (Hregwf3 : wires_region_wf M3).
+        { apply (wires_region_wf_of_fields M2 M3).
+          - exact (proj1 (alloc_write_rhs_pres_wires_fields A cfg (nt_agents (ru_rhs r)) M2 M3 Haw)).
+          - exact (proj2 (alloc_write_rhs_pres_wires_fields A cfg (nt_agents (ru_rhs r)) M2 M3 Haw)).
+          - exact Hregwf2. }
+        assert (Hwf3 : wires_wf M3).
+        { apply (wires_wf_of_fields M2 M3).
+          - exact (proj2 (alloc_write_rhs_pres_wires_fields A cfg (nt_agents (ru_rhs r)) M2 M3 Haw)).
+          - exact Hwf2. }
+        destruct (mint_rhs_wires M3 (nt_wires (ru_rhs r))) as [M4 |] eqn:Hmw.
+        { (* = Some M4 *)
+          simpl in H.
+          injection H as Heq. subst M4.
+          exact (mint_rhs_wires_pres_wires_wf (nt_wires (ru_rhs r)) M3 M' Hwf3 Hregwf3 Hmw). }
+        { (* mint_rhs_wires = None *)
+          simpl in H.
+          inversion H. }
+      }
+      { (* alloc_write_rhs = None *)
+        simpl in H.
+        inversion H. }
+    }
+    { (* dealloc_in M1 a2 k2 r2 = None *)
+      simpl in H.
+      inversion H. }
+  }
+  { (* dealloc_in M a1 k1 r1 = None *)
+    simpl in H.
+    inversion H. }
+Qed.
+
+(** [rd_write_result_carries_wires]: on success, every wire slot that was
+    allocated in the input memory retains its value in the output memory.
+    The minting only writes to freshly-allocated slots (popped from
+    [wires_free]), never to already-allocated slots. *)
+Lemma rd_write_result_carries_wires {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (a1 a2 : nat) (k1 r1 k2 r2 : nat) (r : Rule A) (M' : Memory P L)
+    (s : nat) :
+  rd_write_result A cfg M a1 a2 k1 r1 k2 r2 r = Some M' ->
+  ~ In s (wires_free M) -> s < wires_depth L ->
+  mem_wires M' s = mem_wires M s.
+Proof.
+  intros H Hsalloc Hsdepth.
+  unfold rd_write_result in H.
+  cbn in H.
+  destruct (dealloc_in M a1 k1 r1) as [M1 |] eqn:Hd1.
+  { (* dealloc_in M a1 k1 r1 = Some M1 *)
+    simpl in H.
+    pose proof (proj1 (dealloc_in_pres_wires_fields M M1 a1 k1 r1 Hd1)) as Hmw1.
+    pose proof (proj2 (dealloc_in_pres_wires_fields M M1 a1 k1 r1 Hd1)) as Hff1.
+    destruct (dealloc_in M1 a2 k2 r2) as [M2 |] eqn:Hd2.
+    { (* = Some M2 *)
+      simpl in H.
+      pose proof (proj1 (dealloc_in_pres_wires_fields M1 M2 a2 k2 r2 Hd2)) as Hmw2.
+      pose proof (proj2 (dealloc_in_pres_wires_fields M1 M2 a2 k2 r2 Hd2)) as Hff2.
+      destruct (alloc_write_rhs A cfg M2 (nt_agents (ru_rhs r))) as [M3 |] eqn:Haw.
+      { (* = Some M3 *)
+        simpl in H.
+        pose proof (proj1 (alloc_write_rhs_pres_wires_fields A cfg (nt_agents (ru_rhs r)) M2 M3 Haw)) as Hmw3.
+        pose proof (proj2 (alloc_write_rhs_pres_wires_fields A cfg (nt_agents (ru_rhs r)) M2 M3 Haw)) as Hff3.
+        destruct (mint_rhs_wires M3 (nt_wires (ru_rhs r))) as [M4 |] eqn:Hmw.
+        { (* = Some M4 *)
+          simpl in H.
+          injection H as Heq. subst M4.
+          (* [mem_wires M3 = mem_wires M]: the IN-region operations conserve
+                 the wires cells. *)
+          assert (HmwM : mem_wires M3 = mem_wires M).
+          { rewrite <- Hmw3.
+            rewrite <- Hmw2.
+            rewrite <- Hmw1.
+            reflexivity. }
+          (* [s] is not free in [M3] either. *)
+          assert (Hsalloc3 : ~ In s (wires_free M3)).
+          { intros Hin.
+            rewrite <- Hff3 in Hin.
+            rewrite <- Hff2 in Hin.
+            rewrite <- Hff1 in Hin.
+            apply Hsalloc.
+            exact Hin. }
+          pose proof (mint_rhs_wires_pres_mem_wires_at (nt_wires (ru_rhs r)) s M3 M' Hmw Hsalloc3) as Hfinal.
+          rewrite Hfinal.
+          rewrite <- HmwM.
+          reflexivity. }
+        { (* mint_rhs_wires = None *)
+          simpl in H.
+          inversion H. }
+      }
+      { (* alloc_write_rhs = None *)
+        simpl in H.
+        inversion H. }
+    }
+    { (* dealloc_in M1 a2 k2 r2 = None *)
+      simpl in H.
+      inversion H. }
+  }
+  { (* dealloc_in M a1 k1 r1 = None *)
+    simpl in H.
+    inversion H. }
+Qed.
+
+(** [rd_write_result_mints_rhs_wires]: on success, the number of wires
+    in the output memory equals the number in the input memory plus the
+    number of RHS wires (one minted wire per RHS wire). The premise
+    [wires_wf M] is required for the minting length count: it guarantees
+    the free list is duplicate-free and in range, so each minted slot is
+    distinct and contributes exactly one new entry. *)
+Lemma rd_write_result_mints_rhs_wires {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerCfg A)
+    (M : Memory P L) (a1 a2 : nat) (k1 r1 k2 r2 : nat) (r : Rule A) (M' : Memory P L) :
+  wires_wf M ->
+  rd_write_result A cfg M a1 a2 k1 r1 k2 r2 r = Some M' ->
+  length (wires_region_entries M') =
+    length (wires_region_entries M) + length (nt_wires (ru_rhs r)).
+Proof.
+  intros Hwf H.
+  unfold rd_write_result in H.
+  cbn in H.
+  destruct (dealloc_in M a1 k1 r1) as [M1 |] eqn:Hd1.
+  { (* dealloc_in M a1 k1 r1 = Some M1 *)
+    simpl in H.
+    pose proof (proj1 (dealloc_in_pres_wires_fields M M1 a1 k1 r1 Hd1)) as Hmw1.
+    pose proof (proj2 (dealloc_in_pres_wires_fields M M1 a1 k1 r1 Hd1)) as Hff1.
+    destruct (dealloc_in M1 a2 k2 r2) as [M2 |] eqn:Hd2.
+    { (* = Some M2 *)
+      simpl in H.
+      pose proof (proj1 (dealloc_in_pres_wires_fields M1 M2 a2 k2 r2 Hd2)) as Hmw2.
+      pose proof (proj2 (dealloc_in_pres_wires_fields M1 M2 a2 k2 r2 Hd2)) as Hff2.
+      destruct (alloc_write_rhs A cfg M2 (nt_agents (ru_rhs r))) as [M3 |] eqn:Haw.
+      { (* = Some M3 *)
+        simpl in H.
+        pose proof (proj1 (alloc_write_rhs_pres_wires_fields A cfg (nt_agents (ru_rhs r)) M2 M3 Haw)) as Hmw3.
+        pose proof (proj2 (alloc_write_rhs_pres_wires_fields A cfg (nt_agents (ru_rhs r)) M2 M3 Haw)) as Hff3.
+        (* [mem_wires M = mem_wires M3] and [wires_free M = wires_free M3]:
+               the IN-region operations conserve the wires region. *)
+        assert (HmwM : mem_wires M = mem_wires M3).
+        { rewrite Hmw1.
+          rewrite Hmw2.
+          rewrite Hmw3.
+          reflexivity. }
+        assert (HffM : wires_free M = wires_free M3).
+        { rewrite Hff1.
+          rewrite Hff2.
+          rewrite Hff3.
+          reflexivity. }
+        (* [wires_wf M3]. *)
+        assert (Hwf3 : wires_wf M3).
+        { apply (wires_wf_of_fields M M3).
+          - exact HffM.
+          - exact Hwf. }
+        (* The entry list of [M3] is that of [M]. *)
+        assert (Hlen3 : length (wires_region_entries M3) = length (wires_region_entries M)).
+        { rewrite (wires_region_entries_same_state M M3 HmwM HffM).
+          reflexivity. }
+        destruct (mint_rhs_wires M3 (nt_wires (ru_rhs r))) as [M4 |] eqn:Hmw.
+        { (* = Some M4 *)
+          simpl in H.
+          injection H as Heq. subst M4.
+          pose proof (mint_rhs_wires_length (nt_wires (ru_rhs r)) M3 M' Hwf3 Hmw) as Hlen.
+          rewrite Hlen.
+          rewrite Hlen3.
+          reflexivity. }
         { (* mint_rhs_wires = None *)
           simpl in H.
           inversion H. }

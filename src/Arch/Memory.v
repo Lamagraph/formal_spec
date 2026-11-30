@@ -4438,9 +4438,9 @@ Fixpoint inb_nat (s : nat) (l : list nat) : bool :=
   | h :: t => Nat.eqb h s || inb_nat s t
   end.
 
-(* [inb_nat_In]: the boolean membership test reflects [In] (no [NoDup]
+(** [inb_nat_In]: the boolean membership test reflects [In] (no [NoDup]
    precondition — unlike the Stdlib [list_elemb_eq]). *)
-Local Lemma inb_nat_In (s : nat) (l : list nat) : inb_nat s l = true <-> In s l.
+Lemma inb_nat_In (s : nat) (l : list nat) : inb_nat s l = true <-> In s l.
 Proof.
   induction l as [|h t IH]; simpl.
   { split.
@@ -5390,6 +5390,289 @@ Proof.
   assumption.
 Qed.
 
+(* [wires_region_entries_aux_same_below]: when [k <= s] and the two memories
+   agree on the wires cells and differ only in that [s] is free in [M] and
+   allocated in [M1] ([wires_free M = s :: wires_free M1]), the scan of the
+   first [k] slots is the same in [M] and in [wires_write M1 s e]: the write
+   at [s] is outside the scanned range, and for slots below [s] the free
+   lists of [M] and [M1] coincide. *)
+Local Lemma wires_region_entries_aux_same_below {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (e : wire_entry P) (M1 : Memory P L) (k : nat) :
+  wires_free M = s :: wires_free M1 ->
+  k <= s ->
+  mem_wires M = mem_wires M1 ->
+  wires_region_entries_aux M k = wires_region_entries_aux (wires_write M1 s e) k.
+Proof.
+  induction k as [|m IH]; intros Hfree Hk Hmem.
+  { (* [k = 0]. *)
+    simpl.
+    reflexivity. }
+  { (* [k = S m], [S m <= s], so [m < s]. *)
+    simpl.
+    (* [inb_nat m (wires_free M) = inb_nat m (wires_free M1)] (since [m < s]). *)
+    assert (Hfree_eq : inb_nat m (wires_free M) = inb_nat m (wires_free M1)).
+    { rewrite Hfree.
+      simpl.
+      destruct (Nat.eqb s m) eqn:Hms.
+      { exfalso.
+        apply (proj1 (Nat.eqb_eq s m)) in Hms.
+        subst s.
+        lia. }
+      { simpl.
+        reflexivity. } }
+    destruct (inb_nat m (wires_free M)) eqn:Hfree_M.
+    { (* [m] is free (in [M], hence in [M1]). *)
+      assert (Hfree1 : inb_nat m (wires_free M1) = true).
+      { rewrite <- Hfree_eq. reflexivity. }
+      rewrite Hfree1.
+      simpl.
+      apply IH.
+      - assumption.
+      - lia.
+      - assumption. }
+    { (* [m] is allocated (in [M], hence in [M1]). *)
+      assert (Hfree1 : inb_nat m (wires_free M1) = false).
+      { rewrite <- Hfree_eq. reflexivity. }
+      rewrite Hfree1.
+      simpl.
+      (* [simpl] unfolds [wires_write] and the [mem_wires] projection but stops
+           at [mem_update]; force the full reduction of the cell at [m] to an
+           [if] so the write-at-[s] test is exposed. *)
+      unfold mem_update.
+      simpl.
+      (* Both sides append the entry at slot [m]; the cells agree, and the
+           write at [s] (with [m < s]) does not touch slot [m]. *)
+      assert (Hms_false : Nat.eqb m s = false).
+      { destruct (Nat.eqb m s) eqn:Hb.
+        { exfalso.
+          apply (proj1 (Nat.eqb_eq m s)) in Hb.
+          subst s.
+          lia. }
+        { reflexivity. } }
+      rewrite Hms_false.
+      simpl.
+      assert (Hmem_m2 : mem_wires M m = mem_wires M1 m).
+      { apply (f_equal (fun f => f m)) in Hmem.
+        exact Hmem. }
+      rewrite Hmem_m2.
+      assert (Hmle : m <= s). { lia. }
+      rewrite (IH Hfree Hmle Hmem).
+      reflexivity. } }
+Qed.
+
+(** [wires_region_entries_alloc_write]: when slot [s] is **free** in [M]
+    ([wires_free M = s :: wires_free M1]) and **allocated** in [M1]
+    ([~ In s (wires_free M1)]), and the two memories agree on the wires
+    cells ([mem_wires M = mem_wires M1]), scanning the whole region of [M]
+    yields [l1 ++ l2] (slot [s] is skipped), while scanning the whole region
+    of [wires_write M1 s e] yields [l1 ++ e :: l2] (slot [s] is included,
+    with entry [e]). This is the structural fact the [alloc_wires_mint_pres_wf]
+    lemma is built on: popping [s] from the free list and then writing a fresh
+    entry [e] into it inserts exactly [e] into the entry list. *)
+Lemma wires_region_entries_alloc_write {P : EncParams} {L : Layout} (M : Memory P L) (s : nat) (e : wire_entry P) (M1 : Memory P L) :
+  wires_free M = s :: wires_free M1 ->
+  ~ In s (wires_free M1) ->
+  s < wires_depth L ->
+  mem_wires M = mem_wires M1 ->
+  exists l1 l2,
+    wires_region_entries M = l1 ++ l2 /\
+    wires_region_entries (wires_write M1 s e) = l1 ++ e :: l2.
+Proof.
+  intros Hfree Hsalloc Hsdepth Hmem.
+  (* Induct on the scan bound [k]; instantiate [k = wires_depth L] at the end. *)
+  assert (Haux : forall k, s < k ->
+    exists l1 l2,
+      wires_region_entries_aux M k = l1 ++ l2 /\
+      wires_region_entries_aux (wires_write M1 s e) k = l1 ++ e :: l2).
+  { intros k Hsk.
+    induction k as [|m IH].
+    { (* [k = 0]: [s < 0] is impossible. *)
+      exfalso.
+      lia. }
+    { (* [k = S m], [s < S m]. *)
+      simpl.
+      destruct (Nat.eqb m s) eqn:Hms.
+      { (* [m = s]: the scanned slot is the written slot. In [M] it is free
+            (skipped); in [wires_write M1 s e] it is allocated (included, with
+            entry [e]). The scan of the first [m] slots is the same in [M] and
+            in [wires_write M1 s e] (the write at [s = m] is outside the range
+            [0 .. m-1], and for slots below [s] the free lists coincide). *)
+        assert (Hmse : m = s).
+        { apply (proj1 (Nat.eqb_eq m s)). exact Hms. }
+        subst m.
+        assert (Hsfree_M : inb_nat s (wires_free M) = true).
+        { rewrite Hfree. simpl.
+          assert (H : Nat.eqb s s = true) by (apply (proj2 (Nat.eqb_eq s s)); reflexivity).
+          rewrite H. simpl. reflexivity. }
+        assert (Hsalloc_M1 : inb_nat s (wires_free M1) = false).
+        { destruct (inb_nat s (wires_free M1)) eqn:Hb.
+          { exfalso.
+            apply (proj1 (inb_nat_In s (wires_free M1))) in Hb.
+            apply Hsalloc.
+            exact Hb. }
+          { reflexivity. } }
+        rewrite Hsfree_M.
+        rewrite Hsalloc_M1.
+        simpl.
+        assert (Hbelow : wires_region_entries_aux M s = wires_region_entries_aux (wires_write M1 s e) s).
+        { apply wires_region_entries_aux_same_below.
+          - assumption.
+          - lia.
+          - assumption. }
+        exists (wires_region_entries_aux M s).
+        exists nil.
+        split.
+        { rewrite app_nil_r. reflexivity. }
+        { (* [simpl] unfolded [wires_write] + the [mem_wires] projection but
+              stopped at [mem_update]; force the cell at [s] to reduce to [e]
+              (the write test [Nat.eqb s s] is [true]), then the two sides agree
+              by [Hbelow]. *)
+          unfold mem_update.
+          simpl.
+          assert (Hss : Nat.eqb s s = true) by (apply (proj2 (Nat.eqb_eq s s)); reflexivity).
+          rewrite Hss.
+          simpl.
+          rewrite <- Hbelow.
+          reflexivity. } }
+      { (* [m <> s]: the scanned slot is not the written slot. *)
+        assert (Hmne : m <> s).
+        { intros H.
+          apply (proj2 (Nat.eqb_eq m s)) in H.
+          rewrite H in Hms.
+          discriminate Hms. }
+        (* [inb_nat m (wires_free M) = inb_nat m (wires_free M1)] (since [m <> s]). *)
+        assert (Hfree_eq : inb_nat m (wires_free M) = inb_nat m (wires_free M1)).
+        { rewrite Hfree.
+          simpl.
+          destruct (Nat.eqb s m) eqn:Hms2.
+          { exfalso.
+            apply Hmne.
+            apply (proj1 (Nat.eqb_eq s m)) in Hms2.
+            symmetry.
+            exact Hms2. }
+          { simpl.
+            reflexivity. } }
+        destruct (inb_nat m (wires_free M1)) eqn:Hfree1.
+        { (* [m] is free (in both [M] and [M1]): both sides are the scan of
+              the first [m] slots. The [destruct eqn] above already rewrote the
+              goal's [inb_nat m (wires_free M1)] to [true] and [Hfree_eq] to
+              [inb_nat m (wires_free M) = true]; [rewrite Hfree_eq] + [simpl]
+              collapse both [if]s to the [m]-scan. *)
+          rewrite Hfree_eq.
+          simpl.
+          destruct (Nat.ltb s m) eqn:Hslt.
+          { (* [s < m]: by the IH. *)
+            assert (Hsk_m : s < m).
+            { apply (proj1 (Nat.ltb_lt s m)) in Hslt. exact Hslt. }
+            pose proof (IH Hsk_m) as HIH.
+            destruct HIH as [l1 [l2 [Heq1 Heq2]]].
+            exists l1.
+            exists l2.
+            split.
+            { exact Heq1. }
+            { exact Heq2. } }
+          { (* [s >= m] is impossible: [Hsk : s < S m] gives [s <= m] and
+                [m <> s] gives [s < m], contradicting [s >= m]. *)
+            exfalso.
+            apply Nat.ltb_ge in Hslt.
+            lia. } }
+        { (* [m] is allocated (in both [M] and [M1]): both sides append the
+              entry at slot [m] (the write at [s] does not touch slot [m] since
+              [m <> s]). As above, the [destruct eqn] already rewrote the goal's
+              [inb_nat m (wires_free M1)] to [false] and [Hfree_eq] to
+              [inb_nat m (wires_free M) = false]. [simpl] reduced the cell
+              [mem_wires (wires_write M1 s e) m] to
+              [mem_update (wire_entry P) (mem_wires M1) s e m] (the projection
+              on [wires_write]); [unfold mem_update; simpl] then exposes the
+              write test [if Nat.eqb m s then e else mem_wires M1 m]. Since
+              [m <> s] the test is [false], so the cell is
+              [mem_wires M1 m = mem_wires M m]. *)
+          rewrite Hfree_eq.
+          simpl.
+          unfold mem_update.
+          simpl.
+          assert (Hms_false : Nat.eqb m s = false).
+          { destruct (Nat.eqb m s) eqn:Hb.
+            { exfalso.
+              apply Hmne.
+              apply (proj1 (Nat.eqb_eq m s)) in Hb.
+              exact Hb. }
+            { reflexivity. } }
+          rewrite Hms_false.
+          simpl.
+          assert (Hmem_m1 : mem_wires M1 m = mem_wires M m).
+          { apply (f_equal (fun f => f m)) in Hmem. symmetry. exact Hmem. }
+          rewrite Hmem_m1.
+          destruct (Nat.ltb s m) eqn:Hslt.
+          { (* [s < m]: by the IH. *)
+            assert (Hsk_m : s < m).
+            { apply (proj1 (Nat.ltb_lt s m)) in Hslt. exact Hslt. }
+            pose proof (IH Hsk_m) as HIH.
+            destruct HIH as [l1 [l2 [Heq1 Heq2]]].
+            exists l1.
+            exists (l2 ++ (mem_wires M m) :: nil).
+            split.
+            { rewrite Heq1.
+              rewrite <- app_assoc.
+              reflexivity. }
+            { rewrite Heq2.
+              rewrite app_comm_cons.
+              rewrite <- app_assoc.
+              reflexivity. } }
+          { (* [s >= m] is impossible: [Hsk : s < S m] gives [s <= m] and
+                [m <> s] gives [s < m], contradicting [s >= m]. *)
+            exfalso.
+            apply Nat.ltb_ge in Hslt.
+            lia. } } } } }
+  pose proof (Haux (wires_depth L) Hsdepth) as Hstruct.
+  destruct Hstruct as [l1 [l2 [Heq1 Heq2]]].
+  exists l1.
+  exists l2.
+  split.
+  { unfold wires_region_entries.
+    exact Heq1. }
+  { unfold wires_region_entries.
+    exact Heq2. }
+Qed.
+
+(** [wires_region_entries_same_state]: the wires-region entry list depends
+    only on the wires cells ([mem_wires]) and the free list ([wires_free]):
+    two memories that agree on those two fields have the same entry list.
+    This is the workhorse for showing that operations touching only other
+    regions (the IN region, the AP region, ...) leave the wires-region
+    normalization invariant [wires_region_wf] intact. *)
+Lemma wires_region_entries_same_state {P : EncParams} {L : Layout} (M M' : Memory P L) :
+  mem_wires M = mem_wires M' -> wires_free M = wires_free M' ->
+  wires_region_entries M = wires_region_entries M'.
+Proof.
+  intros Hmem Hfree.
+  unfold wires_region_entries in *.
+  set (d := wires_depth L).
+  change (wires_region_entries_aux M d = wires_region_entries_aux M' d).
+  induction d as [| m IH]; simpl.
+  { (* [d = 0]: both scans are empty. *)
+    reflexivity. }
+  { (* [d = S m]. *)
+    destruct (inb_nat m (wires_free M)) eqn:Hb.
+    { (* [m] is free in [M]: free in [M'] too; both scans skip it. *)
+      simpl.
+      rewrite Hfree in Hb.
+      rewrite Hb.
+      simpl.
+      rewrite IH.
+      reflexivity. }
+    { (* [m] is allocated in [M]: allocated in [M'] too; both scans append
+          the agreeing cell at [m]. *)
+      simpl.
+      rewrite Hfree in Hb.
+      rewrite Hb.
+      simpl.
+      rewrite IH.
+      assert (Hmem_m : mem_wires M m = mem_wires M' m).
+      { apply (f_equal (fun f => f m)) in Hmem. exact Hmem. }
+      rewrite Hmem_m.
+      reflexivity. } }
+Qed.
+
 (* ------------------------------------------------------------------ *)
 (* Main lemmas. *)
 
@@ -5707,6 +5990,321 @@ Proof.
         { exact (wires_region_entries_aux_write_prefix M s e (wires_depth L) Hsdepth). }
         rewrite Haux.
         exact (proj2 Hwf). } } }
+Qed.
+
+(* [wires_region_entries_aux_alloc_subset]: when [wires_free M = s ::
+   wires_free M1] (so [wires_free M1] is a tail of [wires_free M]) and the two
+   memories agree on the wires cells, every entry scanned in [M] up to slot
+   [k] is also scanned in [M1] up to slot [k]. Slot [s] is free in [M]
+   (skipped) but allocated in [M1] (included); every other slot has the same
+   free/allocated status and the same cell in both. This is the monotonicity
+   of the entry scan under allocating a slot. *)
+Local Lemma wires_region_entries_aux_alloc_subset {P : EncParams} {L : Layout} (M : Memory P L) (M1 : Memory P L) (s : nat) (k : nat) (e : wire_entry P) :
+  wires_free M = s :: wires_free M1 ->
+  ~ In s (wires_free M1) ->
+  mem_wires M = mem_wires M1 ->
+  In e (wires_region_entries_aux M k) -> In e (wires_region_entries_aux M1 k).
+Proof.
+  induction k as [|m IH]; intros Hfree Hsalloc Hmem He.
+  { (* [k = 0]: the scan is empty. *)
+    simpl in He.
+    exfalso.
+    exact He. }
+  { (* [k = S m]. *)
+    simpl in He.
+    simpl.
+    destruct (inb_nat m (wires_free M)) eqn:Hfree_m.
+    { (* [m] is free in [M]: [In m (wires_free M)]. *)
+      apply (proj1 (inb_nat_In m (wires_free M))) in Hfree_m.
+      rewrite Hfree in Hfree_m.
+      simpl in Hfree_m.
+      destruct Hfree_m as [Hms | Hmfree_M1].
+      { (* [m = s]: [s] is free in [M] (the scan skips it) but allocated in
+            [M1] (the scan appends the cell at [s]). The [m]-prefix scan is
+            the same in both (by the IH). *)
+        subst m.
+        assert (Hsalloc_bool : inb_nat s (wires_free M1) = false).
+        { destruct (inb_nat s (wires_free M1)) eqn:Hb.
+          { exfalso.
+            apply (proj1 (inb_nat_In s (wires_free M1))) in Hb.
+            apply Hsalloc.
+            exact Hb. }
+          { reflexivity. } }
+        simpl in He.
+        rewrite Hsalloc_bool.
+        simpl.
+        apply in_or_app.
+        left.
+        exact (IH Hfree Hsalloc Hmem He). }
+      { (* [m <> s] and [In m (wires_free M1)]: [m] is free in both, so both
+            scans skip it and reduce to the [m]-prefix scan. *)
+        assert (Hmfree_M1_bool : inb_nat m (wires_free M1) = true).
+        { apply (proj2 (inb_nat_In m (wires_free M1))).
+          exact Hmfree_M1. }
+        simpl in He.
+        rewrite Hmfree_M1_bool.
+        simpl.
+        exact (IH Hfree Hsalloc Hmem He). } }
+    { (* [m] is allocated in [M]: [~ In m (wires_free M)], and since
+          [wires_free M1] is a tail of [wires_free M], [m] is allocated in
+          [M1] too. Both scans append the cell at [m] (which agrees). *)
+      assert (Hmalloc_M : ~ In m (wires_free M)).
+      { intros Hin.
+        apply (proj2 (inb_nat_In m (wires_free M))) in Hin.
+        rewrite Hin in Hfree_m.
+        discriminate Hfree_m. }
+      assert (Hmalloc_M1 : inb_nat m (wires_free M1) = false).
+      { destruct (inb_nat m (wires_free M1)) eqn:Hb.
+        { exfalso.
+          apply (proj1 (inb_nat_In m (wires_free M1))) in Hb.
+          apply Hmalloc_M.
+          rewrite Hfree.
+          right.
+          exact Hb. }
+        { reflexivity. } }
+      simpl in He.
+      rewrite Hmalloc_M1.
+      simpl.
+      apply in_app_or in He.
+      destruct He as [He_rest | He_cell].
+      { (* [e] is in the [m]-prefix scan. *)
+        apply in_or_app.
+        left.
+        exact (IH Hfree Hsalloc Hmem He_rest). }
+      { (* [e] is in [(mem_wires M m) :: nil]: [e = mem_wires M m], and the
+              cell agrees, so [e = mem_wires M1 m]. *)
+        destruct He_cell as [He_cell_eq | Hnil].
+        { (* [e = mem_wires M m]: the cell agrees, so [e = mem_wires M1 m]. *)
+          assert (Hmem_m : mem_wires M m = mem_wires M1 m).
+          { apply (f_equal (fun f => f m)) in Hmem. exact Hmem. }
+          subst e.
+          rewrite Hmem_m.
+          apply in_or_app.
+          right.
+          left.
+          reflexivity. }
+        { (* [In e nil]: impossible. *)
+          exfalso.
+          exact Hnil. } } } }
+Qed.
+
+(* [wires_region_ends_alloc_subset]: when [wires_free M = s :: wires_free M1]
+   and the two memories agree on the wires cells, every endpoint that appears
+   in [M]'s region-ends list also appears in [M1]'s: [M1] has all of [M]'s
+   allocated slots (plus the freshly-allocated [s]), with the same cells. This
+   lets a freshness premise stated w.r.t. [wires_region_ends M1] be used w.r.t.
+   [wires_region_ends M]. *)
+Local Lemma wires_region_ends_alloc_subset {P : EncParams} {L : Layout} (M : Memory P L) (M1 : Memory P L) (s : nat) :
+  wires_free M = s :: wires_free M1 ->
+  ~ In s (wires_free M1) ->
+  mem_wires M = mem_wires M1 ->
+  forall x, In x (wires_region_ends M) -> In x (wires_region_ends M1).
+Proof.
+  intros Hfree Hsalloc Hmem x Hx.
+  set (f := fun (e : wire_entry P) => we_a e :: we_b e :: nil).
+  unfold wires_region_ends in Hx.
+  unfold wires_region_ends.
+  change (In x (concat (map f (wires_region_entries M1)))).
+  apply (proj1 (in_concat (map f (wires_region_entries M)) x)) in Hx.
+  destruct Hx as [l' [Hl' Hxl']].
+  apply (proj1 (in_map_iff f (wires_region_entries M) l')) in Hl'.
+  destruct Hl' as [e' [He'in Hl'eq]].
+  subst l'.
+  unfold wires_region_entries in Hl'eq.
+  pose proof (wires_region_entries_aux_alloc_subset M M1 s (wires_depth L) e' Hfree Hsalloc Hmem) as Hsub.
+  apply Hsub in Hl'eq.
+  apply (proj2 (in_concat (map f (wires_region_entries M1)) x)).
+  exists (f e').
+  split.
+  { apply (proj2 (in_map_iff f (wires_region_entries M1) (f e'))).
+    exists e'.
+    split.
+    { reflexivity. }
+    { exact Hl'eq. } }
+  { exact Hxl'. }
+Qed.
+
+(** [alloc_wires_mint_pres_wf]: allocating a wires slot ([alloc_wires]) and
+    then writing a fresh canonical entry [e] into the freshly-allocated slot
+    [s] preserves the wires-region normalization invariant. [M1] is the memory
+    obtained from [M] by popping [s] off the free list ([wires_free M = s ::
+    wires_free M1]); [e]'s endpoints are fresh w.r.t. [M1]'s region-ends (which
+    include the old garbage entry at [s], so they are a fortiori fresh w.r.t.
+    [M]'s region-ends). The minted entry [e] is canonical and its endpoints do
+    not collide with any existing endpoint, so the region stays normalized. *)
+Lemma alloc_wires_mint_pres_wf {P : EncParams} {L : Layout} (M : Memory P L) (M1 : Memory P L) (s : nat) (e : wire_entry P) :
+  alloc_wires M = Some M1 ->
+  wires_free M = s :: wires_free M1 ->
+  wires_wf M ->
+  wires_region_wf M ->
+  wire_entry_canonical P e ->
+  ~ In (we_a e) (wires_region_ends M1) ->
+  ~ In (we_b e) (wires_region_ends M1) ->
+  wires_region_wf (wires_write M1 s e).
+Proof.
+  intros Halloc Hfree Hwf Hregwf Hcan Hna Hnb.
+  (* Extract [mem_wires M = mem_wires M1] from [Halloc]. *)
+  unfold alloc_wires in Halloc.
+  rewrite Hfree in Halloc.
+  cbn in Halloc.
+  injection Halloc as Hm.
+  pose proof (f_equal mem_wires Hm) as Hmem.
+  simpl in Hmem.
+  (* Derive [~ In s (wires_free M1)] and [s < wires_depth L] from [wires_wf M]. *)
+  unfold wires_wf in Hwf.
+  destruct Hwf as [Hnd Hir].
+  assert (Hsalloc : ~ In s (wires_free M1)).
+  { rewrite Hfree in Hnd.
+    inversion Hnd.
+    exact H1. }
+  assert (Hsdepth : s < wires_depth L).
+  { apply (Hir s).
+    rewrite Hfree.
+    left.
+    reflexivity. }
+  (* Structural fact: the entry list of [wires_write M1 s e] is [l1 ++ e :: l2]
+        where the entry list of [M] is [l1 ++ l2]. *)
+  pose proof (wires_region_entries_alloc_write M s e M1 Hfree Hsalloc Hsdepth Hmem) as Hstruct.
+  destruct Hstruct as [l1 [l2 [Heq1 Heq2]]].
+  (* Freshness of [e]'s endpoints w.r.t. [M]'s region-ends (from the premises
+        w.r.t. [M1]'s, via the subset). *)
+  set (f := fun (e' : wire_entry P) => we_a e' :: we_b e' :: nil).
+  set (A := concat (map f l1)).
+  set (C := concat (map f l2)).
+  set (B' := we_a e :: we_b e :: nil).
+  assert (Hna_M : ~ In (we_a e) (wires_region_ends M)).
+  { intros Hin.
+    apply Hna.
+    exact (wires_region_ends_alloc_subset M M1 s Hfree Hsalloc Hmem (we_a e) Hin). }
+  assert (Hnb_M : ~ In (we_b e) (wires_region_ends M)).
+  { intros Hin.
+    apply Hnb.
+    exact (wires_region_ends_alloc_subset M M1 s Hfree Hsalloc Hmem (we_b e) Hin). }
+  (* [wires_region_ends M = A ++ C] and [wires_region_ends (wires_write M1 s e)
+        = A ++ B' ++ C]. *)
+  assert (Hends_M : wires_region_ends M = A ++ C).
+  { unfold wires_region_ends.
+    rewrite Heq1.
+    rewrite map_app.
+    rewrite concat_app.
+    cbn [A C f].
+    reflexivity. }
+  assert (Hends_new : wires_region_ends (wires_write M1 s e) = A ++ B' ++ C).
+  { unfold wires_region_ends.
+    rewrite Heq2.
+    rewrite map_app.
+    rewrite map_cons.
+    rewrite concat_app.
+    rewrite concat_cons.
+    cbn [A B' C f].
+    reflexivity. }
+  (* Extract the old NoDup fact. *)
+  assert (HndAC : NoDup (A ++ C)).
+  { rewrite <- Hends_M.
+    exact (proj2 Hregwf). }
+  (* Canonicality: every entry in [l1 ++ e :: l2] is canonical. *)
+  unfold wires_region_wf.
+  split.
+  { intros e' He'.
+    rewrite Heq2 in He'.
+    apply in_app_or in He'.
+    destruct He' as [He'l1 | He'rest].
+    { (* [e' in l1]: in the old entry list. *)
+      apply (proj1 Hregwf).
+      rewrite Heq1.
+      apply in_or_app.
+      left.
+      exact He'l1. }
+    { (* [e' in e :: l2]. *)
+      destruct He'rest as [He'eq | He'l2].
+      { (* [e' = e]: canonical by hypothesis. *)
+        subst e'.
+        exact Hcan. }
+      { (* [e' in l2]: in the old entry list. *)
+        apply (proj1 Hregwf).
+        rewrite Heq1.
+        apply in_or_app.
+        right.
+        exact He'l2. } } }
+  { (* Matching: [NoDup (A ++ B' ++ C)]. *)
+    rewrite Hends_new.
+    rewrite app_assoc.
+    apply NoDup_app.
+    { (* NoDup (A ++ B'). *)
+      apply NoDup_app.
+      { (* NoDup A. *)
+        apply NoDup_app_remove_r in HndAC.
+        exact HndAC. }
+      { (* NoDup B'. *)
+        apply NoDup_cons.
+        { (* we_a e notin (we_b e :: nil). *)
+          intros H.
+          destruct H as [Heq | Hnil].
+          { exfalso.
+            assert (Hlt : we_a e < we_b e).
+            { exact (proj1 Hcan). }
+            rewrite <- Heq in Hlt.
+            lia. }
+          { exfalso.
+            exact Hnil. } }
+        { (* NoDup (we_b e :: nil). *)
+          apply NoDup_cons.
+          { intros H. exfalso. exact H. }
+          { apply NoDup_nil. } } }
+      { (* forall x, In x A -> ~ In x B': [e]'s endpoints are fresh w.r.t. [M]. *)
+        intros x Hx Hx'.
+        destruct Hx' as [Hx'a | Hx'b].
+        { (* x = we_a e. *)
+          subst x.
+          apply Hna_M.
+          rewrite Hends_M.
+          apply in_or_app.
+          left.
+          exact Hx. }
+        { (* x in (we_b e :: nil). *)
+          destruct Hx'b as [Hx'b_eq | Hx'b_nil].
+          { (* x = we_b e. *)
+            subst x.
+            apply Hnb_M.
+            rewrite Hends_M.
+            apply in_or_app.
+            left.
+            exact Hx. }
+          { (* x in nil: impossible. *)
+            exfalso.
+            exact Hx'b_nil. } } } }
+    { (* NoDup C. *)
+      apply NoDup_app_remove_l in HndAC.
+      exact HndAC. }
+    { (* forall x, In x (A ++ B') -> ~ In x C. *)
+      intros x Hx Hy.
+      apply in_app_or in Hx.
+      destruct Hx as [HxA | HxB'].
+      { (* x in A: A and C are disjoint (old NoDup). *)
+        pose proof (NoDup_app_disjoint A C HndAC x HxA) as Hcontra.
+        apply Hcontra.
+        exact Hy. }
+      { (* x in B': [e]'s endpoints are fresh w.r.t. [M]. *)
+        destruct HxB' as [HxB1 | HxB2].
+        { (* x = we_a e. *)
+          subst x.
+          apply Hna_M.
+          rewrite Hends_M.
+          apply in_or_app.
+          right.
+          exact Hy. }
+        { (* x in (we_b e :: nil). *)
+          destruct HxB2 as [HxB2a | HxB2b].
+          { (* x = we_b e. *)
+            subst x.
+            apply Hnb_M.
+            rewrite Hends_M.
+            apply in_or_app.
+            right.
+            exact Hy. }
+          { (* x in nil: impossible. *)
+            exfalso.
+            exact HxB2b. } } } } }
 Qed.
 
 (** [wires_region_wf_matches_math]: the wires-region normalization invariant
