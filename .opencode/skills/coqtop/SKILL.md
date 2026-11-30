@@ -1,13 +1,14 @@
 ---
 name: coqtop
-description: Use when a proof is stuck, when experimenting with tactics, or when investigating spec definitions (signatures, bodies, computed behavior, axiom dependencies, existing lemmas). coqtop (Rocq 9.3's top-level) is the fast inner loop for hard proofs and the semantic lens on the spec; dune build + rocqchk remain the gate.
+description: The default inner loop for proving: developing non-trivial proofs, the moment one fails under dune build, experimenting with tactics, and investigating spec definitions (signatures, bodies, computed behavior, axiom dependencies, existing lemmas). coqtop (Rocq 9.3's top-level); dune build + rocqchk remain the gate.
 ---
 
 # coqtop (interactive proofs and code investigation)
 
 The build is the gate (`docs/developer.md`); coqtop is the fast loop *inside*
-it, and the semantic lens on the spec: it answers questions about types,
-bodies, computed values, and dependencies that grep cannot.
+it — the default working method for proofs — and the semantic lens on the
+spec: it answers questions about types, bodies, computed values, and
+dependencies that grep cannot.
 
 ## Launch recipes
 

@@ -102,12 +102,18 @@ references in `AGENTS.md` (References).
 ### 2. Prove / Test
 
 Complete the proofs and add the QuickChick / extraction tests specified in the
-subtask's **Tests** section. **The gate for this step is `dune build`
-succeeding** —
-every proof in the touched modules checks, and any `QuickCheck` runs pass. See
-the `build` skill. When a proof is stuck or a kernel error is unclear, debug
-it interactively per the `coqtop` skill. No `Admitted`, `Admit`, or `Abort`
-may remain.
+subtask's **Tests** section.
+
+**Working method — the coqtop loop, not the build loop.** Load the `coqtop`
+skill. Develop proofs in coqtop (lemma statement in the file, proof open,
+`coqtop -l <file>`); edit the file only with tactics you have seen close the
+goal there. Never debug a proof error by re-reading the build log — the
+moment `dune build` reports one, the next action is `coqtop -l <file>`.
+
+**Gate.** `dune build` succeeding — every proof in the touched modules
+checks, and any `QuickCheck` runs pass. See the `build` skill. Run it when
+the proof is closed in coqtop. No `Admitted`, `Admit`, or `Abort` may
+remain.
 
 ### 3. Update Documentation
 

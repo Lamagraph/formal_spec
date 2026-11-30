@@ -51,6 +51,9 @@ or debugging proofs, and when reviewing proof quality:
   under `rocq` has all its definitions and proofs verified. There is no
   separate "test run" for a theorem. QuickChick and extraction tests apply to
   *definitions* where empirical checking adds value.
+* **The build is the gate, not the debugger.** Proofs are developed in the
+  coqtop loop, not the build loop (working method: `subtask-loop` Prove /
+  Test step; tool and recipes: `coqtop` skill).
 * **The RTL-like model is cycle-accurate and cycle-precise — and these
   properties are proved, not assumed.** The concrete co-processor model
   (`Arch`) is an RTL-like model of the hardware; the spec proves its
