@@ -35,6 +35,33 @@
  *   the dual-port case (a same-cycle same-address conflict is otherwise
  *   undefined in hardware, so the theorems exclude it via a no-conflict
  *   precondition).
+ * * **(e) List-based port unification (D-list).** The per-cycle input to the
+ *   core is a *list* of port operations, [list (PortOp D)], whose **order is
+ *   the priority** (later entries override earlier ones — the rule [apply_ops]
+ *   implements, decision (d)). A single port is the one-element list
+ *   [op k :: nil]; the multi-domain section folds its actors' ops into a list
+ *   via [ops_at]. The memory waveform [mem_at] and the read-data waveform
+ *   [read_data] are therefore stated once, at the list level, and the
+ *   single-port results are the [op k :: nil] / port-0 specialisation. The
+ *   dual-port section is lifted onto the same list-based core in the later
+ *   subtask.
+ * * **(f) One sequential unfolding (A3).** [mem_at] is the *one* sequential
+ *   primitive [Rtl.unfold] applied to the combinational core [apply_ops]:
+ *   [mem_at D m0 ops = unfold m0 (fun m ops' => apply_ops D m ops') ops].
+ *   There is no separate per-cycle fixpoint for the memory: the waveform is
+ *   the unfolding of the per-cycle fold.
+ * * **(g) Read latency as an explicit register (A9).** The 1-cycle read
+ *   latency of [read_data] (decision (b)) is not implicit in a [match k] but
+ *   an explicit [Rtl.reg_init]: the read data valid at cycle [S k] is the
+ *   memory value sampled at the read cycle [k], and the value at cycle [0] is
+ *   the register's reset value.
+ * * **(h) Preserved reset-value quirk (D3).** The reset value of [read_data]
+ *   at cycle [0] is [Some (m0 0)] — the contents of *address 0* of the initial
+ *   memory — not [Some (m0 (po_raddr op))] for the port's cycle-0 op [op].
+ *   This matches the pre-rewrite single-port [read_data] exactly, so the
+ *   rewrite is equivalent for single-port streams (D3: rewrite, not bridge).
+ *   Whether the reset should instead be the uniform sample
+ *   [m0 (po_raddr op)] is an open question for the machine task.
  *
  * The final section lifts the single-domain model to **several independent
  * clock domains** (see [ClockDomain]): an [Actor] pairs a port's operation
@@ -50,6 +77,7 @@ Require Import Stdlib.Lists.List.
 Require Import Stdlib.Logic.Classical.
 Require Import Stdlib.micromega.Lia.
 Require Import ClockDomain.
+Require Import Rtl.
 
 (* [Stdlib.Lists.List] transitively opens [nat_scope] (via [PeanoNat]), and
    [Stdlib.micromega.Lia] opens [Z_scope]. We reopen [nat_scope] explicitly,
@@ -135,56 +163,74 @@ Fixpoint apply_ops (D : Type) (m : mem D) (ops : list (PortOp D)) : mem D :=
 (**************************************************************************)
 (** ** Time-indexed evolution and reads *)
 
-(** [mem_at D m0 ops k] is the contents of the memory at the **start of cycle
-    [k]**, starting from the initial contents [m0] and driven by the operation
-    stream [ops] (a function from a cycle to that cycle's port operation). It
-    is defined by stepping [k] times: [mem_at D m0 ops 0 = m0], and
-    [mem_at D m0 ops (S k') = step_mem D (mem_at D m0 ops k') (ops k')] — the
-    contents at the start of cycle [k'+1] are the contents at the start of
-    cycle [k'] after applying cycle [k']'s operation. *)
-Fixpoint mem_at (D : Type) (m0 : mem D) (ops : nat -> PortOp D) (k : nat) : mem D :=
-  match k with
-  | 0 => m0
-  | S k' => step_mem D (mem_at D m0 ops k') (ops k')
-  end.
+(** [mem_at D m0 ops] is the **memory waveform**: the contents of the memory
+    over the global timeline, starting from the initial contents [m0] and
+    driven by the per-cycle operation lists [ops] (a function from a cycle to
+    that cycle's list of port operations, in **priority order** — later entries
+    override earlier ones, the rule [apply_ops] already implements). It is the
+    **one sequential unfolding** (A3) of the combinational core [apply_ops]:
+    [mem_at D m0 ops = unfold m0 (fun m ops' => apply_ops D m ops') ops]. It
+    satisfies [mem_at D m0 ops 0 = m0] and
+    [mem_at D m0 ops (S k) = apply_ops D (mem_at D m0 ops k) (ops k)] (by
+    [Rtl.unfold_0] / [Rtl.unfold_step]). A single port is the one-element list
+    [op k :: nil]. *)
+Definition mem_at (D : Type) (m0 : mem D) (ops : nat -> list (PortOp D)) : sig (mem D) :=
+  unfold m0 (fun m ops' => apply_ops D m ops') ops.            (* THE one unfolding *)
 
-(** [read_data D m0 ops k] is the **read data valid at cycle [k]**, driven by
-    the operation stream [ops] from initial contents [m0].
+(** [read_data D m0 ops p] is the **read-data waveform for port [p]**: the
+    option-typed read data over the global timeline, driven by the per-cycle
+    operation lists [ops] from initial contents [m0]. The port index [p]
+    addresses a position in the priority-ordered op list: at cycle [k], port
+    [p] reads the cell addressed by the [p]-th op of [ops k]
+    ([List.nth_error (ops k) p]; [None] if the list is shorter than [p + 1]).
 
-    **1-cycle latency (design decision (b)):** the read data valid at cycle
-    [k+1] is the memory value at the *read cycle* [k] — specifically, the
-    contents of the cell addressed by [po_raddr (ops k)] at the **start** of
-    cycle [k], i.e. *before* cycle [k]'s write is applied. This is the
-    **read-during-write = read-old** behaviour: a read issued in the same cycle
-    as a write to the same address returns the old value, not the newly written
-    one. Formally, [read_data D m0 ops 0 = m0 0] and
-    [read_data D m0 ops (S k') = mem_at D m0 ops k' (po_raddr (ops k'))]. *)
-Definition read_data (D : Type) (m0 : mem D) (ops : nat -> PortOp D) (k : nat) : D :=
-  match k with
-  | 0 => m0 0
-  | S k' => mem_at D m0 ops k' (po_raddr (ops k'))
-  end.
+    **1-cycle latency as an explicit register (A9, design decision (b)):** the
+    read latency is a [Rtl.reg_init]. The read data valid at cycle [S k] is the
+    memory value at the *read cycle* [k] — the contents of the read cell at the
+    **start** of cycle [k], i.e. *before* cycle [k]'s writes are applied
+    (read-during-write = read-old); the read data at cycle [0] is the reset
+    value. Concretely, at cycle [S k] the value is [Some (mem_at D m0 ops k
+    (po_raddr op))] for the [p]-th op [op] of [ops k] (else [None]).
+
+    **Preserved reset-value quirk (D3):** the reset value at cycle [0] is
+    [Some (m0 0)] — the contents of *address 0* of the initial memory — not
+    [Some (m0 (po_raddr op))] for the [p]-th op [op] of [ops 0]. This matches
+    the old single-port [read_data] (whose cycle-0 value was [m0 0]) exactly,
+    so the rewrite is equivalent for single-port streams. Whether the reset
+    should instead be the uniform sample [m0 (po_raddr op)] is an open question
+    for the machine task. *)
+Definition read_data (D : Type) (m0 : mem D) (ops : nat -> list (PortOp D)) (p : nat) : sig (option D) :=
+  let sample k := match List.nth_error (ops k) p with
+                  | Some op => Some (mem_at D m0 ops k (po_raddr op))
+                  | None => None
+                  end in
+  reg_init (match List.nth_error (ops 0) p with
+            | Some _ => Some (m0 0)   (* reset value: contents of address 0 — PRESERVED *)
+            | None => None
+            end) sample.                                   (* latency = explicit register, A9 *)
 
 (**************************************************************************)
 (** ** The single-port storage property *)
 
 (** This section proves that the BRAM is a *storage*: a value written to an
     address is observable by a later read of that address, provided the cell is
-    not overwritten in between. The result is stated for a single port (one
-    operation stream [ops]); the dual-port and clock-domain results in the
-    later subtasks lift it.
+    not overwritten in between. The result is stated at the **list level** —
+    the per-cycle input is a list of port operations [ops k] (list order =
+    priority, the rule [apply_ops] implements), and a single port is the
+    one-element list [op k :: nil] — with the dual-port and clock-domain
+    results in the later subtasks lifting it.
 
     The proof is built from three lemmas, in increasing strength:
     * [step_mem_no_write_N] — one step that does not write [N] leaves [N]
-      unchanged;
-    * [write_effect] — a write of [v] to [N] at cycle [K] sets [N] to [v] at
-      cycle [K+1];
-    * [no_write_stability] — if no write to [N] occurs in the cycles
-      [a..b-1], the contents of [N] are unchanged from cycle [a] to cycle [b].
+      unchanged (unchanged from the single-op form);
+    * [write_effect] — if the cycle-[K] list writes [v] to [N] (and every op
+      that writes [N] writes [v]), the memory at [K+1] holds [v] at [N];
+    * [no_write_stability] — if no op in any cycle [a..b-1] writes [N], the
+      contents of [N] are unchanged from cycle [a] to cycle [b].
 
     [storage_single_port] then composes [write_effect] (the write lands at
     [K+1]) with [no_write_stability] (the value persists from [K+1] to [K'])
-    and the 1-cycle-latency unfolding of [read_data] (the read at [K'+1] sees
+    and the 1-cycle-latency register of [read_data] (the read at [K'+1] sees
     the memory at the start of [K']). *)
 
 (** A step that does not write to [N] leaves the contents of [N] unchanged.
@@ -226,47 +272,222 @@ Proof.
     reflexivity.
 Qed.
 
+(** A fold of operations **none of which** write to [N] leaves the contents
+    of [N] unchanged.
+
+    Contract: if no operation in [ops] writes to [N]
+    ([forall op, In op ops -> ~(po_we op = true /\ po_waddr op = N)]), then
+    folding [ops] over the memory [m] does not change the word at [N]:
+    [apply_ops D m ops N = m N]. This is the multi-operation single-step
+    building block for [no_write_stability] (single-port) and
+    [no_write_stability_global] (multi-domain): a fold over a no-write list
+    leaves [N] unchanged. *)
+Lemma apply_ops_no_write_N (D : Type) (m : mem D) (ops : list (PortOp D)) (N : nat) :
+  (forall op, In op ops -> ~(po_we op = true /\ po_waddr op = N)) ->
+  apply_ops D m ops N = m N.
+Proof.
+  intros H.
+  revert m H.
+  induction ops as [|op rest IH].
+  { (* [ops = nil]: the fold is the identity. *)
+    intros m H.
+    reflexivity. }
+  { (* [ops = op :: rest]: the head step leaves [N] unchanged, and the tail
+       fold does too (the strengthened IH is parametric in the initial
+       memory, so it applies to the *stepped* memory). *)
+    intros m H.
+    simpl.
+    assert (Hop : ~(po_we op = true /\ po_waddr op = N)).
+    { apply (H op).
+      left.
+      reflexivity. }
+    assert (Hrest : forall op', In op' rest -> ~(po_we op' = true /\ po_waddr op' = N)).
+    { intros op' Hin.
+      apply (H op').
+      right.
+      assumption. }
+    rewrite (IH (step_mem D m op) Hrest).
+    exact (step_mem_no_write_N D m op N Hop). }
+Qed.
+
+(** A fold in which the operations that write to [N] **all write the same
+    word** [v] (and at least one does) sets the contents of [N] to [v].
+
+    Contract: if some operation in [ops] writes [v] to [N]
+    ([exists op, In op ops /\ po_we op = true /\ po_waddr op = N /\
+    po_wdata op = v]) and every operation in [ops] that writes to [N] writes
+    [v] ([forall op, In op ops -> po_we op = true -> po_waddr op = N ->
+    po_wdata op = v]), then the fold sets [N] to [v]:
+    [apply_ops D m ops N = v]. This is the multi-operation "write lands"
+    building block for [write_effect] (single-port) and [write_effect_global]
+    (multi-domain): a fold in which all writes to [N] are of [v] sets [N] to
+    [v]. *)
+Lemma apply_ops_single_write_N (D : Type) (m : mem D) (ops : list (PortOp D)) (N : nat) (v : D) :
+  (exists op, In op ops /\ po_we op = true /\ po_waddr op = N /\ po_wdata op = v) ->
+  (forall op, In op ops -> po_we op = true -> po_waddr op = N -> po_wdata op = v) ->
+  apply_ops D m ops N = v.
+Proof.
+  intros H Hsame.
+  revert m H Hsame.
+  induction ops as [|op rest IH].
+  { (* [ops = nil]: no operation writes [N], contradicting [H]. *)
+    intros m H Hsame.
+    destruct H as [op' [Hin _]].
+    simpl in Hin.
+    exfalso.
+    exact Hin. }
+  { (* [ops = op :: rest]. *)
+    intros m H Hsame.
+    simpl.
+    destruct (po_we op) eqn:Hwe.
+    { (* Write enabled. *)
+      destruct (Nat.eqb (po_waddr op) N) eqn:Hb.
+      { (* [op] writes to [N]. *)
+        destruct (classic (exists op', In op' rest /\ po_we op' = true /\ po_waddr op' = N /\ po_wdata op' = v)) as [Hsome | Hnone].
+        { (* [rest] has a write to [N] (all such writes are of [v], by
+             [Hsame]): the strengthened IH applies to the stepped memory. *)
+          destruct Hsome as [op' [Hin' [Hwe' [Hwa' Hwd']]]].
+          apply IH.
+          { exists op'.
+            split.
+            - assumption.
+            - split.
+              + assumption.
+              + split.
+                * assumption.
+                * assumption. }
+          { intros op'' Hin''.
+            apply (Hsame op'').
+            right.
+            assumption. } }
+        { (* [rest] has no write to [N]: the fold leaves [N] as the stepped
+             memory's [N], which is [v] (since [op] writes [v] to [N]). *)
+          assert (Hnw : forall op', In op' rest -> ~(po_we op' = true /\ po_waddr op' = N)).
+          { intros op' Hin'.
+            intros [Hwe' Hwa'].
+            exfalso.
+            apply Hnone.
+            exists op'.
+            split.
+            - assumption.
+            - split.
+              + assumption.
+              + split.
+                * assumption.
+                * exact (Hsame op' (in_cons op op' rest Hin') Hwe' Hwa'). }
+          rewrite (apply_ops_no_write_N D _ rest N Hnw).
+          (* Goal: [(step_mem D m op) N = v]; [op] writes [v] to [N]. *)
+          assert (Hwa : po_waddr op = N) by now (apply (proj1 (Nat.eqb_eq _ _)); assumption).
+          assert (Hwd : po_wdata op = v).
+          { apply (Hsame op).
+            - left.
+              reflexivity.
+            - assumption.
+            - assumption. }
+          unfold step_mem.
+          rewrite Hwe.
+          unfold mem_update.
+          simpl.
+          assert (Heq : Nat.eqb N (po_waddr op) = true) by now (apply (proj2 (Nat.eqb_eq _ _)); symmetry; assumption).
+          rewrite Heq.
+          simpl.
+          rewrite Hwd.
+          reflexivity. }
+      }
+      { (* [op]'s write is enabled but to a different address: the write to
+           [N] (from [H]) is in [rest]. *)
+        destruct H as [op' [Hin' [Hwe' [Hwa' Hwd']]]].
+        simpl in Hin'.
+        destruct Hin' as [Heq | Hin'].
+        { (* [op' = op]: but [op] does not write to [N]. *)
+          exfalso.
+          subst op'.
+          assert (Ht : Nat.eqb (po_waddr op) N = true) by now (apply (proj2 (Nat.eqb_eq _ _)); assumption).
+          rewrite Ht in Hb.
+          discriminate Hb. }
+        { apply IH.
+          { exists op'.
+            split.
+            - assumption.
+            - split.
+              + assumption.
+              + split.
+                * assumption.
+                * assumption. }
+          { intros op'' Hin''.
+            apply (Hsame op'').
+            right.
+            assumption. } }
+      }
+    }
+    { (* Write disabled: [op] cannot be the write to [N]; it is in [rest]. *)
+      destruct H as [op' [Hin' [Hwe' [Hwa' Hwd']]]].
+      simpl in Hin'.
+      destruct Hin' as [Heq | Hin'].
+      { exfalso.
+        subst op'.
+        rewrite Hwe in Hwe'.
+        discriminate Hwe'. }
+      { apply IH.
+        { exists op'.
+          split.
+          - assumption.
+          - split.
+            + assumption.
+            + split.
+              * assumption.
+              * assumption. }
+        { intros op'' Hin''.
+          apply (Hsame op'').
+          right.
+          assumption. } }
+    }
+  }
+Qed.
+
 (** A write of [v] to [N] at cycle [K] sets the contents at [N] to [v] at
     cycle [K+1].
 
-    Contract: if cycle [K]'s operation writes [v] to [N]
-    ([po_we (ops K) = true], [po_waddr (ops K) = N], [po_wdata (ops K) = v]),
-    then the memory at the start of the *next* cycle [K+1] holds [v] at [N]:
-    [mem_at D m0 ops (K + 1) N = v]. This is the "write lands" half of the
-    storage property; it holds regardless of what the other cycles do, because
-    [K+1] is the first cycle after the write. *)
-Lemma write_effect (D : Type) (m0 : mem D) (ops : nat -> PortOp D) (K N : nat) (v : D) :
-  po_we (ops K) = true -> po_waddr (ops K) = N -> po_wdata (ops K) = v ->
+    Contract: if some op in the cycle-[K] list [ops K] writes [v] to [N]
+    ([exists op, In op (ops K) /\ po_we op = true /\ po_waddr op = N /\
+    po_wdata op = v]) and every op in [ops K] that writes [N] writes [v]
+    ([forall op, In op (ops K) -> po_we op = true -> po_waddr op = N ->
+    po_wdata op = v]), then the memory at the start of the *next* cycle [K+1]
+    holds [v] at [N]: [mem_at D m0 ops (K + 1) N = v]. This is the "write
+    lands" half of the storage property; it composes [apply_ops_single_write_N]
+    (the fold of [ops K] sets [N] to [v]) with one [Rtl.unfold_step] (the
+    memory at [K+1] is the fold of [ops K] over the memory at [K]). It holds
+    regardless of what the other cycles do, because [K+1] is the first cycle
+    after the write. *)
+Lemma write_effect (D : Type) (m0 : mem D) (ops : nat -> list (PortOp D)) (K N : nat) (v : D) :
+  (exists op, In op (ops K) /\ po_we op = true /\ po_waddr op = N /\ po_wdata op = v) ->
+  (forall op, In op (ops K) -> po_we op = true -> po_waddr op = N -> po_wdata op = v) ->
   mem_at D m0 ops (K + 1) N = v.
 Proof.
-  intros Hwe Hwa Hwd.
-  (* [K + 1] is [S K]; unfold [mem_at] at the successor. *)
+  intros H Hsame.
+  (* [K + 1] is [S K]; [mem_at ... (S K)] is the [Rtl.unfold_step] form: the
+     fold of [ops K] over the memory at [K]. *)
   rewrite Nat.add_comm.
-  simpl.
-  unfold step_mem.
-  rewrite Hwe, Hwa, Hwd.
-  unfold mem_update.
-  simpl.
-  (* [Nat.eqb N N] does not reduce when [N] is a variable (the fixpoint cannot
-     recurse on it), so establish [Nat.eqb N N = true] by [Nat.eqb_eq] and
-     rewrite: the update then yields [v]. *)
-  assert (Heq : Nat.eqb N N = true) by now (apply (proj2 (Nat.eqb_eq N N)); reflexivity).
-  rewrite Heq.
-  simpl.
-  reflexivity.
+  change (apply_ops D (mem_at D m0 ops K) (ops K) N = v).
+  apply (apply_ops_single_write_N D _ (ops K) N v).
+  { assumption. }
+  { assumption. }
 Qed.
 
-(** If no write to [N] occurs in the cycles [a..b-1], the contents of [N] are
+(** If no op in any cycle [a..b-1] writes to [N], the contents of [N] are
     unchanged from cycle [a] to cycle [b].
 
-    Contract: given [a <= b] and that no operation in the cycles [a], [a+1],
-    …, [b-1] writes to [N], the word at [N] at the start of cycle [b] equals
-    the word at [N] at the start of cycle [a]:
+    Contract: given [a <= b] and that no op in the cycle lists [ops a],
+    [ops (a+1)], …, [ops (b-1)] writes to [N]
+    ([forall k, a <= k -> k < b -> forall op, In op (ops k) ->
+    ~(po_we op = true /\ po_waddr op = N)]), the word at [N] at the start of
+    cycle [b] equals the word at [N] at the start of cycle [a]:
     [mem_at D m0 ops b N = mem_at D m0 ops a N]. This is the "value persists"
     half of the storage property. It is proved by induction on [b] (with [a]
-    fixed), stepping with [step_mem_no_write_N] at each cycle. *)
-Lemma no_write_stability (D : Type) (m0 : mem D) (ops : nat -> PortOp D) (a b : nat) (N : nat) :
-  a <= b -> (forall k, a <= k -> k < b -> ~(po_we (ops k) = true /\ po_waddr (ops k) = N)) ->
+    fixed), stepping with [apply_ops_no_write_N] (the fold of a no-write list
+    leaves [N] unchanged) at each cycle. *)
+Lemma no_write_stability (D : Type) (m0 : mem D) (ops : nat -> list (PortOp D)) (a b : nat) (N : nat) :
+  a <= b -> (forall k, a <= k -> k < b -> forall op, In op (ops k) -> ~(po_we op = true /\ po_waddr op = N)) ->
   mem_at D m0 ops b N = mem_at D m0 ops a N.
 Proof.
   intros Hab Hnw.
@@ -284,18 +505,24 @@ Proof.
     intros Hab Hnw.
     destruct a as [|a'].
     { (* [a = 0]: show [mem_at (S b') N = mem_at 0 N]. *)
-      (* No write at [b'] (since [0 <= b' < S b']). *)
-      assert (Hnb : ~(po_we (ops b') = true /\ po_waddr (ops b') = N)) by (apply (Hnw b'); lia).
+      (* No op writes [N] at [b'] (since [0 <= b' < S b']). *)
+      assert (Hnb : forall op, In op (ops b') -> ~(po_we op = true /\ po_waddr op = N)).
+      { intros op Hin.
+        apply (Hnw b').
+        { lia. }
+        { lia. }
+        { assumption. } }
       (* Reduce only the LHS [mem_at (S b') N] to its step form. *)
-      change (step_mem D (mem_at D m0 ops b') (ops b') N = mem_at D m0 ops 0 N).
-      rewrite (step_mem_no_write_N _ _ _ _ Hnb).
+      change (apply_ops D (mem_at D m0 ops b') (ops b') N = mem_at D m0 ops 0 N).
+      rewrite (apply_ops_no_write_N D _ (ops b') N Hnb).
       (* Now [mem_at b' N = mem_at 0 N], by the induction hypothesis. *)
       apply IHb.
       { lia. }
-      { intros k Hk0 Hkb.
+      { intros k Hk0 Hkb op Hin.
         apply (Hnw k).
         { assumption. }
-        { lia. } }
+        { lia. }
+        { assumption. } }
     }
     { (* [a = S a']: show [mem_at (S b') N = mem_at (S a') N]. *)
       (* From [S a' <= S b'] we get [a' <= b']. *)
@@ -314,64 +541,91 @@ Proof.
           rewrite Ht in Hb.
           discriminate Hb. }
         assert (Hsab' : S a' <= b') by lia.
-        (* No write at [b'] (since [S a' <= b' < S b']). *)
-        assert (Hnb : ~(po_we (ops b') = true /\ po_waddr (ops b') = N)).
-        { apply (Hnw b').
+        (* No op writes [N] at [b'] (since [S a' <= b' < S b']). *)
+        assert (Hnb : forall op, In op (ops b') -> ~(po_we op = true /\ po_waddr op = N)).
+        { intros op Hin.
+          apply (Hnw b').
           { assumption. }
-          { lia. } }
+          { lia. }
+          { assumption. } }
         (* Reduce only the LHS [mem_at (S b') N] to its step form. *)
-        change (step_mem D (mem_at D m0 ops b') (ops b') N = mem_at D m0 ops (S a') N).
-        rewrite (step_mem_no_write_N _ _ _ _ Hnb).
+        change (apply_ops D (mem_at D m0 ops b') (ops b') N = mem_at D m0 ops (S a') N).
+        rewrite (apply_ops_no_write_N D _ (ops b') N Hnb).
         (* Now [mem_at b' N = mem_at (S a') N], by the induction hypothesis. *)
         apply IHb.
         { assumption. }
-        { intros k Hka Hkb.
+        { intros k Hka Hkb op Hin.
           apply (Hnw k).
           { assumption. }
-          { lia. } } }
+          { lia. }
+          { assumption. } } }
       }
   }
 Qed.
 
-(** The single-port storage property.
+(** The single-port storage property (list level, port [p = 0]).
 
     Contract: a value written to [N] at cycle [K] is returned by a read of [N]
     at any later cycle [K'], provided no write to [N] occurs in between.
-    Formally, if [K < K'], cycle [K] writes [v] to [N]
-    ([po_we (ops K) = true], [po_waddr (ops K) = N], [po_wdata (ops K) = v]),
-    the read at cycle [K'] addresses [N] ([po_raddr (ops K') = N]), and no
-    operation in the cycles [K+1..K'-1] writes to [N], then the read data valid
-    at cycle [K'+1] is [v]: [read_data D m0 ops (K' + 1) = v].
+    Formally, if [K < K'], cycle [K]'s op writes [v] to [N]
+    ([po_we (op K) = true], [po_waddr (op K) = N], [po_wdata (op K) = v]),
+    the read at cycle [K'] addresses [N] ([po_raddr (op K') = N]), and no op in
+    the cycles [K+1..K'-1] writes to [N], then the read data for port [0]
+    (the single port [op k :: nil]) valid at cycle [K'+1] is [Some v]:
+    [read_data D m0 (fun k => op k :: nil) 0 (K' + 1) = Some v].
 
     This is the core "storage" guarantee of the BRAM: *"a value written in
     cycle [K] to address [N] can be read any time after [K] while not
     overwritten."* The read at [K'+1] observes the memory at the start of
-    [K'] (1-cycle latency); the value written at [K] is present at [K+1]
-    ([write_effect]) and persists unchanged from [K+1] to [K']
-    ([no_write_stability]). *)
-Theorem storage_single_port (D : Type) (m0 : mem D) (ops : nat -> PortOp D) (K K' : nat) (N : nat) (v : D) :
-  K < K' -> po_we (ops K) = true -> po_waddr (ops K) = N -> po_wdata (ops K) = v ->
-  po_raddr (ops K') = N -> (forall k, K < k -> k < K' -> ~(po_we (ops k) = true /\ po_waddr (ops k) = N)) ->
-  read_data D m0 ops (K' + 1) = v.
+    [K'] (1-cycle latency, the [Rtl.reg_init] of [read_data]); the value
+    written at [K] is present at [K+1] ([write_effect]) and persists unchanged
+    from [K+1] to [K'] ([no_write_stability]). *)
+Theorem storage_single_port (D : Type) (m0 : mem D) (op : nat -> PortOp D) (K K' : nat) (N : nat) (v : D) :
+  K < K' -> po_we (op K) = true -> po_waddr (op K) = N -> po_wdata (op K) = v ->
+  po_raddr (op K') = N -> (forall k, K < k -> k < K' -> ~(po_we (op k) = true /\ po_waddr (op k) = N)) ->
+  read_data D m0 (fun k => op k :: nil) 0 (K' + 1) = Some v.
 Proof.
   intros HKK' Hwe Hwa Hwd Hraddr Hnw.
-  (* [read_data ... (K' + 1)] = [read_data ... (S K')] =
-     [mem_at ... K' (po_raddr (ops K'))] = [mem_at ... K' N]. *)
+  (* [read_data ... (K' + 1)] = [read_data ... (S K')]; the [Rtl.reg_init]
+     gives the memory value at the read cycle [K'] (1-cycle latency). *)
   rewrite Nat.add_comm.
-  simpl.
+  change (Some (mem_at D m0 (fun k => op k :: nil) K' (po_raddr (op K'))) = Some v).
   rewrite Hraddr.
   (* [mem_at ... K' N = mem_at ... (K + 1) N] by [no_write_stability] with
      [a = K + 1], [b = K']. *)
   assert (HK1K' : K + 1 <= K') by lia.
-  (* Re-range the no-write hypothesis from [K < k < K'] to [K + 1 <= k < K']. *)
-  assert (Hnw' : forall k, K + 1 <= k -> k < K' -> ~(po_we (ops k) = true /\ po_waddr (ops k) = N)).
-  { intros k Hk HkK'.
-    apply Hnw.
-    - lia.
-    - assumption. }
-  rewrite (no_write_stability D m0 ops (K + 1) K' N HK1K' Hnw').
+  (* Re-range the no-write hypothesis from [K < k < K'] to [K + 1 <= k < K'],
+     and lift it to the list level (the only op in the cycle-[k] list is
+     [op k]). *)
+  assert (Hnw' : forall k, K + 1 <= k -> k < K' -> forall op', In op' (op k :: nil) -> ~(po_we op' = true /\ po_waddr op' = N)).
+  { intros k Hk HkK' op' Hin.
+    destruct Hin as [Heq | Hnil].
+    { subst op'.
+      apply Hnw.
+      - lia.
+      - assumption. }
+    { exfalso.
+      exact Hnil. } }
+  rewrite (no_write_stability D m0 (fun k => op k :: nil) (K + 1) K' N HK1K' Hnw').
   (* [mem_at ... (K + 1) N = v] by [write_effect]. *)
-  rewrite (write_effect D m0 ops K N v Hwe Hwa Hwd).
+  assert (Hsome : exists op', In op' (op K :: nil) /\ po_we op' = true /\ po_waddr op' = N /\ po_wdata op' = v).
+  { exists (op K).
+    split.
+    - left.
+      reflexivity.
+    - split.
+      + assumption.
+      + split.
+        * assumption.
+        * assumption. }
+  assert (Hsame : forall op', In op' (op K :: nil) -> po_we op' = true -> po_waddr op' = N -> po_wdata op' = v).
+  { intros op' Hin _ _.
+    destruct Hin as [Heq | Hnil].
+    { subst op'.
+      exact Hwd. }
+    { exfalso.
+      exact Hnil. } }
+  rewrite (write_effect D m0 (fun k => op k :: nil) K N v Hsome Hsame).
   reflexivity.
 Qed.
 
@@ -798,178 +1052,6 @@ Definition read_data_at (D : Type) (m0 : mem D) (actors : list (Actor D)) (a : A
   | Some k => Some (mem_at_global D m0 actors g (po_raddr (ac_op a k)))
   | None => None
   end.
-
-(** A fold of operations **none of which** write to [N] leaves the contents
-    of [N] unchanged.
-
-    Contract: if no operation in [ops] writes to [N]
-    ([forall op, In op ops -> ~(po_we op = true /\ po_waddr op = N)]), then
-    folding [ops] over the memory [m] does not change the word at [N]:
-    [apply_ops D m ops N = m N]. This is the multi-operation single-step
-    building block for [no_write_stability_global] (the per-global-step update
-    is a fold over [ops_at]). *)
-Lemma apply_ops_no_write_N (D : Type) (m : mem D) (ops : list (PortOp D)) (N : nat) :
-  (forall op, In op ops -> ~(po_we op = true /\ po_waddr op = N)) ->
-  apply_ops D m ops N = m N.
-Proof.
-  intros H.
-  revert m H.
-  induction ops as [|op rest IH].
-  { (* [ops = nil]: the fold is the identity. *)
-    intros m H.
-    reflexivity. }
-  { (* [ops = op :: rest]: the head step leaves [N] unchanged, and the tail
-       fold does too (the strengthened IH is parametric in the initial
-       memory, so it applies to the *stepped* memory). *)
-    intros m H.
-    simpl.
-    assert (Hop : ~(po_we op = true /\ po_waddr op = N)).
-    { apply (H op).
-      left.
-      reflexivity. }
-    assert (Hrest : forall op', In op' rest -> ~(po_we op' = true /\ po_waddr op' = N)).
-    { intros op' Hin.
-      apply (H op').
-      right.
-      assumption. }
-    rewrite (IH (step_mem D m op) Hrest).
-    exact (step_mem_no_write_N D m op N Hop). }
-Qed.
-
-(** A fold in which the operations that write to [N] **all write the same
-    word** [v] (and at least one does) sets the contents of [N] to [v].
-
-    Contract: if some operation in [ops] writes [v] to [N]
-    ([exists op, In op ops /\ po_we op = true /\ po_waddr op = N /\
-    po_wdata op = v]) and every operation in [ops] that writes to [N] writes
-    [v] ([forall op, In op ops -> po_we op = true -> po_waddr op = N ->
-    po_wdata op = v]), then the fold sets [N] to [v]:
-    [apply_ops D m ops N = v]. This is the multi-operation "write lands"
-    building block for [write_effect_global]: at a global step, the ops that
-    write [N] are exactly the writer's op (all others are excluded by the
-    no-conflict premise), so the fold sets [N] to the written value. *)
-Lemma apply_ops_single_write_N (D : Type) (m : mem D) (ops : list (PortOp D)) (N : nat) (v : D) :
-  (exists op, In op ops /\ po_we op = true /\ po_waddr op = N /\ po_wdata op = v) ->
-  (forall op, In op ops -> po_we op = true -> po_waddr op = N -> po_wdata op = v) ->
-  apply_ops D m ops N = v.
-Proof.
-  intros H Hsame.
-  revert m H Hsame.
-  induction ops as [|op rest IH].
-  { (* [ops = nil]: no operation writes [N], contradicting [H]. *)
-    intros m H Hsame.
-    destruct H as [op' [Hin _]].
-    simpl in Hin.
-    exfalso.
-    exact Hin. }
-  { (* [ops = op :: rest]. *)
-    intros m H Hsame.
-    simpl.
-    destruct (po_we op) eqn:Hwe.
-    { (* Write enabled. *)
-      destruct (Nat.eqb (po_waddr op) N) eqn:Hb.
-      { (* [op] writes to [N]. *)
-        destruct (classic (exists op', In op' rest /\ po_we op' = true /\ po_waddr op' = N /\ po_wdata op' = v)) as [Hsome | Hnone].
-        { (* [rest] has a write to [N] (all such writes are of [v], by
-             [Hsame]): the strengthened IH applies to the stepped memory. *)
-          destruct Hsome as [op' [Hin' [Hwe' [Hwa' Hwd']]]].
-          apply IH.
-          { exists op'.
-            split.
-            - assumption.
-            - split.
-              + assumption.
-              + split.
-                * assumption.
-                * assumption. }
-          { intros op'' Hin''.
-            apply (Hsame op'').
-            right.
-            assumption. } }
-        { (* [rest] has no write to [N]: the fold leaves [N] as the stepped
-             memory's [N], which is [v] (since [op] writes [v] to [N]). *)
-          assert (Hnw : forall op', In op' rest -> ~(po_we op' = true /\ po_waddr op' = N)).
-          { intros op' Hin'.
-            intros [Hwe' Hwa'].
-            exfalso.
-            apply Hnone.
-            exists op'.
-            split.
-            - assumption.
-            - split.
-              + assumption.
-              + split.
-                * assumption.
-                * exact (Hsame op' (in_cons op op' rest Hin') Hwe' Hwa'). }
-          rewrite (apply_ops_no_write_N D _ rest N Hnw).
-          (* Goal: [(step_mem D m op) N = v]; [op] writes [v] to [N]. *)
-          assert (Hwa : po_waddr op = N) by now (apply (proj1 (Nat.eqb_eq _ _)); assumption).
-          assert (Hwd : po_wdata op = v).
-          { apply (Hsame op).
-            - left.
-              reflexivity.
-            - assumption.
-            - assumption. }
-          unfold step_mem.
-          rewrite Hwe.
-          unfold mem_update.
-          simpl.
-          assert (Heq : Nat.eqb N (po_waddr op) = true) by now (apply (proj2 (Nat.eqb_eq _ _)); symmetry; assumption).
-          rewrite Heq.
-          simpl.
-          rewrite Hwd.
-          reflexivity. }
-      }
-      { (* [op]'s write is enabled but to a different address: the write to
-           [N] (from [H]) is in [rest]. *)
-        destruct H as [op' [Hin' [Hwe' [Hwa' Hwd']]]].
-        simpl in Hin'.
-        destruct Hin' as [Heq | Hin'].
-        { (* [op' = op]: but [op] does not write to [N]. *)
-          exfalso.
-          subst op'.
-          assert (Ht : Nat.eqb (po_waddr op) N = true) by now (apply (proj2 (Nat.eqb_eq _ _)); assumption).
-          rewrite Ht in Hb.
-          discriminate Hb. }
-        { apply IH.
-          { exists op'.
-            split.
-            - assumption.
-            - split.
-              + assumption.
-              + split.
-                * assumption.
-                * assumption. }
-          { intros op'' Hin''.
-            apply (Hsame op'').
-            right.
-            assumption. } }
-      }
-    }
-    { (* Write disabled: [op] cannot be the write to [N]; it is in [rest]. *)
-      destruct H as [op' [Hin' [Hwe' [Hwa' Hwd']]]].
-      simpl in Hin'.
-      destruct Hin' as [Heq | Hin'].
-      { exfalso.
-        subst op'.
-        rewrite Hwe in Hwe'.
-        discriminate Hwe'. }
-      { apply IH.
-        { exists op'.
-          split.
-          - assumption.
-          - split.
-            + assumption.
-            + split.
-              * assumption.
-              * assumption. }
-        { intros op'' Hin''.
-          apply (Hsame op'').
-          right.
-          assumption. } }
-    }
-  }
-Qed.
 
 (** A write of [v] to [N] by actor [a] at its local cycle [KA] (global step
     [cd_ticks (ac_domain a) KA]) sets the contents at [N] to [v] at the
