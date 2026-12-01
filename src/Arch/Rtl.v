@@ -38,9 +38,10 @@
  *   connection, per A7). Every primitive must earn its place when the machine
  *   is built.
  *
- * **Staged delivery.** This module delivers the **waveform algebra** and the
- * **sequential core** ([unfold] + the registers [reg_init]/[reg_en]). The FSM
- * primitives and the clock-domain placement are added in later subtasks.
+ * **Staged delivery.** This module delivers the **waveform algebra**, the
+ * **sequential core** ([unfold] + the registers [reg_init]/[reg_en]), and the
+ * **FSM primitives** ([Fsm]/[fsm_at], [Mealy]/[mealy_at], [Moore]/[moore_at]).
+ * The clock-domain placement is added in a later subtask.
  *)
 
 (**************************************************************************)
@@ -243,6 +244,122 @@ Qed.
     the enable [en k] is [true], else the state at cycle [k]. *)
 Lemma reg_en_spec (A : Type) (a0 : A) (en : sig bool) (s : sig A) (k : nat) :
   reg_en a0 en s (S k) = if en k then s k else reg_en a0 en s k.
+Proof.
+  reflexivity.
+Qed.
+
+(**************************************************************************)
+(** ** The FSM primitives *)
+
+(* The state-type binder is spelled [St] (not [S]) so it does not shadow the
+   [nat] successor [S] used in the step laws below. The public names ([Fsm],
+   [fsm_at], [Mealy], [Moore], [mealy_at], [moore_at]) are unchanged. *)
+
+(** [Fsm] is the **pure, time-free core** of a finite-state machine (A1): an
+    initial state [fsm_init : St] and a next-state function
+    [fsm_next : St -> I -> St] with no reference to cycles or time. The
+    next-state function is the "combinational logic" that the sequential
+    lifting clocks. *)
+Record Fsm (St I : Type) := mkFsm { fsm_init : St; fsm_next : St -> I -> St }.
+Arguments fsm_init {St I} _.
+Arguments fsm_next {St I} _.
+Arguments mkFsm {St I} _ _.
+
+(** [fsm_at f i] is the **thin, reusable lifting** (A3): the state trajectory
+    of the FSM [f] driven by the input waveform [i]. It is defined *as*
+    [unfold], so the FSM's state trajectory is an instance of the one
+    sequential core (not a parallel fixpoint). It satisfies
+    [fsm_at f i 0 = f.(fsm_init)] and
+    [fsm_at f i (S k) = f.(fsm_next) (fsm_at f i k) (i k)]. *)
+Definition fsm_at (St I : Type) (f : Fsm St I) (i : sig I) : sig St :=
+  unfold f.(fsm_init) f.(fsm_next) i.
+Arguments fsm_at {St I} _ _.
+
+(** [Mealy] is an [Fsm] plus an output function [mealy_out : St -> I -> O]
+    that may depend on the **current input** (the current transition) —
+    Clash's [mealy]. *)
+Record Mealy (St I O : Type) := mkMealy { mealy_fsm : Fsm St I; mealy_out : St -> I -> O }.
+Arguments mealy_fsm {St I O} _.
+Arguments mealy_out {St I O} _.
+Arguments mkMealy {St I O} _ _.
+
+(** [Moore] is an [Fsm] plus an observation [moore_obs : St -> O] depending on
+    **state only** — Clash's [moore]. *)
+Record Moore (St I O : Type) := mkMoore { moore_fsm : Fsm St I; moore_obs : St -> O }.
+Arguments moore_fsm {St I O} _.
+Arguments moore_obs {St I O} _.
+Arguments mkMoore {St I O} _ _.
+
+(** [mealy_at m i] is the state trajectory of the underlying FSM (the
+    [fsm_at] of [m.(mealy_fsm)]) **zipped with the output waveform**,
+    producing [sig (St * O)]. It is a *view over the same state trajectory* —
+    the [let st := fsm_at …] binds it once — so the output is a waveform
+    derived from it (A8). *)
+Definition mealy_at (St I O : Type) (m : Mealy St I O) (i : sig I) : sig (St * O) :=
+  let st := fsm_at m.(mealy_fsm) i in
+  fun k => (st k, m.(mealy_out) (st k) (i k)).
+Arguments mealy_at {St I O} _ _.
+
+(** [moore_at m i] is the state trajectory of the underlying FSM (the
+    [fsm_at] of [m.(moore_fsm)]) **zipped with the output waveform**,
+    producing [sig (St * O)]. It is a *view over the same state trajectory* —
+    the [let st := fsm_at …] binds it once — so the output is a waveform
+    derived from it (A8). *)
+Definition moore_at (St I O : Type) (m : Moore St I O) (i : sig I) : sig (St * O) :=
+  let st := fsm_at m.(moore_fsm) i in
+  fun k => (st k, m.(moore_obs) (st k)).
+Arguments moore_at {St I O} _ _.
+
+(**************************************************************************)
+(** ** FSM-primitive laws *)
+
+(** The base case of the FSM lifting: at cycle [0] the state is the initial
+    state [f.(fsm_init)]. *)
+Lemma fsm_at_0 (St I : Type) (f : Fsm St I) (i : sig I) :
+  fsm_at f i 0 = f.(fsm_init).
+Proof.
+  reflexivity.
+Qed.
+
+(** The step case of the FSM lifting: at cycle [S k] the state is
+    [f.(fsm_next)] applied to the state at cycle [k] and the input at cycle
+    [k]. *)
+Lemma fsm_at_step (St I : Type) (f : Fsm St I) (i : sig I) (k : nat) :
+  fsm_at f i (S k) = f.(fsm_next) (fsm_at f i k) (i k).
+Proof.
+  reflexivity.
+Qed.
+
+(** The first projection of a Mealy machine's trajectory is the state
+    trajectory of the underlying FSM: [fst (mealy_at m i k) =
+    fsm_at m.(mealy_fsm) i k]. *)
+Lemma mealy_at_state (St I O : Type) (m : Mealy St I O) (i : sig I) (k : nat) :
+  fst (mealy_at m i k) = fsm_at m.(mealy_fsm) i k.
+Proof.
+  reflexivity.
+Qed.
+
+(** The second projection of a Mealy machine's trajectory is the output:
+    [snd (mealy_at m i k) = m.(mealy_out) (fst (mealy_at m i k)) (i k)]. *)
+Lemma mealy_at_out (St I O : Type) (m : Mealy St I O) (i : sig I) (k : nat) :
+  snd (mealy_at m i k) = m.(mealy_out) (fst (mealy_at m i k)) (i k).
+Proof.
+  reflexivity.
+Qed.
+
+(** The first projection of a Moore machine's trajectory is the state
+    trajectory of the underlying FSM: [fst (moore_at m i k) =
+    fsm_at m.(moore_fsm) i k]. *)
+Lemma moore_at_state (St I O : Type) (m : Moore St I O) (i : sig I) (k : nat) :
+  fst (moore_at m i k) = fsm_at m.(moore_fsm) i k.
+Proof.
+  reflexivity.
+Qed.
+
+(** The second projection of a Moore machine's trajectory is the output:
+    [snd (moore_at m i k) = m.(moore_obs) (fst (moore_at m i k))]. *)
+Lemma moore_at_out (St I O : Type) (m : Moore St I O) (i : sig I) (k : nat) :
+  snd (moore_at m i k) = m.(moore_obs) (fst (moore_at m i k)).
 Proof.
   reflexivity.
 Qed.
