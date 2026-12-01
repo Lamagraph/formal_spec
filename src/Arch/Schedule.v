@@ -40,6 +40,7 @@ Require Import Stdlib.Arith.Compare_dec.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.
 Require Import ClockDomain.
+Require Import Channel.
 Require Import Datapath.
 Require Import Memory.
 Require Import LamaGraph.INet.Agent.
