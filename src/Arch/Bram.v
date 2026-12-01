@@ -80,7 +80,6 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
-Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.Logic.Classical.
 Require Import Stdlib.micromega.Lia.
