@@ -1,12 +1,14 @@
 (**
- * Bram — the dual-port BRAM: the core memory abstraction.
+ * Bram — the BRAM on the Rtl primitives: the core memory abstraction.
  *
  * This is the **first RTL-like (concrete) module** of the specification. It
- * models a dual-port BRAM (block RAM) — the storage element of the
- * co-processor — as a cycle-accurate and cycle-precise model: every definition
- * below is indexed by a cycle counter, and the cycle-accuracy and
- * cycle-precision of the model are *proved* in the later subtasks that build
- * on it, not assumed.
+ * models a BRAM (block RAM) — the storage element of the co-processor — as a
+ * cycle-accurate and cycle-precise model: every definition below is indexed by
+ * a cycle counter, and the cycle-accuracy and cycle-precision of the model are
+ * *proved* in the later subtasks that build on it, not assumed. The per-cycle
+ * input is a *list* of port operations (list order = priority), so the
+ * single-port, dual-port, and multi-domain configurations are all stated on
+ * the same list-based core (design decision (e)).
  *
  * This module sits in the [Arch] layer of the {@ docs/design.md} layout: it
  * depends on the top-level [LamaGraph] theory and Stdlib, and **never on

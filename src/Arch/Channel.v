@@ -41,6 +41,13 @@
  * * **(f) Positive width.** The data width is assumed **positive** (the
  *   degenerate [width = 0] case is not handled); lemmas that need it carry a
  *   [ch_width ch > 0] hypothesis.
+ * * **(g) Channel FSMs.** The transmitter and receiver are real finite-state
+ *   machines — instances of the [Rtl.Mealy] primitive — that refine the
+ *   closed-form transfer protocol ([tx_signals] / [rx_reconstruct]), with
+ *   proved cycle-accurate conformance ([tx_fsm_conformance] /
+ *   [rx_fsm_conformance]). The cycle-alignment decision (D-cycle) and the
+ *   receiver-is-Mealy decision (D-rx) are recorded in the Channel-FSMs
+ *   section.
  * *)
 
 Require Import Stdlib.Arith.PeanoNat.

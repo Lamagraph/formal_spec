@@ -46,6 +46,9 @@ the entire repo's diff for the task and iterate until there are zero findings.
       codebase.
 - [ ] **Dead code** — no unused imports, definitions, or commented-out proof
       blocks.
+- [ ] **`REFAC-DISABLED` registry** — every `REFAC-DISABLED` block is
+      registered in the plan/issue (with its re-enable criterion); none in
+      `Rtl.v` (the generic primitive layer carries no disabled proofs).
 - [ ] **Scope** — changes touch only what the task requires; no unrelated edits.
 
 Zero findings means all boxes pass. Do not merge with known findings.

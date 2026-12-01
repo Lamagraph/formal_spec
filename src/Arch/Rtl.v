@@ -71,9 +71,8 @@ Definition sig_map (A B : Type) (f : A -> B) (s : sig A) : sig B :=
 
 (* The type parameters of the waveform operators are recoverable from their
    waveform arguments, so they are made implicit via [Arguments] — the same
-   convention as the sibling [Arch] modules (e.g. [Bram.PortOp]/[Bram.Actor]).
-   This is what lets [sig_fst]/[sig_snd] below be defined as [sig_map fst]/
-   [sig_map snd]. *)
+   convention as the sibling [Arch] modules (e.g. [Bram.PortOp]). This is what
+   lets [sig_fst]/[sig_snd] below be defined as [sig_map fst]/[sig_map snd]. *)
 Arguments sig_map {A B} _ _.
 
 (** [sig_zip s t] is the **pointwise pairing** of two waveforms [s] and [t]:
@@ -371,9 +370,9 @@ Qed.
 (** ** Clock-domain placement *)
 
 (* [A] is recoverable from an [Actor] (through [ac_sig]), so it is made implicit
-   in the projections and the constructor — the same convention as
-   [Bram.Actor] (whose [D] is recoverable through [ac_op]). This is what lets
-   [mkActor dom sig] read naturally. *)
+   in the projections and the constructor — the same convention as the sibling
+   [Arch] modules (e.g. [Bram.PortOp], whose [D] is recoverable through
+   [po_wdata]). This is what lets [mkActor dom sig] read naturally. *)
 
 (** [Actor A] is a signal **placed on the global timeline** by its clock
     domain:
@@ -382,9 +381,9 @@ Qed.
       cycle [k] occurs at global step [cd_ticks (ac_domain a) k]).
 
     An actor is thus a signal "placed on the global timeline" by its clock
-    domain. This **generalizes** [Bram.Actor D] (= [Actor (PortOp D)]); the
-    equivalence is realized in Hub B (this module only provides the generic
-    form). *)
+    domain. The concrete layer is built on this generic form: [Bram]'s ports
+    are exactly [Actor (PortOp D)] (task #38), so the generic [Actor] here is
+    what the concrete components instantiate. *)
 Record Actor (A : Type) := mkActor { ac_domain : ClockDomain; ac_sig : nat -> A }.
 Arguments ac_domain {A} _.
 Arguments ac_sig {A} _.

@@ -43,10 +43,12 @@ src/
 │   └── Rewrite.v       #   the rewrite relation + its basic properties
 ├── Arch/               # the co-processor architecture (concrete)
 │   ├── ClockDomain.v   #   clock-domain time abstraction (several domains, explicit interleaving)
-│   ├── Bram.v          #   dual-port BRAM: storage, dual-port configs, domain-crossing correctness
+│   ├── Rtl.v           #   generic RTL primitives: waveforms, the one unfolding, registers, FSMs, clock-domain placement
+│   ├── Channel.v       #   the channel abstraction: direction, data width, connectors, tx/rx FSMs, transfer protocol
+│   ├── Bram.v          #   BRAM on the Rtl primitives: list-based port unification, storage, domain-crossing correctness
 │   ├── Memory.v        #   net/agent storage (built on Bram)
 │   ├── Control.v       #   control state and transitions
-│   ├── Datapath.v      #   datapath / rule application
+│   ├── Datapath.v      #   the reducer (rule application)
 │   └── Schedule.v      #   scheduling of redex firing
 └── Correctness.v       # Arch execution ≡ INet rewriting (the main theorem)
 ```
@@ -149,6 +151,49 @@ subtask, and at review — live in the design-principles family:
   are proved **uniformly for all clock domains** (any relative
   frequencies/phases) — the domain-crossing/preservation result. **Stdlib
   only** (no fitting BRAM/hardware library exists in the Rocq/Coq ecosystem).
+- **Drop the channel's parameterized control lines (D2, task #38).** The
+  channel's parameterized control lines (`ctrl_lines`/`ctrl_start`/`ctrl_stop`
+  and the `ch_nctrl` field) were dead B2 extensibility: nothing read
+  `ctrl_lines`, and `Signals` uses fixed start/stop lines. Dropped — `Channel`
+  is now `(ch_dir, ch_width)`. *Why:* a parameter that no consumer reads is
+  speculative generality that complicates every signature without buying
+  anything; the control lines will reappear, if at all, as part of higher-level
+  primitives. User guidance, verbatim: *"I guess you can drop ctrl_lines and
+  ch_nctrl for now. It will be parts of more higher-level primitives."*
+- **List-based BRAM port unification (D-list, task #38).** The per-cycle BRAM
+  input is `list (PortOp D)`, with **list order = priority** (later entries
+  override earlier — the rule `apply_ops` already implements). Single-port =
+  `op :: nil`, dual-port = `opA :: opB :: nil`, multi-domain = `ops_at`. The
+  parallel single/dual development is deleted; the single/dual/TDP/SDP storage
+  theorems are corollaries of the one list-based core. *Why:* one core instead
+  of three parallel developments (single, dual, multi-domain) — the
+  single-source-of-truth principle, and it removes the A3 smell of three
+  inlined sequential unfoldings.
+- **`Channel.v` extraction (D-chan, task #38).** The channel abstraction
+  (direction, data width, connectors, tx/rx machines, transfer protocol) is
+  extracted from `Datapath.v` into `src/Arch/Channel.v`; `Datapath.v` is now
+  reducer-only. *Why:* one concern per module — the channel is a standalone
+  datapath element, and keeping it out of `Datapath.v` leaves the reducer as
+  the module's single responsibility.
+- **Cycle alignment (D-cycle, task #38).** The request cycle *is* the start
+  cycle: the Mealy output at the accepting (idle, `Some (size, v)`) transition
+  is the start signal. The state at tick `t` reflects the inputs up to `t-1`
+  (post-update, per `fsm_at`); a Mealy output at tick `t` may depend on the
+  input at `t`. *Why:* fixing the alignment once makes the FSM conformance
+  proofs (the FSM's output equals the closed-form protocol) tractable and
+  removes an off-by-one ambiguity between the request and the start.
+- **The receiver is a Mealy instance (D-rx, task #38).** The reconstructed
+  value is emitted exactly at the stop cycle (the output depends on the current
+  input = the stop signal). `rx_done` is absorbing (value held); the machine
+  re-instantiates the receiver for the next transfer (components are waveform
+  transformers). *Why:* the value is only determined once the stop arrives, so
+  the output must depend on the current input — a Mealy machine, not a Moore
+  one. This matches the approved conformance ("emits `Some v` at stop").
+- **Half-duplex direction control deferred (D-defer, task #38).** Half-duplex
+  direction control for two-way channels is deferred to the machine task; this
+  hub delivers one-way tx/rx only. *Why:* the direction-control arbitration is
+  a machine-level concern; deferring it keeps this hub's scope to the channel
+  abstraction and its FSMs without speculating on the arbitration policy.
 
 ## Open questions
 
