@@ -204,3 +204,84 @@ Proof.
         lia.
       * exact Htk.
 Qed.
+
+(**************************************************************************)
+(** ** The uniform clock domain *)
+
+(** [cd_uniform p phi Hp] is the concrete **uniform** clock domain with period
+    [p >= 1] and phase [phi]: its ticks are [k ↦ p * k + phi]. The period [p]
+    is the spacing between consecutive ticks, and the phase [phi] is where the
+    first tick (local cycle [0]) lands on the global timeline. Strict
+    monotonicity follows from [p >= 1]: a later local cycle [k'] > [k] ticks at
+    [p * k' + phi > p * k + phi]. This is a precise embedding (A5) — a
+    strictly-increasing tick function with a defined frequency (period [p]) and
+    phase ([phi]). *)
+Definition cd_uniform (p phi : nat) (Hp : 1 <= p) : ClockDomain.
+Proof.
+  refine (mkClockDomain (fun k => p * k + phi) _).
+  intros k k' Hk.
+  simpl.
+  assert (Hsk : S k <= k') by lia.
+  assert (Hmul : p * S k <= p * k') by (apply Nat.mul_le_mono_l; assumption).
+  assert (Hexp : p * S k = p * k + p) by now (rewrite Nat.mul_succ_r; reflexivity).
+  rewrite Hexp in Hmul.
+  lia.
+Defined.
+
+(** The ticks of the uniform domain: [cd_ticks (cd_uniform p phi Hp) k =
+    p * k + phi]. Unfolding [cd_uniform] and [cd_ticks]. *)
+Lemma cd_uniform_ticks (p phi : nat) (Hp : 1 <= p) (k : nat) :
+  cd_ticks (cd_uniform p phi Hp) k = p * k + phi.
+Proof.
+  reflexivity.
+Qed.
+
+(** The global step [g] is a tick of the uniform domain iff [g >= phi] and
+    [(g - phi)] is a multiple of [p] (i.e. [(g - phi) mod p = 0]); in that case
+    the local cycle is [(g - phi) / p]. This is the key spec of the uniform
+    domain: it characterizes exactly which global steps are ticks, and which
+    local cycle each tick corresponds to. *)
+Lemma cd_uniform_local_at (p phi : nat) (Hp : 1 <= p) (g : nat) :
+  cd_local_at (cd_uniform p phi Hp) g = Some ((g - phi) / p) <-> g >= phi /\ (g - phi) mod p = 0.
+Proof.
+  remember (g - phi) as n eqn:Heqn.
+  split.
+  - (* Forward: cd_local_at ... = Some (n / p) -> g >= phi /\ n mod p = 0 *)
+    intro Hloc.
+    assert (H : p * (n / p) + phi = g).
+    { apply (proj1 (cd_local_at_spec (cd_uniform p phi Hp) g (n / p))) in Hloc.
+      rewrite (cd_uniform_ticks p phi Hp (n / p)) in Hloc.
+      exact Hloc. }
+    assert (Hge : g >= phi).
+    { rewrite <- H. apply (Nat.le_add_l phi (p * (n / p))). }
+    split.
+    + exact Hge.
+    + (* n mod p = 0 *)
+      assert (Hsub : n + phi = g).
+      { rewrite Heqn. exact (Nat.sub_add phi g Hge). }
+      assert (Heq : p * (n / p) + phi = n + phi).
+      { rewrite <- Hsub in H. exact H. }
+      assert (Hcancel : p * (n / p) = n).
+      { apply (proj1 (Nat.add_cancel_r (p * (n / p)) n phi)) in Heq. exact Heq. }
+      assert (Hdiv : p * (n / p) = p * (n / p) + n mod p).
+      { exact (eq_trans Hcancel (Nat.div_mod_eq n p)). }
+      assert (Hdiv0 : p * (n / p) + 0 = p * (n / p) + n mod p).
+      { exact (eq_trans (Nat.add_0_r (p * (n / p))) Hdiv). }
+      apply (proj1 (Nat.add_cancel_l 0 (n mod p) (p * (n / p)))) in Hdiv0.
+      exact (eq_sym Hdiv0).
+  - (* Backward: g >= phi /\ n mod p = 0 -> cd_local_at ... = Some (n / p) *)
+    intros [Hge Hmod].
+    apply (proj2 (cd_local_at_spec (cd_uniform p phi Hp) g (n / p))).
+    rewrite (cd_uniform_ticks p phi Hp (n / p)).
+    (* Goal: p * (n / p) + phi = g *)
+    assert (Hdiv : n = p * (n / p) + n mod p).
+    { exact (Nat.div_mod_eq n p). }
+    rewrite Hmod in Hdiv.
+    rewrite Nat.add_0_r in Hdiv.
+    (* Hdiv : n = p * (n / p) *)
+    assert (Hsub : n + phi = g).
+    { rewrite Heqn. exact (Nat.sub_add phi g Hge). }
+    rewrite Hdiv in Hsub.
+    (* Hsub : p * (n / p) + phi = g *)
+    exact Hsub.
+Qed.

@@ -12,9 +12,9 @@
  * **only on [ClockDomain] and Stdlib** — never on [Bram], [INet], or any other
  * [Arch] module (the dependency direction is acyclic and points downward).
  * Keeping [Rtl] at the bottom lets those modules be restructured on top of it
- * without introducing a cycle. (The waveform algebra delivered here uses only
- * the Rocq core; [ClockDomain] is pulled in by the later clock-domain-placement
- * subtask.)
+ * without introducing a cycle. The waveform algebra, sequential core, and FSM
+ * primitives use only the Rocq core; [ClockDomain] is pulled in by the
+ * clock-domain-placement stage ([Actor]/[actor_at], [sig_gated]).
  *
  * **Design decisions** (recorded here because the rendered code is the
  * specification):
@@ -39,10 +39,24 @@
  *   is built.
  *
  * **Staged delivery.** This module delivers the **waveform algebra**, the
- * **sequential core** ([unfold] + the registers [reg_init]/[reg_en]), and the
- * **FSM primitives** ([Fsm]/[fsm_at], [Mealy]/[mealy_at], [Moore]/[moore_at]).
- * The clock-domain placement is added in a later subtask.
+ * **sequential core** ([unfold] + the registers [reg_init]/[reg_en]), the
+ * **FSM primitives** ([Fsm]/[fsm_at], [Mealy]/[mealy_at], [Moore]/[moore_at]),
+ * and the **clock-domain placement** ([Actor]/[actor_at], [sig_gated]) — all
+ * four stages are now delivered.
  *)
+
+Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.micromega.Lia.
+Require Import ClockDomain.
+
+(* [Stdlib.Arith.PeanoNat] opens [nat_scope], and [Stdlib.micromega.Lia] opens
+   [Z_scope]. We reopen [nat_scope] explicitly, *after* the imports, so that the
+   scope handling is self-documenting and consistent with the sibling modules:
+   the infix [+], [<=], and [<] denote [Nat.add], [Nat.le], and [Nat.lt]
+   throughout this module (later-opened scopes win, so the final
+   [Open Scope nat_scope] keeps them as natural-number operations despite
+   [Z_scope] being open). *)
+Open Scope nat_scope.
 
 (**************************************************************************)
 (** ** The waveform algebra *)
@@ -361,5 +375,102 @@ Qed.
 Lemma moore_at_out (St I O : Type) (m : Moore St I O) (i : sig I) (k : nat) :
   snd (moore_at m i k) = m.(moore_obs) (fst (moore_at m i k)).
 Proof.
+  reflexivity.
+Qed.
+
+(**************************************************************************)
+(** ** Clock-domain placement *)
+
+(* [A] is recoverable from an [Actor] (through [ac_sig]), so it is made implicit
+   in the projections and the constructor — the same convention as
+   [Bram.Actor] (whose [D] is recoverable through [ac_op]). This is what lets
+   [mkActor dom sig] read naturally. *)
+
+(** [Actor A] is a signal **placed on the global timeline** by its clock
+    domain:
+    * [ac_domain] — the [ClockDomain] the signal is driven by;
+    * [ac_sig] — the signal, indexed by the domain's *local* cycles (local
+      cycle [k] occurs at global step [cd_ticks (ac_domain a) k]).
+
+    An actor is thus a signal "placed on the global timeline" by its clock
+    domain. This **generalizes** [Bram.Actor D] (= [Actor (PortOp D)]); the
+    equivalence is realized in Hub B (this module only provides the generic
+    form). *)
+Record Actor (A : Type) := mkActor { ac_domain : ClockDomain; ac_sig : nat -> A }.
+Arguments ac_domain {A} _.
+Arguments ac_sig {A} _.
+Arguments mkActor {A} _ _.
+
+(** [actor_at a g] is the value of actor [a] at global step [g]:
+    [Some (ac_sig a k)] if the domain ticks at [g] (at local cycle [k], i.e.
+    [cd_local_at (ac_domain a) g = Some k]), else [None]. It is decided by
+    [cd_local_at] (the global-to-local inverse from [ClockDomain] — reused, not
+    redefined). *)
+Definition actor_at (A : Type) (a : Actor A) (g : nat) : option A :=
+  match cd_local_at a.(ac_domain) g with
+  | Some k => Some (a.(ac_sig) k)
+  | None => None
+  end.
+Arguments actor_at {A} _ _.
+
+(** [sig_gated dom dflt s] is a waveform **gated by a clock domain**: at a tick
+    of [dom] (local cycle [k], i.e. [cd_local_at dom g = Some k]) it is [s k],
+    otherwise the default [dflt]. This **generalizes** [Bram.ops_at]'s
+    per-actor contribution, where the [None] case contributes nothing. It is
+    decided by [cd_local_at] (reused, not redefined). *)
+Definition sig_gated (A : Type) (dom : ClockDomain) (dflt : A) (s : sig A) : sig A :=
+  fun g => match cd_local_at dom g with
+           | Some k => s k
+           | None => dflt
+           end.
+Arguments sig_gated {A} _ _ _.
+
+(**************************************************************************)
+(** ** Clock-domain-placement laws *)
+
+(** If the domain ticks at [g] (at local cycle [k]), the actor's value at [g]
+    is [Some (ac_sig a k)]. *)
+Lemma actor_at_some (A : Type) (a : Actor A) (g k : nat) :
+  cd_local_at a.(ac_domain) g = Some k -> actor_at a g = Some (a.(ac_sig) k).
+Proof.
+  intro H.
+  unfold actor_at.
+  rewrite H.
+  simpl.
+  reflexivity.
+Qed.
+
+(** If the domain does not tick at [g], the actor's value at [g] is [None]. *)
+Lemma actor_at_none (A : Type) (a : Actor A) (g : nat) :
+  cd_local_at a.(ac_domain) g = None -> actor_at a g = None.
+Proof.
+  intro H.
+  unfold actor_at.
+  rewrite H.
+  simpl.
+  reflexivity.
+Qed.
+
+(** At a tick of [dom] (local cycle [k]), the gated waveform is [s k]. *)
+Lemma sig_gated_tick (A : Type) (dom : ClockDomain) (dflt : A) (s : sig A) (g k : nat) :
+  cd_local_at dom g = Some k -> sig_gated dom dflt s g = s k.
+Proof.
+  intro H.
+  unfold sig_gated.
+  simpl.
+  rewrite H.
+  simpl.
+  reflexivity.
+Qed.
+
+(** Off a tick of [dom], the gated waveform is the default [dflt]. *)
+Lemma sig_gated_off (A : Type) (dom : ClockDomain) (dflt : A) (s : sig A) (g : nat) :
+  cd_local_at dom g = None -> sig_gated dom dflt s g = dflt.
+Proof.
+  intro H.
+  unfold sig_gated.
+  simpl.
+  rewrite H.
+  simpl.
   reflexivity.
 Qed.
