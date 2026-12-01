@@ -15,7 +15,12 @@ task, load this skill first; it points to the skills that handle each step.
   splitting and numbering. The task ID is the issue number.
 - Do tasks strictly **one at a time**. Each task gets its own feature branch,
   its own detailed plan, and its own merge to `dev`. Never combine multiple
-  tasks in a single feature branch.
+  tasks in a single feature branch. **Exception — hubs:** a `hub`-labeled issue
+  groups its `task`-labeled sub-issues on a *single* feature branch (one
+  `tasks/detailed_plan.md`, one merge to `dev` per hub); each sub-issue closes
+  via a standalone `Closes #<sub>` line in its subtask's commit, and the hub's
+  last subtask commit additionally carries `Closes #<hub>` (commit format
+  unchanged). See issue #33 / `tasks/global_plan.md` for the rationale.
 - Each decision must be documented before implementation. Documentation must be
   detailed enough to reproduce the project from scratch and understand why each
   decision was made.
@@ -37,6 +42,8 @@ task, load this skill first; it points to the skills that handle each step.
    done when its subtask commits are on `dev`
    (`git log dev --format=%s | grep -cE '\(<N>-S[0-9]+\):'` > 0, where N is the
    issue number). List candidates with `gh issue list --label task --state open`.
+   A `hub`-labeled issue is chosen as one task and encompasses its
+   `task`-labeled sub-issues.
 3. Create a feature branch from `dev` for this single task (branching model:
    the "Contribution guidelines" section of `docs/developer.md`; procedure:
    `git-workflow`).
