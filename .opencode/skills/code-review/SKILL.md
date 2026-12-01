@@ -39,6 +39,9 @@ the entire repo's diff for the task and iterate until there are zero findings.
       detailed analysis (consolidate, or justify the difference).
 - [ ] **Layering** — dependency direction in `docs/design.md` respected
       (`INet` never depends on `Arch`; `Basics` depends on neither).
+- [ ] **Design guardrails** — the changes satisfy the design-principles family
+      (`docs/principles-project.md`, `docs/principles-arch.md`,
+      `docs/principles-math.md`); a hit on a smell is a blocking finding.
 - [ ] **Style** — `code-style` conventions clean; naming consistent with the
       codebase.
 - [ ] **Dead code** — no unused imports, definitions, or commented-out proof

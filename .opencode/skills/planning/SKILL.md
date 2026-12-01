@@ -56,6 +56,11 @@ checklist: search existing documentation and code for definitions, lemmas, and
 doc sections that can be reused or generalized. Record what is reused in each
 subtask's **Code** section.
 
+Check the task's design against the design-principles family
+(`docs/principles-project.md`, `docs/principles-arch.md`,
+`docs/principles-math.md`): a hit on a smell is a blocking finding to resolve
+before decomposition.
+
 ### Subtask Format
 
 Each subtask in `tasks/detailed_plan.md` MUST include these four sections. **A

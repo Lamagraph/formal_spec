@@ -15,6 +15,11 @@ At the start of every session, load the `workflow-management` skill
 else. It drives the loop: plan → feature branch → subtasks → review → quality
 gate → merge, and points to the other workflow skills below.
 
+Also load the design-principles family — `docs/principles-project.md`,
+`docs/principles-arch.md`, `docs/principles-math.md` — the standing design
+guardrails for the project. They apply to all design, coding, and proving
+work; a hit on a smell is a blocking finding.
+
 ## References
 
 References for writing and reviewing Rocq proofs. Consult them when writing

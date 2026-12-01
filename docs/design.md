@@ -64,7 +64,11 @@ Rules of thumb:
 ## Standing design decisions
 
 Record decisions here as they are made, so they survive the session that made
-them. Format: a short title, the decision, and the *why*.
+them. Format: a short title, the decision, and the *why*. Standing design
+guardrails — the rules new designs must satisfy, checked at planning, per
+subtask, and at review — live in the design-principles family:
+`docs/principles-project.md`, `docs/principles-arch.md`,
+`docs/principles-math.md`.
 
 - **Rocq 9.3, dune build.** The prover is Rocq (the Coq project was renamed;
   on opam `coq` is a compatibility metapackage over `rocq-core`/

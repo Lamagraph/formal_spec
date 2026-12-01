@@ -64,6 +64,11 @@ Run the cycle below (steps 1–8) exactly, then end with the structured report
 (step 8). The child's final message is the report — the parent receives it
 when the child goes idle.
 
+Before designing, implementing, or proving, read the design-principles family —
+`docs/principles-project.md`, `docs/principles-arch.md`,
+`docs/principles-math.md` — the standing design guardrails; a hit on a smell is
+a blocking finding.
+
 Before writing any Rocq proofs, read `docs/rocq-cheatsheet.md` — it distills
 the tactic pitfalls and Stdlib gotchas actually hit in this project (`rewrite`
 direction, `In`-is-a-Fixpoint, Stdlib lemma arg orders, non-reduced induction
@@ -142,6 +147,10 @@ it passes.
   algorithm, ensure an equivalence lemma exists relating it to the reference.
 - **Layering check**: verify the dependency direction in `docs/design.md` is
   respected — `INet` does not depend on `Arch`, `Basics` depends on neither.
+- **Guardrails check**: verify the subtask's design and code against the
+  design-principles family (`docs/principles-project.md`,
+  `docs/principles-arch.md`, `docs/principles-math.md`); a hit on a smell is a
+  blocking finding — fix it before committing.
 
 ### 6. Commit
 
