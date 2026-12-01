@@ -9,11 +9,11 @@
  *
  * This module sits in the [Arch] layer of the {@ docs/design.md} layout: it is
  * the **bottom** of the layer, below [Bram]/[Channel]/[Datapath], and depends
- * **only on [ClockDomain] and Stdlib** — never on [Bram], [INet], or any other
- * [Arch] module (the dependency direction is acyclic and points downward).
- * Keeping [Rtl] at the bottom lets those modules be restructured on top of it
- * without introducing a cycle. The waveform algebra, sequential core, and FSM
- * primitives use only the Rocq core; [ClockDomain] is pulled in by the
+ * **only on [ClockDomain]** (and the Rocq core) — never on [Bram], [INet], or
+ * any other [Arch] module (the dependency direction is acyclic and points
+ * downward). Keeping [Rtl] at the bottom lets those modules be restructured on
+ * top of it without introducing a cycle. The waveform algebra, sequential core,
+ * and FSM primitives use only the Rocq core; [ClockDomain] is pulled in by the
  * clock-domain-placement stage ([Actor]/[actor_at], [sig_gated]).
  *
  * **Design decisions** (recorded here because the rendered code is the
@@ -45,18 +45,7 @@
  * four stages are now delivered.
  *)
 
-Require Import Stdlib.Arith.PeanoNat.
-Require Import Stdlib.micromega.Lia.
 Require Import ClockDomain.
-
-(* [Stdlib.Arith.PeanoNat] opens [nat_scope], and [Stdlib.micromega.Lia] opens
-   [Z_scope]. We reopen [nat_scope] explicitly, *after* the imports, so that the
-   scope handling is self-documenting and consistent with the sibling modules:
-   the infix [+], [<=], and [<] denote [Nat.add], [Nat.le], and [Nat.lt]
-   throughout this module (later-opened scopes win, so the final
-   [Open Scope nat_scope] keeps them as natural-number operations despite
-   [Z_scope] being open). *)
-Open Scope nat_scope.
 
 (**************************************************************************)
 (** ** The waveform algebra *)
