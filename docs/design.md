@@ -48,8 +48,7 @@ src/
 │   ├── Bram.v          #   BRAM on the Rtl primitives: list-based port unification, storage, domain-crossing correctness
 │   ├── Memory.v        #   net/agent storage (built on Bram)
 │   ├── Control.v       #   control state and transitions
-│   ├── Datapath.v      #   the reducer (rule application)
-│   └── Schedule.v      #   scheduling of redex firing
+│   └── Datapath.v      #   the reducer (rule application)
 └── Correctness.v       # Arch execution ≡ INet rewriting (the main theorem)
 ```
 

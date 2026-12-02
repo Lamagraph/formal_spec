@@ -3,7 +3,7 @@
  *
  * This module collects the **generic** (domain-independent) arithmetic,
  * bit-level, and list facts that the [Arch] modules ([Memory], [Datapath],
- * [Schedule], [Channel]) all rely on. It exists so that a single shared copy
+ * [Channel]) all rely on. It exists so that a single shared copy
  * of each fact lives in one place, instead of being re-proved (sometimes
  * duplicated) in each consumer.
  *
@@ -16,7 +16,7 @@
  * **Consolidation policy** (task #44, S0.1; closes #28):
  * * **Moved here (Group A):** the generic nat/bit/list helpers that were
  *   scattered (and sometimes duplicated) across [Memory], [Datapath],
- *   [Schedule], and [Channel] — the bit-arithmetic facts ([div2_lt],
+ *   and [Channel] — the bit-arithmetic facts ([div2_lt],
  *   [testbit_*], [no_carry], [add_mul_lt], [mod_mod_pow2], [div_mod_shift]),
  *   the list primitives and their facts ([range_lt], [inb_nat], [list_elemb],
  *   [list_remove], [NoDup_app_disjoint]), and the prefix-sum / list-sum facts

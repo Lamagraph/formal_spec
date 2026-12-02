@@ -188,9 +188,8 @@ Definition rx_reconstruct (ch : Channel) (size : nat) (v : nat) : nat :=
 
 (** [tx_state] is the **transmitter** state machine: idle → start → data →
     stop. The transmitter drives the data and control lines of the channel.
-    (The constructors are prefixed [txs_] to keep the names [tx_start] and
-    [tx_stop] free for the lemmas about the start/stop cycles of the
-    transfer protocol.) *)
+    (The constructors are prefixed [txs_] to distinguish the state-machine
+    phases from the transfer-protocol signal names.) *)
 Inductive tx_state : Type :=
     | txs_idle
     | txs_start
@@ -406,62 +405,6 @@ Proof.
     lia.
 Qed.
 
-(** [tx_start]: cycle 0 of a transfer asserts **start** and deasserts
-    **stop** (the data lines carry 0; the value is not driven yet). *)
-Lemma tx_start (ch : Channel) (size v : nat) :
-  ch_width ch > 0 -> sig_start (tx_signals ch size v 0) = true /\ sig_stop (tx_signals ch size v 0) = false.
-Proof.
-  intros _.
-  simpl.
-  split; reflexivity.
-Qed.
-
-(** [tx_stop]: cycle [dc + 1] of a transfer (where [dc = data_cycles size
-    (ch_width ch)]) asserts **stop** and deasserts **start** — the transfer
-    is complete. *)
-Lemma tx_stop (ch : Channel) (size v : nat) :
-  ch_width ch > 0 -> sig_stop (tx_signals ch size v (data_cycles size (ch_width ch) + 1)) = true /\ sig_start (tx_signals ch size v (data_cycles size (ch_width ch) + 1)) = false.
-Proof.
-  intros _.
-  (* dc + 1 = S dc (so the match in tx_signals reduces to the S branch). *)
-  rewrite (Nat.add_1_r (data_cycles size (ch_width ch))).
-  unfold tx_signals.
-  simpl.
-  (* dc <? dc = false (< is irreflexive). *)
-  assert (Hlt : (data_cycles size (ch_width ch) <? data_cycles size (ch_width ch)) = false).
-  { destruct (data_cycles size (ch_width ch) <? data_cycles size (ch_width ch)) eqn:H.
-    + (* = true would give dc < dc. *)
-      apply (proj1 (Nat.ltb_lt _ _)) in H.
-      exfalso.
-      exact (Nat.lt_irrefl _ H).
-    + reflexivity. }
-  rewrite Hlt.
-  (* dc =? dc = true (= is reflexive). *)
-  assert (Heq : (data_cycles size (ch_width ch) =? data_cycles size (ch_width ch)) = true).
-  { apply (proj2 (Nat.eqb_eq _ _)).
-    reflexivity. }
-  rewrite Heq.
-  simpl.
-  split; reflexivity.
-Qed.
-
-(** [tx_data_quiet]: during a data cycle [S k] with [k < dc] (where [dc =
-    data_cycles size (ch_width ch)]), both **start** and **stop** are
-    deasserted — only the data lines carry the [k]-th chunk. *)
-Lemma tx_data_quiet (ch : Channel) (size v : nat) (k : nat) :
-  ch_width ch > 0 -> k < data_cycles size (ch_width ch) -> sig_start (tx_signals ch size v (S k)) = false /\ sig_stop (tx_signals ch size v (S k)) = false.
-Proof.
-  intros Hw Hk.
-  simpl.
-  (* k <? dc = true (from k < dc). *)
-  assert (Hlt : (k <? data_cycles size (ch_width ch)) = true).
-  { apply (proj2 (Nat.ltb_lt k (data_cycles size (ch_width ch)))).
-    exact Hk. }
-  rewrite Hlt.
-  simpl.
-  split; reflexivity.
-Qed.
-
 (** [transfer_correct]: the receiver reconstructs the original value: for
     [v < 2 ^ size] (the value fits in [size] bits),
     [rx_reconstruct ch size v = v]. The data chunks tile the bits of [v]
@@ -495,26 +438,6 @@ Proof.
   (* v < 2^size, so v mod 2^size = v. *)
   rewrite (Nat.mod_small v (2 ^ size) Hv).
   reflexivity.
-Qed.
-
-(** [transfer_cycles_sane]: the total cycle count of a [size]-bit transfer
-    over the channel [ch] is [2 + data_cycles size (ch_width ch)] — the
-    handshake overhead (one start cycle + one stop cycle) plus the data
-    cycles. This is the definition of [transfer_cycles], stated as a lemma
-    so that the cycle budget can be referenced by name. *)
-Lemma transfer_cycles_sane (ch : Channel) (size : nat) :
-  ch_width ch > 0 -> transfer_cycles ch size = 2 + data_cycles size (ch_width ch).
-Proof.
-  intros _.
-  reflexivity.
-Qed.
-
-(** [chan_dir_cases]: the direction of a channel is either [dir_one_way] or
-    [dir_two_way] — the direction is a two-valued signal. *)
-Lemma chan_dir_cases (ch : Channel) :
-  ch_dir ch = dir_one_way \/ ch_dir ch = dir_two_way.
-Proof.
-  destruct (ch_dir ch); [left | right]; reflexivity.
 Qed.
 
 (**************************************************************************)

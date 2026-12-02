@@ -1563,8 +1563,7 @@ Definition new_active_pairs {P : EncParams} {L : Layout} (A : Type) (cfg : Reduc
    The bit-widths of the [ap_cell] and [wire_entry] records are derived from
    the field bounds of [P]: an [ap_cell] carries two [ep_l]-bit virtual
    addresses and one [ep_n]-bit type hint, and a [wire_entry] carries two
-   [ep_l]-bit endpoints. The [Schedule] module (the cycle timing) builds on
-   these sizes to map the step's local phases to the global timeline. *)
+   [ep_l]-bit endpoints. *)
 
 (** [ap_cell_bits P] is the bit-width of an [ap_cell P] record: the two
     [ep_l]-bit virtual addresses ([ap_va1], [ap_va2]) plus the [ep_n]-bit type
@@ -1590,8 +1589,8 @@ Definition agent_dims_default {P : EncParams} {L : Layout} (M : Memory P L) (a :
     RHS agents: for each RHS agent label [α], the size is
     [agent_bits P (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg)
     α)] — the payload width [rc_k] of [α]'s encoded type and its arity
-    [sys_arity]. This is the shared subexpression the write-result phase's
-    transfer sizes and the [Schedule] phase partition both use. *)
+    [sys_arity]. This is the subexpression the write-result phase's transfer
+    sizes use. *)
 Definition rhs_agent_sizes (P : EncParams) {A : Type} (cfg : ReducerCfg A) (r : Rule A) : list nat :=
   map (fun p => agent_bits P (rc_k cfg (tc_enc (rc_codec cfg) (snd p))) (sys_arity (rc_sys cfg) (snd p)))
       (nt_agents (ru_rhs r)).

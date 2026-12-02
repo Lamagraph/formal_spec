@@ -810,7 +810,7 @@ Qed.
     number at bits [1+n+l .. 1+n+l+p-1]. The fields after the flag are
     meaningful only when the port is connected ([pf_flag = true]). The
     agent's type is **not stored in the agent**: it is recovered from a
-    *connected* port field that references it ([ref_type]); isolated agents
+    *connected* port field that references it; isolated agents
     (referenced by no other) carry their type in the external
     isolated-agent-types table (S5).
 
@@ -824,10 +824,10 @@ Qed.
     width [k] is deliberately **not** a parameter of [EncParams]: it depends
     on the agent *type*, so it is supplied by the caller as an argument to
     the size and reader functions ([agent_bits], [agent_words],
-    [agent_payload], [agent_pf], [valid_payload]).
+    [agent_payload], [agent_pf]).
 
     **Port fields** ([port_field], [pack_pf], [unpack_pf]). The four fields
-    tile the [b] bits exactly ([pf_offsets_sane]). [pack_pf] places each
+    tile the [b] bits exactly. [pack_pf] places each
     field in its bit range and [unpack_pf] extracts them; under [valid_pf]
     (each field fits its range) they are mutual inverses ([unpack_pack_pf] /
     [pack_unpack_pf]).
@@ -848,8 +848,7 @@ Qed.
     port-field width [b] is derived from these (see [ep_b]). The **payload**
     width [k] is deliberately **not** a field: it depends on the agent type,
     so it is supplied by the caller as an argument to the size and reader
-    functions ([agent_bits], [agent_words], [agent_payload], [agent_pf],
-    [valid_payload]). *)
+    functions ([agent_bits], [agent_words], [agent_payload], [agent_pf]). *)
 Record EncParams := mkEncParams {
   ep_n : nat;
   ep_p : nat;
@@ -891,23 +890,6 @@ Arguments mkPortField {P} _ _ _ _.
 Definition valid_pf (P : EncParams) (pf : port_field P) : Prop :=
   pf_type pf < 2 ^ ep_n P /\ pf_addr pf < 2 ^ ep_l P /\ pf_port pf < 2 ^ ep_p P.
 
-(* Field offsets (LSB-first, within a [b]-bit port field). The four fields
-   tile the [b] bits exactly (see [pf_offsets_sane]). *)
-
-(** [pf_flag_off] — the offset (in bits) of the flag field: bit 0 (1 bit). *)
-Definition pf_flag_off (P : EncParams) : nat := 0.
-
-(** [pf_type_off] — the offset (in bits) of the type field: bit 1 ([n] bits). *)
-Definition pf_type_off (P : EncParams) : nat := 1.
-
-(** [pf_addr_off] — the offset (in bits) of the address field: bit [1 + n]
-    ([l] bits). *)
-Definition pf_addr_off (P : EncParams) : nat := 1 + ep_n P.
-
-(** [pf_port_off] — the offset (in bits) of the port-number field: bit
-    [1 + n + l] ([p] bits). *)
-Definition pf_port_off (P : EncParams) : nat := 1 + ep_n P + ep_l P.
-
 (** [unpack_pf P v] decodes the [b]-bit value [v] into a [port_field P] by
     extracting each field's bit range (LSB-first):
     * flag = bit 0 of [v] ([Nat.testbit v 0]);
@@ -930,11 +912,6 @@ Definition unpack_pf (P : EncParams) (v : nat) : port_field P :=
 Definition pack_pf (P : EncParams) (pf : port_field P) : nat :=
   (if pf_flag pf then 1 else 0) + 2 ^ 1 * pf_type pf
   + 2 ^ (1 + ep_n P) * pf_addr pf + 2 ^ (1 + ep_n P + ep_l P) * pf_port pf.
-
-(** [valid_payload P k pl] holds when the [k]-bit payload [pl] fits its width:
-    [pl < 2^k]. The width [k] is the per-type payload width, supplied by the
-    caller. *)
-Definition valid_payload (P : EncParams) (k pl : nat) : Prop := pl < 2 ^ k.
 
 (** [agent_bits P k r] is the number of bits an agent with a [k]-bit payload
     and arity [r] occupies: the [k]-bit payload followed by [r+1] port fields
@@ -963,15 +940,6 @@ Definition agent_payload (m : mem nat) (W : nat) (P : EncParams) (k a : nat) : n
     fields begin) is the per-type payload width, supplied by the caller. *)
 Definition agent_pf (m : mem nat) (W : nat) (P : EncParams) (k a j : nat) : port_field P :=
   unpack_pf P (bits_get m W (a * W + k + j * ep_b P) (ep_b P)).
-
-(** [ref_type P pf] recovers the referenced agent's type from a port field
-    [pf]: [Some (pf_type pf)] when the field is connected ([pf_flag pf =
-    true]), else [None]. This is the type-recovery primitive: the type of
-    the agent a *connected* port field references. Isolated agents
-    (referenced by no other) carry their type in the external
-    isolated-agent-types table (S5). *)
-Definition ref_type (P : EncParams) (pf : port_field P) : option nat :=
-  if pf_flag pf then Some (pf_type pf) else None.
 
 (**************************************************************************)
 (** ** Properties of the agent encoding *)
@@ -1091,18 +1059,9 @@ Qed.
 
 (* ------------------------------------------------------------------ *)
 (* Public lemmas about the agent encoding. These are the properties the
-    rest of the specification relies on: the port-field offsets tile the
-    [b] bits exactly, [pack_pf] / [unpack_pf] are mutual inverses under
-    their range predicates, an arity-[r] agent occupies a whole number of
-    words, and [ref_type] recovers the type of a connected port field. *)
-
-(** The four port-field offsets tile the [b] bits exactly: the port-number
-    field ends exactly at the end of the field ([pf_port_off P + ep_p P =
-    ep_b P]). *)
-Lemma pf_offsets_sane (P : EncParams) : pf_port_off P + ep_p P = ep_b P.
-Proof.
-  simpl. reflexivity.
-Qed.
+    rest of the specification relies on: [pack_pf] / [unpack_pf] are mutual
+    inverses under their range predicates, and an arity-[r] agent occupies a
+    whole number of words. *)
 
 (** Packing then unpacking a valid port field is the identity: under
     [valid_pf P pf] (each field fits its bit range),
@@ -1488,26 +1447,6 @@ Proof.
   exact H1.
 Qed.
 
-(** If [ref_type P pf] yields [Some t], then the port field is connected and
-    [t] is its type: [ref_type P pf = Some t -> pf_flag pf = true /\
-    pf_type pf = t]. *)
-Lemma ref_type_sound (P : EncParams) (pf : port_field P) (t : nat) :
-  ref_type P pf = Some t -> pf_flag pf = true /\ pf_type pf = t.
-Proof.
-  intro H.
-  destruct pf as [flag ty ad po].
-  simpl in H.
-  destruct flag.
-  - (* flag = true: ref_type = Some ty. *)
-    simpl in H.
-    injection H.
-    intro Hty.
-    split; [reflexivity | assumption].
-  - (* flag = false: ref_type = None, contradicting Some t. *)
-    simpl in H.
-    discriminate H.
-Qed.
-
 (** The [agent_words] whole words cover the agent's bits: for a positive word
     width [W], [agent_bits P k r <= agent_words P W k r * W]. The ceiling
     division rounds [agent_bits P k r / W] up, so the allocated words span at
@@ -1608,9 +1547,9 @@ Qed.
     **Word types.** The non-IN regions have their own word types:
     [ap_cell] (an active-pair record: two virtual addresses + a type hint),
     [wire_entry] (a wire: two endpoints), and [type_entry] (an
-    isolated-agent type: an address + a type). Each carries a validity
-    predicate ([valid_ap_cell], [wire_entry_canonical], [valid_type_entry])
-    stating that its fields fit their bit widths.
+    isolated-agent type: an address + a type). The [wire_entry] carries a
+    validity predicate ([wire_entry_canonical]) stating that its endpoints
+    fit their bit widths.
 
     **The [Memory] bundle.** [Memory P L] packages the four [Bram.mem]
     instances together with the **allocator state**: [in_alloc] (the
@@ -1668,12 +1607,6 @@ Arguments ap_va2 {P} _.
 Arguments ap_hint {P} _.
 Arguments mkApCell {P} _ _ _.
 
-(** [valid_ap_cell P c] holds when the fields of the active-pair record [c]
-    fit their bit widths: [ap_va1 < 2^l], [ap_va2 < 2^l], [ap_hint < 2^n]
-    (where [l] and [n] are the virtual-address and type widths of [P]). *)
-Definition valid_ap_cell (P : EncParams) (c : ap_cell P) : Prop :=
-  ap_va1 c < 2 ^ ep_l P /\ ap_va2 c < 2 ^ ep_l P /\ ap_hint c < 2 ^ ep_n P.
-
 (** [wire_entry P] is one **wire**: two endpoints ([we_a], [we_b]). The
     wires region holds the normalized wire list (each entry canonical and
     the endpoints forming a matching). *)
@@ -1710,11 +1643,6 @@ Record type_entry (P : EncParams) := mkTypeEntry {
 Arguments te_addr {P} _.
 Arguments te_type {P} _.
 Arguments mkTypeEntry {P} _ _.
-
-(** [valid_type_entry P e] holds when the fields of the type record [e] fit
-    their bit widths: [te_addr < 2^l], [te_type < 2^n]. *)
-Definition valid_type_entry (P : EncParams) (e : type_entry P) : Prop :=
-  te_addr e < 2 ^ ep_l P /\ te_type e < 2 ^ ep_n P.
 
 (** [Memory P L] is the **memory bundle**: the four [Bram.mem] instances
     (one per region) together with the allocator state.
