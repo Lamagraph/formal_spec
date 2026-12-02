@@ -801,51 +801,60 @@ Qed.
     interaction-net (IN) region: the bit layout of a *port field* and the
     way an agent is packed into whole [W]-bit words of the IN region.
 
-    **The encoding.** An agent of arity [r] is a [k]-bit **payload**
-    followed by [r+1] **port fields**, each [b = 1 + n + l + p] bits, laid
-    out **LSB-first** as
-    [[connected-flag (1) | agent-type (n) | agent-addr (l) | port-number (p)]]:
-    the connected-flag at bit 0, the referenced agent's type at bits
-    [1 .. 1+n-1], its virtual address at bits [1+n .. 1+n+l-1], and the port
-    number at bits [1+n+l .. 1+n+l+p-1]. The fields after the flag are
-    meaningful only when the port is connected ([pf_flag = true]). The
-    agent's type is **not stored in the agent**: it is recovered from a
-    *connected* port field that references it; isolated agents
-    (referenced by no other) carry their type in the external
-    isolated-agent-types table (S5).
+    **The encoding (asymmetric).** An agent of arity [r] is a [k]-bit
+    **payload** followed by [r+1] **port fields**, laid out **LSB-first**.
+    The encoding is **asymmetric** between the main port (index 0) and the
+    aux ports (indices [1 .. r]):
+    * The **main port** (j = 0) stores only [pf_flag] and [pf_type]
+      ([ep_b_main P = 1 + n] bits). The [pf_addr] and [pf_port] fields are
+      dropped: the rewrite dataflow never reads them from a main port
+      (addresses live in the [ap_cell], and a main port is never a splice
+      boundary port).
+    * The **aux ports** (j ≥ 1) store the full quadruple [pf_flag],
+      [pf_type], [pf_addr], [pf_port] ([ep_b_aux P = 1 + n + l + p] bits,
+      the old symmetric width).
+
+    The fields after the flag are meaningful only when the port is
+    connected ([pf_flag = true]). The agent's type is **not stored in the
+    agent**: it is recovered from a *connected* port field that references
+    it; isolated agents (referenced by no other) carry their type in the
+    external isolated-agent-types table (S5).
 
     **Parameters** ([EncParams]). The encoding is parametrized by three bit
     widths:
     * [ep_n] — the **agent-type** width [n] (bits);
     * [ep_p] — the **port-number** width [p] (bits);
     * [ep_l] — the **virtual-address** width [l] (bits).
-    The port-field width [b] is **derived** from these as [b = 1 + n + l + p]
-    (see [ep_b]) — one flag bit plus the three numeric fields. The **payload**
+    The port-field widths are **derived** from these: [ep_b_main P = 1 + n]
+    (main port) and [ep_b_aux P = 1 + n + l + p] (aux ports). The **payload**
     width [k] is deliberately **not** a parameter of [EncParams]: it depends
     on the agent *type*, so it is supplied by the caller as an argument to
     the size and reader functions ([agent_bits], [agent_words],
     [agent_payload], [agent_pf]).
 
-    **Port fields** ([port_field], [pack_pf], [unpack_pf]). The four fields
-    tile the [b] bits exactly. [pack_pf] places each
-    field in its bit range and [unpack_pf] extracts them; under [valid_pf]
-    (each field fits its range) they are mutual inverses ([unpack_pack_pf] /
-    [pack_unpack_pf]).
+    **Port fields** ([port_field], [pack_pf_main]/[unpack_pf_main],
+    [pack_pf_aux]/[unpack_pf_aux]). The main port field tiles the
+    [ep_b_main] bits with [pf_flag] and [pf_type]; the aux port field tiles
+    the [ep_b_aux] bits with the full quadruple. Under [valid_pf_main] /
+    [valid_pf_aux] (each field fits its range) the pack/unpack pairs are
+    mutual inverses ([unpack_pack_pf_main] / [pack_unpack_pf_main],
+    [unpack_pack_pf_aux] / [pack_unpack_pf_aux]).
 
     **Agent size** ([agent_bits], [agent_words]). An agent with a [k]-bit
-    payload and arity [r] is [agent_bits P k r = k + (r+1) * b] bits — the
-    size depends on the pair ([k], [r]), since the payload width [k] varies
-    with the agent type. It is stored **word-aligned** in the IN region,
-    occupying [agent_words P W k r = ceil(agent_bits P k r / W)] whole
-    [W]-bit words (up to [W-1] bits wasted — Design Note 1). The
-    word-aligned readers [agent_payload] / [agent_pf] recover the payload
-    and the [j]-th port field of the agent at word [a] (whose first stream
-    bit is [a * W]). *)
+    payload and arity [r] is [agent_bits P k r = k + ep_b_main P + r *
+    ep_b_aux P] bits — the size depends on the pair ([k], [r]), since the
+    payload width [k] varies with the agent type. It is stored
+    **word-aligned** in the IN region, occupying [agent_words P W k r =
+    ceil(agent_bits P k r / W)] whole [W]-bit words (up to [W-1] bits
+    wasted — Design Note 1). The word-aligned readers [agent_payload] /
+    [agent_pf] recover the payload and the [j]-th port field of the agent at
+    word [a] (whose first stream bit is [a * W]). *)
 
 (** [EncParams] carries the three bit-width parameters of the agent encoding
     that are uniform over all agent types: [ep_n] (type width [n]), [ep_p]
     (port-number width [p]), [ep_l] (virtual-address width [l]). The
-    port-field width [b] is derived from these (see [ep_b]). The **payload**
+    port-field widths are derived from these: [ep_b_main P = 1 + n] (main
+    port) and [ep_b_aux P = 1 + n + l + p] (aux ports). The **payload**
     width [k] is deliberately **not** a field: it depends on the agent type,
     so it is supplied by the caller as an argument to the size and reader
     functions ([agent_bits], [agent_words], [agent_payload], [agent_pf]). *)
@@ -855,10 +864,21 @@ Record EncParams := mkEncParams {
   ep_l : nat
 }.
 
-(** [ep_b P] is the width [b] of a port field in bits: [b = 1 + n + l + p]
-    (one flag bit + [n] type bits + [l] address bits + [p] port-number
-    bits). This is the derived parameter of the agent encoding. *)
-Definition ep_b (P : EncParams) : nat := 1 + ep_n P + ep_l P + ep_p P.
+(** The agent encoding is **asymmetric** between the main port (index 0) and
+    the aux ports (indices [1 .. r]). The main port stores only the
+    connected-flag and the referenced type — the address and port-number
+    fields are dropped, because the rewrite dataflow never reads them from a
+    main port (addresses live in the [ap_cell], and a main port is never a
+    splice boundary port). The aux ports store the full quadruple.
+
+    [ep_b_main P] is the width of the **main** port field in bits:
+    [1 + n] (one flag bit + [n] type bits). *)
+Definition ep_b_main (P : EncParams) : nat := 1 + ep_n P.
+
+(** [ep_b_aux P] is the width of an **aux** port field in bits:
+    [1 + n + l + p] (one flag bit + [n] type bits + [l] address bits + [p]
+    port-number bits). This is the full quadruple width. *)
+Definition ep_b_aux (P : EncParams) : nat := 1 + ep_n P + ep_l P + ep_p P.
 
 (** [port_field P] is one port field of the agent encoding:
     * [pf_flag] — the connected-flag (1 bit);
@@ -883,42 +903,95 @@ Arguments pf_addr {P} _.
 Arguments pf_port {P} _.
 Arguments mkPortField {P} _ _ _ _.
 
-(** [valid_pf P pf] holds when every numeric field of [pf] fits its allotted
-    bit width: [pf_type < 2^n], [pf_addr < 2^l], [pf_port < 2^p]. This is the
-    range predicate that makes [pack_pf] / [unpack_pf] inverses (no field
-    overflows into the next field's bit range). *)
-Definition valid_pf (P : EncParams) (pf : port_field P) : Prop :=
+(** [valid_pf_main P pf] holds when the main port field's numeric field fits
+    its allotted bit width: [pf_type < 2^n]. (The main port stores only
+    [pf_flag] and [pf_type]; [pf_addr] / [pf_port] are not stored and are
+    ignored by the main-port pack/unpack.) This is the range predicate that
+    makes [pack_pf_main] / [unpack_pf_main] inverses. *)
+Definition valid_pf_main (P : EncParams) (pf : port_field P) : Prop :=
+  pf_type pf < 2 ^ ep_n P.
+
+(** [valid_pf_aux P pf] holds when every numeric field of the aux port field
+    [pf] fits its allotted bit width: [pf_type < 2^n], [pf_addr < 2^l],
+    [pf_port < 2^p]. This is the range predicate that makes [pack_pf_aux] /
+    [unpack_pf_aux] inverses (no field overflows into the next field's bit
+    range). *)
+Definition valid_pf_aux (P : EncParams) (pf : port_field P) : Prop :=
   pf_type pf < 2 ^ ep_n P /\ pf_addr pf < 2 ^ ep_l P /\ pf_port pf < 2 ^ ep_p P.
 
-(** [unpack_pf P v] decodes the [b]-bit value [v] into a [port_field P] by
-    extracting each field's bit range (LSB-first):
+(** [unpack_pf_main P v] decodes the [b_main]-bit value [v] into a
+    [port_field P] by extracting each stored field's bit range (LSB-first):
+    * flag = bit 0 of [v] ([Nat.testbit v 0]);
+    * type = bits [1 .. 1+n-1] = [(v / 2^1) mod 2^n].
+    The [pf_addr] / [pf_port] fields are not stored in the main port and are
+    set to [0]. *)
+Definition unpack_pf_main (P : EncParams) (v : nat) : port_field P :=
+  mkPortField
+    (Nat.testbit v 0)
+    ((v / 2 ^ 1) mod 2 ^ ep_n P)
+    0
+    0.
+
+(** [unpack_pf_aux P v] decodes the [b_aux]-bit value [v] into a
+    [port_field P] by extracting each field's bit range (LSB-first):
     * flag = bit 0 of [v] ([Nat.testbit v 0]);
     * type = bits [1 .. 1+n-1] = [(v / 2^1) mod 2^n];
     * addr = bits [1+n .. 1+n+l-1] = [(v / 2^(1+n)) mod 2^l];
     * port = bits [1+n+l .. 1+n+l+p-1] = [(v / 2^(1+n+l)) mod 2^p]. *)
-Definition unpack_pf (P : EncParams) (v : nat) : port_field P :=
+Definition unpack_pf_aux (P : EncParams) (v : nat) : port_field P :=
   mkPortField
     (Nat.testbit v 0)
     ((v / 2 ^ 1) mod 2 ^ ep_n P)
     ((v / 2 ^ (1 + ep_n P)) mod 2 ^ ep_l P)
     ((v / 2 ^ (1 + ep_n P + ep_l P)) mod 2 ^ ep_p P).
 
-(** [pack_pf P pf] encodes a [port_field P] into a [b]-bit value by placing
-    each field in its bit range (LSB-first): the flag at bit 0, the type at
-    bits [1 .. 1+n-1], the address at bits [1+n .. 1+n+l-1], and the port
-    number at bits [1+n+l .. 1+n+l+p-1]. Under [valid_pf P pf] (each field
-    fits its range) this is the inverse of [unpack_pf] (see
-    [unpack_pack_pf]). *)
-Definition pack_pf (P : EncParams) (pf : port_field P) : nat :=
+(** [pack_pf_main P pf] encodes the main port field [pf] into a [b_main]-bit
+    value by placing each stored field in its bit range (LSB-first): the flag
+    at bit 0 and the type at bits [1 .. 1+n-1]. The [pf_addr] / [pf_port]
+    fields are not stored. Under [valid_pf_main P pf] (the type fits its
+    range) this is the inverse of [unpack_pf_main] (see
+    [unpack_pack_pf_main]). *)
+Definition pack_pf_main (P : EncParams) (pf : port_field P) : nat :=
+  (if pf_flag pf then 1 else 0) + 2 ^ 1 * pf_type pf.
+
+(** [pack_pf_aux P pf] encodes the aux port field [pf] into a [b_aux]-bit
+    value by placing each field in its bit range (LSB-first): the flag at bit
+    0, the type at bits [1 .. 1+n-1], the address at bits [1+n .. 1+n+l-1],
+    and the port number at bits [1+n+l .. 1+n+l+p-1]. Under [valid_pf_aux P
+    pf] (each field fits its range) this is the inverse of [unpack_pf_aux]
+    (see [unpack_pack_pf_aux]). *)
+Definition pack_pf_aux (P : EncParams) (pf : port_field P) : nat :=
   (if pf_flag pf then 1 else 0) + 2 ^ 1 * pf_type pf
   + 2 ^ (1 + ep_n P) * pf_addr pf + 2 ^ (1 + ep_n P + ep_l P) * pf_port pf.
 
 (** [agent_bits P k r] is the number of bits an agent with a [k]-bit payload
-    and arity [r] occupies: the [k]-bit payload followed by [r+1] port fields
-    of [b] bits each, i.e. [k + (r+1) * b]. The size depends on the pair
+    and arity [r] occupies: the [k]-bit payload, followed by the [b_main]-bit
+    main port field, followed by the [r] aux port fields of [b_aux] bits
+    each, i.e. [k + b_main + r * b_aux]. The size depends on the pair
     ([k], [r]) — the payload width [k] varies with the agent type and is
     supplied by the caller. *)
-Definition agent_bits (P : EncParams) (k r : nat) : nat := k + (r + 1) * ep_b P.
+Definition agent_bits (P : EncParams) (k r : nat) : nat := k + ep_b_main P + r * ep_b_aux P.
+
+(* [agent_bits_old P k r] is the bit budget under the **old, symmetric**
+   encoding, where every port field (main and aux) has the same width
+   [1 + n + l + p]. Retained for the sizing comparison [agent_bits_shrink]. *)
+Local Definition agent_bits_old (P : EncParams) (k r : nat) : nat :=
+  k + (r + 1) * (1 + ep_n P + ep_l P + ep_p P).
+
+(** [agent_bits_shrink]: the asymmetric encoding saves exactly [l + p] bits
+    per agent compared to the old symmetric encoding, regardless of arity
+    [r]. The main port drops [pf_addr] ([l] bits) and [pf_port] ([p] bits);
+    the aux ports are unchanged. *)
+Lemma agent_bits_shrink (P : EncParams) (k r : nat) :
+  agent_bits_old P k r = agent_bits P k r + ep_l P + ep_p P.
+Proof.
+  unfold agent_bits_old, agent_bits, ep_b_main, ep_b_aux.
+  (* k + (r+1)*B = k + (1+n) + r*B + l + p, where B = 1+n+l+p. *)
+  (* Expand (r+1)*B as r*B + B; the goal becomes linear in r*B. *)
+  rewrite (Nat.mul_add_distr_r r 1 (1 + ep_n P + ep_l P + ep_p P)).
+  rewrite (Nat.mul_1_l (1 + ep_n P + ep_l P + ep_p P)).
+  lia.
+Qed.
 
 (** [agent_words P W k r] is the number of **whole [W]-bit words** an agent
     with a [k]-bit payload and arity [r] occupies:
@@ -935,11 +1008,19 @@ Definition agent_payload (m : mem nat) (W : nat) (P : EncParams) (k a : nat) : n
   bits_get m W (a * W) k.
 
 (** [agent_pf m W P k a j] reads the [j]-th port field of the agent at word
-    [a]: the [b]-bit run starting at stream bit [a * W + k + j * b], decoded
-    by [unpack_pf]. The payload width [k] (which determines where the port
-    fields begin) is the per-type payload width, supplied by the caller. *)
+    [a]. The layout is **per-index-dependent**:
+    * [j = 0] (the main port): the [b_main]-bit run starting at stream bit
+      [a * W + k], decoded by [unpack_pf_main] (the [pf_addr] / [pf_port]
+      fields are not stored and read back as [0]);
+    * [j >= 1] (an aux port): the [b_aux]-bit run starting at stream bit
+      [a * W + k + b_main + (j - 1) * b_aux], decoded by [unpack_pf_aux].
+    The payload width [k] (which determines where the port fields begin) is
+    the per-type payload width, supplied by the caller. *)
 Definition agent_pf (m : mem nat) (W : nat) (P : EncParams) (k a j : nat) : port_field P :=
-  unpack_pf P (bits_get m W (a * W + k + j * ep_b P) (ep_b P)).
+  match j with
+  | 0 => unpack_pf_main P (bits_get m W (a * W + k) (ep_b_main P))
+  | S jm => unpack_pf_aux P (bits_get m W (a * W + k + ep_b_main P + jm * ep_b_aux P) (ep_b_aux P))
+  end.
 
 (**************************************************************************)
 (** ** Properties of the agent encoding *)
@@ -1040,16 +1121,12 @@ Proof.
 Qed.
 
 (* [agent_bits_pos]: an agent with a [k]-bit payload and arity [r] occupies
-    at least one bit ([1 <= agent_bits P k r]) — the [r+1] port fields alone
-    contribute [(r+1) * b >= b >= 1] bits, independently of [k]. Used to
-    show the word count is positive. *)
+    at least one bit ([1 <= agent_bits P k r]) — the main port field alone
+    contributes [ep_b_main P = 1 + n >= 1] bits, independently of [k] and
+    [r]. Used to show the word count is positive. *)
 Local Lemma agent_bits_pos (P : EncParams) (k r : nat) : 1 <= agent_bits P k r.
 Proof.
-  unfold agent_bits.
-  assert (Hm : 1 <= (r + 1) * ep_b P).
-  { apply Nat.le_trans with (1 * ep_b P).
-    - rewrite Nat.mul_1_l. unfold ep_b. lia.
-    - apply Nat.mul_le_mono_r. lia. }
+  unfold agent_bits, ep_b_main.
   lia.
 Qed.
 
@@ -1059,36 +1136,37 @@ Qed.
 
 (* ------------------------------------------------------------------ *)
 (* Public lemmas about the agent encoding. These are the properties the
-    rest of the specification relies on: [pack_pf] / [unpack_pf] are mutual
-    inverses under their range predicates, and an arity-[r] agent occupies a
-    whole number of words. *)
+    rest of the specification relies on: [pack_pf_main] / [unpack_pf_main]
+    and [pack_pf_aux] / [unpack_pf_aux] are mutual inverses under their
+    range predicates, and an arity-[r] agent occupies a whole number of
+    words. *)
 
-(** Packing then unpacking a valid port field is the identity: under
-    [valid_pf P pf] (each field fits its bit range),
-    [unpack_pf P (pack_pf P pf) = pf]. The "encode then decode" half of the
-    round-trip — each field is recovered from its own bit range because the
-    other fields sit in disjoint higher ranges. *)
-Lemma unpack_pack_pf (P : EncParams) (pf : port_field P) :
-  valid_pf P pf -> unpack_pf P (pack_pf P pf) = pf.
+(** Packing then unpacking a valid **aux** port field is the identity: under
+    [valid_pf_aux P pf] (each field fits its bit range),
+    [unpack_pf_aux P (pack_pf_aux P pf) = pf]. The "encode then decode" half
+    of the round-trip — each field is recovered from its own bit range because
+    the other fields sit in disjoint higher ranges. *)
+Lemma unpack_pack_pf_aux (P : EncParams) (pf : port_field P) :
+  valid_pf_aux P pf -> unpack_pf_aux P (pack_pf_aux P pf) = pf.
 Proof.
   intro Hv.
   destruct Hv as [Hty [Had Hpo]].
-  set (V := pack_pf P pf).
-  set (U := unpack_pf P V).
+  set (V := pack_pf_aux P pf).
+  set (U := unpack_pf_aux P V).
   assert (Hf2 : (if pf_flag pf then 1 else 0) < 2).
   { destruct (pf_flag pf); simpl; lia. }
   assert (Hf : pf_flag U = pf_flag pf).
   { (* flag = bit 0 of the packed value. *)
     change (pf_flag U) with (Nat.testbit V 0).
-    change V with (pack_pf P pf).
-    unfold pack_pf.
+    change V with (pack_pf_aux P pf).
+    unfold pack_pf_aux.
     change (2 ^ 1) with 2.
     apply testbit0_of_pack. }
   assert (Ht : pf_type U = pf_type pf).
   { (* type = bits [1 .. 1+n-1]: shift right by 1, mask with [2^n]. *)
     change (pf_type U) with ((V / 2) mod 2 ^ ep_n P).
-    change V with (pack_pf P pf).
-    unfold pack_pf.
+    change V with (pack_pf_aux P pf).
+    unfold pack_pf_aux.
     change (2 ^ 1) with 2.
     rewrite (pack_form (if pf_flag pf then 1 else 0) (pf_type pf) (pf_addr pf) (pf_port pf) (ep_n P) (ep_l P)).
     set (B := pf_type pf + 2 ^ ep_n P * pf_addr pf + 2 ^ (ep_n P + ep_l P) * pf_port pf).
@@ -1110,8 +1188,8 @@ Proof.
   assert (Ha : pf_addr U = pf_addr pf).
   { (* addr = bits [1+n .. 1+n+l-1]: shift right by [1+n], mask with [2^l]. *)
     change (pf_addr U) with ((V / 2 ^ (1 + ep_n P)) mod 2 ^ ep_l P).
-    change V with (pack_pf P pf).
-    unfold pack_pf.
+    change V with (pack_pf_aux P pf).
+    unfold pack_pf_aux.
     change (2 ^ 1) with 2.
     rewrite (pack_form2 (if pf_flag pf then 1 else 0) (pf_type pf) (pf_addr pf) (pf_port pf) (ep_n P) (ep_l P)).
     set (A := (if pf_flag pf then 1 else 0) + 2 * pf_type pf).
@@ -1137,8 +1215,8 @@ Proof.
   { (* port = bits [1+n+l .. 1+n+l+p-1]: shift right by [1+n+l], mask with
          [2^p]. *)
     change (pf_port U) with ((V / 2 ^ (1 + ep_n P + ep_l P)) mod 2 ^ ep_p P).
-    change V with (pack_pf P pf).
-    unfold pack_pf.
+    change V with (pack_pf_aux P pf).
+    unfold pack_pf_aux.
     change (2 ^ 1) with 2.
     set (A := (if pf_flag pf then 1 else 0) + 2 * pf_type pf + 2 ^ (1 + ep_n P) * pf_addr pf).
     set (D := 2 ^ (1 + ep_n P + ep_l P)).
@@ -1167,12 +1245,13 @@ Proof.
   reflexivity.
 Qed.
 
-(** Unpacking then packing a [b]-bit value is the identity: when [v < 2^b]
-    (the value fits the field), [pack_pf P (unpack_pf P v) = v]. The "decode
-    then encode" half of the round-trip — [v] decomposes uniquely into its
-    four bit-range digits, and repacking them reconstructs [v]. *)
-Lemma pack_unpack_pf (P : EncParams) (v : nat) :
-  v < 2 ^ ep_b P -> pack_pf P (unpack_pf P v) = v.
+(** Unpacking then packing a [b_aux]-bit value is the identity: when
+    [v < 2^b_aux] (the value fits the field), [pack_pf_aux P (unpack_pf_aux P
+    v) = v]. The "decode then encode" half of the round-trip — [v] decomposes
+    uniquely into its four bit-range digits, and repacking them reconstructs
+    [v]. *)
+Lemma pack_unpack_pf_aux (P : EncParams) (v : nat) :
+  v < 2 ^ ep_b_aux P -> pack_pf_aux P (unpack_pf_aux P v) = v.
 Proof.
   intro Hv.
   set (n := ep_n P).
@@ -1190,7 +1269,7 @@ Proof.
     { (* v < 2^(1+n+l+p) = 2^(1+n+l) * 2^p, so the quotient is < 2^p. *)
       apply Nat.Div0.div_lt_upper_bound.
       { rewrite <- (Nat.pow_add_r 2 (1 + n + l) p).
-        change (2 ^ (1 + n + l + p)) with (2 ^ ep_b P).
+        change (2 ^ (1 + n + l + p)) with (2 ^ ep_b_aux P).
         assumption. } }
     assert (Hd3 : d3 = v / 2 ^ (1 + n + l)).
     { change d3 with ((v / 2 ^ (1 + n + l)) mod 2 ^ p).
@@ -1229,11 +1308,11 @@ Proof.
     rewrite Hr3 in Hvd.
     repeat rewrite Nat.add_assoc in Hvd.
     exact Hvd. }
-  unfold pack_pf.
-  change (pf_flag (unpack_pf P v)) with (Nat.testbit v 0).
-  change (pf_type (unpack_pf P v)) with ((v / 2) mod 2 ^ n).
-  change (pf_addr (unpack_pf P v)) with ((v / 2 ^ (1 + n)) mod 2 ^ l).
-  change (pf_port (unpack_pf P v)) with ((v / 2 ^ (1 + n + l)) mod 2 ^ p).
+  unfold pack_pf_aux.
+  change (pf_flag (unpack_pf_aux P v)) with (Nat.testbit v 0).
+  change (pf_type (unpack_pf_aux P v)) with ((v / 2) mod 2 ^ n).
+  change (pf_addr (unpack_pf_aux P v)) with ((v / 2 ^ (1 + n)) mod 2 ^ l).
+  change (pf_port (unpack_pf_aux P v)) with ((v / 2 ^ (1 + n + l)) mod 2 ^ p).
   change (2 ^ 1) with 2.
   change (2 ^ (1 + ep_n P)) with (2 ^ (1 + n)).
   change (2 ^ (1 + ep_n P + ep_l P)) with (2 ^ (1 + n + l)).
@@ -1247,15 +1326,94 @@ Proof.
   lia.
 Qed.
 
+(** Packing then unpacking a valid **main** port field recovers the flag and
+    type: under [valid_pf_main P pf] (the type fits its bit range),
+    [unpack_pf_main P (pack_pf_main P pf) = mkPortField (pf_flag pf)
+    (pf_type pf) 0 0]. The [pf_addr] / [pf_port] fields are not stored in the
+    main port and read back as [0]. *)
+Lemma unpack_pack_pf_main (P : EncParams) (pf : port_field P) :
+  valid_pf_main P pf ->
+  unpack_pf_main P (pack_pf_main P pf) = mkPortField (pf_flag pf) (pf_type pf) 0 0.
+Proof.
+  intro Hv.
+  set (V := pack_pf_main P pf).
+  set (U := unpack_pf_main P V).
+  assert (Hf2 : (if pf_flag pf then 1 else 0) < 2).
+  { destruct (pf_flag pf); simpl; lia. }
+  assert (Hf : pf_flag U = pf_flag pf).
+  { (* flag = bit 0 of the packed value. *)
+    change (pf_flag U) with (Nat.testbit V 0).
+    change V with (pack_pf_main P pf).
+    unfold pack_pf_main.
+    change (2 ^ 1) with 2.
+    destruct (pf_flag pf).
+    - change (Nat.testbit (1 + 2 * pf_type pf) 0) with (Nat.odd (1 + 2 * pf_type pf)).
+      rewrite Nat.add_comm.
+      exact (Nat.odd_odd (pf_type pf)).
+    - change (Nat.testbit (2 * pf_type pf) 0) with (Nat.odd (2 * pf_type pf)).
+      exact (Nat.odd_even (pf_type pf)). }
+  assert (Ht : pf_type U = pf_type pf).
+  { (* type = bits [1 .. 1+n-1]: shift right by 1, mask with [2^n]. *)
+    change (pf_type U) with ((V / 2) mod 2 ^ ep_n P).
+    change V with (pack_pf_main P pf).
+    unfold pack_pf_main.
+    change (2 ^ 1) with 2.
+    set (B := pf_type pf).
+    assert (Htwo : 2 <> 0) by lia.
+    rewrite Nat.mul_comm.
+    rewrite (Nat.div_add (if pf_flag pf then 1 else 0) B 2 Htwo).
+    rewrite (Nat.div_small (if pf_flag pf then 1 else 0) 2 Hf2).
+    rewrite Nat.add_0_l.
+    exact (Nat.mod_small B (2 ^ ep_n P) Hv). }
+  change U with (unpack_pf_main P V).
+  unfold unpack_pf_main.
+  simpl.
+  simpl in Hf, Ht.
+  rewrite Hf, Ht.
+  reflexivity.
+Qed.
+
+(** Unpacking then packing a [b_main]-bit value is the identity: when
+    [v < 2^b_main] (the value fits the field), [pack_pf_main P (unpack_pf_main
+    P v) = v]. The "decode then encode" half of the main-port round-trip. *)
+Lemma pack_unpack_pf_main (P : EncParams) (v : nat) :
+  v < 2 ^ ep_b_main P -> pack_pf_main P (unpack_pf_main P v) = v.
+Proof.
+  intro Hv.
+  set (u := unpack_pf_main P v).
+  unfold pack_pf_main.
+  change (pf_flag u) with (Nat.testbit v 0).
+  change (pf_type u) with ((v / 2) mod 2 ^ ep_n P).
+  assert (Hq : v / 2 < 2 ^ ep_n P).
+  { apply Nat.div_lt_upper_bound.
+    - lia.
+    - change (2 * 2 ^ ep_n P) with (2 ^ (1 + ep_n P)).
+      change (2 ^ (1 + ep_n P)) with (2 ^ ep_b_main P).
+      assumption. }
+  assert (Hmod : (v / 2) mod 2 ^ ep_n P = v / 2).
+  { exact (Nat.mod_small (v / 2) (2 ^ ep_n P) Hq). }
+  rewrite Hmod.
+  change (if Nat.testbit v 0 then 1 else 0) with (Nat.b2n (Nat.testbit v 0)).
+  change (2 ^ 1) with 2.
+  (* [v] decomposes into its two bit-range digits: [v = 2*d1 + d0]. *)
+  assert (Hb2n : Nat.b2n (Nat.testbit v 0) = v mod 2) by exact (Nat.bit0_mod v).
+  rewrite Hb2n.
+  assert (Hdec : v mod 2 + 2 * (v / 2) = v).
+  { rewrite Nat.add_comm.
+    symmetry.
+    exact (Nat.div_mod_eq v 2). }
+  exact Hdec.
+Qed.
+
 (**************************************************************************)
 (** ** Agent-level write primitives *)
 
 (* ------------------------------------------------------------------ *)
 (* Local proof helpers for the agent-level write primitives. These are
-    facts about [bits_get] / [bits_set] locality and [pack_pf] range,
-    used only to discharge the obligations in the lemmas below. They are
-    [Local] because they are proof scaffolding, not part of the module's
-    public API. *)
+    facts about [bits_get] / [bits_set] locality and [pack_pf_main] /
+    [pack_pf_aux] range, used only to discharge the obligations in the
+    lemmas below. They are [Local] because they are proof scaffolding, not
+    part of the module's public API. *)
 
 (* [bits_get_ext]: [bits_get] is determined by the stream bits in the range:
     if [m] and [m'] agree on every stream bit in [start .. start+len-1],
@@ -1299,15 +1457,46 @@ Proof.
   exact Hagree.
 Qed.
 
-(* [pack_pf_range]: under [valid_pf P pf], the packed value fits the [b]
-    bits: [pack_pf P pf < 2 ^ ep_b P]. This makes the [mod 2^ep_b] in the
-    read-back lemmas a no-op. *)
-Local Lemma pack_pf_range (P : EncParams) (pf : port_field P) :
-  valid_pf P pf -> pack_pf P pf < 2 ^ ep_b P.
+(* [pack_pf_range_main]: under [valid_pf_main P pf], the packed main-port
+    value fits the [b_main] bits: [pack_pf_main P pf < 2 ^ ep_b_main P].
+    This makes the [mod 2^ep_b_main] in the main-port read-back lemmas a
+    no-op. *)
+Local Lemma pack_pf_range_main (P : EncParams) (pf : port_field P) :
+  valid_pf_main P pf -> pack_pf_main P pf < 2 ^ ep_b_main P.
+Proof.
+  intro Hty.
+  unfold pack_pf_main, ep_b_main.
+  (* (if flag then 1 else 0) + 2*type < 2^(1+n). *)
+  assert (Hle : (if pf_flag pf then 1 else 0) + 2 * pf_type pf <= 1 + 2 * pf_type pf).
+  { destruct (pf_flag pf); simpl; lia. }
+  assert (Ht1 : pf_type pf + 1 <= 2 ^ ep_n P).
+  { rewrite Nat.add_1_r.
+    exact Hty. }
+  assert (H1 : 1 + 2 * pf_type pf < 2 * (pf_type pf + 1)).
+  { lia. }
+  assert (H2 : 2 * (pf_type pf + 1) <= 2 * 2 ^ ep_n P).
+  { apply Nat.mul_le_mono_l.
+    exact Ht1. }
+  assert (H3 : 2 * 2 ^ ep_n P = 2 ^ (1 + ep_n P)).
+  { change (2 ^ (1 + ep_n P)) with (2 * 2 ^ ep_n P).
+    reflexivity. }
+  rewrite H3 in H2.
+  apply Nat.le_lt_trans with (1 + 2 * pf_type pf).
+  { exact Hle. }
+  { apply Nat.lt_le_trans with (2 * (pf_type pf + 1)).
+    { exact H1. }
+    { exact H2. } }
+Qed.
+
+(* [pack_pf_range_aux]: under [valid_pf_aux P pf], the packed aux-port value
+    fits the [b_aux] bits: [pack_pf_aux P pf < 2 ^ ep_b_aux P]. This makes
+    the [mod 2^ep_b_aux] in the aux-port read-back lemmas a no-op. *)
+Local Lemma pack_pf_range_aux (P : EncParams) (pf : port_field P) :
+  valid_pf_aux P pf -> pack_pf_aux P pf < 2 ^ ep_b_aux P.
 Proof.
   intro Hv.
   destruct Hv as [Hty [Had Hpo]].
-  unfold pack_pf, ep_b.
+  unfold pack_pf_aux, ep_b_aux.
   rewrite (Nat.pow_add_r 2 (1 + ep_n P + ep_l P) (ep_p P)).
   apply add_mul_lt.
   { apply (Nat.pow_lower_bound 2 (1 + ep_n P + ep_l P)).
@@ -1340,78 +1529,117 @@ Proof.
   { exact Hpo. }
 Qed.
 
-(* [write_pfs_from]: the fold that writes the port fields of an agent.
-    [write_pfs_from m W base P j pfs] writes the port fields in [pfs]
-    starting at index [j]: the first element of [pfs] is written at stream
-    offset [base + j * ep_b P], the second at [base + (S j) * ep_b P], and
-    so on. This is the building block of [agent_write]. *)
-Local Fixpoint write_pfs_from (m : mem nat) (W : nat) (base : nat)
+(* [write_aux_pfs_from]: the fold that writes the **aux** port fields of an
+    agent. [write_aux_pfs_from m W base P j pfs] writes the aux port fields
+    in [pfs] starting at index [j]: the first element of [pfs] is written at
+    stream offset [base + j * ep_b_aux P], the second at [base + (S j) *
+    ep_b_aux P], and so on. This is the aux-port building block of
+    [write_pfs_from]. *)
+Local Fixpoint write_aux_pfs_from (m : mem nat) (W : nat) (base : nat)
     (P : EncParams) (j : nat) (pfs : list (port_field P)) : mem nat :=
   match pfs with
   | nil => m
   | pf :: rest =>
-      write_pfs_from (bits_set m W (base + j * ep_b P) (ep_b P) (pack_pf P pf))
-                     W base P (S j) rest
+      write_aux_pfs_from (bits_set m W (base + j * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf))
+                         W base P (S j) rest
   end.
 
-(* [write_pfs_from_outside]: the fold [write_pfs_from m W base P j pfs]
-    does not affect a stream run that ends before the first port-field
-    write: if [start1 + len1 <= base + j * ep_b P], then
-    [bits_get (write_pfs_from m W base P j pfs) W start1 len1 = bits_get
+(* [write_pfs_from]: the fold that writes the port fields of an agent.
+    [write_pfs_from m W base P pfs] writes the port fields in [pfs] starting
+    at stream offset [base]: the first element of [pfs] (the main port) is
+    written at stream offset [base] with the main layout ([pack_pf_main],
+    width [ep_b_main P]), and the remaining elements (the aux ports) are
+    written starting at stream offset [base + ep_b_main P] with the aux
+    layout ([pack_pf_aux], width [ep_b_aux P]). This is the building block of
+    [agent_write]. *)
+Local Definition write_pfs_from (m : mem nat) (W : nat) (base : nat)
+    (P : EncParams) (pfs : list (port_field P)) : mem nat :=
+  match pfs with
+  | nil => m
+  | pf :: rest =>
+      let m1 := bits_set m W base (ep_b_main P) (pack_pf_main P pf) in
+      write_aux_pfs_from m1 W (base + ep_b_main P) P 0 rest
+  end.
+
+(* [write_aux_pfs_from_outside]: the fold [write_aux_pfs_from m W base P j
+    pfs] does not affect a stream run that ends before the first aux
+    port-field write: if [start1 + len1 <= base + j * ep_b_aux P], then
+    [bits_get (write_aux_pfs_from m W base P j pfs) W start1 len1 = bits_get
     m W start1 len1]. *)
-Local Lemma write_pfs_from_outside (m : mem nat) (W base : nat)
+Local Lemma write_aux_pfs_from_outside (m : mem nat) (W base : nat)
     (P : EncParams) (j : nat) (pfs : list (port_field P)) (start1 len1 : nat) :
-  start1 + len1 <= base + j * ep_b P ->
-  bits_get (write_pfs_from m W base P j pfs) W start1 len1 = bits_get m W start1 len1.
+  start1 + len1 <= base + j * ep_b_aux P ->
+  bits_get (write_aux_pfs_from m W base P j pfs) W start1 len1 = bits_get m W start1 len1.
 Proof.
   revert m j start1 len1.
   induction pfs as [|pf0 rest IHPF]; intros m j start1 len1 Hbound.
   { simpl. reflexivity. }
-  { change (bits_get (write_pfs_from (bits_set m W (base + j * ep_b P) (ep_b P) (pack_pf P pf0)) W base P (S j) rest) W start1 len1
+  { change (bits_get (write_aux_pfs_from (bits_set m W (base + j * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf0)) W base P (S j) rest) W start1 len1
           = bits_get m W start1 len1).
-    assert (Hih : start1 + len1 <= base + (S j) * ep_b P).
+    assert (Hih : start1 + len1 <= base + (S j) * ep_b_aux P).
     { lia. }
-    rewrite (IHPF (bits_set m W (base + j * ep_b P) (ep_b P) (pack_pf P pf0)) (S j) start1 len1 Hih).
-    rewrite (bits_set_outside_get m W start1 len1 (base + j * ep_b P) (ep_b P) (pack_pf P pf0) (or_introl Hbound)).
+    rewrite (IHPF (bits_set m W (base + j * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf0)) (S j) start1 len1 Hih).
+    rewrite (bits_set_outside_get m W start1 len1 (base + j * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf0) (or_introl Hbound)).
     reflexivity. }
 Qed.
 
-(* [write_pfs_from_get_j]: the fold [write_pfs_from m W base P j0 pfs]
-    writes the [j]-th port field of [pfs] (for [j < length pfs]) at stream
-    offset [base + (j0 + j) * ep_b P]: reading back that run yields
-    [pack_pf P (nth j pfs default) mod 2^ep_b P]. *)
-Local Lemma write_pfs_from_get_j (m : mem nat) (W base : nat)
+(* [write_pfs_from_outside]: the fold [write_pfs_from m W base P pfs] does
+    not affect a stream run that ends before the main-port write: if
+    [start1 + len1 <= base], then [bits_get (write_pfs_from m W base P pfs)
+    W start1 len1 = bits_get m W start1 len1]. (The aux-port writes start at
+    [base + ep_b_main P], which is after [base].) *)
+Local Lemma write_pfs_from_outside (m : mem nat) (W base : nat)
+    (P : EncParams) (pfs : list (port_field P)) (start1 len1 : nat) :
+  start1 + len1 <= base ->
+  bits_get (write_pfs_from m W base P pfs) W start1 len1 = bits_get m W start1 len1.
+Proof.
+  induction pfs as [|pf0 rest]; intro Hbound.
+  { simpl. reflexivity. }
+  { change (bits_get (write_aux_pfs_from (bits_set m W base (ep_b_main P) (pack_pf_main P pf0)) W (base + ep_b_main P) P 0 rest) W start1 len1
+          = bits_get m W start1 len1).
+    assert (Hih : start1 + len1 <= base + ep_b_main P + 0 * ep_b_aux P).
+    { lia. }
+    rewrite (write_aux_pfs_from_outside (bits_set m W base (ep_b_main P) (pack_pf_main P pf0)) W (base + ep_b_main P) P 0 rest start1 len1 Hih).
+    rewrite (bits_set_outside_get m W start1 len1 base (ep_b_main P) (pack_pf_main P pf0) (or_introl Hbound)).
+    reflexivity. }
+Qed.
+
+(* [write_aux_pfs_from_get_j]: the fold [write_aux_pfs_from m W base P j0
+    pfs] writes the [j]-th aux port field of [pfs] (for [j < length pfs]) at
+    stream offset [base + (j0 + j) * ep_b_aux P]: reading back that run
+    yields [pack_pf_aux P (nth j pfs default) mod 2^ep_b_aux P]. *)
+Local Lemma write_aux_pfs_from_get_j (m : mem nat) (W base : nat)
     (P : EncParams) (j0 : nat) (j : nat) (pfs : list (port_field P)) :
   j < length pfs ->
-  bits_get (write_pfs_from m W base P j0 pfs) W (base + (j0 + j) * ep_b P) (ep_b P)
-  = pack_pf P (nth j pfs (mkPortField false 0 0 0)) mod 2 ^ ep_b P.
+  bits_get (write_aux_pfs_from m W base P j0 pfs) W (base + (j0 + j) * ep_b_aux P) (ep_b_aux P)
+  = pack_pf_aux P (nth j pfs (mkPortField false 0 0 0)) mod 2 ^ ep_b_aux P.
 Proof.
   revert m j0 j.
   induction pfs as [|pf0 rest IHPF]; intros m j0 j Hj.
   { inversion Hj. }
   { destruct j as [|j'].
-    { change (bits_get (write_pfs_from m W base P j0 (pf0 :: rest)) W (base + (j0 + 0) * ep_b P) (ep_b P)
-             = pack_pf P (nth 0 (pf0 :: rest) (mkPortField false 0 0 0)) mod 2 ^ ep_b P)
-             with (bits_get (write_pfs_from (bits_set m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)) W base P (S j0) rest) W (base + (j0 + 0) * ep_b P) (ep_b P)
-             = pack_pf P pf0 mod 2 ^ ep_b P).
+    { change (bits_get (write_aux_pfs_from m W base P j0 (pf0 :: rest)) W (base + (j0 + 0) * ep_b_aux P) (ep_b_aux P)
+             = pack_pf_aux P (nth 0 (pf0 :: rest) (mkPortField false 0 0 0)) mod 2 ^ ep_b_aux P)
+             with (bits_get (write_aux_pfs_from (bits_set m W (base + j0 * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf0)) W base P (S j0) rest) W (base + (j0 + 0) * ep_b_aux P) (ep_b_aux P)
+             = pack_pf_aux P pf0 mod 2 ^ ep_b_aux P).
       rewrite Nat.add_0_r.
-      assert (Hout : base + j0 * ep_b P + ep_b P <= base + (S j0) * ep_b P).
+      assert (Hout : base + j0 * ep_b_aux P + ep_b_aux P <= base + (S j0) * ep_b_aux P).
       { rewrite <- Nat.add_assoc.
         apply Nat.add_le_mono_l.
         simpl.
         rewrite Nat.add_comm.
         reflexivity. }
-      assert (Hstep : bits_get (write_pfs_from (bits_set m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)) W base P (S j0) rest) W (base + j0 * ep_b P) (ep_b P)
-               = bits_get (bits_set m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)) W (base + j0 * ep_b P) (ep_b P)).
-      { exact (write_pfs_from_outside (bits_set m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)) W base P (S j0) rest (base + j0 * ep_b P) (ep_b P) Hout). }
+      assert (Hstep : bits_get (write_aux_pfs_from (bits_set m W (base + j0 * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf0)) W base P (S j0) rest) W (base + j0 * ep_b_aux P) (ep_b_aux P)
+               = bits_get (bits_set m W (base + j0 * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf0)) W (base + j0 * ep_b_aux P) (ep_b_aux P)).
+      { exact (write_aux_pfs_from_outside (bits_set m W (base + j0 * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf0)) W base P (S j0) rest (base + j0 * ep_b_aux P) (ep_b_aux P) Hout). }
       rewrite Hstep.
-      rewrite (bits_set_get m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)).
+      rewrite (bits_set_get m W (base + j0 * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf0)).
       reflexivity. }
-    { change (bits_get (write_pfs_from m W base P j0 (pf0 :: rest)) W (base + (j0 + S j') * ep_b P) (ep_b P)
-             = pack_pf P (nth (S j') (pf0 :: rest) (mkPortField false 0 0 0)) mod 2 ^ ep_b P)
-             with (bits_get (write_pfs_from (bits_set m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)) W base P (S j0) rest) W (base + (j0 + S j') * ep_b P) (ep_b P)
-             = pack_pf P (nth j' rest (mkPortField false 0 0 0)) mod 2 ^ ep_b P).
-      assert (Heq : base + (j0 + S j') * ep_b P = base + (S j0 + j') * ep_b P).
+    { change (bits_get (write_aux_pfs_from m W base P j0 (pf0 :: rest)) W (base + (j0 + S j') * ep_b_aux P) (ep_b_aux P)
+             = pack_pf_aux P (nth (S j') (pf0 :: rest) (mkPortField false 0 0 0)) mod 2 ^ ep_b_aux P)
+             with (bits_get (write_aux_pfs_from (bits_set m W (base + j0 * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf0)) W base P (S j0) rest) W (base + (j0 + S j') * ep_b_aux P) (ep_b_aux P)
+             = pack_pf_aux P (nth j' rest (mkPortField false 0 0 0)) mod 2 ^ ep_b_aux P).
+      assert (Heq : base + (j0 + S j') * ep_b_aux P = base + (S j0 + j') * ep_b_aux P).
       { f_equal.
         f_equal.
         rewrite Nat.add_succ_r.
@@ -1420,8 +1648,34 @@ Proof.
       rewrite Heq.
       assert (Hj' : j' < length rest).
       { simpl in Hj. lia. }
-      rewrite (IHPF (bits_set m W (base + j0 * ep_b P) (ep_b P) (pack_pf P pf0)) (S j0) j' Hj').
+      rewrite (IHPF (bits_set m W (base + j0 * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf0)) (S j0) j' Hj').
       reflexivity. } }
+Qed.
+
+(* [write_pfs_from_get_main]: the fold [write_pfs_from m W base P pfs]
+    writes the main port (the first element of [pfs]) at stream offset
+    [base]: reading back that run yields [pack_pf_main P (nth 0 pfs default)
+    mod 2^ep_b_main P]. *)
+Local Lemma write_pfs_from_get_main (m : mem nat) (W base : nat)
+    (P : EncParams) (pfs : list (port_field P)) :
+  0 < length pfs ->
+  bits_get (write_pfs_from m W base P pfs) W base (ep_b_main P)
+  = pack_pf_main P (nth 0 pfs (mkPortField false 0 0 0)) mod 2 ^ ep_b_main P.
+Proof.
+  intro Hlen.
+  destruct pfs as [|pf0 rest].
+  { inversion Hlen. }
+  { change (write_pfs_from m W base P (pf0 :: rest))
+          with (write_aux_pfs_from (bits_set m W base (ep_b_main P) (pack_pf_main P pf0)) W (base + ep_b_main P) P 0 rest).
+    change (nth 0 (pf0 :: rest) (mkPortField false 0 0 0)) with pf0.
+    assert (Hout : base + ep_b_main P <= base + ep_b_main P + 0 * ep_b_aux P).
+    { lia. }
+    assert (Hstep : bits_get (write_aux_pfs_from (bits_set m W base (ep_b_main P) (pack_pf_main P pf0)) W (base + ep_b_main P) P 0 rest) W base (ep_b_main P)
+             = bits_get (bits_set m W base (ep_b_main P) (pack_pf_main P pf0)) W base (ep_b_main P)).
+    { exact (write_aux_pfs_from_outside (bits_set m W base (ep_b_main P) (pack_pf_main P pf0)) W (base + ep_b_main P) P 0 rest base (ep_b_main P) Hout). }
+    rewrite Hstep.
+    rewrite (bits_set_get m W base (ep_b_main P) (pack_pf_main P pf0)).
+    reflexivity. }
 Qed.
 
 (* [pos_before]: if [j' + 1 <= j] then the [j']-th port-field slot
@@ -1690,31 +1944,44 @@ Arguments mkMemory {P} {L} _ _ _ _ _ _ _ _ _.
 
 (** [agent_write M s k r pl pfs] writes an **agent** into the IN region of
     [M]: the [k]-bit payload [pl] at stream offset [s * W] and the port
-    fields [pfs] (one per element, the [j]-th at stream offset
-    [s * W + k + j * ep_b P]) into the word run starting at word [s]. It
-    changes only [mem_in]; the allocator state ([in_alloc], [in_free], …)
-    is untouched. The number of port fields written is [length pfs] (the
-    caller supplies [pfs] of length [r + 1]). The writes are to disjoint
-    stream ranges, so the order does not matter. *)
+    fields [pfs] (the main port — the first element — at stream offset
+    [s * W + k] with the main layout, and the [j]-th aux port at stream
+    offset [s * W + k + ep_b_main P + (j - 1) * ep_b_aux P] with the aux
+    layout) into the word run starting at word [s]. It changes only
+    [mem_in]; the allocator state ([in_alloc], [in_free], …) is untouched.
+    The number of port fields written is [length pfs] (the caller supplies
+    [pfs] of length [r + 1]: one main port and [r] aux ports). The writes
+    are to disjoint stream ranges, so the order does not matter. *)
 Definition agent_write {P : EncParams} {L : Layout} (M : Memory P L)
     (s : nat) (k r : nat) (pl : nat) (pfs : list (port_field P)) : Memory P L :=
   let W := in_word_width L in
   let m1 := bits_set (mem_in M) W (s * W) k pl in
-  let m2 := write_pfs_from m1 W (s * W + k) P 0 pfs in
+  let m2 := write_pfs_from m1 W (s * W + k) P pfs in
   mkMemory m2 (mem_ap M) (mem_wires M) (mem_types M)
            (in_alloc M) (in_free M) (wires_free M) (types_free M) (ap_height M).
 
 (** [pf_rewrite M s k r j pf] rewrites the [j]-th port field of the agent
-    at word [s] in the IN region of [M] to [pf]: it writes [pack_pf P pf]
-    at stream offset [s * W + k + j * ep_b P] (a read-modify-write at the
-    bit level). It changes only [mem_in]; the allocator state is
-    untouched. *)
+    at word [s] in the IN region of [M] to [pf] (a read-modify-write at the
+    bit level). The layout is **per-index-dependent**, mirroring
+    [agent_pf]: for [j = 0] (the main port) it writes [pack_pf_main P pf]
+    (width [ep_b_main P]) at stream offset [s * W + k]; for [j >= 1] (an aux
+    port) it writes [pack_pf_aux P pf] (width [ep_b_aux P]) at stream offset
+    [s * W + k + ep_b_main P + (j - 1) * ep_b_aux P]. It changes only
+    [mem_in]; the allocator state is untouched. *)
 Definition pf_rewrite {P : EncParams} {L : Layout} (M : Memory P L)
     (s : nat) (k r : nat) (j : nat) (pf : port_field P) : Memory P L :=
   let W := in_word_width L in
-  let m1 := bits_set (mem_in M) W (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf) in
-  mkMemory m1 (mem_ap M) (mem_wires M) (mem_types M)
-           (in_alloc M) (in_free M) (wires_free M) (types_free M) (ap_height M).
+  match j with
+  | 0 =>
+      let m1 := bits_set (mem_in M) W (s * W + k) (ep_b_main P) (pack_pf_main P pf) in
+      mkMemory m1 (mem_ap M) (mem_wires M) (mem_types M)
+               (in_alloc M) (in_free M) (wires_free M) (types_free M) (ap_height M)
+  | S jm =>
+      let m1 := bits_set (mem_in M) W (s * W + k + ep_b_main P + jm * ep_b_aux P)
+                        (ep_b_aux P) (pack_pf_aux P pf) in
+      mkMemory m1 (mem_ap M) (mem_wires M) (mem_types M)
+               (in_alloc M) (in_free M) (wires_free M) (types_free M) (ap_height M)
+  end.
 
 (* ------------------------------------------------------------------ *)
 (* Public lemmas about the agent-level write primitives. These are the
@@ -1734,63 +2001,130 @@ Lemma agent_write_read_payload {P : EncParams} {L : Layout} (M : Memory P L)
 Proof.
   set (W := in_word_width L).
   change (agent_payload (mem_in (agent_write M s k r pl pfs)) W P k s) with
-         (bits_get (write_pfs_from (bits_set (mem_in M) W (s * W) k pl) W (s * W + k) P 0 pfs) W (s * W) k).
-  assert (Hout : s * W + k <= s * W + k + 0 * ep_b P).
+         (bits_get (write_pfs_from (bits_set (mem_in M) W (s * W) k pl) W (s * W + k) P pfs) W (s * W) k).
+  assert (Hout : s * W + k <= s * W + k).
   { lia. }
-  rewrite (write_pfs_from_outside (bits_set (mem_in M) W (s * W) k pl) W (s * W + k) P 0 pfs (s * W) k Hout).
+  rewrite (write_pfs_from_outside (bits_set (mem_in M) W (s * W) k pl) W (s * W + k) P pfs (s * W) k Hout).
   rewrite (bits_set_get (mem_in M) W (s * W) k pl).
   reflexivity.
 Qed.
 
-(** Reading back the [j]-th port field after [agent_write] yields the
-    written port field: [agent_pf (mem_in (agent_write M s k r pl pfs)) W P
-    k s j = unpack_pf P (pack_pf P (nth j pfs default))] for [j < r+1]
-    (under [length pfs = r+1] and [valid_pf]). *)
-Lemma agent_write_read_pf {P : EncParams} {L : Layout} (M : Memory P L)
-    (s k r : nat) (pl : nat) (pfs : list (port_field P)) (j : nat) :
-  length pfs = r + 1 -> j < r + 1 ->
-  valid_pf P (nth j pfs (mkPortField false 0 0 0)) ->
-  agent_pf (mem_in (agent_write M s k r pl pfs)) (in_word_width L) P k s j
-  = unpack_pf P (pack_pf P (nth j pfs (mkPortField false 0 0 0))).
+(** Reading back the **main** port field after [agent_write] yields the
+    written main port field: [agent_pf (mem_in (agent_write M s k r pl pfs))
+    W P k s 0 = unpack_pf_main P (pack_pf_main P (nth 0 pfs default))]
+    (under [length pfs = r+1] and [valid_pf_main]). The [pf_addr] / [pf_port]
+    components are not stored in the main port, so the read-back is the
+    written field with those components reset to [0]. *)
+Lemma agent_write_read_pf_main {P : EncParams} {L : Layout} (M : Memory P L)
+    (s k r : nat) (pl : nat) (pfs : list (port_field P)) :
+  length pfs = r + 1 ->
+  valid_pf_main P (nth 0 pfs (mkPortField false 0 0 0)) ->
+  agent_pf (mem_in (agent_write M s k r pl pfs)) (in_word_width L) P k s 0
+  = unpack_pf_main P (pack_pf_main P (nth 0 pfs (mkPortField false 0 0 0))).
 Proof.
-  intros Hlen Hj Hv.
+  intros Hlen Hv.
   set (W := in_word_width L).
   set (m1 := bits_set (mem_in M) W (s * W) k pl).
-  set (pfj := nth j pfs (mkPortField false 0 0 0)).
-  change (agent_pf (mem_in (agent_write M s k r pl pfs)) W P k s j) with
-         (unpack_pf P (bits_get (write_pfs_from m1 W (s * W + k) P 0 pfs) W (s * W + k + j * ep_b P) (ep_b P))).
-  assert (Hjl : j < length pfs).
-  { rewrite Hlen. exact Hj. }
-  assert (Hget : bits_get (write_pfs_from m1 W (s * W + k) P 0 pfs) W (s * W + k + j * ep_b P) (ep_b P)
-           = pack_pf P pfj mod 2 ^ ep_b P).
-  { exact (write_pfs_from_get_j m1 W (s * W + k) P 0 j pfs Hjl). }
+  set (pf0 := nth 0 pfs (mkPortField false 0 0 0)).
+  change (agent_pf (mem_in (agent_write M s k r pl pfs)) W P k s 0) with
+         (unpack_pf_main P (bits_get (write_pfs_from m1 W (s * W + k) P pfs) W (s * W + k) (ep_b_main P))).
+  assert (Hlen0 : 0 < length pfs).
+  { rewrite Hlen. lia. }
+  assert (Hget : bits_get (write_pfs_from m1 W (s * W + k) P pfs) W (s * W + k) (ep_b_main P)
+           = pack_pf_main P pf0 mod 2 ^ ep_b_main P).
+  { exact (write_pfs_from_get_main m1 W (s * W + k) P pfs Hlen0). }
   rewrite Hget.
-  assert (Hrange : pack_pf P pfj < 2 ^ ep_b P).
-  { exact (pack_pf_range P pfj Hv). }
-  assert (Hmod : pack_pf P pfj mod 2 ^ ep_b P = pack_pf P pfj).
-  { exact (Nat.mod_small (pack_pf P pfj) (2 ^ ep_b P) Hrange). }
+  assert (Hrange : pack_pf_main P pf0 < 2 ^ ep_b_main P).
+  { exact (pack_pf_range_main P pf0 Hv). }
+  assert (Hmod : pack_pf_main P pf0 mod 2 ^ ep_b_main P = pack_pf_main P pf0).
+  { exact (Nat.mod_small (pack_pf_main P pf0) (2 ^ ep_b_main P) Hrange). }
   rewrite Hmod.
   reflexivity.
 Qed.
 
-(** Reading back the rewritten port field after [pf_rewrite] yields the
-    written port field: [agent_pf (mem_in (pf_rewrite M s k r j pf)) W P k s
-    j = unpack_pf P (pack_pf P pf)] under [valid_pf]. *)
-Lemma pf_rewrite_read {P : EncParams} {L : Layout} (M : Memory P L)
-    (s k r : nat) (j : nat) (pf : port_field P) :
-  valid_pf P pf ->
-  agent_pf (mem_in (pf_rewrite M s k r j pf)) (in_word_width L) P k s j
-  = unpack_pf P (pack_pf P pf).
+(** Reading back the [j]-th **aux** port field after [agent_write] yields the
+    written aux port field: [agent_pf (mem_in (agent_write M s k r pl pfs))
+    W P k s (S j) = unpack_pf_aux P (pack_pf_aux P (nth (S j) pfs default))]
+    for [j < r] (under [length pfs = r+1] and [valid_pf_aux]). *)
+Lemma agent_write_read_pf_aux {P : EncParams} {L : Layout} (M : Memory P L)
+    (s k r : nat) (pl : nat) (pfs : list (port_field P)) (j : nat) :
+  length pfs = r + 1 -> j < r ->
+  valid_pf_aux P (nth (S j) pfs (mkPortField false 0 0 0)) ->
+  agent_pf (mem_in (agent_write M s k r pl pfs)) (in_word_width L) P k s (S j)
+  = unpack_pf_aux P (pack_pf_aux P (nth (S j) pfs (mkPortField false 0 0 0))).
+Proof.
+  intros Hlen Hj Hv.
+  set (W := in_word_width L).
+  set (m1 := bits_set (mem_in M) W (s * W) k pl).
+  set (pfj := nth (S j) pfs (mkPortField false 0 0 0)).
+  change (agent_pf (mem_in (agent_write M s k r pl pfs)) W P k s (S j)) with
+         (unpack_pf_aux P (bits_get (write_pfs_from m1 W (s * W + k) P pfs) W (s * W + k + ep_b_main P + j * ep_b_aux P) (ep_b_aux P))).
+  assert (Hjl : S j < length pfs).
+  { rewrite Hlen. lia. }
+  destruct pfs as [|pf0 rest].
+  { inversion Hjl. }
+  { change (write_pfs_from m1 W (s * W + k) P (pf0 :: rest)) with
+           (write_aux_pfs_from (bits_set m1 W (s * W + k) (ep_b_main P) (pack_pf_main P pf0)) W (s * W + k + ep_b_main P) P 0 rest).
+    assert (Hjl' : j < length rest).
+    { simpl in Hjl. lia. }
+    assert (Hget : bits_get (write_aux_pfs_from (bits_set m1 W (s * W + k) (ep_b_main P) (pack_pf_main P pf0)) W (s * W + k + ep_b_main P) P 0 rest) W (s * W + k + ep_b_main P + j * ep_b_aux P) (ep_b_aux P)
+             = pack_pf_aux P (nth j rest (mkPortField false 0 0 0)) mod 2 ^ ep_b_aux P).
+    { exact (write_aux_pfs_from_get_j (bits_set m1 W (s * W + k) (ep_b_main P) (pack_pf_main P pf0))
+                                      W (s * W + k + ep_b_main P) P 0 j rest Hjl'). }
+    rewrite Hget.
+    change (nth j rest (mkPortField false 0 0 0)) with pfj.
+    assert (Hrange : pack_pf_aux P pfj < 2 ^ ep_b_aux P).
+    { exact (pack_pf_range_aux P pfj Hv). }
+    assert (Hmod : pack_pf_aux P pfj mod 2 ^ ep_b_aux P = pack_pf_aux P pfj).
+    { exact (Nat.mod_small (pack_pf_aux P pfj) (2 ^ ep_b_aux P) Hrange). }
+    rewrite Hmod.
+    reflexivity. }
+Qed.
+
+(** Reading back the rewritten **main** port field after [pf_rewrite M s k r
+    0 pf] yields the written main port field: [agent_pf (mem_in (pf_rewrite M
+    s k r 0 pf)) W P k s 0 = unpack_pf_main P (pack_pf_main P pf)] under
+    [valid_pf_main]. The [pf_addr] / [pf_port] components are not stored in
+    the main port, so the read-back is the written field with those
+    components reset to [0]. *)
+Lemma pf_rewrite_read_main {P : EncParams} {L : Layout} (M : Memory P L)
+    (s k r : nat) (pf : port_field P) :
+  valid_pf_main P pf ->
+  agent_pf (mem_in (pf_rewrite M s k r 0 pf)) (in_word_width L) P k s 0
+  = unpack_pf_main P (pack_pf_main P pf).
 Proof.
   intro Hv.
   set (W := in_word_width L).
-  change (agent_pf (mem_in (pf_rewrite M s k r j pf)) W P k s j) with
-         (unpack_pf P (bits_get (bits_set (mem_in M) W (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf)) W (s * W + k + j * ep_b P) (ep_b P))).
-  rewrite (bits_set_get (mem_in M) W (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf)).
-  assert (Hrange : pack_pf P pf < 2 ^ ep_b P).
-  { exact (pack_pf_range P pf Hv). }
-  assert (Hmod : pack_pf P pf mod 2 ^ ep_b P = pack_pf P pf).
-  { exact (Nat.mod_small (pack_pf P pf) (2 ^ ep_b P) Hrange). }
+  change (agent_pf (mem_in (pf_rewrite M s k r 0 pf)) W P k s 0) with
+         (unpack_pf_main P (bits_get (bits_set (mem_in M) W (s * W + k) (ep_b_main P) (pack_pf_main P pf)) W (s * W + k) (ep_b_main P))).
+  rewrite (bits_set_get (mem_in M) W (s * W + k) (ep_b_main P) (pack_pf_main P pf)).
+  assert (Hrange : pack_pf_main P pf < 2 ^ ep_b_main P).
+  { exact (pack_pf_range_main P pf Hv). }
+  assert (Hmod : pack_pf_main P pf mod 2 ^ ep_b_main P = pack_pf_main P pf).
+  { exact (Nat.mod_small (pack_pf_main P pf) (2 ^ ep_b_main P) Hrange). }
+  rewrite Hmod.
+  reflexivity.
+Qed.
+
+(** Reading back the rewritten [j]-th **aux** port field after [pf_rewrite M
+    s k r (S j) pf] yields the written aux port field: [agent_pf (mem_in
+    (pf_rewrite M s k r (S j) pf)) W P k s (S j) = unpack_pf_aux P
+    (pack_pf_aux P pf)] under [valid_pf_aux]. *)
+Lemma pf_rewrite_read_aux {P : EncParams} {L : Layout} (M : Memory P L)
+    (s k r j : nat) (pf : port_field P) :
+  valid_pf_aux P pf ->
+  agent_pf (mem_in (pf_rewrite M s k r (S j) pf)) (in_word_width L) P k s (S j)
+  = unpack_pf_aux P (pack_pf_aux P pf).
+Proof.
+  intro Hv.
+  set (W := in_word_width L).
+  change (agent_pf (mem_in (pf_rewrite M s k r (S j) pf)) W P k s (S j)) with
+         (unpack_pf_aux P (bits_get (bits_set (mem_in M) W (s * W + k + ep_b_main P + j * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf)) W (s * W + k + ep_b_main P + j * ep_b_aux P) (ep_b_aux P))).
+  rewrite (bits_set_get (mem_in M) W (s * W + k + ep_b_main P + j * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf)).
+  assert (Hrange : pack_pf_aux P pf < 2 ^ ep_b_aux P).
+  { exact (pack_pf_range_aux P pf Hv). }
+  assert (Hmod : pack_pf_aux P pf mod 2 ^ ep_b_aux P = pack_pf_aux P pf).
+  { exact (Nat.mod_small (pack_pf_aux P pf) (2 ^ ep_b_aux P) Hrange). }
   rewrite Hmod.
   reflexivity.
 Qed.
@@ -1807,27 +2141,56 @@ Lemma pf_rewrite_other {P : EncParams} {L : Layout} (M : Memory P L)
 Proof.
   intro Hneq.
   set (W := in_word_width L).
-  change (agent_pf (mem_in (pf_rewrite M s k r j pf)) W P k s j') with
-         (unpack_pf P (bits_get (bits_set (mem_in M) W (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf)) W (s * W + k + j' * ep_b P) (ep_b P))).
-  change (agent_pf (mem_in M) W P k s j') with
-         (unpack_pf P (bits_get (mem_in M) W (s * W + k + j' * ep_b P) (ep_b P))).
-  assert (Hdisj : s * W + k + j' * ep_b P + ep_b P <= s * W + k + j * ep_b P
-          \/ s * W + k + j * ep_b P + ep_b P <= s * W + k + j' * ep_b P).
-  { destruct (Nat.ltb j' j) eqn:H.
-    { left.
-      rewrite (Nat.ltb_lt j' j) in H.
-      assert (H1 : j' + 1 <= j).
-      { lia. }
-      exact (pos_before (s * W + k) j j' (ep_b P) H1). }
-    { right.
-      rewrite (Nat.ltb_ge j' j) in H.
-      assert (Hlt' : j < j').
-      { lia. }
-      assert (H1 : j + 1 <= j').
-      { lia. }
-      exact (pos_before (s * W + k) j' j (ep_b P) H1). } }
-  rewrite (bits_set_outside_get (mem_in M) W (s * W + k + j' * ep_b P) (ep_b P) (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf) Hdisj).
-  reflexivity.
+  destruct j as [|jm]; destruct j' as [|jm']; intros.
+  { (* j = 0, j' = 0: contradicts [j' <> j]. *)
+    exfalso.
+    exact (Hneq eq_refl). }
+  { (* j = 0, j' = S jm': the main write [s*W+k .. s*W+k+b_main) ends before
+        the aux slot [s*W+k+b_main+jm'*b_aux ..). *)
+    change (agent_pf (mem_in (pf_rewrite M s k r 0 pf)) W P k s (S jm')) with
+           (unpack_pf_aux P (bits_get (bits_set (mem_in M) W (s * W + k) (ep_b_main P) (pack_pf_main P pf)) W (s * W + k + ep_b_main P + jm' * ep_b_aux P) (ep_b_aux P))).
+    change (agent_pf (mem_in M) W P k s (S jm')) with
+           (unpack_pf_aux P (bits_get (mem_in M) W (s * W + k + ep_b_main P + jm' * ep_b_aux P) (ep_b_aux P))).
+    assert (Hdisj : s * W + k + ep_b_main P + jm' * ep_b_aux P + ep_b_aux P <= s * W + k
+             \/ s * W + k + ep_b_main P <= s * W + k + ep_b_main P + jm' * ep_b_aux P).
+    { right. lia. }
+    rewrite (bits_set_outside_get (mem_in M) W (s * W + k + ep_b_main P + jm' * ep_b_aux P) (ep_b_aux P) (s * W + k) (ep_b_main P) (pack_pf_main P pf) Hdisj).
+    reflexivity. }
+  { (* j = S jm, j' = 0: the aux write [s*W+k+b_main+jm*b_aux ..) starts after
+        the main slot [s*W+k .. s*W+k+b_main). *)
+    change (agent_pf (mem_in (pf_rewrite M s k r (S jm) pf)) W P k s 0) with
+           (unpack_pf_main P (bits_get (bits_set (mem_in M) W (s * W + k + ep_b_main P + jm * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf)) W (s * W + k) (ep_b_main P))).
+    change (agent_pf (mem_in M) W P k s 0) with
+           (unpack_pf_main P (bits_get (mem_in M) W (s * W + k) (ep_b_main P))).
+    assert (Hdisj : s * W + k + ep_b_main P <= s * W + k + ep_b_main P + jm * ep_b_aux P).
+    { lia. }
+    rewrite (bits_set_outside_get (mem_in M) W (s * W + k) (ep_b_main P) (s * W + k + ep_b_main P + jm * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf) (or_introl Hdisj)).
+    reflexivity. }
+  { (* j = S jm, j' = S jm': both aux slots; [jm <> jm'] gives disjointness. *)
+    assert (Hneq' : jm' <> jm).
+    { intro Heq.
+      apply Hneq.
+      f_equal.
+      exact Heq. }
+    change (agent_pf (mem_in (pf_rewrite M s k r (S jm) pf)) W P k s (S jm')) with
+           (unpack_pf_aux P (bits_get (bits_set (mem_in M) W (s * W + k + ep_b_main P + jm * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf)) W (s * W + k + ep_b_main P + jm' * ep_b_aux P) (ep_b_aux P))).
+    change (agent_pf (mem_in M) W P k s (S jm')) with
+           (unpack_pf_aux P (bits_get (mem_in M) W (s * W + k + ep_b_main P + jm' * ep_b_aux P) (ep_b_aux P))).
+    assert (Hdisj : s * W + k + ep_b_main P + jm' * ep_b_aux P + ep_b_aux P <= s * W + k + ep_b_main P + jm * ep_b_aux P
+             \/ s * W + k + ep_b_main P + jm * ep_b_aux P + ep_b_aux P <= s * W + k + ep_b_main P + jm' * ep_b_aux P).
+    { destruct (Nat.ltb jm' jm) eqn:H.
+      { left.
+        rewrite (Nat.ltb_lt jm' jm) in H.
+        assert (H1 : jm' + 1 <= jm).
+        { lia. }
+        exact (pos_before (s * W + k + ep_b_main P) jm jm' (ep_b_aux P) H1). }
+      { right.
+        rewrite (Nat.ltb_ge jm' jm) in H.
+        assert (H1 : jm + 1 <= jm').
+        { lia. }
+        exact (pos_before (s * W + k + ep_b_main P) jm' jm (ep_b_aux P) H1). } }
+    rewrite (bits_set_outside_get (mem_in M) W (s * W + k + ep_b_main P + jm' * ep_b_aux P) (ep_b_aux P) (s * W + k + ep_b_main P + jm * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf) Hdisj).
+    reflexivity. }
 Qed.
 
 (** Rewriting a port field leaves the payload unchanged:
@@ -1840,14 +2203,26 @@ Lemma pf_rewrite_payload {P : EncParams} {L : Layout} (M : Memory P L)
   = agent_payload (mem_in M) (in_word_width L) P k s.
 Proof.
   set (W := in_word_width L).
-  change (agent_payload (mem_in (pf_rewrite M s k r j pf)) W P k s) with
-         (bits_get (bits_set (mem_in M) W (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf)) W (s * W) k).
-  change (agent_payload (mem_in M) W P k s) with
-         (bits_get (mem_in M) W (s * W) k).
-  assert (Hdisj : s * W + k <= s * W + k + j * ep_b P).
-  { lia. }
-  rewrite (bits_set_outside_get (mem_in M) W (s * W) k (s * W + k + j * ep_b P) (ep_b P) (pack_pf P pf) (or_introl Hdisj)).
-  reflexivity.
+  destruct j as [|jm]; intros.
+  { (* j = 0: the main write starts at [s*W+k], right after the payload. *)
+    change (agent_payload (mem_in (pf_rewrite M s k r 0 pf)) W P k s) with
+           (bits_get (bits_set (mem_in M) W (s * W + k) (ep_b_main P) (pack_pf_main P pf)) W (s * W) k).
+    change (agent_payload (mem_in M) W P k s) with
+           (bits_get (mem_in M) W (s * W) k).
+    assert (Hdisj : s * W + k <= s * W + k).
+    { lia. }
+    rewrite (bits_set_outside_get (mem_in M) W (s * W) k (s * W + k) (ep_b_main P) (pack_pf_main P pf) (or_introl Hdisj)).
+    reflexivity. }
+  { (* j = S jm: the aux write starts at [s*W+k+b_main+jm*b_aux], after the
+        payload. *)
+    change (agent_payload (mem_in (pf_rewrite M s k r (S jm) pf)) W P k s) with
+           (bits_get (bits_set (mem_in M) W (s * W + k + ep_b_main P + jm * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf)) W (s * W) k).
+    change (agent_payload (mem_in M) W P k s) with
+           (bits_get (mem_in M) W (s * W) k).
+    assert (Hdisj : s * W + k <= s * W + k + ep_b_main P + jm * ep_b_aux P).
+    { lia. }
+    rewrite (bits_set_outside_get (mem_in M) W (s * W) k (s * W + k + ep_b_main P + jm * ep_b_aux P) (ep_b_aux P) (pack_pf_aux P pf) (or_introl Hdisj)).
+    reflexivity. }
 Qed.
 
 (** [ap_capacity L] is the **capacity** of the active-pairs stack: the
@@ -2119,8 +2494,11 @@ Lemma pf_rewrite_wf {P : EncParams} {L : Layout} (M : Memory P L)
   in_wf M -> in_wf (pf_rewrite M s k r j pf).
 Proof.
   intros H.
-  change (in_wf (pf_rewrite M s k r j pf)) with (in_wf M).
-  exact H.
+  destruct j as [|jm]; intros.
+  { change (in_wf (pf_rewrite M s k r 0 pf)) with (in_wf M).
+    exact H. }
+  { change (in_wf (pf_rewrite M s k r (S jm) pf)) with (in_wf M).
+    exact H. }
 Qed.
 
 (** [in_full M k r] holds when the IN region of [M] is **full for the
@@ -3723,9 +4101,9 @@ Qed.
     **Type recovery.** The agent's type is **not stored in the agent** (see
     the agent encoding): it is recovered from the memory by [agent_type].
     [agent_type M a] recovers the type of the agent at virtual address [a]:
-    * **Common case** — a *connected* port field that references [a]: the
-      type is the [pf_type] of the first such port field among all allocated
-      agents' port fields ([in_port_fields]).
+    * **Common case** — a *connected* aux port field that references [a]:
+      the type is the [pf_type] of the first such port field among all
+      allocated agents' aux port fields ([in_aux_port_fields]).
     * **Isolated agents** — an agent referenced by no other port field: its
       type is carried in the **external isolated-agent-types table** (the
       types region), looked up by [type_table_lookup] (a scan of the
@@ -3852,13 +4230,47 @@ Fixpoint type_table_scan {P : EncParams} {L : Layout} (M : Memory P L) (a : nat)
 Definition type_table_lookup {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) : option nat :=
   type_table_scan M a (types_depth L).
 
-(** [in_port_fields M] is the list of **every port field of every allocated
-    agent** in [M]: for each allocated agent [(o, k, r)] (start word [o],
-    payload width [k], arity [r]) in [in_alloc M], and for each port index
-    [j] in [0 .. r] (i.e. [range_lt (r + 1)]), the port field
-    [agent_pf (mem_in M) (in_word_width L) P k o j]. It is a [flat_map] over
-    [in_alloc M]. This is the pool of port fields that [agent_type] searches
-    for a connected reference to a given address. *)
+(** [in_aux_port_fields M] is the list of **every aux port field (j ≥ 1) of
+    every allocated agent** in [M]: for each allocated agent [(o, k, r)]
+    (start word [o], payload width [k], arity [r]) in [in_alloc M], and for
+    each aux port index [j] in [1 .. r] (i.e. [S j] for [j] in [range_lt
+    r]), the port field [agent_pf (mem_in M) (in_word_width L) P k o (S
+    j)]. It is a [flat_map] over [in_alloc M]. This is the pool of port
+    fields that the **common case** of [agent_type] (the address-keyed scan)
+    searches for a connected reference to a given address. Only aux fields
+    carry [pf_addr] (the main port does not), so the address-keyed scan is
+    restricted to this pool. *)
+Definition in_aux_port_fields {P : EncParams} {L : Layout} (M : Memory P L) : list (port_field P) :=
+  flat_map (fun (p : nat * nat * nat) =>
+    let o := fst (fst p) in
+    let k := snd (fst p) in
+    let r := snd p in
+    map (fun j => agent_pf (mem_in M) (in_word_width L) P k o (S j)) (range_lt r))
+    (in_alloc M).
+
+(** [in_main_port_fields M] is the list of **the main port field (j = 0) of
+    every allocated agent** in [M]: for each allocated agent [(o, k, r)] in
+    [in_alloc M], the port field [agent_pf (mem_in M) (in_word_width L) P k o
+    0]. It is a [map] over [in_alloc M]. This is the pool of port fields that
+    the **residual case** of [agent_type] (the type fallback) searches for a
+    connected field whose [pf_type] is the type of the target agent. The main
+    port retains [pf_type] (the type of the agent on the other end of the
+    main port) even though it does not store [pf_addr]. *)
+Definition in_main_port_fields {P : EncParams} {L : Layout} (M : Memory P L) : list (port_field P) :=
+  map (fun (p : nat * nat * nat) =>
+    let o := fst (fst p) in
+    let k := snd (fst p) in
+    agent_pf (mem_in M) (in_word_width L) P k o 0)
+    (in_alloc M).
+
+(** [in_port_fields M] is the list of **every port field (main and aux) of
+    every allocated agent** in [M]: for each allocated agent [(o, k, r)] in
+    [in_alloc M], and for each port index [j] in [0 .. r] (i.e. [range_lt (r
+    + 1)]), the port field [agent_pf (mem_in M) (in_word_width L) P k o j].
+    This is the **old, symmetric** pool of port fields, retained as the
+    reference for the equivalence [agent_type_equiv] (M1): it shows that the
+    asymmetric encoding's aux-only scan ([in_aux_port_fields]) recovers the
+    same type as the old all-fields scan. *)
 Definition in_port_fields {P : EncParams} {L : Layout} (M : Memory P L) : list (port_field P) :=
   flat_map (fun (p : nat * nat * nat) =>
     let o := fst (fst p) in
@@ -3871,7 +4283,7 @@ Definition in_port_fields {P : EncParams} {L : Layout} (M : Memory P L) : list (
     the [pf_type] of the **first** port field that is **connected**
     ([pf_flag = true]) and references address [a] ([pf_addr = a]); if no
     such port field exists it returns [None]. This is the search that
-    [agent_type] runs over [in_port_fields M]. *)
+    [agent_type] runs over [in_aux_port_fields M]. *)
 Fixpoint agent_type_search (P : EncParams) (pfs : list (port_field P)) (a : nat) : option nat :=
   match pfs with
   | nil => None
@@ -3885,19 +4297,77 @@ Fixpoint agent_type_search (P : EncParams) (pfs : list (port_field P)) (a : nat)
 (** [agent_type M a] **recovers the type** of the agent at virtual address
     [a] from the memory [M]. It tries the two routes in order:
     * **port-field route** (the common case): the [pf_type] of the first
-      *connected* port field among all allocated agents' port fields
-      ([in_port_fields M]) that references [a] — an agent that is referenced
-      by some other agent's port field;
-    * **type-table route** (isolated agents): if no connected port field
+      *connected* **aux** port field among all allocated agents' aux port
+      fields ([in_aux_port_fields M]) that references [a] — an agent that is
+      referenced by some other agent's aux port field. (The main port no
+      longer carries [pf_addr], so the address-keyed scan is restricted to
+      aux fields.)
+    * **type-table route** (isolated agents): if no connected aux port field
       references [a], the type is looked up in the external
       isolated-agent-types table ([type_table_lookup M a]).
     The result is [Some t] when a type is recovered by either route, else
-    [None]. *)
+    [None].
+
+    **Residual case.** An agent referenced *only* through a main port field
+    (a main port wired to the agent's aux port, so the pair is not an active
+    pair) is not resolved by either route above: the address-keyed scan
+    misses it (the main port carries no [pf_addr]) and the type table does
+    not contain it (it is not isolated). Its type is the [pf_type] retained
+    in the referencing main-port field; the caller (the reducer's phase 2,
+    [rd_load_agents]) resolves this residual case via the active-pair
+    partner / [ap_hint] when the target is a redex endpoint, else via that
+    [pf_type] (see [in_main_port_fields]). *)
 Definition agent_type {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) : option nat :=
+  match agent_type_search P (in_aux_port_fields M) a with
+  | Some t => Some t
+  | None => type_table_lookup M a
+  end.
+
+(** [agent_type_old M a] is the **old, symmetric** type recovery: the
+    [pf_type] of the first *connected* port field among **all** allocated
+    agents' port fields ([in_port_fields M], main and aux) that references
+    [a], else the isolated-agent-types table lookup. Retained as the
+    reference for the equivalence [agent_type_equiv] (M1). Under the
+    asymmetric encoding the main port carries no [pf_addr] (it reads back as
+    [0]), so for any valid agent address [a] ([0 < a]) the main fields never
+    match the address scan, and [agent_type_old M a] coincides with the
+    asymmetric [agent_type M a]. *)
+Definition agent_type_old {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) : option nat :=
   match agent_type_search P (in_port_fields M) a with
   | Some t => Some t
   | None => type_table_lookup M a
   end.
+
+(** [main_pf_type_search pfs] scans the main-port-field list [pfs] and
+    returns the [pf_type] of the **first** **connected** ([pf_flag = true])
+    main port field; if no such field exists it returns [None]. Unlike
+    [agent_type_search], it does **not** match by address (the main port
+    carries no [pf_addr]); it is the search that the **residual case** of
+    type recovery runs over [in_main_port_fields M]. *)
+Fixpoint main_pf_type_search (P : EncParams) (pfs : list (port_field P)) : option nat :=
+  match pfs with
+  | nil => None
+  | pf :: rest =>
+      if pf_flag pf then
+        Some (pf_type pf)
+      else
+        main_pf_type_search P rest
+      end.
+
+(** [agent_type_residual M a] is the **residual case** of type recovery: it
+    recovers the type of the agent at virtual address [a] from the [pf_type]
+    retained in the first **connected** main port field among all allocated
+    agents' main port fields ([in_main_port_fields M]). This is the fallback
+    for an agent referenced *only* through a main port field (a main port
+    wired to the agent's aux port, so the pair is not an active pair): the
+    address-keyed scan ([agent_type]) misses it (the main port carries no
+    [pf_addr]) and the type table does not contain it (it is not isolated).
+    The caller (the reducer's phase 2, [rd_load_agents]) applies this
+    fallback only when [agent_type M a] returns [None] and the target is a
+    redex endpoint whose type is not otherwise recoverable; see
+    [agent_type_residual_sound] for the soundness guarantee. *)
+Definition agent_type_residual {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) : option nat :=
+  main_pf_type_search P (in_main_port_fields M).
 
 (**************************************************************************)
 (** ** Properties of the auxiliary-region allocators and type recovery *)
@@ -4262,21 +4732,25 @@ Qed.
 (** [agent_type_ref]: if [agent_type M a] recovers a type [Some t] for the
     agent at address [a], then the type was recovered by one of the two
     routes:
-    * **port-field route** — there is a **connected** port field
-      ([pf_flag = true]) among all allocated agents' port fields
-      ([in_port_fields M]) that references [a] ([pf_addr = a]) and has type
-      [t] ([pf_type = t]); or
+    * **port-field route** — there is a **connected** **aux** port field
+      ([pf_flag = true]) among all allocated agents' aux port fields
+      ([in_aux_port_fields M]) that references [a] ([pf_addr = a]) and has
+      type [t] ([pf_type = t]); or
     * **type-table route** — the isolated-agent-types table lookup
       ([type_table_lookup M a]) returns [Some t].
-    This certifies that the recovered type is grounded in the memory. *)
+    This certifies that the recovered type is grounded in the memory. (The
+    residual case — an agent referenced only through a main port field — is
+    not covered by this lemma; it is resolved by the caller via the
+    active-pair partner / [ap_hint] or the main-port [pf_type], see
+    [in_main_port_fields].) *)
 Lemma agent_type_ref {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) (t : nat) :
   agent_type M a = Some t ->
-  (exists pf, In pf (in_port_fields M) /\ pf_flag pf = true /\ pf_addr pf = a /\ pf_type pf = t)
+  (exists pf, In pf (in_aux_port_fields M) /\ pf_flag pf = true /\ pf_addr pf = a /\ pf_type pf = t)
   \/ type_table_lookup M a = Some t.
 Proof.
   intros H.
   unfold agent_type in H.
-  destruct (agent_type_search P (in_port_fields M) a) as [t' | ] eqn:Hsearch.
+  destruct (agent_type_search P (in_aux_port_fields M) a) as [t' | ] eqn:Hsearch.
   { (* port-field route: [agent_type M a = Some t']. *)
     simpl in H.
     injection H as Ht.
@@ -4288,6 +4762,266 @@ Proof.
     simpl in H.
     right.
     exact H. }
+Qed.
+
+(* [main_pf_type_search_sound]: if the main-port-field search returns
+    [Some t], then there is a main port field [pf] in the list that is
+    **connected** ([pf_flag = true]) and has type [t] ([pf_type = t]). This
+    is the induction that [agent_type_residual_sound] runs over
+    [in_main_port_fields M]. *)
+Local Lemma main_pf_type_search_sound {P : EncParams} (pfs : list (port_field P)) (t : nat) :
+  main_pf_type_search P pfs = Some t ->
+  exists pf, In pf pfs /\ pf_flag pf = true /\ pf_type pf = t.
+Proof.
+  induction pfs as [| pf rest IH]; intros H.
+  { (* [pfs = nil]: [main_pf_type_search P nil = None]. *)
+    simpl in H.
+    discriminate H. }
+  { (* [pfs = pf :: rest]. *)
+    simpl in H.
+    destruct (pf_flag pf) eqn:Hflag.
+    { (* [pf_flag pf = true]: the result is [pf_type pf]. *)
+      injection H as Ht.
+      subst t.
+      exists pf.
+      split.
+      { left. reflexivity. }
+      { split.
+        { exact Hflag. }
+        { reflexivity. } } }
+    { (* [pf_flag pf = false]: the result came from [rest]. *)
+      apply IH in H.
+      destruct H as [pf' Hpf'].
+      destruct Hpf' as [Hin Hrest].
+      destruct Hrest as [Hflag' Hty'].
+      exists pf'.
+      split.
+      { right. exact Hin. }
+      { split.
+        { exact Hflag'. }
+        { exact Hty'. } } } }
+Qed.
+
+(** [agent_type_residual_sound]: if [agent_type_residual M a] recovers a type
+    [Some t], then there is a **connected** main port field ([pf_flag =
+    true]) among all allocated agents' main port fields ([in_main_port_fields
+    M]) whose [pf_type] is [t]. This certifies that the residual-case type is
+    grounded in the memory: it is the [pf_type] retained in a connected
+    main-port field (the type of the agent on the other end of that main
+    port). (The lemma does not assert that [t] is the type of the agent at
+    address [a] — that requires the caller's context, which guarantees the
+    target is referenced only through that main port field.) *)
+Lemma agent_type_residual_sound {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) (t : nat) :
+  agent_type_residual M a = Some t ->
+  exists pf, In pf (in_main_port_fields M) /\ pf_flag pf = true /\ pf_type pf = t.
+Proof.
+  intros H.
+  unfold agent_type_residual in H.
+  apply main_pf_type_search_sound in H.
+  exact H.
+Qed.
+
+(**************************************************************************)
+(** ** Equivalence (M1): the asymmetric aux-only scan coincides with the old
+     all-fields scan on valid agent addresses *)
+
+(** The asymmetric encoding drops [pf_addr] from the main port, so the
+    address-keyed scan ([agent_type]) is restricted to aux fields
+    ([in_aux_port_fields]). This section proves that restriction is
+    **behavior-preserving**: for any valid agent address [a] ([0 < a]), the
+    aux-only scan recovers the same type as the old, symmetric all-fields
+    scan ([agent_type_old]). The reason is that a main port field always
+    reads back [pf_addr = 0] ([agent_pf_main_addr_zero]), so for [0 < a] it
+    never matches the address scan and can be dropped from the pool without
+    changing the first match. *)
+
+(* Per-agent port-field lists: [pf_aux] is the asymmetric aux-only list
+   (indices [1 .. r]); [pf_all] is the old symmetric list (indices [0 .. r]).
+   [pf_all] is [pf_aux] with the main field (index 0) prepended
+   ([pf_all_eq_map]). *)
+Local Definition pf_aux (P : EncParams) (m : mem nat) (W k o r : nat) : list (port_field P) :=
+  map (fun j => agent_pf m W P k o (S j)) (range_lt r).
+Local Definition pf_all (P : EncParams) (m : mem nat) (W k o r : nat) : list (port_field P) :=
+  map (fun j => agent_pf m W P k o j) (range_lt (r + 1)).
+
+(* [agent_pf_main_addr_zero]: the main port field (index 0) always reads back
+   [pf_addr = 0] — the asymmetric encoding does not store the address on the
+   main port. *)
+Local Lemma agent_pf_main_addr_zero {P : EncParams} (m : mem nat) (W k o : nat) :
+  pf_addr (agent_pf m W P k o 0) = 0.
+Proof.
+  unfold agent_pf, unpack_pf_main.
+  simpl.
+  reflexivity.
+Qed.
+
+(* [pf_all_eq_map]: the old per-agent list (indices [0 .. r]) is the aux list
+   (indices [1 .. r]) with the main field (index 0) prepended. *)
+Local Lemma pf_all_eq_map {P : EncParams} (m : mem nat) (W k o r : nat) :
+  pf_all P m W k o r = (agent_pf m W P k o 0) :: pf_aux P m W k o r.
+Proof.
+  unfold pf_all, pf_aux.
+  induction r as [|jr IH].
+  { (* [r = 0]: [map ... (range_lt 1) = [agent_pf ... 0]];
+          [RHS = agent_pf ... 0 :: map ... nil]. *)
+    change (range_lt (0 + 1)) with (0 :: @nil nat).
+    change (range_lt 0) with (@nil nat).
+    change (map (fun j => agent_pf m W P k o j) (0 :: @nil nat)) with (agent_pf m W P k o 0 :: @nil (port_field P)).
+    change (map (fun j => agent_pf m W P k o (S j)) (@nil nat)) with (@nil (port_field P)).
+    reflexivity. }
+  { (* [r = S jr]. *)
+    rewrite Nat.add_1_r.
+    change (range_lt (S (S jr))) with (range_lt (S jr) ++ (S jr) :: @nil nat).
+    rewrite map_app.
+    change (map (fun j => agent_pf m W P k o j) ((S jr) :: @nil nat)) with (agent_pf m W P k o (S jr) :: @nil (port_field P)).
+    rewrite Nat.add_1_r in IH.
+    rewrite IH.
+    change (range_lt (S jr)) with (range_lt jr ++ jr :: @nil nat).
+    rewrite map_app.
+    change (map (fun j => agent_pf m W P k o (S j)) (jr :: @nil nat)) with (agent_pf m W P k o (S jr) :: @nil (port_field P)).
+    change (((agent_pf m W P k o 0) :: map (fun j => agent_pf m W P k o (S j)) (range_lt jr)) ++ (agent_pf m W P k o (S jr) :: @nil (port_field P)))
+           with ((agent_pf m W P k o 0) :: (map (fun j => agent_pf m W P k o (S j)) (range_lt jr) ++ (agent_pf m W P k o (S jr) :: @nil (port_field P)))).
+    reflexivity. }
+Qed.
+
+(* [agent_type_search_skip]: if the head port field does not reference [a]
+   ([pf_addr <> a]), the address scan skips it — the result is the scan of the
+   tail. (It need not be disconnected: a disconnected field also has
+   [pf_flag = false], so the guard [pf_flag && eqb (pf_addr) a] is false
+   either way.) *)
+Local Lemma agent_type_search_skip {P : EncParams} (pf : port_field P) (xs : list (port_field P)) (a : nat) :
+  pf_addr pf <> a ->
+  agent_type_search P (pf :: xs) a = agent_type_search P xs a.
+Proof.
+  intros Hneq.
+  simpl.
+  assert (Heqb : Nat.eqb (pf_addr pf) a = false).
+  { apply Nat.eqb_neq. exact Hneq. }
+  rewrite Heqb.
+  rewrite Bool.andb_false_r.
+  simpl.
+  reflexivity.
+Qed.
+
+(* [agent_type_search_app]: scanning [xs ++ ys] is the same as scanning [xs]
+   first and, on [None], scanning [ys]. This is the induction principle that
+   lets [drop_main_search] peel off one agent's aux block at a time. *)
+Local Lemma agent_type_search_app {P : EncParams} (xs ys : list (port_field P)) (a : nat) :
+  agent_type_search P (xs ++ ys) a
+  = match agent_type_search P xs a with
+    | Some t => Some t
+    | None => agent_type_search P ys a
+    end.
+Proof.
+  induction xs as [|x xs' IH]; simpl.
+  { (* [xs = nil]. *)
+    reflexivity. }
+  { (* [xs = x :: xs']. *)
+    change (agent_type_search P ((x :: xs') ++ ys) a) with (agent_type_search P (x :: (xs' ++ ys)) a).
+    simpl.
+    destruct (pf_flag x) eqn:Hflag; destruct (Nat.eqb (pf_addr x) a) eqn:Heqb.
+    { (* guard true ([pf_flag = true /\ eqb = true]): both sides are
+          [Some (pf_type x)]. *)
+      simpl.
+      reflexivity. }
+    { (* guard false ([pf_flag = true /\ eqb = false]): LHS is the scan of
+          [xs' ++ ys]. *)
+      simpl.
+      rewrite IH.
+      reflexivity. }
+    { (* guard false ([pf_flag = false /\ eqb = true]). *)
+      simpl.
+      rewrite IH.
+      reflexivity. }
+    { (* guard false ([pf_flag = false /\ eqb = false]). *)
+      simpl.
+      rewrite IH.
+      reflexivity. } }
+Qed.
+
+(* [drop_main_search]: for [0 < a], scanning the old all-fields pool (each
+   agent contributes [main :: aux]) gives the same result as scanning the
+   aux-only pool (each agent contributes [aux]): the main fields never match
+   (their [pf_addr] is 0), so dropping them does not change the first match. *)
+Local Lemma drop_main_search {P : EncParams} (m : mem nat) (W : nat)
+    (agents : list (nat * nat * nat)) (a : nat) :
+  0 < a ->
+  agent_type_search P (flat_map (fun p => pf_all P m W (snd (fst p)) (fst (fst p)) (snd p)) agents) a
+  = agent_type_search P (flat_map (fun p => pf_aux P m W (snd (fst p)) (fst (fst p)) (snd p)) agents) a.
+Proof.
+  induction agents as [|p rest IH]; intros Hpos.
+  { (* [agents = nil]: both sides scan [nil]. *)
+    simpl.
+    reflexivity. }
+  { (* [agents = p :: rest]. *)
+    set (k := snd (fst p)).
+    set (o := fst (fst p)).
+    set (r := snd p).
+    change (flat_map (fun p0 => pf_all P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) (p :: rest))
+           with (pf_all P m W k o r ++ flat_map (fun p0 => pf_all P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) rest).
+    change (flat_map (fun p0 => pf_aux P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) (p :: rest))
+           with (pf_aux P m W k o r ++ flat_map (fun p0 => pf_aux P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) rest).
+    rewrite (pf_all_eq_map m W k o r).
+    change (((agent_pf m W P k o 0) :: pf_aux P m W k o r) ++ flat_map (fun p0 => pf_all P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) rest)
+           with ((agent_pf m W P k o 0) :: (pf_aux P m W k o r ++ flat_map (fun p0 => pf_all P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) rest)).
+    assert (Haddr : pf_addr (agent_pf m W P k o 0) <> a).
+    { (* [pf_addr (agent_pf ... 0) = 0] and [0 < a], so [0 <> a]. *)
+      intro Heq.
+      rewrite agent_pf_main_addr_zero in Heq.
+      rewrite <- Heq in Hpos.
+      apply Nat.lt_irrefl in Hpos.
+      exact Hpos. }
+    rewrite (agent_type_search_skip (agent_pf m W P k o 0)
+             (pf_aux P m W k o r ++ flat_map (fun p0 => pf_all P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) rest) a Haddr).
+    assert (Hlhs : agent_type_search P (pf_aux P m W k o r ++ flat_map (fun p0 => pf_all P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) rest) a
+             = match agent_type_search P (pf_aux P m W k o r) a with
+               | Some t => Some t
+               | None => agent_type_search P (flat_map (fun p0 => pf_all P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) rest) a
+               end).
+    { exact (agent_type_search_app (pf_aux P m W k o r)
+             (flat_map (fun p0 => pf_all P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) rest) a). }
+    assert (Hrhs : agent_type_search P (pf_aux P m W k o r ++ flat_map (fun p0 => pf_aux P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) rest) a
+             = match agent_type_search P (pf_aux P m W k o r) a with
+               | Some t => Some t
+               | None => agent_type_search P (flat_map (fun p0 => pf_aux P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) rest) a
+               end).
+    { exact (agent_type_search_app (pf_aux P m W k o r)
+             (flat_map (fun p0 => pf_aux P m W (snd (fst p0)) (fst (fst p0)) (snd p0)) rest) a). }
+    rewrite Hlhs, Hrhs.
+    destruct (agent_type_search P (pf_aux P m W k o r) a) as [t | ].
+    { (* The agent's own aux block already matches: both sides agree. *)
+      reflexivity. }
+    { (* No match in the agent's aux block: both sides reduce to the scan of
+          [rest], which agree by the IH. *)
+      rewrite IH.
+      - reflexivity.
+      - exact Hpos. } }
+Qed.
+
+(** [agent_type_equiv] (M1): on any memory, for any **valid agent address**
+    [a] ([0 < a] — word 0 is reserved), the asymmetric type recovery
+    ([agent_type], the aux-only scan) recovers the same type as the old,
+    symmetric all-fields scan ([agent_type_old]). The main port fields never
+    match the address scan (their [pf_addr] reads back as [0]), so restricting
+    the scan to aux fields is behavior-preserving. This certifies that the
+    asymmetric encoding (S0.3) does not change the type recovered for any
+    agent the reducer actually loads. *)
+Lemma agent_type_equiv {P : EncParams} {L : Layout} (M : Memory P L) (a : nat) :
+  0 < a -> agent_type M a = agent_type_old M a.
+Proof.
+  intros Hpos.
+  unfold agent_type, agent_type_old.
+  change (in_aux_port_fields M) with (flat_map (fun p => pf_aux P (mem_in M) (in_word_width L) (snd (fst p)) (fst (fst p)) (snd p)) (in_alloc M)).
+  change (in_port_fields M) with (flat_map (fun p => pf_all P (mem_in M) (in_word_width L) (snd (fst p)) (fst (fst p)) (snd p)) (in_alloc M)).
+  (* The two sides differ only in the pool scanned: [pf_aux] vs [pf_all].
+     By [drop_main_search], the search over the all-fields pool equals the
+     search over the aux-only pool for [0 < a]. Rewrite the RHS to the LHS. *)
+  assert (Hsearch : agent_type_search P (flat_map (fun p => pf_all P (mem_in M) (in_word_width L) (snd (fst p)) (fst (fst p)) (snd p)) (in_alloc M)) a
+             = agent_type_search P (flat_map (fun p => pf_aux P (mem_in M) (in_word_width L) (snd (fst p)) (fst (fst p)) (snd p)) (in_alloc M)) a).
+  { apply drop_main_search.
+    exact Hpos. }
+  rewrite Hsearch.
+  reflexivity.
 Qed.
 
 (**************************************************************************)

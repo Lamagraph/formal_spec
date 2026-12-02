@@ -158,13 +158,33 @@ Definition rd_load_pair {P : EncParams} {L : Layout} (M : Memory P L) : option (
   ap_pop M.
 
 (** [rd_load_agents M c] is **phase 2 — load both agents**: it recovers the
-    (encoded) types of the two agents named by the active-pair record [c] (via
-    [agent_type], B1). It returns [Some (t1, t2)] when both types are
-    recoverable, else [None] (a stale / malformed pair — the step discards it). *)
+    (encoded) types of the two agents named by the active-pair record [c]. For
+    each agent it tries the **common case** ([agent_type], the address-keyed
+    scan over aux port fields + the isolated-agent-types table) first, and
+    falls back to the **residual case** ([agent_type_residual], the [pf_type]
+    retained in a connected main port field) when the common case returns
+    [None]. It returns [Some (t1, t2)] when both types are recoverable, else
+    [None] (a stale / malformed pair — the step discards it). *)
 Definition rd_load_agents {P : EncParams} {L : Layout} (M : Memory P L) (c : ap_cell P) : option (nat * nat) :=
-  match agent_type M (ap_va1 c), agent_type M (ap_va2 c) with
-  | Some t1, Some t2 => Some (t1, t2)
-  | _, _             => None
+  let t1 := agent_type M (ap_va1 c) in
+  let t2 := agent_type M (ap_va2 c) in
+  match t1, t2 with
+  | Some t1', Some t2' => Some (t1', t2')
+  | None, Some t2' =>
+      match agent_type_residual M (ap_va1 c) with
+      | Some t1' => Some (t1', t2')
+      | None => None
+      end
+  | Some t1', None =>
+      match agent_type_residual M (ap_va2 c) with
+      | Some t2' => Some (t1', t2')
+      | None => None
+      end
+  | None, None =>
+      match agent_type_residual M (ap_va1 c), agent_type_residual M (ap_va2 c) with
+      | Some t1', Some t2' => Some (t1', t2')
+      | _, _ => None
+      end
   end.
 
 (** [rd_apply_rule A cfg t1 t2] is **phase 3 — apply rule**: it decodes the two
@@ -225,15 +245,20 @@ Qed.
 
 (** [rd_load_agents_sound]: if [rd_load_agents M c = Some (t1, t2)], then the
     (encoded) type of the first agent is [t1] and the (encoded) type of the
-    second agent is [t2] — i.e. [agent_type M (ap_va1 c) = Some t1] and
-    [agent_type M (ap_va2 c) = Some t2]. This is the soundness property of the
-    load-agents phase. *)
+    second agent is [t2] — each recovered by the **common case**
+    ([agent_type]) or the **residual case** ([agent_type_residual]):
+    [agent_type M (ap_va1 c) = Some t1 \/ agent_type_residual M (ap_va1 c) =
+    Some t1] and [agent_type M (ap_va2 c) = Some t2 \/ agent_type_residual M
+    (ap_va2 c) = Some t2]. This is the soundness property of the load-agents
+    phase. *)
 Lemma rd_load_agents_sound {P : EncParams} {L : Layout} (M : Memory P L) (c : ap_cell P) (t1 t2 : nat) :
   rd_load_agents M c = Some (t1, t2) ->
-  agent_type M (ap_va1 c) = Some t1 /\ agent_type M (ap_va2 c) = Some t2.
+  (agent_type M (ap_va1 c) = Some t1 \/ agent_type_residual M (ap_va1 c) = Some t1)
+  /\ (agent_type M (ap_va2 c) = Some t2 \/ agent_type_residual M (ap_va2 c) = Some t2).
 Proof.
   intro H.
   unfold rd_load_agents in H.
+  simpl in H.
   destruct (agent_type M (ap_va1 c)) as [t1' | ].
   - (* [agent_type M (ap_va1 c) = Some t1']. *)
     destruct (agent_type M (ap_va2 c)) as [t2' | ].
@@ -241,15 +266,56 @@ Proof.
       simpl in H.
       injection H as H1 H2.
       subst t1 t2.
-      split; reflexivity.
-    + (* Second agent [None]: the match reduces to [None], contradicting
-         [Some (t1, t2)]. *)
-      simpl in H.
-      discriminate H.
-  - (* First agent [None]: the match reduces to [None], contradicting
-       [Some (t1, t2)]. *)
-    simpl in H.
-    discriminate H.
+      split.
+      { left. reflexivity. }
+      { left. reflexivity. }
+    + (* Second agent [None]: fall back to the residual case for agent 2. *)
+      destruct (agent_type_residual M (ap_va2 c)) as [t2'' | ].
+      * (* Residual [Some t2'']: the match reduces to [Some (t1', t2'')]. *)
+        simpl in H.
+        injection H as H1 H2.
+        subst t1 t2.
+        split.
+        { left. reflexivity. }
+        { right. reflexivity. }
+      * (* Residual [None]: the match reduces to [None], contradicting
+            [Some (t1, t2)]. *)
+        simpl in H.
+        discriminate H.
+  - (* First agent [None]: fall back to the residual case for agent 1. *)
+    destruct (agent_type M (ap_va2 c)) as [t2' | ].
+    + (* Second agent [Some t2']: fall back to the residual case for agent 1. *)
+      destruct (agent_type_residual M (ap_va1 c)) as [t1'' | ].
+      * (* Residual [Some t1'']: the match reduces to [Some (t1'', t2')]. *)
+        simpl in H.
+        injection H as H1 H2.
+        subst t1 t2.
+        split.
+        { right. reflexivity. }
+        { left. reflexivity. }
+      * (* Residual [None]: the match reduces to [None], contradicting
+            [Some (t1, t2)]. *)
+        simpl in H.
+        discriminate H.
+    + (* Both [None]: fall back to the residual case for both agents. *)
+      destruct (agent_type_residual M (ap_va1 c)) as [t1'' | ].
+      * (* Agent 1 residual [Some t1'']. *)
+        destruct (agent_type_residual M (ap_va2 c)) as [t2'' | ].
+        ** (* Both residuals [Some]: the match reduces to [Some (t1'', t2'')]. *)
+           simpl in H.
+           injection H as H1 H2.
+           subst t1 t2.
+           split.
+           { right. reflexivity. }
+           { right. reflexivity. }
+        ** (* Agent 2 residual [None]: the match reduces to [None],
+               contradicting [Some (t1, t2)]. *)
+           simpl in H.
+           discriminate H.
+      * (* Agent 1 residual [None]: the match reduces to [None],
+            contradicting [Some (t1, t2)]. *)
+        simpl in H.
+        discriminate H.
 Qed.
 
 (** [rd_apply_rule_sound]: if [rd_apply_rule A cfg t1 t2 = Some r], then the
