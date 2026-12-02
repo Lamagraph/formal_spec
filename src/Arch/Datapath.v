@@ -7,9 +7,11 @@
  * applies one rule per (multi-cycle) reduction. It depends on [Memory] (the
  * memory model and the [agent_type] lookup), [Control] (the active-pairs
  * stack, via [ap_pop]), [Bram] (the [mem_update] primitive),
- * [LamaGraph.INet.Agent] (the [System] rule table and the [Rule] type), and
- * [Channel] (the [transfer_cycles] cycle accounting). The channel abstraction
- * (the communication link between two components) lives in [Channel].
+ * [LamaGraph.INet.Agent] (the [System] rule table and the [Rule] type),
+ * [Channel] (the [transfer_cycles] cycle accounting), and
+ * [LamaGraph.Arch.Util] (the shared generic helpers, e.g. the [inb_nat]
+ * boolean membership test). The channel abstraction (the communication link
+ * between two components) lives in [Channel].
  *
  * The reducer is a **multi-cycle step state machine**: one rule application
  * is one (multi-cycle) reduction. A single step ([reduce_step]) proceeds
@@ -57,6 +59,7 @@ Require Import Bram.
 Require Import Memory.
 Require Import Control.
 Require Import Channel.
+Require Import LamaGraph.Arch.Util.
 Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.Net.
 
@@ -429,13 +432,6 @@ Qed.
 
 (* --- Alloc + write the RHS agents --- *)
 
-(* [rep_pf n pf] is the list of [n] copies of [pf]. *)
-Local Fixpoint rep_pf {P : EncParams} (n : nat) (pf : port_field P) : list (port_field P) :=
-  match n with
-  | 0 => nil
-  | S n' => pf :: rep_pf n' pf
-  end.
-
 (** [alloc_write_rhs cfg M agents] allocates a word run for each RHS agent in
     [agents] (in list order) and writes it (payload [rc_data cfg α], port
     fields all free — a well-formed placeholder). Returns [None] on IN OOM. *)
@@ -450,7 +446,7 @@ Local Fixpoint alloc_write_rhs {P : EncParams} {L : Layout} (A : Type)
       | None => None
       | Some M' =>
           let s := match in_alloc M' with (s, _, _) :: _ => s | nil => 0 end in
-          let pfs := rep_pf (r + 1) (mkPortField false 0 0 0) in
+          let pfs := List.repeat (mkPortField false 0 0 0) (r + 1) in
           let M'' := agent_write M' s k r (rc_data cfg α) pfs in
           alloc_write_rhs A cfg M'' rest
       end
@@ -586,7 +582,7 @@ Proof.
         - exact Hwf.
         - exact HW.
         - exact Halloc. }
-      set (M2 := agent_write M1 (match in_alloc M1 with nil => 0 | (s, _, _) :: _ => s end) (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α) (rc_data cfg α) (rep_pf (sys_arity (rc_sys cfg) α + 1) (mkPortField false 0 0 0))).
+      set (M2 := agent_write M1 (match in_alloc M1 with nil => 0 | (s, _, _) :: _ => s end) (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α) (rc_data cfg α) (List.repeat (mkPortField false 0 0 0) (sys_arity (rc_sys cfg) α + 1))).
       assert (Hm2 : in_wf M2).
       { apply agent_write_wf.
         exact Hm1. }
@@ -692,7 +688,7 @@ Proof.
           split; reflexivity. }
         { cbn in Halloc.
           inversion Halloc. } }
-      set (M2 := agent_write M1 (match in_alloc M1 with (s, _, _) :: _ => s | nil => 0 end) (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α) (rc_data cfg α) (rep_pf (sys_arity (rc_sys cfg) α + 1) (mkPortField false 0 0 0))).
+      set (M2 := agent_write M1 (match in_alloc M1 with (s, _, _) :: _ => s | nil => 0 end) (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α) (rc_data cfg α) (List.repeat (mkPortField false 0 0 0) (sys_arity (rc_sys cfg) α + 1))).
       (* [agent_write] touches only [mem_in]. *)
       assert (Hfields2 : mem_wires M1 = mem_wires M2 /\ wires_free M1 = wires_free M2).
       { split.
@@ -2326,7 +2322,7 @@ Proof.
       cbn in H.
       set (M'' := agent_write M1 (match in_alloc M1 with (s, _, _) :: _ => s | nil => 0 end)
                           (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α)
-                          (rc_data cfg α) (rep_pf ((sys_arity (rc_sys cfg) α) + 1) (mkPortField false 0 0 0))) in *.
+                          (rc_data cfg α) (List.repeat (mkPortField false 0 0 0) ((sys_arity (rc_sys cfg) α) + 1))) in *.
       cbn in H.
       (* H : alloc_write_rhs A cfg M'' rest = Some M'. *)
       pose proof (IH M'' M' H) as Ha3.
@@ -3003,7 +2999,7 @@ Proof.
       cbn in H.
       set (M'' := agent_write M1 (match in_alloc M1 with (s, _, _) :: _ => s | nil => 0 end)
                           (rc_k cfg (tc_enc (rc_codec cfg) α)) (sys_arity (rc_sys cfg) α)
-                          (rc_data cfg α) (rep_pf ((sys_arity (rc_sys cfg) α) + 1) (mkPortField false 0 0 0))) in *.
+                          (rc_data cfg α) (List.repeat (mkPortField false 0 0 0) ((sys_arity (rc_sys cfg) α) + 1))) in *.
       (* H : alloc_write_rhs A cfg M'' rest = Some M'. *)
       pose proof (IH M'' M' H) as Ht3.
       (* types_free M'' = types_free M1 (agent_write threads types_free). *)

@@ -30,9 +30,10 @@
  * phase's first-transfer index).
  *
  * This module sits in the [Arch] layer and depends on [ClockDomain] (the
- * clock-domain abstraction) and [Datapath] (the phase/transfer definitions and
- * the cycle accounting); it never depends on [INet] except for the [Rule] /
- * [Net] shapes that name the RHS agents and wires.
+ * clock-domain abstraction), [Datapath] (the phase/transfer definitions and
+ * the cycle accounting), and [LamaGraph.Arch.Util] (the shared prefix-sum and
+ * list-sum helpers [transfer_start] and friends); it never depends on [INet]
+ * except for the [Rule] / [Net] shapes that name the RHS agents and wires.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -43,6 +44,7 @@ Require Import ClockDomain.
 Require Import Channel.
 Require Import Datapath.
 Require Import Memory.
+Require Import LamaGraph.Arch.Util.
 Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.Net.
 
@@ -137,18 +139,10 @@ Definition step_schedule {P : EncParams} {L : Layout} (A : Type) (cfg : ReducerC
 (**************************************************************************)
 (** ** The transfer-timeline clock domain *)
 
-(* [transfer_start l i] is the **prefix sum** of the cycle list [l] up to
-   (but not including) index [i]: the total cycles of the first [i] transfers.
-   It is [0] for [i = 0] and for an empty list, and [h + transfer_start t i']
-   for [h :: t] at [S i']. For [i >= length l] it is the total [list_sum l]. *)
-Fixpoint transfer_start (l : list nat) (i : nat) : nat :=
-  match l with
-  | nil => 0
-  | h :: t => match i with
-             | 0 => 0
-             | S i' => h + transfer_start t i'
-             end
-  end.
+(* The prefix-sum helper [transfer_start] (and its lemmas,
+   [transfer_start_sum] / [transfer_start_le_sum] / [transfer_start_const] /
+   [transfer_start_step] / [transfer_start_strict]) now lives in
+   [LamaGraph.Arch.Util] — the shared [Arch]-layer helper module. *)
 
 (** [phase_first_transfer_index cfg M c t1 t2 r ph] is the index (in the full
     transfer list [step_transfer_sizes]) of the **first transfer** of the phase
@@ -189,147 +183,11 @@ Definition step_dom_ticks {P : EncParams} {L : Layout} (A : Type) (cfg : Reducer
   let l := step_transfer_cycle_list A cfg ch M c t1 t2 r in
   transfer_start l i + (i - min i (length l)).
 
-(* ------------------------------------------------------------------ *)
-(* Prefix-sum and list helpers (used by the clock-domain and schedule proofs) *)
-
-(* [Forall_map_pos]: if every [f x] is positive, then every element of
-   [map f l] is positive. *)
-Local Lemma Forall_map_pos {A} (f : A -> nat) (l : list A) (Hf : forall x, f x > 0) :
-  Forall (fun x => x > 0) (map f l).
-Proof.
-  induction l as [|x l IHL]; simpl.
-  - constructor.
-  - constructor. apply Hf. apply IHL.
-Qed.
-
-(* [list_sum_firstn_le]: the sum of a prefix is at most the sum of the whole
-   list. *)
-Local Lemma list_sum_firstn_le (l : list nat) (i : nat) :
-  list_sum (firstn i l) <= list_sum l.
-Proof.
-  generalize dependent l.
-  induction i as [|i IHi]; intro l; simpl.
-  - lia.
-  - destruct l as [|h t]; simpl.
-    + lia.
-    + cbn.
-      assert (Hih : list_sum (firstn i t) <= list_sum t).
-      { apply IHi. }
-      lia.
-Qed.
-
-(* [transfer_start_sum]: the prefix sum up to [i] is the sum of the first [i]
-   elements. *)
-Local Lemma transfer_start_sum (l : list nat) (i : nat) :
-  transfer_start l i = list_sum (firstn i l).
-Proof.
-  generalize dependent l.
-  induction i as [|i IHi]; intro l; simpl.
-  - destruct l as [|h t]; simpl.
-    + reflexivity.
-    + reflexivity.
-  - destruct l as [|h t]; simpl.
-    + reflexivity.
-    + rewrite (IHi t).
-      cbn.
-      reflexivity.
-Qed.
-
-(* [firstn_nil]: any prefix of the empty list is empty. *)
-Local Lemma firstn_nil {A} (n : nat) : firstn n (nil : list A) = nil.
-Proof.
-  induction n; simpl.
-  - reflexivity.
-  - reflexivity.
-Qed.
-
-(* [transfer_start_le_sum]: the prefix sum is at most the total sum. *)
-Local Lemma transfer_start_le_sum (l : list nat) (i : nat) :
-  transfer_start l i <= list_sum l.
-Proof.
-  rewrite transfer_start_sum.
-  apply list_sum_firstn_le.
-Qed.
-
-(* [transfer_start_const]: past the end of the list, the prefix sum is the
-   total. *)
-Local Lemma transfer_start_const (l : list nat) (i : nat) :
-  length l <= i -> transfer_start l i = list_sum l.
-Proof.
-  intro Hli.
-  rewrite transfer_start_sum.
-  assert (Hf : firstn i l = l).
-  { apply firstn_all2. assumption. }
-  rewrite Hf.
-  reflexivity.
-Qed.
-
-(* [transfer_start_step]: stepping one index forward (within the list) adds the
-   element at that position. Proved by induction on the list, avoiding the
-   prefix-splitting machinery. *)
-Local Lemma transfer_start_step (l : list nat) (i : nat) :
-  i < length l -> transfer_start l (S i) = transfer_start l i + nth i l 0.
-Proof.
-  generalize dependent i.
-  induction l as [|h t IHL]; intro i; simpl.
-  - intro Hil. lia.
-  - intro Hil.
-    destruct i as [|i].
-    + (* i = 0: transfer_start (h::t) 1 = h + transfer_start t 0 = h, and
-         transfer_start (h::t) 0 + nth 0 (h::t) 0 = 0 + h = h. *)
-      cbn.
-      assert (Ht0 : transfer_start t 0 = 0).
-      { cbn. destruct t. reflexivity. reflexivity. }
-      rewrite Ht0.
-      lia.
-    + (* i = S i *)
-      cbn.
-      assert (Hil' : i < length t).
-      { lia. }
-      rewrite (IHL i Hil').
-      lia.
-Qed.
-
-(* [nth_pos]: the [i]-th element of [l] is positive (when [i < length l] and
-   all elements are positive). *)
-Local Lemma nth_pos (l : list nat) (i : nat) (Hpos : Forall (fun x => x > 0) l) (Hil : i < length l) :
-  nth i l 0 > 0.
-Proof.
-  rewrite (@Forall_nth nat (fun x => x > 0) l) in Hpos.
-  apply Hpos.
-  assumption.
-Qed.
-
-(* [transfer_start_strict]: within the list, the prefix sum is strictly
-   increasing when all elements are positive. *)
-Local Lemma transfer_start_strict (l : list nat) (i i' : nat)
-    (Hpos : Forall (fun x => x > 0) l) (Hii' : i < i') (Hi'n : i' <= length l) :
-  transfer_start l i < transfer_start l i'.
-Proof.
-  induction i' as [|i' IHi']; simpl.
-  - lia.
-  - assert (Hi'n' : i' < length l).
-    { lia. }
-    assert (Hstep : transfer_start l (S i') = transfer_start l i' + nth i' l 0).
-    { apply transfer_start_step. assumption. }
-    rewrite Hstep.
-    assert (Hnpos : nth i' l 0 > 0).
-    { apply nth_pos. assumption. assumption. }
-    destruct (Nat.eq_dec i i') as [Heq | Hne].
-    + (* i = i' *)
-      subst i.
-      lia.
-    + (* i <> i'; with i <= i' this gives i < i' *)
-      assert (Hlt : i < i').
-      { lia. }
-      assert (H1 : transfer_start l i < transfer_start l i').
-      {
-        apply IHi'.
-        - assumption.
-        - lia.
-      }
-      lia.
-Qed.
+(* The prefix-sum and list-sum helpers ([Forall_map_pos], [list_sum_firstn_le],
+   [transfer_start_sum], [firstn_nil], [transfer_start_le_sum],
+   [transfer_start_const], [transfer_start_step], [nth_pos],
+   [transfer_start_strict]) now live in [LamaGraph.Arch.Util] — the shared
+   [Arch]-layer helper module. *)
 
 (* [step_dom_mono]: the tick function [step_dom_ticks] is strictly increasing.
     Within the transfer range ([i < length l]) the strictness comes from every
@@ -457,15 +315,6 @@ Proof.
   - lia.
   - lia.
   - lia.
-Qed.
-
-(* [list_sum_map_app]: the sum of [map f] over a concatenation splits over the
-   concatenation. *)
-Local Lemma list_sum_map_app {A} (f : A -> nat) (l1 l2 : list A) :
-  list_sum (map f (l1 ++ l2)) = list_sum (map f l1) + list_sum (map f l2).
-Proof.
-  rewrite map_app, list_sum_app.
-  reflexivity.
 Qed.
 
 (* [step_transfer_sizes_partition]: the full transfer-size list is the

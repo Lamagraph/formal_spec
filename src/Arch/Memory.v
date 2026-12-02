@@ -9,8 +9,12 @@
  * region.
  *
  * This module sits in the [Arch] layer of the {@ docs/design.md} layout: it
- * depends on [LamaGraph.Arch.Bram] (same layer) and Stdlib, and **never on
- * [INet]** (the dependency direction is acyclic and points downward).
+ * depends on [LamaGraph.Arch.Bram] and [LamaGraph.Arch.Util] (same layer) and
+ * Stdlib, and **never on [INet]** (the dependency direction is acyclic and
+ * points downward). The [Util] dependency supplies the shared generic
+ * nat/bit/list facts (the bit-arithmetic helpers, the [range_lt] /
+ * [inb_nat] / [list_elemb] / [list_remove] primitives, and the
+ * [div_mod_shift] / [mod_mod_pow2] identities).
  *
  * **The bit primitives** that the agent-encoding field layout builds on: the
  * IN region is viewed as a stream of bits grouped into [W]-bit words, and
@@ -42,6 +46,7 @@ Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Lists.List.
 Require Import Bram.
+Require Import LamaGraph.Arch.Util.
 
 (* [Stdlib.Arith.PeanoNat] opens [nat_scope], and [Stdlib.micromega.Lia] opens
    [Z_scope]. We reopen [nat_scope] explicitly, *after* the imports, so that the
@@ -130,210 +135,12 @@ Fixpoint bits_set (m : mem nat) (W : nat) (start : nat) (len : nat) (v : nat) : 
 (**************************************************************************)
 (** ** Properties of the bit primitives *)
 
-(* ------------------------------------------------------------------ *)
-(* Local proof helpers. These are standard facts about [Nat.testbit]
-   (number-first, index-second), [Nat.setbit] / [Nat.clearbit], and powers of
-   two, used only to discharge the obligations in the bit-primitive lemmas
-   below ([bits_get_range] / [bits_get_bit] / [bits_set_get] /
-   [bits_set_outside] / [bits_set_idem] / [bits_set_range]). They are [Local]
-   because they are proof scaffolding, not part of the module's public API. *)
-
-(* [div2_lt]: halving a number strictly below [2*b] lands strictly below [b].
-   Steps the [testbit_lt] / [testbit_add_pow] inductions down one bit. *)
-Local Lemma div2_lt (a b : nat) : a < 2 * b -> Nat.div2 a < b.
-Proof.
-  intros H.
-  destruct (Nat.Even_Odd_dec a) as [He | Ho].
-  { (* [a] even: [a = 2 * (Nat.div2 a)]. *)
-    rewrite (proj1 (proj1 (Nat.Even_Odd_double a)) He) in H.
-    lia. }
-  { (* [a] odd: [a = 2 * (Nat.div2 a) + 1]. *)
-    rewrite (proj1 (proj2 (Nat.Even_Odd_double a)) Ho) in H.
-    lia. }
-Qed.
-
-(* [div2_add_double]: halving [a + 2*b] is [Nat.div2 a + b] (the even summand
-   [2*b] shifts entirely into the quotient). Used to step
-   [testbit_add_pow] / [testbit_add_pow_low] down one bit. *)
-Local Lemma div2_add_double (a b : nat) : Nat.div2 (a + 2 * b) = Nat.div2 a + b.
-Proof.
-  induction a as [|a' IHa'].
-  { (* [a = 0]: [Nat.div2 (2*b) = b]. [change] keeps [2*b] unreduced so it
-       matches [Nat.div2_double]. *)
-    change (Nat.div2 (2 * b) = b).
-    rewrite Nat.div2_double.
-    reflexivity. }
-  { (* [a = S a']: [S a' + 2*b = S (a' + 2*b)]; step on the parity of [a']. *)
-    change (Nat.div2 (S (a' + 2 * b)) = Nat.div2 (S a') + b).
-    destruct (Nat.Even_Odd_dec a') as [He | Ho].
-    { (* [a'] even: [a' + 2*b] even, and [Nat.div2 (S x) = Nat.div2 x] for
-         even [x] ([Nat.Even_div2]). *)
-      assert (Hex : Nat.Even (a' + 2 * b)).
-      { apply Nat.Even_Even_add.
-        - assumption.
-        - exists b.
-          reflexivity. }
-      rewrite <- (Nat.Even_div2 (a' + 2 * b) Hex).
-      rewrite <- (Nat.Even_div2 a' He).
-      exact IHa'. }
-    { (* [a'] odd: [a' + 2*b] odd, and [Nat.div2 (S x) = S (Nat.div2 x)] for
-         odd [x] ([Nat.Odd_div2]). *)
-      assert (Hox : Nat.Odd (a' + 2 * b)).
-      { apply Nat.Odd_add_l.
-        - assumption.
-        - exists b.
-          reflexivity. }
-      rewrite <- (Nat.Odd_div2 (a' + 2 * b) Hox).
-      rewrite <- (Nat.Odd_div2 a' Ho).
-      change (S (Nat.div2 (a' + 2 * b)) = S (Nat.div2 a' + b)).
-      f_equal.
-      exact IHa'. } }
-Qed.
-
-(* [odd_double_false]: [Nat.odd (2*n) = false] — an even number has its
-   least-significant bit clear. Used by [testbit_add_pow_low] for the
-   [l = 0] (parity) case. *)
-Local Lemma odd_double_false (n : nat) : Nat.odd (2 * n) = false.
-Proof.
-  assert (He : Nat.even (2 * n) = true).
-  { rewrite (Nat.even_mul 2 n).
-    assert (He2 : Nat.even 2 = true).
-    { apply (proj2 (Nat.even_spec 2)).
-      exists 1.
-      reflexivity. }
-    rewrite He2.
-    simpl.
-    reflexivity. }
-  (* [Nat.odd x = negb (Nat.even x)]; expose [Nat.even (2*n)] for the rewrite. *)
-  change (negb (Nat.even (2 * n)) = false).
-  rewrite He.
-  simpl.
-  reflexivity.
-Qed.
-
-(* [testbit_lt]: a number strictly below [2^l] has its [l]-th bit clear. *)
-Local Lemma testbit_lt (a l : nat) : a < 2 ^ l -> Nat.testbit a l = false.
-Proof.
-  revert a.
-  induction l as [|l IHl]; intros a H.
-  { (* [l = 0]: [a < 2^0 = 1], so [a = 0]; bit 0 of 0 is clear. *)
-    destruct a as [|a'].
-    - simpl. reflexivity.
-    - simpl in H.
-      exfalso. lia. }
-  { (* [l = S l]: [a < 2^(S l) = 2 * 2^l]; step down one bit. *)
-    simpl.
-    (* Goal: [Nat.testbit (Nat.div2 a) l = false]. *)
-    change (a < 2 * 2 ^ l) in H.
-    assert (Hdiv : Nat.div2 a < 2 ^ l) by (apply div2_lt; assumption).
-    apply (IHl (Nat.div2 a)).
-    assumption. }
-Qed.
-
-(* [testbit_add_pow]: adding [2^l] to a number strictly below [2^l] sets its
-   [l]-th bit. *)
-Local Lemma testbit_add_pow (a l : nat) : a < 2 ^ l -> Nat.testbit (a + 2 ^ l) l = true.
-Proof.
-  revert a.
-  induction l as [|l IHl]; intros a H.
-  { (* [l = 0]: [a < 2^0 = 1], so [a = 0]; bit 0 of [0 + 1 = 1] is set. *)
-    destruct a as [|a'].
-    - simpl. reflexivity.
-    - simpl in H.
-      exfalso. lia. }
-  { (* [l = S l]: [H : a < 2^(S l)]; step down one bit. *)
-    simpl.
-    (* [simpl] expands [2^(S l)] to [2^l + (2^l + 0)]; restore the compact
-       form so the [div2_add_double] subterm matches. *)
-    change (Nat.testbit (Nat.div2 (a + 2 * 2 ^ l)) l = true).
-    (* [Nat.div2 (a + 2 * 2^l) = Nat.div2 a + 2^l] by [div2_add_double]. *)
-    assert (Hdiv : Nat.div2 (a + 2 * 2 ^ l) = Nat.div2 a + 2 ^ l).
-    { now rewrite (div2_add_double a (2 ^ l)). }
-    rewrite Hdiv.
-    (* Goal: [Nat.testbit (Nat.div2 a + 2^l) l = true]. *)
-    (* [Nat.div2 a < 2^l]: from [a < 2^(S l) = 2 * 2^l] by [div2_lt]. *)
-    assert (Hdivlt : Nat.div2 a < 2 ^ l).
-    { change (a < 2 * 2 ^ l) in H.
-      apply div2_lt.
-      assumption. }
-    apply (IHl (Nat.div2 a)).
-    assumption. }
-Qed.
-
-(* [testbit_add_pow_low]: adding [2^k] to a number strictly below [2^k] leaves
-   every bit *below* [k] unchanged (no carry propagates downward). This is the
-   "no carry into lower bits" fact that [bits_get_bit] uses when the extracted
-   run's top bit is set but the queried bit is lower. *)
-Local Lemma testbit_add_pow_low (a k l : nat) :
-  a < 2 ^ k -> l < k -> Nat.testbit (a + 2 ^ k) l = Nat.testbit a l.
-Proof.
-  revert a l.
-  induction k as [|k IHk]; intros a l H Hlk.
-  { (* [k = 0]: [l < 0] is impossible. *)
-    exfalso. lia. }
-  { (* [k = S k]. *)
-    destruct l as [|l'].
-    { (* [l = 0]: [0 < S k]. Bit 0 is parity; [2^(S k) = 2 * 2^k] is even, so
-         adding it does not change parity. *)
-      (* [Nat.testbit n 0 = Nat.odd n]; keep [2^(S k)] compact so the
-         [Nat.odd_add] subterm matches. *)
-      change (Nat.odd (a + 2 ^ (S k)) = Nat.odd a).
-      rewrite (Nat.odd_add a (2 ^ (S k))).
-      (* Goal: [xorb (Nat.odd a) (Nat.odd (2^(S k))) = Nat.odd a]. *)
-      assert (Hpar : Nat.odd (2 ^ (S k)) = false).
-      { change (Nat.odd (2 * 2 ^ k) = false).
-        exact (odd_double_false (2 ^ k)). }
-      rewrite Hpar.
-      (* [xorb b false = b]; [xorb] is stuck on [Nat.odd a], so case-split. *)
-      destruct (Nat.odd a).
-      - simpl. reflexivity.
-      - simpl. reflexivity. }
-    { (* [l = S l']: [S l' < S k]. Step down one bit. *)
-      simpl.
-      (* [simpl] expands [2^(S k)] to [2^k + (2^k + 0)]; restore the compact
-         form so the [div2_add_double] subterm matches. *)
-      change (Nat.testbit (Nat.div2 (a + 2 * 2 ^ k)) l' = Nat.testbit (Nat.div2 a) l').
-      (* [Nat.div2 (a + 2 * 2^k) = Nat.div2 a + 2^k] by [div2_add_double]. *)
-      assert (Hdiv : Nat.div2 (a + 2 * 2 ^ k) = Nat.div2 a + 2 ^ k).
-      { now rewrite (div2_add_double a (2 ^ k)). }
-      rewrite Hdiv.
-      (* Goal: [Nat.testbit (Nat.div2 a + 2^k) l' = Nat.testbit (Nat.div2 a) l']. *)
-      (* Apply the IH with [a' = Nat.div2 a], [k' = k], [l' = l']. *)
-      apply (IHk (Nat.div2 a) l').
-      { (* [Nat.div2 a < 2^k]: from [a < 2^(S k) = 2 * 2^k]. *)
-        change (a < 2 * 2 ^ k) in H.
-        apply div2_lt.
-        assumption. }
-      { (* [l' < k]: from [S l' < S k]. *)
-        lia. } }
-  }
-Qed.
-
-(* [pow2_pos]: [2^n] is strictly positive for every [n]. Discharges the
-    [c <> 0] side-conditions of [Nat.mod_add] / [Nat.div_add] /
-    [Nat.mod_mul_r] when the modulus or divisor is a power of two. Shared by
-    the bit-primitive lemmas below and the agent-encoding lemmas further
-    down (hoisted here so both sections can reuse it). *)
-Local Lemma pow2_pos (n : nat) : 0 < 2 ^ n.
-Proof.
-  induction n.
-  - simpl. lia.
-  - assert (Hp : 2 ^ S n = 2 * 2 ^ n) by (apply Nat.pow_succ_r; lia).
-    rewrite Hp.
-    apply Nat.mul_pos_pos; [lia | assumption].
-Qed.
-
-(* [pow2_neq_0]: [2^n <> 0] — the [c <> 0] side-condition form of
-    [pow2_pos]. *)
-Local Lemma pow2_neq_0 (n : nat) : 2 ^ n <> 0.
-Proof.
-  intro H0.
-  assert (Hpos : 0 < 2 ^ n) by apply pow2_pos.
-  rewrite H0 in Hpos.
-  lia.
-Qed.
-
-(* ------------------------------------------------------------------ *)
+(* The generic bit-arithmetic proof helpers ([div2_lt], [div2_add_double],
+   [testbit_lt], [testbit_add_pow], [testbit_add_pow_low]) now live in
+   [LamaGraph.Arch.Util] — the shared [Arch]-layer helper module; the
+   bit-primitive lemmas below use them from there. (The former [odd_double_false],
+   [pow2_pos], and [pow2_neq_0] helpers were deleted in favour of the Stdlib
+   facts [Nat.even_mul] / [Nat.pow_lower_bound] / [Nat.pow_nonzero].) *)
 
 (** Extracting zero bits yields zero: [bits_get m W start 0 = 0]. *)
 Lemma bits_get_zero (m : mem nat) (W start : nat) : bits_get m W start 0 = 0.
@@ -544,7 +351,8 @@ Local Lemma mod_pow_succ (v l : nat) :
 Proof.
   rewrite <- Nat.mul_comm.
   assert (H2 : 2 <> 0) by lia.
-  rewrite (Nat.mod_mul_r v (2 ^ l) 2 (pow2_neq_0 l) H2).
+  assert (Hnz : 2 ^ l <> 0) by (apply Nat.pow_nonzero; lia).
+  rewrite (Nat.mod_mul_r v (2 ^ l) 2 Hnz H2).
   rewrite <- (Nat.testbit_spec' v l).
   destruct (Nat.testbit v l).
   { (* [testbit v l = true]: the [l]-th bit contributes [2^l]. *)
@@ -614,7 +422,8 @@ Qed.
     { (* [n = 0]: [0 < 2^W]. *)
       apply (proj1 (Nat.eqb_eq n 0)) in Hq.
       subst n.
-      exact (pow2_pos W). }
+      apply (Nat.pow_lower_bound 2 W).
+      lia. }
     { (* [n <> 0]. *)
       assert (Hne : n <> 0).
       { intro H.
@@ -641,13 +450,6 @@ Qed.
         discriminate Hb. } }
   Qed.
 
-(* [mod_lt]: the remainder of [a mod b] is bounded by [b]. *)
-Local Lemma mod_lt (a b : nat) : 0 < b -> a mod b < b.
-Proof.
-  intro Hb.
-  assert (H : 0 <= a mod b < b) by (apply Nat.mod_bound_pos; [apply Nat.le_0_l | assumption]).
-  exact (proj2 H).
-Qed.
 
 (* [bits_set_agree]: two memories that agree outside the write region
    [start .. start+l-1] produce [bits_set] results that agree everywhere.
@@ -779,8 +581,8 @@ Proof.
     apply (proj1 (Nat.eqb_eq w (i / W))) in Hword.
     subst w.
     assert (Hbit : i mod W < W).
-    { apply mod_lt.
-      assumption. }
+    { apply Nat.mod_upper_bound.
+      lia. }
     destruct b.
     { (* [b = true]: [Nat.setbit (m (i/W)) (i mod W) < 2^W]. *)
       apply (setbit_lt_pow2 (m (i / W)) (i mod W) W).
@@ -866,8 +668,11 @@ Proof.
        by IH. *)
     rewrite (IHl (set_stream_bit m W (start + l) (Nat.testbit v l)) (v mod 2 ^ l)).
     (* [(v mod 2^l) mod 2^l = v mod 2^l] since [v mod 2^l < 2^l]. *)
-    rewrite (Nat.mod_small (v mod 2 ^ l) (2 ^ l)
-                 (mod_lt v (2 ^ l) (pow2_pos l))).
+    assert (Hvl : v mod 2 ^ l < 2 ^ l).
+    { apply Nat.mod_upper_bound.
+      apply Nat.pow_nonzero.
+      lia. }
+    rewrite (Nat.mod_small (v mod 2 ^ l) (2 ^ l) Hvl).
     (* TOP part: the recursive [bits_set m' W start l v'] writes into
        [start .. start+l-1], which excludes [start+l]; so the top bit is
        unchanged by the recursion. *)
@@ -980,8 +785,9 @@ Proof.
     (* The recursive [bits_set ... l (v mod 2^l)] preserves the bound by IH;
        its value premise [v mod 2^l < 2^l] follows from [mod_lt]. *)
     assert (Hvl : v mod 2 ^ l < 2 ^ l).
-    { apply mod_lt.
-      apply pow2_pos. }
+    { apply Nat.mod_upper_bound.
+      apply Nat.pow_nonzero.
+      lia. }
     apply (IHl (set_stream_bit m W (start + l) (Nat.testbit v l)) (v mod 2 ^ l)).
     { assumption. }
     { exact Hvl. }
@@ -1171,110 +977,15 @@ Definition ref_type (P : EncParams) (pf : port_field P) : option nat :=
 (** ** Properties of the agent encoding *)
 
 (* ------------------------------------------------------------------ *)
-(* Local proof helpers. Standard facts about division / modulo by powers
-    of two, about packing a port field into its bit ranges, and about the
-    parity of the packed value; used only to discharge the obligations in
+(* Local proof helpers. The facts about packing a port field into its bit
+    ranges ([pack_form] / [pack_form2]) and about the parity of the packed
+    value ([testbit0_of_pack]); used only to discharge the obligations in
     the lemmas below. They are [Local] because they are proof scaffolding,
-    not part of the module's public API. *)
+    not part of the module's public API. (The generic division / modulo /
+    power-of-two facts these build on now live in [LamaGraph.Arch.Util] or
+    in Stdlib directly.) *)
 
-(* [mul_lt_mono]: strict monotonicity of multiplication in the right
-    argument (positive multiplier). *)
-Local Lemma mul_lt_mono (p x y : nat) : 0 < p -> x < y -> p * x < p * y.
-Proof.
-  intros Hp Hxy.
-  assert (H1 : x + 1 <= y).
-  { lia. }
-  assert (H2 : p * (x + 1) <= p * y).
-  { apply Nat.mul_le_mono_l.
-    assumption. }
-  rewrite Nat.mul_add_distr_l in H2.
-  rewrite Nat.mul_1_r in H2.
-  lia.
-Qed.
 
-(* [mul_lt_cancel]: cancellation of a positive multiplier in a strict
-    inequality. *)
-Local Lemma mul_lt_cancel (b x y : nat) : 0 < b -> b * x < b * y -> x < y.
-Proof.
-  intros Hb H.
-  destruct (Nat.leb_spec y x) as [Hle | Hlt].
-  { (* y <= x: b*y <= b*x, contradicting b*x < b*y. *)
-    exfalso.
-    assert (H2 : b * y <= b * x).
-    { apply Nat.mul_le_mono_l.
-      assumption. }
-    lia. }
-  { (* x < y. *)
-    exact Hlt. }
-Qed.
-
-(* [div_lt_mul]: if [a < b * c] then [a / b < c] (positive divisor). *)
-Local Lemma div_lt_mul (a b c : nat) : 0 < b -> a < b * c -> a / b < c.
-Proof.
-  intros Hb Ha.
-  assert (Hd : a = b * (a / b) + a mod b).
-  { apply Nat.div_mod_eq. }
-  assert (H1 : b * (a / b) < b * c).
-  { (* b*(a/b) <= a < b*c. *)
-    assert (H2 : b * (a / b) <= a).
-    { lia. }
-    lia. }
-  apply (mul_lt_cancel b (a / b) c).
-  { assumption. }
-  { assumption. }
-Qed.
-
-(* [add_mul_lt]: if [a < A] and [b < B] then [a + A * b < A * B]
-    (positive [A]): [b] copies of [A] plus a low part below [A] cannot
-    reach [B] copies of [A]. *)
-Local Lemma add_mul_lt (a A b B : nat) : 0 < A -> a < A -> b < B -> a + A * b < A * B.
-Proof.
-  intros HA Ha Hb.
-  assert (Hb1 : b + 1 <= B).
-  { lia. }
-  assert (H1 : a + A * b < A + A * b).
-  { lia. }
-  assert (H2 : A + A * b = A * (b + 1)).
-  { rewrite Nat.mul_add_distr_l.
-    rewrite Nat.mul_1_r.
-    rewrite Nat.add_comm.
-    reflexivity. }
-  rewrite H2 in H1.
-  assert (H3 : A * (b + 1) <= A * B).
-  { apply Nat.mul_le_mono_l.
-    assumption. }
-  lia.
-Qed.
-
-(* [mod_pow_add]: masking [a + 2^l*port] with [2^l] yields [a] when
-    [a < 2^l] ([2^l*port] is a multiple of [2^l]). The "keep the low [l]
-    bits" step for the address field. *)
-Local Lemma mod_pow_add (a l : nat) (port : nat) :
-  a < 2 ^ l -> (a + 2 ^ l * port) mod 2 ^ l = a.
-Proof.
-  intro H.
-  rewrite (Nat.mul_comm (2 ^ l) port).
-  rewrite (Nat.mod_add a port (2 ^ l) (pow2_neq_0 l)).
-  exact (Nat.mod_small a (2 ^ l) H).
-Qed.
-
-(* [mod_pow_add2]: masking [a + 2^n*addr + 2^(n+l)*port] with [2^n] yields
-    [a] when [a < 2^n] (both [2^n*addr] and [2^(n+l)*port] are multiples of
-    [2^n]). The "keep the low [n] bits" step for the type field. *)
-Local Lemma mod_pow_add2 (a n l : nat) (addr port : nat) :
-  a < 2 ^ n -> (a + 2 ^ n * addr + 2 ^ (n + l) * port) mod 2 ^ n = a.
-Proof.
-  intro H.
-  assert (Hr : 2 ^ (n + l) * port = (2 ^ l * port) * 2 ^ n).
-  { rewrite (Nat.pow_add_r 2 n l).
-    rewrite <- Nat.mul_assoc.
-    apply Nat.mul_comm. }
-  rewrite Hr.
-  rewrite (Nat.mod_add (a + 2 ^ n * addr) (2 ^ l * port) (2 ^ n) (pow2_neq_0 n)).
-  rewrite (Nat.mul_comm (2 ^ n) addr).
-  rewrite (Nat.mod_add a addr (2 ^ n) (pow2_neq_0 n)).
-  exact (Nat.mod_small a (2 ^ n) H).
-Qed.
 
 (* [pack_form]: the packed port-field value
     [f + 2*type + 2^(1+n)*addr + 2^(1+n+l)*port] is
@@ -1319,73 +1030,7 @@ Proof.
   reflexivity.
 Qed.
 
-(* [xorb_false_r]: [xorb b false = b] — dropping the redundant [false]
-    operand of an exclusive-or. The Stdlib ships no such lemma. *)
-Local Lemma xorb_false_r (b : bool) : xorb b false = b.
-Proof.
-  destruct b; simpl; reflexivity.
-Qed.
 
-(* [even_2_1pn]: [2^(1+n)] is even (it is [2 * 2^n]). *)
-Local Lemma even_2_1pn (n : nat) : Nat.even (2 ^ (1 + n)) = true.
-Proof.
-  change (2 ^ (1 + n)) with (2 * 2 ^ n).
-  rewrite (Nat.even_mul 2 (2 ^ n)).
-  simpl.
-  reflexivity.
-Qed.
-
-(* [even_2_1pnl]: [2^(1+n+l)] is even (it is [2 * 2^(n+l)]). *)
-Local Lemma even_2_1pnl (n l : nat) : Nat.even (2 ^ (1 + n + l)) = true.
-Proof.
-  change (2 ^ (1 + n + l)) with (2 * 2 ^ (n + l)).
-  rewrite (Nat.even_mul 2 (2 ^ (n + l))).
-  simpl.
-  reflexivity.
-Qed.
-
-(* [mod2_testbit]: the remainder modulo 2 is the flag bit:
-    [v mod 2 = (if Nat.testbit v 0 then 1 else 0)]. *)
-Local Lemma mod2_testbit (v : nat) : v mod 2 = (if Nat.testbit v 0 then 1 else 0).
-Proof.
-  remember (v mod 2) as r.
-  destruct r as [| m].
-  { (* r = 0: v = 2*(v/2), even, so testbit v 0 = false. *)
-    assert (Hd0 : v = 2 * (v / 2) + v mod 2) by (apply Nat.div_mod_eq).
-    rewrite <- Heqr in Hd0.
-    rewrite Nat.add_0_r in Hd0.
-    assert (He : Nat.even v = true).
-    { rewrite Hd0.
-      rewrite (Nat.even_mul 2 (v / 2)).
-      simpl.
-      reflexivity. }
-    simpl.
-    unfold Nat.odd.
-    rewrite He.
-    simpl.
-    reflexivity. }
-  { (* r = S m, S m < 2, so m = 0 and v mod 2 = 1. *)
-    assert (Hb : v mod 2 < 2).
-    { apply mod_lt.
-      lia. }
-    rewrite <- Heqr in Hb.
-    assert (Hm : m = 0).
-    { lia. }
-    subst m.
-    assert (Hd0 : v = 2 * (v / 2) + v mod 2) by (apply Nat.div_mod_eq).
-    rewrite <- Heqr in Hd0.
-    assert (He : Nat.even v = false).
-    { rewrite Hd0.
-      rewrite (Nat.even_add (2 * (v / 2)) 1).
-      rewrite (Nat.even_mul 2 (v / 2)).
-      simpl.
-      reflexivity. }
-    simpl.
-    unfold Nat.odd.
-    rewrite He.
-    simpl.
-    reflexivity. }
-Qed.
 
 (* [testbit0_of_pack]: bit 0 of the packed value
     [(if flag then 1 else 0) + 2*type + 2^(1+n)*addr + 2^(1+n+l)*port] is
@@ -1404,12 +1049,14 @@ Proof.
     rewrite (Nat.even_add (2 ^ (1 + n) * addr) (2 ^ (1 + n + l) * port)).
     rewrite (Nat.even_mul (2 ^ (1 + n)) addr).
     rewrite (Nat.even_mul (2 ^ (1 + n + l)) port).
-    rewrite (even_2_1pn n).
-    rewrite (even_2_1pnl n l).
+    change (2 ^ (1 + n)) with (2 * 2 ^ n).
+    rewrite (Nat.even_mul 2 (2 ^ n)).
+    change (2 ^ (1 + n + l)) with (2 * 2 ^ (n + l)).
+    rewrite (Nat.even_mul 2 (2 ^ (n + l))).
     simpl.
     reflexivity. }
   rewrite H1.
-  rewrite (xorb_false_r (Nat.odd ((if flag then 1 else 0) + 2 * type))).
+  rewrite (Bool.xorb_false_r (Nat.odd ((if flag then 1 else 0) + 2 * type))).
   rewrite (Nat.odd_add (if flag then 1 else 0) (2 * type)).
   assert (H2 : Nat.odd (2 * type) = false).
   { (* 2*type is even. *)
@@ -1418,7 +1065,7 @@ Proof.
     simpl.
     reflexivity. }
   rewrite H2.
-  rewrite (xorb_false_r (Nat.odd (if flag then 1 else 0))).
+  rewrite (Bool.xorb_false_r (Nat.odd (if flag then 1 else 0))).
   destruct flag.
   - simpl. reflexivity.
   - simpl. reflexivity.
@@ -1438,62 +1085,6 @@ Proof.
   lia.
 Qed.
 
-(* [mod_mod_pow2]: masking twice by powers of two collapses to the smaller
-    mask: when [b <= c], [(a mod 2^c) mod 2^b = a mod 2^b] (the low [b] bits
-    are unchanged by the larger [2^c] mask). The "a remainder is stable under
-    a coarser mask" step for the unpack round-trip. *)
-Local Lemma mod_mod_pow2 (a b c : nat) : b <= c -> (a mod 2 ^ c) mod 2 ^ b = a mod 2 ^ b.
-Proof.
-  intro Hbc.
-  assert (Hc : c = b + (c - b)).
-  { lia. }
-  assert (Hpow : 2 ^ c = 2 ^ b * 2 ^ (c - b)).
-  { rewrite Hc at 1.
-    rewrite (Nat.pow_add_r 2 b (c - b)).
-    reflexivity. }
-  assert (Hmult : 2 ^ c * (a / 2 ^ c) = 2 ^ b * (2 ^ (c - b) * (a / 2 ^ c))).
-  { rewrite Hpow.
-    rewrite <- Nat.mul_assoc.
-    reflexivity. }
-  assert (Hdm : a = 2 ^ c * (a / 2 ^ c) + a mod 2 ^ c) by (apply Nat.div_mod_eq).
-  rewrite Hdm at 2.
-  rewrite Hmult.
-  rewrite <- (Nat.mul_comm (2 ^ (c - b) * (a / 2 ^ c)) (2 ^ b)).
-  rewrite (Nat.add_comm (2 ^ (c - b) * (a / 2 ^ c) * 2 ^ b) (a mod 2 ^ c)).
-  rewrite (Nat.mod_add (a mod 2 ^ c) (2 ^ (c - b) * (a / 2 ^ c)) (2 ^ b) (pow2_neq_0 b)).
-  reflexivity.
-Qed.
-
-(* [div_mod_shift]: shifting a masked value down by [a] bits and re-masking
-    with [2^b] equals masking the original value by [2^(a+b)] and shifting
-    down by [a] bits: [(v mod 2^(a+b)) / 2^a = (v / 2^a) mod 2^b]. This is
-    the "extract a bit range" identity underlying [unpack_pf]. *)
-Local Lemma div_mod_shift (v a b : nat) :
-  (v mod 2 ^ (a + b)) / 2 ^ a = (v / 2 ^ a) mod 2 ^ b.
-Proof.
-  assert (Hdiv : v / 2 ^ a = 2 ^ b * (v / 2 ^ (a + b)) + (v mod 2 ^ (a + b)) / 2 ^ a).
-  { assert (Hdm : v = 2 ^ (a + b) * (v / 2 ^ (a + b)) + v mod 2 ^ (a + b)) by (apply Nat.div_mod_eq).
-    rewrite Hdm at 1.
-    rewrite (Nat.pow_add_r 2 a b) at 1.
-    rewrite <- Nat.mul_assoc.
-    rewrite (Nat.add_comm (2 ^ a * (2 ^ b * (v / 2 ^ (a + b)))) (v mod 2 ^ (a + b))).
-    rewrite <- (Nat.mul_comm (2 ^ b * (v / 2 ^ (a + b))) (2 ^ a)).
-    rewrite (Nat.div_add (v mod 2 ^ (a + b)) (2 ^ b * (v / 2 ^ (a + b))) (2 ^ a) (pow2_neq_0 a)).
-    rewrite Nat.add_comm.
-    reflexivity. }
-  rewrite Hdiv.
-  rewrite (Nat.add_comm (2 ^ b * (v / 2 ^ (a + b))) ((v mod 2 ^ (a + b)) / 2 ^ a)).
-  rewrite <- (Nat.mul_comm (v / 2 ^ (a + b)) (2 ^ b)).
-  rewrite (Nat.mod_add ((v mod 2 ^ (a + b)) / 2 ^ a) (v / 2 ^ (a + b)) (2 ^ b) (pow2_neq_0 b)).
-  assert (Hr : v mod 2 ^ (a + b) < 2 ^ (a + b)) by (apply Nat.mod_bound_pos; [lia | apply pow2_pos]).
-  assert (Hr2 : (v mod 2 ^ (a + b)) / 2 ^ a < 2 ^ b).
-  { apply div_lt_mul.
-    { apply pow2_pos. }
-    { rewrite <- (Nat.pow_add_r 2 a b).
-      exact Hr. } }
-  rewrite (Nat.mod_small ((v mod 2 ^ (a + b)) / 2 ^ a) (2 ^ b) Hr2).
-  reflexivity.
-Qed.
 
 (**************************************************************************)
 (** ** Round-trip and sizing properties *)
@@ -1542,10 +1133,21 @@ Proof.
     change (2 ^ 1) with 2.
     rewrite (pack_form (if pf_flag pf then 1 else 0) (pf_type pf) (pf_addr pf) (pf_port pf) (ep_n P) (ep_l P)).
     set (B := pf_type pf + 2 ^ ep_n P * pf_addr pf + 2 ^ (ep_n P + ep_l P) * pf_port pf).
-    rewrite (Nat.div_add (if pf_flag pf then 1 else 0) B 2 (pow2_neq_0 1)).
+    assert (Htwo : 2 <> 0) by lia.
+    rewrite (Nat.div_add (if pf_flag pf then 1 else 0) B 2 Htwo).
     rewrite (Nat.div_small (if pf_flag pf then 1 else 0) 2 Hf2).
     rewrite Nat.add_0_l.
-    exact (mod_pow_add2 (pf_type pf) (ep_n P) (ep_l P) (pf_addr pf) (pf_port pf) Hty). }
+    (* [B mod 2^n = type]: the [2^n*addr] and [2^(n+l)*port] summands are
+       multiples of [2^n] ([Nat.Div0.mod_add]), and [type < 2^n]
+       ([Nat.mod_small]). *)
+    unfold B.
+    rewrite (Nat.pow_add_r 2 (ep_n P) (ep_l P)).
+    rewrite <- Nat.mul_assoc.
+    rewrite (Nat.mul_comm (2 ^ ep_n P) (2 ^ ep_l P * pf_port pf)).
+    rewrite (Nat.Div0.mod_add (pf_type pf + 2 ^ ep_n P * pf_addr pf) (2 ^ ep_l P * pf_port pf) (2 ^ ep_n P)).
+    rewrite (Nat.mul_comm (2 ^ ep_n P) (pf_addr pf)).
+    rewrite (Nat.Div0.mod_add (pf_type pf) (pf_addr pf) (2 ^ ep_n P)).
+    exact (Nat.mod_small (pf_type pf) (2 ^ ep_n P) Hty). }
   assert (Ha : pf_addr U = pf_addr pf).
   { (* addr = bits [1+n .. 1+n+l-1]: shift right by [1+n], mask with [2^l]. *)
     change (pf_addr U) with ((V / 2 ^ (1 + ep_n P)) mod 2 ^ ep_l P).
@@ -1556,15 +1158,22 @@ Proof.
     set (A := (if pf_flag pf then 1 else 0) + 2 * pf_type pf).
     set (C := pf_addr pf + 2 ^ ep_l P * pf_port pf).
     rewrite (Nat.mul_comm (2 ^ (1 + ep_n P)) C).
-    rewrite (Nat.div_add A C (2 ^ (1 + ep_n P)) (pow2_neq_0 (1 + ep_n P))).
+    assert (Hnz : 2 ^ (1 + ep_n P) <> 0) by (apply Nat.pow_nonzero; lia).
+    rewrite (Nat.div_add A C (2 ^ (1 + ep_n P)) Hnz).
     assert (HA0 : A / 2 ^ (1 + ep_n P) = 0).
     { (* the low [1+n] bits (flag + type) vanish on the shift. *)
       apply Nat.div_small.
       change A with ((if pf_flag pf then 1 else 0) + 2 * pf_type pf).
-      exact (add_mul_lt (if pf_flag pf then 1 else 0) 2 (pf_type pf) (2 ^ ep_n P) (pow2_pos 1) Hf2 Hty). }
+      assert (Htwo : 0 < 2) by lia.
+      exact (add_mul_lt (if pf_flag pf then 1 else 0) 2 (pf_type pf) (2 ^ ep_n P) Htwo Hf2 Hty). }
     rewrite HA0.
     rewrite Nat.add_0_l.
-    exact (mod_pow_add (pf_addr pf) (ep_l P) (pf_port pf) Had). }
+    (* [C mod 2^l = addr]: the [2^l*port] summand is a multiple of [2^l]
+       ([Nat.Div0.mod_add]), and [addr < 2^l] ([Nat.mod_small]). *)
+    unfold C.
+    rewrite (Nat.mul_comm (2 ^ ep_l P) (pf_port pf)).
+    rewrite (Nat.Div0.mod_add (pf_addr pf) (pf_port pf) (2 ^ ep_l P)).
+    exact (Nat.mod_small (pf_addr pf) (2 ^ ep_l P) Had). }
   assert (Hp : pf_port U = pf_port pf).
   { (* port = bits [1+n+l .. 1+n+l+p-1]: shift right by [1+n+l], mask with
          [2^p]. *)
@@ -1575,15 +1184,18 @@ Proof.
     set (A := (if pf_flag pf then 1 else 0) + 2 * pf_type pf + 2 ^ (1 + ep_n P) * pf_addr pf).
     set (D := 2 ^ (1 + ep_n P + ep_l P)).
     rewrite (Nat.mul_comm D (pf_port pf)).
-    rewrite (Nat.div_add A (pf_port pf) D (pow2_neq_0 (1 + ep_n P + ep_l P))).
+    assert (Hnz : 2 ^ (1 + ep_n P + ep_l P) <> 0) by (apply Nat.pow_nonzero; lia).
+    rewrite (Nat.div_add A (pf_port pf) D Hnz).
     assert (HA0 : A / D = 0).
     { (* the low [1+n+l] bits (flag + type + addr) vanish on the shift. *)
       apply Nat.div_small.
       assert (HB : A < 2 ^ (1 + ep_n P) * 2 ^ ep_l P).
-      { exact (add_mul_lt ((if pf_flag pf then 1 else 0) + 2 * pf_type pf) (2 ^ (1 + ep_n P)) (pf_addr pf) (2 ^ ep_l P)
-             (pow2_pos (1 + ep_n P))
-             (add_mul_lt (if pf_flag pf then 1 else 0) 2 (pf_type pf) (2 ^ ep_n P) (pow2_pos 1) Hf2 Hty)
-             Had). }
+      { assert (Hnz2 : 0 < 2 ^ (1 + ep_n P)) by (apply Nat.pow_lower_bound; lia).
+        assert (Htwo : 0 < 2) by lia.
+        exact (add_mul_lt ((if pf_flag pf then 1 else 0) + 2 * pf_type pf) (2 ^ (1 + ep_n P)) (pf_addr pf) (2 ^ ep_l P)
+               Hnz2
+               (add_mul_lt (if pf_flag pf then 1 else 0) 2 (pf_type pf) (2 ^ ep_n P) Htwo Hf2 Hty)
+               Had). }
       rewrite <- (Nat.pow_add_r 2 (1 + ep_n P) (ep_l P)) in HB.
       exact HB. }
     rewrite HA0.
@@ -1617,8 +1229,7 @@ Proof.
   { assert (Hvd : v = 2 ^ (1 + n + l) * (v / 2 ^ (1 + n + l)) + v mod 2 ^ (1 + n + l)) by (apply Nat.div_mod_eq).
     assert (Hq3 : v / 2 ^ (1 + n + l) < 2 ^ p).
     { (* v < 2^(1+n+l+p) = 2^(1+n+l) * 2^p, so the quotient is < 2^p. *)
-      apply div_lt_mul.
-      { apply pow2_pos. }
+      apply Nat.Div0.div_lt_upper_bound.
       { rewrite <- (Nat.pow_add_r 2 (1 + n + l) p).
         change (2 ^ (1 + n + l + p)) with (2 ^ ep_b P).
         assumption. } }
@@ -1667,7 +1278,8 @@ Proof.
   change (2 ^ 1) with 2.
   change (2 ^ (1 + ep_n P)) with (2 ^ (1 + n)).
   change (2 ^ (1 + ep_n P + ep_l P)) with (2 ^ (1 + n + l)).
-  rewrite <- mod2_testbit.
+  change (if Nat.testbit v 0 then 1 else 0) with (Nat.b2n (Nat.testbit v 0)).
+  rewrite (Nat.bit0_mod v).
   change (v mod 2) with d0.
   change ((v / 2) mod 2 ^ n) with d1.
   change ((v / 2 ^ (1 + n)) mod 2 ^ l) with d2.
@@ -1739,11 +1351,13 @@ Proof.
   unfold pack_pf, ep_b.
   rewrite (Nat.pow_add_r 2 (1 + ep_n P + ep_l P) (ep_p P)).
   apply add_mul_lt.
-  { apply pow2_pos. }
+  { apply (Nat.pow_lower_bound 2 (1 + ep_n P + ep_l P)).
+    lia. }
   { (* low + addr < 2^(1+n+l). *)
     rewrite (Nat.pow_add_r 2 (1 + ep_n P) (ep_l P)).
     apply add_mul_lt.
-    { apply pow2_pos. }
+    { apply (Nat.pow_lower_bound 2 (1 + ep_n P)).
+      lia. }
     { (* (if flag then 1 else 0) + 2*type < 2^(1+n). *)
       assert (Hle : (if pf_flag pf then 1 else 0) + 2 * pf_type pf <= 1 + 2 * pf_type pf).
       { destruct (pf_flag pf); simpl; lia. }
@@ -2313,15 +1927,11 @@ Qed.
     [ap_depth L - 1]. The stack uses words [1 .. ap_depth L - 1]. *)
 Definition ap_capacity (L : Layout) : nat := ap_depth L - 1.
 
-(** [range_lt n] is the list of the naturals strictly below [n], in
-    ascending order ([range_lt 0] is empty, [range_lt 1] is the singleton
-    list containing 0, and so on). This is the [0 ..< n] range helper used
-    to initialize the free-slot lists. *)
-Fixpoint range_lt (n : nat) : list nat :=
-  match n with
-  | O => nil
-  | S m => range_lt m ++ m :: nil
-  end.
+(* The [range_lt n] helper (the list of the naturals strictly below
+   [n], in ascending order) now lives in [LamaGraph.Arch.Util] — the
+   shared [Arch]-layer helper module. It is used below to initialize
+   the free-slot lists. *)
+
 
 (** [fresh_memory P L] is the **empty initial state** of the memory:
     * the four regions hold a fixed default word (all-zero fields);
@@ -2412,69 +2022,10 @@ Proof.
   lia.
 Qed.
 
-(** [range_lt n] has [n] elements: [length (range_lt n) = n]. *)
-Lemma range_lt_length (n : nat) : length (range_lt n) = n.
-Proof.
-  induction n as [|n' IH].
-  { simpl. reflexivity. }
-  { simpl.
-    rewrite length_app.
-    rewrite IH.
-    simpl.
-    lia. }
-Qed.
+(* The [range_lt] facts ([range_lt_length], [range_lt_bound],
+   [range_lt_nodup], [range_lt_In]) now live in [LamaGraph.Arch.Util]
+   — the shared [Arch]-layer helper module. *)
 
-(** Every element of [range_lt n] is strictly below [n]:
-    [forall s, In s (range_lt n) -> s < n]. *)
-Lemma range_lt_bound (n : nat) : forall s, In s (range_lt n) -> s < n.
-Proof.
-  induction n as [|n' IH]; intros s H.
-  { (* [n = 0]: [range_lt 0 = []], so [In s []] is impossible. *)
-    simpl in H.
-    exfalso.
-    exact H. }
-  { (* [n = S n']: [range_lt (S n') = range_lt n' ++ [n']]. *)
-    simpl in H.
-    apply in_app_or in H.
-    destruct H as [H1 | H2].
-    - (* [s] in [range_lt n']: by the IH, [s < n' < S n']. *)
-      apply IH in H1.
-      lia.
-    - (* [s] in [[n']]: [s = n'] (the [In s []] branch is impossible). *)
-      simpl in H2.
-      destruct H2 as [Heq | Hnil].
-      { subst s.
-        lia. }
-      { exfalso.
-        exact Hnil. } }
-Qed.
-
-(** [range_lt n] has no duplicates: [NoDup (range_lt n)]. *)
-Lemma range_lt_nodup (n : nat) : NoDup (range_lt n).
-Proof.
-  induction n as [|n' IH].
-  { simpl. apply NoDup_nil. }
-  { (* [n = S n']: [range_lt (S n') = range_lt n' ++ [n']]. *)
-    simpl.
-    apply NoDup_app.
-    - (* [NoDup (range_lt n')]: the IH. *)
-      assumption.
-    - (* [NoDup [n']]. *)
-      simpl.
-      apply NoDup_cons.
-      { intros H. exfalso. exact H. }
-      { apply NoDup_nil. }
-    - (* [forall a, In a (range_lt n') -> ~ In a [n']]: an element of
-          [range_lt n'] is [a < n'], hence [a <> n'], so it is not in
-          [[n']]. *)
-      intros a Ha.
-      apply range_lt_bound in Ha.
-      intros Hin.
-      simpl in Hin.
-      destruct Hin as [Heq | Hnil].
-      { subst a. lia. }
-      { exfalso. exact Hnil. } }
-Qed.
 
 (** The initial wires free-list is well-formed: [NoDup] and every slot is
     in range ([s < wires_depth L]). *)
@@ -2655,104 +2206,13 @@ Definition in_full {P : EncParams} {L : Layout} (M : Memory P L) (k r : nat) : P
     nw < agent_words P (in_word_width L) k r.
 
 (* ------------------------------------------------------------------ *)
-(* List primitives and proof helpers for the allocator. [list_elemb] (a
-    boolean membership test) and [list_remove] (a first-match removal) are
-    **public** — [dealloc_in] calls them — while the facts about them
-    ([list_elemb_pair], [list_remove_In], [map_list_remove_sum]) are [Local]
-    proof scaffolding, not part of the module's public API. *)
-
-(* [list_elemb P l] is the boolean "some element of [l] satisfies [P]". The
-    elements are (start_word, k, arity) triples — the elements of [in_alloc]. *)
-Fixpoint list_elemb (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) : bool :=
-  match l with
-  | nil => false
-  | h :: t => P h || list_elemb P t
-  end.
-
-(* [list_remove P l] removes the **first** element of [l] satisfying the
-   predicate [P] (all other elements are preserved in order). This is the
-   removal primitive [dealloc_in] uses to drop the deallocated allocation
-   from [in_alloc]. (The Stdlib [remove] removes *all* equal occurrences and
-   requires an explicit [eq_dec]; a first-match predicate removal is the
-   cleaner fit here.) *)
-Fixpoint list_remove (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) : list (nat * nat * nat) :=
-  match l with
-  | nil => nil
-  | h :: t => if P h then t else h :: list_remove P t
-  end.
-
-(* [list_elemb_pair]: the boolean membership test for the triple [(s, k, r)]
-   reflects [In (s, k, r) l]. *)
-Local Lemma list_elemb_pair (l : list (nat * nat * nat)) (s k r : nat) :
-  list_elemb (fun p => Nat.eqb (fst (fst p)) s && Nat.eqb (snd (fst p)) k && Nat.eqb (snd p) r) l = true <-> In (s, k, r) l.
-Proof.
-  split.
-  - induction l as [|h t IH]; simpl.
-    { intros H. discriminate H. }
-    { intros H.
-      destruct (Nat.eqb (fst (fst h)) s && Nat.eqb (snd (fst h)) k && Nat.eqb (snd h) r) eqn:He.
-      { (* [He : true]: [fst (fst h) = s], [snd (fst h) = k] and [snd h = r],
-           so [h = (s, k, r)]. *)
-        destruct h as [[hs hk] hr].
-        simpl in He.
-        apply (proj1 (Bool.andb_true_iff _ _)) in He.
-        destruct He as [He1 He3].
-        apply (proj1 (Bool.andb_true_iff _ _)) in He1.
-        destruct He1 as [He1a He1b].
-        apply Nat.eqb_eq in He1a.
-        apply Nat.eqb_eq in He1b.
-        apply Nat.eqb_eq in He3.
-        subst hs hk hr.
-        left.
-        reflexivity. }
-      { (* [He : false]: by the IH. *)
-        apply IH in H.
-        right.
-        assumption. } }
-  - induction l as [|h t IH]; simpl.
-    { intros H. exfalso. exact H. }
-    { intros H.
-      destruct H as [Hh | Ht].
-      { (* [h = (s, k, r)]: the test is [true] at the head. *)
-        subst h.
-        simpl.
-        assert (Hss : Nat.eqb s s = true) by (apply (proj2 (Nat.eqb_eq s s)); reflexivity).
-        assert (Hkk : Nat.eqb k k = true) by (apply (proj2 (Nat.eqb_eq k k)); reflexivity).
-        assert (Hrr : Nat.eqb r r = true) by (apply (proj2 (Nat.eqb_eq r r)); reflexivity).
-        rewrite Hss, Hkk, Hrr.
-        simpl.
-        reflexivity. }
-      { (* [(s, k, r)] in [t]: by the IH, the test is [true] on the tail. *)
-        apply IH in Ht.
-        rewrite Ht.
-        (* Goal: [(Nat.eqb (fst (fst h)) s && Nat.eqb (snd (fst h)) k &&
-                  Nat.eqb (snd h) r) || true = true]. *)
-        destruct (Nat.eqb (fst (fst h)) s && Nat.eqb (snd (fst h)) k && Nat.eqb (snd h) r); simpl; reflexivity. } }
-Qed.
-
-(* [list_remove_In]: an element of [list_remove P l] is an element of [l]
-   (removal only drops elements, never adds them). *)
-Local Lemma list_remove_In (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) (x : nat * nat * nat) :
-  In x (list_remove P l) -> In x l.
-Proof.
-  induction l as [|h t IH]; intros Hx.
-  { simpl in Hx. exfalso. exact Hx. }
-  { simpl in Hx.
-    destruct (P h) eqn:Hp.
-    { (* [P h = true]: [h] is removed, so [x] is in [t]. *)
-      right.
-      assumption. }
-    { (* [P h = false]: [h] is kept. *)
-      destruct Hx as [Hh | Ht].
-      { (* [x = h]: [h] is in [h :: t]. *)
-        subst x.
-        left.
-        reflexivity. }
-      { (* [x] in [list_remove P t]: by the IH. *)
-        apply IH in Ht.
-        right.
-        assumption. } } }
-Qed.
+(* The list primitives [list_elemb] (boolean membership test) and
+   [list_remove] (first-match removal), and their facts
+   ([list_elemb_pair], [list_remove_In], [list_remove_self_later]),
+   now live in [LamaGraph.Arch.Util] — the shared [Arch]-layer
+   helper module. [dealloc_in] calls them from there. The
+   [map_list_remove_sum] fact below stays local: it is specific to
+   the [ranges_sum] coverage accounting. *)
 
 (* [map_list_remove_sum]: the word-sum of [map f l] is [snd (f x)] plus the
    word-sum of [map f (list_remove P l)], when [x] is the unique element of
@@ -3315,41 +2775,6 @@ Proof.
   exact (proj2 (proj2 Hwf)).
 Qed.
 
-(* [In_decomp_app]: membership in an append decomposes to one of the parts. *)
-Local Lemma In_decomp_app (l1 l2 : list (nat * nat)) (x : nat * nat) :
-  In x (l1 ++ l2) -> In x l1 \/ In x l2.
-Proof.
-  induction l1 as [|h t IH]; simpl.
-  { right. assumption. }
-  { intros H.
-    destruct H as [Hh | Ht].
-    { left. left. exact Hh. }
-    { destruct (IH Ht) as [Ht1 | Ht2].
-      { left. right. assumption. }
-      { right. assumption. } } }
-Qed.
-
-(* [In_app]: membership in the left list implies membership in the append. *)
-Local Lemma In_app (l1 l2 : list (nat * nat)) (x : nat * nat) :
-  In x l1 -> In x (l1 ++ l2).
-Proof.
-  induction l1 as [|h t IH]; simpl.
-  { intros H. exfalso. exact H. }
-  { intros H.
-    destruct H as [Hh | Ht].
-    { left. exact Hh. }
-    { right. apply IH. assumption. } }
-Qed.
-
-(* [In_app2]: membership in the right list implies membership in the append. *)
-Local Lemma In_app2 (l1 l2 : list (nat * nat)) (x : nat * nat) :
-  In x l2 -> In x (l1 ++ l2).
-Proof.
-  intros H.
-  induction l1 as [|h t IH]; simpl.
-  { assumption. }
-  { right. exact IH. }
-Qed.
 
 (* [ranges_disjoint_app_split]: a disjoint append is disjoint in each part and
     across the parts. From [ranges_disjoint (l1 ++ l2)] we recover
@@ -3382,7 +2807,8 @@ Proof.
       { (* head [(s1, l1)] disjoint from [t]. *)
         intros s2 l3 Hx.
         apply Hhead.
-        apply (In_app t l2 (s2, l3)).
+        apply (in_or_app t l2 (s2, l3)).
+        left.
         assumption. }
       { assumption. } }
     { (* [ranges_disjoint l2 /\ cross]. *)
@@ -3396,7 +2822,8 @@ Proof.
         { (* [x = (s1, l1)]. *)
           subst x.
           apply Hhead.
-          apply (In_app2 t l2 (sy, ly)).
+          apply (in_or_app t l2 (sy, ly)).
+          right.
           assumption. }
         { (* [x] in [t]. *)
           apply Hcross.
@@ -3425,7 +2852,7 @@ Proof.
     split.
     { (* head [(s1, l1)] disjoint from [t ++ l2]. *)
       intros s2 l3 Hx.
-      pose proof (In_decomp_app t l2 (s2, l3) Hx) as Hdec.
+      pose proof (in_app_or t l2 (s2, l3) Hx) as Hdec.
       destruct Hdec as [Ht | Hl2].
       { (* [(s2, l3)] in [t]. *)
         apply H1head.
@@ -3509,56 +2936,6 @@ Proof.
     now lia. }
 Qed.
 
-(* [list_remove_self_later]: if [x] (with [P x = true]) is the **unique**
-    [P]-match of [l] and yet [x] survives [list_remove P l], then [l] has the
-    shape [l1 ++ (x :: l2)] with [x] occurring again in [l2]: the first
-    [P]-match (which is [x] itself, by uniqueness) was dropped, and a later
-    copy of [x] remained. *)
-Local Lemma list_remove_self_later (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) (x : nat * nat * nat) :
-  P x = true -> (forall y, In y l -> P y = true -> y = x) -> In x (list_remove P l) ->
-  exists l1 l2, l = l1 ++ (x :: l2) /\ In x l2.
-Proof.
-  induction l as [|h t IH]; intros Hpx Huniq Hx.
-  { (* [l = nil]. *)
-    inversion Hx. }
-  { (* [l = h :: t]. *)
-    destruct (P h) eqn:Hp.
-    { (* [P h = true]: [h] is the unique match, so [h = x]; it is removed. *)
-      assert (Hhx : h = x).
-      { apply Huniq.
-        left.
-        reflexivity.
-        assumption. }
-      subst h.
-      (* [list_remove P (x :: t) = t] since [P x = true]. *)
-      simpl in Hx.
-      rewrite Hp in Hx.
-      simpl in Hx.
-      exists nil.
-      exists t.
-      split.
-      { reflexivity. }
-      { assumption. } }
-    { (* [P h = false]: [h] is kept. *)
-      simpl in Hx.
-      rewrite Hp in Hx.
-      simpl in Hx.
-      (* [Hx : In x (h :: list_remove P t)]. *)
-      destruct Hx as [Hxh | Hxt].
-      { (* [x = h]: but [P x = true] and [P h = false]. *)
-        subst x.
-        rewrite Hp in Hpx.
-        discriminate Hpx. }
-      { (* [x] in [list_remove P t]: by the IH. *)
-        pose proof (IH Hpx (fun y Hy HyP => Huniq y (or_intror Hy) HyP) Hxt) as Hih.
-        destruct Hih as [l1 [l2 [Heq Hl2]]].
-        exists (h :: l1).
-        exists l2.
-        split.
-        { rewrite Heq.
-          reflexivity. }
-        { assumption. } } } }
-Qed.
 
 (* [dealloc_removed_range_absent]: the allocation [(s, k, r)] **does not
     survive** its own removal by [dealloc_in]'s guard predicate: if
@@ -3867,7 +3244,7 @@ Proof.
             rewrite Haweq.
             reflexivity. }
           rewrite Hfpeq in Hptm.
-          pose proof (In_app (map f t) (in_free M) (s, awr) Hptm) as Hptm2.
+          pose proof (in_or_app (map f t) (in_free M) (s, awr) (or_introl Hptm)) as Hptm2.
           apply Hhead in Hptm2.
           exfalso.
           apply Hptm2.
@@ -3907,7 +3284,7 @@ Proof.
             simpl in Hda.
             destruct Hda as [Hhead _].
             pose proof (in_map f t (s, k, r) Hgt) as Hgtm.
-            pose proof (In_app (map f t) (in_free M) (s, awr) Hgtm) as Hgtm2.
+            pose proof (in_or_app (map f t) (in_free M) (s, awr) (or_introl Hgtm)) as Hgtm2.
             apply Hhead in Hgtm2.
             exfalso.
             apply Hgtm2.
@@ -4021,7 +3398,7 @@ Proof.
     { (* In-range: the new range (s, aw) and the remainder (s+aw, nw-aw) are
          subranges of the chosen free run (s, nw); everything else was in-range. *)
       intros s2 l2 Hx.
-      pose proof (In_decomp_app ((s, aw) :: in_alloc_ranges M) nf (s2, l2) Hx) as Hdec.
+      pose proof (in_app_or ((s, aw) :: in_alloc_ranges M) nf (s2, l2) Hx) as Hdec.
       destruct Hdec as [Hx1 | Hx2].
       { (* (s2, l2) in (s, aw) :: in_alloc_ranges M. *)
         destruct Hx1 as [Hxh | Hxt].
@@ -4032,19 +3409,19 @@ Proof.
           pose proof (f_equal snd Hxh) as Hxhl.
           simpl in Hxhl.
           subst l2.
-          pose proof (Hwr s nw (In_app2 (in_alloc_ranges M) (in_free M) (s, nw) Hinfree)) as Hir.
+          pose proof (Hwr s nw (in_or_app (in_alloc_ranges M) (in_free M) (s, nw) (or_intror Hinfree))) as Hir.
           apply (in_range_subrange L s nw s aw).
           { lia. }
           { lia. }
           { assumption. } }
         { (* (s2, l2) in in_alloc_ranges M: was in-range before. *)
-          pose proof (Hwr s2 l2 (In_app (in_alloc_ranges M) (in_free M) (s2, l2) Hxt)) as Hir.
+          pose proof (Hwr s2 l2 (in_or_app (in_alloc_ranges M) (in_free M) (s2, l2) (or_introl Hxt))) as Hir.
           exact Hir. } }
       { (* (s2, l2) in nf: a free run or the remainder. *)
         pose proof (Hnf2free s2 l2 Hx2) as Hfree.
         destruct Hfree as [Hfree0 | Hrem].
         { (* (s2, l2) is a free run: in-range by Hwr. *)
-          pose proof (Hwr s2 l2 (In_app2 (in_alloc_ranges M) (in_free M) (s2, l2) Hfree0)) as Hir.
+          pose proof (Hwr s2 l2 (in_or_app (in_alloc_ranges M) (in_free M) (s2, l2) (or_intror Hfree0))) as Hir.
           exact Hir. }
         { (* (s2, l2) = (s + aw, nw - aw): the remainder, a subrange of (s, nw). *)
           pose proof (f_equal fst Hrem) as Hrems.
@@ -4053,7 +3430,7 @@ Proof.
           pose proof (f_equal snd Hrem) as Hreml.
           simpl in Hreml.
           subst l2.
-          pose proof (Hwr s nw (In_app2 (in_alloc_ranges M) (in_free M) (s, nw) Hinfree)) as Hir.
+          pose proof (Hwr s nw (in_or_app (in_alloc_ranges M) (in_free M) (s, nw) (or_intror Hinfree))) as Hir.
           apply (in_range_subrange L s nw (s + aw) (nw - aw)).
           { lia. }
           { lia. }
@@ -4065,7 +3442,7 @@ Proof.
       split.
       { (* (s, aw) vs every element of in_alloc_ranges M ++ nf. *)
         intros s2 l2 Hx.
-        pose proof (In_decomp_app (in_alloc_ranges M) nf (s2, l2) Hx) as Hdec.
+        pose proof (in_app_or (in_alloc_ranges M) nf (s2, l2) Hx) as Hdec.
         destruct Hdec as [Hx1 | Hx2].
         { (* (s2, l2) in in_alloc_ranges M. *)
           pose proof (Hcross (s2, l2) (s, nw) Hx1 Hinfree) as Hdisj.
@@ -4186,7 +3563,7 @@ Proof.
       left.
       reflexivity. }
     { (* (s, aw) is a subrange of the chosen free run (s, nw), which is in-range. *)
-      pose proof (Hwr s nw (In_app2 (in_alloc_ranges M) (in_free M) (s, nw) Hinfree)) as Hir.
+      pose proof (Hwr s nw (in_or_app (in_alloc_ranges M) (in_free M) (s, nw) (or_intror Hinfree))) as Hir.
       apply (in_range_subrange L s nw s aw).
       { lia. }
       { lia. }
@@ -4226,13 +3603,13 @@ Proof.
     { (* In-range: surviving allocations were in-range; (s, aw) was allocated;
          free runs were in-range. *)
       intros s2 l2 Hx.
-      pose proof (In_decomp_app (map f (list_remove pred (in_alloc M))) ((s, aw) :: in_free M) (s2, l2) Hx) as Hdec.
+      pose proof (in_app_or (map f (list_remove pred (in_alloc M))) ((s, aw) :: in_free M) (s2, l2) Hx) as Hdec.
       destruct Hdec as [Hx1 | Hx2].
       { (* (s2, l2) is a surviving allocation. *)
         pose proof (proj1 (in_map_iff f (list_remove pred (in_alloc M)) (s2, l2)) Hx1) as Hdecomp.
         destruct Hdecomp as [p [Hfeq Hp']].
         pose proof (list_remove_In pred (in_alloc M) p Hp') as HpM.
-        pose proof (Hwr (fst (fst p)) (snd (f p)) (In_app (in_alloc_ranges M) (in_free M) (f p) (in_map f (in_alloc M) p HpM))) as Hir.
+        pose proof (Hwr (fst (fst p)) (snd (f p)) (in_or_app (in_alloc_ranges M) (in_free M) (f p) (or_introl (in_map f (in_alloc M) p HpM)))) as Hir.
         pose proof (f_equal fst Hfeq) as Hfps.
         simpl in Hfps.
         pose proof (f_equal snd Hfeq) as Hfsl.
@@ -4248,10 +3625,10 @@ Proof.
           simpl in Hxhl.
           rewrite <- Hxhs.
           rewrite <- Hxhl.
-          pose proof (Hwr s aw (In_app (in_alloc_ranges M) (in_free M) (s, aw) (in_map f (in_alloc M) (s, k, r) HelemIn))) as Hir.
+          pose proof (Hwr s aw (in_or_app (in_alloc_ranges M) (in_free M) (s, aw) (or_introl (in_map f (in_alloc M) (s, k, r) HelemIn)))) as Hir.
           exact Hir. }
         { (* (s2, l2) is a free run: in-range. *)
-          pose proof (Hwr s2 l2 (In_app2 (in_alloc_ranges M) (in_free M) (s2, l2) Hxt)) as Hir.
+          pose proof (Hwr s2 l2 (in_or_app (in_alloc_ranges M) (in_free M) (s2, l2) (or_intror Hxt))) as Hir.
           exact Hir. } } }
     split.
     { (* Disjoint: surviving allocations are disjoint; (s, aw) :: in_free M is
@@ -4428,53 +3805,9 @@ Qed.
     [agent_type] tries the port-field route first and falls back to the type
     table. *)
 
-(* ------------------------------------------------------------------ *)
-(* Local proof helpers. *)
-
-(* [inb_nat s l] is the boolean "is [s] a member of [l]" test over a
-   [list nat]. It is the boolean counterpart of [In s l] used to guard the
-   fixed-size deallocators (which must decide, computationally, whether a
-   slot is already free). *)
-Fixpoint inb_nat (s : nat) (l : list nat) : bool :=
-  match l with
-  | nil => false
-  | h :: t => Nat.eqb h s || inb_nat s t
-  end.
-
-(** [inb_nat_In]: the boolean membership test reflects [In] (no [NoDup]
-   precondition — unlike the Stdlib [list_elemb_eq]). *)
-Lemma inb_nat_In (s : nat) (l : list nat) : inb_nat s l = true <-> In s l.
-Proof.
-  induction l as [|h t IH]; simpl.
-  { split.
-    - intros H. discriminate H.
-    - intros H. exfalso. exact H. }
-  { split.
-    - intros H.
-      destruct (Nat.eqb h s) eqn:Heq.
-      { apply (proj1 (Nat.eqb_eq h s)) in Heq.
-        subst h.
-        left.
-        reflexivity. }
-      { simpl in H.
-        right.
-        apply IH in H.
-        assumption. }
-    - intros H.
-      destruct H as [Hh | Ht].
-      { (* [Hh : h = s]. *)
-        assert (Heq : Nat.eqb h s = true).
-        { apply (proj2 (Nat.eqb_eq h s)).
-          exact Hh. }
-        rewrite Heq.
-        simpl.
-        reflexivity. }
-      { (* [Ht : In s t]. *)
-        apply IH in Ht.
-        destruct (Nat.eqb h s) eqn:Heq.
-        { simpl. reflexivity. }
-        { simpl. assumption. } } }
-Qed.
+(* The boolean membership test [inb_nat] and its reflection lemma
+   [inb_nat_In] now live in [LamaGraph.Arch.Util] — the shared
+   [Arch]-layer helper module. *)
 
 (* ------------------------------------------------------------------ *)
 (* Wires allocator. *)
@@ -5679,25 +5012,6 @@ Qed.
 (* ------------------------------------------------------------------ *)
 (* Main lemmas. *)
 
-(* [range_lt_In]: the converse of [range_lt_bound]: every [s < n] is an
-   element of [range_lt n]. *)
-Local Lemma range_lt_In (n : nat) (s : nat) : s < n -> In s (range_lt n).
-Proof.
-  induction n as [|n' IH]; intros Hs.
-  { exfalso. lia. }
-  { simpl.
-    assert (Hcases : s < n' \/ s = n').
-    { lia. }
-    destruct Hcases as [Hlt | Hse].
-    { apply in_or_app. left.
-      apply IH.
-      assumption. }
-    { subst s.
-      apply in_or_app. right.
-      simpl.
-      left.
-      reflexivity. } }
-Qed.
 
 (* [wires_region_entries_aux_free_scan]: if every slot below [k] is free
    ([inb_nat m (wires_free M) = true] for all [m < k]), the scan of the first
@@ -5729,35 +5043,6 @@ Proof.
   assumption.
 Qed.
 
-(* [NoDup_app_disjoint]: a consequence of [NoDup (l1 ++ l2)]: no element of
-   [l1] occurs in [l2] (otherwise it would appear at least twice in the
-   concatenation). *)
-Local Lemma NoDup_app_disjoint (l1 l2 : list nat) :
-  NoDup (l1 ++ l2) -> forall x, In x l1 -> ~ In x l2.
-Proof.
-  intros H.
-  revert H.
-  induction l1 as [|h l1 IH]; intros H x Hx Hy.
-  { (* [l1 = nil]: [In x nil] is impossible. *)
-    exfalso.
-    exact Hx. }
-  { (* [l1 = h :: l1]. *)
-    rewrite <- app_comm_cons in H.
-    destruct Hx as [Hxh | Hxt].
-    { (* [x = h]: [NoDup (h :: (l1 ++ l2))] gives [~ In h (l1 ++ l2)]. *)
-      subst x.
-      apply (proj1 (NoDup_cons_iff h (l1 ++ l2))) in H as [Hnot _].
-      apply Hnot.
-      apply in_or_app.
-      right.
-      assumption. }
-    { (* [In x l1]: by the IH, with [NoDup (l1 ++ l2)] extracted from
-          [NoDup (h :: (l1 ++ l2))]. *)
-      apply (proj1 (NoDup_cons_iff h (l1 ++ l2))) in H as [_ Hnd_l1l2].
-      apply (IH Hnd_l1l2) in Hxt.
-      apply Hxt.
-      assumption. } }
-Qed.
 
 (** [wires_region_wf_init]: the initial state satisfies the wires-region
     normalization invariant (vacuously: there are no allocated wires slots). *)

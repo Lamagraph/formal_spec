@@ -11,10 +11,13 @@
  * [ceil(size / width)] cycles → assert stop).
  *
  * This module sits in the [Arch] layer of the {@ docs/design.md} layout: it
- * depends on **Stdlib** and [Rtl] (never on [Bram], [Memory], or [INet]):
- * the channel is a standalone datapath element. The [Rtl] dependency is used
- * to express the transmitter and receiver as [Rtl.Mealy] machines and to
- * prove their cycle-accurate conformance to the transfer protocol.
+ * depends on **Stdlib**, [Rtl], and [LamaGraph.Arch.Util] (never on [Bram],
+ * [Memory], or [INet]): the channel is a standalone datapath element. The
+ * [Rtl] dependency is used to express the transmitter and receiver as
+ * [Rtl.Mealy] machines and to prove their cycle-accurate conformance to the
+ * transfer protocol; the [Util] dependency supplies the shared generic
+ * nat/bit facts (the chunk algebra's Euclidean-division and power-of-two
+ * lemmas now live there).
  *
  * **Design decisions** (recorded here because the rendered code is the
  * specification):
@@ -53,6 +56,7 @@
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
 Require Import Rtl.
+Require Import LamaGraph.Arch.Util.
 
 (* [Stdlib.Arith.PeanoNat] opens [nat_scope], and [Stdlib.micromega.Lia] opens
    [Z_scope]. We reopen [nat_scope] explicitly, *after* the imports, so that the
@@ -205,23 +209,12 @@ Inductive rx_state : Type :=
 (** ** Chunk algebra *)
 
 (* ------------------------------------------------------------------ *)
-(* The **chunk algebra**: standard facts about Euclidean division and powers
-   of two, used to discharge the obligations in [data_cycles_sane] and
-   [transfer_correct] below. These are **public** (not [Local]): the machine
-   will chunk memory words the same way, so they are part of the module's
-   public API. *)
-
-(* [div_mul_le]: the quotient times the divisor is at most the dividend
-   (Euclidean division: [n = (n/d)*d + n%d] with [n%d >= 0]). *)
-Lemma div_mul_le (n d : nat) : d > 0 -> (n / d) * d <= n.
-Proof.
-  intros Hd.
-  (* Euclidean division: [n = d*(n/d) + n mod d], so [(n/d)*d = n - n mod d
-     <= n]. *)
-  assert (Hdiv : n = d * (n / d) + n mod d).
-  { exact (Nat.div_mod_eq n d). }
-  lia.
-Qed.
+(* The **chunk algebra**: the domain-specific facts about the data-chunk
+   ceiling [data_cycles] that discharge the obligations in [data_cycles_sane]
+   and [transfer_correct] below. The generic Euclidean-division and
+   power-of-two facts these build on now live in [LamaGraph.Arch.Util] (the
+   shared [Arch]-layer helper module); this section keeps only the facts that
+   are specific to the [data_cycles] chunking. *)
 
 (* [kw_lt_size]: if [k' < data_cycles size w] (with [w > 0]), then
    [k' * w < size]. This is what makes the [k'-th] data chunk non-degenerate
@@ -234,11 +227,11 @@ Proof.
   set (dc := data_cycles size w).
   change (k' < dc) in Hk.
   (* [dc * w <= size + w - 1] (Euclidean division: [dc = (size + w - 1) / w],
-     so [dc * w <= size + w - 1] by [div_mul_le]). *)
+     so [dc * w <= size + w - 1] by [Nat.Div0.mul_div_le]). *)
   assert (Hdcw : dc * w <= size + w - 1).
   { unfold dc.
-    apply (div_mul_le (size + w - 1) w).
-    lia. }
+    rewrite Nat.mul_comm.
+    exact (Nat.Div0.mul_div_le (size + w - 1) w). }
   (* [k' < dc] gives [S k' <= dc], hence [S k' * w <= dc * w <= size + w - 1]. *)
   assert (Hsk : S k' <= dc).
   { lia. }
@@ -254,52 +247,6 @@ Proof.
   rewrite Hsmul in Hskw'.
   (* Cancel [w]: [k' * w + w <= size + w - 1] gives [k' * w < size]. *)
   lia.
-Qed.
-
-(* [pow2_pos]: [2 ^ n > 0] for all [n]. (lia cannot prove this directly.) *)
-Lemma pow2_pos (n : nat) : 2 ^ n > 0.
-Proof.
-  induction n as [| n IH].
-  - simpl.
-    lia.
-  - simpl.
-    lia.
-Qed.
-
-(* [no_carry]: if [chunk < 2^cb] and [lo < 2^sh], then
-   [chunk * 2^sh + lo < 2^(sh + cb)] — the shifted chunk and the low part
-   occupy disjoint bit ranges, so their sum has no carry out of bit
-   [sh + cb - 1]. This is the "chunks tile the bits without overlap" fact. *)
-Lemma no_carry (chunk lo sh cb : nat) :
-  chunk < 2 ^ cb -> lo < 2 ^ sh -> chunk * 2 ^ sh + lo < 2 ^ (sh + cb).
-Proof.
-  intros Hchunk Hlo.
-  (* chunk * 2^sh + lo < chunk * 2^sh + 2^sh (from lo < 2^sh). *)
-  assert (H1 : chunk * 2 ^ sh + lo < chunk * 2 ^ sh + 2 ^ sh).
-  { lia. }
-  (* chunk * 2^sh + 2^sh = (chunk + 1) * 2^sh (distributivity; [lia] cannot
-     handle the product, so use [Nat.mul_add_distr_r]). *)
-  assert (H2 : chunk * 2 ^ sh + 2 ^ sh = (chunk + 1) * 2 ^ sh).
-  { symmetry.
-    rewrite Nat.mul_add_distr_r.
-    rewrite Nat.mul_1_l.
-    reflexivity. }
-  rewrite H2 in H1.
-  (* chunk + 1 <= 2^cb (from chunk < 2^cb). *)
-  assert (H3 : chunk + 1 <= 2 ^ cb).
-  { lia. }
-  (* (chunk + 1) * 2^sh <= 2^cb * 2^sh. *)
-  assert (H4 : (chunk + 1) * 2 ^ sh <= 2 ^ cb * 2 ^ sh).
-  { apply Nat.mul_le_mono_r.
-    assumption. }
-  (* chunk * 2^sh + lo < 2^cb * 2^sh. *)
-  assert (H5 : chunk * 2 ^ sh + lo < 2 ^ cb * 2 ^ sh).
-  { apply (Nat.lt_le_trans _ _ _ H1).
-    exact H4. }
-  (* 2^cb * 2^sh = 2^(cb + sh) = 2^(sh + cb). *)
-  rewrite <- (Nat.pow_add_r 2 cb sh) in H5.
-  rewrite <- (Nat.add_comm sh cb) in H5.
-  exact H5.
 Qed.
 
 (* [min_identity]: for [k' < data_cycles size w] (so [k' * w < size]),
@@ -349,70 +296,15 @@ Proof.
     lia.
 Qed.
 
-(* [mod_split]: splitting a remainder at a power-of-two boundary:
-   [v mod 2^(a + b) = (v mod 2^a) + 2^a * ((v / 2^a) mod 2^b)] — the low
-   [a] bits of [v] plus the next [b] bits shifted up by [a]. This is the
-   algebraic core of the receiver reconstruction: each data chunk extends
-   the partial reconstruction by exactly its own bit range. *)
-Lemma mod_split (v a b : nat) :
-  v mod 2 ^ (a + b) = v mod 2 ^ a + 2 ^ a * ((v / 2 ^ a) mod 2 ^ b).
-Proof.
-  set (lo := v mod 2 ^ a).
-  set (hi := v / 2 ^ a).
-  set (chunk := hi mod 2 ^ b).
-  set (q := hi / 2 ^ b).
-  (* v = 2^a * hi + lo (Euclidean division by 2^a). *)
-  assert (Hv : v = 2 ^ a * hi + lo).
-  { change (v = 2 ^ a * (v / 2 ^ a) + v mod 2 ^ a).
-    exact (Nat.div_mod_eq v (2 ^ a)). }
-  (* hi = 2^b * q + chunk (Euclidean division by 2^b). *)
-  assert (Hhi : hi = 2 ^ b * q + chunk).
-  { change (v / 2 ^ a = 2 ^ b * ((v / 2 ^ a) / 2 ^ b) + (v / 2 ^ a) mod 2 ^ b).
-    exact (Nat.div_mod_eq (v / 2 ^ a) (2 ^ b)). }
-  rewrite Hhi in Hv.
-  (* v = 2^a * (2^b * q + chunk) + lo
-       = (2^a * 2^b) * q + 2^a * chunk + lo
-       = 2^(a + b) * q + 2^a * chunk + lo. *)
-  rewrite Nat.mul_add_distr_l in Hv.
-  rewrite Nat.mul_assoc in Hv.
-  rewrite <- (Nat.pow_add_r 2 a b) in Hv.
-  set (M := 2 ^ (a + b)).
-  set (R := 2 ^ a * chunk + lo).
-  change (v mod M = lo + 2 ^ a * chunk).
-  (* chunk < 2^b and lo < 2^a (remainders below their divisors). *)
-  assert (Hchunk : chunk < 2 ^ b).
-  { exact (proj2 (Nat.mod_bound_pos hi (2 ^ b) (Nat.le_0_l hi) (pow2_pos b))). }
-  assert (Hlo : lo < 2 ^ a).
-  { exact (proj2 (Nat.mod_bound_pos v (2 ^ a) (Nat.le_0_l v) (pow2_pos a))). }
-  (* R < M (the shifted chunk and the low part occupy disjoint bit ranges). *)
-  assert (HR : R < M).
-  { change (2 ^ a * chunk + lo < 2 ^ (a + b)).
-    replace (2 ^ a * chunk) with (chunk * 2 ^ a) by (exact (eq_sym (Nat.mul_comm (2 ^ a) chunk))).
-    apply (no_carry chunk lo a b).
-    - assumption.
-    - assumption. }
-  (* M <> 0 (a power of two is positive). *)
-  assert (HMc0 : M <> 0).
-  { change (2 ^ (a + b) <> 0).
-    pose proof (pow2_pos (a + b)) as Hp.
-    lia. }
-  (* v = M * q + R, so v mod M = (R + q * M) mod M = R mod M = R
-     (the [q * M] term vanishes modulo [M], and [R < M]). *)
-  rewrite Hv.
-  replace (2 ^ (a + b) * q + 2 ^ a * chunk + lo) with (R + q * M) by lia.
-  rewrite (Nat.mod_add R q M HMc0).
-  rewrite (Nat.mod_small R M HR).
-  lia.
-Qed.
-
 (* [rx_reconstruct_inv]: the partial-reconstruction invariant: for
    [k <= data_cycles size w] (with [w > 0]),
    [rx_reconstruct_rec w size v k = v mod 2 ^ (min size (k * w))] — after
    [k] data cycles the receiver has collected exactly the low
    [min size (k * w)] bits of [v]. Each step appends one chunk: the
    [k'-th] chunk occupies [min w (size - k' * w)] consecutive bits
-   starting at bit [k' * w], which is exactly what [mod_split] says
-   about the remainder. *)
+   starting at bit [k' * w], which is exactly what the Stdlib
+   remainder-splitting identity [Nat.Div0.mod_mul_r] says about the
+   remainder. *)
 Lemma rx_reconstruct_inv (w size v : nat) (k : nat) :
   w > 0 -> k <= data_cycles size w ->
   rx_reconstruct_rec w size v k = v mod 2 ^ (min size (k * w)).
@@ -457,8 +349,10 @@ Proof.
         - assumption.
         - assumption. }
       rewrite Hmin.
-      (* mod_split: v mod 2^(a + b) = v mod 2^a + 2^a * chunk. *)
-      rewrite (mod_split v a b).
+      (* Stdlib remainder split: v mod 2^(a + b) = v mod 2^a + 2^a * chunk
+         ([Nat.Div0.mod_mul_r], with [2^(a + b) = 2^a * 2^b]). *)
+      rewrite (Nat.pow_add_r 2 a b).
+      rewrite (Nat.Div0.mod_mul_r v (2 ^ a) (2 ^ b)).
       rewrite (Nat.mul_comm chunk (2 ^ a)).
       lia.
     + (* k' >= dc: unreachable, since k' < dc. *)
@@ -507,8 +401,8 @@ Proof.
   - (* (N/width) * width < size + width: (N/width) * width <= N =
        size + width - 1. *)
     assert (Hle : (N / width) * width <= N).
-    { apply (div_mul_le N width).
-      assumption. }
+    { rewrite Nat.mul_comm.
+      exact (Nat.Div0.mul_div_le N width). }
     lia.
 Qed.
 
