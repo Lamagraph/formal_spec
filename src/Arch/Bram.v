@@ -60,13 +60,14 @@
  *   an explicit [Rtl.reg_init]: the read data valid at cycle [S k] is the
  *   memory value sampled at the read cycle [k], and the value at cycle [0] is
  *   the register's reset value.
- * * **(h) Preserved reset-value quirk (D3).** The reset value of [read_data]
- *   at cycle [0] is [Some (m0 0)] — the contents of *address 0* of the initial
- *   memory — not [Some (m0 (po_raddr op))] for the port's cycle-0 op [op].
- *   This matches the pre-rewrite single-port [read_data] exactly, so the
- *   rewrite is equivalent for single-port streams (D3: rewrite, not bridge).
- *   Whether the reset should instead be the uniform sample
- *   [m0 (po_raddr op)] is an open question for the machine task.
+ * * **(h) Uniform-sample reset (DECIDE-11).** The reset value of [read_data]
+ *   at cycle [0] is the *uniform sample* [sample 0] — the contents of the
+ *   port's **actual read address** at the initial memory, i.e.
+ *   [Some (m0 (po_raddr op))] for the port's cycle-0 op [op] (else [None]).
+ *   This makes the reset consistent with the registered timing: the cycle-0
+ *   value is exactly what the [S k] clause would give at [k = 0]. A clean
+ *   design makes the reset the actual read address, not an accident (the
+ *   former [m0 0] "contents of address 0" quirk is removed).
  *
  * The final section lifts the single-domain model to **several independent
  * clock domains** (see [ClockDomain]): an [Actor] — the generic
@@ -199,22 +200,21 @@ Definition mem_at (D : Type) (m0 : mem D) (ops : nat -> list (PortOp D)) : sig (
     value. Concretely, at cycle [S k] the value is [Some (mem_at D m0 ops k
     (po_raddr op))] for the [p]-th op [op] of [ops k] (else [None]).
 
-    **Preserved reset-value quirk (D3):** the reset value at cycle [0] is
-    [Some (m0 0)] — the contents of *address 0* of the initial memory — not
-    [Some (m0 (po_raddr op))] for the [p]-th op [op] of [ops 0]. This matches
-    the old single-port [read_data] (whose cycle-0 value was [m0 0]) exactly,
-    so the rewrite is equivalent for single-port streams. Whether the reset
-    should instead be the uniform sample [m0 (po_raddr op)] is an open question
-    for the machine task. *)
+    **Uniform-sample reset (DECIDE-11):** the reset value at cycle [0] is the
+    *uniform sample* [sample 0] — the contents of the port's **actual read
+    address** at the initial memory [m0], i.e. [Some (m0 (po_raddr op))] for
+    the [p]-th op [op] of [ops 0] (else [None]). This makes the reset
+    consistent with the registered timing: the cycle-0 value is exactly what
+    the [S k] clause would give at [k = 0] (a read issued at cycle [0] is
+    valid at cycle [1], and the register's reset is the value sampled at cycle
+    [0]). A clean design makes the reset the actual read address, not an
+    accident — the former [m0 0] "contents of address 0" quirk is removed. *)
 Definition read_data (D : Type) (m0 : mem D) (ops : nat -> list (PortOp D)) (p : nat) : sig (option D) :=
   let sample k := match List.nth_error (ops k) p with
                   | Some op => Some (mem_at D m0 ops k (po_raddr op))
                   | None => None
                   end in
-  reg_init (match List.nth_error (ops 0) p with
-            | Some _ => Some (m0 0)   (* reset value: contents of address 0 — PRESERVED *)
-            | None => None
-            end) sample.                                   (* latency = explicit register, A9 *)
+  reg_init (sample 0) sample.                               (* reset = uniform sample at cycle 0 (DECIDE-11); latency = explicit register, A9 *)
 
 (**************************************************************************)
 (** ** The single-port storage property *)
@@ -890,21 +890,33 @@ Definition ops_at (D : Type) (actors : list (Actor (PortOp D))) (g : nat) : list
 Definition mem_at_global (D : Type) (m0 : mem D) (actors : list (Actor (PortOp D))) (g : nat) : mem D :=
   mem_at D m0 (fun g => ops_at D actors g) g.
 
-(** [read_data_at D m0 actors a g] is the **read data for actor [a] at global
-    step [g]**, driven by the actors from initial contents [m0]: if [a]'s
-    domain ticks at [g] (at local cycle [k], so [Rtl.actor_at a g = Some op]
-    for [op = ac_sig a k]), the read data is the memory value at the read
-    address [po_raddr op] at global step [g] (1-cycle latency, design decision
-    (b): the memory *as of* [g], i.e. before [g]'s writes are applied);
-    otherwise ([a]'s domain does not tick at [g]) there is no read, and the
-    result is [None]. It is expressed via [mem_at_global] + [Rtl.actor_at]
-    (not as a fixed-index [read_data] instance: an actor's position in the op
-    list shifts when earlier actors' domains do not tick at [g]). *)
-Definition read_data_at (D : Type) (m0 : mem D) (actors : list (Actor (PortOp D))) (a : Actor (PortOp D)) (g : nat) : option D :=
-  match actor_at a g with
-  | Some op => Some (mem_at_global D m0 actors g (po_raddr op))
-  | None => None
-  end.
+(** [read_data_at D m0 actors a] is the **read-data waveform for actor [a]**:
+    the option-typed read data over the global timeline, driven by the actors
+    from initial contents [m0]. At global step [g], if [a]'s domain ticks at
+    [g] (at local cycle [k], so [Rtl.actor_at a g = Some op] for
+    [op = ac_sig a k]), the read data is the memory value at the read address
+    [po_raddr op]; otherwise ([a]'s domain does not tick at [g]) there is no
+    read, and the result is [None].
+
+    **1-cycle latency as an explicit register (A9, design decision (b)):** the
+    read latency is a [Rtl.reg_init], consistent with [read_data]. The read
+    data valid at global step [S g] is the memory value at the *read step* [g]
+    — the contents of the read cell at the **start** of global step [g], i.e.
+    *before* [g]'s writes are applied (read-during-write = read-old); the read
+    data at global step [0] is the reset value (the uniform sample [sample 0],
+    as in [read_data]). Concretely, at global step [S g] the value is
+    [Some (mem_at_global D m0 actors g (po_raddr op))] for [op = ac_sig a k]
+    (else [None]).
+
+    It is expressed via [mem_at_global] + [Rtl.actor_at] (not as a fixed-index
+    [read_data] instance: an actor's position in the op list shifts when
+    earlier actors' domains do not tick at [g]). *)
+Definition read_data_at (D : Type) (m0 : mem D) (actors : list (Actor (PortOp D))) (a : Actor (PortOp D)) : sig (option D) :=
+  let sample g := match actor_at a g with
+                  | Some op => Some (mem_at_global D m0 actors g (po_raddr op))
+                  | None => None
+                  end in
+  reg_init (sample 0) sample.                               (* reset = uniform sample at step 0; latency = explicit register, A9 *)
 
 (** A write of [v] to [N] by actor [a] at its local cycle [KA] (global step
     [cd_ticks (ac_domain a) KA]) sets the contents at [N] to [v] at the
@@ -1147,31 +1159,40 @@ Qed.
     strictly between [cd_ticks (ac_domain a) KA] and
     [cd_ticks (ac_domain a) KB], and no other actor writes [N] at global step
     [cd_ticks (ac_domain a) KA], then the read data for [a] at global step
-    [cd_ticks (ac_domain a) KB] is [v]:
-    [read_data_at D m0 actors a (cd_ticks (ac_domain a) KB) = Some v].
+    [cd_ticks (ac_domain a) KB + 1] is [v]:
+    [read_data_at D m0 actors a (cd_ticks (ac_domain a) KB + 1) = Some v].
 
     This is the storage guarantee lifted to the actor's own clock domain: the
-    read at local cycle [KB] observes the memory at global step
-    [cd_ticks (ac_domain a) KB] (1-cycle latency); the value written at local
-    cycle [KA] is present at the next global step ([write_effect_global]) and
-    persists unchanged up to [cd_ticks (ac_domain a) KB]
-    ([no_write_stability_global]). *)
+    read issued at local cycle [KB] (global step [cd_ticks (ac_domain a) KB])
+    is valid one global step later, at [cd_ticks (ac_domain a) KB + 1]
+    (1-cycle latency, the [Rtl.reg_init] of [read_data_at]); it observes the
+    memory at global step [cd_ticks (ac_domain a) KB]. The value written at
+    local cycle [KA] is present at the next global step
+    ([write_effect_global]) and persists unchanged up to
+    [cd_ticks (ac_domain a) KB] ([no_write_stability_global]). *)
 Theorem storage_domain (D : Type) (m0 : mem D) (actors : list (Actor (PortOp D))) (a : Actor (PortOp D)) (KA KB : nat) (N : nat) (v : D) :
   In a actors -> KA < KB -> po_we (ac_sig a KA) = true -> po_waddr (ac_sig a KA) = N -> po_wdata (ac_sig a KA) = v ->
   po_raddr (ac_sig a KB) = N ->
   (forall g, cd_ticks (ac_domain a) KA < g -> g < cd_ticks (ac_domain a) KB -> no_actor_writes_N D actors g N) ->
   no_conflict_at D actors a (cd_ticks (ac_domain a) KA) N ->
-  read_data_at D m0 actors a (cd_ticks (ac_domain a) KB) = Some v.
+  read_data_at D m0 actors a (cd_ticks (ac_domain a) KB + 1) = Some v.
 Proof.
   intros Hin HKAKB Hwe Hwa Hwd Hraddr Hnw Hnc.
   set (gA := cd_ticks (ac_domain a) KA).
   set (gB := cd_ticks (ac_domain a) KB).
   (* [gA < gB] by strict monotonicity of the embedding. *)
   assert (HgAgB : gA < gB) by now (apply (cd_mono (ac_domain a) KA KB); assumption).
-  (* [read_data_at ... gB] = [Some (mem_at_global ... gB N)]: [a] ticks at
-     [gB] (at local cycle [KB]), and the read addresses [N]. [read_data_at]
-     and [actor_at] are unfolded so the [cd_local_at] rewrite can fire. *)
-  unfold read_data_at.
+  (* [read_data_at ... (gB + 1)] = [read_data_at ... (S gB)] = [sample gB] =
+     [Some (mem_at_global ... gB N)]: [a] ticks at [gB] (at local cycle [KB]),
+     and the read addresses [N]. [Nat.add_comm] turns [gB + 1] into [1 + gB]
+     (= [S gB]), so the [reg_init] of [read_data_at] reduces to the sample at
+     [gB] (1-cycle latency); [actor_at] is unfolded so the [cd_local_at]
+     rewrite can fire. *)
+  rewrite Nat.add_comm.
+  change (match actor_at a gB with
+          | Some op => Some (mem_at_global D m0 actors gB (po_raddr op))
+          | None => None
+          end = Some v).
   unfold actor_at.
   assert (HlocB : cd_local_at (ac_domain a) gB = Some KB) by now (apply (proj2 (cd_local_at_spec (ac_domain a) gB KB)); reflexivity).
   rewrite HlocB.
@@ -1209,34 +1230,43 @@ Qed.
     strictly between [cd_ticks (ac_domain a) KA] and
     [cd_ticks (ac_domain b) KB], and no other actor writes [N] at global step
     [cd_ticks (ac_domain a) KA], then the read data for [b] at global step
-    [cd_ticks (ac_domain b) KB] is [v]:
-    [read_data_at D m0 actors b (cd_ticks (ac_domain b) KB) = Some v].
+    [cd_ticks (ac_domain b) KB + 1] is [v]:
+    [read_data_at D m0 actors b (cd_ticks (ac_domain b) KB + 1) = Some v].
 
     This is the cross-domain "storage" guarantee of the multi-domain BRAM:
     *"a value written by an actor in one clock domain can be read by an actor
     in another domain any time after the write (in global time) while not
-    overwritten."* The read at [b]'s local cycle [KB] observes the memory at
-    global step [cd_ticks (ac_domain b) KB] (1-cycle latency); the value
-    written by [a] is present at the next global step after the write
-    ([write_effect_global]) and persists unchanged up to
-    [cd_ticks (ac_domain b) KB] ([no_write_stability_global]). The domains of
-    [a] and [b] need not be related — the only requirement is the global
-    order of the two steps. *)
+    overwritten."* The read issued at [b]'s local cycle [KB] (global step
+    [cd_ticks (ac_domain b) KB]) is valid one global step later, at
+    [cd_ticks (ac_domain b) KB + 1] (1-cycle latency, the [Rtl.reg_init] of
+    [read_data_at]); it observes the memory at global step
+    [cd_ticks (ac_domain b) KB]. The value written by [a] is present at the
+    next global step after the write ([write_effect_global]) and persists
+    unchanged up to [cd_ticks (ac_domain b) KB]
+    ([no_write_stability_global]). The domains of [a] and [b] need not be
+    related — the only requirement is the global order of the two steps. *)
 Theorem domain_crossing (D : Type) (m0 : mem D) (actors : list (Actor (PortOp D))) (a b : Actor (PortOp D)) (KA KB : nat) (N : nat) (v : D) :
   In a actors -> In b actors -> cd_ticks (ac_domain a) KA < cd_ticks (ac_domain b) KB ->
   po_we (ac_sig a KA) = true -> po_waddr (ac_sig a KA) = N -> po_wdata (ac_sig a KA) = v ->
   po_raddr (ac_sig b KB) = N ->
   (forall g, cd_ticks (ac_domain a) KA < g -> g < cd_ticks (ac_domain b) KB -> no_actor_writes_N D actors g N) ->
   no_conflict_at D actors a (cd_ticks (ac_domain a) KA) N ->
-  read_data_at D m0 actors b (cd_ticks (ac_domain b) KB) = Some v.
+  read_data_at D m0 actors b (cd_ticks (ac_domain b) KB + 1) = Some v.
 Proof.
   intros HinHa HinHb HgAgB Hwe Hwa Hwd Hraddr Hnw Hnc.
   set (gA := cd_ticks (ac_domain a) KA).
   set (gB := cd_ticks (ac_domain b) KB).
-  (* [read_data_at ... gB] = [Some (mem_at_global ... gB N)]: [b] ticks at
-     [gB] (at local cycle [KB]), and the read addresses [N]. [read_data_at]
-     and [actor_at] are unfolded so the [cd_local_at] rewrite can fire. *)
-  unfold read_data_at.
+  (* [read_data_at ... (gB + 1)] = [read_data_at ... (S gB)] = [sample gB] =
+     [Some (mem_at_global ... gB N)]: [b] ticks at [gB] (at local cycle [KB]),
+     and the read addresses [N]. [Nat.add_comm] turns [gB + 1] into [1 + gB]
+     (= [S gB]), so the [reg_init] of [read_data_at] reduces to the sample at
+     [gB] (1-cycle latency); [actor_at] is unfolded so the [cd_local_at]
+     rewrite can fire. *)
+  rewrite Nat.add_comm.
+  change (match actor_at b gB with
+          | Some op => Some (mem_at_global D m0 actors gB (po_raddr op))
+          | None => None
+          end = Some v).
   unfold actor_at.
   assert (HlocB : cd_local_at (ac_domain b) gB = Some KB) by now (apply (proj2 (cd_local_at_spec (ac_domain b) gB KB)); reflexivity).
   rewrite HlocB.
@@ -1270,9 +1300,9 @@ Qed.
     [KB] addresses [N] ([po_raddr (opB KB) = N]), no actor overwrites [N] in
     the global steps strictly between [cd_ticks DA KA] and [cd_ticks DB KB],
     and no other actor writes [N] at global step [cd_ticks DA KA], then the
-    read data for B at global step [cd_ticks DB KB] is [v]:
+    read data for B at global step [cd_ticks DB KB + 1] is [v]:
     [read_data_at D m0 (mkActor DA opA :: mkActor DB opB :: nil)
-    (mkActor DB opB) (cd_ticks DB KB) = Some v].
+    (mkActor DB opB) (cd_ticks DB KB + 1) = Some v].
 
     This is [domain_crossing] instantiated to the two-actor configuration with
     the two clock domains **explicit**. Crucially, [DA] and [DB] are
@@ -1285,7 +1315,7 @@ Theorem preservation (D : Type) (m0 : mem D) (DA DB : ClockDomain) (opA opB : na
   po_raddr (opB KB) = N ->
   (forall g, cd_ticks DA KA < g -> g < cd_ticks DB KB -> no_actor_writes_N D (mkActor DA opA :: mkActor DB opB :: nil) g N) ->
   no_conflict_at D (mkActor DA opA :: mkActor DB opB :: nil) (mkActor DA opA) (cd_ticks DA KA) N ->
-  read_data_at D m0 (mkActor DA opA :: mkActor DB opB :: nil) (mkActor DB opB) (cd_ticks DB KB) = Some v.
+  read_data_at D m0 (mkActor DA opA :: mkActor DB opB :: nil) (mkActor DB opB) (cd_ticks DB KB + 1) = Some v.
 Proof.
   set (actors := mkActor DA opA :: mkActor DB opB :: nil).
   intros HgAgB Hwe Hwa Hwd Hraddr Hnw Hnc.
