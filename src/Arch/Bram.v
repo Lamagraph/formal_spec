@@ -35,8 +35,10 @@
  *   in one step, they are folded in list order and **later entries override
  *   earlier ones** (see [apply_ops]). This is the conflict-resolution rule for
  *   the dual-port case (a same-cycle same-address conflict is otherwise
- *   undefined in hardware, so the theorems exclude it via a no-conflict
- *   precondition).
+ *   undefined in hardware). The storage theorems exclude a same-cycle
+ *   same-address conflict via a no-conflict precondition; [conflict_resolution]
+ *   characterizes what happens when the conflict is *not* excluded — the last
+ *   writer in the list wins (the A12 conflict-resolution characterization).
  * * **(e) List-based port unification (D-list).** The per-cycle input to the
  *   core is a *list* of port operations, [list (PortOp D)], whose **order is
  *   the priority** (later entries override earlier ones — the rule [apply_ops]
@@ -167,6 +169,114 @@ Fixpoint apply_ops (D : Type) (m : mem D) (ops : list (PortOp D)) : mem D :=
   | nil => m
   | op :: rest => apply_ops D (step_mem D m op) rest
   end.
+
+(** [last_write_N D ops N] is the value written to address [N] by the **last**
+    operation in [ops] that performs an enabled write to [N]
+    ([po_we = true] and [po_waddr = N]), or [None] if no operation in [ops]
+    writes to [N]. It scans [ops] and lets **later entries override earlier
+    ones**, mirroring the fold order of [apply_ops]: the last writer in the
+    list determines the value. This is the "last writer wins" reading of the
+    priority rule (design decision (d)) that [conflict_resolution] states. *)
+Fixpoint last_write_N (D : Type) (ops : list (PortOp D)) (N : nat) : option D :=
+  match ops with
+  | nil => None
+  | op :: rest =>
+      match last_write_N D rest N with
+      | Some v => Some v
+      | None =>
+          if po_we op then
+            if Nat.eqb N (po_waddr op) then Some (po_wdata op) else None
+          else None
+      end
+  end.
+
+(** [conflict_resolution] characterizes the observable outcome of a
+    same-cycle same-address write conflict under [apply_ops]'s "later entry
+    overrides earlier" rule (design decision (d)) — the **A12 conflict-
+    resolution characterization** for the BRAM.
+
+    Contract: the value at address [N] after applying the cycle's list of port
+    operations [ops] to the memory [m] — i.e. the memory at the *next* cycle,
+    [apply_ops D m ops N] — is the value written by the **last** operation in
+    [ops] that writes to [N] ([last_write_N D ops N = Some v] yields [v]), or
+    the prior value [m N] if no operation writes to [N]
+    ([last_write_N D ops N = None]). In particular, when two operations in
+    [ops] write to [N] — an earlier one writing [v] and a later one writing
+    [w'] — the **later write wins**: the result is [w'] (the last writer's
+    value), regardless of [v].
+
+    This is the A12 "conflict resolution" characterization: the storage
+    theorems ([storage_single_port], [storage_dual_port], [storage_domain],
+    [domain_crossing], [preservation]) *exclude* same-cycle same-address
+    conflicts via a no-conflict precondition; this lemma states what happens
+    when they are *not* excluded — the conflict is resolved deterministically
+    by list-order priority (later-in-list wins). *)
+Lemma conflict_resolution (D : Type) (m : mem D) (ops : list (PortOp D)) (N : nat) :
+  apply_ops D m ops N = match last_write_N D ops N with
+                        | Some v => v
+                        | None => m N
+                        end.
+Proof.
+  revert m.
+  induction ops as [| op rest IH].
+  { (* [ops = nil]: the fold is the identity, and there is no writer. *)
+    intros m.
+    simpl.
+    reflexivity. }
+  { (* [ops = op :: rest]. The [eqn:Hlw] below rewrites the induction
+       hypothesis as well (its right-hand side contains [last_write_N D rest
+       N]): in the [Some v] branch the IH becomes [forall m, apply_ops D m
+       rest N = v] (a later writer in [rest] wins, regardless of [op]); in the
+       [None] branch it becomes [forall m, apply_ops D m rest N = m N] (no
+       later writer, so the result depends on [op]). *)
+    intros m.
+    simpl.
+    destruct (last_write_N D rest N) as [v |] eqn:Hlw.
+    { (* [last_write_N D rest N = Some v]: a later writer exists in [rest]; it
+         wins, so the result is [v] regardless of [op]. The (rewritten) IH
+         applied to the stepped memory gives exactly the goal. *)
+      rewrite (IH (step_mem D m op)).
+      reflexivity. }
+    { (* [last_write_N D rest N = None]: no later writer in [rest]; the result
+         depends on whether [op] writes [N]. The (rewritten) IH applied to the
+         stepped memory reduces the goal to [step_mem D m op N = …]. *)
+      rewrite (IH (step_mem D m op)).
+      destruct (po_we op) as [ | ] eqn:Hwe.
+      { (* Write enabled ([Hwe : po_we op = true]): split on whether [op]
+           writes [N]. *)
+        destruct (Nat.eqb N (po_waddr op)) as [ | ] eqn:Hb.
+        { (* [N =? po_waddr op = true]: [op] writes [N]; the result is
+             [po_wdata op]. *)
+          unfold step_mem.
+          simpl.
+          rewrite Hwe.
+          simpl.
+          unfold mem_update.
+          simpl.
+          rewrite Hb.
+          simpl.
+          reflexivity. }
+        { (* [N =? po_waddr op = false]: [op] writes a different address; [N]
+             is untouched, so the result is [m N]. *)
+          unfold step_mem.
+          simpl.
+          rewrite Hwe.
+          simpl.
+          unfold mem_update.
+          simpl.
+          rewrite Hb.
+          simpl.
+          reflexivity. } }
+      { (* Write disabled ([Hwe : po_we op = false]): [op] is a no-op; the
+           result is [m N]. *)
+        unfold step_mem.
+        simpl.
+        rewrite Hwe.
+        simpl.
+        reflexivity. }
+    }
+  }
+Qed.
 
 (**************************************************************************)
 (** ** Time-indexed evolution and reads *)
