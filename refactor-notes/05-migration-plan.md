@@ -157,10 +157,10 @@ before composition. The module interfaces and contracts are in
 - **Files:** new `src/Arch/ReducerCore.v`, `src/Arch/Allocator.v`,
   `src/Arch/ActivePairMgr.v`, `src/Arch/MemModule.v`; `Channel.v` (extended).
 - **Verify:** build green; each module's combinatorial core is pure (A1); each
-  module's contract lemmas hold — reducer core: the `SpliceDesc` is isomorphic
-  to `raw_splice`; allocator: fresh idx + well-formed free-list; APM: height
-  invariant + LIFO discipline; memory: read/write via the `Bram` storage
-  theorems.
+  module's contract lemmas hold — reducer core: applying the `SpliceDesc` to
+  `N` yields a net isomorphic to `raw_splice`'s output; allocator: fresh idx +
+  well-formed free-list; APM: height invariant + LIFO discipline; memory:
+  read/write via the `Bram` storage theorems.
 - **Depends:** S0.3 (the asymmetric encoding), S0.4, S0.5, S1.1, S1.2, S1.3.
   **Detail:** 06 §2–§5, DECIDE-12/13/15.
 - **NOTE:** build each module in its own subtask if needed (one per module) so
@@ -367,7 +367,7 @@ S0.5 (conflict) ─────────────────────�
 
 | Risk | Where | Mitigation |
 |---|---|---|
-| The `SpliceDesc` shape leaks `raw_splice` internals across the membrane | S2.1 | Pin DECIDE-12 (the 5-field record) first; the reducer core's contract (the `SpliceDesc` is isomorphic to `raw_splice`) is the check. |
+| The `SpliceDesc` shape leaks `raw_splice` internals across the membrane | S2.1 | DECIDE-12 is LOCKED (the 4-field delta, no `kept`); the reducer core's contract (the `SpliceDesc` applied to `N` is isomorphic to `raw_splice`'s output) is the check. |
 | The modular contracts are too weak to drive the implementation-independent refinement | S2.1/S3.2 | Iterate on the contract form; 04 §6 requires the contracts to be precise enough that the refinement holds for *any* conforming implementation. |
 | The refinement proof is intractable (heavy simulation invariant) | S3.2/S3.3 | Stage it incrementally (one phase at a time); iterate on the invariant's form; the module unit lemmas + channel/BRAM conformance are the building blocks. |
 | #30's two-case type recovery is subtle | S0.3 | Prove the equivalence (M1) carefully; the residual case is the tricky part — pin DECIDE-7 first. |

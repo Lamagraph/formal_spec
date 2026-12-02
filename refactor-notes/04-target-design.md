@@ -316,7 +316,7 @@ residual-case resolution.
 | DECIDE-9 | OOM mid-step | **pre-check availability** (credit-based) before committing writes; no rollback. |
 | DECIDE-10 | Status encoding | the status is a **register** in the machine; pin the physical encoding (interacts with quiescence/success detection). |
 | DECIDE-11 | BRAM read-data reset | resolve the `m0 0` quirk (GI-4/B8): make the reset the uniform sample `m0 (po_raddr op)` or `None` at cycle 0. |
-| **DECIDE-12** | **`SpliceDesc` shape** | the 5-field record (kept / new_agents / rewired / new_wires / freed) — keeps `raw_splice`'s internals private. *(06 §7.1)* |
+| **DECIDE-12** | **`SpliceDesc` shape** | **LOCKED:** the 4-field delta record (new_agents / rewired / new_wires / freed) — no `kept`; O(local) across the membrane, keeps `raw_splice`'s internals private. *(06 §5)* |
 | **DECIDE-13** | **State ownership** | modules own their state (allocator owns the free-lists, APM owns the stack). *(06 §7.2)* |
 | **DECIDE-14** | **Bus vs shared state** | bus as a real module (waveform transformers, A7/A8). *(06 §7.3)* |
 | **DECIDE-15** | **Granularity** | one Allocator (regions are a parameter); one Reducer core. *(06 §7.4)* |

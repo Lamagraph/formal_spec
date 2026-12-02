@@ -106,8 +106,9 @@ scheduler's status — DECIDE-12…16).
     encoding.
 11. **BRAM read-data reset** → resolve the `m0 0` quirk (uniform sample or
     `None` at cycle 0).
-12. **`SpliceDesc` shape** → the 5-field record (kept / new_agents / rewired /
-    new_wires / freed) — keeps `raw_splice`'s internals private.
+12. **`SpliceDesc` shape** → **LOCKED:** the 4-field delta record (new_agents /
+    rewired / new_wires / freed) — no `kept`; O(local) across the membrane,
+    keeps `raw_splice`'s internals private.
 13. **State ownership** → modules own their state (allocator owns the free-lists,
     APM owns the stack).
 14. **Bus vs shared state** → bus as a real module (waveform transformers, A7/A8).

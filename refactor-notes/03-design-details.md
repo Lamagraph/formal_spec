@@ -427,13 +427,17 @@ interfaces and parameterized implementations** (detail in
 `06-modular-decomposition.md`). The forks below are the module-level decisions;
 they are mirrored in 04 as DECIDE-12…16.
 
-**I-1 The `SpliceDesc` shape (DECIDE-12).**
+**I-1 The `SpliceDesc` shape (DECIDE-12) — LOCKED.**
 - Context: the membrane between the reducer core (abstract) and the allocator
   (concrete).
-- Options: (a) carry the abstract `Net A` directly; (b) the lower-level 5-field
-  record (kept / new_agents / rewired / new_wires / freed).
-- Recommendation: (b) the 5-field record — it is the honest shape of a splice
-  and keeps `raw_splice`'s internals private.
+- Options considered: (a) carry the abstract `Net A` directly; (b) a snapshot
+  record with a `kept` field; (c) a delta record (no `kept`).
+- **Decision: (c) the 4-field delta record** (new_agents / rewired / new_wires
+  / freed). Rationale (06 §5): `kept` is redundant (the allocator preserves
+  what it does not free), O(N) for an O(local) operation (wrong complexity for
+  the per-cycle membrane), and leaks the surviving net across the membrane.
+  Carrying `Net A` directly was rejected (leaks all of `raw_splice`'s
+  structure).
 
 **I-2 State ownership (DECIDE-13).**
 - Context: does each module own its state, or do they all thread the shared

@@ -93,8 +93,9 @@ Mapping from the current code:
   - `splice : (S : System A) → Net A → a → b → option SpliceDesc`
 - **Contract:**
   - *Pre* — `N` is well-formed; `(a, b)` is an active pair with a rule in `S`.
-  - *Post* — the `SpliceDesc` is a well-formed abstract splice, **isomorphic
-    to `raw_splice`** (the functional spec in `INet.Rewrite`).
+  - *Post* — the `SpliceDesc` is a well-formed delta, and **applying it to `N`
+    yields a net isomorphic to `raw_splice`'s output** (the functional spec in
+    `INet.Rewrite`).
 - **Implementation parameter:** `raw_splice` (the current algorithm) vs an
   optimized splice.
 - **Swappability:** swapping the splice algorithm touches **only** the reducer
@@ -105,13 +106,14 @@ Mapping from the current code:
 ## 5. Keystone — the `SpliceDesc`
 
 Separating (a) from (b) requires an **intermediate representation** the reducer
-core emits and the allocator consumes. This is the load-bearing new type:
+core emits and the allocator consumes. This is the load-bearing new type. It is
+a **delta** — it describes only what the reduction *changes*, not the whole
+output net:
 
 ```
 SpliceDesc := {
-  kept       : list (nat × A);             (* agents of N other than a, b *)
   new_agents : list (nat × A);             (* RHS agents, fresh abstract ids *)
-  rewired    : list (port_ref × port_ref); (* N's links, boundary endpoints redirected *)
+  rewired    : list (port_ref × port_ref); (* boundary endpoints redirected *)
   new_wires  : list (nat × nat);           (* RHS wires, freshened ends *)
   freed      : list nat                    (* = [a, b] *)
 }
@@ -120,11 +122,33 @@ SpliceDesc := {
 - The **reducer core** produces `SpliceDesc` — the *what* (pure: no free-list,
   no concrete addresses).
 - The **allocator** consumes it — the *where*: it mints concrete addresses for
-  `new_agents` (from `in_free`), frees `freed`, and returns the concretized net.
+  `new_agents` (from `in_free`), frees `freed`, applies the `rewired` port
+  updates, and returns the concretized net. **Everything not named in `freed`
+  is preserved** — the surviving ("kept") agents are implicit, not listed.
 
 This is precisely the abstract/concrete split: the reducer core lives at the
 `INet` level, the allocator at the `Arch` level, and `SpliceDesc` is the
 membrane between them.
+
+**Why a delta, not a snapshot (no `kept` field).** An earlier draft carried a
+`kept : list (nat × A)` field (the agents of `N` other than `a`,`b`). It is
+dropped for three reasons:
+- **Redundant.** The allocator preserves everything it does not free; the
+  `rewired` entries name the surviving agents whose boundary ports change
+  (looked up in memory). Nothing in the concretization requires enumerating the
+  survivors.
+- **Wrong complexity.** A reduction is *local* (it touches the redex `a`,`b`
+  and their immediate neighbors), so the SpliceDesc should be *O(local)*.
+  `kept` is *O(N)* — the whole surviving net — which would make the membrane
+  traffic O(N) for an O(local) operation and dominate the step's cycle count in
+  the per-cycle machine.
+- **Leaks the net.** Listing the whole surviving net across the membrane
+  undermines the opacity that is the point of having a membrane.
+
+The cost is a slightly less direct verification of the reducer-core contract
+("isomorphic to `raw_splice`'s output"): one applies the delta to `N` and
+compares, rather than comparing agent lists. That is a minor proof convenience
+not worth O(N) membrane traffic.
 
 ---
 
@@ -166,9 +190,11 @@ trajectories.
 
 ## 7. Open forks (to discuss next)
 
-1. **`SpliceDesc` shape** — carry the abstract `Net A` directly, or the
-   lower-level 5-field record above? (Affects how much of `raw_splice`'s
-   structure leaks across the membrane.)
+1. **`SpliceDesc` shape** — **RESOLVED (locked):** the record, as a **4-field
+   delta** (no `kept`) — see §5 for the rationale. Carrying the abstract
+   `Net A` directly was rejected (it would leak all of `raw_splice`'s structure
+   across the membrane); a snapshot record with a `kept` field was rejected
+   (O(N) membrane traffic for an O(local) operation).
 2. **State ownership** — does each module *own* its state (allocator owns the
    free-lists, APM owns the stack), or do they all still thread the shared
    `Memory P L` bundle? Owning state is cleaner but changes the `Memory`
@@ -182,10 +208,11 @@ trajectories.
 5. **Scheduler's status** — is the Scheduler itself a parameterized module, or
    the *fixed* combinator that wires the other five?
 
-### Leanings (provisional — to confirm)
+### Leanings (provisional — to confirm; #1 is now locked)
 
-1. The **5-field record** — it is the honest shape of a splice and keeps
-   `raw_splice`'s internals private.
+1. The **4-field delta record** (no `kept`) — **locked.** It is the honest
+   *shape of the change* a splice makes, keeps `raw_splice`'s internals
+   private, and stays O(local) across the membrane (see §5).
 2. **Modules own their state** — that is what makes the interfaces honest.
 3. **Bus as a real module** — it is already proven (`Channel`, #38) and makes
    the design match the hardware.
