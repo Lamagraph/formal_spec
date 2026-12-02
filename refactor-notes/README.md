@@ -1,0 +1,113 @@
+# Arch → Rtl Migration: Design & Analysis (temp workspace)
+
+**Task:** design a fresh, clean, strong step-by-step migration of the `Arch`
+layer onto the `Rtl` basic primitives — closing the two-layer gap (making the
+`Bram`/`Channel`/`ClockDomain` per-cycle layers *live* inside an explicit
+per-cycle machine that refines `reduce_step`) — plus the full list of design
+details to discuss/clarify/redesign. Incorporates issues **#28** (shared
+`Util.v`) and **#30** (asymmetric port-field encoding).
+
+**Constraint honored:** NO source code was modified. Everything below is
+analysis/design, logged to temp files so nothing is lost.
+
+**Status of the codebase:** `dev` is at `8992785` — Hub A (#33) and Hub B (#38)
+are complete and merged. `Rtl.v`/`Bram.v`/`Channel.v` are restructured on the
+`Rtl` primitives. The next task in the global plan is the **explicit per-cycle
+machine** (draft in `docs/explicit-datapath-machine.md` §6), now unblocked.
+
+---
+
+## Files
+
+| File | What it is |
+|---|---|
+| `00-context.md` | Task framing, the two-layer gap, the `Rtl` primitive inventory, #28/#30, the guardrails (A1–A13/P1–P3/M1–M2), the target layout, the file inventory. |
+| `01-current-state.md` | Per-file deep analysis (Schedule, Channel, Bram, Datapath, Memory): public API, the logical-vs-per-cycle split, local helpers, design smells. **The evidence base.** |
+| `02-known-issues.md` | Every known defect the redesign must absorb (not carry forward): GI-1 (two-layer gap, MASTER), GI-2 (#28), GI-3 (#30), GI-4 (read-reset quirk), GI-5 (status encoding), GI-6 (misnomer), GI-7 (open questions), GI-8 (smells from the file analyses). |
+| `03-design-details.md` | **Deliverable 3** — ALL design details to discuss/clarify/redesign, grouped by theme (A–H), each with the question, the evidence, and a recommendation. `[BLOCKING]` items gate the design. |
+| `04-target-design.md` | **Deliverable 1** — the strong clean target design: the explicit per-cycle machine on the `Rtl` primitives (controller + memory unit + BRAM + channel as a synchronous datapath of waveform transformers), the refinement theorem, quiescence, the B5 properties, what's new vs reused, and the key decisions (DECIDE-1…11). |
+| `05-migration-plan.md` | **Deliverable 2** — the step-by-step migration plan: 6 phases (prerequisites → substrate → components → correctness → B5 → integration), atomic verifiable subtasks (S0.1…S5.3), a dependency graph, and a risk register. |
+
+---
+
+## The three deliverables, in one paragraph each
+
+**1. Target design (04).** The machine is a *synchronous datapath* composed of
+*waveform transformers*: a NEW **controller** (the reducer FSM, a `Rtl.Mealy`
+machine with explicit in-flight state) + a NEW **memory unit** (translates
+channel requests to `Bram.PortOp`s) + the REUSED **BRAM** (`mem_at`/`read_data`)
++ the REUSED **channel** (`tx_fsm`/`rx_fsm`). The channel is the **bus** between
+the controller and the memory (per #19's "talks to the memory through the
+channels") — this is what makes it structurally *live*. The combinational core
+(`machine_next`) is pure and time-free (A1); the sequential lifting
+(`machine_at`) is the one generic `Rtl.unfold` (A2/A3). The **refinement
+theorem** proves the machine refines `reduce_step` (kept unchanged as the
+functional spec / B4 target): from a quiescent state, the machine executes one
+logical step and returns to quiescence after exactly `step_cycles` ticks, with
+the memory/status matching. "Cycle-accurate" becomes a *proved property of the
+trajectory* (A11), and B5's per-cycle properties (Progress, Status stability,
+No-in-flight-at-success) become *stateable* (A10). #28 (Util.v) and #30
+(asymmetric port fields) are folded in as prerequisites.
+
+**2. Migration plan (05).** Six phases of atomic, build-green subtasks:
+**Phase 0** prerequisites (S0.1 Util.v/#28, S0.2 dead code, S0.3 #30 encoding,
+S0.4 BRAM reset fix, S0.5 conflict lemma); **Phase 1** the channel substrate
+(S1.1 stream conformance, S1.2 duplex mode, S1.3 request/response protocol);
+**Phase 2** the components (S2.1 memory unit, S2.2 controller, S2.3
+`machine_next`, S2.4 `machine_at`); **Phase 3** the correctness (S3.1
+quiescence, S3.2 simulation invariant, S3.3 *incremental* refinement one phase
+at a time, S3.4 full refinement theorem, S3.5 data integrity + no-in-flight);
+**Phase 4** the B5 properties (S4.1 Progress, S4.2 Status stability);
+**Phase 5** integration + docs (S5.1 B4 wiring, S5.2 headers/rocqdoc, S5.3
+record the descoping + update #13/#21). The refinement (Phase 3) is the
+riskiest and is staged incrementally to spread the proof burden.
+
+**3. Design details (03).** ~40 items across 8 themes: **A** overall
+architecture (component decomposition, channel role, the request/response
+protocol, autonomy, clock domain, static-vs-dynamic); **B** the controller
+(phase set, in-flight context, how it drives/consumes the bus, quiescence and
+success detection); **C** the memory unit + BRAM (its state/protocol,
+multi-region, the read-reset quirk, the `read_data_at` A9 inconsistency,
+conflict resolution); **D** timing (read-latency placement — the single most
+important decision, the cycle count emerging from the trajectory, the
+apply-rule off-by-one, `Schedule.v`'s fate); **E** correctness (the refinement
+statement, the simulation invariant, quiescence/no-in-flight, the B5
+properties, data integrity); **F** #28/#30 (the Util.v grouping, the asymmetric
+encoding + two-case type recovery, the controller's impact); **G** cleanup (dead
+code, the inert `ch_dir`, over-strong hypotheses, dead parameters, duplication,
+the misnomer); **H** documentation/process (record the descoping, update
+#13/#21, the module headers).
+
+---
+
+## The 11 key decisions (DECIDE-*, detail in 03/04)
+
+1. **Channel role** → the controller↔memory **bus** (with a memory unit).
+2. **Request/response protocol** → opcode + address [+ data]; multi-word reads
+   as a sequence; OOM as an error opcode.
+3. **Multi-region BRAM** → one `PortOp` list per cycle (region = address space).
+4. **Channel conformance** → extend to **stream** (back-to-back) level.
+5. **Clock domain** → **single** for now (multi-domain is a parameterization).
+6. **Static vs dynamic domain** → keep the **dynamic** `ClockDomain` embedding.
+7. **#30 residual-case type recovery** → aux-field scan, else active-pair
+   partner / `ap_hint`, else the retained main-port `pf_type`.
+8. **Read-latency placement** → **subsumed into the channel protocol** (keeps
+   `step_cycles` unchanged).
+9. **OOM mid-step** → **pre-check availability** (credit-based), no rollback.
+10. **Status encoding** → the status is a **register**; pin the physical
+    encoding.
+11. **BRAM read-data reset** → resolve the `m0 0` quirk (uniform sample or
+    `None` at cycle 0).
+
+## The master structural problem (GI-1)
+
+The `Arch` layer is **two disconnected layers** joined only by a scalar
+cycle-count formula. **Layer 1** (per-cycle primitives: `Bram`/`Channel`/
+`ClockDomain`/`Rtl`) is proved but **dead** w.r.t. the machine. **Layer 2**
+(the logical machine: `reduce_step`) is a big-step function of five
+*instantaneous* phases that reads/writes memory with zero latency; the
+`Channel` is used only for the scalar `step_cycles`. There is **no per-cycle
+trajectory**, so "cycle-accurate" is only a count, and B5's per-cycle
+properties aren't stateable. The redesign **closes this gap**: the per-cycle
+layers become *live* inside an explicit per-cycle machine that refines
+`reduce_step`.
