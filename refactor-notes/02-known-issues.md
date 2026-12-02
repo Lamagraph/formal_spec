@@ -220,3 +220,24 @@ Cross-cutting defects found in the deep file analyses (full detail in
   `Nat.range`, `inb_nat`≈`list_elemb`, `rep_pf`≈`repeat`, `mod_lt`,
   `mul_lt_mono`/`mul_lt_cancel`, `even_2_1pn`/`even_2_1pnl`, `In_decomp_app`/
   `In_app2`, `xorb_false_r`). Full inventory in `01-current-state.md` §5/§4/§1/§2.
+
+## GI-9 — reduction/allocation coupling in `rd_write_result` (structural)
+
+Source: the modular-decomposition rethink (2026-12-02); detail in
+`06-modular-decomposition.md` §1.
+
+- `rd_write_result` (Datapath.v:496) fuses two independent concerns in one
+  function:
+  - **(a) the reduction** — the pure splice (remove `a`,`b`; insert the RHS;
+    rewire the boundary links);
+  - **(b) the allocation** — assign concrete BRAM addresses to the new agents,
+    free the old ones.
+- **Consequence:** the allocation strategy (first-fit today) cannot be swapped
+  without touching the splice logic, and vice versa. The two concerns have
+  different axes of variation (the splice algorithm vs. the slot-assignment
+  policy) and should be independently replaceable.
+- **Fix (the modular decomposition):** split them into two independent modules —
+  the **reducer core** (emits the abstract `SpliceDesc`, the *what*) and the
+  **allocator** (consumes it, mints concrete addresses, the *where*). The
+  `SpliceDesc` is the membrane. This also makes the refinement theorem
+  implementation-independent (04 §6). See 04/06 and DECIDE-12…16.

@@ -23,38 +23,44 @@ machine** (draft in `docs/explicit-datapath-machine.md` §6), now unblocked.
 |---|---|
 | `00-context.md` | Task framing, the two-layer gap, the `Rtl` primitive inventory, #28/#30, the guardrails (A1–A13/P1–P3/M1–M2), the target layout, the file inventory. |
 | `01-current-state.md` | Per-file deep analysis (Schedule, Channel, Bram, Datapath, Memory): public API, the logical-vs-per-cycle split, local helpers, design smells. **The evidence base.** |
-| `02-known-issues.md` | Every known defect the redesign must absorb (not carry forward): GI-1 (two-layer gap, MASTER), GI-2 (#28), GI-3 (#30), GI-4 (read-reset quirk), GI-5 (status encoding), GI-6 (misnomer), GI-7 (open questions), GI-8 (smells from the file analyses). |
-| `03-design-details.md` | **Deliverable 3** — ALL design details to discuss/clarify/redesign, grouped by theme (A–H), each with the question, the evidence, and a recommendation. `[BLOCKING]` items gate the design. |
-| `04-target-design.md` | **Deliverable 1** — the strong clean target design: the explicit per-cycle machine on the `Rtl` primitives (controller + memory unit + BRAM + channel as a synchronous datapath of waveform transformers), the refinement theorem, quiescence, the B5 properties, what's new vs reused, and the key decisions (DECIDE-1…11). |
+| `02-known-issues.md` | Every known defect the redesign must absorb (not carry forward): GI-1 (two-layer gap, MASTER), GI-2 (#28), GI-3 (#30), GI-4 (read-reset quirk), GI-5 (status encoding), GI-6 (misnomer), GI-7 (open questions), GI-8 (smells from the file analyses), GI-9 (reduction/allocation coupling in `rd_write_result`). |
+| `03-design-details.md` | **Deliverable 3** — ALL design details to discuss/clarify/redesign, grouped by theme (A–I), each with the question, the evidence, and a recommendation. `[BLOCKING]` items gate the design. |
+| `04-target-design.md` | **Deliverable 1** — the strong clean target design: the explicit per-cycle machine on the `Rtl` primitives, **decomposed into independent modules** (allocator, reducer core, active-pair mgr, scheduler, memory, bus) with fixed interfaces and parameterized implementations, composed as a synchronous datapath of waveform transformers; the **implementation-independent** refinement theorem, quiescence, the B5 properties, what's new vs reused, and the key decisions (DECIDE-1…16). |
 | `05-migration-plan.md` | **Deliverable 2** — the step-by-step migration plan: 6 phases (prerequisites → substrate → components → correctness → B5 → integration), atomic verifiable subtasks (S0.1…S5.3), a dependency graph, and a risk register. |
+| `06-modular-decomposition.md` | The **module-level** design that 04 is built on: the six modules' interfaces, contracts, and the `SpliceDesc` membrane between the reducer core (abstract) and the allocator (concrete); the open forks (mirrored in 03 theme I and 04 DECIDE-12…16). |
 
 ---
 
 ## The three deliverables, in one paragraph each
 
 **1. Target design (04).** The machine is a *synchronous datapath* composed of
-*waveform transformers*: a NEW **controller** (the reducer FSM, a `Rtl.Mealy`
-machine with explicit in-flight state) + a NEW **memory unit** (translates
-channel requests to `Bram.PortOp`s) + the REUSED **BRAM** (`mem_at`/`read_data`)
-+ the REUSED **channel** (`tx_fsm`/`rx_fsm`). The channel is the **bus** between
-the controller and the memory (per #19's "talks to the memory through the
-channels") — this is what makes it structurally *live*. The combinational core
+*waveform transformers*, **decomposed into independent modules with fixed
+interfaces and parameterized implementations** (module-level detail in 06): a
+**scheduler** (the fixed combinator / reducer FSM) wires an **allocator**
+(free-list management), a **reducer core** (the pure abstract splice, emitting
+the `SpliceDesc`), an **active-pair manager** (the stack), the REUSED **memory**
+(`Bram`), and the REUSED **bus** (`Channel`). The `SpliceDesc` is the membrane
+between the reducer core (abstract, `INet` level) and the allocator (concrete,
+`Arch` level) — this is what breaks the reduction/allocation coupling (GI-9)
+that the earlier monolithic controller welded together. The combinational core
 (`machine_next`) is pure and time-free (A1); the sequential lifting
 (`machine_at`) is the one generic `Rtl.unfold` (A2/A3). The **refinement
-theorem** proves the machine refines `reduce_step` (kept unchanged as the
-functional spec / B4 target): from a quiescent state, the machine executes one
-logical step and returns to quiescence after exactly `step_cycles` ticks, with
-the memory/status matching. "Cycle-accurate" becomes a *proved property of the
-trajectory* (A11), and B5's per-cycle properties (Progress, Status stability,
-No-in-flight-at-success) become *stateable* (A10). #28 (Util.v) and #30
-(asymmetric port fields) are folded in as prerequisites.
+theorem** is stated against the modules' *contracts*, so it is
+**implementation-independent** — it holds for any allocator/reducer that meets
+its contract: from a quiescent state, the machine executes one logical step and
+returns to quiescence after exactly `step_cycles` ticks, with the memory/status
+matching. "Cycle-accurate" becomes a *proved property of the trajectory* (A11),
+and B5's per-cycle properties (Progress, Status stability, No-in-flight-at-
+success) become *stateable* (A10). #28 (Util.v) and #30 (asymmetric port fields)
+are folded in as prerequisites.
 
 **2. Migration plan (05).** Six phases of atomic, build-green subtasks:
 **Phase 0** prerequisites (S0.1 Util.v/#28, S0.2 dead code, S0.3 #30 encoding,
 S0.4 BRAM reset fix, S0.5 conflict lemma); **Phase 1** the channel substrate
 (S1.1 stream conformance, S1.2 duplex mode, S1.3 request/response protocol);
-**Phase 2** the components (S2.1 memory unit, S2.2 controller, S2.3
-`machine_next`, S2.4 `machine_at`); **Phase 3** the correctness (S3.1
+**Phase 2** the modules (S2.1 the parameterized modules — reducer core /
+allocator / APM / memory, S2.2 scheduler, S2.3 `machine_next`, S2.4
+`machine_at`); **Phase 3** the correctness (S3.1
 quiescence, S3.2 simulation invariant, S3.3 *incremental* refinement one phase
 at a time, S3.4 full refinement theorem, S3.5 data integrity + no-in-flight);
 **Phase 4** the B5 properties (S4.1 Progress, S4.2 Status stability);
@@ -62,27 +68,29 @@ at a time, S3.4 full refinement theorem, S3.5 data integrity + no-in-flight);
 record the descoping + update #13/#21). The refinement (Phase 3) is the
 riskiest and is staged incrementally to spread the proof burden.
 
-**3. Design details (03).** ~40 items across 8 themes: **A** overall
+**3. Design details (03).** ~45 items across 9 themes: **A** overall
 architecture (component decomposition, channel role, the request/response
-protocol, autonomy, clock domain, static-vs-dynamic); **B** the controller
+protocol, autonomy, clock domain, static-vs-dynamic); **B** the scheduler
 (phase set, in-flight context, how it drives/consumes the bus, quiescence and
-success detection); **C** the memory unit + BRAM (its state/protocol,
+success detection); **C** the memory module + BRAM (its state/protocol,
 multi-region, the read-reset quirk, the `read_data_at` A9 inconsistency,
 conflict resolution); **D** timing (read-latency placement — the single most
 important decision, the cycle count emerging from the trajectory, the
 apply-rule off-by-one, `Schedule.v`'s fate); **E** correctness (the refinement
 statement, the simulation invariant, quiescence/no-in-flight, the B5
 properties, data integrity); **F** #28/#30 (the Util.v grouping, the asymmetric
-encoding + two-case type recovery, the controller's impact); **G** cleanup (dead
+encoding + two-case type recovery, the scheduler's impact); **G** cleanup (dead
 code, the inert `ch_dir`, over-strong hypotheses, dead parameters, duplication,
 the misnomer); **H** documentation/process (record the descoping, update
-#13/#21, the module headers).
+#13/#21, the module headers); **I** the modular decomposition (the module-level
+forks: `SpliceDesc` shape, state ownership, bus vs shared state, granularity,
+scheduler's status — DECIDE-12…16).
 
 ---
 
-## The 11 key decisions (DECIDE-*, detail in 03/04)
+## The 16 key decisions (DECIDE-*, detail in 03/04)
 
-1. **Channel role** → the controller↔memory **bus** (with a memory unit).
+1. **Bus role** → the fabric between the scheduler-driven modules and the memory.
 2. **Request/response protocol** → opcode + address [+ data]; multi-word reads
    as a sequence; OOM as an error opcode.
 3. **Multi-region BRAM** → one `PortOp` list per cycle (region = address space).
@@ -98,6 +106,14 @@ the misnomer); **H** documentation/process (record the descoping, update
     encoding.
 11. **BRAM read-data reset** → resolve the `m0 0` quirk (uniform sample or
     `None` at cycle 0).
+12. **`SpliceDesc` shape** → the 5-field record (kept / new_agents / rewired /
+    new_wires / freed) — keeps `raw_splice`'s internals private.
+13. **State ownership** → modules own their state (allocator owns the free-lists,
+    APM owns the stack).
+14. **Bus vs shared state** → bus as a real module (waveform transformers, A7/A8).
+15. **Granularity** → one Allocator (regions are a parameter); one Reducer core.
+16. **Scheduler's status** → the fixed combinator (the composition, not a
+    swappable policy).
 
 ## The master structural problem (GI-1)
 

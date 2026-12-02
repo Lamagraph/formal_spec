@@ -5,6 +5,14 @@ Every design detail the migration must settle, grouped by theme. Each item: the
 clear. Items marked `[BLOCKING]` gate the design; the rest are refinements.
 Cross-refs: GI-* = `02-known-issues.md`; D* = `04-target-design.md`.
 
+> **Terminology note (modular decomposition).** The target design (04) is now
+> decomposed into independent modules (06). Themes **B** ("the controller") and
+> **C** ("the memory unit") were written against the earlier monolithic
+> controller + memory-unit framing; read them as the detailed design of what is
+> now the **scheduler** (the fixed combinator) and the **memory module**
+> (wrapping `Bram`), respectively. The module-level forks are collected in
+> **Theme I** (mirrored in 04 as DECIDE-12…16).
+
 ---
 
 ## Theme A — Overall architecture
@@ -403,8 +411,49 @@ all improve the design.
 
 **H-3 The module headers / rocqdoc self-containment.**
 - Context: the `.v` files are the specification (rocqdoc-rendered,
-  self-contained). The new modules (controller, memory unit, machine) need
-  headers that explain the design decisions (per the `documentation` skill).
+  self-contained). The new modules (allocator, reducer core, active-pair mgr,
+  scheduler, machine) need headers that explain the design decisions (per the
+  `documentation` skill).
 - Recommendation: write the headers as the modules are created. The design
   decisions (DECIDE-*) are recorded in the headers (the rendered code is the
   spec).
+
+---
+
+## Theme I — Modular decomposition (the module-level design)
+
+The target design (04) is decomposed into **independent modules with fixed
+interfaces and parameterized implementations** (detail in
+`06-modular-decomposition.md`). The forks below are the module-level decisions;
+they are mirrored in 04 as DECIDE-12…16.
+
+**I-1 The `SpliceDesc` shape (DECIDE-12).**
+- Context: the membrane between the reducer core (abstract) and the allocator
+  (concrete).
+- Options: (a) carry the abstract `Net A` directly; (b) the lower-level 5-field
+  record (kept / new_agents / rewired / new_wires / freed).
+- Recommendation: (b) the 5-field record — it is the honest shape of a splice
+  and keeps `raw_splice`'s internals private.
+
+**I-2 State ownership (DECIDE-13).**
+- Context: does each module own its state, or do they all thread the shared
+  `Memory P L` bundle?
+- Recommendation: modules own their state (allocator owns the free-lists, APM
+  owns the stack) — that is what makes the interfaces honest.
+
+**I-3 Bus vs shared state (DECIDE-14).**
+- Context: do modules talk over the `Channel` (waveform transformers, A7/A8) or
+  call each other's combinational cores directly (state transformers)?
+- Recommendation: bus as a real module — it is already proven (`Channel`, #38)
+  and makes the design match the hardware.
+
+**I-4 Granularity (DECIDE-15).**
+- Context: one Allocator for all three regions, or three? One Reducer core, or
+  split "rule lookup" from "splice"?
+- Recommendation: one Allocator (regions are a parameter); one Reducer core.
+
+**I-5 Scheduler's status (DECIDE-16).**
+- Context: is the Scheduler itself a parameterized module, or the fixed
+  combinator that wires the other five?
+- Recommendation: the fixed combinator — it is the composition, not a swappable
+  policy.

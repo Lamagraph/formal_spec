@@ -105,7 +105,7 @@ conformance. These subtasks extend the channel (and settle its duplex mode).
   consecutive transfers, reusing the single-transfer `tx_fsm_conformance`/
   `rx_fsm_conformance` as the step).
 - **Depends:** S0.1, S0.2. **Detail:** A-3, E-5, GI-8e/C5.
-- **NOTE:** this is a prerequisite for the machine (the machine's controller
+- **NOTE:** this is a prerequisite for the machine (the machine's scheduler
   issues back-to-back transactions).
 
 ### S1.2 — Settle the channel duplex mode (G-2, DECIDE-1)
@@ -135,49 +135,56 @@ conformance. These subtasks extend the channel (and settle its duplex mode).
 
 ---
 
-## Phase 2 — The components (the fresh design)
+## Phase 2 — The modules (the fresh design)
 
-Build the machine's components, each as a `Rtl.Mealy` machine with a proved
-combinational core. Each is verified in isolation (unit-level) before
-composition.
+Build the machine's **modules**, each with a fixed interface and a proved
+combinational core, verified in isolation (unit-level, against its contract)
+before composition. The module interfaces and contracts are in
+`06-modular-decomposition.md`.
 
-### S2.1 — The memory unit (Mealy machine)
-- **What:** the memory unit: a `Rtl.Mealy` machine that translates a channel
-  request (opcode + address [+ data]) into `Bram.PortOp`s, drives the BRAM, and
-  returns the read-data over the channel. State: the in-flight request (opcode,
-  address, word-index) + the pending response.
-- **Files:** new `src/Arch/MemUnit.v`.
-- **Verify:** build green; the memory unit's combinatorial core is pure (A1); a
-  unit lemma: a read request produces the correct read-data (via the `Bram`
-  storage theorems); a write request produces the correct memory update.
-- **Depends:** S0.4, S0.5, S1.3. **Detail:** A-1, C-1, C-2.
+### S2.1 — The parameterized modules (reducer core, allocator, APM, memory)
+- **What:** the four parameterized modules, each with a fixed interface and a
+  proved contract:
+  - **Reducer core** (pure): computes the abstract splice, emits the
+    `SpliceDesc` (DECIDE-12). Implementation: `raw_splice`.
+  - **Allocator**: manages the free-lists (`in_free`/`wires_free`/`types_free`).
+    Implementation: first-fit.
+  - **Active-pair mgr**: the active-pairs stack. Implementation: LIFO.
+  - **Memory module**: wraps `Bram` behind the `read(region, idx)` /
+    `write(region, idx, v)` interface (the request→port-op translation that was
+    the "memory unit"); the bus is the `Channel` extended to stream
+    conformance (S1.1) + the request/response protocol (S1.3).
+- **Files:** new `src/Arch/ReducerCore.v`, `src/Arch/Allocator.v`,
+  `src/Arch/ActivePairMgr.v`, `src/Arch/MemModule.v`; `Channel.v` (extended).
+- **Verify:** build green; each module's combinatorial core is pure (A1); each
+  module's contract lemmas hold — reducer core: the `SpliceDesc` is isomorphic
+  to `raw_splice`; allocator: fresh idx + well-formed free-list; APM: height
+  invariant + LIFO discipline; memory: read/write via the `Bram` storage
+  theorems.
+- **Depends:** S0.3 (the asymmetric encoding), S0.4, S0.5, S1.1, S1.2, S1.3.
+  **Detail:** 06 §2–§5, DECIDE-12/13/15.
+- **NOTE:** build each module in its own subtask if needed (one per module) so
+  each is verifiable in isolation.
 
-### S2.2 — The controller (Mealy machine) — the heart
-- **What:** the controller: a `Rtl.Mealy` machine with the 6 phases
-  (PhIdle/PhLoadPair/PhLoadAgents/PhApplyRule/PhWriteResult/PhUpdateStack), the
-  explicit in-flight context (A9: the active-pair cell, the two agent addresses
-  + dimensions, the decoded rule, the RHS splice plan, the current RHS
-  agent/wire index, the in-flight transfer's `(size, value, cycle-index)`, the
-  accumulated `c_buf`), and the quiescence/success detection.
-- **Files:** new `src/Arch/Controller.v`.
-- **Verify:** build green; the controller's combinatorial core is pure (A1);
-  unit lemmas: each phase's transition is correct (e.g., PhLoadPair captures the
-  popped cell; PhLoadAgents accumulates the agent words; PhWriteResult issues
-  the RHS writes).
-- **Depends:** S0.3 (the asymmetric encoding), S1.3 (the protocol).
-  **Detail:** B-1…B-6, D§2.1.
-- **NOTE:** this is the largest new component. Build it phase-by-phase (one
-  subtask per phase if needed) so each is verifiable in isolation.
+### S2.2 — The scheduler (the fixed combinator)
+- **What:** the scheduler: the reducer FSM that sequences the phases (idle →
+  load pair → load agents → apply rule → write result → update stack), wires the
+  modules, and detects quiescence/success. It is the *composition*, not a
+  swappable policy (DECIDE-16).
+- **Files:** new `src/Arch/Scheduler.v`.
+- **Verify:** build green; the scheduler's combinatorial core is pure (A1);
+  unit lemmas: each phase's transition is correct.
+- **Depends:** S2.1. **Detail:** 04 §1/§2, DECIDE-16.
 
 ### S2.3 — The machine state + combinational core
-- **What:** the `MachineState` record (controller + memory unit + BRAM + tx + rx)
-  and the `machine_next` combinational core (the composition of the component
-  cores, D§3). Pure, time-free (A1).
+- **What:** the `MachineState` record (scheduler + allocator + APM + memory +
+  bus) and the `machine_next` combinational core (the composition of the module
+  cores, wired by the scheduler, 04 §3). Pure, time-free (A1).
 - **Files:** new `src/Arch/Machine.v`.
 - **Verify:** build green; `machine_next` is pure (A1); a unit lemma: one
-  `machine_next` step updates each component correctly (the composition is
+  `machine_next` step updates each module correctly (the composition is
   correct).
-- **Depends:** S2.1, S2.2. **Detail:** D§3.
+- **Depends:** S2.1, S2.2. **Detail:** 04 §3.
 
 ### S2.4 — The sequential lifting
 - **What:** `machine_at := unfold st0 machine_next (sig_const ())` (the one
@@ -186,7 +193,7 @@ composition.
 - **Verify:** build green; `machine_at 0 = st0` and `machine_at (S k) =
   machine_next (machine_at k)` (the unfolding laws, by `Rtl.unfold_0`/
   `unfold_step`).
-- **Depends:** S2.3. **Detail:** D§4.
+- **Depends:** S2.3. **Detail:** 04 §4.
 
 ---
 
@@ -197,7 +204,7 @@ an **incremental refinement**: prove the machine does ONE phase correctly, then
 two, …, then the whole step. This spreads the proof burden.
 
 ### S3.1 — The quiescence predicate + characterization
-- **What:** define `quiescent : MachineState -> Prop` (controller PhIdle ∧ tx
+- **What:** define `quiescent : MachineState -> Prop` (scheduler PhIdle ∧ tx
   idle ∧ rx idle/done ∧ no BRAM write pending, A10). Prove the characterization:
   the machine is quiescent exactly at step boundaries.
 - **Files:** `src/Arch/Machine.v`.
@@ -265,7 +272,7 @@ Now stateable (A10) as trajectory predicates. Prove them.
 
 ### S4.1 — Progress
 - **What:** prove Progress: `∀ t, ∃ t' ≥ t, t' - t ≤ K ∧ a reduction completes
-  at t'` (a reduction completes = the controller returns to PhIdle with the
+  at t'` (a reduction completes = the scheduler returns to PhIdle with the
   reduction count incremented). `K` = the worst-case step length.
 - **Files:** `src/Arch/Progress.v` (or `Refine.v`).
 - **Verify:** build green; the Progress lemma holds.
@@ -297,9 +304,10 @@ Now stateable (A10) as trajectory predicates. Prove them.
 - **Depends:** S3.4, S0.3. **Detail:** D§8.
 
 ### S5.2 — Update the module headers / rocqdoc
-- **What:** write the headers for the new modules (Controller, MemUnit, Machine,
-  Refine) explaining the design decisions (DECIDE-*) — the rendered code is the
-  spec (self-contained, H-3). Update the `Datapath.v` header to rename
+- **What:** write the headers for the new modules (Scheduler, ReducerCore,
+  Allocator, ActivePairMgr, MemModule, Machine, Refine) explaining the design
+  decisions (DECIDE-*) — the rendered code is the spec (self-contained, H-3).
+  Update the `Datapath.v` header to rename
   `reduce_step` as the **functional abstraction** (resolving the P3 misnomer,
   G-6).
 - **Files:** the new modules' headers, `Datapath.v` header.
@@ -324,8 +332,8 @@ S0.1 (Util.v) ─┬─► S0.2 (dead code) ─► S1.1 (stream conformance) ─
 S0.4 (reset) ─────────────────────────────────────────────────────────────────────┤
 S0.5 (conflict) ───────────────────────────────────────────────────────────────────┤
                                                                                      ▼
-                                                              S2.1 (mem unit) ◄──────┤
-                                                              S2.2 (controller) ◄────┘
+                                                              S2.1 (modules) ◄───────┤
+                                                              S2.2 (scheduler) ◄─────┘
                                                                       │
                                                                       ▼
                                                               S2.3 (machine_next)
@@ -359,7 +367,9 @@ S0.5 (conflict) ─────────────────────�
 
 | Risk | Where | Mitigation |
 |---|---|---|
-| The refinement proof is intractable (heavy simulation invariant) | S3.2/S3.3 | Stage it incrementally (one phase at a time); iterate on the invariant's form; the component unit lemmas + channel/BRAM conformance are the building blocks. |
+| The `SpliceDesc` shape leaks `raw_splice` internals across the membrane | S2.1 | Pin DECIDE-12 (the 5-field record) first; the reducer core's contract (the `SpliceDesc` is isomorphic to `raw_splice`) is the check. |
+| The modular contracts are too weak to drive the implementation-independent refinement | S2.1/S3.2 | Iterate on the contract form; 04 §6 requires the contracts to be precise enough that the refinement holds for *any* conforming implementation. |
+| The refinement proof is intractable (heavy simulation invariant) | S3.2/S3.3 | Stage it incrementally (one phase at a time); iterate on the invariant's form; the module unit lemmas + channel/BRAM conformance are the building blocks. |
 | #30's two-case type recovery is subtle | S0.3 | Prove the equivalence (M1) carefully; the residual case is the tricky part — pin DECIDE-7 first. |
 | The request/response protocol framing is underspecified | S1.3 | Pin the exact framing (opcode/address/data widths) BEFORE implementing; specify it as a waveform (A13). |
 | The apply-rule phase's cycle cost causes an off-by-one | S3.3 | Pin D-3 (1 cycle vs fused) early; the refinement count must match `step_cycles`. |
