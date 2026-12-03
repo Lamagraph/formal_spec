@@ -67,6 +67,23 @@ Record ClockDomain := mkClockDomain {
    [cd_ticks dom] / [cd_mono dom] as partial applications; the constructor
    reads as [mkClockDomain ticks mono]. *)
 
+(** [ClockCfg] packages the **clock domain** a machine runs in:
+    [clk.dom : ClockDomain]. It is a **module type** (rather than a bare
+    [ClockDomain] term) because the machine interfaces ([ReducerSig],
+    [AllocatorSig]) are parameterized by it, and Rocq module-type parameters
+    must be module types — a record such as [ClockDomain] cannot serve as a
+    module-type parameter directly. This is what pins the clock domain on the
+    interface (A4: clock domains are first-class parameters, never globals):
+    every inhabitant of a machine interface is clock-parametrized. It is the
+    same [ClockDomain] threaded through the [Rtl] sequential primitives
+    (unfold, reg_init, fsm_at). A concrete configuration is a module providing
+    the domain, e.g. [Module MyClk : ClockCfg. Definition dom := .... End
+    MyClk.]. *)
+Module Type ClockCfg.
+  (** The clock domain the machine runs in. *)
+  Parameter dom : ClockDomain.
+End ClockCfg.
+
 (**************************************************************************)
 (** ** Basic properties of the embedding *)
 

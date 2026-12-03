@@ -49,8 +49,9 @@
  * clock domains are first-class parameters, never globals); it is the same
  * [ClockDomain] threaded through the [Rtl] sequential primitives (unfold,
  * reg_init, fsm_at). (A bare [ClockDomain] record cannot be a module-type
- * parameter directly, so it is packaged in [ClockCfg], mirroring the
- * [ReducerParams] pattern.) [progress] is a **Parameter** — every inhabitant
+ * parameter directly, so it is packaged in [ClockCfg], defined in
+ * [ClockDomain] and shared with the allocator.) [progress] is a **Parameter**
+ * — every inhabitant
  * must *prove* it; it is **per-pair** (the reducer's responsibility is one
  * active pair) and **uniformly bounded** (within [cycle_bound] cycles, a bound
  * computable from the state).
@@ -80,10 +81,10 @@
  * (agent range), [2·n_wires] (wire range), computed from the rule's RHS.
  *
  * **Layering.** [Reducer] sits in [Arch] (the concrete layer). It depends on
- * [LamaGraph.INet.Net], [LamaGraph.INet.Agent], [LamaGraph.Arch.Memory], and
- * [LamaGraph.Arch.ClockDomain]. This is the correct dependency direction
- * (Arch → INet; Arch → Arch). Unlike the allocator, it is **not**
- * Stdlib-only.
+ * [LamaGraph.INet.Net], [LamaGraph.INet.Agent], [LamaGraph.Arch.Memory],
+ * [LamaGraph.Arch.ClockDomain], and [LamaGraph.Arch.Util]. This is the correct
+ * dependency direction (Arch → INet; Arch → Arch). Unlike the allocator, it is
+ * **not** Stdlib-only.
  *
  * **The contract (five laws + the [progress] law).** Every implementation of
  * [ReducerSig] must prove the five laws (the **local refinement**, DECIDE-R7)
@@ -129,6 +130,7 @@
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Lists.List.
 Require Import ClockDomain.
+Require Import Util.
 Require Import Memory.
 Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.Net.
@@ -227,22 +229,6 @@ Definition connected_boundary (A : Type) (P : EncParams) (pa1 pa2 : PreparedAgen
 (**************************************************************************)
 (** ** The reducer configuration and interface *)
 
-(** [ClockCfg] packages the **clock domain** the reducer runs in:
-    [clk.dom : ClockDomain]. It is a **module type** (rather than a bare
-    [ClockDomain] term) because [ReducerSig] is parameterized by it, and Rocq
-    module-type parameters must be module types — a record such as
-    [ClockDomain] cannot serve as a module-type parameter directly. This is
-    what pins the clock domain on the interface (A4: clock domains are
-    first-class parameters, never globals): every inhabitant of [ReducerSig]
-    is clock-parametrized. It is the same [ClockDomain] threaded through the
-    [Rtl] sequential primitives (unfold, reg_init, fsm_at). A concrete
-    configuration is a module providing the domain, e.g.
-    [Module MyClk : ClockCfg. Definition dom := .... End MyClk.]. *)
-Module Type ClockCfg.
-  (** The clock domain the reducer runs in. *)
-  Parameter dom : ClockDomain.
-End ClockCfg.
-
 (** [ReducerParams] packages the three parameters of the reducer interface:
     the label type [A], the interaction system [S], and the encoding [P]. It is
     a **module type** (rather than a record) because [ReducerSig] is
@@ -263,16 +249,6 @@ Module Type ReducerParams.
   (** The encoding. *)
   Parameter P : EncParams.
 End ReducerParams.
-
-(** [iter f n a] is the **n-fold iteration** of the state function [f] on the
-    initial value [a]: [iter f 0 a = a] and [iter f (S n) a = iter f n (f a)].
-    It is the per-cycle unfolding used by the [progress] law ([iter step n s]
-    is the state reached from [s] after [n] cycles). *)
-Fixpoint iter {A : Type} (f : A -> A) (n : nat) (a : A) : A :=
-  match n with
-  | O => a
-  | S n' => iter f n' (f a)
-  end.
 
 (** [ReducerSig clk cfg] is the **abstract reducer** for the clock domain
     [clk.dom] and the configuration [cfg] (the label type [cfg.A], the

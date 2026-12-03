@@ -464,6 +464,16 @@ Proof.
         { simpl. assumption. } } }
 Qed.
 
+(** [iter f n a] is the **n-fold iteration** of the state function [f] on the
+    initial value [a]: [iter f 0 a = a] and [iter f (S n) a = iter f n (f a)].
+    It is the per-cycle unfolding used by the machine [progress] laws
+    ([iter step n s] is the state reached from [s] after [n] cycles). *)
+Fixpoint iter {A : Type} (f : A -> A) (n : nat) (a : A) : A :=
+  match n with
+  | O => a
+  | S n' => iter f n' (f a)
+  end.
+
 (* [list_elemb P l] is the boolean "some element of [l] satisfies [P]". The
    elements are (start_word, k, arity) triples — the elements of [in_alloc]. *)
 Fixpoint list_elemb (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) : bool :=
