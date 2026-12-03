@@ -188,34 +188,26 @@ trajectories.
 
 ---
 
-## 7. Open forks (to discuss next)
+## 7. Forks (DECIDE-12…16)
 
-1. **`SpliceDesc` shape** — **RESOLVED (locked):** the record, as a **4-field
-   delta** (no `kept`) — see §5 for the rationale. Carrying the abstract
-   `Net A` directly was rejected (it would leak all of `raw_splice`'s structure
-   across the membrane); a snapshot record with a `kept` field was rejected
-   (O(N) membrane traffic for an O(local) operation).
-2. **State ownership** — does each module *own* its state (allocator owns the
-   free-lists, APM owns the stack), or do they all still thread the shared
-   `Memory P L` bundle? Owning state is cleaner but changes the `Memory`
-   bundle's shape.
-3. **Bus vs shared state** — do modules talk over the `Channel` (waveform
-   transformers, per A7/A8) or call each other's combinational cores directly
-   (state transformers)? This decides whether the bus is a real module or just
-   wiring.
-4. **Granularity** — one Allocator for all three regions, or three? One
-   Reducer core, or split "rule lookup" from "splice"?
-5. **Scheduler's status** — is the Scheduler itself a parameterized module, or
-   the *fixed* combinator that wires the other five?
-
-### Leanings (provisional — to confirm; #1 is now locked)
-
-1. The **4-field delta record** (no `kept`) — **locked.** It is the honest
-   *shape of the change* a splice makes, keeps `raw_splice`'s internals
-   private, and stays O(local) across the membrane (see §5).
-2. **Modules own their state** — that is what makes the interfaces honest.
-3. **Bus as a real module** — it is already proven (`Channel`, #38) and makes
-   the design match the hardware.
-4. **One Allocator** — regions are a parameter, not separate modules.
-5. **Scheduler is the fixed combinator** — it is the composition, not a
-   swappable policy.
+1. **`SpliceDesc` shape** — **LOCKED:** the record, as a **4-field delta** (no
+   `kept`) — see §5 for the rationale. Carrying the abstract `Net A` directly
+   was rejected (it would leak all of `raw_splice`'s structure across the
+   membrane); a snapshot record with a `kept` field was rejected (O(N) membrane
+   traffic for an O(local) operation).
+2. **State ownership** — **LOCKED:** modules own their state. The allocator
+   owns the allocation metadata (`AllocState`); the data regions are shared
+   (reducer reads, allocator writes via the `SpliceDesc`) — the data /
+   allocator-metadata split. Detail in `07-allocator.md`.
+3. **Bus vs shared state** — **OPEN.** Do modules talk over the `Channel`
+   (waveform transformers, per A7/A8) or call each other's combinational cores
+   directly (state transformers)? This decides whether the bus is a real module
+   or just wiring. *Leaning:* bus as a real module (already proven, `Channel`
+   #38; matches the hardware).
+4. **Granularity** — **LOCKED:** one **block-allocator** for the
+   block-allocated regions (IN, wires, types); the region is a *parameter*
+   (`RegionCfg`), not a separate module. The AP region is a separate, simpler
+   stack. One Reducer core. Detail in `07-allocator.md`.
+5. **Scheduler's status** — **OPEN.** Is the Scheduler itself a parameterized
+   module, or the *fixed* combinator that wires the other five? *Leaning:* the
+   fixed combinator (the composition, not a swappable policy).

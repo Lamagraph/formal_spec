@@ -10,10 +10,14 @@ details to discuss/clarify/redesign. Incorporates issues **#28** (shared
 **Constraint honored:** NO source code was modified. Everything below is
 analysis/design, logged to temp files so nothing is lost.
 
-**Status of the codebase:** `dev` is at `8992785` — Hub A (#33) and Hub B (#38)
-are complete and merged. `Rtl.v`/`Bram.v`/`Channel.v` are restructured on the
-`Rtl` primitives. The next task in the global plan is the **explicit per-cycle
-machine** (draft in `docs/explicit-datapath-machine.md` §6), now unblocked.
+**Status of the codebase:** `dev` is at `f6f7b59` — Hub A (#33), Hub B (#38),
+and **Phase 0 (#44)** (prerequisites: `Util.v`/#28, dead-code removal,
+asymmetric port-field encoding/#30, BRAM read-data reset + A9,
+`conflict_resolution`) are complete and merged. `Rtl.v`/`Bram.v`/`Channel.v`
+are restructured on the `Rtl` primitives. The **allocator** abstract interface
+is designed (locked, `07-allocator.md`) and its signature is being implemented
+(#45). The next task in the global plan is the **explicit per-cycle machine**
+(draft in `docs/explicit-datapath-machine.md` §6).
 
 ---
 
@@ -27,7 +31,8 @@ machine** (draft in `docs/explicit-datapath-machine.md` §6), now unblocked.
 | `03-design-details.md` | **Deliverable 3** — ALL design details to discuss/clarify/redesign, grouped by theme (A–I), each with the question, the evidence, and a recommendation. `[BLOCKING]` items gate the design. |
 | `04-target-design.md` | **Deliverable 1** — the strong clean target design: the explicit per-cycle machine on the `Rtl` primitives, **decomposed into independent modules** (allocator, reducer core, active-pair mgr, scheduler, memory, bus) with fixed interfaces and parameterized implementations, composed as a synchronous datapath of waveform transformers; the **implementation-independent** refinement theorem, quiescence, the B5 properties, what's new vs reused, and the key decisions (DECIDE-1…16). |
 | `05-migration-plan.md` | **Deliverable 2** — the step-by-step migration plan: 6 phases (prerequisites → substrate → components → correctness → B5 → integration), atomic verifiable subtasks (S0.1…S5.3), a dependency graph, and a risk register. |
-| `06-modular-decomposition.md` | The **module-level** design that 04 is built on: the six modules' interfaces, contracts, and the `SpliceDesc` membrane between the reducer core (abstract) and the allocator (concrete); the open forks (mirrored in 03 theme I and 04 DECIDE-12…16). |
+| `06-modular-decomposition.md` | The **module-level** design that 04 is built on: the six modules' interfaces, contracts, and the `SpliceDesc` membrane between the reducer core (abstract) and the allocator (concrete); the forks DECIDE-12…16 (12/13/15 locked, 14/16 open). |
+| `07-allocator.md` | The **allocator module** design (locked 2026-12-03): the abstract `AllocatorSig` interface (one interface, swappable internals), the six-law contract (contiguous-run `adequate`), the data / allocator-metadata split (DECIDE-13), one block-allocator with regions as a parameter (DECIDE-15), the no-spurious-OOM separation, and the largest-contiguous-run room-semantics direction (reformulation deferred). |
 
 ---
 
@@ -109,10 +114,11 @@ scheduler's status — DECIDE-12…16).
 12. **`SpliceDesc` shape** → **LOCKED:** the 4-field delta record (new_agents /
     rewired / new_wires / freed) — no `kept`; O(local) across the membrane,
     keeps `raw_splice`'s internals private.
-13. **State ownership** → modules own their state (allocator owns the free-lists,
-    APM owns the stack).
-14. **Bus vs shared state** → bus as a real module (waveform transformers, A7/A8).
-15. **Granularity** → one Allocator (regions are a parameter); one Reducer core.
+13. **State ownership** → **LOCKED:** modules own their state (allocator owns
+    `AllocState`; data / allocator-metadata split). Detail in `07-allocator.md`.
+14. **Bus vs shared state** → bus as a real module (waveform transformers, A7/A8). *(open)*
+15. **Granularity** → **LOCKED:** one block-allocator (regions are a `RegionCfg`
+    parameter); AP is a separate stack; one Reducer core. Detail in `07-allocator.md`.
 16. **Scheduler's status** → the fixed combinator (the composition, not a
     swappable policy).
 
