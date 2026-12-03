@@ -77,10 +77,14 @@ outside the pure `reduce` operation.
   composition-level property that belongs to the machine, not the reducer.
 - **DECIDE-R8 (clock + progress pinned on `ReducerSig`) — LOCKED.** `ReducerSig`
   is extended from a pure function to a machine:
-  * `dom : ClockDomain` is a **module-type parameter** — every inhabitant is
-    clock-parametrized (A4: clock domains are first-class parameters, never
-    globals). This is the same `ClockDomain` type threaded through the `Rtl`
-    sequential primitives (`unfold`, `reg_init`, `fsm_at`, …).
+  * The clock domain is pinned on the interface via the `ClockCfg` module-type
+    parameter (`clk : ClockCfg`, with `clk.dom : ClockDomain`) — every
+    inhabitant is clock-parametrized (A4: clock domains are first-class
+    parameters, never globals). This is the same `ClockDomain` type threaded
+    through the `Rtl` sequential primitives (`unfold`, `reg_init`, `fsm_at`,
+    …). (A bare `ClockDomain` record cannot be a module-type parameter —
+    module-type parameters must be module types — so it is wrapped in
+    `ClockCfg`, mirroring the `ReducerParams` pattern.)
   * `progress` is a **`Parameter`** — every inhabitant must *prove* it. It is
     **per-pair** (the reducer's responsibility is one active pair) and
     **uniformly bounded** (within `cycle_bound` cycles, a bound computable from
@@ -133,10 +137,16 @@ Module Type ReducerParams.
   A : Type; S : System A; P : EncParams
 End ReducerParams.
 
-(* dom : ClockDomain is a module-type parameter (DECIDE-R8, A4): every
-   inhabitant is clock-parametrized. Same ClockDomain type as the Rtl sequential
-   primitives (unfold, reg_init, fsm_at, …). *)
-Module Type ReducerSig (dom : ClockDomain) (cfg : ReducerParams).
+(* ClockCfg packages the clock domain (DECIDE-R8, A4): a bare ClockDomain record
+   cannot be a module-type parameter (module-type parameters must be module
+   types), so it is wrapped in ClockCfg — the same pattern as ReducerParams.
+   Every inhabitant is clock-parametrized by clk.dom. Same ClockDomain type as
+   the Rtl sequential primitives (unfold, reg_init, fsm_at, …). *)
+Module Type ClockCfg.
+  dom : ClockDomain
+End ClockCfg.
+
+Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
   (* ---- the pure core (the *what*) — kept from #46 ---- *)
   reduce : PreparedAgent cfg.A cfg.P -> PreparedAgent cfg.A cfg.P
            -> nat -> nat -> option (ReductionResult cfg.A)
@@ -155,7 +165,7 @@ Module Type ReducerSig (dom : ClockDomain) (cfg : ReducerParams).
      bound): from any busy state, the in-flight pair is handled within
      cycle_bound cycles. iter f n a = the n-fold iteration of f on a. *)
   progress : forall (s : state),
-             busy s -> exists n, n <= cycle_bound s /\ done (iter step n s)
+             busy s = true -> exists n, n <= cycle_bound s /\ done (iter step n s) = true
 End ReducerSig.
 ```
 
@@ -176,7 +186,7 @@ with the rule's RHS + interface. The reducer never sees the net/memory/stack.
   boundary ports of the two prepared agents, in boundary order.
 - **`progress`** — the **progress law** (DECIDE-R8): from any busy state, the
   in-flight pair is handled within `cycle_bound` cycles
-  (`forall s, busy s -> exists n, n <= cycle_bound s /\ done (iter step n s)`).
+  (`forall s, busy s = true -> exists n, n <= cycle_bound s /\ done (iter step n s) = true`).
   It is **per-pair** (the reducer's responsibility is one active pair) and
   **uniformly bounded** (the bound is computable from the state). A `Parameter`
   every inhabitant proves.
