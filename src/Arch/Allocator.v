@@ -10,13 +10,42 @@
  * layout are implementation details** — they are how an implementation
  * discharges the contract, not part of it.
  *
+ * **The machine — the *how* — is a two-port clocked machine over [t]
+ * (DECIDE-17).** The pure core is kept; the machine is added (the same
+ * direction as the reducer extension, #47 / DECIDE-R8). The machine's state
+ * is [t] — the allocation metadata the allocator **already owns** (P4
+ * locality) — so there is **no separate machine state** and no
+ * [init]-into-state. The two request ports are the per-cycle **inputs**
+ * (Mealy, A1: a pure [state, input -> next-state, output]): the **alloc
+ * port** (input [option nat] = a requested size, [None] = no request; output
+ * [option AllocRes] = a response) and the **free port** (input
+ * [option (nat * nat)] = a [(base, size)], [None] = no request; output
+ * [bool] = an ack). The **response asymmetry** (an allocation **requires a
+ * response**, a free requires **no response value**, only an ack) is carried
+ * by the two output windows ([alloc_out] / [free_out]).
+ *
+ * **The local progress laws (DECIDE-18).** Two progress laws, one per port
+ * ([progress_alloc] / [progress_free]): from any state with a request
+ * presented on the port, the request is **handled** (a response produced /
+ * acked) within [cycle_bound] cycles. They are **per-request** and
+ * **uniformly bounded** (the bound is computable from the state and the
+ * ports), and **local** — over the allocator's own [t] + ports, **no**
+ * net/memory/global state in the contract (mirrors DECIDE-R7). Because the
+ * state is [t] (not a state carrying the in-flight request), the laws are
+ * predicates on ([t], ports), not pure state predicates as in the reducer —
+ * the direct consequence of "no machine state" + "two-port", exactly what A1
+ * (Mealy) prescribes. The laws assume the **held-request handshake**: the
+ * request is held on the port across the [n] cycles; the implementation
+ * guarantees it is handled (and not double-processed) within the bound.
+ *
  * **Layering.** [Allocator] sits at the **bottom** of the [Arch] layer, at
- * the same level as [Util]: it is **Stdlib-only** — it [Require Import]s
- * Rocq Stdlib ([PeanoNat], [Lists]) but **no** project module
- * ([LamaGraph.*]). It is **region-agnostic** (DECIDE-15): the region is a
- * *parameter* of the allocator interface ([RegionCfg]), not a separate
- * module, so one block-allocator interface serves every block-allocated
- * region (IN, wires, types).
+ * the same level as [Util]. As of DECIDE-19 it is **no longer Stdlib-only**:
+ * it [Require Import]s [ClockDomain] (for [ClockCfg]) and [Util] (for
+ * [iter]) in addition to Rocq Stdlib ([PeanoNat], [Lists]) — this is
+ * Arch→Arch, a valid downward dependency. It is **region-agnostic**
+ * (DECIDE-15): the region is a *parameter* of the allocator interface
+ * ([RegionCfg]), not a separate module, so one block-allocator interface
+ * serves every block-allocated region (IN, wires, types).
  *
  * **The contract (six laws).** Every implementation of [AllocatorSig] must
  * prove the six laws declared in the module type:
@@ -59,16 +88,19 @@
  *   writes memory contents. In-place rewiring of net links is not its job.
  *
  * **Deferred scope (out of this module).** Concrete implementations
- * (bitmap first-fit for wires, best-fit pool for IN); the region
- * instantiations (IN / wires / types); the active-pairs stack (a separate,
- * simpler LIFO abstraction, not a block-allocator); and the top-level
- * property reformulation to the largest-contiguous-run framing. The
- * signature's satisfiability is established when a region-specific
- * implementation is built.
+ * (bitmap first-fit for wires, best-fit pool for IN) — including the
+ * **concrete two-port machine** (the per-cycle [step] + the discharge of the
+ * two [progress] laws); the region instantiations (IN / wires / types); the
+ * active-pairs stack (a separate, simpler LIFO abstraction, not a
+ * block-allocator); and the top-level property reformulation to the
+ * largest-contiguous-run framing. The signature's satisfiability is
+ * established when a region-specific implementation is built.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Lists.List.
+Require Import ClockDomain.
+Require Import Util.
 
 Open Scope nat_scope.
 
@@ -119,18 +151,30 @@ Fixpoint range_cells (lo hi : nat) : list nat :=
 (**************************************************************************)
 (** ** The allocator interface *)
 
-(** [AllocatorSig cfg] is the **abstract allocator** for the region
-    configured by [cfg]: one interface, swappable internals. An
-    implementation provides an opaque state [t], the single window
-    [is_free] into it, the operations [init] / [alloc] / [free], and proofs
-    of the six contract laws below. Policy, coalescing, and state layout are
-    implementation details — they are how an implementation discharges the
-    contract, not part of it.
+(** [AllocatorSig clk cfg] is the **abstract allocator** for the clock domain
+    [clk.dom] and the region configured by [cfg]: one interface, swappable
+    internals. An implementation provides an opaque state [t], the single
+    window [is_free] into it, the operations [init] / [alloc] / [free], proofs
+    of the six contract laws below, and the **machine** (DECIDE-17/18): the
+    per-cycle transition [step], the port windows [alloc_out] / [free_out] /
+    [cycle_bound], and the proofs of the two [progress] laws. Policy,
+    coalescing, and state layout are implementation details — they are how an
+    implementation discharges the contract, not part of it.
+    * [clk : ClockCfg] is a **module-type parameter** (A4): every inhabitant
+      is clock-parametrized by [clk.dom : ClockDomain]; it is the same
+      [ClockDomain] threaded through the [Rtl] sequential primitives (unfold,
+      reg_init, fsm_at). It is unused in the signature body — it pins the
+      clock domain on the interface (every inhabitant is clock-parametrized),
+      mirroring [ReducerSig].
+    * The **pure core is kept** (A1: [alloc] / [free] stay pure and time-free);
+      the **machine is added** (the per-cycle trajectory, A1/A2). The machine
+      state is [t] (the allocation metadata the allocator already owns, P4) —
+      **not** a separate machine state, and **not** global.
     * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
       declarations (types, operations, and the law statements) are all
       [Parameter]s — an implementing module supplies the definitions and the
       proofs. *)
-Module Type AllocatorSig (cfg : RegionCfg).
+Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
 
   (** [t] is the allocator's **opaque state** — the allocation metadata
       (a bitmap, a pool, a free-list, ...). Its layout is an implementation
@@ -236,5 +280,64 @@ Module Type AllocatorSig (cfg : RegionCfg).
     (exists b, cfg.rc_lo <= b /\ b + n <= cfg.rc_hi /\
                forall i, b <= i -> i < b + n -> is_free s i = true) ->
     snd (alloc s n) <> AOom.
+
+  (**************************************************************************)
+  (** ** The machine — the *how* — added (DECIDE-17/18) *)
+
+  (** The machine's **state is [t]** (DECIDE-17: no separate machine state —
+      the allocator already owns [t] as its state, P4). The two request ports
+      are the per-cycle **inputs** (DECIDE-17); the transition is **Mealy**
+      (A1: a pure [state, input -> next-state, output]). The alloc-port input
+      is [option nat] (a requested size; [None] = no request this cycle); the
+      free-port input is [option (nat * nat)] (a [(base, size)]; [None] = no
+      request this cycle). *)
+
+  (** [step s ar fr] advances the machine by **one cycle**: the next metadata
+      after consuming the alloc-port input [ar] and the free-port input [fr].
+      It is the per-cycle transition (A2: state changes only by an explicit
+      step; there is no implicit "the step takes N cycles"). *)
+  Parameter step : t -> option nat -> option (nat * nat) -> t.
+
+  (** [alloc_out s ar fr] is the **alloc-port response** this cycle: [Some r]
+      (where [r] is [AOk base] / [AOom]) when the in-flight allocation is
+      **handled**, [None] otherwise. (DECIDE-17: an allocation **requires a
+      response**.) *)
+  Parameter alloc_out : t -> option nat -> option (nat * nat) -> option AllocRes.
+
+  (** [free_out s ar fr] is the **free-port acknowledgement** this cycle:
+      [true] when the in-flight free is **handled**. (DECIDE-17: a free
+      requires **no response value**, only an ack.) *)
+  Parameter free_out : t -> option nat -> option (nat * nat) -> bool.
+
+  (** [cycle_bound s ar fr] is the **uniform bound** on the number of cycles to
+      handle the in-flight request(s), computable from the state [s] and the
+      port inputs. *)
+  Parameter cycle_bound : t -> option nat -> option (nat * nat) -> nat.
+
+  (**************************************************************************)
+  (** ** The progress laws (DECIDE-18) *)
+
+  (** **progress_alloc.** From any state [s] with an **allocation request**
+      presented on the alloc port ([ar <> None]), the request is **handled** —
+      a response is produced ([alloc_out <> None]) — within [cycle_bound s ar
+      fr] cycles. It is **per-request** and **uniformly bounded** (the bound is
+      computable from the state and the ports). The request is **held** on the
+      port across the [n] cycles (the held-request handshake); the
+      implementation guarantees it is handled (and not double-processed) within
+      the bound. A [Parameter] every implementation must prove (A10: progress
+      is a predicate on the state + ports). *)
+  Parameter progress_alloc : forall (s : t) (ar : option nat) (fr : option (nat * nat)),
+    ar <> None -> exists n, n <= cycle_bound s ar fr /\
+      alloc_out (iter (fun s' => step s' ar fr) n s) ar fr <> None.
+
+  (** **progress_free.** From any state [s] with a **free request** presented
+      on the free port ([fr <> None]), the request is **handled** — acked
+      ([free_out = true]) — within [cycle_bound s ar fr] cycles. It is
+      **per-request** and **uniformly bounded**. The request is **held** on the
+      port across the [n] cycles (the held-request handshake). A [Parameter]
+      every implementation must prove (A10). *)
+  Parameter progress_free : forall (s : t) (ar : option nat) (fr : option (nat * nat)),
+    fr <> None -> exists n, n <= cycle_bound s ar fr /\
+      free_out (iter (fun s' => step s' ar fr) n s) ar fr = true.
 
 End AllocatorSig.
