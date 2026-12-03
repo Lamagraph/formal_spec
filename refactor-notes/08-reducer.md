@@ -85,8 +85,16 @@ ReductionResult (A : Type) :=
     rr_wires  : list (nat * nat);          (* RHS wires, ends in the wire range *)
     rr_rewire : list (port_ref * port_ref) (* boundary endpoints redirected *) }
 
-Module Type ReducerSig (A : Type) (S : System A) (P : EncParams).
-  reduce : PreparedAgent A P -> PreparedAgent A P -> nat -> nat -> option (ReductionResult A)
+(* ReducerCfg packages (A, S, P): Rocq module-type parameters must be module
+   types, so ReducerSig is parameterized by a config module (mirroring the
+   allocator's RegionCfg / AllocatorSig (cfg : RegionCfg) pattern). *)
+Module Type ReducerCfg.
+  A : Type; S : System A; P : EncParams
+End ReducerCfg.
+
+Module Type ReducerSig (cfg : ReducerCfg).
+  reduce : PreparedAgent cfg.A cfg.P -> PreparedAgent cfg.A cfg.P
+           -> nat -> nat -> option (ReductionResult cfg.A)
   (* the contract — each implementation proves these: *)
   (* reduce_rule / result_nodes / result_wires / rewire_new / rewire_old *)
 End ReducerSig.
