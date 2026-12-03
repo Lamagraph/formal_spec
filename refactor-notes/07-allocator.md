@@ -19,6 +19,35 @@ records the design decisions locked in the 2026-12-03 design discussion.
   block-allocated regions (IN, wires, types); the region is a *parameter*
   (`RegionCfg`), not a separate module. The active-pairs region is a separate,
   simpler **stack** abstraction (not a block-allocator) — deferred.
+- **DECIDE-17 (two-port clocked machine over `t`, no separate machine state) —
+  LOCKED.** The allocator's machine is a **Mealy** transition (A1: pure
+  `(state, input) → (next-state, output)`) over the allocation metadata `t` —
+  the state the allocator **already owns** (P4 locality). There is **no
+  separate machine state** and **no `init`-into-state**: the two request ports
+  *are* the per-cycle inputs. Two ports: the **alloc port** (input `option nat`
+  = a requested size, `None` = no request; output `option AllocRes` = a
+  response) and the **free port** (input `option (nat * nat)` = a `(base,
+  size)`, `None` = no request; output `bool` = an ack, **no response value**).
+  The **response asymmetry** (allocation requires a response, free does not) is
+  carried by the two output windows.
+- **DECIDE-18 (local progress law, per-request, uniformly bounded) — LOCKED.**
+  Two progress laws, one per port (`progress_alloc`, `progress_free`): from any
+  state with a request presented on the port, the request is **handled**
+  (response produced / acked) within `cycle_bound` cycles. The laws are
+  **local** — over the allocator's own `t` + ports, **no** net/memory/global
+  state in the contract (mirrors DECIDE-R7). Because the state is `t` (not a
+  state carrying the in-flight request), the laws are predicates on `(t,
+  ports)`, not pure state predicates as in the reducer — the direct
+  consequence of "no machine state" + "two-port", exactly what A1 (Mealy)
+  prescribes. The laws assume the **held-request handshake**: the request is
+  held on the port across the `n` cycles; the implementation guarantees it is
+  handled (and not double-processed) within the bound.
+- **DECIDE-19 (shared `ClockCfg` + `iter`; loss of Stdlib-only) — LOCKED.**
+  `ClockCfg` (the clock-domain module-type wrapper) relocates from `Reducer.v`
+  to `ClockDomain.v`, and `iter` (the n-fold iteration helper) relocates from
+  `Reducer.v` to `Util.v` — shared with the reducer rather than duplicated
+  (single source of truth). `AllocatorSig` gains the `ClockCfg` clock-domain
+  parameter; the module is **no longer Stdlib-only**.
 
 ## The abstract interface
 
@@ -30,21 +59,53 @@ changing the machine. **Policy, coalescing, and state layout are
 implementation details** — they are how an implementation discharges the
 contract, not part of it. (This is what keeps the interface swappable.)
 
+As of #49 (DECIDE-17/18), the interface is a **clocked two-port machine** over
+the opaque state `t` — the pure core is kept, the machine is added (the same
+direction as the reducer extension, #47 / DECIDE-R8).
+
 Informal sketch (the `.v` is authoritative):
 
 ```
 RegionCfg := { lo; hi : nat;  cell_bits : nat }   (* virtual range [lo,hi) + layout *)
 
-Module Type AllocatorSig (cfg : RegionCfg).
-  Type t                                       (* opaque state: bitmap / pool / free-list *)
-  is_free : t -> nat -> bool                   (* the only window into the state *)
-  init    : t                                 (* [lo,hi) all free *)
-  alloc   : t -> nat -> t * AllocRes          (* AOk base | AOom; size = requested n *)
-  free    : t -> nat -> nat -> t
-  (* the contract — each implementation proves these: *)
-  (* alloc_from_free / alloc_now_live / free_restores / no_overlap / conserve / adequate *)
+(* ClockCfg packages the clock domain (DECIDE-19, A4): a bare ClockDomain
+   record cannot be a module-type parameter (module-type parameters must be
+   module types), so it is wrapped in ClockCfg — shared with the reducer
+   (relocated to ClockDomain.v). Every inhabitant is clock-parametrized by
+   clk.dom. *)
+Module Type ClockCfg.
+  dom : ClockDomain
+End ClockCfg.
+
+Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
+  (* pure core — unchanged *)
+  Parameter t : Type.
+  Parameter is_free : t -> nat -> bool.
+  Parameter init : t.
+  Parameter alloc : t -> nat -> t * AllocRes.
+  Parameter free  : t -> nat -> nat -> t.
+  (* the six laws: alloc_from_free / alloc_now_live / free_restores /
+     no_overlap / conserve / adequate — unchanged *)
+
+  (* machine — added (DECIDE-17/18) *)
+  Parameter step : t -> option nat -> option (nat * nat) -> t.
+  Parameter alloc_out : t -> option nat -> option (nat * nat) -> option AllocRes.
+  Parameter free_out  : t -> option nat -> option (nat * nat) -> bool.
+  Parameter cycle_bound : t -> option nat -> option (nat * nat) -> nat.
+  Parameter progress_alloc : forall (s : t) (ar : option nat) (fr : option (nat * nat)),
+    ar <> None -> exists n, n <= cycle_bound s ar fr /\
+      alloc_out (iter (fun s' => step s' ar fr) n s) ar fr <> None.
+  Parameter progress_free : forall (s : t) (ar : option nat) (fr : option (nat * nat)),
+    fr <> None -> exists n, n <= cycle_bound s ar fr /\
+      free_out (iter (fun s' => step s' ar fr) n s) ar fr = true.
 End AllocatorSig.
 ```
+
+## Layering
+
+`Allocator` sits at the **bottom** of the `Arch` layer. As of DECIDE-19 it is
+**no longer Stdlib-only**: it `Require Import`s `ClockDomain` (for `ClockCfg`)
+and `Util` (for `iter`). This is Arch→Arch, a valid downward dependency.
 
 ## The contract (six laws)
 
@@ -99,11 +160,16 @@ type + the supporting definitions (`RegionCfg`, `AllocRes`) + the law
 statements, with rocqdoc. **No concrete implementation** — the laws remain
 declarations (the signature's satisfiability is established when a
 region-specific implementation is built). All implementations deferred.
+Task #49 extends the signature with the two-port machine block (DECIDE-17/18)
+and the `ClockCfg` clock-domain parameter (DECIDE-19) — still signature only.
 
 ## Deferred (out of scope for the abstract interface)
 
 - **Concrete implementations** — bitmap first-fit (wires), best-fit pool (IN).
-  Plug into `AllocatorSig` when the regions are designed.
+  Plug into `AllocatorSig` when the regions are designed. The **concrete
+  two-port machine** (the per-cycle `step` + the discharge of the two
+  `progress` laws) is deferred with them: the signature's satisfiability is
+  established when a region-specific implementation is built.
 - **Region instantiations** — IN / wires / types.
 - **The AP stack** — a separate, simpler LIFO abstraction (not a block-allocator).
 - **Top-level property reformulation** — to the largest-contiguous-run framing.
