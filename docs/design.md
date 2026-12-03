@@ -57,8 +57,9 @@ Rules of thumb:
 - **`Basics` is a leaf.** It must not depend on `INet` or `Arch`.
 - **`INet` must not depend on `Arch`.** The model is independent of the
   hardware; correctness is proved *about* the model, not by it.
-- **One concern per module.** If a module grows past a single responsibility,
-  split it (see the `reusing` and `code-style` skills).
+- **One concern per module.** One module, one function — principle P5 in
+  [`principles-project.md`](principles-project.md); split a module when it
+  grows past a single responsibility.
 - **Names are the API.** A module's exported constants/lemmas are its public
   interface; name them for reuse, not for the local proof that motivated them.
 
