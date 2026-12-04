@@ -83,7 +83,11 @@ Informal sketch (the `.v` is authoritative):
 SaveRes := SaveOk | SaveOom
 GetRes  := GPair a1 a2 | GEmpty
 
-Module Type ActivePairsStorageSig (clk : ClockCfg) (cap : nat).
+Module Type CapCfg.
+  Parameter cap : nat.
+End CapCfg.
+
+Module Type ActivePairsStorageSig (clk : ClockCfg) (cfg : CapCfg).
   (* pure core *)
   Parameter t : Type.
   Parameter stored : t -> list (nat * nat).
@@ -112,7 +116,7 @@ End ActivePairsStorageSig.
 `ActivePairsStorage` sits at the **bottom of the `Arch` layer** (the same level
 as `Allocator` and `Util`). It is **not Stdlib-only**: it `Require Import`s
 `ClockDomain` (for `ClockCfg`) and `Util` (for `iter`) in addition to Rocq
-Stdlib (`PeanoNat`, `Lists`, `Lists.Permutation`). This is Arch→Arch, a valid
+Stdlib (`PeanoNat`, `Lists`, `Sorting.Permutation`). This is Arch→Arch, a valid
 downward dependency. It is **region-agnostic** and **encoding-agnostic** — the
 element is a bare pair of addresses `(nat * nat)`, with no `EncParams`, no
 `Layout`, no `Memory` bundle.
