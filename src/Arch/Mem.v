@@ -194,4 +194,83 @@ Module Type MemSig (clk : ClockCfg) (cfg : MemCfg).
       address without a prior write gives no guarantee on the data. *)
   Parameter init : t.
 
+  (**************************************************************************)
+  (** ** The machine — the *how* — a two-port Mealy machine (DECIDE-M7) *)
+
+  (** [step s rin win] advances the machine by **one cycle**: the next state
+      after consuming the read-port input [rin] and the write-port input
+      [win]. It is the per-cycle transition (A2: state changes only by an
+      explicit step; there is no implicit "the step takes N cycles"). The
+      read-port input is [option nat] (a requested address; [None] = no
+      request); the write-port input is [option (nat * cfg.D)] (a
+      [(address, word)]; [None] = no request). Under the **held-request
+      handshake** (DECIDE-M7), a request is held on its port across its
+      latency cycles until it completes. *)
+  Parameter step : t -> option nat -> option (nat * cfg.D) -> t.
+
+  (** [read_out s rin win] is the **read-port response** this cycle: [Some
+      w] (the returned word) when the in-flight read **completes**, [None]
+      otherwise. A completed read returns the contents at its completion
+      cycle — the start-of-cycle contents [mem s a] (read-at-complete,
+      read-old on same-cycle conflict; DECIDE-M8). *)
+  Parameter read_out : t -> option nat -> option (nat * cfg.D) -> option cfg.D.
+
+  (** [write_out s rin win] is the **write-port acknowledgement** this
+      cycle: [true] when the in-flight write **completes**. A write requires
+      **no response value**, only an ack. *)
+  Parameter write_out : t -> option nat -> option (nat * cfg.D) -> bool.
+
+  (**************************************************************************)
+  (** ** The contract — the six laws *)
+
+  (** **Law 1 — read returns the contents.** If a read of [a] **completes**
+      this cycle (returning [d]), then [d = mem s a] — the **start-of-cycle**
+      contents of [a]. The law holds for **any** write-port input [win]: a
+      read sees the contents at its completion cycle, **not** a write that
+      completes in the same cycle (read-old; DECIDE-M8). *)
+  Parameter read_out_correct : forall (s : t) (a : nat) (win : option (nat * cfg.D)) (d : cfg.D),
+    read_out s (Some a) win = Some d -> d = mem s a.
+
+  (** **Law 2 — write sets the address.** If a write of [d] to [a]
+      **completes** this cycle, then the address [a] holds [d] in the state
+      *after* the step. The law holds for **any** read-port input [rin]. *)
+  Parameter write_out_correct : forall (s : t) (a : nat) (d : cfg.D) (rin : option nat),
+    write_out s rin (Some (a, d)) = true ->
+    mem (step s rin (Some (a, d))) a = d.
+
+  (** **Law 3 — write is local.** If a write of [d] to [a] **completes**
+      this cycle, then **no other** address [b <> a] changes: [b] holds the
+      same word in the state after the step as before. The law holds for
+      **any** read-port input [rin]. *)
+  Parameter write_local : forall (s : t) (a : nat) (d : cfg.D) (rin : option nat),
+    write_out s rin (Some (a, d)) = true ->
+    forall b, b <> a -> mem (step s rin (Some (a, d))) b = mem s b.
+
+  (** **Law 4 — no write, no change.** If **no** write completes this cycle
+      ([write_out s rin win = false]), then the contents are **unchanged**:
+      every address holds the same word in the state after the step as
+      before. Together with [write_out_correct] and [write_local], this
+      characterizes the contents evolution: the contents change **only** at
+      the address of a **completed** write, and **only** to the written
+      value. *)
+  Parameter no_write_no_change : forall (s : t) (rin : option nat) (win : option (nat * cfg.D)),
+    write_out s rin win = false ->
+    forall a, mem (step s rin win) a = mem s a.
+
+  (** **Law 5 — no write request, no completion.** A write completes
+      **only** if a write request is held on the port: with no write request
+      ([win = None]), no write completes ([write_out s rin None = false]).
+      This closes the gap that a write could "complete" with no request held
+      (which [write_out_correct] / [write_local] would not constrain), and
+      is what keeps the contents frozen when the write port is idle. *)
+  Parameter no_write_req_no_completion : forall (s : t) (rin : option nat),
+    write_out s rin None = false.
+
+  (** **Law 6 — no read request, no response.** A read responds **only** if
+      a read request is held on the port: with no read request
+      ([rin = None]), no read responds ([read_out s None win = None]). This
+      pins the handshake: each port responds only to a held request. *)
+  Parameter no_read_req_no_response : forall (s : t) (win : option (nat * cfg.D)),
+    read_out s None win = None.
+
 End MemSig.
