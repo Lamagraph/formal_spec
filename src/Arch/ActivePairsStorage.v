@@ -1,0 +1,231 @@
+(**
+ * ActivePairsStorage — the abstract active-pairs storage interface (signature only).
+ *
+ * This module defines the **abstract active-pairs storage** — the interface
+ * that holds the active pairs (pairs of addresses) the machine has discovered
+ * and not yet reduced. It is an **abstract module type**
+ * ([ActivePairsStorageSig]): **one interface, swappable internals**. Different
+ * implementations (a LIFO stack, a FIFO queue, a bitmap-backed pool) plug in
+ * without changing the machine that consumes the interface. **Ordering policy,
+ * state layout, and the concrete buffer are implementation details** — they
+ * are how an implementation discharges the contract, not part of it.
+ *
+ * **DECIDE-AP1 — order-agnostic bag.** The contract is stated **up to
+ * [Permutation]**: [get_pair] may return *any* stored pair, and the laws speak
+ * of the **multiset** of stored pairs, not their order. Order is a **policy
+ * detail**, not part of the contract. The top-level correctness is
+ * order-independent (strong confluence / unique normal forms), so pinning an
+ * order in the contract would commit to a policy the correctness proof does
+ * not need. This is the honest common denominator every storage implementation
+ * can discharge (the same philosophy as the allocator's contiguous-run
+ * [adequate]).
+ *
+ * **DECIDE-AP2 — the window is the multiset of stored pairs.** The only window
+ * into the opaque state [t] is [stored : t -> list (nat * nat)] — the list of
+ * stored pairs (a multiset; order is a policy detail, so the laws use
+ * [Permutation]). It **subsumes the count** ([length (stored s)]) and is what
+ * makes "no loss / no duplication" stateable. A count-only window would be too
+ * weak. This mirrors the allocator's [is_free] (the only window into its
+ * opaque state).
+ *
+ * **DECIDE-AP3 — capacity as a [CapCfg] module-type parameter.** The fixed
+ * capacity [cap : nat] is packaged in the **module type** [CapCfg] and passed
+ * as a **module-type parameter** [cfg : CapCfg] of [ActivePairsStorageSig]. A
+ * bare [nat] cannot be a module-type parameter (Rocq module-type parameters
+ * must be module types; [nat] is a sort) — the same reason [ClockCfg] wraps
+ * its single [dom] field. Minimal: one field, no speculative generality.
+ *
+ * **Layering.** [ActivePairsStorage] sits at the **bottom of the [Arch]
+ * layer** (the same level as [Allocator] and [Util]). It is **not
+ * Stdlib-only**: it [Require Import]s [ClockDomain] (for [ClockCfg]) and
+ * [Util] (for [iter]) in addition to Rocq Stdlib. This is Arch→Arch, a valid
+ * downward dependency. It is **region-agnostic** and **encoding-agnostic** —
+ * the element is a bare pair of addresses [(nat * nat)], with no [EncParams],
+ * no [Layout], no [Memory] bundle.
+ *
+ * **Relationship to the concrete stack.** The existing **concrete**
+ * active-pairs stack ([ap_push]/[ap_pop] in [LamaGraph.Arch.Control], over the
+ * [Memory] bundle) is a *specific implementation* of the active-pairs region.
+ * This module is a **fresh abstract interface** for the same role —
+ * deliberately **not** tied to the [Memory] bundle, the reserved head cell,
+ * the LIFO order, or the 3-field [ap_cell] record.
+ *
+ * **The contract (eight laws).** Every implementation of
+ * [ActivePairsStorageSig] must prove the eight laws:
+ * * [init_empty] — [stored init = nil] (starts empty).
+ * * [capacity] — [length (stored s) <= cfg.cap] (never overflows).
+ * * [save_ok_adds] — a successful save adds the pair (multiset).
+ * * [save_oom_full] — OOM iff the storage is full.
+ * * [save_oom_unchanged] — a failed save is a no-op.
+ * * [get_some_removes] — a successful get removes a stored pair (multiset).
+ * * [get_none_empty] — get returns [None] iff the storage is empty.
+ * * [get_none_unchanged] — a failed get leaves the storage empty.
+ *
+ * **What is NOT the storage's job.** No ordering policy (DECIDE-AP1), no
+ * address validity (whether the addresses are live agents is the caller's
+ * concern), no I/O (it never reads/writes the agent/wire memory regions), and
+ * no reduction (holding pairs is not reducing them — that is the reducer's
+ * job).
+ *
+ * **Deferred scope (out of this module).** Concrete implementations (a LIFO
+ * stack, a FIFO queue, a bitmap-backed pool) — including the **concrete
+ * two-port machine** (the per-cycle [step] + the discharge of the two
+ * [progress] laws); the relation to the existing concrete stack; and the
+ * capacity sizing. The signature's satisfiability is established when an
+ * implementation is built.
+ *)
+
+Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Lists.List.
+Require Import Stdlib.Sorting.Permutation.
+Require Import ClockDomain.
+Require Import Util.
+
+Open Scope nat_scope.
+Open Scope list_scope.
+
+(**************************************************************************)
+(** ** The request/response result types *)
+
+(** [SaveRes] is the result of a [save_pair] request:
+    * [SaveOk] — success: the pair was stored;
+    * [SaveOom] — out of memory: the storage was full, the pair was not stored. *)
+Inductive SaveRes := SaveOk | SaveOom.
+
+(** [GetRes] is the **get-port response** of the machine:
+    * [GPair a1 a2] — handled: the pair [(a1, a2)] was returned;
+    * [GEmpty] — handled: the storage was empty (no pair to return).
+    It distinguishes "**handled**" (a [GetRes] value) from "**not handled
+    yet**" ([None] in the [get_out] window). *)
+Inductive GetRes := GPair : nat -> nat -> GetRes | GEmpty : GetRes.
+
+(**************************************************************************)
+(** ** The capacity configuration *)
+
+(** [CapCfg] packages the **fixed capacity** of the storage: the single
+    parameter [cap : nat]. It is a **module type** (rather than a bare [nat])
+    because [ActivePairsStorageSig] is parameterized by it, and Rocq
+    module-type parameters must be module types — a bare [nat] (a sort) cannot
+    serve as a module-type parameter directly (the build rejects
+    [Module Type … (cap : nat)] with "nat is not a module type"). This is the
+    same reason [ClockCfg] wraps its single [dom] field. A concrete
+    configuration is a module providing the capacity, e.g. [Module MyCap :
+    CapCfg. Definition cap := 64. End MyCap.]. (DECIDE-AP3.) *)
+Module Type CapCfg.
+  (** The fixed capacity: the maximum number of pairs the storage holds. *)
+  Parameter cap : nat.
+End CapCfg.
+
+(**************************************************************************)
+(** ** The active-pairs storage interface *)
+
+(** [ActivePairsStorageSig clk cfg] is the **abstract active-pairs storage**
+    for the clock domain [clk.dom] and the fixed capacity [cfg.cap]: one
+    interface, swappable internals. An implementation provides an opaque state
+    [t], the single window [stored] into it, the operations [init] /
+    [get_pair] / [save_pair], and proofs of the eight contract laws below.
+    Ordering policy, state layout, and the concrete buffer are implementation
+    details — they are how an implementation discharges the contract, not part
+    of it.
+    * [clk : ClockCfg] is a **module-type parameter** (A4): every inhabitant is
+      clock-parametrized by [clk.dom : ClockDomain]; it is the same
+      [ClockDomain] threaded through the [Rtl] sequential primitives (unfold,
+      reg_init, fsm_at). It is unused in the signature body — it pins the clock
+      domain on the interface (every inhabitant is clock-parametrized),
+      mirroring [ReducerSig] / [AllocatorSig].
+    * [cfg : CapCfg] packages the **fixed capacity** [cfg.cap : nat]
+      (DECIDE-AP3): the maximum number of pairs the storage holds.
+    * The **pure core is kept** (A1: [get_pair] / [save_pair] stay pure and
+      time-free).
+    * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
+      declarations (types, operations, and the law statements) are all
+      [Parameter]s — an implementing module supplies the definitions and the
+      proofs. *)
+Module Type ActivePairsStorageSig (clk : ClockCfg) (cfg : CapCfg).
+
+  (** [t] is the storage's **opaque state** — the buffer metadata (a stack, a
+      queue, a bitmap, ...). Its layout is an implementation detail; the only
+      window into it is [stored]. (DECIDE-AP2.) *)
+  Parameter t : Type.
+
+  (** [stored s] is the **list of the pairs stored** in the state [s] — a
+      **multiset** (order is a policy detail, so the laws reason about it up to
+      [Permutation]). It is the *only* window into the opaque state [t]: every
+      law of the contract, and every client of the storage, reasons about the
+      state through it. It **subsumes the count** ([length (stored s)]).
+      (DECIDE-AP2.) *)
+  Parameter stored : t -> list (nat * nat).
+
+  (** [init] is the **initial state**: the storage is **empty**
+      ([stored init = nil], see [init_empty]). *)
+  Parameter init : t.
+
+  (** [get_pair s] **destructively reads** one stored pair from the state [s]:
+      it returns the updated state together with the result:
+      * [(s', Some (a1, a2))] — success: the pair [(a1, a2)] was stored in [s]
+        and is now removed from [s'];
+      * [(_, None)] — the storage was empty: no pair to return.
+      Which stored pair is returned is a **policy detail** (DECIDE-AP1) — the
+      contract only requires that it was stored and is removed. *)
+  Parameter get_pair : t -> t * option (nat * nat).
+
+  (** [save_pair s a1 a2] **stores** the pair [(a1, a2)] in the state [s],
+      returning the updated state together with the result:
+      * [(s', SaveOk)] — success: the pair is now stored in [s'];
+      * [(_, SaveOom)] — out of memory: the storage was full, the pair was not
+        stored (and [s] is unchanged, see [save_oom_unchanged]). *)
+  Parameter save_pair : t -> nat -> nat -> t * SaveRes.
+
+  (**************************************************************************)
+  (** ** The contract — the eight laws *)
+
+  (** **Law 1 — init_empty.** The initial state is empty: [stored init = nil]. *)
+  Parameter init_empty : stored init = nil.
+
+  (** **Law 2 — capacity (counting invariant).** For every state [s], the
+      number of stored pairs is at most the capacity: [length (stored s) <=
+      cfg.cap]. The storage never overflows. *)
+  Parameter capacity : forall (s : t), length (stored s) <= cfg.cap.
+
+  (** **Law 3 — save_ok_adds.** If [save_pair s a1 a2] succeeds, then the pair
+      [(a1, a2)] is **added** to the stored multiset: [stored s'] is a
+      permutation of [stored s ++ (a1, a2) :: nil] (everything previously stored is
+      preserved, up to order). *)
+  Parameter save_ok_adds : forall (s s' : t) (a1 a2 : nat),
+    save_pair s a1 a2 = (s', SaveOk) ->
+      Permutation (stored s') (stored s ++ (a1, a2) :: nil).
+
+  (** **Law 4 — save_oom_full.** [save_pair s a1 a2] returns [SaveOom] **iff**
+      the storage is **full** ([length (stored s) = cfg.cap]). This is the OOM
+      detection: a save fails exactly when there is no room. *)
+  Parameter save_oom_full : forall (s : t) (a1 a2 : nat),
+    snd (save_pair s a1 a2) = SaveOom <-> length (stored s) = cfg.cap.
+
+  (** **Law 5 — save_oom_unchanged.** A **failed** save is a **no-op**: if
+      [save_pair s a1 a2] returns [SaveOom], the stored multiset is unchanged
+      ([stored s' = stored s]). A failed save neither loses nor adds pairs. *)
+  Parameter save_oom_unchanged : forall (s s' : t) (a1 a2 : nat),
+    save_pair s a1 a2 = (s', SaveOom) -> stored s' = stored s.
+
+  (** **Law 6 — get_some_removes.** If [get_pair s] returns a pair [(a1, a2)],
+      then that pair was **stored** in [s] and is now **removed**: [stored s'
+      ++ (a1, a2) :: nil] is a permutation of [stored s] (everything else is
+      preserved, up to order). *)
+  Parameter get_some_removes : forall (s s' : t) (a1 a2 : nat),
+    get_pair s = (s', Some (a1, a2)) ->
+      Permutation (stored s' ++ (a1, a2) :: nil) (stored s).
+
+  (** **Law 7 — get_none_empty.** [get_pair s] returns [None] **iff** the
+      storage is **empty** ([stored s = nil]). This is the empty detection: a
+      get fails exactly when there is no pair to return. *)
+  Parameter get_none_empty : forall (s : t),
+    snd (get_pair s) = None <-> stored s = nil.
+
+  (** **Law 8 — get_none_unchanged.** A **failed** get leaves the storage
+      **empty**: if [get_pair s] returns [None], then [stored s' = nil] (the
+      result state is empty, as the input was). A failed get neither loses nor
+      adds pairs. *)
+  Parameter get_none_unchanged : forall (s s' : t),
+    get_pair s = (s', None) -> stored s' = nil.
+
+End ActivePairsStorageSig.

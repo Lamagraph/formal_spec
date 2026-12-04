@@ -42,11 +42,19 @@ possible (policy-specific) realization.
   makes "no loss / no duplication" stateable. A count-only window would be too
   weak (it could not say *which* pairs are stored). This mirrors the
   allocator's `is_free` (the only window into its opaque state).
-- **DECIDE-AP3 (capacity as a direct parameter) — LOCKED.** The fixed capacity
-  `cap : nat` is a **direct module-type parameter** of
-  `ActivePairsStorageSig` (not a config module). Minimal: one parameter, no
-  speculative generality. (Contrast the allocator's `RegionCfg`, which packages
-  three fields; a single `nat` needs no wrapper.)
+- **DECIDE-AP3 (capacity as a `CapCfg` module-type parameter) — LOCKED.** The
+  fixed capacity `cap : nat` is packaged in a **module type** `CapCfg`
+  (`Module Type CapCfg. Parameter cap : nat. End CapCfg.`) and passed as a
+  **module-type parameter** of `ActivePairsStorageSig`
+  (`ActivePairsStorageSig (clk : ClockCfg) (cfg : CapCfg)`). A bare `nat`
+  **cannot** be a module-type parameter — in Rocq 9 a module-type parameter
+  must itself be a module type (`nat` is a sort, not a module type; the build
+  rejects `Module Type … (cap : nat)` with "nat is not a module type"). This is
+  the same reason `ClockCfg` wraps its single `dom` field and `RegionCfg` wraps
+  its three fields: the config is a module type because the interface is
+  parameterized by it. Minimal: one field, no speculative generality.
+  (Revised 2026-12-04: the original "direct `nat` parameter, no config module"
+  premise was infeasible in this toolchain.)
 - **DECIDE-AP4 (two-port Mealy machine) — LOCKED.** The machine is a **Mealy**
   transition (A1: pure `(state, input) → (next-state, output)`) over the opaque
   state `t` — the state the storage **already owns** (P4 locality); there is
