@@ -47,12 +47,21 @@
  * order among equal types is irrelevant to the reducer, which absorbs
  * symmetry). The output satisfies [le (pa_label pa1) (pa_label pa2) = true].
  *
+ * **DECIDE-L5 — Moore machine with a result window.** The machine is
+ * **Moore** (like [ReducerSig]): the address pair and the initial reader
+ * state are **baked in at [init]**; [step] takes **no per-cycle input**.
+ * [PrepareRes] ([PPair] / [PFail]) distinguishes "**handled**" (a response
+ * value) from "**not handled yet**" ([None] in the [out] window) — mirroring
+ * the storage's [GetRes] / [SaveRes]. The [progress] law is stated in terms
+ * of the [out] window.
+ *
  * **Layering.** [ActivePairsLoader] sits in the **[Arch] layer**, above
  * [Agent] (for [PreparedAgent]) and [Memory] (for [EncParams]), and beside
  * [Reducer] / [Allocator] / [ActivePairsStorage]. It [Require Import]s
- * [ClockDomain] (for [ClockCfg]), [Memory] (for [EncParams]), and [Agent]
- * (for [PreparedAgent]). It is **region-agnostic** (no [Layout], no [Memory]
- * bundle) — it reasons about bare addresses and decoded agents.
+ * [ClockDomain] (for [ClockCfg]), [Util] (for [iter]), [Memory] (for
+ * [EncParams]), and [Agent] (for [PreparedAgent]). It is **region-agnostic**
+ * (no [Layout], no [Memory] bundle) — it reasons about bare addresses and
+ * decoded agents.
  *
  * **The contract (three laws).** Every implementation of [LoaderSig] must
  * prove the three laws:
@@ -61,6 +70,13 @@
  *   order (no fabrication, no loss).
  * * [prepare_oriented] — the output is oriented by agent type
  *   ([le (pa_label pa1) (pa_label pa2) = true]).
+ *
+ * **The progress law.** The machine carries one progress law ([progress]):
+ * from any state where the in-flight pair is not yet handled ([out = None]),
+ * the pair is **handled** (a response produced, [out <> None]) within
+ * [cycle_bound] cycles. It is **per-pair**, **uniformly bounded**, and
+ * **local** (over the loader's own [state], no net/memory/global state in the
+ * contract — mirrors DECIDE-R7).
  *
  * **What is NOT the loader's job.** No address selection (which pair to load
  * is the storage's job, #50), no reduction (the oriented pair is handed to
@@ -78,9 +94,13 @@
  * implementation is built.
  *)
 
+Require Import Stdlib.Arith.PeanoNat.
 Require Import ClockDomain.
+Require Import Util.
 Require Import Memory.
 Require Import Agent.
+
+Open Scope nat_scope.
 
 (**************************************************************************)
 (** ** The loader configuration *)
@@ -151,9 +171,11 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
     the encoding [cfg.P], the orientation order [cfg.le]), and the memory
     reader [rd]: one interface, swappable internals. An implementation
     provides the **pure core** — the single pure operation [prepare] and
-    proofs of the three contract laws. The concrete load strategy is an
-    implementation detail — it is how an implementation discharges the
-    contract, not part of it.
+    proofs of the three contract laws — and the **machine** (DECIDE-L5): the
+    opaque state [state], the operations [init] / [step], the windows [out] /
+    [cycle_bound], and the proof of the [progress] law. The concrete load
+    strategy is an implementation detail — it is how an implementation
+    discharges the contract, not part of it.
     * [clk : ClockCfg] is a **module-type parameter** (A4): every inhabitant
       is clock-parametrized by [clk.dom : ClockDomain]; it is the same
       [ClockDomain] threaded through the [Rtl] sequential primitives (unfold,
@@ -165,7 +187,11 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
     * [rd : MemoryReaderSig cfg] is the **memory reader** the loader drives
       (DECIDE-L3): the loader threads the reader's state [rd.t] through
       [prepare] and the machine.
-    * The **pure core is kept** (A1: [prepare] stays pure and time-free).
+    * The **pure core is kept** (A1: [prepare] stays pure and time-free); the
+      **machine is added** (the per-cycle trajectory, A1/A2). The machine
+      state is **local** (the loading phase + in-flight data — the address
+      pair, the reader state, the loaded agents), **not** global — the loader
+      never sees the net/memory/stack.
     * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
       declarations (types, operations, and the law statements) are all
       [Parameter]s — an implementing module supplies the definitions and the
@@ -221,5 +247,53 @@ Module Type LoaderSig (clk : ClockCfg) (cfg : LoaderParams) (rd : MemoryReaderSi
         (pa1 pa2 : PreparedAgent cfg.A cfg.P),
     snd (prepare s (a1, a2)) = Some (pa1, pa2)
     -> cfg.le (pa_label pa1) (pa_label pa2) = true.
+
+  (**************************************************************************)
+  (** ** The machine — the *how* — added (DECIDE-L5) *)
+
+  (** [state] is the loader's **opaque machine state**. It is **local**: it
+      carries the loading phase + in-flight data (the address pair, the
+      reader state, the loaded agents), **not** the net/memory/stack. Its
+      layout is an implementation detail; the only windows into it are [out]
+      / [cycle_bound]. (Mirrors the [ReducerSig] opaque-state pattern.) *)
+  Parameter state : Type.
+
+  (** [init (a1, a2) rs] creates the **initial state** from the address pair
+      [(a1, a2)] and the initial reader state [rs]. The pair and the reader
+      state are **baked into** the state, so [step] needs no per-cycle input
+      (Moore, DECIDE-L5). *)
+  Parameter init : (nat * nat) -> rd.t -> state.
+
+  (** [step s] advances the machine by **one cycle**: the next state after
+      [s]. It is the per-cycle transition (A2: state changes only by an
+      explicit step; there is no implicit "the step takes N cycles"). The
+      transition internally drives the reader (threads [rd.t]) as the load
+      progresses. *)
+  Parameter step : state -> state.
+
+  (** [out s] is the **loader response** in the state [s]: [Some r] (where
+      [r] is [PPair pa1 pa2] / [PFail]) when the in-flight pair is
+      **handled**, [None] otherwise. [PrepareRes] distinguishes "**handled**"
+      (a response value) from "**not handled yet**" ([None]). (DECIDE-L5,
+      mirrors the storage's [GetRes].) *)
+  Parameter out : state -> option (PrepareRes cfg.A cfg.P).
+
+  (** [cycle_bound s] is the **uniform bound** on the number of cycles to
+      handle the in-flight pair ([out <> None]), computable from the state
+      [s]. *)
+  Parameter cycle_bound : state -> nat.
+
+  (**************************************************************************)
+  (** ** The progress law (DECIDE-L5) *)
+
+  (** **progress.** From any state [s] where the in-flight pair is **not yet
+      handled** ([out s = None]), the pair is **handled** — a response is
+      produced ([out <> None], either [PPair] or [PFail]) — within
+      [cycle_bound s] cycles. It is **per-pair** (the loader's responsibility
+      is one active pair) and **uniformly bounded** (the bound is computable
+      from the state). A [Parameter] every implementation must prove (A10:
+      progress is a predicate on the state). *)
+  Parameter progress : forall (s : state),
+    out s = None -> exists n, n <= cycle_bound s /\ out (iter step n s) <> None.
 
 End LoaderSig.
