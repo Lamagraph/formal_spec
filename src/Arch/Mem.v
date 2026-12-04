@@ -1,0 +1,197 @@
+(**
+ * Mem — the abstract memory reader/writer interface (signature only).
+ *
+ * This module defines the **abstract memory** — the interface that provides
+ * **word-level storage** over virtual addresses: a **reader** (returns a word
+ * by address) and a **writer** (accepts an address and a word and writes it),
+ * each with an **independent fixed latency** (a read completes in
+ * [cfg.read_lat] cycles, a write in [cfg.write_lat] cycles; DDR-like). It is
+ * an **abstract module type** ([MemSig]): **one interface, swappable
+ * internals**. The machine is a functor over [MemSig], and different
+ * implementations (a synchronous RAM, a multi-bank pipelined memory, a DDR
+ * controller) plug in without changing the machine. **The bank layout, the
+ * pipeline, and the concrete handshake are implementation details** — they
+ * are how an implementation discharges the contract, not part of it.
+ *
+ * **The machine — the *how* — is a two-port clocked machine over [t]
+ * (DECIDE-M7).** The machine's state is [t] — the memory contents plus any
+ * in-flight request metadata the implementation **owns** — so there is **no
+ * separate machine state** beyond the initial contents [init]. The two
+ * request ports are the per-cycle **inputs** (Mealy, A1: a pure
+ * [state, input -> next-state, output]): the **read port** (input
+ * [option nat] = a requested address, [None] = no request; output
+ * [option cfg.D] = the returned word) and the **write port** (input
+ * [option (nat * cfg.D)] = a [(address, word)], [None] = no request; output
+ * [bool] = an ack). The **response asymmetry** (a read **returns a word**, a
+ * write requires **no response value**, only an ack) is carried by the two
+ * output windows ([read_out] / [write_out]).
+ *
+ * **The held-request handshake (DECIDE-M7).** Each port holds **one**
+ * in-flight request across its latency cycles: the request is presented on
+ * the port and **held** until it completes. The [progress] laws are stated
+ * under this handshake (the request is held on the port across the [n]
+ * cycles; the implementation guarantees it completes within the bound).
+ *
+ * **Read-at-complete; read-old on same-cycle conflict (DECIDE-M8).** A
+ * completed read returns the contents **at its completion cycle** — the
+ * start-of-cycle contents [mem s a] — so it sees every write that completed
+ * **before** it, and **not** a write that completes in the **same** cycle
+ * (read-old). This is what makes [ryw] hold: the read returns the value the
+ * memory holds when the read completes.
+ *
+ * **The contract (six laws).** Every implementation of [MemSig] must prove
+ * the six contract laws declared in the module type:
+ * * [read_out_correct] — a completed read of [a] returns [mem s a] (the
+ *   start-of-cycle contents; read-old).
+ * * [write_out_correct] — a completed write of [d] to [a] sets
+ *   [mem (step …) a = d].
+ * * [write_local] — a completed write to [a] changes no other address.
+ * * [no_write_no_change] — no write completes ⇒ the contents are unchanged.
+ * * [no_write_req_no_completion] — a write completes only if a write request
+ *   is held on the port ([win = None ⇒ write_out = false]).
+ * * [no_read_req_no_response] — a read responds only if a read request is
+ *   held on the port ([rin = None ⇒ read_out = None]).
+ *
+ * Together the six laws **characterize the contents evolution**: the contents
+ * change **only** at the address of a **completed** write, and **only** to
+ * the written value. (The two handshake laws close the gap that a
+ * completion/response could occur with no request held.)
+ *
+ * **The progress laws (two).** [progress_read] (a read request completes
+ * within [cfg.read_lat] cycles) and [progress_write] (a write request
+ * completes within [cfg.write_lat] cycles). They are **per-request** and
+ * **uniformly bounded** (the bound is the configured latency, a parameter of
+ * [cfg], not a state-computed [cycle_bound] — DECIDE-M3), and **local** —
+ * over the memory's own [t] + ports, no net/global state in the contract.
+ *
+ * **The RYW law (the core invariant, DECIDE-M9).** [ryw] is the
+ * **read-your-writes** invariant, stated in the **full case**: if a write of
+ * [d] to [a] completes, then an **arbitrary** trajectory follows (no step of
+ * it completes a write to [a] — unrelated reads and writes to **other**
+ * addresses are freely allowed), then a read of [a] completes, the read
+ * returns exactly [d]. It is a [Parameter] every implementation must prove.
+ * The derivation (documented on [ryw]) decomposes as: [write_out_correct]
+ * (the write sets [mem s1 a = d]) → trajectory stability ([mem s2 a = mem
+ * s1 a], by [write_local] + [no_write_no_change] + the handshake laws) →
+ * [read_out_correct] (the read returns [mem s2 a]).
+ *
+ * **All virtual addresses are valid (DECIDE-M6).** The interface imposes
+ * **no** address-validity check: any provided virtual address can be read
+ * and written. (Reading an address without a prior write gives **no**
+ * guarantee on the data — there is **no** default value; DECIDE-M5.)
+ *
+ * **Layering.** [Mem] sits in the **Arch** layer, at the same level as
+ * [Allocator] / [Reducer] / [ActivePairsStorage]. It [Require Import]s
+ * [ClockDomain] (for [ClockCfg]) and [Util] (for [iter]) in addition to
+ * Rocq Stdlib ([PeanoNat], [Lists]) — this is Arch→Arch, a valid downward
+ * dependency. It is **region-agnostic** and **encoding-agnostic**: it reasons
+ * about bare virtual addresses and words of the generic type [cfg.D], not
+ * about the concrete [Memory] RTL layout.
+ *
+ * **What is NOT the memory's job.**
+ * * **No address validity.** All addresses are valid (DECIDE-M6); the memory
+ *   never rejects an address.
+ * * **No decoding.** The memory stores and returns **words** of type
+ *   [cfg.D]; it does not decode them into agents or any higher-level
+ *   structure. (The loader's [MemoryReaderSig] seam decodes; that is a
+ *   different, higher-level abstraction.)
+ * * **No allocation.** Managing which addresses are free/live is the
+ *   allocator's job (#45/#49).
+ *
+ * **Deferred scope (out of this module).** Concrete implementations (a
+ * synchronous RAM, a multi-bank pipelined memory, a DDR controller) —
+ * including the **concrete two-port machine** (the per-cycle [step] + the
+ * discharge of the two [progress] laws and [ryw]); the instantiation of
+ * [cfg.D] to a concrete word type; and the integration with the loader's
+ * [MemoryReaderSig] seam. The signature's satisfiability is established when
+ * an implementation is built.
+ *)
+
+Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Lists.List.
+Require Import ClockDomain.
+Require Import Util.
+
+Open Scope nat_scope.
+
+(**************************************************************************)
+(** ** Memory configuration *)
+
+(** [MemCfg] is the configuration of one memory: the **word type** [D] and
+    the two **independent latencies** — [read_lat] (the number of cycles a
+    read takes) and [write_lat] (the number of cycles a write takes).
+    * The word type [D] is **generic** (DECIDE-M2): the memory stores words
+      of whatever type the client chooses; the interface is agnostic to the
+      word's structure.
+    * The latencies are **parameters** (DECIDE-M3), not a state-computed
+      [cycle_bound]: a memory's latency is a fixed property of the hardware
+      (DDR-like), not a function of the current state.
+    * It is a **module type** (rather than a record) because [MemSig] is
+      parameterized by it, and Rocq module-type parameters must be module
+      types. A concrete configuration is a module providing the three
+      parameters, e.g. [Module MyCfg : MemCfg. Definition D := nat.
+      Definition read_lat := 3. Definition write_lat := 2. End MyCfg.]. *)
+Module Type MemCfg.
+  (** The **word type**: the type of the data stored at each address.
+      Generic (DECIDE-M2). *)
+  Parameter D : Type.
+
+  (** The **read latency**: the number of cycles a read request takes to
+      complete (DECIDE-M3). *)
+  Parameter read_lat : nat.
+
+  (** The **write latency**: the number of cycles a write request takes to
+      complete (DECIDE-M3). Independent of [read_lat] (DDR-like). *)
+  Parameter write_lat : nat.
+End MemCfg.
+
+(**************************************************************************)
+(** ** The memory interface *)
+
+(** [MemSig clk cfg] is the **abstract memory** for the clock domain
+    [clk.dom] and the configuration [cfg] (the word type [cfg.D], the read
+    latency [cfg.read_lat], the write latency [cfg.write_lat]): one
+    interface, swappable internals. An implementation provides an opaque
+    state [t], the single window [mem] into it, the initial state [init],
+    the **machine** (DECIDE-M7): the per-cycle transition [step] and the
+    port windows [read_out] / [write_out], and proofs of the six contract
+    laws, the two [progress] laws, and the [ryw] law. The bank layout, the
+    pipeline, and the concrete handshake are implementation details — they
+    are how an implementation discharges the contract, not part of it.
+    * [clk : ClockCfg] is a **module-type parameter** (A4): every inhabitant
+      is clock-parametrized by [clk.dom : ClockDomain]; it is the same
+      [ClockDomain] threaded through the [Rtl] sequential primitives
+      (unfold, reg_init, fsm_at). It is unused in the signature body — it
+      pins the clock domain on the interface (every inhabitant is
+      clock-parametrized), mirroring [ReducerSig] / [AllocatorSig].
+    * The machine's state is [t] (DECIDE-M7: no separate machine state — the
+      memory already owns [t] as its state). The two request ports are the
+      per-cycle **inputs** (Mealy, A1: a pure [state, input -> next-state,
+      output]). The read-port input is [option nat] (a requested address;
+      [None] = no request this cycle); the write-port input is
+      [option (nat * cfg.D)] (a [(address, word)]; [None] = no request this
+      cycle).
+    * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
+      declarations (types, operations, and the law statements) are all
+      [Parameter]s — an implementing module supplies the definitions and the
+      proofs. *)
+Module Type MemSig (clk : ClockCfg) (cfg : MemCfg).
+
+  (** [t] is the memory's **opaque state** — the contents plus any in-flight
+      request metadata the implementation owns. Its layout is an
+      implementation detail; the only window into the contents is [mem]. *)
+  Parameter t : Type.
+
+  (** [mem s a] is the **word stored at address [a]** in the state [s]. It
+      is the *only* window into the opaque state [t] (DECIDE-M4: the window
+      is the contents, the single source of truth). [init] carries **no**
+      content guarantee (DECIDE-M5: no default value) — reading an address
+      without a prior write gives no guarantee on the data. *)
+  Parameter mem : t -> nat -> cfg.D.
+
+  (** [init] is the initial state. It carries **no** content guarantee
+      (DECIDE-M5): the contents of [init] are unspecified, and reading an
+      address without a prior write gives no guarantee on the data. *)
+  Parameter init : t.
+
+End MemSig.
