@@ -273,4 +273,96 @@ Module Type MemSig (clk : ClockCfg) (cfg : MemCfg).
   Parameter no_read_req_no_response : forall (s : t) (win : option (nat * cfg.D)),
     read_out s None win = None.
 
+  (**************************************************************************)
+  (** ** The progress laws *)
+
+  (** **progress_read.** From any state [s] with a **read request** [a]
+      presented on the read port (held, with the write port held at [win]),
+      the request **completes** — a word is returned ([read_out <> None]) —
+      within [cfg.read_lat] cycles. It is **per-request** and **uniformly
+      bounded** (the bound is the configured read latency, DECIDE-M3). The
+      request is **held** on the port across the [n] cycles (the held-request
+      handshake, DECIDE-M7). A [Parameter] every implementation must prove
+      (A10: progress is a predicate on the state + ports). *)
+  Parameter progress_read : forall (s : t) (a : nat) (win : option (nat * cfg.D)),
+    exists n, n <= cfg.read_lat /\
+      read_out (iter (fun s' => step s' (Some a) win) n s) (Some a) win <> None.
+
+  (** **progress_write.** From any state [s] with a **write request**
+      [(a, d)] presented on the write port (held, with the read port held at
+      [rin]), the request **completes** — acked ([write_out = true]) —
+      within [cfg.write_lat] cycles. It is **per-request** and **uniformly
+      bounded** (the bound is the configured write latency, DECIDE-M3). The
+      request is **held** on the port across the [n] cycles (the held-request
+      handshake, DECIDE-M7). A [Parameter] every implementation must prove
+      (A10). *)
+  Parameter progress_write : forall (s : t) (a : nat) (d : cfg.D) (rin : option nat),
+    exists n, n <= cfg.write_lat /\
+      write_out (iter (fun s' => step s' rin (Some (a, d))) n s) rin (Some (a, d)) = true.
+
+  (**************************************************************************)
+  (** ** The RYW law — the core invariant (DECIDE-M9) *)
+
+  (** **ryw (read-your-writes, full case).** The core invariant: **you read
+      exactly what you wrote.** Stated in the **full case** — the middle
+      phase is an **arbitrary** trajectory, not a clean two-phase form:
+      * **Phase 1 (write):** from [s], a write of [d] to [a] is held on the
+        write port (read port idle) and **completes**, reaching [s1].
+      * **Middle:** [s2] is reachable from [s1] by a trajectory (a list of
+        states, head [s1], last [s2]) in which **no step completes a write to
+        [a]**. Unrelated reads (any address) and writes to **other**
+        addresses are freely allowed.
+      * **Phase 2 (read):** from [s2], a read of [a] is held on the read
+        port (write port idle) and **completes**, returning [d1].
+      Then [d1 = d].
+      * **Derivation.** The law decomposes into three facts, each a
+        consequence of the contract:
+        1. [write_out_correct] — the completed write sets [mem s1 a = d].
+        2. **Trajectory stability** — [mem s2 a = mem s1 a]: no step of the
+           middle trajectory completes a write to [a], so [mem … a] is
+           invariant along it (a step that completes a write to [b <> a]
+           changes only [b], by [write_local]; a step that completes no
+           write changes nothing, by [no_write_no_change]; a step with no
+           write request completes no write, by
+           [no_write_req_no_completion]).
+        3. [read_out_correct] — the completed read returns [mem s2 a] (the
+           read port is held at [a], the write port idle, so the read sees
+           [mem s2 a]).
+        Chaining: [d1 = mem s2 a = mem s1 a = d].
+      * **Encoding of the middle phase.** The trajectory is a [list t] of
+        states; "every consecutive pair ([si], [si']) is a valid step that
+        completes no write to [a]" is stated with
+        [Forall2 … (firstn (length traj - 1) traj) (tl traj)] — pairing
+        "all states but the last" with "all states but the first" yields
+        exactly the consecutive pairs — and the head/last are pinned to
+        [s1]/[s2] by the two [match] guards. Each step's port inputs are
+        **existentially** quantified (the trajectory records states, not
+        inputs): the actual transition from [si] to [si'] is witnessed by
+        some ([rin], [win]) that completes no write to [a]. *)
+  Parameter ryw : forall (s s1 s2 : t) (a : nat) (d d1 : cfg.D),
+    (* Phase 1 — a write of [d] to [a] completes from [s] (write port held at
+       [Some (a, d)], read port idle), reaching [s1]. *)
+    (exists n,
+       s1 = iter (fun s' => step s' None (Some (a, d))) (S n) s /\
+       write_out (iter (fun s' => step s' None (Some (a, d))) n s)
+                 None (Some (a, d)) = true) ->
+    (* Middle — [s2] reachable from [s1] by a trajectory (head [s1], last
+       [s2]) in which NO step completes a write to [a]. Unrelated reads and
+       writes to other addresses are freely allowed. *)
+    (exists (traj : list t),
+       (match traj with h :: _ => h = s1 | nil => False end) /\
+       (match rev traj with h :: _ => h = s2 | nil => False end) /\
+       Forall2 (fun si si' =>
+                 exists (rin : option nat) (win : option (nat * cfg.D)),
+                   si' = step si rin win /\
+                   forall (d2 : cfg.D), win = Some (a, d2) ->
+                     write_out si rin win = false)
+               (firstn (length traj - 1) traj) (tl traj)) ->
+    (* Phase 2 — a read of [a] completes from [s2] (read port held at
+       [Some a], write port idle), returning [d1]. Then [d1 = d]. *)
+    (exists m,
+       read_out (iter (fun s' => step s' (Some a) None) m s2)
+                (Some a) None = Some d1) ->
+    d1 = d.
+
 End MemSig.
