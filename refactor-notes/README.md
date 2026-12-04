@@ -34,6 +34,7 @@ is designed (locked, `07-allocator.md`) and its signature is being implemented
 | `06-modular-decomposition.md` | The **module-level** design that 04 is built on: the six modules' interfaces, contracts, and the `SpliceDesc` membrane between the reducer core (abstract) and the allocator (concrete); the forks DECIDE-12…16 (12/13/15 locked, 14/16 open). |
 | `07-allocator.md` | The **allocator module** design (locked 2026-12-03): the abstract `AllocatorSig` interface (one interface, swappable internals), the six-law contract (contiguous-run `adequate`), the data / allocator-metadata split (DECIDE-13), one block-allocator with regions as a parameter (DECIDE-15), the no-spurious-OOM separation, and the largest-contiguous-run room-semantics direction (reformulation deferred). |
 | `08-reducer.md` | The **reducer module** design (locked 2026-12-03): the abstract `ReducerSig` interface (single pure operation, no state), the prepared agent (full decoded agent), the 3-field result (no `freed`), the range bases (aligned with the allocator), the five-law contract + the deferred `soundness` law, and the ⚑ points for future discussion. |
+| `09-active-pairs-storage.md` | The **active-pairs storage** design (locked 2026-12-04): the abstract `ActivePairsStorageSig` interface (one interface, swappable internals), the order-agnostic bag contract (DECIDE-AP1), the multiset window (DECIDE-AP2), the capacity parameter (DECIDE-AP3), the two-port Mealy machine (DECIDE-AP4), and the eight-law contract. |
 
 ---
 
