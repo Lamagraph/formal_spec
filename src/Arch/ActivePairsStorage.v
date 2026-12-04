@@ -35,6 +35,17 @@
  * must be module types; [nat] is a sort) — the same reason [ClockCfg] wraps
  * its single [dom] field. Minimal: one field, no speculative generality.
  *
+ * **DECIDE-AP4 — two-port Mealy machine.** The machine is a **Mealy**
+ * transition (A1: pure [state, input -> next-state, output]) over the
+ * opaque state [t] — the state the storage **already owns** (P4 locality);
+ * there is **no separate machine state**. The two request ports are the
+ * per-cycle **inputs**: the **get port** (input [option unit], output
+ * [option GetRes]) and the **save port** (input [option (nat * nat)],
+ * output [option SaveRes]). The two ports are **independent** and may be
+ * requested in the same cycle (mirrors [AllocatorSig]'s alloc/free ports).
+ * [GetRes] / [SaveRes] distinguish "**handled**" (a response value) from
+ * "**not handled yet**" ([None]).
+ *
  * **Layering.** [ActivePairsStorage] sits at the **bottom of the [Arch]
  * layer** (the same level as [Allocator] and [Util]). It is **not
  * Stdlib-only**: it [Require Import]s [ClockDomain] (for [ClockCfg]) and
@@ -60,6 +71,15 @@
  * * [get_some_removes] — a successful get removes a stored pair (multiset).
  * * [get_none_empty] — get returns [None] iff the storage is empty.
  * * [get_none_unchanged] — a failed get leaves the storage empty.
+ *
+ * **The progress laws.** The machine carries two progress laws, one per
+ * port ([progress_get] / [progress_save]): from any state with a request
+ * presented on the port, the request is **handled** (a response produced)
+ * within [cycle_bound] cycles. They are **per-request**, **uniformly
+ * bounded**, and **local** (over the storage's own [t] + ports, no
+ * net/memory/global state in the contract — mirrors DECIDE-R7). The
+ * request is **held** on the port across the [n] cycles (the
+ * held-request handshake).
  *
  * **What is NOT the storage's job.** No ordering policy (DECIDE-AP1), no
  * address validity (whether the addresses are live agents is the caller's
@@ -136,7 +156,9 @@ End CapCfg.
     * [cfg : CapCfg] packages the **fixed capacity** [cfg.cap : nat]
       (DECIDE-AP3): the maximum number of pairs the storage holds.
     * The **pure core is kept** (A1: [get_pair] / [save_pair] stay pure and
-      time-free).
+      time-free); the **machine is added** (the per-cycle trajectory, A1/A2).
+      The machine state is [t] (the storage metadata the storage already owns,
+      P4) — **not** a separate machine state, and **not** global.
     * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
       declarations (types, operations, and the law statements) are all
       [Parameter]s — an implementing module supplies the definitions and the
@@ -227,5 +249,65 @@ Module Type ActivePairsStorageSig (clk : ClockCfg) (cfg : CapCfg).
       adds pairs. *)
   Parameter get_none_unchanged : forall (s s' : t),
     get_pair s = (s', None) -> stored s' = nil.
+
+  (**************************************************************************)
+  (** ** The machine — the *how* — added (DECIDE-AP4) *)
+
+  (** The machine's **state is [t]** (DECIDE-AP4: no separate machine state —
+      the storage already owns [t] as its state, P4). The two request ports are
+      the per-cycle **inputs** (DECIDE-AP4); the transition is **Mealy** (A1: a
+      pure [state, input -> next-state, output]). The get-port input is
+      [option unit] (a get request; [None] = no request this cycle); the
+      save-port input is [option (nat * nat)] (a pair to save; [None] = no
+      request this cycle). The two ports are **independent** and may be
+      requested in the same cycle (mirrors [AllocatorSig]'s alloc/free ports). *)
+
+  (** [step s gr sr] advances the machine by **one cycle**: the next state after
+      consuming the get-port input [gr] and the save-port input [sr]. It is the
+      per-cycle transition (A2: state changes only by an explicit step; there is
+      no implicit "the step takes N cycles"). *)
+  Parameter step : t -> option unit -> option (nat * nat) -> t.
+
+  (** [get_out s gr sr] is the **get-port response** this cycle: [Some r] (where
+      [r] is [GPair a1 a2] / [GEmpty]) when the in-flight get is **handled**,
+      [None] otherwise. (DECIDE-AP4: a get **requires a response**.) *)
+  Parameter get_out : t -> option unit -> option (nat * nat) -> option GetRes.
+
+  (** [save_out s gr sr] is the **save-port response** this cycle: [Some r]
+      (where [r] is [SaveOk] / [SaveOom]) when the in-flight save is
+      **handled**, [None] otherwise. (DECIDE-AP4: a save **requires a
+      response**.) *)
+  Parameter save_out : t -> option unit -> option (nat * nat) -> option SaveRes.
+
+  (** [cycle_bound s gr sr] is the **uniform bound** on the number of cycles to
+      handle the in-flight request(s), computable from the state [s] and the
+      port inputs. *)
+  Parameter cycle_bound : t -> option unit -> option (nat * nat) -> nat.
+
+  (**************************************************************************)
+  (** ** The progress laws (DECIDE-AP4) *)
+
+  (** **progress_get.** From any state [s] with a **get request** presented on
+      the get port ([gr <> None]), the request is **handled** — a response is
+      produced ([get_out <> None]) — within [cycle_bound s gr sr] cycles. It is
+      **per-request** and **uniformly bounded** (the bound is computable from
+      the state and the ports). The request is **held** on the port across the
+      [n] cycles (the held-request handshake); the implementation guarantees it
+      is handled (and not double-processed) within the bound. A [Parameter]
+      every implementation must prove (A10: progress is a predicate on the state
+      + ports). *)
+  Parameter progress_get : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
+    gr <> None -> exists n, n <= cycle_bound s gr sr /\
+      get_out (iter (fun s' => step s' gr sr) n s) gr sr <> None.
+
+  (** **progress_save.** From any state [s] with a **save request** presented on
+      the save port ([sr <> None]), the request is **handled** — a response is
+      produced ([save_out <> None]) — within [cycle_bound s gr sr] cycles. It is
+      **per-request** and **uniformly bounded**. The request is **held** on the
+      port across the [n] cycles (the held-request handshake). A [Parameter]
+      every implementation must prove (A10). *)
+  Parameter progress_save : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
+    sr <> None -> exists n, n <= cycle_bound s gr sr /\
+      save_out (iter (fun s' => step s' gr sr) n s) gr sr <> None.
 
 End ActivePairsStorageSig.
