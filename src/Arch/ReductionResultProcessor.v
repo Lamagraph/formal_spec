@@ -338,4 +338,44 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
     -> (res = AOom -> length (st.stored st') = cap.cap)
        /\ (new_boundary_pairs d = nil -> res = AApplied).
 
+  (**************************************************************************)
+  (** ** The machine — the *how* — Moore (DECIDE-P5) *)
+
+  (** [state] is the processor's **opaque machine state**. It is **local**: it
+      carries the processing phase + in-flight data (the delta, the writer
+      state, the storage state, the pending writes/saves), **not** the
+      net/memory/stack. Its layout is an implementation detail; the only
+      windows into it are [done] / [cycle_bound]. (Mirrors the [ReducerSig] /
+      [LoaderSig] opaque-state pattern.) *)
+  Parameter state : Type.
+
+  (** [init d wr0 st0] creates the **initial state** from the delta [d], the
+      initial writer state [wr0], and the initial storage state [st0]. The
+      delta and the initial states are **baked into** the state, so [step]
+      needs no per-cycle input (Moore, DECIDE-P5). *)
+  Parameter init : ApplyDesc cfg.A cfg.P -> wr.t -> st.t -> state.
+
+  (** [step s] advances the machine by **one cycle**: the next state after
+      [s]. It is the per-cycle transition (A2: state changes only by an
+      explicit step; there is no implicit "the step takes N cycles"). The
+      per-cycle trajectory is how the processor **sequentially** issues the
+      writes and save-requests (one or a few per cycle). *)
+  Parameter step : state -> state.
+
+  (** [done s] is [true] when the delta has been **fully applied** (all
+      writes + rewiring done, all new pairs saved or OOM'd). *)
+  Parameter done : state -> bool.
+
+  (** [cycle_bound s] is the **uniform bound** on the number of cycles to
+      [done] from [s]. The bound is a function of the state (the size of the
+      delta), not a fixed parameter. *)
+  Parameter cycle_bound : state -> nat.
+
+  (** [progress] is the **progress law** (A10): from any non-done state [s],
+      the delta is fully applied within [cycle_bound s] cycles. It is
+      **per-delta** and **uniformly bounded**, and **local** — over the
+      processor's own [state], no net/global state in the contract. *)
+  Parameter progress : forall (s : state),
+    done s = false -> exists n : nat, n <= cycle_bound s /\ done (iter step n s) = true.
+
 End ReductionResultProcessorSig.
