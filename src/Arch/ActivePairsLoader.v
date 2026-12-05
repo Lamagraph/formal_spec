@@ -89,6 +89,14 @@
  * equality**). This is the machine↔core refinement (P1): the machine is a
  * clocked version of the pure core.
  *
+ * **The in-flight window (A10).** The [in_flight] window is the A10
+ * quiescence predicate: a predicate on the state indicating "a pair is in
+ * flight" (the in-flight pair has not yet been handled, i.e. [out s = None]).
+ * It enables the protocol's readiness-check (the requester checks the
+ * responder is not in flight before presenting a new pair) and the pipelined
+ * extension. The [in_flight_consistent] law states its relation to the [out]
+ * window: [in_flight s = true <-> out s = None].
+ *
  * **What is NOT the loader's job.** No address selection (which pair to load
  * is the storage's job, #50), no reduction (the oriented pair is handed to
  * the reducer, #46/#47), no memory management (the reader decodes the agents;
@@ -390,5 +398,20 @@ Module Type LoaderSig (clk : ClockCfg) (cfg : LoaderParams) (rd : MemoryReaderSi
           out (iter step k (init (a1, a2) rs)) = Some (PFail cfg.A cfg.P) /\
           rd_state (iter step k (init (a1, a2) rs)) = rs'
       end.
+
+  (**************************************************************************)
+  (** ** The in-flight window (A10) *)
+
+  (** [in_flight s] is [true] iff a pair is **in flight** in the state [s] (the
+      in-flight pair has not yet been handled, i.e. [out s = None]). It is the
+      A10 quiescence predicate: the protocol's readiness-check consults it
+      before presenting a new pair. *)
+  Parameter in_flight : state -> bool.
+
+  (** **in_flight_consistent.** The [in_flight] window is **consistent** with
+      the [out] window: [in_flight s = true <-> out s = None] (a pair is in
+      flight iff not yet handled). *)
+  Parameter in_flight_consistent : forall (s : state),
+    in_flight s = true <-> out s = None.
 
 End LoaderSig.

@@ -90,6 +90,15 @@
  * machine↔core refinement (P1): the machine is a clocked version of the pure
  * core. The joint case (both ports active) is S7.
  *
+ * **The in-flight window (A10).** The [in_flight] window is the A10
+ * quiescence predicate: a predicate on the state indicating "a request is in
+ * flight on the port." It enables the protocol's readiness-check (the
+ * requester checks the responder is not in flight before sending) and the
+ * pipelined extension. The [in_flight_consistent] law states its relation to
+ * the handshake: the initial state is quiescent, presenting a request from
+ * quiescence sets [in_flight], and handling the in-flight request with no new
+ * request clears it.
+ *
  * **What is NOT the storage's job.** No ordering policy (DECIDE-AP1), no
  * address validity (whether the addresses are live agents is the caller's
  * concern), no I/O (it never reads/writes the agent/wire memory regions), and
@@ -355,5 +364,29 @@ Module Type ActivePairsStorageSig (clk : ClockCfg) (cfg : CapCfg).
           save_out (iter (fun s' => step s' None (Some (a1, a2))) k s) None (Some (a1, a2)) = Some SaveOom /\
           iter (fun s' => step s' None (Some (a1, a2))) k s = s'
       end.
+
+  (**************************************************************************)
+  (** ** The in-flight window (A10) *)
+
+  (** [in_flight s] is [true] iff a request is **in flight** in the state [s]
+      (a get or save request has been presented and not yet handled). It is
+      the A10 quiescence predicate: the protocol's readiness-check consults it
+      before presenting a new request. *)
+  Parameter in_flight : t -> bool.
+
+  (** **in_flight_consistent.** The [in_flight] window is **consistent** with
+      the handshake: the initial state is quiescent ([in_flight init =
+      false]); from a quiescent state, presenting a request on a port sets
+      [in_flight] to [true]; and from an in-flight state, when the in-flight
+      request is handled (a response is produced) and no new request is
+      presented, [in_flight] returns to [false]. *)
+  Parameter in_flight_consistent :
+      in_flight init = false
+      /\ forall (s : t) (gr : option unit) (sr : option (nat * nat)),
+           (in_flight s = false -> (gr <> None \/ sr <> None) ->
+             in_flight (step s gr sr) = true)
+           /\ (in_flight s = true -> gr = None -> sr = None ->
+              (get_out s gr sr <> None \/ save_out s gr sr <> None) ->
+                in_flight (step s gr sr) = false).
 
 End ActivePairsStorageSig.

@@ -75,6 +75,15 @@
  * s1 a], by [write_local] + [no_write_no_change] + the handshake laws) →
  * [read_out_correct] (the read returns [mem s2 a]).
  *
+ * **The in-flight window (A10).** The [in_flight] window is the A10
+ * quiescence predicate: a predicate on the state indicating "a request is in
+ * flight on the port." It enables the protocol's readiness-check (the
+ * requester checks the responder is not in flight before sending) and the
+ * pipelined extension. The [in_flight_consistent] law states its relation to
+ * the handshake: the initial state is quiescent, presenting a request from
+ * quiescence sets [in_flight], and handling the in-flight request with no new
+ * request clears it.
+ *
  * **All virtual addresses are valid (DECIDE-M6).** The interface imposes
  * **no** address-validity check: any provided virtual address can be read
  * and written. (Reading an address without a prior write gives **no**
@@ -364,5 +373,29 @@ Module Type MemSig (clk : ClockCfg) (cfg : MemCfg).
        read_out (iter (fun s' => step s' (Some a) None) m s2)
                 (Some a) None = Some d1) ->
     d1 = d.
+
+  (**************************************************************************)
+  (** ** The in-flight window (A10) *)
+
+  (** [in_flight s] is [true] iff a request is **in flight** in the state [s]
+      (a read or write request has been presented and not yet completed). It
+      is the A10 quiescence predicate: the protocol's readiness-check consults
+      it before presenting a new request. *)
+  Parameter in_flight : t -> bool.
+
+  (** **in_flight_consistent.** The [in_flight] window is **consistent** with
+      the handshake: the initial state is quiescent ([in_flight init =
+      false]); from a quiescent state, presenting a request on a port sets
+      [in_flight] to [true]; and from an in-flight state, when the in-flight
+      request is handled (a word is returned / a write is acked) and no new
+      request is presented, [in_flight] returns to [false]. *)
+  Parameter in_flight_consistent :
+      in_flight init = false
+      /\ forall (s : t) (rin : option nat) (win : option (nat * cfg.D)),
+           (in_flight s = false -> (rin <> None \/ win <> None) ->
+             in_flight (step s rin win) = true)
+           /\ (in_flight s = true -> rin = None -> win = None ->
+              (read_out s rin win <> None \/ write_out s rin win = true) ->
+                in_flight (step s rin win) = false).
 
 End MemSig.
