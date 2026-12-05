@@ -118,7 +118,7 @@ End RequesterSig.
   `step` with the inputs the phase decides); no central driver:
   - `CheckReady`: advance both (responder idle, `None`); move to `Request` iff
     `Req.req <> None` **and** `Resp.in_flight = false` (the readiness-check).
-  - `Request`: present `Req.req` on the responder port; move to `Wait`.
+  - `Request`: present `Req.req` on the responder port; move to `Done` iff `Resp.out <> None` (observes the immediate cycle-0 response), else `Wait`.
   - `Wait`: hold `Req.req` on the responder port; move to `Done` iff
     `Resp.out <> None` (the response appeared).
   - `Done`: consume the response into the requester (`Req.consume`), drop the
