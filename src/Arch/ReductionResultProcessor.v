@@ -55,7 +55,11 @@
  *
  * **The machine (DECIDE-P5).** **Moore** machine ([init d wr st] / [step] /
  * [done] / [wr_state] / [st_state] / [res] / [cycle_bound] / [progress]);
- * **six relational laws** stated in terms of the seams' behavior.
+ * **six relational laws** stated in terms of the seams' behavior, plus the
+ * **correspondence law** ([corr_apply], P1): from the initial state, the
+ * delta is fully applied within [cycle_bound] cycles, and at that cycle the
+ * [wr_state] / [st_state] / [res] windows equal the pure core [apply]'s three
+ * results (**propositional equality**) — the machine↔core refinement.
  *
  * **Layering.** [ReductionResultProcessor] sits in the **Arch** layer, at the
  * same level as [Allocator] / [Reducer] / [ActivePairsStorage]. It
@@ -410,5 +414,23 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
       processor's own [state], no net/global state in the contract. *)
   Parameter progress : forall (s : state),
     done s = false -> exists n : nat, n <= cycle_bound s /\ done (iter step n s) = true.
+
+  (**************************************************************************)
+  (** ** The correspondence law (P1) *)
+
+  (** **corr_apply.** From the initial state [init d wr0 st0], there is a cycle
+      [k] within [cycle_bound (init d wr0 st0)] at which the machine has
+      **fully applied** the delta ([done = true]), and at [k] the [wr_state] /
+      [st_state] / [res] windows equal the pure core [apply wr0 st0 d]'s three
+      results (**propositional equality**). *)
+  Parameter corr_apply : forall (d : ApplyDesc cfg.A cfg.P) (wr0 : wr.t) (st0 : st.t),
+    exists k, k <= cycle_bound (init d wr0 st0) /\
+      match apply wr0 st0 d with
+      | (wr', st', ares) =>
+          done (iter step k (init d wr0 st0)) = true /\
+          wr_state (iter step k (init d wr0 st0)) = wr' /\
+          st_state (iter step k (init d wr0 st0)) = st' /\
+          res (iter step k (init d wr0 st0)) = Some ares
+      end.
 
 End ReductionResultProcessorSig.

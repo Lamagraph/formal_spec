@@ -81,6 +81,15 @@
  * request is **held** on the port across the [n] cycles (the
  * held-request handshake).
  *
+ * **The correspondence laws (P1).** Two correspondence laws, one per port
+ * ([corr_get] / [corr_save]): from any state with a request presented on the
+ * port (the other port idle), there is a cycle within [cycle_bound] at which
+ * the machine has **handled** the request, and at that cycle the machine's
+ * response equals the pure core's result and the machine's state equals the
+ * pure core's result state (**propositional equality**). This is the
+ * machine↔core refinement (P1): the machine is a clocked version of the pure
+ * core. The joint case (both ports active) is S7.
+ *
  * **What is NOT the storage's job.** No ordering policy (DECIDE-AP1), no
  * address validity (whether the addresses are live agents is the caller's
  * concern), no I/O (it never reads/writes the agent/wire memory regions), and
@@ -309,5 +318,42 @@ Module Type ActivePairsStorageSig (clk : ClockCfg) (cfg : CapCfg).
   Parameter progress_save : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
     sr <> None -> exists n, n <= cycle_bound s gr sr /\
       save_out (iter (fun s' => step s' gr sr) n s) gr sr <> None.
+
+  (**************************************************************************)
+  (** ** The correspondence laws (P1) *)
+
+  (** **corr_get.** From any state [s] with a **get request** presented on the
+      get port (the save port idle), there is a cycle [k] within [cycle_bound s
+      (Some tt) None] at which the machine has **handled** the request, and at
+      [k] the response equals the pure core [get_pair s]'s result and the
+      machine's state equals [get_pair s]'s result state (**propositional
+      equality**). *)
+  Parameter corr_get : forall (s : t),
+    exists k, k <= cycle_bound s (Some tt) None /\
+      match get_pair s with
+      | (s', Some (a1, a2)) =>
+          get_out (iter (fun s' => step s' (Some tt) None) k s) (Some tt) None = Some (GPair a1 a2) /\
+          iter (fun s' => step s' (Some tt) None) k s = s'
+      | (s', None) =>
+          get_out (iter (fun s' => step s' (Some tt) None) k s) (Some tt) None = Some GEmpty /\
+          iter (fun s' => step s' (Some tt) None) k s = s'
+      end.
+
+  (** **corr_save.** From any state [s] with a **save request** [(a1, a2)]
+      presented on the save port (the get port idle), there is a cycle [k]
+      within [cycle_bound s None (Some (a1, a2))] at which the machine has
+      **handled** the request, and at [k] the response equals the pure core
+      [save_pair s a1 a2]'s result and the machine's state equals [save_pair s
+      a1 a2]'s result state (**propositional equality**). *)
+  Parameter corr_save : forall (s : t) (a1 a2 : nat),
+    exists k, k <= cycle_bound s None (Some (a1, a2)) /\
+      match save_pair s a1 a2 with
+      | (s', SaveOk) =>
+          save_out (iter (fun s' => step s' None (Some (a1, a2))) k s) None (Some (a1, a2)) = Some SaveOk /\
+          iter (fun s' => step s' None (Some (a1, a2))) k s = s'
+      | (s', SaveOom) =>
+          save_out (iter (fun s' => step s' None (Some (a1, a2))) k s) None (Some (a1, a2)) = Some SaveOom /\
+          iter (fun s' => step s' None (Some (a1, a2))) k s = s'
+      end.
 
 End ActivePairsStorageSig.

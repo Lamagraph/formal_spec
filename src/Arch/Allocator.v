@@ -38,6 +38,15 @@
  * request is held on the port across the [n] cycles; the implementation
  * guarantees it is handled (and not double-processed) within the bound.
  *
+ * **The correspondence laws (P1).** Two correspondence laws, one per port
+ * ([corr_alloc] / [corr_free]): from any state with a request presented on
+ * the port (the other port idle), there is a cycle within [cycle_bound] at
+ * which the machine has **handled** the request, and at that cycle the
+ * machine's response equals the pure core's result and the machine's state
+ * equals the pure core's result state (**propositional equality**). This is
+ * the machine↔core refinement (P1): the machine is a clocked version of the
+ * pure core. The joint case (both ports active) is S7.
+ *
  * **Layering.** [Allocator] sits at the **bottom** of the [Arch] layer, at
  * the same level as [Util]. As of DECIDE-19 it is **no longer Stdlib-only**:
  * it [Require Import]s [ClockDomain] (for [ClockCfg]) and [Util] (for
@@ -339,5 +348,33 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
   Parameter progress_free : forall (s : t) (ar : option nat) (fr : option (nat * nat)),
     fr <> None -> exists n, n <= cycle_bound s ar fr /\
       free_out (iter (fun s' => step s' ar fr) n s) ar fr = true.
+
+  (**************************************************************************)
+  (** ** The correspondence laws (P1) *)
+
+  (** **corr_alloc.** From any state [s] with an **allocation request** [n]
+      presented on the alloc port (the free port idle), there is a cycle [k]
+      within [cycle_bound s (Some n) None] at which the machine has **handled**
+      the request, and at [k] the response equals the pure core [alloc s n]'s
+      result and the machine's state equals [alloc s n]'s result state
+      (**propositional equality**). This is the machine↔core refinement: the
+      machine is a clocked version of the pure core. *)
+  Parameter corr_alloc : forall (s : t) (n : nat),
+    exists k, k <= cycle_bound s (Some n) None /\
+      exists r : AllocRes,
+        alloc_out (iter (fun s' => step s' (Some n) None) k s) (Some n) None = Some r /\
+        r = snd (alloc s n) /\
+        iter (fun s' => step s' (Some n) None) k s = fst (alloc s n).
+
+  (** **corr_free.** From any state [s] with a **free request** [(b, n)]
+      presented on the free port (the alloc port idle), there is a cycle [k]
+      within [cycle_bound s None (Some (b, n))] at which the machine has
+      **acked** the request, and at [k] the machine's state equals the pure
+      core [free s b n]'s result state (**propositional equality**). (A free
+      requires no response value, only an ack — DECIDE-17.) *)
+  Parameter corr_free : forall (s : t) (b n : nat),
+    exists k, k <= cycle_bound s None (Some (b, n)) /\
+      free_out (iter (fun s' => step s' None (Some (b, n))) k s) None (Some (b, n)) = true /\
+      iter (fun s' => step s' None (Some (b, n))) k s = free s b n.
 
 End AllocatorSig.

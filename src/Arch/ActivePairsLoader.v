@@ -81,6 +81,14 @@
  * **local** (over the loader's own [state], no net/memory/global state in the
  * contract — mirrors DECIDE-R7).
  *
+ * **The correspondence law (P1).** One correspondence law ([corr_prepare]):
+ * from the initial state, there is a cycle within [cycle_bound] at which the
+ * machine has **handled** the in-flight pair, and at that cycle the [out]
+ * window equals the pure core [prepare]'s result (as a [PrepareRes]) and the
+ * [rd_state] window equals [prepare]'s final reader state (**propositional
+ * equality**). This is the machine↔core refinement (P1): the machine is a
+ * clocked version of the pure core.
+ *
  * **What is NOT the loader's job.** No address selection (which pair to load
  * is the storage's job, #50), no reduction (the oriented pair is handed to
  * the reducer, #46/#47), no memory management (the reader decodes the agents;
@@ -362,5 +370,25 @@ Module Type LoaderSig (clk : ClockCfg) (cfg : LoaderParams) (rd : MemoryReaderSi
       progress is a predicate on the state). *)
   Parameter progress : forall (s : state),
     out s = None -> exists n, n <= cycle_bound s /\ out (iter step n s) <> None.
+
+  (**************************************************************************)
+  (** ** The correspondence law (P1) *)
+
+  (** **corr_prepare.** From the initial state [init (a1, a2) rs], there is a
+      cycle [k] within [cycle_bound (init (a1, a2) rs)] at which the machine has
+      **handled** the in-flight pair ([out <> None]), and at [k] the [out]
+      window equals the pure core [prepare rs (a1, a2)]'s result (as a
+      [PrepareRes]) and the [rd_state] window equals [prepare]'s final reader
+      state (**propositional equality**). *)
+  Parameter corr_prepare : forall (a1 a2 : nat) (rs : rd.t),
+    exists k, k <= cycle_bound (init (a1, a2) rs) /\
+      match prepare rs (a1, a2) with
+      | (rs', Some (pa1, pa2)) =>
+          out (iter step k (init (a1, a2) rs)) = Some (PPair cfg.A cfg.P pa1 pa2) /\
+          rd_state (iter step k (init (a1, a2) rs)) = rs'
+      | (rs', None) =>
+          out (iter step k (init (a1, a2) rs)) = Some (PFail cfg.A cfg.P) /\
+          rd_state (iter step k (init (a1, a2) rs)) = rs'
+      end.
 
 End LoaderSig.

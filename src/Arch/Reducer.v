@@ -95,9 +95,10 @@
  * [LamaGraph.Arch.Util]. This is the correct dependency direction (Arch →
  * INet; Arch → Arch). Unlike the allocator, it is **not** Stdlib-only.
  *
- * **The contract (six laws + the [progress] law).** Every implementation of
- * [ReducerSig] must prove the six laws (the **local refinement**, DECIDE-R7)
- * and the [progress] law:
+ * **The contract (six laws + the [progress] law + the [corr_reduce]
+ * correspondence law).** Every implementation of [ReducerSig] must prove the
+ * six laws (the **local refinement**, DECIDE-R7), the [progress] law, and the
+ * [corr_reduce] correspondence law:
  * * [reduce_rule] — [reduce ... = Some res] implies a rule exists for the two
  *   labels.
  * * [result_nodes] — the nodes are the RHS agents (labels in order, distinct
@@ -114,6 +115,9 @@
  *   the RHS wire connections: symmetric and distinct.
  * * [progress] — from any busy state, the in-flight pair is handled within
  *   [cycle_bound] cycles (per-pair, uniform bound).
+ * * [corr_reduce] — from the initial state, the in-flight pair is handled
+ *   within [cycle_bound] cycles, and at that cycle the [result] window equals
+ *   the pure core [reduce] (the machine↔core refinement, P1).
  *
  * The global [raw_splice]-based [soundness] law is **out of the reducer's
  * contract** (DECIDE-R7): it is a property of the *composition* (reducer +
@@ -401,6 +405,20 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
       predicate on the state). *)
   Parameter progress : forall (s : state),
     busy s = true -> exists n, n <= cycle_bound s /\ done (iter step n s) = true.
+
+  (**************************************************************************)
+  (** ** The correspondence law (P1) *)
+
+  (** **corr_reduce.** From the initial state [init pa1 pa2 ba], there is a
+      cycle [k] within [cycle_bound (init pa1 pa2 ba)] at which the machine has
+      **handled** the in-flight pair ([done = true]), and at [k] the [result]
+      window equals the pure core [reduce pa1 pa2 ba] (**propositional
+      equality**). This is the machine↔core refinement: the machine is a
+      clocked version of the pure core. *)
+  Parameter corr_reduce : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat),
+    exists k, k <= cycle_bound (init pa1 pa2 ba) /\
+      done (iter step k (init pa1 pa2 ba)) = true /\
+      result (iter step k (init pa1 pa2 ba)) = reduce pa1 pa2 ba.
 
   (* **The global [soundness] law — out of the reducer's contract
      (DECIDE-R7).** The load-bearing law — viewing the two prepared agents as
