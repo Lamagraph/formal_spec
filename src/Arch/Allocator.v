@@ -56,14 +56,18 @@
  * operations in the pinned order **alloc-then-free** ([free (fst (alloc s n))
  * b m]).
  *
- * **The in-flight window (A10).** The [in_flight] window is the A10
- * quiescence predicate: a predicate on the state indicating "a request is in
- * flight on the port." It enables the protocol's readiness-check (the
- * requester checks the responder is not in flight before sending) and the
- * pipelined extension. The [in_flight_consistent] law states its relation to
- * the handshake: the initial state is quiescent, presenting a request from
- * quiescence sets [in_flight], and handling the in-flight request (the
- * response appearing) clears it.
+ * **The in-flight windows (A10).** The in-flight windows are the A10
+ * quiescence predicates, **per port**: [in_flight_alloc] indicates "an
+ * allocation request is in flight on the alloc port" and [in_flight_free]
+ * indicates "a free request is in flight on the free port." They enable the
+ * protocol's readiness-check (the requester checks the responder's **driven**
+ * port is not in flight before sending) and the pipelined extension. The
+ * per-port [in_flight_alloc_consistent] / [in_flight_free_consistent] laws
+ * state each window's relation to the handshake: the initial state is
+ * quiescent, presenting a request on the port from quiescence sets the
+ * window, and handling the in-flight request (the response appearing) clears
+ * it. The whole-module quiescence (for A10) is the **disjunction** of the
+ * per-port predicates.
  *
  * **Layering.** [Allocator] sits at the **bottom** of the [Arch] layer, at
  * the same level as [Util]. As of DECIDE-19 it is **no longer Stdlib-only**:
@@ -396,32 +400,58 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       iter (fun s' => step s' None (Some (b, n))) k s = free s b n.
 
   (**************************************************************************)
-  (** ** The in-flight window (A10) *)
+  (** ** The in-flight windows (A10) *)
 
-  (** [in_flight s] is [true] iff a request is **in flight** in the state [s]
-      (an allocation or free request has been presented and not yet handled).
-      It is the A10 quiescence predicate: the protocol's readiness-check
-      consults it before presenting a new request. *)
-  Parameter in_flight : t -> bool.
+  (** [in_flight_alloc s] is [true] iff an **allocation request** is **in
+      flight** in the state [s] (presented on the alloc port and not yet
+      handled). It is the A10 quiescence predicate for the **alloc port**: the
+      protocol's readiness-check consults it before presenting a new request on
+      that port. *)
+  Parameter in_flight_alloc : t -> bool.
 
-  (** **in_flight_consistent.** The [in_flight] window is **consistent** with
-      the handshake: the initial state is quiescent ([in_flight init =
-      false]); from a quiescent state, presenting a request on a port sets
-      [in_flight] to [true]; and from an in-flight state, when the in-flight
-      request is handled (a response is produced / an ack is given), [in_flight]
-      returns to [false]. The clearing is keyed on the **response** (the
-      in-flight request being handled), not on the port going idle: the
-      held-request handshake holds the request on the port across the
+  (** **in_flight_alloc_consistent.** The [in_flight_alloc] window is
+      **consistent** with the alloc-port handshake: the initial state is
+      quiescent ([in_flight_alloc init = false]); from a quiescent state,
+      presenting an allocation request sets [in_flight_alloc] to [true]; and
+      from an in-flight state, when the in-flight allocation is handled (a
+      response is produced), [in_flight_alloc] returns to [false]. The clearing
+      is keyed on the **response** (the in-flight request being handled), not on
+      the port going idle: the held-request handshake holds the request on the
+      port across the in-flight cycles, so the response appears while the
+      request is still held. *)
+  Parameter in_flight_alloc_consistent :
+      in_flight_alloc init = false
+      /\ forall (s : t) (ar : option nat) (fr : option (nat * nat)),
+           (in_flight_alloc s = false -> ar <> None ->
+             in_flight_alloc (step s ar fr) = true)
+           /\ (in_flight_alloc s = true ->
+              alloc_out s ar fr <> None ->
+                in_flight_alloc (step s ar fr) = false).
+
+  (** [in_flight_free s] is [true] iff a **free request** is **in flight** in
+      the state [s] (presented on the free port and not yet handled). It is the
+      A10 quiescence predicate for the **free port**: the protocol's
+      readiness-check consults it before presenting a new request on that port. *)
+  Parameter in_flight_free : t -> bool.
+
+  (** **in_flight_free_consistent.** The [in_flight_free] window is
+      **consistent** with the free-port handshake: the initial state is
+      quiescent ([in_flight_free init = false]); from a quiescent state,
+      presenting a free request sets [in_flight_free] to [true]; and from an
+      in-flight state, when the in-flight free is handled (an ack is given),
+      [in_flight_free] returns to [false]. The clearing is keyed on the
+      **response** (the in-flight request being handled), not on the port going
+      idle: the held-request handshake holds the request on the port across the
       in-flight cycles, so the response appears while the request is still
       held. *)
-  Parameter in_flight_consistent :
-      in_flight init = false
+  Parameter in_flight_free_consistent :
+      in_flight_free init = false
       /\ forall (s : t) (ar : option nat) (fr : option (nat * nat)),
-           (in_flight s = false -> (ar <> None \/ fr <> None) ->
-             in_flight (step s ar fr) = true)
-           /\ (in_flight s = true ->
-              (alloc_out s ar fr <> None \/ free_out s ar fr = true) ->
-                in_flight (step s ar fr) = false).
+           (in_flight_free s = false -> fr <> None ->
+             in_flight_free (step s ar fr) = true)
+           /\ (in_flight_free s = true ->
+              free_out s ar fr = true ->
+                in_flight_free (step s ar fr) = false).
 
   (**************************************************************************)
   (** ** The joint-port laws (F) *)

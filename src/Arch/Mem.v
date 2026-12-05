@@ -75,14 +75,18 @@
  * s1 a], by [write_local] + [no_write_no_change] + the handshake laws) →
  * [read_out_correct] (the read returns [mem s2 a]).
  *
- * **The in-flight window (A10).** The [in_flight] window is the A10
- * quiescence predicate: a predicate on the state indicating "a request is in
- * flight on the port." It enables the protocol's readiness-check (the
- * requester checks the responder is not in flight before sending) and the
- * pipelined extension. The [in_flight_consistent] law states its relation to
- * the handshake: the initial state is quiescent, presenting a request from
- * quiescence sets [in_flight], and handling the in-flight request (the
- * response appearing) clears it.
+ * **The in-flight windows (A10).** The in-flight windows are the A10
+ * quiescence predicates, **per port**: [in_flight_read] indicates "a read
+ * request is in flight on the read port" and [in_flight_write] indicates "a
+ * write request is in flight on the write port." They enable the protocol's
+ * readiness-check (the requester checks the responder's **driven** port is not
+ * in flight before sending) and the pipelined extension. The per-port
+ * [in_flight_read_consistent] / [in_flight_write_consistent] laws state each
+ * window's relation to the handshake: the initial state is quiescent,
+ * presenting a request on the port from quiescence sets the window, and
+ * handling the in-flight request (the response appearing) clears it. The
+ * whole-module quiescence (for A10) is the **disjunction** of the per-port
+ * predicates.
  *
  * **All virtual addresses are valid (DECIDE-M6).** The interface imposes
  * **no** address-validity check: any provided virtual address can be read
@@ -375,31 +379,56 @@ Module Type MemSig (clk : ClockCfg) (cfg : MemCfg).
     d1 = d.
 
   (**************************************************************************)
-  (** ** The in-flight window (A10) *)
+  (** ** The in-flight windows (A10) *)
 
-  (** [in_flight s] is [true] iff a request is **in flight** in the state [s]
-      (a read or write request has been presented and not yet completed). It
-      is the A10 quiescence predicate: the protocol's readiness-check consults
-      it before presenting a new request. *)
-  Parameter in_flight : t -> bool.
+  (** [in_flight_read s] is [true] iff a **read request** is **in flight** in
+      the state [s] (presented on the read port and not yet completed). It is
+      the A10 quiescence predicate for the **read port**: the protocol's
+      readiness-check consults it before presenting a new request on that port. *)
+  Parameter in_flight_read : t -> bool.
 
-  (** **in_flight_consistent.** The [in_flight] window is **consistent** with
-      the handshake: the initial state is quiescent ([in_flight init =
-      false]); from a quiescent state, presenting a request on a port sets
-      [in_flight] to [true]; and from an in-flight state, when the in-flight
-      request is handled (a word is returned / a write is acked), [in_flight]
-      returns to [false]. The clearing is keyed on the **response** (the
-      in-flight request being handled), not on the port going idle: the
-      held-request handshake holds the request on the port across the
+  (** **in_flight_read_consistent.** The [in_flight_read] window is
+      **consistent** with the read-port handshake: the initial state is
+      quiescent ([in_flight_read init = false]); from a quiescent state,
+      presenting a read request sets [in_flight_read] to [true]; and from an
+      in-flight state, when the in-flight read is handled (a word is returned),
+      [in_flight_read] returns to [false]. The clearing is keyed on the
+      **response** (the in-flight request being handled), not on the port going
+      idle: the held-request handshake holds the request on the port across the
       in-flight cycles, so the response appears while the request is still
       held. *)
-  Parameter in_flight_consistent :
-      in_flight init = false
+  Parameter in_flight_read_consistent :
+      in_flight_read init = false
       /\ forall (s : t) (rin : option nat) (win : option (nat * cfg.D)),
-           (in_flight s = false -> (rin <> None \/ win <> None) ->
-             in_flight (step s rin win) = true)
-           /\ (in_flight s = true ->
-              (read_out s rin win <> None \/ write_out s rin win = true) ->
-                in_flight (step s rin win) = false).
+           (in_flight_read s = false -> rin <> None ->
+             in_flight_read (step s rin win) = true)
+           /\ (in_flight_read s = true ->
+              read_out s rin win <> None ->
+                in_flight_read (step s rin win) = false).
+
+  (** [in_flight_write s] is [true] iff a **write request** is **in flight** in
+      the state [s] (presented on the write port and not yet completed). It is
+      the A10 quiescence predicate for the **write port**: the protocol's
+      readiness-check consults it before presenting a new request on that port. *)
+  Parameter in_flight_write : t -> bool.
+
+  (** **in_flight_write_consistent.** The [in_flight_write] window is
+      **consistent** with the write-port handshake: the initial state is
+      quiescent ([in_flight_write init = false]); from a quiescent state,
+      presenting a write request sets [in_flight_write] to [true]; and from an
+      in-flight state, when the in-flight write is handled (a write is acked),
+      [in_flight_write] returns to [false]. The clearing is keyed on the
+      **response** (the in-flight request being handled), not on the port going
+      idle: the held-request handshake holds the request on the port across the
+      in-flight cycles, so the response appears while the request is still
+      held. *)
+  Parameter in_flight_write_consistent :
+      in_flight_write init = false
+      /\ forall (s : t) (rin : option nat) (win : option (nat * cfg.D)),
+           (in_flight_write s = false -> win <> None ->
+             in_flight_write (step s rin win) = true)
+           /\ (in_flight_write s = true ->
+              write_out s rin win = true ->
+                in_flight_write (step s rin win) = false).
 
 End MemSig.

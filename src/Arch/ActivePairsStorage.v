@@ -99,14 +99,18 @@
  * operations in the pinned order **get-then-save** ([save_pair (fst (get_pair
  * s)) a1 a2]).
  *
- * **The in-flight window (A10).** The [in_flight] window is the A10
- * quiescence predicate: a predicate on the state indicating "a request is in
- * flight on the port." It enables the protocol's readiness-check (the
- * requester checks the responder is not in flight before sending) and the
- * pipelined extension. The [in_flight_consistent] law states its relation to
- * the handshake: the initial state is quiescent, presenting a request from
- * quiescence sets [in_flight], and handling the in-flight request (the
- * response appearing) clears it.
+ * **The in-flight windows (A10).** The in-flight windows are the A10
+ * quiescence predicates, **per port**: [in_flight_get] indicates "a get
+ * request is in flight on the get port" and [in_flight_save] indicates "a save
+ * request is in flight on the save port." They enable the protocol's
+ * readiness-check (the requester checks the responder's **driven** port is not
+ * in flight before sending) and the pipelined extension. The per-port
+ * [in_flight_get_consistent] / [in_flight_save_consistent] laws state each
+ * window's relation to the handshake: the initial state is quiescent,
+ * presenting a request on the port from quiescence sets the window, and
+ * handling the in-flight request (the response appearing) clears it. The
+ * whole-module quiescence (for A10) is the **disjunction** of the per-port
+ * predicates.
  *
  * **What is NOT the storage's job.** No ordering policy (DECIDE-AP1), no
  * address validity (whether the addresses are live agents is the caller's
@@ -375,31 +379,56 @@ Module Type ActivePairsStorageSig (clk : ClockCfg) (cfg : CapCfg).
       end.
 
   (**************************************************************************)
-  (** ** The in-flight window (A10) *)
+  (** ** The in-flight windows (A10) *)
 
-  (** [in_flight s] is [true] iff a request is **in flight** in the state [s]
-      (a get or save request has been presented and not yet handled). It is
-      the A10 quiescence predicate: the protocol's readiness-check consults it
-      before presenting a new request. *)
-  Parameter in_flight : t -> bool.
+  (** [in_flight_get s] is [true] iff a **get request** is **in flight** in the
+      state [s] (presented on the get port and not yet handled). It is the A10
+      quiescence predicate for the **get port**: the protocol's readiness-check
+      consults it before presenting a new request on that port. *)
+  Parameter in_flight_get : t -> bool.
 
-  (** **in_flight_consistent.** The [in_flight] window is **consistent** with
-      the handshake: the initial state is quiescent ([in_flight init =
-      false]); from a quiescent state, presenting a request on a port sets
-      [in_flight] to [true]; and from an in-flight state, when the in-flight
-      request is handled (a response is produced), [in_flight] returns to
-      [false]. The clearing is keyed on the **response** (the in-flight
-      request being handled), not on the port going idle: the held-request
-      handshake holds the request on the port across the in-flight cycles, so
-      the response appears while the request is still held. *)
-  Parameter in_flight_consistent :
-      in_flight init = false
+  (** **in_flight_get_consistent.** The [in_flight_get] window is **consistent**
+      with the get-port handshake: the initial state is quiescent
+      ([in_flight_get init = false]); from a quiescent state, presenting a get
+      request sets [in_flight_get] to [true]; and from an in-flight state, when
+      the in-flight get is handled (a response is produced), [in_flight_get]
+      returns to [false]. The clearing is keyed on the **response** (the
+      in-flight request being handled), not on the port going idle: the
+      held-request handshake holds the request on the port across the in-flight
+      cycles, so the response appears while the request is still held. *)
+  Parameter in_flight_get_consistent :
+      in_flight_get init = false
       /\ forall (s : t) (gr : option unit) (sr : option (nat * nat)),
-           (in_flight s = false -> (gr <> None \/ sr <> None) ->
-             in_flight (step s gr sr) = true)
-           /\ (in_flight s = true ->
-              (get_out s gr sr <> None \/ save_out s gr sr <> None) ->
-                in_flight (step s gr sr) = false).
+           (in_flight_get s = false -> gr <> None ->
+             in_flight_get (step s gr sr) = true)
+           /\ (in_flight_get s = true ->
+              get_out s gr sr <> None ->
+                in_flight_get (step s gr sr) = false).
+
+  (** [in_flight_save s] is [true] iff a **save request** is **in flight** in
+      the state [s] (presented on the save port and not yet handled). It is the
+      A10 quiescence predicate for the **save port**: the protocol's
+      readiness-check consults it before presenting a new request on that port. *)
+  Parameter in_flight_save : t -> bool.
+
+  (** **in_flight_save_consistent.** The [in_flight_save] window is
+      **consistent** with the save-port handshake: the initial state is
+      quiescent ([in_flight_save init = false]); from a quiescent state,
+      presenting a save request sets [in_flight_save] to [true]; and from an
+      in-flight state, when the in-flight save is handled (a response is
+      produced), [in_flight_save] returns to [false]. The clearing is keyed on
+      the **response** (the in-flight request being handled), not on the port
+      going idle: the held-request handshake holds the request on the port
+      across the in-flight cycles, so the response appears while the request is
+      still held. *)
+  Parameter in_flight_save_consistent :
+      in_flight_save init = false
+      /\ forall (s : t) (gr : option unit) (sr : option (nat * nat)),
+           (in_flight_save s = false -> sr <> None ->
+             in_flight_save (step s gr sr) = true)
+           /\ (in_flight_save s = true ->
+              save_out s gr sr <> None ->
+                in_flight_save (step s gr sr) = false).
 
   (**************************************************************************)
   (** ** The joint-port laws (F) *)
