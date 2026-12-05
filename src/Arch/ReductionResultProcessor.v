@@ -268,7 +268,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
   Parameter nodes_written : forall (nodes : list (nat * PreparedAgent cfg.A cfg.P))
         (a : nat) (w : cfg.D),
     In (a, w) (enc_nodes nodes)
-    -> exists id : nat, exists pa : PreparedAgent cfg.A cfg.P, In (id, pa) nodes.
+    -> exists id : nat, exists pa : PreparedAgent cfg.A cfg.P, In (id, pa) nodes /\ a = id.
 
   (** **Law 3 — wires_written.** Every (address, word) pair in the wire
       encoding is at the wire-slot of a wire in the delta: the wire writes are
