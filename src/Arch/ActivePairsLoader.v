@@ -34,10 +34,13 @@
  * **DECIDE-L3 — the reader is an external module.** The memory reader is a
  * **sibling component** (like [ActivePairsStorageSig]), abstracted by the
  * module type [MemoryReaderSig] and passed as a **module-type parameter**
- * [rd] of [LoaderSig]. The loader consumes only the **minimal contract** the
- * reader must meet ([t], [read]); the reader's own full spec (laws, machine)
- * is a separate deferred task. This keeps the loader decoupled from the
- * not-yet-specified reader — [MemoryReaderSig] is the seam.
+ * [rd] of [LoaderSig]. The seam carries the **read contract**: the reader's
+ * **opaque state** [t], the **memory window** [mem], the **swappable decode**
+ * function [decode], the **pure read** operation [read], and the two laws
+ * ([read_correct], [read_mem_stable]). The reader's **machine** (the
+ * per-cycle trajectory) is a separate deferred task. This keeps the loader
+ * decoupled from the not-yet-specified reader — [MemoryReaderSig] is the
+ * seam.
  *
  * **DECIDE-L4 — orientation by agent type, parameterized order.** The
  * orientation order [le : A -> A -> bool] is a **module-type parameter** of
@@ -84,9 +87,10 @@
  * the loader never reads/writes the memory regions), and no orientation
  * policy beyond [le] (the order is the parameter, not a hardcoded choice).
  *
- * **Deferred scope (out of this module).** The **memory reader's full spec**
- * ([MemoryReaderSig] is the minimal seam; the reader's laws and machine are
- * a separate task); the **storage/reducer handshake** (the per-cycle protocol
+ * **Deferred scope (out of this module).** The **memory reader's machine**
+ * ([MemoryReaderSig] carries the read contract — [mem], [decode],
+ * [read_correct], [read_mem_stable]; the reader's per-cycle machine is a
+ * separate task); the **storage/reducer handshake** (the per-cycle protocol
  * that feeds the loader's [init] and consumes its [out]); and **concrete
  * implementations** (a two-phase load, a pipelined load, ...) — including the
  * **concrete machine** (the per-cycle [step] + the discharge of the
@@ -105,18 +109,23 @@ Open Scope nat_scope.
 (**************************************************************************)
 (** ** The loader configuration *)
 
-(** [LoaderParams] packages the three parameters of the loader interface:
-    the label type [A], the encoding [P], and the orientation order [le]. It
-    is a **module type** (rather than a record) because [LoaderSig] is
-    parameterized by it, and Rocq module-type parameters must be module types
-    (a module type cannot be parameterized directly by terms such as
-    [A : Type]). A concrete configuration is a module providing the three
-    parameters, e.g. [Module MyCfg : LoaderParams. Definition A := nat.
-    Definition P := .... Definition le := Nat.leb. End MyCfg.].
+(** [LoaderParams] packages the four parameters of the loader interface:
+    the label type [A], the encoding [P], the orientation order [le], and the
+    **memory-form word type** [D] (the word type the reader's [mem] window
+    exposes and [decode] consumes — mirroring [ProcessorParams.D] /
+    [MemCfg.D]). It is a **module type** (rather than a record) because
+    [LoaderSig] is parameterized by it, and Rocq module-type parameters must
+    be module types (a module type cannot be parameterized directly by terms
+    such as [A : Type]). A concrete configuration is a module providing the
+    four parameters, e.g. [Module MyCfg : LoaderParams. Definition A := nat.
+    Definition P := .... Definition le := Nat.leb. Definition D := ....
+    End MyCfg.].
     * [le] is a **reflexive** order (a preorder): [le a a = true], so that
       **same-type pairs are orientable in either order** — there is **no
       tie-break** (DECIDE-L4: the order among equal types is irrelevant to
-      the reducer, which absorbs symmetry). *)
+      the reducer, which absorbs symmetry).
+    * [D] is a **swappable parameter** (implementation-detail-free): the
+      reader's contract is stated over [D] without fixing the encoding. *)
 Module Type LoaderParams.
   (** The label type. *)
   Parameter A : Type.
@@ -126,25 +135,75 @@ Module Type LoaderParams.
 
   (** The orientation order on the label type (reflexive; DECIDE-L4). *)
   Parameter le : A -> A -> bool.
+
+  (** The **memory-form word type**: the word type the reader's [mem] window
+      exposes and [decode] consumes (mirrors [ProcessorParams.D] /
+      [MemCfg.D]; a swappable parameter — the encoding is an implementation
+      detail). *)
+  Parameter D : Type.
 End LoaderParams.
 
 (**************************************************************************)
 (** ** The memory reader seam *)
 
-(** [MemoryReaderSig cfg] is the **minimal contract** the memory reader must
+(** [MemoryReaderSig cfg] is the **read contract** the memory reader must
     meet for the loader to consume it (DECIDE-L3): the reader's **opaque
-    state** [t] and the **pure read** operation [read]. The reader is a
-    **sibling component** (like [ActivePairsStorageSig]); its own full spec
-    (laws, machine) is a separate deferred task — this module type is the
+    state** [t], the **memory window** [mem], the **swappable decode**
+    function [decode], the **pure read** operation [read], and the two laws
+    ([read_correct], [read_mem_stable]). The reader is a **sibling component**
+    (like [ActivePairsStorageSig]); its **machine** (the per-cycle
+    trajectory) is a separate deferred task — this module type is the
     **seam** the loader is parameterized by, keeping the loader decoupled
     from the not-yet-specified reader.
+    * [mem s a] is the **word stored at address [a]** in the state [s] — the
+      window into the opaque state [t] (the single source of truth for the
+      contents).
+    * [decode w] is the **decode function**: the agent decoded from the word
+      [w], or [None] if [w] does not decode to an agent (a **swappable
+      parameter** — the encoding is an implementation detail).
     * [read s a] **reads** the agent at address [a] from the reader state
       [s], returning the updated state together with the result:
-      * [(s', Some pa)] — success: the agent at [a] decoded to [pa];
-      * [(_, None)] — failure: the address [a] did not decode to an agent. *)
+      * [(s', Some pa)] — success: the word at [a] decoded to [pa];
+      * [(_, None)] — failure: the word at [a] did not decode to an agent. *)
 Module Type MemoryReaderSig (cfg : LoaderParams).
+  (** [t] is the reader's **opaque state** (the memory contents plus any
+      in-flight read metadata the implementation owns). *)
   Parameter t : Type.
+
+  (** [mem s a] is the **word stored at address [a]** in the state [s]. It is
+      the window into the opaque state [t] (the single source of truth for the
+      contents). *)
+  Parameter mem : t -> nat -> cfg.D.
+
+  (** [decode w] is the **decode function**: the agent decoded from the word
+      [w], or [None] if [w] does not decode to an agent. It is a **swappable
+      parameter** (the encoding is an implementation detail; the contract is
+      encoding-agnostic). *)
+  Parameter decode : cfg.D -> option (PreparedAgent cfg.A cfg.P).
+
+  (** [read s a] **reads** the agent at address [a] from the reader state [s],
+      returning the updated state together with the result:
+      * [(s', Some pa)] — success: the word at [a] decoded to [pa];
+      * [(_, None)] — failure: the word at [a] did not decode to an agent. *)
   Parameter read : t -> nat -> t * option (PreparedAgent cfg.A cfg.P).
+
+  (**************************************************************************)
+  (** ** The contract — the two laws *)
+
+  (** **read_correct.** [read s a] returns [Some pa] **iff** the word at [a]
+      decodes to [pa]: [decode (mem s a) = Some pa]. On failure, [decode (mem
+      s a) = None]. The reader fabricates no agent and hides none. *)
+  Parameter read_correct : forall (s : t) (a : nat),
+    (match read s a with
+     | (_, Some pa) => decode (mem s a) = Some pa
+     | (_, None)    => decode (mem s a) = None
+     end).
+
+  (** **read_mem_stable.** A **read** changes **no** address: the memory
+      contents are unchanged by a read (the reader is a pure read; it never
+      writes). *)
+  Parameter read_mem_stable : forall (s s' : t) (a : nat),
+    fst (read s a) = s' -> forall b, mem s' b = mem s b.
 End MemoryReaderSig.
 
 (**************************************************************************)
@@ -182,8 +241,8 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
       reg_init, fsm_at). It is unused in the signature body — it pins the
       clock domain on the interface (every inhabitant is clock-parametrized),
       mirroring [ReducerSig] / [AllocatorSig] / [ActivePairsStorageSig].
-    * [cfg : LoaderParams] packages the label type, the encoding, and the
-      orientation order (DECIDE-L4).
+    * [cfg : LoaderParams] packages the label type, the encoding, the
+      orientation order (DECIDE-L4), and the memory-form word type [cfg.D].
     * [rd : MemoryReaderSig cfg] is the **memory reader** the loader drives
       (DECIDE-L3): the loader threads the reader's state [rd.t] through
       [prepare] and the machine.

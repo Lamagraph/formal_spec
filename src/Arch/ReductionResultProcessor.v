@@ -30,7 +30,8 @@
  * **The two seams (DECIDE-P2).**
  * * **Writer** = a **pure "write addr+data as-is"** seam
  *   ([MemoryWriterSig]): opaque [t] + a window [mem] + [write : t -> nat ->
- *   cfg.D -> t]. **No structural encoding or conversion** in the writer.
+ *   cfg.D -> t], carrying the **write contract** ([write_correct],
+ *   [write_local]). **No structural encoding or conversion** in the writer.
  *   [cfg.D] is the memory-form (asymmetric) write-data; the processor hands it
  *   already-re-encoded data. The seam mirrors [MemoryReaderSig] on the read
  *   side (a pure, synchronous operation); a concrete [MemoryWriterSig]
@@ -121,8 +122,10 @@ End ProcessorParams.
 (** ** The writer seam *)
 
 (** [MemoryWriterSig cfg] is the **pure "write addr+data as-is"** seam
-    (DECIDE-P2): opaque [t] + a window [mem] + [write]. **No structural
-    encoding or conversion** in the writer — it writes the data as-is.
+    (DECIDE-P2): opaque [t] + a window [mem] + [write], carrying the
+    **write contract** (the two laws [write_correct], [write_local]).
+    **No structural encoding or conversion** in the writer — it writes the
+    data as-is.
     * [mem s a] is the **word stored at address [a]** in the state [s]. It is
       the window into the opaque state [t] (used by the contract laws to
       observe the written state).
@@ -136,6 +139,19 @@ Module Type MemoryWriterSig (cfg : ProcessorParams).
   Parameter t : Type.
   Parameter mem : t -> nat -> cfg.D.
   Parameter write : t -> nat -> cfg.D -> t.
+
+  (**************************************************************************)
+  (** ** The contract — the two laws *)
+
+  (** **write_correct.** [write s a d] sets the address [a] to [d]: [mem (write
+      s a d) a = d]. *)
+  Parameter write_correct : forall (s : t) (a : nat) (d : cfg.D),
+    mem (write s a d) a = d.
+
+  (** **write_local.** A write to [a] changes **no other** address [b <> a]:
+      [b] holds the same word after the write as before. *)
+  Parameter write_local : forall (s : t) (a : nat) (d : cfg.D),
+    forall b, b <> a -> mem (write s a d) b = mem s b.
 End MemoryWriterSig.
 
 (**************************************************************************)
