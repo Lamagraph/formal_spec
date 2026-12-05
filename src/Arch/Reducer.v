@@ -15,18 +15,18 @@
  * allocator consumes it.
  *
  * **The pure core — the *what* — is a single pure operation.** [reduce :
- * PreparedAgent -> PreparedAgent -> nat -> nat -> option ReductionResult] is a
+ * PreparedAgent -> PreparedAgent -> nat -> option (ReductionResult A P)] is a
  * single pure, stateless operation (no state, unlike the allocator's
  * free-list). The reducer **as a whole** is a **clocked machine** (DECIDE-R8):
  * it carries **opaque local** state (the phase + in-flight data — the active
- * pair, the range bases, intermediate results), **not** global state — it
+ * pair, the agent range base, intermediate results), **not** global state — it
  * never sees the net/memory/stack. The pure core is kept; the machine is
  * added.
  *
  * **The machine, the *how*.** Mirroring the [AllocatorSig] pattern (opaque
  * state + windows + laws), the machine block is: [state] (the **opaque** local
  * machine state); [init] (creates the initial state from the active pair +
- * range bases, **baked in** so [step] needs no per-cycle input); [step]
+ * range base, **baked in** so [step] needs no per-cycle input); [step]
  * (advances the machine by one cycle); the windows [busy] (a reduction is
  * in flight), [done] (the in-flight pair is handled), and [cycle_bound] (the
  * uniform bound on the cycles to [done]); and the [progress] law (a
@@ -35,8 +35,8 @@
  *
  * **DECIDE-R7 — local refinement.** The reducer's refinement is *local*: the
  * delta ([ReductionResult]) is aligned with the rule's RHS + interface,
- * captured by the **five laws** (unchanged from #46). The reducer is **local**
- * — in = active pair + range bases, out = the delta; it **never sees** the
+ * captured by the **six laws**. The reducer is **local**
+ * — in = active pair + range base, out = the delta; it **never sees** the
  * net/memory/stack (no global state). The global [raw_splice]-based
  * [soundness] law is **out of the reducer's contract** — it is a property of
  * the *composition* (reducer + global state update). This **resolves** the
@@ -72,16 +72,21 @@
  * ([aux_target] / [boundary_targets] / [connected_boundary]) also lives in
  * [LamaGraph.Arch.Agent].
  *
- * **The result = the 3-field delta.** [ReductionResult] is the [SpliceDesc]
- * membrane (DECIDE-12): the new nodes (concrete ids from the agent range), the
- * new wires (concrete wire-end ids from the wire range), and the interface
- * rewiring (pairs of old→new [port_ref]). **No [freed] field** (DECIDE-R2):
- * the reducer reports success/error only; the out-of-reducer machinery decides
- * free/keep.
+ * **The result = the 2-field delta.** [ReductionResult] is the [SpliceDesc]
+ * membrane (DECIDE-12): the new nodes — concrete ids from the agent range,
+ * as **full symmetric agents** — and the interface rewiring (pairs of
+ * old→new [port_ref], **plus** the RHS wire connections — the wires are
+ * **unified with the rewiring**, P10: a RHS wire is a direct port-to-port
+ * connection in the interface, not an independent addressed entity). **No
+ * [freed] field** (DECIDE-R2): the reducer reports success/error only; the
+ * out-of-reducer machinery decides free/keep. **No separate wires field**
+ * (P10): the wires are unified with the rewiring.
  *
- * **Range bases aligned with the allocator.** Each range is a base ([nat]),
- * aligned with the allocator's [AOk base] (DECIDE-R3). Counts: [n_agents]
- * (agent range), [2·n_wires] (wire range), computed from the rule's RHS.
+ * **Range base aligned with the allocator.** The agent range is a base
+ * ([ba] : [nat]), aligned with the allocator's [AOk base] (DECIDE-R3). Count:
+ * [n_agents] (agent range), computed from the rule's RHS. (The wire range base
+ * [bw] is gone — P10: the wires are unified with the rewiring, so there is no
+ * separate wire range.)
  *
  * **Layering.** [Reducer] sits in [Arch] (the concrete layer). It depends on
  * [LamaGraph.INet.Net], [LamaGraph.INet.Agent], [LamaGraph.Arch.Memory],
@@ -89,20 +94,23 @@
  * [LamaGraph.Arch.Util]. This is the correct dependency direction (Arch →
  * INet; Arch → Arch). Unlike the allocator, it is **not** Stdlib-only.
  *
- * **The contract (five laws + the [progress] law).** Every implementation of
- * [ReducerSig] must prove the five laws (the **local refinement**, DECIDE-R7)
+ * **The contract (six laws + the [progress] law).** Every implementation of
+ * [ReducerSig] must prove the six laws (the **local refinement**, DECIDE-R7)
  * and the [progress] law:
  * * [reduce_rule] — [reduce ... = Some res] implies a rule exists for the two
  *   labels.
  * * [result_nodes] — the nodes are the RHS agents (labels in order, distinct
  *   ids, ids in the agent range [ba <= i < ba + n_agents]).
- * * [result_wires] — the wires are the RHS wires (count, distinct wire-ends,
- *   wire-ends in the wire range [bw <= i < bw + 2·n_wires]).
- * * [rewire_new] — the new endpoints' port numbers match the rule's interface
- *   ([ru_iface r]) in order, and the new endpoints' agent ids are in the agent
- *   range.
- * * [rewire_old] — the old endpoints are exactly the connected boundary ports
- *   of the two prepared agents, in boundary order.
+ * * [rewire_old] — the old→new pairs' old endpoints are exactly the connected
+ *   boundary ports of the two prepared agents, in boundary order.
+ * * [rewire_new] — the old→new pairs' new endpoints' port numbers match the
+ *   rule's interface ([ru_iface r]) in order, and their agent ids are in the
+ *   agent range.
+ * * [result_ports] — the port fields of the new agents are pinned by the
+ *   rewiring: a port field is connected iff its endpoint is paired in
+ *   [rr_rewire] (in either order), disconnected otherwise.
+ * * [rewire_wires] — the new→new pairs (both endpoints in the fresh range) are
+ *   the RHS wire connections: symmetric and distinct.
  * * [progress] — from any busy state, the in-flight pair is handled within
  *   [cycle_bound] cycles (per-pair, uniform bound).
  *
@@ -131,6 +139,7 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
 Require Import ClockDomain.
 Require Import Util.
@@ -143,31 +152,44 @@ Open Scope nat_scope.
 Open Scope list_scope.
 
 (**************************************************************************)
+(** ** Boolean membership for [port_ref] *)
+
+(** [inb_port_ref e l] is the **boolean membership** test: [true] iff [e] is an
+    element of [l]. It is the [bool]-valued counterpart of [In] (a [Prop]),
+    needed to drive [filter] in the rewiring laws — the old→new / new→new
+    distinction is by membership in [connected_boundary] (a [list port_ref]). *)
+Definition inb_port_ref (e : port_ref) (l : list port_ref) : bool :=
+  existsb (fun x : port_ref => andb (Nat.eqb (fst x) (fst e)) (Nat.eqb (snd x) (snd e))) l.
+
+(**************************************************************************)
 (** ** The reduction result *)
 
-(** [ReductionResult A] is the **reduction result** — the 3-field delta (the
-    [SpliceDesc] membrane, DECIDE-12) that the reducer emits and the allocator
+(** [ReductionResult A P] is the **reduction result** — the 2-field delta (the
+    [SpliceDesc] membrane, DECIDE-12) that the reducer emits and the processor
     consumes:
-    * [rr_nodes] — the new nodes: the rule's RHS agents, as (concrete id,
-      label) pairs with concrete ids from the pre-allocated agent range;
-    * [rr_wires] — the new wires: the rule's RHS wires, as pairs of concrete
-      wire-end ids from the pre-allocated wire range;
+    * [rr_nodes] — the new nodes: the rule's RHS agents, each a **full
+      symmetric agent**, paired with a concrete id from the pre-allocated
+      agent range;
     * [rr_rewire] — the interface rewiring: pairs of (old [port_ref], new
-      [port_ref]) redirecting the surviving agents' connections.
+      [port_ref]) redirecting the surviving agents' connections, **plus** the
+      RHS wire connections (pairs of new [port_ref], new [port_ref]) — the
+      wires are **unified with the rewiring** (P10: a RHS wire is a direct
+      port-to-port connection in the interface, not an independent addressed
+      entity).
     **No [freed] field** (DECIDE-R2): the reducer reports success/error only;
-    the out-of-reducer machinery decides free/keep. *)
-Record ReductionResult (A : Type) := mkReductionResult {
-  rr_nodes  : list (nat * A);
-  rr_wires  : list (nat * nat);
+    the out-of-reducer machinery decides free/keep. **No separate wires field**
+    (P10): the wires are unified with the rewiring. *)
+Record ReductionResult (A : Type) (P : EncParams) := mkReductionResult {
+  rr_nodes  : list (nat * PreparedAgent A P);
   rr_rewire : list (port_ref * port_ref)
 }.
 
-(* [A] is recoverable from a [ReductionResult] (through [rr_nodes : list
-   (nat * A)]), so make it implicit in the projections and the constructor. *)
-Arguments rr_nodes {A} _.
-Arguments rr_wires {A} _.
-Arguments rr_rewire {A} _.
-Arguments mkReductionResult {A} _ _ _.
+(* [A] and [P] are recoverable from a [ReductionResult] (through
+   [rr_nodes : list (nat * PreparedAgent A P)]), so make them implicit in the
+   projections and the constructor. *)
+Arguments rr_nodes {A P} _.
+Arguments rr_rewire {A P} _.
+Arguments mkReductionResult {A P} _ _.
 
 (**************************************************************************)
 (** ** The reducer configuration and interface *)
@@ -197,7 +219,7 @@ End ReducerParams.
     [clk.dom] and the configuration [cfg] (the label type [cfg.A], the
     interaction system [cfg.S], and the encoding [cfg.P]): one interface,
     swappable internals. An implementation provides the **pure core** — the
-    single pure operation [reduce] and proofs of the five contract laws (the
+    single pure operation [reduce] and proofs of the six contract laws (the
     **local refinement**, DECIDE-R7) — and the **machine** (DECIDE-R8): the
     opaque state [state], the operations [init] / [step], the windows [busy] /
     [done] / [cycle_bound], and the proof of the [progress] law. The concrete
@@ -220,87 +242,126 @@ End ReducerParams.
       proofs. *)
 Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
 
-  (** [reduce pa1 pa2 ba bw] is the **reduction**: it accepts the two prepared
-      agents (the oriented active pair) and the pre-allocated range bases
-      ([ba] = agent range base, [bw] = wire range base; the counts are the
-      requested sizes, computed from the rule's RHS: [n_agents] for the agent
-      range, [2·n_wires] for the wire range) — and returns the result. [None]
-      on no-rule (or insufficient ranges). *)
+  (** [reduce pa1 pa2 ba] is the **reduction**: it accepts the two prepared
+      agents (the oriented active pair) and the pre-allocated agent range base
+      ([ba]; the count is the requested size, [n_agents], computed from the
+      rule's RHS) — and returns the result. [None] on no-rule (or an
+      insufficient range). (The wire range base [bw] is gone — P10: the wires
+      are unified with the rewiring, so there is no separate wire range.) *)
   Parameter reduce : PreparedAgent cfg.A cfg.P -> PreparedAgent cfg.A cfg.P
-               -> nat -> nat
-               -> option (ReductionResult cfg.A).
+               -> nat
+               -> option (ReductionResult cfg.A cfg.P).
 
   (**************************************************************************)
-  (** ** The contract — the five laws *)
+  (** ** The contract — the six laws *)
 
-  (** **Law 1 — reduce_rule.** If [reduce pa1 pa2 ba bw] succeeds, then a rule
+  (** **Law 1 — reduce_rule.** If [reduce pa1 pa2 ba] succeeds, then a rule
       exists for the two labels: there is an [r] with
       [sys_rules cfg.S (pa_label pa1) (pa_label pa2)] = [Some r]. *)
-  Parameter reduce_rule : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba bw : nat) (res : ReductionResult cfg.A),
-    reduce pa1 pa2 ba bw = Some res ->
+  Parameter reduce_rule : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat)
+        (res : ReductionResult cfg.A cfg.P),
+    reduce pa1 pa2 ba = Some res ->
       exists r : Rule cfg.A, sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r.
 
   (** **Law 2 — result_nodes.** If the rule for the pair is [r] and
-      [reduce pa1 pa2 ba bw] succeeds with [res], then the nodes are the RHS
-      agents: the same count, the same labels in order, distinct ids, and ids
-      in the agent range [ba <= i < ba + n_agents] (where [n_agents] is the number
-      of RHS agents). *)
-  Parameter result_nodes : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba bw : nat) (res : ReductionResult cfg.A) (r : Rule cfg.A),
+      [reduce pa1 pa2 ba] succeeds with [res], then the nodes are the RHS
+      agents: the same count, the same **labels** in order (read off the full
+      agents via [pa_label]), distinct ids, and ids in the agent range
+      [ba <= i < ba + n_agents] (where [n_agents] is the number of RHS agents). *)
+  Parameter result_nodes : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat)
+        (res : ReductionResult cfg.A cfg.P) (r : Rule cfg.A),
     sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
-    reduce pa1 pa2 ba bw = Some res ->
+    reduce pa1 pa2 ba = Some res ->
       length (rr_nodes res) = length (nt_agents (ru_rhs r)) /\
-      map snd (rr_nodes res) = map snd (nt_agents (ru_rhs r)) /\
+      map (fun p : nat * PreparedAgent cfg.A cfg.P => pa_label (snd p)) (rr_nodes res)
+        = map snd (nt_agents (ru_rhs r)) /\
       NoDup (map fst (rr_nodes res)) /\
       forall p, In p (rr_nodes res) -> ba <= fst p /\ fst p < ba + length (rr_nodes res).
 
-  (** **Law 3 — result_wires.** If the rule for the pair is [r] and
-      [reduce pa1 pa2 ba bw] succeeds with [res], then the wires are the RHS
-      wires: the same count, distinct wire-ends, and wire-ends in the wire
-      range [bw <= i < bw + 2·n_wires] (where [n_wires] is the number of RHS wires). *)
-  Parameter result_wires : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba bw : nat) (res : ReductionResult cfg.A) (r : Rule cfg.A),
-    sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
-    reduce pa1 pa2 ba bw = Some res ->
-      length (rr_wires res) = length (nt_wires (ru_rhs r)) /\
-      NoDup (flat_map (fun w : nat * nat => fst w :: snd w :: nil) (rr_wires res)) /\
-      forall w, In w (rr_wires res) ->
-        bw <= fst w /\ fst w < bw + 2 * length (rr_wires res) /\
-        bw <= snd w /\ snd w < bw + 2 * length (rr_wires res).
+  (** **Law 3 — rewire_old.** If [reduce pa1 pa2 ba] succeeds with [res], then
+      the **old→new** pairs' old endpoints are exactly the connected boundary
+      ports of the two prepared agents, in boundary order. (The old→new pairs
+      are those whose old endpoint is in [connected_boundary]; the new→new
+      pairs' first endpoints — new agents — are filtered out.) *)
+  Parameter rewire_old : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat)
+        (res : ReductionResult cfg.A cfg.P),
+    reduce pa1 pa2 ba = Some res ->
+      filter (fun e : port_ref => inb_port_ref e (connected_boundary cfg.A cfg.P pa1 pa2))
+             (map fst (rr_rewire res))
+        = connected_boundary cfg.A cfg.P pa1 pa2.
 
   (** **Law 4 — rewire_new.** If the rule for the pair is [r] and
-      [reduce pa1 pa2 ba bw] succeeds with [res], then the **new** endpoints
-      of the rewiring match the rule's interface: their port numbers are
-      [ru_iface r] in order, and their agent ids lie in the agent range
-      [ba <= i < ba + n_agents]. *)
-  Parameter rewire_new : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba bw : nat) (res : ReductionResult cfg.A) (r : Rule cfg.A),
+      [reduce pa1 pa2 ba] succeeds with [res], then the **old→new** pairs' new
+      endpoints match the rule's interface: their port numbers are [ru_iface r]
+      in order, and their agent ids lie in the agent range
+      [ba <= i < ba + n_agents]. (The old→new pairs are those whose old
+      endpoint is in [connected_boundary].) *)
+  Parameter rewire_new : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat)
+        (res : ReductionResult cfg.A cfg.P) (r : Rule cfg.A),
     sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
-    reduce pa1 pa2 ba bw = Some res ->
-      map port_of (map snd (rr_rewire res)) = map port_of (ru_iface r) /\
-      forall e, In e (map snd (rr_rewire res)) ->
-        ba <= agent_of e /\ agent_of e < ba + length (nt_agents (ru_rhs r)).
+    reduce pa1 pa2 ba = Some res ->
+      let onb := connected_boundary cfg.A cfg.P pa1 pa2 in
+      let o2n := filter (fun p : port_ref * port_ref => inb_port_ref (fst p) onb) (rr_rewire res) in
+        map port_of (map snd o2n) = map port_of (ru_iface r) /\
+        forall e, In e (map snd o2n) ->
+          ba <= agent_of e /\ agent_of e < ba + length (nt_agents (ru_rhs r)).
 
-  (** **Law 5 — rewire_old.** If [reduce pa1 pa2 ba bw] succeeds with [res],
-      then the **old** endpoints of the rewiring are exactly the connected
-      boundary ports of the two prepared agents, in boundary order. *)
-  Parameter rewire_old : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba bw : nat) (res : ReductionResult cfg.A),
-    reduce pa1 pa2 ba bw = Some res ->
-      map fst (rr_rewire res) = connected_boundary cfg.A cfg.P pa1 pa2.
+  (** **Law 5 — result_ports.** If [reduce pa1 pa2 ba] succeeds with [res],
+      then the **port fields** of the new agents are pinned by the rewiring:
+      for each new agent [(id, pa)] in [rr_nodes] and each port index [i]
+      ([i < length (pa_ports pa)]), the port field at index [i] is connected to
+      exactly the endpoint paired with [(id, i)] in [rr_rewire] (in either
+      order), and disconnected otherwise. This is what lets the composition's
+      soundness proof reconstruct the connections. *)
+  Parameter result_ports : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat)
+        (res : ReductionResult cfg.A cfg.P),
+    reduce pa1 pa2 ba = Some res ->
+      forall (id : nat) (pa : PreparedAgent cfg.A cfg.P) (i : nat),
+        In (id, pa) (rr_nodes res) -> i < length (pa_ports pa) ->
+          match aux_target (nth i (pa_ports pa) (mkPortField false 0 0 0)) with
+          | Some z => In ((id, i), z) (rr_rewire res) \/ In (z, (id, i)) (rr_rewire res)
+          | None   => ~ exists z : port_ref,
+                        In ((id, i), z) (rr_rewire res) \/ In (z, (id, i)) (rr_rewire res)
+          end.
+
+  (** **Law 6 — rewire_wires.** If the rule for the pair is [r] and
+      [reduce pa1 pa2 ba] succeeds with [res], then the **new→new** pairs (both
+      endpoints' agents in the fresh range) are the RHS wire connections: both
+      endpoints' agent ids are in the agent range, the pairs are **symmetric**
+      (if [(y1, y2)] is present so is [(y2, y1)]), and **distinct** (no
+      duplicate pair). (The new→new pairs are those whose first endpoint is not
+      in [connected_boundary]. This law states the structural properties
+      **without** referencing the math model's wires — the math-model cleanup is
+      a separate task.) *)
+  Parameter rewire_wires : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat)
+        (res : ReductionResult cfg.A cfg.P) (r : Rule cfg.A),
+    sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+    reduce pa1 pa2 ba = Some res ->
+      let onb := connected_boundary cfg.A cfg.P pa1 pa2 in
+      let n2n := filter (fun p : port_ref * port_ref => negb (inb_port_ref (fst p) onb)) (rr_rewire res) in
+        (forall p, In p n2n ->
+           ba <= agent_of (fst p) /\ agent_of (fst p) < ba + length (nt_agents (ru_rhs r)) /\
+           ba <= agent_of (snd p) /\ agent_of (snd p) < ba + length (nt_agents (ru_rhs r))) /\
+        (forall p, In p n2n -> In (snd p, fst p) n2n) /\
+        NoDup n2n.
 
   (**************************************************************************)
   (** ** The machine — the *how* — added (DECIDE-R8) *)
 
   (** [state] is the reducer's **opaque machine state**. It is **local**: it
-      carries the phase + in-flight data (the active pair, the range bases,
-      intermediate results), **not** the net/memory/stack. Its layout is an
-      implementation detail; the only windows into it are [busy] / [done] /
+      carries the phase + in-flight data (the active pair, the agent range
+      base, intermediate results), **not** the net/memory/stack. Its layout is
+      an implementation detail; the only windows into it are [busy] / [done] /
       [cycle_bound]. (Mirrors the [AllocatorSig] opaque-state pattern.) *)
   Parameter state : Type.
 
-  (** [init pa1 pa2 ba bw] creates the **initial state** from the active pair
-      ([pa1], [pa2]) and the pre-allocated range bases ([ba] = agent range
-      base, [bw] = wire range base). The pair and the range bases are **baked
-      into** the state, so [step] needs no per-cycle input. *)
+  (** [init pa1 pa2 ba] creates the **initial state** from the active pair
+      ([pa1], [pa2]) and the pre-allocated agent range base ([ba]). The pair
+      and the range base are **baked into** the state, so [step] needs no
+      per-cycle input. (The wire range base [bw] is gone — P10: the wires are
+      unified with the rewiring, so there is no separate wire range.) *)
   Parameter init : PreparedAgent cfg.A cfg.P -> PreparedAgent cfg.A cfg.P
-               -> nat -> nat -> state.
+               -> nat -> state.
 
   (** [step s] advances the machine by **one cycle**: the next state after
       [s]. It is the per-cycle transition (A2: state changes only by an
@@ -338,7 +399,7 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
      to [N] yields a net isomorphic to
      [LamaGraph.INet.Rewrite.raw_splice cfg.A (sys_arity cfg.S) N a1 a2 r] —
      is a property of the *composition* (reducer + global state update), **not**
-     of the reducer. The refinement is **local** (the five laws above), so the
+     of the reducer. The refinement is **local** (the six laws above), so the
      [view]/[apply] glue ⚑ point it gated is **resolved**: no glue is needed.
      The law is stated where the composition is built. *)
 

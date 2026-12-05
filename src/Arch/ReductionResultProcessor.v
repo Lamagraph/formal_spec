@@ -17,10 +17,10 @@
  * [ActivePairsStorage -> Loader -> Reducer -> [Processor] -> memory writes +
  * save-requests -> ActivePairsStorage]. Its single responsibility: consume the
  * reduction delta and apply it to the co-processor's global state — (a) write
- * the new agents to memory, (b) write the new wires to memory, (c) perform the
- * rewiring (which *is* writing port fields), and (d) detect the
- * newly-created active pairs on the boundary and emit save-requests to the
- * active-pairs storage.
+ * the new agents to memory, (b) perform the rewiring (which *is* writing port
+ * fields, and unifies the old→new rewires with the RHS wire connections, P10),
+ * and (c) detect the newly-created active pairs on the boundary and emit
+ * save-requests to the active-pairs storage.
  *
  * **Locality (DECIDE-P1).** The processor is *local* (DECIDE-R7): it never
  * sees the net as a whole — only the delta + the two seams it drives (the
@@ -53,7 +53,7 @@
  * composition-layer law, not the processor's.
  *
  * **The machine (DECIDE-P5).** **Moore** machine ([init d wr st] / [step] /
- * [done] / [cycle_bound] / [progress]); **seven relational laws** stated in
+ * [done] / [cycle_bound] / [progress]); **six relational laws** stated in
  * terms of the seams' behavior.
  *
  * **Layering.** [ReductionResultProcessor] sits in the **Arch** layer, at the
@@ -144,19 +144,21 @@ End MemoryWriterSig.
 (** [ApplyDesc A P] is the **concretized delta** (the processor's input,
     DECIDE-P3):
     * [ad_nodes] — the new agents: (concrete id, **symmetric** agent);
-    * [ad_wires] — the new wires: (wire-slot, (end1, end2));
-    * [ad_rewire] — the rewiring: (old endpoint, new endpoint).
+    * [ad_rewire] — the rewiring: (old endpoint, new endpoint), **plus** the
+      RHS wire connections (pairs of new endpoint, new endpoint) — the wires
+      are **unified with the rewiring** (P10: a RHS wire is a direct
+      port-to-port connection in the interface, not an independent addressed
+      entity).
     The agents are in **symmetric** form (the main port carries its target);
     the processor is the **only** component that sees agents in symmetric
     form. The processor re-encodes symmetric→asymmetric before writing. *)
 Record ApplyDesc (A : Type) (P : EncParams) := mkApplyDesc {
   ad_nodes  : list (nat * PreparedAgent A P);
-  ad_wires  : list (nat * (nat * nat));
   ad_rewire : list (port_ref * port_ref)
 }.
 Arguments ad_nodes {A P} _.
-Arguments ad_wires {A P} _.
 Arguments ad_rewire {A P} _.
+Arguments mkApplyDesc {A P} _ _.
 
 (**************************************************************************)
 (** ** The processor response *)
@@ -178,7 +180,7 @@ Inductive ApplyRes := AApplied | AOom.
     write-data [cfg.D]), the writer [wr], the capacity [cap], and the
     active-pairs storage [st]: one interface, swappable internals. An
     implementation provides the **pure helpers** (the encoding + the boundary
-    detector), the **pure core** ([apply]) and proofs of the seven contract
+    detector), the **pure core** ([apply]) and proofs of the six contract
     laws, and the **machine** (DECIDE-P5): the opaque state [state], the
     operations [init] / [step], the windows [done] / [cycle_bound], and the
     proof of the [progress] law. The concrete write strategy, the encoding,
@@ -220,17 +222,15 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
       discharged by the implementation. *)
   Parameter enc_nodes : list (nat * PreparedAgent cfg.A cfg.P) -> list (nat * cfg.D).
 
-  (** [enc_wires wires] is the **wire encoding**: the list of (address, word)
-      pairs for the new wires (each wire written at its wire-slot). *)
-  Parameter enc_wires : list (nat * (nat * nat)) -> list (nat * cfg.D).
-
   (** [enc_rewire rewires] is the **rewire encoding**: the list of (address,
       word) pairs for the rewiring (the new endpoint written at the old
-      endpoint's location — "rewiring is writing"). *)
+      endpoint's location — "rewiring is writing"). The rewiring unifies the
+      old→new rewires and the RHS wire connections (P10), so a single encoding
+      covers both. *)
   Parameter enc_rewire : list (port_ref * port_ref) -> list (nat * cfg.D).
 
-  (** [encode d] is the **whole encoding**: the concatenation of the node,
-      wire, and rewire encodings (Law 1 pins this). *)
+  (** [encode d] is the **whole encoding**: the concatenation of the node and
+      rewire encodings (Law 1 pins this). *)
   Parameter encode : ApplyDesc cfg.A cfg.P -> list (nat * cfg.D).
 
   (** [new_boundary_pairs d] is the **boundary detector** (DECIDE-P4): the
@@ -251,14 +251,15 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
   Parameter apply : wr.t -> st.t -> ApplyDesc cfg.A cfg.P -> wr.t * st.t * ApplyRes.
 
   (**************************************************************************)
-  (** ** The contract — the seven laws *)
+  (** ** The contract — the six laws *)
 
   (** **Law 1 — encode_correct.** [encode d] is the **concatenation** of the
-      node, wire, and rewire encodings. This pins [encode] as the union of
-      the three per-kind encodings (no fabrication, no loss at the
-      concatenation level). *)
+      node and rewire encodings. This pins [encode] as the union of the two
+      per-kind encodings (no fabrication, no loss at the concatenation level).
+      (The wire encoding is gone — P10: the wires are unified with the
+      rewiring, so [enc_rewire] covers them.) *)
   Parameter encode_correct : forall (d : ApplyDesc cfg.A cfg.P),
-    encode d = enc_nodes (ad_nodes d) ++ enc_wires (ad_wires d) ++ enc_rewire (ad_rewire d).
+    encode d = enc_nodes (ad_nodes d) ++ enc_rewire (ad_rewire d).
 
   (** **Law 2 — nodes_written.** Every (address, word) pair in the node
       encoding is at the address of a node in the delta: the node writes are
@@ -270,24 +271,17 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
     In (a, w) (enc_nodes nodes)
     -> exists id : nat, exists pa : PreparedAgent cfg.A cfg.P, In (id, pa) nodes /\ a = id.
 
-  (** **Law 3 — wires_written.** Every (address, word) pair in the wire
-      encoding is at the wire-slot of a wire in the delta: the wire writes are
-      placed at the wires' slots. *)
-  Parameter wires_written : forall (wires : list (nat * (nat * nat)))
-        (a : nat) (w : cfg.D),
-    In (a, w) (enc_wires wires)
-    -> exists slot : nat, exists e : nat * nat, In (slot, e) wires /\ a = slot.
-
-  (** **Law 4 — rewire_applied.** Every (address, word) pair in the rewire
+  (** **Law 3 — rewire_applied.** Every (address, word) pair in the rewire
       encoding is at the address of an old endpoint of a rewire in the delta:
       the rewire writes are placed at the old endpoints' locations
-      ("rewiring is writing"). *)
+      ("rewiring is writing"). (The rewiring unifies the old→new rewires and
+      the RHS wire connections, P10.) *)
   Parameter rewire_applied : forall (rewires : list (port_ref * port_ref))
         (a : nat) (w : cfg.D),
     In (a, w) (enc_rewire rewires)
     -> exists old : port_ref, exists new : port_ref, In (old, new) rewires /\ a = fst old.
 
-  (** **Law 5 — boundary_pairs_saved.** The processor saves **exactly** the
+  (** **Law 4 — boundary_pairs_saved.** The processor saves **exactly** the
       newly-created boundary pairs, observed through the storage's [stored]
       window (a multiset, up to [Permutation]):
       * **No fabrication (always):** [stored st'] is a permutation of
@@ -309,7 +303,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
        /\ (res = AApplied ->
              Permutation (st.stored st') (st.stored st0 ++ new_boundary_pairs d)).
 
-  (** **Law 6 — no_fabrication.** Every word in the final writer state is
+  (** **Law 5 — no_fabrication.** Every word in the final writer state is
       either **unchanged** from the initial state (no write to that address)
       or is a word from [encode d] (a write to that address): the final
       memory is **fully explained** by the initial memory + the encoded
@@ -324,7 +318,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
     -> forall a, wr.mem wr' a = wr.mem wr0 a
                  \/ In (a, wr.mem wr' a) (encode d).
 
-  (** **Law 7 — oom_only_on_save.** The OOM is **only** from a save: if the
+  (** **Law 6 — oom_only_on_save.** The OOM is **only** from a save: if the
       response is [AOom], then the storage **ended full** —
       [length (stored st') = cap.cap]. (The memory writes are unaffected by
       the OOM — they always land.) Derivation: an OOM means some save hit a
