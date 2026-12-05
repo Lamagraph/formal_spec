@@ -168,3 +168,174 @@ Arguments ad_rewire {A P} _.
     It distinguishes "**applied**" (an [ApplyRes] value) from the **error**
     case (OOM on save). (Mirrors the storage's [SaveRes] / [GetRes].) *)
 Inductive ApplyRes := AApplied | AOom.
+
+(**************************************************************************)
+(** ** The processor interface *)
+
+(** [ReductionResultProcessorSig clk cfg wr cap st] is the **abstract
+    reduction-result processor** for the clock domain [clk.dom], the
+    configuration [cfg] (the label type [cfg.A], the encoding [cfg.P], the
+    write-data [cfg.D]), the writer [wr], the capacity [cap], and the
+    active-pairs storage [st]: one interface, swappable internals. An
+    implementation provides the **pure helpers** (the encoding + the boundary
+    detector), the **pure core** ([apply]) and proofs of the seven contract
+    laws, and the **machine** (DECIDE-P5): the opaque state [state], the
+    operations [init] / [step], the windows [done] / [cycle_bound], and the
+    proof of the [progress] law. The concrete write strategy, the encoding,
+    and the boundary detection are implementation details — they are how an
+    implementation discharges the contract, not part of it.
+    * [clk : ClockCfg] is a **module-type parameter** (A4): every inhabitant
+      is clock-parametrized by [clk.dom : ClockDomain]. It is unused in the
+      signature body — it pins the clock domain on the interface, mirroring
+      [ReducerSig] / [AllocatorSig] / [ActivePairsStorageSig].
+    * [cfg : ProcessorParams] packages the label type, the encoding, and the
+      write-data (DECIDE-P2/P3).
+    * [wr : MemoryWriterSig cfg] is the **writer** the processor drives
+      (DECIDE-P2): the processor threads the writer's state [wr.t] through
+      [apply] and the machine.
+    * [st : ActivePairsStorageSig clk cap] is the **storage** the processor
+      drives (DECIDE-P2): the processor threads the storage's state [st.t]
+      through [apply] and the machine, calling [save_pair] per detected pair.
+    * The **pure core is kept** (A1: [apply] stays pure and time-free); the
+      **machine is added** (the per-cycle trajectory, A1/A2). The machine
+      state is **local** (the processing phase + in-flight data — the delta,
+      the writer state, the storage state, the pending writes/saves), **not**
+      global — the processor never sees the net/memory/stack.
+    * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
+      declarations (types, operations, and the law statements) are all
+      [Parameter]s — an implementing module supplies the definitions and the
+      proofs. *)
+Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
+    (wr : MemoryWriterSig cfg) (cap : CapCfg) (st : ActivePairsStorageSig clk cap).
+
+  (**************************************************************************)
+  (** ** Pure helpers (time-free, A1) *)
+
+  (** [enc_nodes nodes] is the **node encoding** (the encoding boundary,
+      DECIDE-P3): the list of (address, word) pairs for the new agents — the
+      faithful symmetric→asymmetric re-encoding of each agent (via
+      [pack_pf_main] / [pack_pf_aux] for the port fields, plus the payload).
+      The **exact** word layout is an implementation detail; the contract
+      constrains the **addresses** (Law 2) and the **faithfulness** is
+      discharged by the implementation. *)
+  Parameter enc_nodes : list (nat * PreparedAgent cfg.A cfg.P) -> list (nat * cfg.D).
+
+  (** [enc_wires wires] is the **wire encoding**: the list of (address, word)
+      pairs for the new wires (each wire written at its wire-slot). *)
+  Parameter enc_wires : list (nat * (nat * nat)) -> list (nat * cfg.D).
+
+  (** [enc_rewire rewires] is the **rewire encoding**: the list of (address,
+      word) pairs for the rewiring (the new endpoint written at the old
+      endpoint's location — "rewiring is writing"). *)
+  Parameter enc_rewire : list (port_ref * port_ref) -> list (nat * cfg.D).
+
+  (** [encode d] is the **whole encoding**: the concatenation of the node,
+      wire, and rewire encodings (Law 1 pins this). *)
+  Parameter encode : ApplyDesc cfg.A cfg.P -> list (nat * cfg.D).
+
+  (** [new_boundary_pairs d] is the **boundary detector** (DECIDE-P4): the
+      newly-created active pairs — main-port→main-port links among the result
+      agents (detected on the *symmetric* form, where the main port carries
+      its target), deduped, excluding pairs already present in the storage.
+      Both addresses of each pair are available for storage. *)
+  Parameter new_boundary_pairs : ApplyDesc cfg.A cfg.P -> list (nat * nat).
+
+  (**************************************************************************)
+  (** ** Pure core (A1) *)
+
+  (** [apply wr0 st0 d] is the **pure core**: it applies the delta [d] to the
+      writer state [wr0] and the storage state [st0], returning the final
+      writer state, the final storage state, and the response. It is a single
+      pure, time-free operation (A1: no state, no clock). The per-cycle
+      trajectory is the **machine** below, not the core. *)
+  Parameter apply : wr.t -> st.t -> ApplyDesc cfg.A cfg.P -> wr.t * st.t * ApplyRes.
+
+  (**************************************************************************)
+  (** ** The contract — the seven laws *)
+
+  (** **Law 1 — encode_correct.** [encode d] is the **concatenation** of the
+      node, wire, and rewire encodings. This pins [encode] as the union of
+      the three per-kind encodings (no fabrication, no loss at the
+      concatenation level). *)
+  Parameter encode_correct : forall (d : ApplyDesc cfg.A cfg.P),
+    encode d = enc_nodes (ad_nodes d) ++ enc_wires (ad_wires d) ++ enc_rewire (ad_rewire d).
+
+  (** **Law 2 — nodes_written.** Every (address, word) pair in the node
+      encoding is at the address of a node in the delta: the node writes are
+      placed at the nodes' concrete ids (the **addresses** are correct; the
+      **words** — the faithful re-encoding — are discharged by the
+      implementation). *)
+  Parameter nodes_written : forall (nodes : list (nat * PreparedAgent cfg.A cfg.P))
+        (a : nat) (w : cfg.D),
+    In (a, w) (enc_nodes nodes)
+    -> exists id : nat, exists pa : PreparedAgent cfg.A cfg.P, In (id, pa) nodes.
+
+  (** **Law 3 — wires_written.** Every (address, word) pair in the wire
+      encoding is at the wire-slot of a wire in the delta: the wire writes are
+      placed at the wires' slots. *)
+  Parameter wires_written : forall (wires : list (nat * (nat * nat)))
+        (a : nat) (w : cfg.D),
+    In (a, w) (enc_wires wires)
+    -> exists slot : nat, exists e : nat * nat, In (slot, e) wires /\ a = slot.
+
+  (** **Law 4 — rewire_applied.** Every (address, word) pair in the rewire
+      encoding is at the address of an old endpoint of a rewire in the delta:
+      the rewire writes are placed at the old endpoints' locations
+      ("rewiring is writing"). *)
+  Parameter rewire_applied : forall (rewires : list (port_ref * port_ref))
+        (a : nat) (w : cfg.D),
+    In (a, w) (enc_rewire rewires)
+    -> exists old : port_ref, exists new : port_ref, In (old, new) rewires /\ a = fst old.
+
+  (** **Law 5 — boundary_pairs_saved.** The processor saves **exactly** the
+      newly-created boundary pairs, observed through the storage's [stored]
+      window (a multiset, up to [Permutation]):
+      * **No fabrication (always):** [stored st'] is a permutation of
+        [stored st0 ++ l] for some [l] drawn entirely from
+        [new_boundary_pairs d] — nothing outside the new boundary pairs is
+        ever added to the storage.
+      * **No loss (on success):** if [res = AApplied] (every save succeeded),
+        then [stored st'] is a permutation of
+        [stored st0 ++ new_boundary_pairs d] — every new boundary pair is
+        stored, none dropped.
+      (On [AOom], some saves were dropped — the [l] in the no-fabrication
+      clause is then a proper sub-multiset of [new_boundary_pairs d].) *)
+  Parameter boundary_pairs_saved : forall (wr0 : wr.t) (st0 : st.t)
+        (d : ApplyDesc cfg.A cfg.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+    apply wr0 st0 d = (wr', st', res)
+    -> (exists (l : list (nat * nat)),
+          Permutation (st.stored st') (st.stored st0 ++ l)
+          /\ Forall (fun p => In p (new_boundary_pairs d)) l)
+       /\ (res = AApplied ->
+             Permutation (st.stored st') (st.stored st0 ++ new_boundary_pairs d)).
+
+  (** **Law 6 — no_fabrication.** Every word in the final writer state is
+      either **unchanged** from the initial state (no write to that address)
+      or is a word from [encode d] (a write to that address): the final
+      memory is **fully explained** by the initial memory + the encoded
+      writes — no address holds a word that came from nowhere. (The
+      complementary "no loss" direction — every write in [encode d] lands,
+      modulo a later write to the same address overwriting it — needs
+      last-occurrence semantics over the opaque [write] and is pinned by the
+      implementation, not the signature.) *)
+  Parameter no_fabrication : forall (wr0 : wr.t) (st0 : st.t)
+        (d : ApplyDesc cfg.A cfg.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+    apply wr0 st0 d = (wr', st', res)
+    -> forall a, wr.mem wr' a = wr.mem wr0 a
+                 \/ In (a, wr.mem wr' a) (encode d).
+
+  (** **Law 7 — oom_only_on_save.** The OOM is **only** from a save: if the
+      response is [AOom], then the storage **ended full** —
+      [length (stored st') = cap.cap]. (The memory writes are unaffected by
+      the OOM — they always land.) Derivation: an OOM means some save hit a
+      full storage (the storage's [save_oom_full]); a failed save is a no-op
+      ([save_oom_unchanged]); the processor only saves (never gets), so once
+      full the storage stays full — hence the final storage is full.
+      Conversely, with no boundary pairs to save, the response is [AApplied]. *)
+  Parameter oom_only_on_save : forall (wr0 : wr.t) (st0 : st.t)
+        (d : ApplyDesc cfg.A cfg.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+    apply wr0 st0 d = (wr', st', res)
+    -> (res = AOom -> length (st.stored st') = cap.cap)
+       /\ (new_boundary_pairs d = nil -> res = AApplied).
+
+End ReductionResultProcessorSig.
