@@ -47,16 +47,9 @@ Definition port_of (pr : port_ref) : nat := snd pr.
 (** ** Nets *)
 
 (** A net over the label type [A] (the signature [Σ]) is a graph of labelled
-    agents joined by undirected links, together with a set of wires.
+    agents joined by undirected links.
     * [nt_agents] stores the agents as a list of (id, label) pairs;
-    * [nt_links] stores the links as a list of pairs of port references;
-    * [nt_wires] stores the wires as a list of pairs of ids.
-
-    A wire is a standalone edge whose two ends are not agent ports — a
-    separate object, not a connection between agents. A wire's two ends are
-    unordered and are stored canonically ([a < b]). A wire is a legal part of
-    any net, not only a rule's right-hand side. The wire-matching and
-    canonicality invariants are added in later increments.
+    * [nt_links] stores the links as a list of pairs of port references.
 
     Agents and links are kept as separate data, faithful to the graph
     definition: no symmetry invariant is imposed on [nt_links] (a link may be
@@ -64,15 +57,13 @@ Definition port_of (pr : port_ref) : nat := snd pr.
     meaningful are captured by the [well_formed] predicate below. *)
 Record Net (A : Type) := mkNet {
   nt_agents : list (nat * A);
-  nt_links  : list (port_ref * port_ref);
-  nt_wires  : list (nat * nat)
+  nt_links  : list (port_ref * port_ref)
 }.
 
 (* The label type [A] is recoverable from the net, so make it implicit in the
-   projections: [nt_agents N], [nt_links N] and [nt_wires N] read naturally. *)
+   projections: [nt_agents N] and [nt_links N] read naturally. *)
 Arguments nt_agents {A} _.
 Arguments nt_links {A} _.
-Arguments nt_wires {A} _.
 
 (**************************************************************************)
 (** ** Lookup helpers *)
@@ -97,42 +88,6 @@ Definition agent_label (A : Type) (N : Net A) (a : nat) : option A :=
 Definition has_agent (A : Type) (N : Net A) (a : nat) : Prop :=
   agent_label A N a <> None.
 
-(** [is_wire_end A N a] holds when [a] is one of the two ends of some wire of
-    [N]: there is an id [b] such that the wire [(a, b)] (in either orientation)
-    is in [nt_wires N]. Wire-ends live in the same [nat] id-space as agent ids,
-    so this is the wire-side counterpart of [has_agent]. *)
-Definition is_wire_end (A : Type) (N : Net A) (a : nat) : Prop :=
-  exists b, In (a, b) (nt_wires N) \/ In (b, a) (nt_wires N).
-
-(** [is_id A N a] holds when [a] is an id of [N] — either an agent id
-    ([has_agent]) or a wire-end ([is_wire_end]). A renaming of a net is a
-    bijection on ALL of the net's ids (agents and wire-ends), not just the
-    agent ids: wire-ends occupy the same [nat] id-space as agent ids, so the
-    isomorphism map must be injective on, and invertible on, their union. This
-    is why the [net_iso] machinery ([ni_inj], [net_iso_inv_map],
-    [net_iso_inv_map_spec]) is stated for [is_id] rather than [has_agent]
-    alone. *)
-Definition is_id (A : Type) (N : Net A) (a : nat) : Prop :=
-  has_agent A N a \/ is_wire_end A N a.
-
-(** If [N] is wire-free, then [is_id] coincides with [has_agent]: there are no
-    wire-ends, so an id of [N] is an id exactly when it is an agent. This is
-    what lets the wire-free nets of [Rewrite] discharge the wire-end cases of
-    [is_id] vacuously. *)
-Lemma wire_free_is_id (A : Type) (N : Net A) (a : nat) (Hnil : nt_wires N = nil) :
-  is_id A N a -> has_agent A N a.
-Proof.
-  intros H.
-  unfold is_id in H.
-  destruct H as [Ha|Hwe].
-  - exact Ha.
-  - unfold is_wire_end in Hwe.
-    destruct Hwe as [b Hwe].
-    destruct Hwe as [Hwe|Hwe].
-    + rewrite Hnil in Hwe. simpl in Hwe. inversion Hwe.
-    + rewrite Hnil in Hwe. simpl in Hwe. inversion Hwe.
-Qed.
-
 (** [has_link A N pr1 pr2] holds when the port references [pr1] and [pr2] are
     joined by a link of [N]. Links are undirected: the pair may appear in
     either orientation in [nt_links N]. *)
@@ -150,22 +105,16 @@ Definition port_used (A : Type) (N : Net A) (pr : port_ref) : Prop :=
 (**************************************************************************)
 (** ** Well-formedness *)
 
-(** The flattened list of wire-ends of [N]: each wire [p] contributes its two
-    ends [fst p] and [snd p]. Used by [wf_wires] (the wire-matching invariant). *)
-Definition wire_ends (A : Type) (N : Net A) : list nat :=
-  concat (map (fun p : nat * nat => fst p :: snd p :: nil) (nt_wires N)).
-
 (** [well_formed A Ar N] is the well-formedness predicate for a net [N] of
     label type [A] under the arity function [Ar : A -> nat] (the arity of a
     label is the number of its auxiliary ports; the port-range check needs it,
     which is why [Ar] is a parameter).
 
-    It is a record whose five fields are the five well-formedness conditions,
+    It is a record whose four fields are the four well-formedness conditions,
     each exposed as a named projection so that later modules can address them
     individually (this is the "projection lemma" for each condition — no
-    separate lemma is needed, [wf_ids H], [wf_links H], [wf_ports H],
-    [wf_ends H] and [wf_wires H] extract the corresponding conjunct from a
-    proof [H]):
+    separate lemma is needed, [wf_ids H], [wf_links H], [wf_ports H] and
+    [wf_ends H] extract the corresponding conjunct from a proof [H]):
     * [wf_ids] — unique agent ids: no agent id appears more than once in the
       agent list. This makes the label of a present agent well-defined (the
       consequence [wf_ids_functional]: no id carries two labels) and is what
@@ -173,12 +122,7 @@ Definition wire_ends (A : Type) (N : Net A) : list nat :=
     * [wf_links] — valid links: every link joins two present agents, and each
       end's port number is in range for that agent's arity;
     * [wf_ports] — port-injectivity: no port is an end of two distinct links;
-    * [wf_ends] — distinct link ends: the two ends of each link differ;
-    * [wf_wires] — wire-matching: the wire-ends form a matching, i.e. no two
-      wires share an end and no wire is a self-loop. Formally, the flattened
-      list of wire-ends is [NoDup]. This is the wire analogue of [wf_ports]
-      (port-injectivity) and [wf_ends] (distinct ends), applied to the
-      standalone wire edges rather than to agent-port links. *)
+    * [wf_ends] — distinct link ends: the two ends of each link differ. *)
 Record well_formed (A : Type) (Ar : A -> nat) (N : Net A) : Prop := mkWellFormed {
   wf_ids : NoDup (map fst (nt_agents N));
   wf_links : forall a b p q,
@@ -191,91 +135,16 @@ Record well_formed (A : Type) (Ar : A -> nat) (N : Net A) : Prop := mkWellFormed
   wf_ports : forall pr l1 l2,
     In l1 (nt_links N) -> In l2 (nt_links N) -> l1 <> l2
     -> ~(link_end l1 pr /\ link_end l2 pr);
-  wf_ends : forall l, In l (nt_links N) -> fst l <> snd l;
-  wf_wires : NoDup (wire_ends A N)
+  wf_ends : forall l, In l (nt_links N) -> fst l <> snd l
 }.
 
 (* The parameters [A], [Ar], [N] are recoverable from a [well_formed] proof,
    so make them implicit in the projections: [wf_ids H], [wf_links H],
-   [wf_ports H], [wf_ends H] and [wf_wires H] read naturally. *)
+   [wf_ports H] and [wf_ends H] read naturally. *)
 Arguments wf_ids {A Ar N} _.
 Arguments wf_links {A Ar N} _.
 Arguments wf_ports {A Ar N} _.
 Arguments wf_ends {A Ar N} _.
-Arguments wf_wires {A Ar N} _.
-
-(**************************************************************************)
-(** ** Wires: canonical form *)
-
-(** [wires_canonical A N] holds when every wire of [N] is stored in canonical
-    order, i.e. its first end is strictly less than its second. This is a
-    SEPARATE predicate from [well_formed] (which carries the wire-matching
-    invariant [wf_wires]): canonicality is a representation choice, not a
-    well-formedness condition. Keeping it separate is deliberate — baking it
-    into [well_formed] would force [net_iso_pres_wf] to assume the isomorphism
-    map is order-preserving on wire-ends (a fragile, non-general assumption).
-    Kept apart, [ni_wires] can mirror [ni_links] (apply [ni_map] to both ends,
-    no re-canonicalization). Every constructed net stores canonical wires by
-    construction, so [wires_canonical] holds for all of them (trivially for a
-    wire-free net). *)
-Definition wires_canonical (A : Type) (N : Net A) : Prop :=
-  forall a b, In (a, b) (nt_wires N) -> a < b.
-
-(** [canon p] is the canonical ordering of the pair [p]: the smaller end first.
-    [canon (a, b)] is [(a, b)] if [a < b] and [(b, a)] otherwise. It is the
-    normalization used when constructing wires. *)
-Definition canon (p : nat * nat) : nat * nat :=
-  let (a, b) := p in (Nat.min a b, Nat.max a b).
-
-(** [canon] is idempotent: canonicalizing an already-canonical pair is a no-op. *)
-Lemma canon_idem (p : nat * nat) : canon (canon p) = canon p.
-Proof.
-  destruct p as [a b]. unfold canon. simpl.
-  f_equal.
-  - (* min (min a b) (max a b) = min a b, since min a b <= max a b. *)
-    assert (H : Nat.min a b <= Nat.max a b). { lia. }
-    apply Nat.min_l. exact H.
-  - (* max (min a b) (max a b) = max a b, since min a b <= max a b. *)
-    assert (H : Nat.min a b <= Nat.max a b). { lia. }
-    apply Nat.max_r. exact H.
-Qed.
-
-(** [canon] is symmetric: swapping the pair before canonicalizing is a no-op. *)
-Lemma canon_swap (a b : nat) : canon (a, b) = canon (b, a).
-Proof.
-  unfold canon. simpl.
-  f_equal.
-  - (* Nat.min a b = Nat.min b a *)
-    destruct (Nat.leb a b) eqn:Hle.
-    + (* a <= b: min a b = a = min b a. *)
-      assert (H1 : a <= b). { apply Nat.leb_le. exact Hle. }
-      rewrite (Nat.min_l a b H1), (Nat.min_r b a H1). reflexivity.
-    + (* a > b: min a b = b = min b a. *)
-      assert (H1 : b <= a).
-      { assert (Hn : ~(a <= b)).
-        { intro Ha. rewrite <- Nat.leb_le in Ha. rewrite Hle in Ha. discriminate Ha. }
-        lia. }
-      rewrite (Nat.min_r a b H1), (Nat.min_l b a H1). reflexivity.
-  - (* Nat.max a b = Nat.max b a *)
-    destruct (Nat.leb a b) eqn:Hle.
-    + (* a <= b: max a b = b = max b a. *)
-      assert (H1 : a <= b). { apply Nat.leb_le. exact Hle. }
-      rewrite (Nat.max_r a b H1), (Nat.max_l b a H1). reflexivity.
-    + (* a > b: max a b = a = max b a. *)
-      assert (H1 : b <= a).
-      { assert (Hn : ~(a <= b)).
-        { intro Ha. rewrite <- Nat.leb_le in Ha. rewrite Hle in Ha. discriminate Ha. }
-        lia. }
-      rewrite (Nat.max_l a b H1), (Nat.max_r b a H1). reflexivity.
-Qed.
-
-(** The first end of [canon p] is at most the second: [canon] orders the pair
-    so that the first component is the minimum. *)
-Lemma canon_canonical (p : nat * nat) :
-  let (a, b) := canon p in a <= b.
-Proof.
-  destruct p as [a b]. unfold canon. simpl. lia.
-Qed.
 
 (**************************************************************************)
 (** ** Basic facts *)
@@ -366,74 +235,6 @@ Proof.
         contradiction.
       * (* Hy : In y rest *)
         eapply IH; [exact (NoDup_cons_nodup _ _ _ Hn) | exact Hx | exact Hy | exact Hf].
-Qed.
-
-(** [map f (concat l) = concat (map (map f) l)]: [map] commutes with [concat]
-    (a [map] over a flattened list is the same as flattening after mapping each
-    sublist). Used to relate the flattened wire-ends of an isomorphic net to the
-    image, under the isomorphism map, of the source's flattened wire-ends. *)
-Lemma map_concat {A B : Type} (f : A -> B) (l : list (list A)) :
-  map f (concat l) = concat (map (map f) l).
-Proof.
-  induction l as [|x rest IH]; simpl.
-  - reflexivity.
-  - rewrite map_app, IH.
-    reflexivity.
-Qed.
-
-(** [Permutation] is preserved by [concat]: if two lists of lists are
-    permutations of each other, so are their flattenings. This is what lets the
-    wire-list permutation [ni_wires] lift to a permutation of the flattened
-    wire-end lists. *)
-Lemma Permutation_concat {A : Type} (l1 l2 : list (list A)) :
-  Permutation l1 l2 -> Permutation (concat l1) (concat l2).
-Proof.
-  induction 1 as [|x l l' Hskip|x y l|l l' l'' Ht1 Ht2];
-    simpl.
-  - (* perm_nil *)
-    apply perm_nil.
-  - (* perm_skip: concat (x::l) = x ++ concat l; lift the IH past the common head. *)
-    exact (@Permutation_app_head A x (concat l) (concat l') IHHskip).
-  - (* perm_swap: concat (y::x::l) = y ++ x ++ concat l swaps to x ++ y ++ concat l. *)
-    exact (@Permutation_app_swap_app A y x (concat l)).
-  - (* perm_trans *)
-    refine (@Permutation_trans A (concat l) (concat l') (concat l'') _ _).
-    + eassumption.
-    + eassumption.
-Qed.
-
-(** If [x] occurs among the flattened ends of a wire list [ws], then [x] is an
-    end of some wire of [ws]: there is a [b] with the wire [(x, b)] (in either
-    orientation) in [ws]. This is the bridge from "x is in the flattened
-    wire-end list" to "x is a wire-end" ([is_wire_end]). *)
-Lemma wire_end_In_list (x : nat) (ws : list (nat * nat)) :
-  In x (concat (map (fun p : nat * nat => fst p :: snd p :: nil) ws))
-  -> exists b, In (x, b) ws \/ In (b, x) ws.
-Proof.
-  induction ws as [|p rest IH]; intros H.
-  - simpl in H. inversion H.
-  - destruct p as [a b].
-    simpl in H.
-    (* H : a = x \/ In x (b :: concat (map ... rest)). *)
-    destruct H as [H|H].
-    + (* H : a = x. Take b; the wire (a, b) = p is in ws. *)
-      exists b. left. left.
-      rewrite <- H.
-      reflexivity.
-    + (* H : In x (b :: concat (map ... rest)). *)
-      simpl in H.
-      (* H : b = x \/ In x (concat (map ... rest)). *)
-      destruct H as [H|H].
-      * (* H : b = x. Take a; the wire (a, b) = p is in ws. *)
-        exists a. right. left.
-        rewrite <- H.
-        reflexivity.
-      * (* H : In x (concat (map ... rest)). By IH, x is an end of some wire of rest. *)
-        destruct (IH H) as [c Hc].
-        exists c.
-        destruct Hc as [Hc|Hc].
-        -- left. apply in_cons. exact Hc.
-        -- right. apply in_cons. exact Hc.
 Qed.
 
 (**************************************************************************)
@@ -941,61 +742,48 @@ Qed.
 (** ** Net isomorphism (equality up to renaming) *)
 
 (** Two nets are [net_iso] when one can be obtained from the other by
-    renaming ids: a function [ni_map] that bijects the id sets (distinct ids of
-    [N1] get distinct names in [N2], and every id of [N2] is the image of a
-    unique id of [N1]) while carrying the links and the wires along. An "id"
-    here is an [is_id]: an agent id or a wire-end. [Ar] is carried for
-    signature uniformity with the other net predicates; [net_iso] itself does
-    not consult it.
+    renaming agent ids: a function [ni_map] that bijects the agent-id sets
+    (distinct agent ids of [N1] get distinct names in [N2], and every agent id
+    of [N2] is the image of a unique agent id of [N1]) while carrying the links
+    along. [Ar] is carried for signature uniformity with the other net
+    predicates; [net_iso] itself does not consult it.
 
-    The clauses are [Permutation]s of the agent, link, and wire lists, not
-    pointwise statements: the multiset of (id, label) pairs of [N2] is exactly
-    the image, under [ni_map], of that of [N1], and likewise for links and
-    wires. This pins down multiplicities and forbids extra or missing links or
-    wires, which is what makes [net_iso] a genuine equivalence on well-formed
-    nets (see [net_iso_reflexive], [net_iso_symmetric], [net_iso_transitive])
-    and what lets a well-formed source yield a well-formed target
+    The clauses are [Permutation]s of the agent and link lists, not pointwise
+    statements: the multiset of (id, label) pairs of [N2] is exactly the image,
+    under [ni_map], of that of [N1], and likewise for links. This pins down
+    multiplicities and forbids extra or missing links, which is what makes
+    [net_iso] a genuine equivalence on well-formed nets (see
+    [net_iso_reflexive], [net_iso_symmetric], [net_iso_transitive]) and what
+    lets a well-formed source yield a well-formed target
     ([net_iso_pres_wf]).
 
-    [ni_inj] requires [ni_map] to be injective on the ids of [N1] — agent ids
-    AND wire-ends ([is_id]), not just agent ids. This is essential: wire-ends
-    live in the same [nat] id-space as agent ids, so a map that is injective on
-    agent ids alone could still identify a wire-end with an agent id (or two
-    wire-ends with each other), which would break symmetry and
-    well-formedness-preservation. Stating injectivity on [is_id] rules out both
-    counterexamples.
-
-    [ni_wires] mirrors [ni_links]: it applies [ni_map] to both ends of each
-    wire. There is no re-canonicalization — the wire-ends are renamed by the
-    same map that renames agent-ids, which is what lets [raw_splice] (A3) be a
-    [net_iso]-congruence (N's wires kept, the RHS's wires freshened). *)
+    [ni_inj] requires [ni_map] to be injective on the agent ids of [N1]
+    ([has_agent]). This is essential: a map that is not injective on agent ids
+    could identify two agents, which would break symmetry and
+    well-formedness-preservation. *)
 Record net_iso (A : Type) (Ar : A -> nat) (N1 N2 : Net A) := mkNetIso {
   ni_map : nat -> nat;
   ni_agents : Permutation
                 (map (fun p => (ni_map (fst p), snd p)) (nt_agents N1))
                 (nt_agents N2);
   ni_inj : forall a1 a2,
-    is_id A N1 a1 -> is_id A N1 a2
+    has_agent A N1 a1 -> has_agent A N1 a2
     -> ni_map a1 = ni_map a2 -> a1 = a2;
   ni_links : Permutation
                (map (fun l => ((ni_map (fst (fst l)), snd (fst l)),
                                (ni_map (fst (snd l)), snd (snd l))))
                    (nt_links N1))
-               (nt_links N2);
-  ni_wires : Permutation
-               (map (fun p : nat * nat => (ni_map (fst p), ni_map (snd p))) (nt_wires N1))
-               (nt_wires N2)
+               (nt_links N2)
 }.
 
 (* The parameters [A], [Ar], [N1], [N2] are recoverable from a [net_iso]
    proof, so make them implicit in the projections: [ni_map H], [ni_agents H],
-   [ni_inj H], [ni_links H] and [ni_wires H] read naturally. *)
+   [ni_inj H] and [ni_links H] read naturally. *)
 Arguments ni_map {A Ar N1 N2} _.
 Arguments ni_agents {A Ar N1 N2} _.
 Arguments ni_inj {A Ar N1 N2} _.
 Arguments ni_links {A Ar N1 N2} _.
-Arguments ni_wires {A Ar N1 N2} _.
-Arguments mkNetIso {A Ar N1 N2} _ _ _ _ _.
+Arguments mkNetIso {A Ar N1 N2} _ _ _ _.
 
 (**************************************************************************)
 (** ** List and lookup facts used by the isomorphism *)
@@ -1088,41 +876,6 @@ Proof.
   exact Hp.
 Qed.
 
-(** Ids of [N1] are carried to ids of [N2] by [ni_map]: an agent goes to an
-    agent ([net_iso_agent_fwd]) and a wire-end goes to a wire-end (its wire is
-    carried along by [ni_wires]). This is the [is_id]-level forward direction
-    that the inverse-map machinery ([net_iso_inv_map]) needs. *)
-Lemma net_iso_id_fwd (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
-      (H : net_iso A Ar N1 N2) (a : nat) :
-  is_id A N1 a -> is_id A N2 (ni_map H a).
-Proof.
-  intros Hid.
-  set (f := ni_map H).
-  set (wiresf := fun p : nat * nat => (f (fst p), f (snd p))).
-  unfold is_id in Hid.
-  destruct Hid as [Ha|Hwe].
-  - (* a is an agent of N1. *)
-    left.
-    exact (net_iso_agent_fwd A Ar N1 N2 H a Ha).
-  - (* a is a wire-end of N1: its wire is carried to a wire of N2 by ni_wires. *)
-    right.
-    unfold is_wire_end in Hwe.
-    destruct Hwe as [b Hwe].
-    destruct Hwe as [Hwe|Hwe].
-    + (* In (a, b) (nt_wires N1): (f a, f b) is a wire of N2. *)
-      exists (f b).
-      left.
-      apply (Permutation_in _ (ni_wires H)).
-      apply (In_map wiresf (nt_wires N1) (a, b)).
-      exact Hwe.
-    + (* In (b, a) (nt_wires N1): (f b, f a) is a wire of N2. *)
-      exists (f b).
-      right.
-      apply (Permutation_in _ (ni_wires H)).
-      apply (In_map wiresf (nt_wires N1) (b, a)).
-      exact Hwe.
-Qed.
-
 (** Every agent of [N2] is the image, under [ni_map], of an agent of [N1]
     (unique, by [ni_inj]). Together with [net_iso_agent_fwd], [ni_map] is a
     bijection between the agent sets. *)
@@ -1149,58 +902,6 @@ Proof.
   - exact Hf.
 Qed.
 
-(** Every id of [N2] is the image, under [ni_map], of an id of [N1]: an agent
-    is pulled back by [net_iso_surj] and a wire-end is pulled back by reversing
-    [ni_wires] (the wire of [N2] is the image of a wire of [N1]). This is the
-    [is_id]-level surjectivity that the inverse-map machinery
-    ([net_iso_inv_map]) needs. *)
-Lemma net_iso_id_surj (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
-      (H : net_iso A Ar N1 N2) (b : nat) :
-  is_id A N2 b -> exists a, is_id A N1 a /\ ni_map H a = b.
-Proof.
-  intros Hid.
-  set (f := ni_map H).
-  set (wiresf := fun p : nat * nat => (f (fst p), f (snd p))).
-  unfold is_id in Hid.
-  destruct Hid as [Hb|Hwe].
-  - (* b is an agent of N2: pull back by the agent surjectivity. *)
-    destruct (net_iso_surj A Ar N1 N2 H b Hb) as [a [Ha Hfa]].
-    exists a.
-    split.
-    + left. exact Ha.
-    + exact Hfa.
-  - (* b is a wire-end of N2: pull its wire back to a wire of N1. *)
-    unfold is_wire_end in Hwe.
-    destruct Hwe as [c Hwe].
-    destruct Hwe as [Hwe|Hwe].
-    + (* In (b, c) (nt_wires N2): (b, c) is the image of a wire (a, a') of N1
-         with f a = b. *)
-      apply (Permutation_in _ (Permutation_sym (ni_wires H))) in Hwe.
-      apply In_map_inv in Hwe as [w [Hw Hwe']].
-      destruct w as [a a'].
-      assert (Hfa : f a = b). { exact (f_equal fst Hwe'). }
-      exists a.
-      split.
-      * right.
-        exists a'.
-        left.
-        exact Hw.
-      * exact Hfa.
-    + (* In (c, b) (nt_wires N2): (c, b) is the image of a wire (a, a') of N1
-         with f a' = b. *)
-      apply (Permutation_in _ (Permutation_sym (ni_wires H))) in Hwe.
-      apply In_map_inv in Hwe as [w [Hw Hwe']].
-      destruct w as [a a'].
-      assert (Hfa' : f a' = b). { exact (f_equal snd Hwe'). }
-      exists a'.
-      split.
-      * right.
-        exists a.
-        right.
-        exact Hw.
-      * exact Hfa'.
-Qed.
-
 (**************************************************************************)
 (** ** The inverse of an isomorphism map *)
 
@@ -1209,26 +910,6 @@ Qed.
     inverse of an isomorphism map outside the agent sets. *)
 Definition max_agent_id (A : Type) (N : Net A) : nat :=
   list_max (map fst (nt_agents N)).
-
-(** The largest wire-end id occurring in [N]'s wire list. [list_max nil = 0],
-    so a wire-free net has [max_wire_end = 0]. Together with [max_agent_id] it
-    bounds ALL of [N]'s ids (agent ids AND wire-ends): wire-ends live in the
-    same [nat] id-space as agent ids and may exceed [max_agent_id N], so any
-    quantity that must range over every id of [N] (freshening, the
-    join-isomorphism boundaries) must take the [max] of the two. *)
-Definition max_wire_end (A : Type) (N : Net A) : nat :=
-  list_max (wire_ends A N).
-
-(** The largest id of [N] over ALL of its ids — agent ids AND wire-ends. This
-    is the bound that freshening ([fresh_id] in [Rewrite]) and the
-    join-isomorphism boundaries must use: a freshened id must avoid every id of
-    [N], and the identity range of a join isomorphism must cover every id of
-    [N] (including carried wire-ends that may lie in
-    [(max_agent_id N, max_id N]]). For a wire-free net [max_id = max_agent_id]
-    ([max_id_wirefree]), which is what makes the [max_id] migration
-    behaviour-preserving on the current wire-free codebase. *)
-Definition max_id (A : Type) (N : Net A) : nat :=
-  max (max_agent_id A N) (max_wire_end A N).
 
 (** Transitivity of [<=] on [nat]. *)
 Lemma nat_le_trans (a b c : nat) : a <= b -> b <= c -> a <= c.
@@ -1262,103 +943,33 @@ Proof.
   exfalso. lia.
 Qed.
 
-(** [max_agent_id A N <= max_id A N]: the agent-id bound is the left argument
-    of the [max] in [max_id]. *)
-Lemma max_agent_id_le_max_id (A : Type) (N : Net A) :
-  max_agent_id A N <= max_id A N.
-Proof.
-  unfold max_id. apply Nat.le_max_l.
-Qed.
-
-(** [max_wire_end A N <= max_id A N]: the wire-end bound is the right argument
-    of the [max] in [max_id]. *)
-Lemma max_wire_end_le_max_id (A : Type) (N : Net A) :
-  max_wire_end A N <= max_id A N.
-Proof.
-  unfold max_id. apply Nat.le_max_r.
-Qed.
-
-(** For a wire-free net, [max_id = max_agent_id]: [max_wire_end = list_max nil
-    = 0 <= max_agent_id], so the [max] collapses to [max_agent_id]. This is the
-    no-op fact that makes the [max_id] migration behaviour-preserving on the
-    current (wire-free) codebase. *)
-Lemma max_id_wirefree (A : Type) (N : Net A) :
-  nt_wires N = nil -> max_id A N = max_agent_id A N.
-Proof.
-  intros Hnil.
-  unfold max_id, max_wire_end, wire_ends.
-  rewrite Hnil.
-  change (list_max (concat (map (fun p : nat * nat => fst p :: snd p :: nil) nil))) with 0.
-  lia.
-Qed.
-
-(** Every agent id of [N] is [<= max_id A N]: agent ids are
-    [<= max_agent_id A N <= max_id A N]. *)
-Lemma agent_id_le_max_id (A : Type) (N : Net A) (a : nat) :
-  has_agent A N a -> a <= max_id A N.
+(** Every agent id of [N] is [<= max_agent_id A N]: agent ids are elements of
+    the agent-id list, and [list_max] bounds every element of its list. This is
+    the bound that freshening ([fresh_id] in [Rewrite]) and the
+    join-isomorphism boundaries use: a freshened id must avoid every agent id
+    of [N], and the identity range of a join isomorphism must cover every agent
+    id of [N]. *)
+Lemma agent_id_le_max_agent_id (A : Type) (N : Net A) (a : nat) :
+  has_agent A N a -> a <= max_agent_id A N.
 Proof.
   intros Ha.
   apply (proj1 (has_agent_In A N a)) in Ha.
-  specialize (list_max_upper_bound (map fst (nt_agents N)) a Ha) as Hle.
-  unfold max_agent_id in Hle.
-  apply (nat_le_trans a (max_agent_id A N) (max_id A N)).
-  - exact Hle.
-  - exact (max_agent_id_le_max_id A N).
+  unfold max_agent_id.
+  apply (list_max_upper_bound (map fst (nt_agents N)) a Ha).
 Qed.
 
-(** Every wire-end of [N] is [<= max_id A N]: wire-ends are
-    [<= max_wire_end A N <= max_id A N]. Together with [agent_id_le_max_id]
-    this says [max_id A N] bounds every id of [N] (the [is_id] predicate). *)
-Lemma wire_end_le_max_id (A : Type) (N : Net A) (a : nat) :
-  is_wire_end A N a -> a <= max_id A N.
-Proof.
-  intros Hwe.
-  unfold is_wire_end in Hwe.
-  destruct Hwe as [b Hb].
-  destruct Hb as [Hb|Hb].
-  - (* [In (a, b) (nt_wires N)]: [a] is the first end of wire [(a, b)]. *)
-    assert (Hin : In a (wire_ends A N)).
-    { unfold wire_ends.
-      apply (proj2 (in_concat (map (fun p : nat * nat => fst p :: snd p :: nil) (nt_wires N)) a)).
-      exists (a :: b :: nil).
-      split.
-      + exact (In_map (fun p : nat * nat => fst p :: snd p :: nil) (nt_wires N) (a, b) Hb).
-      + left. reflexivity. }
-    specialize (list_max_upper_bound (wire_ends A N) a Hin) as Hle.
-    unfold max_wire_end in Hle.
-    apply (nat_le_trans a (max_wire_end A N) (max_id A N)).
-    * exact Hle.
-    * exact (max_wire_end_le_max_id A N).
-  - (* [In (b, a) (nt_wires N)]: [a] is the second end of wire [(b, a)]. *)
-    assert (Hin : In a (wire_ends A N)).
-    { unfold wire_ends.
-      apply (proj2 (in_concat (map (fun p : nat * nat => fst p :: snd p :: nil) (nt_wires N)) a)).
-      exists (b :: a :: nil).
-      split.
-      + exact (In_map (fun p : nat * nat => fst p :: snd p :: nil) (nt_wires N) (b, a) Hb).
-      + right. left. reflexivity. }
-    specialize (list_max_upper_bound (wire_ends A N) a Hin) as Hle.
-    unfold max_wire_end in Hle.
-    apply (nat_le_trans a (max_wire_end A N) (max_id A N)).
-    * exact Hle.
-    * exact (max_wire_end_le_max_id A N).
-Qed.
-
-(** For [b] an id of [N2], the preimage of [b] under [f] in [N1]'s id set
-    exists and is unique. The statement is for [is_id] (agent ids and
-    wire-ends), not [has_agent] alone: the inverse of an isomorphism map must
-    invert on the whole id set, and wire-ends live in the same [nat] id-space
-    as agent ids. *)
+(** For [b] an agent id of [N2], the preimage of [b] under [f] in [N1]'s
+    agent-id set exists and is unique. *)
 Lemma net_iso_preimage_unique (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
       (f : nat -> nat)
-      (Hfwd : forall a, is_id A N1 a -> is_id A N2 (f a))
+      (Hfwd : forall a, has_agent A N1 a -> has_agent A N2 (f a))
       (Hinje : forall a1 a2,
-                 is_id A N1 a1 -> is_id A N1 a2
+                 has_agent A N1 a1 -> has_agent A N1 a2
                  -> f a1 = f a2 -> a1 = a2)
       (Hsurj : forall b,
-                 is_id A N2 b -> exists a, is_id A N1 a /\ f a = b)
-      (b : nat) (Hb : is_id A N2 b) :
-  exists! a, is_id A N1 a /\ f a = b.
+                 has_agent A N2 b -> exists a, has_agent A N1 a /\ f a = b)
+      (b : nat) (Hb : has_agent A N2 b) :
+  exists! a, has_agent A N1 a /\ f a = b.
 Proof.
   destruct (Hsurj b Hb) as [a0 [Ha0 Hf0]].
   refine (ex_intro _ a0 _).
@@ -1370,49 +981,47 @@ Proof.
     exact (Hinje a1 a0 Ha1 Ha0 (eq_trans Hf1 (eq_sym Hf0))).
 Qed.
 
-(** The inverse of an isomorphism map [f] between the id sets of [N1] and
-    [N2]: for [b] an id of [N2], the unique id [a] of [N1] with [f a = b]; for
-    [b] outside [N2]'s id set, an id outside [N1]'s id set (so the result still
-    respects the id sets). The statement is for [is_id] (agent ids and
-    wire-ends), not [has_agent] alone — a renaming is a bijection on all of the
-    net's ids, and the definite description is keyed on [is_id A N2 b]. The
+(** The inverse of an isomorphism map [f] between the agent-id sets of [N1]
+    and [N2]: for [b] an agent id of [N2], the unique agent id [a] of [N1]
+    with [f a = b]; for [b] outside [N2]'s agent-id set, an id outside
+    [N1]'s agent-id set (so the result still respects the agent-id sets). The
     case split uses [excluded_middle_informative] (a [Type]-valued sum) rather
     than [classic] ([Prop]-valued), because the result is a [nat] and [Prop]
     cannot be eliminated to build one. *)
 Definition net_iso_inv_map (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
       (f : nat -> nat)
-      (Hfwd : forall a, is_id A N1 a -> is_id A N2 (f a))
+      (Hfwd : forall a, has_agent A N1 a -> has_agent A N2 (f a))
       (Hinje : forall a1 a2,
-                 is_id A N1 a1 -> is_id A N1 a2
+                 has_agent A N1 a1 -> has_agent A N1 a2
                  -> f a1 = f a2 -> a1 = a2)
       (Hsurj : forall b,
-                 is_id A N2 b -> exists a, is_id A N1 a /\ f a = b)
+                 has_agent A N2 b -> exists a, has_agent A N1 a /\ f a = b)
       (b : nat) : nat :=
-  match excluded_middle_informative (is_id A N2 b) with
+  match excluded_middle_informative (has_agent A N2 b) with
   | left Hb =>
     proj1_sig (constructive_definite_description
-               (fun a => is_id A N1 a /\ f a = b)
+               (fun a => has_agent A N1 a /\ f a = b)
                (net_iso_preimage_unique A Ar N1 N2 f Hfwd Hinje Hsurj b Hb))
   | right _ =>
     max_agent_id A N1 + 1
   end.
 
-(** On ids of [N2], the inverse map lands in [N1]'s id set and [f] restores
-    [b]. Stated for [is_id] (agent ids and wire-ends), not [has_agent] alone. *)
+(** On agent ids of [N2], the inverse map lands in [N1]'s agent-id set and
+    [f] restores [b]. *)
 Lemma net_iso_inv_map_spec (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
       (f : nat -> nat)
-      (Hfwd : forall a, is_id A N1 a -> is_id A N2 (f a))
+      (Hfwd : forall a, has_agent A N1 a -> has_agent A N2 (f a))
       (Hinje : forall a1 a2,
-                 is_id A N1 a1 -> is_id A N1 a2
+                 has_agent A N1 a1 -> has_agent A N1 a2
                  -> f a1 = f a2 -> a1 = a2)
       (Hsurj : forall b,
-                 is_id A N2 b -> exists a, is_id A N1 a /\ f a = b)
-      (b : nat) (Hb : is_id A N2 b) :
-  is_id A N1 (net_iso_inv_map A Ar N1 N2 f Hfwd Hinje Hsurj b)
+                 has_agent A N2 b -> exists a, has_agent A N1 a /\ f a = b)
+      (b : nat) (Hb : has_agent A N2 b) :
+  has_agent A N1 (net_iso_inv_map A Ar N1 N2 f Hfwd Hinje Hsurj b)
   /\ f (net_iso_inv_map A Ar N1 N2 f Hfwd Hinje Hsurj b) = b.
 Proof.
   unfold net_iso_inv_map.
-  destruct (excluded_middle_informative (is_id A N2 b)) as [Hb'|Hb'].
+  destruct (excluded_middle_informative (has_agent A N2 b)) as [Hb'|Hb'].
   - exact (proj2_sig (constructive_definite_description _
          (net_iso_preimage_unique A Ar N1 N2 f Hfwd Hinje Hsurj b Hb'))).
   - exfalso. apply Hb'. exact Hb.
@@ -1425,7 +1034,7 @@ Qed.
 Lemma net_iso_reflexive (A : Type) (Ar : A -> nat) (N : Net A) :
   net_iso A Ar N N.
 Proof.
-  refine (mkNetIso (fun a : nat => a) _ _ _ _).
+  refine (mkNetIso (fun a : nat => a) _ _ _).
   - simpl.
     assert (Heq : map (fun p : nat * A => (fst p, snd p)) (nt_agents N)
                    = nt_agents N).
@@ -1443,13 +1052,6 @@ Proof.
                    (nt_links N) = nt_links N).
     { apply map_id_on_elements.
       intros l _. destruct l as [[a p] [b q]]. reflexivity. }
-    rewrite Heq. apply Permutation_refl.
-  - (* ni_wires: the identity map on pairs, so the wire list is unchanged. *)
-    simpl.
-    assert (Heq : map (fun p : nat * nat => (fst p, snd p)) (nt_wires N)
-                   = nt_wires N).
-    { apply map_id_on_elements.
-      intros w _. destruct w as [a b]. reflexivity. }
     rewrite Heq. apply Permutation_refl.
 Qed.
 
@@ -1470,10 +1072,7 @@ Proof.
   set (imgfg := fun l : (nat * nat) * (nat * nat) =>
                   ((g (f (fst (fst l))), snd (fst l)),
                    (g (f (fst (snd l))), snd (snd l)))).
-  set (wiresf := fun p : nat * nat => (f (fst p), f (snd p))).
-  set (wiresg := fun p : nat * nat => (g (fst p), g (snd p))).
-  set (wiresfg := fun p : nat * nat => (g (f (fst p)), g (f (snd p)))).
-  refine (mkNetIso (fun a => g (f a)) _ _ _ _).
+  refine (mkNetIso (fun a => g (f a)) _ _ _).
   - (* ni_agents *)
     change (Permutation (map mapfg (nt_agents N1)) (nt_agents N3)).
     assert (Heq : map mapfg (nt_agents N1) = map mapg (map mapf (nt_agents N1))).
@@ -1482,14 +1081,14 @@ Proof.
     rewrite Heq.
     apply (Permutation_trans (Permutation_map mapg (ni_agents H12))
                              (ni_agents H23)).
-  - (* ni_inj: on ids (agents and wire-ends). [f] is injective on N1's ids by
-        [ni_inj H12]; [g] is injective on N2's ids by [ni_inj H23], and [f]
-        carries N1's ids to N2's ids by [net_iso_id_fwd]. *)
+  - (* ni_inj: on agent ids. [f] is injective on N1's agent ids by
+        [ni_inj H12]; [g] is injective on N2's agent ids by [ni_inj H23], and
+        [f] carries N1's agent ids to N2's agent ids by [net_iso_agent_fwd]. *)
     intros a1 a2 Ha1 Ha2 Heq.
     apply (ni_inj H12 a1 a2 Ha1 Ha2).
     apply (ni_inj H23 (f a1) (f a2)
-           (net_iso_id_fwd A Ar N1 N2 H12 a1 Ha1)
-           (net_iso_id_fwd A Ar N1 N2 H12 a2 Ha2)) in Heq.
+           (net_iso_agent_fwd A Ar N1 N2 H12 a1 Ha1)
+           (net_iso_agent_fwd A Ar N1 N2 H12 a2 Ha2)) in Heq.
     exact Heq.
   - (* ni_links *)
     change (Permutation (map imgfg (nt_links N1)) (nt_links N3)).
@@ -1499,14 +1098,6 @@ Proof.
     rewrite Heq.
     apply (Permutation_trans (Permutation_map imgg (ni_links H12))
                              (ni_links H23)).
-  - (* ni_wires: compose the two wire permutations, mirroring ni_links. *)
-    change (Permutation (map wiresfg (nt_wires N1)) (nt_wires N3)).
-    assert (Heq : map wiresfg (nt_wires N1) = map wiresg (map wiresf (nt_wires N1))).
-    { rewrite (map_comp wiresg wiresf (nt_wires N1)).
-      f_equal. }
-    rewrite Heq.
-    apply (Permutation_trans (Permutation_map wiresg (ni_wires H12))
-                             (ni_wires H23)).
 Qed.
 
 (** [net_iso] is symmetric on well-formed sources: the inverse of the
@@ -1519,11 +1110,11 @@ Lemma net_iso_symmetric (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
   net_iso A Ar N2 N1.
 Proof.
   set (f := ni_map H).
-  (* The inverse map [g] inverts [f] on the whole id set (agents and wire-ends):
-     the forward/surjectivity premises are the [is_id]-level ones, and the
-     injectivity premise is the strengthened [ni_inj H]. *)
-  set (Hfwd := fun a : nat => net_iso_id_fwd A Ar N1 N2 H a).
-  set (Hsurj := fun b : nat => net_iso_id_surj A Ar N1 N2 H b).
+  (* The inverse map [g] inverts [f] on the agent-id sets: the
+     forward/surjectivity premises are the agent-level ones, and the
+     injectivity premise is [ni_inj H]. *)
+  set (Hfwd := fun a : nat => net_iso_agent_fwd A Ar N1 N2 H a).
+  set (Hsurj := fun b : nat => net_iso_surj A Ar N1 N2 H b).
   set (g := net_iso_inv_map A Ar N1 N2 f Hfwd (ni_inj H) Hsurj).
   set (agf := fun p : nat * A => (f (fst p), snd p)).
   set (agg := fun p : nat * A => (g (fst p), snd p)).
@@ -1531,9 +1122,7 @@ Proof.
                  ((f (fst (fst l)), snd (fst l)), (f (fst (snd l)), snd (snd l)))).
   set (imgg := fun l : (nat * nat) * (nat * nat) =>
                  ((g (fst (fst l)), snd (fst l)), (g (fst (snd l)), snd (snd l)))).
-  set (wiresf := fun p : nat * nat => (f (fst p), f (snd p))).
-  set (wiresg := fun p : nat * nat => (g (fst p), g (snd p))).
-  refine (mkNetIso g _ _ _ _).
+  refine (mkNetIso g _ _ _).
   - (* ni_agents: Permutation (map agg (nt_agents N2)) (nt_agents N1) *)
     assert (Hcomp : forall p, In p (nt_agents N1) -> (g (f (fst p)), snd p) = p).
     { intros p Hp.
@@ -1545,11 +1134,11 @@ Proof.
         exact Hp. }
       assert (Hfa : has_agent A N2 (f a)).
       { exact (net_iso_agent_fwd A Ar N1 N2 H a Ha). }
-      pose proof (net_iso_inv_map_spec A Ar N1 N2 f Hfwd (ni_inj H) Hsurj (f a) (or_introl Hfa)) as Hspec.
+      pose proof (net_iso_inv_map_spec A Ar N1 N2 f Hfwd (ni_inj H) Hsurj (f a) Hfa) as Hspec.
       assert (Hga : g (f a) = a).
       { apply (ni_inj H (g (f a)) a).
         - exact (proj1 Hspec).
-        - left. exact Ha.
+        - exact Ha.
         - exact (proj2 Hspec). }
       f_equal. exact Hga. }
     change (Permutation (map agg (nt_agents N2)) (nt_agents N1)).
@@ -1575,17 +1164,17 @@ Proof.
       { exact (net_iso_agent_fwd A Ar N1 N2 H a Ha). }
       assert (Hfb : has_agent A N2 (f b)).
       { exact (net_iso_agent_fwd A Ar N1 N2 H b Hb). }
-      pose proof (net_iso_inv_map_spec A Ar N1 N2 f Hfwd (ni_inj H) Hsurj (f a) (or_introl Hfa)) as Hsa.
-      pose proof (net_iso_inv_map_spec A Ar N1 N2 f Hfwd (ni_inj H) Hsurj (f b) (or_introl Hfb)) as Hsb.
+      pose proof (net_iso_inv_map_spec A Ar N1 N2 f Hfwd (ni_inj H) Hsurj (f a) Hfa) as Hsa.
+      pose proof (net_iso_inv_map_spec A Ar N1 N2 f Hfwd (ni_inj H) Hsurj (f b) Hfb) as Hsb.
       assert (Hga : g (f a) = a).
       { apply (ni_inj H (g (f a)) a).
         - exact (proj1 Hsa).
-        - left. exact Ha.
+        - exact Ha.
         - exact (proj2 Hsa). }
       assert (Hgb : g (f b) = b).
       { apply (ni_inj H (g (f b)) b).
         - exact (proj1 Hsb).
-        - left. exact Hb.
+        - exact Hb.
         - exact (proj2 Hsb). }
       assert (H1 : (g (f a), p) = (a, p)).
       { f_equal. exact Hga. }
@@ -1602,48 +1191,6 @@ Proof.
       intros l Hl. exact (Hcomp l Hl). }
     rewrite <- Hmc.
     exact (Permutation_sym (Permutation_map imgg (ni_links H))).
-  - (* ni_wires: Permutation (map wiresg (nt_wires N2)) (nt_wires N1).
-       Mirror the ni_links argument: show wiresg (wiresf w) = w for each wire
-       w of N1, i.e. g (f a) = a and g (f b) = b for the wire-ends a, b. This
-       goes through by the same g o f = id argument as links/agents, now on
-       [is_id]: for a wire-end a of N1, g (f a) = a by [net_iso_inv_map_spec]
-       (stated for [is_id]) and the strengthened [ni_inj H]. *)
-    change (Permutation (map wiresg (nt_wires N2)) (nt_wires N1)).
-    assert (Hcomp : forall w, In w (nt_wires N1) -> wiresg (wiresf w) = w).
-    { intros w Hw.
-      destruct w as [a b].
-      change ((g (f a), g (f b)) = (a, b)).
-      f_equal.
-      + (* g (f a) = a: a is a wire-end of N1. *)
-        assert (Hwe_a : is_wire_end A N1 a).
-        { exists b. left. exact Hw. }
-        assert (Hid_fa : is_id A N2 (f a)).
-        { exact (net_iso_id_fwd A Ar N1 N2 H a (or_intror Hwe_a)). }
-        pose proof (net_iso_inv_map_spec A Ar N1 N2 f Hfwd (ni_inj H) Hsurj (f a) Hid_fa) as Hspec.
-        assert (Hga : g (f a) = a).
-        { apply (ni_inj H (g (f a)) a).
-          - exact (proj1 Hspec).
-          - right. exact Hwe_a.
-          - exact (proj2 Hspec). }
-        exact Hga.
-      + (* g (f b) = b: b is a wire-end of N1. *)
-        assert (Hwe_b : is_wire_end A N1 b).
-        { exists a. right. exact Hw. }
-        assert (Hid_fb : is_id A N2 (f b)).
-        { exact (net_iso_id_fwd A Ar N1 N2 H b (or_intror Hwe_b)). }
-        pose proof (net_iso_inv_map_spec A Ar N1 N2 f Hfwd (ni_inj H) Hsurj (f b) Hid_fb) as Hspec.
-        assert (Hgb : g (f b) = b).
-        { apply (ni_inj H (g (f b)) b).
-          - exact (proj1 Hspec).
-          - right. exact Hwe_b.
-          - exact (proj2 Hspec). }
-        exact Hgb. }
-    assert (Hmc : map wiresg (map wiresf (nt_wires N1)) = nt_wires N1).
-    { rewrite (map_comp wiresg wiresf (nt_wires N1)).
-      apply map_id_on_elements.
-      intros w Hw. exact (Hcomp w Hw). }
-    rewrite <- Hmc.
-    exact (Permutation_sym (Permutation_map wiresg (ni_wires H))).
 Qed.
 
 (**************************************************************************)
@@ -1689,14 +1236,12 @@ Definition net_iso_on_wfnet (A : Type) (Ar : A -> nat) (N1 N2 : WfNet A Ar) : Pr
     Permutation (map (fun p => (f (fst p), snd p)) (nt_agents (wfn_net N1)))
                 (nt_agents (wfn_net N2))
     /\ (forall a1 a2,
-         is_id A (wfn_net N1) a1 -> is_id A (wfn_net N1) a2
+         has_agent A (wfn_net N1) a1 -> has_agent A (wfn_net N1) a2
          -> f a1 = f a2 -> a1 = a2)
     /\ Permutation (map (fun l => ((f (fst (fst l)), snd (fst l)),
                                    (f (fst (snd l)), snd (snd l))))
                       (nt_links (wfn_net N1)))
-                  (nt_links (wfn_net N2))
-    /\ Permutation (map (fun p : nat * nat => (f (fst p), f (snd p))) (nt_wires (wfn_net N1)))
-                  (nt_wires (wfn_net N2)).
+                  (nt_links (wfn_net N2)).
 
 (** The record form implies the [Prop] form: the witness map is [ni_map]. *)
 Lemma net_iso_to_on_wfnet (A : Type) (Ar : A -> nat) (N1 N2 : WfNet A Ar)
@@ -1708,9 +1253,7 @@ Proof.
   - exact (ni_agents H).
   - split.
     + exact (ni_inj H).
-    + split.
-      * exact (ni_links H).
-      * exact (ni_wires H).
+    + exact (ni_links H).
 Qed.
 
 (** The [Equivalence] instance for [net_iso_on_wfnet]: [net_iso] is
@@ -1727,32 +1270,29 @@ Proof.
        [net_iso_symmetric] (which needs the source well-formed). The goal is
        [Prop], so destructing the existential is a legal elimination. *)
     intros N1 N2 H.
-    destruct H as [f [Ha [Hi [Hl Hw]]]].
+    destruct H as [f [Ha [Hi Hl]]].
     assert (Hrec : net_iso A Ar (wfn_net N1) (wfn_net N2)).
-    { refine (mkNetIso f _ _ _ _).
+    { refine (mkNetIso f _ _ _).
       - exact Ha.
       - exact Hi.
-      - exact Hl.
-      - exact Hw. }
+      - exact Hl. }
     apply (net_iso_to_on_wfnet A Ar N2 N1).
     apply (net_iso_symmetric A Ar (wfn_net N1) (wfn_net N2) Hrec).
     exact (wfn_well_formed N1).
   - (* transitive: unpack both witness maps and rebuild both records. *)
     intros N1 N2 N3 H12 H23.
-    destruct H12 as [f12 [Ha12 [Hi12 [Hl12 Hw12]]]].
-    destruct H23 as [f23 [Ha23 [Hi23 [Hl23 Hw23]]]].
+    destruct H12 as [f12 [Ha12 [Hi12 Hl12]]].
+    destruct H23 as [f23 [Ha23 [Hi23 Hl23]]].
     assert (Hrec12 : net_iso A Ar (wfn_net N1) (wfn_net N2)).
-    { refine (mkNetIso f12 _ _ _ _).
+    { refine (mkNetIso f12 _ _ _).
       - exact Ha12.
       - exact Hi12.
-      - exact Hl12.
-      - exact Hw12. }
+      - exact Hl12. }
     assert (Hrec23 : net_iso A Ar (wfn_net N2) (wfn_net N3)).
-    { refine (mkNetIso f23 _ _ _ _).
+    { refine (mkNetIso f23 _ _ _).
       - exact Ha23.
       - exact Hi23.
-      - exact Hl23.
-      - exact Hw23. }
+      - exact Hl23. }
     apply (net_iso_to_on_wfnet A Ar N1 N3).
     apply (net_iso_transitive A Ar (wfn_net N1) (wfn_net N2) (wfn_net N3)
            Hrec12 Hrec23).
@@ -1802,9 +1342,9 @@ Proof.
       apply (In_map fst (nt_agents N1) (a2, la2)).
       exact Hp2. }
     assert (Heq1 : a1 = a).
-    { exact (ni_inj H a1 a (or_introl Ha1) (or_introl Ha) Hf1a). }
+    { exact (ni_inj H a1 a Ha1 Ha Hf1a). }
     assert (Heq2 : a2 = a).
-    { exact (ni_inj H a2 a (or_introl Ha2) (or_introl Ha) Hf2a). }
+    { exact (ni_inj H a2 a Ha2 Ha Hf2a). }
     subst a1 a2.
     exact (wf_ids_functional Hwf a la1 la2 Hp1 Hp2).
   - (* Hlook : agent_label N1 a = None: impossible, [a] is an agent of [N1]. *)
@@ -1866,7 +1406,7 @@ Proof.
       assert (Ha1 : has_agent A N1 a1).
       { destruct (wf_links Hwf a1 b1 p1 q1 Hl1) as [Ha1 _]. exact Ha1. }
       assert (Heq : a = a1).
-      { exact (ni_inj H a a1 (or_introl Ha) (or_introl Ha1) (eq_sym Hfa)). }
+      { exact (ni_inj H a a1 Ha Ha1 (eq_sym Hfa)). }
       exists ((a1, p1), (b1, q1)).
       split.
       + exact Hl1.
@@ -1879,7 +1419,7 @@ Proof.
       assert (Hb1 : has_agent A N1 b1).
       { destruct (wf_links Hwf a1 b1 p1 q1 Hl1) as [_ [Hb1 _]]. exact Hb1. }
       assert (Heq : a = b1).
-      { exact (ni_inj H a b1 (or_introl Ha) (or_introl Hb1) (eq_sym Hfa)). }
+      { exact (ni_inj H a b1 Ha Hb1 (eq_sym Hfa)). }
       exists ((a1, p1), (b1, q1)).
       split.
       + exact Hl1.
@@ -1947,7 +1487,7 @@ Proof.
   set (imgf := fun l : (nat * nat) * (nat * nat) =>
                  ((f (fst (fst l)), snd (fst l)),
                   (f (fst (snd l)), snd (snd l)))).
-  refine (mkWellFormed A Ar N2 _ _ _ _ _).
+  refine (mkWellFormed A Ar N2 _ _ _ _).
   - (* wf_ids: NoDup (map fst (nt_agents N2)) *)
     assert (Hperm : Permutation (map (fun p : nat * A => f (fst p)) (nt_agents N1))
                                  (map fst (nt_agents N2))).
@@ -1964,7 +1504,7 @@ Proof.
       { apply (proj2 (has_agent_In A N1 x)). exact Hx. }
       assert (Hay : has_agent A N1 y).
       { apply (proj2 (has_agent_In A N1 y)). exact Hy. }
-      exact (ni_inj H x y (or_introl Hax) (or_introl Hay) Hf).
+      exact (ni_inj H x y Hax Hay Hf).
     + exact (wf_ids Hwf).
   - (* wf_links *)
     intros a b p q Hl.
@@ -2024,7 +1564,7 @@ Proof.
       injection Heq as Hfa Hpa.
       subst p2.
       assert (Heq' : a1 = a2).
-      { exact (ni_inj H a1 a2 (or_introl Ha1) (or_introl Ha2) Hfa). }
+      { exact (ni_inj H a1 a2 Ha1 Ha2 Hfa). }
       subst a2.
       exfalso.
       apply (wf_ports Hwf (a1, p1) ((a1, p1), (b1, q1)) ((a1, p1), (b2, q2))
@@ -2038,7 +1578,7 @@ Proof.
       injection Heq as Hfa Hpa.
       subst q2.
       assert (Heq' : a1 = b2).
-      { exact (ni_inj H a1 b2 (or_introl Ha1) (or_introl Hb2) Hfa). }
+      { exact (ni_inj H a1 b2 Ha1 Hb2 Hfa). }
       subst b2.
       exfalso.
       apply (wf_ports Hwf (a1, p1) ((a1, p1), (b1, q1)) ((a2, p2), (a1, p1))
@@ -2052,7 +1592,7 @@ Proof.
       injection Heq as Hfa Hqa.
       subst p2.
       assert (Heq' : b1 = a2).
-      { exact (ni_inj H b1 a2 (or_introl Hb1) (or_introl Ha2) Hfa). }
+      { exact (ni_inj H b1 a2 Hb1 Ha2 Hfa). }
       subst a2.
       exfalso.
       apply (wf_ports Hwf (b1, q1) ((a1, p1), (b1, q1)) ((b1, q1), (b2, q2))
@@ -2066,7 +1606,7 @@ Proof.
       injection Heq as Hfa Hqa.
       subst q2.
       assert (Heq' : b1 = b2).
-      { exact (ni_inj H b1 b2 (or_introl Hb1) (or_introl Hb2) Hfa). }
+      { exact (ni_inj H b1 b2 Hb1 Hb2 Hfa). }
       subst b2.
       exfalso.
       apply (wf_ports Hwf (b1, q1) ((a1, p1), (b1, q1)) ((a2, p2), (b1, q1))
@@ -2085,7 +1625,7 @@ Proof.
     assert (Hb1 : has_agent A N1 b1).
     { exact (proj2 (wf_link_agents A Ar N1 Hwf a1 b1 p1 q1 Hl1)). }
     assert (Heq1 : a1 = b1).
-    { exact (ni_inj H a1 b1 (or_introl Ha1) (or_introl Hb1) Hfa). }
+    { exact (ni_inj H a1 b1 Ha1 Hb1 Hfa). }
     assert (Hends : (a1, p1) = (b1, q1)).
     { f_equal.
       + exact Heq1.
@@ -2093,50 +1633,6 @@ Proof.
     exfalso.
     apply (wf_ends Hwf ((a1, p1), (b1, q1)) Hl1).
     exact Hends.
-  - (* wf_wires: NoDup (wire_ends A N2). The wires of N2 are the f-images of
-        the wires of N1 (ni_wires H), so the flattened wire-ends of N2 are a
-        permutation of map f (wire_ends A N1). Since f is injective on N1's
-        wire-ends (the strengthened ni_inj H, which covers wire-ends) and
-        wire_ends A N1 is NoDup (wf_wires Hwf), map f (wire_ends A N1) is NoDup,
-        and NoDup is preserved under permutation. *)
-    set (wiresf := fun p : nat * nat => (f (fst p), f (snd p))).
-    set (ends := fun p : nat * nat => fst p :: snd p :: nil).
-    (* wire_ends A N2 is a permutation of map f (wire_ends A N1). *)
-    assert (Hperm : Permutation (map f (wire_ends A N1)) (wire_ends A N2)).
-    { change (Permutation (map f (concat (map ends (nt_wires N1))))
-                        (concat (map ends (nt_wires N2)))).
-      rewrite (map_concat f (map ends (nt_wires N1))).
-      (* Now: Permutation (concat (map (map f) (map ends (nt_wires N1))))
-                    (concat (map ends (nt_wires N2))). *)
-      assert (Hmap : map (map f) (map ends (nt_wires N1))
-                     = map (fun p : nat * nat => f (fst p) :: f (snd p) :: nil) (nt_wires N1)).
-      { rewrite (map_map ends (map f) (nt_wires N1)).
-        apply map_ext.
-        intros p. destruct p as [a b]. simpl. reflexivity. }
-      rewrite Hmap.
-      (* Now: Permutation (concat (map (fun p => f (fst p) :: f (snd p) :: nil) (nt_wires N1)))
-                    (concat (map ends (nt_wires N2))). *)
-      assert (Hwperm : Permutation (map ends (nt_wires N2))
-                                 (map (fun p : nat * nat => f (fst p) :: f (snd p) :: nil) (nt_wires N1))).
-      { assert (Hrev : map (fun p : nat * nat => f (fst p) :: f (snd p) :: nil) (nt_wires N1)
-                       = map ends (map wiresf (nt_wires N1))).
-        { symmetry.
-          rewrite (map_map wiresf ends (nt_wires N1)).
-          apply map_ext.
-          intros p. destruct p as [a b]. simpl. reflexivity. }
-        rewrite Hrev.
-        apply (Permutation_map ends (Permutation_sym (ni_wires H))). }
-      apply (Permutation_sym (Permutation_concat _ _ Hwperm)). }
-    apply (Permutation_NoDup Hperm).
-    (* NoDup (map f (wire_ends A N1)): f is injective on N1's wire-ends. *)
-    apply Injective_map_NoDup_in.
-    + intros x y Hx Hy Hf.
-      assert (Hxw : is_wire_end A N1 x).
-      { unfold wire_ends in Hx. apply wire_end_In_list in Hx. exact Hx. }
-      assert (Hyw : is_wire_end A N1 y).
-      { unfold wire_ends in Hy. apply wire_end_In_list in Hy. exact Hy. }
-      exact (ni_inj H x y (or_intror Hxw) (or_intror Hyw) Hf).
-    + exact (wf_wires Hwf).
 Qed.
 
 (** [net_iso] preserves active pairs: if [a] and [b] form an active pair in
@@ -2160,7 +1656,7 @@ Proof.
   - (* f a <> f b: the images of two distinct agents of [N1] differ. *)
     intro Heq.
     apply Hneq.
-    exact (ni_inj H a b (or_introl Haa) (or_introl Hba) Heq).
+    exact (ni_inj H a b Haa Hba Heq).
   - exact (net_iso_agent_fwd A Ar N1 N2 H a Haa).
   - exact (net_iso_agent_fwd A Ar N1 N2 H b Hba).
   - (* the link (a,0)-(b,0) of [N1] maps to the link (f a,0)-(f b,0) of [N2]. *)
@@ -2275,7 +1771,7 @@ Proof.
     injection Hmfeq as Hfa Hpa.
     subst p2.
     assert (Heq : a1 = a2).
-    { exact (ni_inj H a1 a2 (or_introl Ha1) (or_introl Ha2) Hfa). }
+    { exact (ni_inj H a1 a2 Ha1 Ha2 Hfa). }
     subst a2.
     reflexivity. }
   (* the image list is duplicate-free. *)
@@ -2300,207 +1796,4 @@ Proof.
       subst y.
       apply (In_map mapf (interface A Ar N1) pr).
       exact Hpr.
-Qed.
-
-(**************************************************************************)
-(** ** Wires are inert to the agent-port interface *)
-
-(** Wires are standalone edges whose two ends are not agent ports. The
-    agent-port interface — [is_free], [free_ports_of] and [interface] — is
-    built purely from [nt_agents] and [nt_links] (via [agent_label] and
-    [port_used]/[port_used_b]); none of these definitions consult
-    [nt_wires]. Hence two nets that agree on their agents and links have the
-    same free ports and the same interface, whatever their wires. These three
-    lemmas make that invariance explicit: the wire field is inert to the
-    agent-port interface. *)
-
-(** [is_free] is unaffected by the wires: two nets with the same agents and
-    links have the same free port references. The witness label [la] and the
-    arity bound are carried over unchanged (they depend only on [nt_agents]);
-    the "not an end of any link" clause is carried over because [port_used]
-    depends only on [nt_links]. *)
-Lemma wires_inert_is_free (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
-      (Hags : nt_agents N1 = nt_agents N2)
-      (Hlnk : nt_links N1 = nt_links N2)
-      (pr : port_ref) :
-  is_free A Ar N1 pr <-> is_free A Ar N2 pr.
-Proof.
-  unfold is_free.
-  assert (Hal : agent_label A N1 (agent_of pr) = agent_label A N2 (agent_of pr)).
-  { unfold agent_label. rewrite Hags. reflexivity. }
-  assert (Hpu : port_used A N1 pr <-> port_used A N2 pr).
-  { unfold port_used.
-    split.
-    - intro H. destruct H as [l [Hl Hle]]. exists l. split.
-      + rewrite Hlnk in Hl. exact Hl.
-      + exact Hle.
-    - intro H. destruct H as [l [Hl Hle]]. exists l. split.
-      + rewrite <- Hlnk in Hl. exact Hl.
-      + exact Hle. }
-  split.
-  - (* N1 -> N2 *)
-    intro H. destruct H as [la [Hal' [Hrange Hpu']]].
-    exists la.
-    split.
-    + rewrite Hal in Hal'. exact Hal'.
-    + split.
-      * exact Hrange.
-      * intro Hpu''.
-        apply (proj2 Hpu) in Hpu''.
-        exact (Hpu' Hpu'').
-  - (* N2 -> N1 *)
-    intro H. destruct H as [la [Hal' [Hrange Hpu']]].
-    exists la.
-    split.
-    + rewrite <- Hal in Hal'. exact Hal'.
-    + split.
-      * exact Hrange.
-      * intro Hpu''.
-        apply (proj1 Hpu) in Hpu''.
-        exact (Hpu' Hpu'').
-Qed.
-
-(** [free_ports_of] is unaffected by the wires: two nets with the same agents
-    and links compute the same free-port list for a given agent. Only
-    [nt_links] is consulted (via [port_used_b]); [Hags] is carried for
-    uniformity with the other invariance lemmas. *)
-Lemma wires_inert_free_ports (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
-      (Hags : nt_agents N1 = nt_agents N2)
-      (Hlnk : nt_links N1 = nt_links N2)
-      (a : nat) (alpha : A) :
-  free_ports_of A Ar N1 a alpha = free_ports_of A Ar N2 a alpha.
-Proof.
-  unfold free_ports_of, port_used_b.
-  rewrite Hlnk.
-  reflexivity.
-Qed.
-
-(** [interface] is unaffected by the wires: two nets with the same agents and
-    links have the same interface. This follows by pushing the agent and link
-    equalities through [free_ports_of] (and hence through the [flat_map] and
-    the sort). *)
-Lemma wires_inert_interface (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
-      (Hags : nt_agents N1 = nt_agents N2)
-      (Hlnk : nt_links N1 = nt_links N2) :
-  interface A Ar N1 = interface A Ar N2.
-Proof.
-  unfold interface, free_ports_of, port_used_b.
-  rewrite Hlnk, Hags.
-  reflexivity.
-Qed.
-
-(**************************************************************************)
-(** ** Wire-free carry-over *)
-
-(** The wire extension is conservative: for a wire-free net ([nt_wires = nil])
-    the new fields and conjuncts are trivial, so the pre-wire theorems hold
-    unchanged. The three lemmas below are representative — the
-    well-formedness and isomorphism reductions, and the wire-independence of
-    the interface — and the rest of the pre-wire theorems carry over by the
-    same argument. *)
-
-(** For a wire-free net, [well_formed] reduces exactly to the four pre-wire
-    conditions: the fifth conjunct [wf_wires] is [NoDup nil], which is
-    trivially true. This is the carry-over that lets every pre-wire
-    well-formedness argument apply unchanged to wire-free nets. *)
-Lemma well_formed_wirefree (A : Type) (Ar : A -> nat)
-      (ags : list (nat * A)) (lks : list (port_ref * port_ref)) :
-  well_formed A Ar (mkNet A ags lks nil) <->
-    NoDup (map fst ags)
-    /\ (forall a b p q, In ((a, p), (b, q)) lks
-        -> has_agent A (mkNet A ags lks nil) a
-        /\ has_agent A (mkNet A ags lks nil) b
-        /\ forall la lb,
-             agent_label A (mkNet A ags lks nil) a = Some la
-             -> agent_label A (mkNet A ags lks nil) b = Some lb
-             -> p <= Ar la /\ q <= Ar lb)
-    /\ (forall pr l1 l2, In l1 lks -> In l2 lks -> l1 <> l2
-        -> ~(link_end l1 pr /\ link_end l2 pr))
-    /\ (forall l, In l lks -> fst l <> snd l).
-Proof.
-  split.
-  - intro H.
-    exact (conj (wf_ids H) (conj (wf_links H) (conj (wf_ports H) (wf_ends H)))).
-  - intro H.
-    destruct H as [Hids [Hlinks [Hports Hends]]].
-    refine (mkWellFormed A Ar (mkNet A ags lks nil) _ _ _ _ _).
-    + exact Hids.
-    + exact Hlinks.
-    + exact Hports.
-    + exact Hends.
-    + unfold wire_ends.
-      simpl.
-      apply NoDup_nil.
-Qed.
-
-(** For wire-free [N1] and [N2], [net_iso] reduces to the four pre-wire
-    conjuncts: the [ni_wires] conjunct is [Permutation nil nil] (trivial), and
-    [ni_inj] — stated for [is_id] — reduces to the agent-based injectivity via
-    [wire_free_is_id] (a wire-free net has no wire-ends, so [is_id] coincides
-    with [has_agent]). Because [net_iso] lives in [Set] (not [Prop]), the
-    reduction is stated as two implications rather than an [iff]: the
-    projection and the introduction. *)
-
-(** Projection: a [net_iso] between wire-free nets yields the four pre-wire
-    conjuncts, with [ni_inj] specialized from [is_id] to [has_agent]. *)
-Lemma net_iso_wirefree_proj (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
-      (H1 : nt_wires N1 = nil) (H2 : nt_wires N2 = nil)
-      (H : net_iso A Ar N1 N2) :
-  exists f : nat -> nat,
-    Permutation (map (fun p => (f (fst p), snd p)) (nt_agents N1)) (nt_agents N2)
-    /\ (forall a1 a2, has_agent A N1 a1 -> has_agent A N1 a2 -> f a1 = f a2 -> a1 = a2)
-    /\ Permutation (map (fun l : port_ref * port_ref =>
-                          ((f (fst (fst l)), snd (fst l)),
-                           (f (fst (snd l)), snd (snd l))))
-                      (nt_links N1)) (nt_links N2).
-Proof.
-  exists (ni_map H).
-  split.
-  - exact (ni_agents H).
-  - split.
-    + intros a1 a2 Haa1 Haa2 Hf.
-      exact (ni_inj H a1 a2 (or_introl Haa1) (or_introl Haa2) Hf).
-    + exact (ni_links H).
-Qed.
-
-(** Introduction: the four pre-wire conjuncts yield a [net_iso] between
-    wire-free nets. The [ni_wires] conjunct is discharged as
-    [Permutation nil nil], and [ni_inj] is lifted from [has_agent] to [is_id]
-    using [wire_free_is_id]. *)
-Lemma net_iso_wirefree_intro (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
-      (H1 : nt_wires N1 = nil) (H2 : nt_wires N2 = nil)
-      (f : nat -> nat)
-      (Hagents : Permutation (map (fun p => (f (fst p), snd p)) (nt_agents N1)) (nt_agents N2))
-      (Hin : forall a1 a2, has_agent A N1 a1 -> has_agent A N1 a2 -> f a1 = f a2 -> a1 = a2)
-      (Hlinks : Permutation (map (fun l : port_ref * port_ref =>
-                                   ((f (fst (fst l)), snd (fst l)),
-                                    (f (fst (snd l)), snd (snd l))))
-                              (nt_links N1)) (nt_links N2)) :
-  net_iso A Ar N1 N2.
-Proof.
-  refine (mkNetIso f _ _ _ _).
-  - exact Hagents.
-  - intros a1 a2 Hid1 Hid2 Hf.
-    assert (Haa1 : has_agent A N1 a1).
-    { exact (wire_free_is_id A N1 a1 H1 Hid1). }
-    assert (Haa2 : has_agent A N1 a2).
-    { exact (wire_free_is_id A N1 a2 H1 Hid2). }
-    exact (Hin a1 a2 Haa1 Haa2 Hf).
-  - exact Hlinks.
-  - rewrite H1, H2.
-    simpl.
-    apply Permutation_refl.
-Qed.
-
-(** The interface of a net is independent of its wires: adding or removing
-    wires does not change the agent-port interface. This is the concrete
-    instance of [wires_inert_interface] where the two nets differ only in
-    [nt_wires]. *)
-Lemma interface_wirefree_invariant (A : Type) (Ar : A -> nat)
-      (ags : list (nat * A)) (lks : list (port_ref * port_ref)) (ws : list (nat * nat)) :
-  interface A Ar (mkNet A ags lks nil) = interface A Ar (mkNet A ags lks ws).
-Proof.
-  apply wires_inert_interface.
-  - reflexivity.
-  - reflexivity.
 Qed.

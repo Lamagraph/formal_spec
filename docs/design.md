@@ -93,7 +93,10 @@ subtask, and at review — live in the design-principles family:
   symmetry invariant), with `port_ref = nat * nat` (agent id, port number; port
   `0` = main, `1..n` = aux for arity `n`). A `well_formed A Ar N` predicate
   enforces unique agent ids, links referencing in-range ports of existing
-  agents, port-injectivity, and distinct link ends. Nets are compared **up to
+  agents, port-injectivity, and distinct link ends. The model is
+  **wire-free**: there is no standalone wire object; the connections a
+  rewrite introduces among the RHS's agents are expressed through the
+  rule's RHS interface (`ru_iface`). Nets are compared **up to
   renaming** via an explicit isomorphism `net_iso` (a label- and link-preserving
   bijection on agents); `step` is defined modulo `net_iso` and every theorem is
   stated modulo it, so the hard commutation lemma is an *isomorphism to
