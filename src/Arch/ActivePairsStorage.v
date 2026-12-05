@@ -88,7 +88,16 @@
  * response equals the pure core's result and the machine's state equals the
  * pure core's result state (**propositional equality**). This is the
  * machine↔core refinement (P1): the machine is a clocked version of the pure
- * core. The joint case (both ports active) is S7.
+ * core. The joint case (both ports active) is covered by the joint-port laws
+ * (F) below.
+ *
+ * **The joint-port laws (F).** The joint case (both ports active in the same
+ * cycle) is **specified** (not forbidden): [progress_joint] states that both
+ * requests are handled within the same [cycle_bound s gr sr] the per-port laws
+ * use, and [corr_joint] states that at the handling point both responses match
+ * the pure core and the state equals the pure core's result of applying both
+ * operations in the pinned order **get-then-save** ([save_pair (fst (get_pair
+ * s)) a1 a2]).
  *
  * **The in-flight window (A10).** The [in_flight] window is the A10
  * quiescence predicate: a predicate on the state indicating "a request is in
@@ -388,5 +397,47 @@ Module Type ActivePairsStorageSig (clk : ClockCfg) (cfg : CapCfg).
            /\ (in_flight s = true -> gr = None -> sr = None ->
               (get_out s gr sr <> None \/ save_out s gr sr <> None) ->
                 in_flight (step s gr sr) = false).
+
+  (**************************************************************************)
+  (** ** The joint-port laws (F) *)
+
+  (** **progress_joint.** From any state [s] with **both** a get request [gr]
+      and a save request [sr] presented (both ports active), **both** requests
+      are **handled** within [cycle_bound s gr sr] cycles: there is an
+      [n <= cycle_bound s gr sr] at which the get response is produced **and**
+      the save response is produced. (Derivable from [progress_get] +
+      [progress_save]; stated explicitly for the joint contract.) *)
+  Parameter progress_joint : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
+    gr <> None -> sr <> None ->
+      exists n, n <= cycle_bound s gr sr /\
+        get_out (iter (fun s' => step s' gr sr) n s) gr sr <> None /\
+        save_out (iter (fun s' => step s' gr sr) n s) gr sr <> None.
+
+  (** **corr_joint.** From any state [s] with **both** a get request and a
+      save request [(a1, a2)] presented (both ports active), there is a cycle
+      [k] within [cycle_bound s (Some tt) (Some (a1, a2))] at which **both**
+      requests are handled, and at [k] the get response equals the pure core
+      [get_pair s]'s result, the save response equals the pure core
+      [save_pair (fst (get_pair s)) a1 a2]'s result, and the machine's state
+      equals the pure core's result of applying **both** operations in the
+      pinned order **get-then-save** (**propositional equality**). *)
+  Parameter corr_joint : forall (s : t) (a1 a2 : nat),
+    exists k, k <= cycle_bound s (Some tt) (Some (a1, a2)) /\
+      match get_pair s with
+      | (s1, Some (g1, g2)) =>
+          match save_pair s1 a1 a2 with
+          | (s2, r_save) =>
+              get_out (iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s) (Some tt) (Some (a1, a2)) = Some (GPair g1 g2) /\
+              save_out (iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s) (Some tt) (Some (a1, a2)) = Some r_save /\
+              iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s = s2
+          end
+      | (s1, None) =>
+          match save_pair s1 a1 a2 with
+          | (s2, r_save) =>
+              get_out (iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s) (Some tt) (Some (a1, a2)) = Some GEmpty /\
+              save_out (iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s) (Some tt) (Some (a1, a2)) = Some r_save /\
+              iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s = s2
+          end
+      end.
 
 End ActivePairsStorageSig.

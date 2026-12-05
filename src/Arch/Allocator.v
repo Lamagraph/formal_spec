@@ -45,7 +45,16 @@
  * machine's response equals the pure core's result and the machine's state
  * equals the pure core's result state (**propositional equality**). This is
  * the machine↔core refinement (P1): the machine is a clocked version of the
- * pure core. The joint case (both ports active) is S7.
+ * pure core. The joint case (both ports active) is covered by the joint-port
+ * laws (F) below.
+ *
+ * **The joint-port laws (F).** The joint case (both ports active in the same
+ * cycle) is **specified** (not forbidden): [progress_joint] states that both
+ * requests are handled within the same [cycle_bound s ar fr] the per-port laws
+ * use, and [corr_joint] states that at the handling point both responses match
+ * the pure core and the state equals the pure core's result of applying both
+ * operations in the pinned order **alloc-then-free** ([free (fst (alloc s n))
+ * b m]).
  *
  * **The in-flight window (A10).** The [in_flight] window is the A10
  * quiescence predicate: a predicate on the state indicating "a request is in
@@ -409,5 +418,37 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
            /\ (in_flight s = true -> ar = None -> fr = None ->
               (alloc_out s ar fr <> None \/ free_out s ar fr = true) ->
                 in_flight (step s ar fr) = false).
+
+  (**************************************************************************)
+  (** ** The joint-port laws (F) *)
+
+  (** **progress_joint.** From any state [s] with **both** an allocation
+      request [ar] and a free request [fr] presented (both ports active),
+      **both** requests are **handled** within [cycle_bound s ar fr] cycles:
+      there is an [n <= cycle_bound s ar fr] at which the alloc response is
+      produced **and** the free is acked. (Derivable from [progress_alloc] +
+      [progress_free]; stated explicitly for the joint contract.) *)
+  Parameter progress_joint : forall (s : t) (ar : option nat) (fr : option (nat * nat)),
+    ar <> None -> fr <> None ->
+      exists n, n <= cycle_bound s ar fr /\
+        alloc_out (iter (fun s' => step s' ar fr) n s) ar fr <> None /\
+        free_out (iter (fun s' => step s' ar fr) n s) ar fr = true.
+
+  (** **corr_joint.** From any state [s] with **both** an allocation request
+      [n] and a free request [(b, m)] presented (both ports active), there is
+      a cycle [k] within [cycle_bound s (Some n) (Some (b, m))] at which
+      **both** requests are handled, and at [k] the alloc response equals the
+      pure core [alloc s n]'s result, the free is acked, and the machine's
+      state equals the pure core's result of applying **both** operations in
+      the pinned order **alloc-then-free** ([free (fst (alloc s n)) b m])
+      (**propositional equality**). *)
+  Parameter corr_joint : forall (s : t) (n : nat) (b m : nat),
+    exists k, k <= cycle_bound s (Some n) (Some (b, m)) /\
+      match alloc s n with
+      | (s1, r_alloc) =>
+          alloc_out (iter (fun s' => step s' (Some n) (Some (b, m))) k s) (Some n) (Some (b, m)) = Some r_alloc /\
+          free_out (iter (fun s' => step s' (Some n) (Some (b, m))) k s) (Some n) (Some (b, m)) = true /\
+          iter (fun s' => step s' (Some n) (Some (b, m))) k s = free s1 b m
+      end.
 
 End AllocatorSig.
