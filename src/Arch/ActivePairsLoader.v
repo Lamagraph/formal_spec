@@ -232,9 +232,9 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
     provides the **pure core** — the single pure operation [prepare] and
     proofs of the three contract laws — and the **machine** (DECIDE-L5): the
     opaque state [state], the operations [init] / [step], the windows [out] /
-    [cycle_bound], and the proof of the [progress] law. The concrete load
-    strategy is an implementation detail — it is how an implementation
-    discharges the contract, not part of it.
+    [rd_state] / [cycle_bound], and the proof of the [progress] law. The
+    concrete load strategy is an implementation detail — it is how an
+    implementation discharges the contract, not part of it.
     * [clk : ClockCfg] is a **module-type parameter** (A4): every inhabitant
       is clock-parametrized by [clk.dom : ClockDomain]; it is the same
       [ClockDomain] threaded through the [Rtl] sequential primitives (unfold,
@@ -314,7 +314,8 @@ Module Type LoaderSig (clk : ClockCfg) (cfg : LoaderParams) (rd : MemoryReaderSi
       carries the loading phase + in-flight data (the address pair, the
       reader state, the loaded agents), **not** the net/memory/stack. Its
       layout is an implementation detail; the only windows into it are [out]
-      / [cycle_bound]. (Mirrors the [ReducerSig] opaque-state pattern.) *)
+      / [rd_state] / [cycle_bound]. (Mirrors the [ReducerSig] opaque-state
+      pattern.) *)
   Parameter state : Type.
 
   (** [init (a1, a2) rs] creates the **initial state** from the address pair
@@ -336,6 +337,13 @@ Module Type LoaderSig (clk : ClockCfg) (cfg : LoaderParams) (rd : MemoryReaderSi
       (a response value) from "**not handled yet**" ([None]). (DECIDE-L5,
       mirrors the storage's [GetRes].) *)
   Parameter out : state -> option (PrepareRes cfg.A cfg.P).
+
+  (** [rd_state s] is the **reader state** threaded through the loader's
+      machine state [s]: the final reader state the load has reached. It is
+      the window that lets the composition read back the reader state the loader
+      threaded (the correspondence law tying it to the pure core [prepare]'s
+      final reader state is added in S5). *)
+  Parameter rd_state : state -> rd.t.
 
   (** [cycle_bound s] is the **uniform bound** on the number of cycles to
       handle the in-flight pair ([out <> None]), computable from the state

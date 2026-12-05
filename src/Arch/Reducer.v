@@ -28,10 +28,11 @@
  * machine state); [init] (creates the initial state from the active pair +
  * range base, **baked in** so [step] needs no per-cycle input); [step]
  * (advances the machine by one cycle); the windows [busy] (a reduction is
- * in flight), [done] (the in-flight pair is handled), and [cycle_bound] (the
- * uniform bound on the cycles to [done]); and the [progress] law (a
- * [Parameter] every implementation proves: from any busy state, the in-flight
- * pair is handled within [cycle_bound] cycles).
+ * in flight), [done] (the in-flight pair is handled), [result] (the reduction
+ * result, when reduced), and [cycle_bound] (the uniform bound on the cycles
+ * to [done]); and the [progress] law (a [Parameter] every implementation
+ * proves: from any busy state, the in-flight pair is handled within
+ * [cycle_bound] cycles).
  *
  * **DECIDE-R7 — local refinement.** The reducer's refinement is *local*: the
  * delta ([ReductionResult]) is aligned with the rule's RHS + interface,
@@ -222,9 +223,9 @@ End ReducerParams.
     single pure operation [reduce] and proofs of the six contract laws (the
     **local refinement**, DECIDE-R7) — and the **machine** (DECIDE-R8): the
     opaque state [state], the operations [init] / [step], the windows [busy] /
-    [done] / [cycle_bound], and the proof of the [progress] law. The concrete
-    splice algorithm is an implementation detail — it is how an implementation
-    discharges the contract, not part of it.
+    [done] / [result] / [cycle_bound], and the proof of the [progress] law.
+    The concrete splice algorithm is an implementation detail — it is how an
+    implementation discharges the contract, not part of it.
     * [clk : ClockCfg] is a **module-type parameter** (A4): every inhabitant
       is clock-parametrized by [clk.dom : ClockDomain]; it is the same
       [ClockDomain] threaded through the [Rtl] sequential primitives (unfold,
@@ -352,7 +353,8 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
       carries the phase + in-flight data (the active pair, the agent range
       base, intermediate results), **not** the net/memory/stack. Its layout is
       an implementation detail; the only windows into it are [busy] / [done] /
-      [cycle_bound]. (Mirrors the [AllocatorSig] opaque-state pattern.) *)
+      [result] / [cycle_bound]. (Mirrors the [AllocatorSig] opaque-state
+      pattern.) *)
   Parameter state : Type.
 
   (** [init pa1 pa2 ba] creates the **initial state** from the active pair
@@ -375,6 +377,13 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
   (** [done s] is [true] iff the in-flight pair is **handled** in the state
       [s] (reduced/freed or kept/pushed-back). *)
   Parameter done : state -> bool.
+
+  (** [result s] is the **reduction result** in the state [s]: [Some res] when
+      the in-flight pair has been **reduced** (the delta is available), [None]
+      otherwise (still in flight, or the pair was kept/pushed-back on
+      no-rule). It is the window that ties the machine's output to the pure
+      core [reduce] (the correspondence law is added in S5). *)
+  Parameter result : state -> option (ReductionResult cfg.A cfg.P).
 
   (** [cycle_bound s] is the **uniform bound** on the number of cycles to
       [done], computable from the state [s]. *)

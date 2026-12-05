@@ -54,8 +54,8 @@
  * composition-layer law, not the processor's.
  *
  * **The machine (DECIDE-P5).** **Moore** machine ([init d wr st] / [step] /
- * [done] / [cycle_bound] / [progress]); **six relational laws** stated in
- * terms of the seams' behavior.
+ * [done] / [wr_state] / [st_state] / [res] / [cycle_bound] / [progress]);
+ * **six relational laws** stated in terms of the seams' behavior.
  *
  * **Layering.** [ReductionResultProcessor] sits in the **Arch** layer, at the
  * same level as [Allocator] / [Reducer] / [ActivePairsStorage]. It
@@ -198,10 +198,11 @@ Inductive ApplyRes := AApplied | AOom.
     implementation provides the **pure helpers** (the encoding + the boundary
     detector), the **pure core** ([apply]) and proofs of the six contract
     laws, and the **machine** (DECIDE-P5): the opaque state [state], the
-    operations [init] / [step], the windows [done] / [cycle_bound], and the
-    proof of the [progress] law. The concrete write strategy, the encoding,
-    and the boundary detection are implementation details — they are how an
-    implementation discharges the contract, not part of it.
+    operations [init] / [step], the windows [done] / [wr_state] / [st_state]
+    / [res] / [cycle_bound], and the proof of the [progress] law. The
+    concrete write strategy, the encoding, and the boundary detection are
+    implementation details — they are how an implementation discharges the
+    contract, not part of it.
     * [clk : ClockCfg] is a **module-type parameter** (A4): every inhabitant
       is clock-parametrized by [clk.dom : ClockDomain]. It is unused in the
       signature body — it pins the clock domain on the interface, mirroring
@@ -355,8 +356,9 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
       carries the processing phase + in-flight data (the delta, the writer
       state, the storage state, the pending writes/saves), **not** the
       net/memory/stack. Its layout is an implementation detail; the only
-      windows into it are [done] / [cycle_bound]. (Mirrors the [ReducerSig] /
-      [LoaderSig] opaque-state pattern.) *)
+      windows into it are [done] / [wr_state] / [st_state] / [res] /
+      [cycle_bound]. (Mirrors the [ReducerSig] / [LoaderSig] opaque-state
+      pattern.) *)
   Parameter state : Type.
 
   (** [init d wr0 st0] creates the **initial state** from the delta [d], the
@@ -375,6 +377,27 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
   (** [done s] is [true] when the delta has been **fully applied** (all
       writes + rewiring done, all new pairs saved or OOM'd). *)
   Parameter done : state -> bool.
+
+  (** [wr_state s] is the **writer state** threaded through the processor's
+      machine state [s]: the final writer state the apply has reached. It is
+      the window that lets the composition read back the writer state the
+      processor threaded (the correspondence law tying it to the pure core
+      [apply]'s final writer state is added in S5). *)
+  Parameter wr_state : state -> wr.t.
+
+  (** [st_state s] is the **storage state** threaded through the processor's
+      machine state [s]: the final storage state the apply has reached. It is
+      the window that lets the composition read back the storage state the
+      processor threaded (the correspondence law tying it to the pure core
+      [apply]'s final storage state is added in S5). *)
+  Parameter st_state : state -> st.t.
+
+  (** [res s] is the **processor response** in the state [s]: [Some r] (where
+      [r] is [AApplied] / [AOom]) when the delta has been **fully applied**,
+      [None] otherwise (still in flight). It is the window that ties the
+      machine's output to the pure core [apply]'s response (the correspondence
+      law is added in S5). *)
+  Parameter res : state -> option ApplyRes.
 
   (** [cycle_bound s] is the **uniform bound** on the number of cycles to
       [done] from [s]. The bound is a function of the state (the size of the
