@@ -81,8 +81,8 @@
  * requester checks the responder is not in flight before sending) and the
  * pipelined extension. The [in_flight_consistent] law states its relation to
  * the handshake: the initial state is quiescent, presenting a request from
- * quiescence sets [in_flight], and handling the in-flight request with no new
- * request clears it.
+ * quiescence sets [in_flight], and handling the in-flight request (the
+ * response appearing) clears it.
  *
  * **All virtual addresses are valid (DECIDE-M6).** The interface imposes
  * **no** address-validity check: any provided virtual address can be read
@@ -387,14 +387,18 @@ Module Type MemSig (clk : ClockCfg) (cfg : MemCfg).
       the handshake: the initial state is quiescent ([in_flight init =
       false]); from a quiescent state, presenting a request on a port sets
       [in_flight] to [true]; and from an in-flight state, when the in-flight
-      request is handled (a word is returned / a write is acked) and no new
-      request is presented, [in_flight] returns to [false]. *)
+      request is handled (a word is returned / a write is acked), [in_flight]
+      returns to [false]. The clearing is keyed on the **response** (the
+      in-flight request being handled), not on the port going idle: the
+      held-request handshake holds the request on the port across the
+      in-flight cycles, so the response appears while the request is still
+      held. *)
   Parameter in_flight_consistent :
       in_flight init = false
       /\ forall (s : t) (rin : option nat) (win : option (nat * cfg.D)),
            (in_flight s = false -> (rin <> None \/ win <> None) ->
              in_flight (step s rin win) = true)
-           /\ (in_flight s = true -> rin = None -> win = None ->
+           /\ (in_flight s = true ->
               (read_out s rin win <> None \/ write_out s rin win = true) ->
                 in_flight (step s rin win) = false).
 
