@@ -21,7 +21,8 @@ discussion.
 
 The computation-unit signature is the **interface of the whole unit composed
 from the part signatures**. It is a single module type — `ComputeUnitSig` —
-parameterized by the six part signatures + the two seams, declaring the
+parameterized by the six part signatures + the two seams + the two
+active-pairs components (the active-pairs allocator + memory), declaring the
 composite machine (the opaque state, the scheduler-driven `step`, the status
 window), the auxiliary predicates, the representation invariant, and the
 **core-three unit laws**.
@@ -74,6 +75,19 @@ their contracts, so the unit laws transfer to any conforming part.
   `s'` is reached from `s` by one completed reduction), `global_cycle_bound :
   t -> nat` (the global bound for one reduction, the sum of the per-transaction
   part bounds).
+- **D6 — the two active-pairs components (task #66).** The compute unit
+  carries **two allocator instances** (the agents allocator `alloc` + the
+  active-pairs allocator `ap_alloc`) and **two memory instances** (the agents
+  memory `mem` + the active-pairs memory `ap_mem`). The active-pairs storage is
+  **backed by** the two active-pairs components (`ap_alloc` + `ap_mem`): it has
+  **no state of its own** — its state is the combined state of the backing
+  components, and its `stored` window is derived from them. The storage's
+  former fixed capacity (`cap : CapCfg`) is **removed**: capacity is the
+  allocator's region size, and OOM is the region-full condition. *Why:* the
+  active pairs need a different allocation policy and a different memory
+  technology than the agents, so the storage is backed by its own allocator +
+  memory instances. See `09-active-pairs-storage.md` (DECIDE-AP5) for the
+  storage-side decision.
 
 ## The design (informal sketch)
 
@@ -103,7 +117,8 @@ definition in the signature — no core-three law references it; the composition
 ### The `ComputeUnitSig` module type
 
 `ComputeUnitSig` is parameterized by the **six part signatures** + the **two
-seams**, all clock-pinned via `ClockCfg` (15 module-type parameters; the config
+seams** + the **two active-pairs components** (the active-pairs allocator +
+memory), all clock-pinned via `ClockCfg` (18 module-type parameters; the config
 module types are declared as separate parameters because Rocq module-type
 parameters must be module types):
 
@@ -111,21 +126,30 @@ parameters must be module types):
 Module Type ComputeUnitSig
     (clk : ClockCfg)
     (alloc_cfg : RegionCfg) (alloc : AllocatorSig clk alloc_cfg)
-    (cap : CapCfg) (storage : ActivePairsStorageSig clk cap)
+    (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (storage : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
     (loader_cfg : LoaderParams) (rd : MemoryReaderSig loader_cfg)
     (loader : LoaderSig clk loader_cfg rd)
     (reducer_cfg : ReducerParams) (reducer : ReducerSig clk reducer_cfg)
     (proc_cfg : ProcessorParams) (wr : MemoryWriterSig proc_cfg)
-    (processor : ReductionResultProcessorSig clk proc_cfg wr cap storage)
+    (processor : ReductionResultProcessorSig clk proc_cfg wr
+                 ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem storage)
     (mem_cfg : MemCfg) (mem : MemSig clk mem_cfg).
 ```
 
-Note the **shared** parameters: `cap : CapCfg` and `storage` are used by both
-the composition and the processor (`ReductionResultProcessorSig` takes the same
-`cap` and `storage`); `clk` is threaded through every part. The `cfg.D` word
-type appears in `LoaderParams.D` / `ProcessorParams.D` / `MemCfg.D` — the
-composition (#57) instantiates them consistently; the signature does not enforce
-it (it is a parameterization, not a unification).
+Note the **shared** parameters: `storage` (and its backing `ap_alloc` /
+`ap_mem`) is used by both the composition and the processor
+(`ReductionResultProcessorSig` takes the same `storage` + backing components);
+`clk` is threaded through every part. The two active-pairs components
+(`ap_alloc` + `ap_mem`) are the **backing** of the active-pairs storage: the
+storage has **no state of its own** — its state is the combined state of the
+backing components, and its `stored` window is derived from them. The storage's
+capacity is the allocator's region size (the former `cap` parameter is removed,
+task #66). The `cfg.D` word type appears in `LoaderParams.D` /
+`ProcessorParams.D` / `MemCfg.D` — the composition (#57) instantiates them
+consistently; the signature does not enforce it (it is a parameterization, not
+a unification).
 
 The module type declares (all `Parameter`s):
 

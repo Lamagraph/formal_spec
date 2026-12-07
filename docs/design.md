@@ -194,6 +194,26 @@ subtask, and at review — live in the design-principles family:
   hub delivers one-way tx/rx only. *Why:* the direction-control arbitration is
   a machine-level concern; deferring it keeps this hub's scope to the channel
   abstraction and its FSMs without speculating on the arbitration policy.
+- **Mem-backed active-pairs storage + the two extra components (task #66).**
+  The compute unit is a pure composition of abstract modules, and it carries
+  **two allocator instances** (the agents allocator + the active-pairs
+  allocator) and **two memory instances** (the agents memory + the
+  active-pairs memory). The active-pairs storage is **backed by** the two
+  active-pairs components — a second `AllocatorSig` (the active-pairs
+  allocator, e.g. a stack allocator) + a second `MemSig` (the active-pairs
+  memory, e.g. register-based) — and has **no state of its own**: its state is
+  the combined state of the backing components, and its `stored` window is
+  derived from them (the pairs decoded from the memory at the allocator's live
+  addresses). The storage's former fixed capacity (`cap : CapCfg`) is
+  **removed**: capacity is the allocator's region size, and OOM is the
+  allocator's region-full condition. *Why:* the active pairs need a different
+  allocation policy and a different memory technology than the agents (a stack
+  allocator fits active pairs but not general agent memory; register-based
+  storage fits active pairs, DDR fits agents), so the storage must be backed by
+  its own allocator + memory instances rather than sharing the agents' — the
+  missing components were added to the top-level compute unit design. User
+  guidance (2026-12-07, verbatim): *"So, we just need more components in
+  top-level compute unit design."*
 
 ## Open questions
 

@@ -2,8 +2,10 @@
 
 Task #57 adds `src/Arch/MakeComputeUnit.v` — the **`MakeComputeUnit`
 composition functor**: the composition that takes the six part modules
-(inhabiting their Sigs) + the two seams and constructs the composite machine,
-**proving the unit laws from the part contracts** (the guardrail). Each
+(inhabiting their Sigs) + the two seams + the two active-pairs components
+(the active-pairs allocator + memory, added in task #66) and constructs the
+composite machine, **proving the unit laws from the part contracts** (the
+guardrail). Each
 developer provides an implementation of a particular module; the composition
 **guarantees that the global important properties are not violated** — because
 the unit laws are proved **black-box from the part contracts** (the parts'
@@ -22,7 +24,8 @@ records the design decisions locked in the 2026-12-07 design discussion.
 ## The role: the composition functor (the guardrail)
 
 The `MakeComputeUnit` functor is the **composition** that takes the six part
-modules (inhabiting their Sigs) + the two seams and constructs the composite
+modules (inhabiting their Sigs) + the two seams + the two active-pairs
+components (the active-pairs allocator + memory) and constructs the composite
 machine, **proving the unit laws from the part contracts** (the guardrail).
 This is the only non-signature task in the unit series: #56 provided the
 signature (`ComputeUnitSig`); #57 provides the composition that inhabits it.
@@ -168,21 +171,29 @@ authoritative):
 Module MakeComputeUnit
     (clk : ClockCfg)
     (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
-    (cap : CapCfg) (Stor : ActivePairsStorageSig clk cap)
+    (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
     (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
     (Loader : LoaderSig clk loader_cfg Rd)
     (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
     (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
-    (Processor : ReductionResultProcessorSig clk proc_cfg Wr cap Stor)
+    (Processor : ReductionResultProcessorSig clk proc_cfg Wr
+                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg)
-  : ComputeUnitSig clk alloc_cfg Alloc cap Stor loader_cfg Rd Loader
-    reducer_cfg Reducer proc_cfg Wr Processor mem_cfg Mem.
+  : ComputeUnitSig clk alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem
+    Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+    mem_cfg Mem.
 ```
 
 - **The composite state `t`** (D5): a product of the controller phase
   (`ctl_phase`) + the six part states + the protocol phases. The parts' states
   are opaque (from the composition's perspective), so the product is over the
-  opaque types.
+  opaque types. The storage state (`cu_stor`) is the reworked `Stor.t`
+  (= `ApAlloc.t * ApMem.t`) — the **combined state** of the two active-pairs
+  components (the active-pairs allocator + memory); the storage has no state of
+  its own, so the two component states are **folded into** `cu_stor` (not
+  carried separately, task #66).
 - **`init`:** all parts in their `init` state, controller in `CtlIdle`.
 - **`step`:** the scheduler-driven per-cycle transition — drive the active
   part (via the protocol's `pstep` or the part's `step`) and update the

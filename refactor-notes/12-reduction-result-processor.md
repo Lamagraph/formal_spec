@@ -121,7 +121,10 @@ ApplyDesc A P := { ad_nodes : list (nat * PreparedAgent A P);
 ApplyRes := AApplied | AOom
 
 Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
-    (wr : MemoryWriterSig cfg) (cap : CapCfg) (st : ActivePairsStorageSig clk cap).
+    (wr : MemoryWriterSig cfg)
+    (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
   (* pure helpers (time-free, A1) *)
   Parameter enc_nodes        : list (nat * PreparedAgent cfg.A cfg.P) -> list (nat * cfg.D).
   Parameter enc_wires        : list (nat * (nat * nat)) -> list (nat * cfg.D).
@@ -153,12 +156,13 @@ End ReductionResultProcessorSig.
 
 `ReductionResultProcessor` sits in the **`Arch` layer**, at the same level as
 `Allocator` / `Reducer` / `ActivePairsStorage`. It `Require Import`s
-`ClockDomain` (for `ClockCfg`), `Util` (for `iter`), `Memory` (for
-`EncParams` / `port_field`), `Agent` (for `PreparedAgent`),
-`LamaGraph.INet.Net` (for `port_ref`), and `ActivePairsStorage` (for
-`ActivePairsStorageSig` / `save_pair` / `CapCfg` / `SaveRes`). Dependency
-direction stays acyclic: `ReductionResultProcessor.v → {ClockDomain, Util,
-Memory, Agent, INet.Net, ActivePairsStorage}`.
+`ClockDomain` (for `ClockCfg`), `Util` (for `iter`), `Agent` (for
+`PreparedAgent` and `EncParams` / `port_field`), `LamaGraph.INet.Net` (for
+`port_ref`), `Allocator` (for `RegionCfg` / `AllocatorSig`), `Mem` (for
+`MemCfg` / `MemSig`), and `ActivePairsStorage` (for
+`ActivePairsStorageSig` / `save_pair` / `SaveRes`). Dependency direction stays
+acyclic: `ReductionResultProcessor.v → {ClockDomain, Util, Agent, INet.Net,
+Allocator, Mem, ActivePairsStorage}`.
 
 ## The contract (seven laws)
 
@@ -193,7 +197,10 @@ windows, not through state equality.
   direction (every write lands, modulo overwrites) needs last-occurrence
   semantics over the opaque `write` and is pinned by the implementation.
 - **`oom_only_on_save`** — the OOM is **only** from a save: `AOom` ⟹ the
-  storage **ended full** (`length (stored st') = cap.cap`); and with no
+  storage **ended full** — the backing allocator's region is **full** (no free
+  cell in the region: `forall i, ap_alloc_cfg.rc_lo <= i <
+  ap_alloc_cfg.rc_hi -> ap_alloc.is_free (fst st') i = false`, where `st'` is
+  the final storage state and `fst st'` its allocator component); and with no
   boundary pairs to save, the response is `AApplied`.
 
 Together the seven laws **characterize the application**: the encoding is the
