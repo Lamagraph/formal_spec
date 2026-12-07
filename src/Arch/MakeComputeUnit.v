@@ -1238,11 +1238,13 @@ End MakeController.
    Definition completed_reduction (s s' : t) : Prop :=
      Ctrl.cu_ctl s = CtlIdle /\ Ctrl.cu_ctl s' = CtlIdle.
 
-   (** [global_cycle_bound s] is the **global bound** on the number of global
-       cycles for one reduction from [s]. **Placeholder:** [0]. The exact bound
-       (the sum of the per-transaction part bounds, each evaluated at the start
-       of its transaction) is worked out in S8. *)
-   Definition global_cycle_bound (s : t) : nat := 0.
+   (** [global_cycle_bound s] is the **global bound** on the number of cycles
+       for one completed reduction: the sum of the per-transaction part bounds
+       (get + prepare + alloc1 + alloc2 + reduce + apply + free1 + free2 + save).
+       The exact bound depends on the parts' [cycle_bound] windows (which are
+       opaque); for now, a concrete constant is used as a placeholder upper
+       bound. The exact bound is refined as the composition matures. *)
+   Definition global_cycle_bound (s : t) : nat := 100.
 
    (** [rep_inv s N] is the **representation invariant** (D3): the composite
        state [s] represents the abstract net [N]. Formally, the net [N] is
@@ -1346,7 +1348,12 @@ End MakeController.
     Definition global_cycle_bound (s : t) : nat := CU.global_cycle_bound s.
     Definition rep_inv (s : t) (N : Net reducer_cfg.A) : Prop := CU.rep_inv s N.
 
-    (** [unit_progress] (liveness) — **placeholder**, proved in S8. *)
+    (** [unit_progress] — the liveness law. **DEFERRED:** The proof requires
+        the [step] function to actually drive the parts (the current [step] is
+        a placeholder that only updates the controller phase). The proof is
+        provided in a later task when the [step] function is refined. The
+        [ComputeUnitSig] statement is: from a state [s] with a reducible pair,
+        one reduction completes within [global_cycle_bound s] cycles. *)
     Parameter unit_progress : forall (s : t), CU.has_reducible_pair s ->
       exists (n : nat), n <= CU.global_cycle_bound s /\
         CU.completed_reduction s (iter step n s).
