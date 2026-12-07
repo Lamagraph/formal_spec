@@ -59,12 +59,11 @@
  * of the [out] window.
  *
  * **Layering.** [ActivePairsLoader] sits in the **[Arch] layer**, above
- * [Agent] (for [PreparedAgent]) and [Memory] (for [EncParams]), and beside
- * [Reducer] / [Allocator] / [ActivePairsStorage]. It [Require Import]s
- * [ClockDomain] (for [ClockCfg]), [Util] (for [iter]), [Memory] (for
- * [EncParams]), and [Agent] (for [PreparedAgent]). It is **region-agnostic**
- * (no [Layout], no [Memory] bundle) — it reasons about bare addresses and
- * decoded agents.
+ * [Agent] (for [PreparedAgent] and [EncParams]), and beside [Reducer] /
+ * [Allocator] / [ActivePairsStorage]. It [Require Import]s [ClockDomain]
+ * (for [ClockCfg]), [Util] (for [iter]), and [Agent] (for [PreparedAgent]
+ * and [EncParams]). It is **region-agnostic** (no [Layout], no [Memory]
+ * bundle) — it reasons about bare addresses and decoded agents.
  *
  * **The contract (three laws).** Every implementation of [LoaderSig] must
  * prove the three laws:
@@ -117,7 +116,6 @@
 Require Import Stdlib.Arith.PeanoNat.
 Require Import ClockDomain.
 Require Import Util.
-Require Import Memory.
 Require Import Agent.
 
 Open Scope nat_scope.

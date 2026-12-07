@@ -64,7 +64,7 @@
  * **Layering.** [ReductionResultProcessor] sits in the **Arch** layer, at the
  * same level as [Allocator] / [Reducer] / [ActivePairsStorage]. It
  * [Require Import]s [ClockDomain] (for [ClockCfg]), [Util] (for [iter]),
- * [Memory] (for [EncParams] / [port_field]), [Agent] (for [PreparedAgent]),
+ * [Agent] (for [PreparedAgent] and [EncParams] / [port_field]),
  * [LamaGraph.INet.Net] (for [port_ref]), and [ActivePairsStorage] (for
  * [ActivePairsStorageSig] / [save_pair] / [CapCfg] / [SaveRes]). Dependency
  * direction stays acyclic: Arch→Arch / Arch→INet.
@@ -92,7 +92,6 @@ Require Import Stdlib.Lists.List.
 Require Import Stdlib.Sorting.Permutation.
 Require Import ClockDomain.
 Require Import Util.
-Require Import Memory.
 Require Import Agent.
 Require Import LamaGraph.INet.Net.
 Require Import ActivePairsStorage.

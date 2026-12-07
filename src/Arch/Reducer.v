@@ -90,10 +90,10 @@
  * separate wire range.)
  *
  * **Layering.** [Reducer] sits in [Arch] (the concrete layer). It depends on
- * [LamaGraph.INet.Net], [LamaGraph.INet.Agent], [LamaGraph.Arch.Memory],
- * [LamaGraph.Arch.Agent], [LamaGraph.Arch.ClockDomain], and
- * [LamaGraph.Arch.Util]. This is the correct dependency direction (Arch →
- * INet; Arch → Arch). Unlike the allocator, it is **not** Stdlib-only.
+ * [LamaGraph.INet.Net], [LamaGraph.INet.Agent], [LamaGraph.Arch.Agent],
+ * [LamaGraph.Arch.ClockDomain], and [LamaGraph.Arch.Util]. This is the
+ * correct dependency direction (Arch → INet; Arch → Arch). Unlike the
+ * allocator, it is **not** Stdlib-only.
  *
  * **The contract (six laws + the [progress] law + the [corr_reduce]
  * correspondence law).** Every implementation of [ReducerSig] must prove the
@@ -148,7 +148,6 @@ Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
 Require Import ClockDomain.
 Require Import Util.
-Require Import Memory.
 Require Import Agent.
 Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.Net.
