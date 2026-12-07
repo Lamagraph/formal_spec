@@ -67,7 +67,11 @@ Open Scope nat_scope.
      co-processor's result state, reported by the [status] window of
      [ComputeUnitSig]. It is a 5-constructor inductive with **no data** (the
      composition can refine it in #57, e.g. to carry the result / error code).
-     The **terminal** states for a single reduction are [CuSucceeded] /
+     It is [Set]-sorted — like every other window in the project, which returns
+     a computational value ([bool] / [list] / [option] / a word type) — so the
+     composition (#57) can pattern-match on the [status] window computationally
+     to drive the scheduler. The **terminal** states for a single reduction are
+     [CuSucceeded] /
      [CuOom] / [CuNoRule]; [CuIdle] / [CuReducing] are non-terminal. (No
      [is_terminal] definition in the signature — no core-three law references
      it; the composition (#57) derives terminality from the [status] window as
@@ -78,7 +82,7 @@ Open Scope nat_scope.
      * [CuSucceeded] — a reduction completed successfully.
      * [CuOom] — a reduction failed due to OOM (allocation failed).
      * [CuNoRule] — a reduction failed due to no applicable rule. *)
-Inductive cu_status := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRule.
+Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRule.
 
  (**************************************************************************)
  (** ** The computation-unit signature *)
