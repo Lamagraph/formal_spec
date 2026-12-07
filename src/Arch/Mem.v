@@ -431,4 +431,37 @@ Module Type MemSig (clk : ClockCfg) (cfg : MemCfg).
               write_out s rin win = true ->
                 in_flight_write (step s rin win) = false).
 
+  (** **stable_read.** On a **held-request** trajectory (the read request
+      [rin] and the write request [win] held on the ports across [n] then [m]
+      cycles, [n <= m]), the read response, **once it appears**, is
+      **stable** — the same word at every later cycle: if the response is
+      [Some d] at cycle [n], it is [Some d] at cycle [m]. Combined with
+      [read_out_correct] (which pins the response to the memory contents at
+      the **completion** cycle), this ensures the response is correct at
+      **every** cycle where it appears, not just the completion cycle. Needed
+      by the [ResponderSig] adapter's [correct] obligation (task #57). *)
+  Parameter stable_read : forall (s : t) (rin : option nat) (win : option (nat * cfg.D)),
+    forall (n m : nat), n <= m ->
+    match read_out (iter (fun s' => step s' rin win) n s) rin win with
+    | Some d => read_out (iter (fun s' => step s' rin win) m s) rin win = Some d
+    | None => True
+    end.
+
+  (** **stable_write.** On a **held-request** trajectory (the read request
+      [rin] and the write request [win] held on the ports across [n] then [m]
+      cycles, [n <= m]), the write ack, **once it is given**, is **stable** —
+      [true] at every later cycle: if the write is acked ([write_out = true])
+      at cycle [n], it is acked at cycle [m]. (The [false] case is vacuous:
+      an un-acked write may or may not be acked later.) Combined with
+      [write_out_correct] (which pins the ack at the **completion** cycle),
+      this ensures the ack is correct at **every** cycle where it is given,
+      not just the completion cycle. Needed by the [ResponderSig] adapter's
+      [correct] obligation (task #57). *)
+  Parameter stable_write : forall (s : t) (rin : option nat) (win : option (nat * cfg.D)),
+    forall (n m : nat), n <= m ->
+    match write_out (iter (fun s' => step s' rin win) n s) rin win with
+    | true => write_out (iter (fun s' => step s' rin win) m s) rin win = true
+    | false => True
+    end.
+
 End MemSig.

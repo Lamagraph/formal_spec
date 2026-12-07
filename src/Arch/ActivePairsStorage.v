@@ -472,4 +472,36 @@ Module Type ActivePairsStorageSig (clk : ClockCfg) (cfg : CapCfg).
           end
       end.
 
+  (** **stable_get.** On a **held-request** trajectory (the get request [gr]
+      and the save request [sr] held on the ports across [n] then [m] cycles,
+      [n <= m]), the get response, **once it appears**, is **stable** — the
+      same value at every later cycle: if the response is [Some r] at cycle
+      [n], it is [Some r] at cycle [m]. Combined with [corr_get] (which pins
+      the response to the pure core [get_pair s]'s result at the **handling**
+      cycle), this ensures the response is correct at **every** cycle where it
+      appears, not just the handling cycle. Needed by the [ResponderSig]
+      adapter's [correct] obligation (task #57). *)
+  Parameter stable_get : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
+    forall (n m : nat), n <= m ->
+    match get_out (iter (fun s' => step s' gr sr) n s) gr sr with
+    | Some r => get_out (iter (fun s' => step s' gr sr) m s) gr sr = Some r
+    | None => True
+    end.
+
+  (** **stable_save.** On a **held-request** trajectory (the get request [gr]
+      and the save request [sr] held on the ports across [n] then [m] cycles,
+      [n <= m]), the save response, **once it appears**, is **stable** — the
+      same value at every later cycle: if the response is [Some r] at cycle
+      [n], it is [Some r] at cycle [m]. Combined with [corr_save] (which pins
+      the response to the pure core [save_pair s a1 a2]'s result at the
+      **handling** cycle), this ensures the response is correct at **every**
+      cycle where it appears, not just the handling cycle. Needed by the
+      [ResponderSig] adapter's [correct] obligation (task #57). *)
+  Parameter stable_save : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
+    forall (n m : nat), n <= m ->
+    match save_out (iter (fun s' => step s' gr sr) n s) gr sr with
+    | Some r => save_out (iter (fun s' => step s' gr sr) m s) gr sr = Some r
+    | None => True
+    end.
+
 End ActivePairsStorageSig.

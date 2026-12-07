@@ -485,4 +485,37 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
           iter (fun s' => step s' (Some n) (Some (b, m))) k s = free s1 b m
       end.
 
+  (** **stable_alloc.** On a **held-request** trajectory (the alloc request
+      [ar] and the free request [fr] held on the ports across [n] then [m]
+      cycles, [n <= m]), the alloc response, **once it appears**, is
+      **stable** — the same value at every later cycle: if the response is
+      [Some r] at cycle [n], it is [Some r] at cycle [m]. Combined with
+      [corr_alloc] (which pins the response to the pure core [alloc s n]'s
+      result at the **handling** cycle), this ensures the response is correct
+      at **every** cycle where it appears, not just the handling cycle.
+      Needed by the [ResponderSig] adapter's [correct] obligation (task #57). *)
+  Parameter stable_alloc : forall (s : t) (ar : option nat) (fr : option (nat * nat)),
+    forall (n m : nat), n <= m ->
+    match alloc_out (iter (fun s' => step s' ar fr) n s) ar fr with
+    | Some r => alloc_out (iter (fun s' => step s' ar fr) m s) ar fr = Some r
+    | None => True
+    end.
+
+  (** **stable_free.** On a **held-request** trajectory (the alloc request
+      [ar] and the free request [fr] held on the ports across [n] then [m]
+      cycles, [n <= m]), the free ack, **once it is given**, is **stable** —
+      [true] at every later cycle: if the free is acked ([free_out = true])
+      at cycle [n], it is acked at cycle [m]. (The [false] case is vacuous:
+      an un-acked free may or may not be acked later.) Combined with
+      [corr_free] (which pins the ack at the **handling** cycle), this ensures
+      the ack is correct at **every** cycle where it is given, not just the
+      handling cycle. Needed by the [ResponderSig] adapter's [correct]
+      obligation (task #57). *)
+  Parameter stable_free : forall (s : t) (ar : option nat) (fr : option (nat * nat)),
+    forall (n m : nat), n <= m ->
+    match free_out (iter (fun s' => step s' ar fr) n s) ar fr with
+    | true => free_out (iter (fun s' => step s' ar fr) m s) ar fr = true
+    | false => True
+    end.
+
 End AllocatorSig.
