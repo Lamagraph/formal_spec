@@ -36,7 +36,6 @@ Require Import Protocol.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
-Require Import LamaGraph.INet.Rewrite.
 
 Open Scope nat_scope.
 
@@ -58,8 +57,10 @@ Module p_alloc.
 End p_alloc.
 
 (** [p_free] is the protocol channel for the free port: request [nat * nat]
-    (a [(base, size)]), response [unit] (an ack). *)
-Module p_free : Protocol.ProtocolParams.
+    (a [(base, size)]), response [unit] (an ack). Defined **without** the
+    [Protocol.ProtocolParams] annotation so that [p_free.R] / [p_free.S]
+    **reduce** to their concrete types — see [p_alloc] for the rationale. *)
+Module p_free.
   Definition R := prod nat nat.
   Definition S := unit.
 End p_free.
@@ -84,15 +85,21 @@ Module p_save.
 End p_save.
 
 (** [p_read] is the protocol channel for the read port: request [nat]
-    (a requested address), response [cfg.D] (the returned word). *)
-Module p_read (cfg : MemCfg) : Protocol.ProtocolParams.
+    (a requested address), response [cfg.D] (the returned word). Defined
+    **without** the [Protocol.ProtocolParams] annotation so that [p_read.R] /
+    [p_read.S] **reduce** to their concrete types — see [p_alloc] for the
+    rationale. *)
+Module p_read (cfg : MemCfg).
   Definition R := nat.
   Definition S := cfg.D.
 End p_read.
 
 (** [p_write] is the protocol channel for the write port: request
-    [nat * cfg.D] (a [(address, word)]), response [unit] (an ack). *)
-Module p_write (cfg : MemCfg) : Protocol.ProtocolParams.
+    [nat * cfg.D] (a [(address, word)]), response [unit] (an ack). Defined
+    **without** the [Protocol.ProtocolParams] annotation so that [p_write.R] /
+    [p_write.S] **reduce** to their concrete types — see [p_alloc] for the
+    rationale. *)
+Module p_write (cfg : MemCfg).
   Definition R := prod nat cfg.D.
   Definition S := unit.
 End p_write.
@@ -967,7 +974,7 @@ End ProtoSave.
     ([ctl_phase]), the composite state ([cu_state]), the next-phase function
     ([ctl_next_phase]), and the per-cycle step ([cu_step]). The exact
     completion predicates and the step's part-driving are **placeholders**
-    refined in S6 (the composite machine). *)
+    refined in the follow-up task (the composite machine). *)
 
 (**************************************************************************)
 
@@ -1001,7 +1008,7 @@ Module MakeController (clk : ClockCfg)
       controller phase + the six part states. The parts' states are opaque
       (from the part Sigs); the composition carries them as a product. There is
       **no protocol-local state**: the protocol phases are derived from the
-      part states during the [step] function (refined in S6). *)
+      part states during the [step] function (refined in the follow-up task). *)
   Record cu_state := mkCuState {
     cu_ctl   : ctl_phase;
     cu_alloc : Alloc.t;
@@ -1046,12 +1053,12 @@ Module MakeController (clk : ClockCfg)
   (** [ctl_get_done st] is [true] when the [get] protocol has completed (the
       loader has the pair). **Placeholder:** the get protocol's completion is
       tracked by the protocol's phase, which is **not** part of [cu_state] in
-      S5 (the protocol-local state is added in S6). In terms of the part states
+      S5 (the protocol-local state is added in the follow-up task). In terms of the part states
       alone, the loader's state is opaque and there is no window that
       distinguishes "initialized with a pair" from "not yet initialized".
-      Refined in S6. *)
+      Refined in the follow-up task. *)
   Definition ctl_get_done (st : cu_state) : bool :=
-    false.  (* TODO: the get protocol's phase (added in S6) — refined in S6. *)
+    false.  (* TODO: the get protocol's phase (added in the follow-up task) — refined in the follow-up task. *)
 
   (** [ctl_prepare_done st] is [true] when the loader's [out] window is
       populated (the pair is prepared — the [CtlPrepare → CtlAlloc1] transition
@@ -1064,14 +1071,14 @@ Module MakeController (clk : ClockCfg)
 
   (** [ctl_alloc1_done st] is [true] when the first [alloc] protocol has
       completed. **Placeholder:** the alloc protocol's phase is not part of
-      [cu_state] in S5 (added in S6). Refined in S6. *)
+      [cu_state] in S5 (added in the follow-up task). Refined in the follow-up task. *)
   Definition ctl_alloc1_done (st : cu_state) : bool :=
-    false.  (* TODO: the alloc protocol's phase (added in S6) — refined in S6. *)
+    false.  (* TODO: the alloc protocol's phase (added in the follow-up task) — refined in the follow-up task. *)
 
   (** [ctl_alloc2_done st] is [true] when the second [alloc] protocol has
-      completed. **Placeholder:** see [ctl_alloc1_done]. Refined in S6. *)
+      completed. **Placeholder:** see [ctl_alloc1_done]. Refined in the follow-up task. *)
   Definition ctl_alloc2_done (st : cu_state) : bool :=
-    false.  (* TODO: the alloc protocol's phase (added in S6) — refined in S6. *)
+    false.  (* TODO: the alloc protocol's phase (added in the follow-up task) — refined in the follow-up task. *)
 
   (** [ctl_reduce_done st] is [true] when the reducer's [done] window is
       [true] (the [CtlReduce → CtlApply] transition condition). *)
@@ -1085,14 +1092,14 @@ Module MakeController (clk : ClockCfg)
 
   (** [ctl_free1_done st] is [true] when the first [free] protocol has
       completed. **Placeholder:** the free protocol's phase is not part of
-      [cu_state] in S5 (added in S6). Refined in S6. *)
+      [cu_state] in S5 (added in the follow-up task). Refined in the follow-up task. *)
   Definition ctl_free1_done (st : cu_state) : bool :=
-    false.  (* TODO: the free protocol's phase (added in S6) — refined in S6. *)
+    false.  (* TODO: the free protocol's phase (added in the follow-up task) — refined in the follow-up task. *)
 
   (** [ctl_free2_done st] is [true] when the second [free] protocol has
-      completed. **Placeholder:** see [ctl_free1_done]. Refined in S6. *)
+      completed. **Placeholder:** see [ctl_free1_done]. Refined in the follow-up task. *)
   Definition ctl_free2_done (st : cu_state) : bool :=
-    false.  (* TODO: the free protocol's phase (added in S6) — refined in S6. *)
+    false.  (* TODO: the free protocol's phase (added in the follow-up task) — refined in the follow-up task. *)
 
   (** [ctl_next_phase st] is the controller's next phase, given the current
       composite state [st]. The transition is determined by the current phase
@@ -1115,7 +1122,7 @@ Module MakeController (clk : ClockCfg)
       active part (via the protocol's [pstep] or the part's [step]) and update
       the controller phase. **Placeholder:** this updates the controller phase
       ([ctl_next_phase]) but leaves the part states unchanged; the exact step
-      (driving the active part) is refined in S6. *)
+      (driving the active part) is refined in the follow-up task. *)
   Definition cu_step (st : cu_state) : cu_state :=
     mkCuState (ctl_next_phase st)
       (cu_alloc st)
@@ -1170,13 +1177,17 @@ End MakeController.
      ([has_reducible_pair], [completed_reduction], [global_cycle_bound],
      [rep_inv]).
      **Plain module (not a [ComputeUnitSig] implementation).** The core-three
-     unit laws ([unit_progress], [one_step_soundness], [inv_preservation]) are
-     proved in S7–S9 and packaged into a [ComputeUnitSig] implementation there;
-     this functor defines only the composite machine (the laws' subject matter),
-     so the laws are not declared here (avoiding unchecked placeholders).
-     **Placeholders.** [init], [completed_reduction], [global_cycle_bound], and
-     [rep_inv] are placeholders refined in S7–S9 (see their individual
-     comments). *)
+     unit laws are the guardrail: [inv_preservation] is proved here (S7);
+     [unit_progress] and [one_step_soundness] are deferred to the follow-up
+     task (they require [step] to actually drive the parts, which is a
+     placeholder). A [ComputeUnitSig] implementation packaging all three laws
+     is built in the follow-up task. This functor defines only the composite
+     machine (the laws' subject matter), so the deferred laws are not declared
+     here (avoiding unchecked placeholders).
+     **Placeholders.** [init] and [completed_reduction] are placeholders
+     deferred to the follow-up task; [global_cycle_bound] is a placeholder
+     constant (S8); [rep_inv] is the well-formedness condition (S7). See their
+     individual comments. *)
  Module MakeComputeUnit
      (clk : ClockCfg)
      (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
@@ -1206,8 +1217,8 @@ End MakeController.
        **opaque** (from the seam / part Sigs) and cannot be constructed in the
        functor, so [init] is an abstract declaration. The concrete
        initialization is [Ctrl.cu_init rs0 wr0 pa1 pa2]; it is made concrete in
-       S7–S9 (the [ComputeUnitSig] implementation, which threads the
-       per-transaction values as packaging modules). *)
+       the follow-up task (the [ComputeUnitSig] implementation, which threads
+       the per-transaction values as packaging modules). *)
    Parameter init : t.
 
    (** [step s] advances the unit by **one cycle**: the next state after [s].
@@ -1218,7 +1229,7 @@ End MakeController.
    (** [status s] is the **status window**: derived from the controller phase.
        [CtlIdle] → [CuIdle]; any active phase → [CuReducing]. (The terminal
        statuses [CuSucceeded] / [CuOom] / [CuNoRule] are deferred — the
-       concrete status refinement is worked out in S7–S9.) *)
+       concrete status refinement is worked out in the follow-up task.) *)
    Definition status (s : t) : cu_status :=
      match Ctrl.cu_ctl s with
      | CtlIdle => CuIdle
@@ -1253,8 +1264,8 @@ End MakeController.
        net under the encoding, the allocator state is consistent with the live
        agents of [N], and the storage holds exactly the active pairs of [N]) is
        refined as the composition matures; for now, the well-formedness
-       condition is the load-bearing part (the guardrail proofs S7–S9 rely on
-       it). *)
+       condition is the load-bearing part (the guardrail proofs in the
+       follow-up task rely on it). *)
    Definition rep_inv (s : t) (N : Net reducer_cfg.A) : Prop :=
      well_formed reducer_cfg.A (sys_arity (reducer_cfg.S)) N.
 
