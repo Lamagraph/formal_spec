@@ -1,20 +1,39 @@
 (**
  * MakeComputeUnit — the composition functor.
  *
- * This module defines the **ResponderSig adapters** — one per 2-port part ×
- * driven port, parameterized by the initial state [s0]. Each adapter takes a
- * 2-port part (inhabiting its Sig) and an initial state [s0], and produces a
- * [ResponderSig] for the appropriate protocol channel: the driven port is
- * exposed, the other port is held idle.
+ * This module defines the **role adapters** — [ResponderSig] adapters (one per
+ * 2-port part × driven port: the driven port is exposed, the other port is
+ * held idle) and [RequesterSig] adapters (one per requesting part) — and the
+ * **protocol instantiations** ([ProtoGet] / [ProtoAlloc] / [ProtoSave]) that
+ * wire them into the [Protocol] machinery.
  *
- * **The [resp_valid] choice (D2).** Each adapter is parameterized by the
- * initial state [s0] of the transaction. The [resp_valid] predicate is keyed
- * on [s0]: on the held-request trajectory from [s0], the response is the pure
- * core's result applied to [s0] (the state at the start of the transaction).
- * This is provable from [corr_*] + [stable_*] (D1) and is useful in the
- * guardrail proof: [pcorrect] applied to this adapter gives
- * [resp = snd (pure_core s0 r)] — exactly the relation the guardrail proof
- * needs.
+ * **The [resp_valid] choice (D1).** Each [ResponderSig] adapter's
+ * [resp_valid] / [correct] take a **snapshot** argument [s0] — the part's
+ * state at the **start of the transaction**. On the held-request trajectory
+ * from [s0], the response is the pure core's result applied to [s0]. This is
+ * provable from [corr_*] + [stable_*] (D1) and is useful in the guardrail
+ * proof: [pcorrect] applied to this adapter gives [resp = snd (pure_core s0
+ * r)] — exactly the relation the guardrail proof needs. The snapshot is
+ * carried in the **joint state** of the protocol (the per-transaction values
+ * live there, not in the adapter), so the adapter itself is a plain functor
+ * over the part.
+ *
+ * **The [RequesterSig] adapters.** The auxiliary state [t] tracks the
+ * requester's protocol phase (which request is outstanding, what has been
+ * received); it does **not** wrap the part's machine state — the part state is
+ * carried externally (by the controller / composite machine). [step] is the
+ * identity on [t]; [consume] transitions the auxiliary state on the response
+ * and exposes the result through a **window** (an extra [Definition] outside
+ * the [RequesterSig] interface).
+ *
+ * **The protocols.** [ProtoGet] is **generalized** (D1): the per-transaction
+ * values (the storage / reader snapshots at transaction start) live in the
+ * joint state, and [pstep] takes the **live** responder state as a separate
+ * argument; its [pprogress] / [pcorrect] are re-derived for the generalized
+ * functor. [ProtoAlloc] / [ProtoSave] still instantiate the fixed
+ * [MakeProtocol] functor, via thin **compatibility shims** that key the
+ * reworked adapters on a fixed snapshot [S0.s0]; they are generalized in S2 /
+ * S3.
  *
  * **Layering.** [MakeComputeUnit] sits in the [Arch] layer, above the part
  * Sigs it is parameterized by. It [Require Import]s the part Sigs +
@@ -23,6 +42,8 @@
 
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
+Require Import Stdlib.Bool.Bool.
+Require Import Stdlib.Logic.Classical_Prop.
 Require Import ClockDomain.
 Require Import Util.
 Require Import Agent.
@@ -38,6 +59,7 @@ Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 
 Open Scope nat_scope.
+Open Scope bool_scope.
 
 (**************************************************************************)
 (** ** Channel parameter modules *)
@@ -115,13 +137,14 @@ Module Type HasT.
   Parameter t : Type.
 End HasT.
 
-(** [S0Of A] packages the **initial state** [s0 : A.t] of a part [A] for the
-    corresponding [ResponderSig] adapter. Module parameters must be module
-    types, but [s0] is a value of the part's abstract state type [A.t] — so it
-    is packaged in a module (the standard idiom for threading a value of an
-    abstract type through a module parameter). The adapter is a **functor over
-    the initial state** (D2): [resp_valid] is keyed on [s0], the state at the
-    start of the transaction. *)
+(** [S0Of A] packages the **initial state** [s0 : A.t] of a part [A]. Module
+    parameters must be module types, but [s0] is a value of the part's abstract
+    state type [A.t] — so it is packaged in a module (the standard idiom for
+    threading a value of an abstract type through a module parameter). Used by
+    the **compatibility shims** ([MakeAllocResponderCompat] /
+    [MakeSaveResponderCompat]) that key the reworked adapters on a fixed
+    snapshot [S0.s0] until [ProtoAlloc] / [ProtoSave] are generalized (S2 /
+    S3). *)
 Module Type S0Of (A : HasT).
   Parameter s0 : A.t.
 End S0Of.
@@ -157,11 +180,11 @@ End AddrPair.
 (**************************************************************************)
 (** ** The ResponderSig adapters *)
 
-(** [MakeAllocResponder Alloc s0] adapts the allocator's **alloc port** to
+(** [MakeAllocResponder Alloc] adapts the allocator's **alloc port** to
     [ResponderSig p_alloc]: the alloc port is driven, the free port is held
-    idle. Parameterized by the initial state [s0] (D2). *)
-Module MakeAllocResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorSig clk cfg)
-    (S0 : S0Of Alloc).
+    idle. [resp_valid] / [correct] take a snapshot argument [s0] (the
+    allocator state at the start of the transaction) (D1). *)
+Module MakeAllocResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorSig clk cfg).
 
   Definition t := Alloc.t.
   Definition step (s : t) (r : option nat) : t := Alloc.step s r None.
@@ -173,10 +196,10 @@ Module MakeAllocResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorS
       from [s0], the response [resp] to the request [Some n] equals the pure
       core's result [snd (Alloc.alloc s0 n)]. Off the trajectory, the
       predicate is vacuously true. *)
-  Definition resp_valid (s : t) (r : option nat) (resp : AllocRes) : Prop :=
+  Definition resp_valid (s0 : t) (s : t) (r : option nat) (resp : AllocRes) : Prop :=
     match r with
-    | Some n => (exists m, s = iter (fun s' => step s' (Some n)) m S0.s0) ->
-                resp = snd (Alloc.alloc S0.s0 n)
+    | Some n => (exists m, s = iter (fun s' => step s' (Some n)) m s0) ->
+                resp = snd (Alloc.alloc s0 n)
     | None => True
     end.
 
@@ -194,89 +217,65 @@ Module MakeAllocResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorS
 
   (** [alloc_out_correct_on_traj]: on the held-request trajectory from [s0],
       the alloc response, once it appears, equals the pure core's result.
-      This is the proof sketch from D1+D2: combine [corr_alloc] (which pins
-      the response at the handling cycle) with [stable_alloc] (which extends
-      it to every later cycle). *)
-  Lemma alloc_out_correct_on_traj (n : nat) (m : nat) (resp : AllocRes) :
-    out (iter (fun s' => step s' (Some n)) m S0.s0) (Some n) = Some resp ->
-    resp = snd (Alloc.alloc S0.s0 n).
+      Proved by combining [corr_alloc] (which pins the response at the
+      handling cycle) with [stable_alloc] (which extends it to every later
+      cycle) (D1). *)
+  Lemma alloc_out_correct_on_traj (s0 : t) (n : nat) (m : nat) (resp : AllocRes) :
+    out (iter (fun s' => step s' (Some n)) m s0) (Some n) = Some resp ->
+    resp = snd (Alloc.alloc s0 n).
   Proof.
     intro Hout.
-    (* Get the handling cycle k from corr_alloc: at k the response is Some r
-       with r = snd (alloc S0.s0 n). *)
-    pose proof (Alloc.corr_alloc S0.s0 n) as Hcorr.
+    pose proof (Alloc.corr_alloc s0 n) as Hcorr.
     destruct Hcorr as [k [Hkb [r [Hout_k [Hr _]]]]].
-    (* Case split on whether m <= k or m > k. *)
     destruct (Nat.leb m k) eqn:Hmk.
-    - (* m <= k: stable_alloc at m extends the response from m to k. *)
-      apply (proj1 (Nat.leb_le m k)) in Hmk.
-      pose proof (Alloc.stable_alloc S0.s0 (Some n) None m k Hmk) as Hstable.
-      (* Hstable : match Alloc.alloc_out (... m ...) None with
-                   | Some r' => Alloc.alloc_out (... k ...) None = Some r'
-                   | None => True end *)
-      (* Name the match scrutinee so it can be rewritten (rewrite does not
-         look inside a match), substitute Hout, and reduce the match. *)
+    - apply (proj1 (Nat.leb_le m k)) in Hmk.
+      pose proof (Alloc.stable_alloc s0 (Some n) None m k Hmk) as Hstable.
       unfold out, step in Hout.
-      change (Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) m S0.s0) (Some n) None = Some resp) in Hout.
-      set (SC := Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) m S0.s0) (Some n) None) in *.
+      change (Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) m s0) (Some n) None = Some resp) in Hout.
+      set (SC := Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) m s0) (Some n) None) in *.
       rewrite Hout in Hstable.
       simpl in Hstable.
-      (* Hstable : out (... k ...) = Some resp *)
-      (* Hout_k  : out (... k ...) = Some r *)
-      (* So Some resp = Some r, hence resp = r = snd (alloc S0.s0 n). *)
       rewrite Hstable in Hout_k.
       injection Hout_k as Hresp_r.
       exact (eq_trans Hresp_r Hr).
-    - (* m > k, i.e. k < m, so k <= m: stable_alloc at k extends the response
-         from k to m. *)
-      apply (proj1 (Nat.leb_nle m k)) in Hmk.
+    - apply (proj1 (Nat.leb_nle m k)) in Hmk.
       assert (Hkm : k <= m). { lia. }
-      pose proof (Alloc.stable_alloc S0.s0 (Some n) None k m Hkm) as Hstable.
-      (* Hstable : match Alloc.alloc_out (... k ...) None with
-                   | Some r' => Alloc.alloc_out (... m ...) None = Some r'
-                   | None => True end *)
-      (* Name the match scrutinee, substitute Hout_k, and reduce the match. *)
+      pose proof (Alloc.stable_alloc s0 (Some n) None k m Hkm) as Hstable.
       unfold out, step in Hout_k.
-      change (Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) k S0.s0) (Some n) None = Some r) in Hout_k.
-      set (SC := Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) k S0.s0) (Some n) None) in *.
+      change (Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) k s0) (Some n) None = Some r) in Hout_k.
+      set (SC := Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) k s0) (Some n) None) in *.
       rewrite Hout_k in Hstable.
       simpl in Hstable.
-      (* Hstable : out (... m ...) = Some r *)
-      (* Hout    : out (... m ...) = Some resp *)
-      (* So Some r = Some resp, hence r = resp, so resp = r = snd (alloc S0.s0 n). *)
       unfold out, step in Hout.
-      change (Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) m S0.s0) (Some n) None = Some resp) in Hout.
+      change (Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) m s0) (Some n) None = Some resp) in Hout.
       rewrite Hstable in Hout.
       injection Hout as Hr_resp.
       exact (eq_trans (eq_sym Hr_resp) Hr).
   Qed.
 
-  Lemma correct (s : t) (r : option nat) (resp : AllocRes) :
-      out s r = Some resp -> resp_valid s r resp.
+  Lemma correct (s0 : t) (s : t) (r : option nat) (resp : AllocRes) :
+      out s r = Some resp -> resp_valid s0 s r resp.
   Proof.
     intro Hout.
     destruct r as [n |].
-    - (* r = Some n: resp_valid s (Some n) resp is the implication
-         (on the trajectory from S0.s0) -> resp = snd (alloc S0.s0 n). *)
-      intros Htraj.
+    - intros Htraj.
       destruct Htraj as [m Hs].
       subst s.
-      exact (alloc_out_correct_on_traj n m resp Hout).
-    - (* r = None: resp_valid s None resp = True. *)
-      exact I.
+      exact (alloc_out_correct_on_traj s0 n m resp Hout).
+    - exact I.
   Qed.
 
 End MakeAllocResponder.
 
 (**************************************************************************)
 
-(** [MakeFreeResponder Alloc S0] adapts the allocator's **free port** to
+(** [MakeFreeResponder Alloc] adapts the allocator's **free port** to
     [ResponderSig p_free]: the free port is driven, the alloc port is held
     idle. The free response is an **ack** (no data), so [resp_valid] is
-    trivially [True] and [correct] is immediate. Parameterized by the initial
-    state [S0.s0] for uniformity with the other adapters (unused here). *)
-Module MakeFreeResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorSig clk cfg)
-    (S0 : S0Of Alloc).
+    trivially [True] and [correct] is immediate. [resp_valid] / [correct] take
+    a snapshot argument [s0] for uniformity with the other adapters (unused
+    here). *)
+Module MakeFreeResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorSig clk cfg).
 
   Definition t := Alloc.t.
   Definition step (s : t) (r : option (nat * nat)) : t := Alloc.step s None r.
@@ -285,7 +284,7 @@ Module MakeFreeResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorSi
   Definition in_flight (s : t) : bool := Alloc.in_flight_free s.
   Definition cycle_bound (s : t) (r : option (nat * nat)) : nat := Alloc.cycle_bound s None r.
 
-  Definition resp_valid (s : t) (r : option (nat * nat)) (resp : unit) : Prop := True.
+  Definition resp_valid (s0 : t) (s : t) (r : option (nat * nat)) (resp : unit) : Prop := True.
 
   Lemma progress (s : t) (r : option (nat * nat)) :
       r <> None -> exists n, n <= cycle_bound s r /\
@@ -310,8 +309,8 @@ Module MakeFreeResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorSi
       exact (False_rect _ (H (eq_refl None))).
   Qed.
 
-  Lemma correct (s : t) (r : option (nat * nat)) (resp : unit) :
-      out s r = Some resp -> resp_valid s r resp.
+  Lemma correct (s0 : t) (s : t) (r : option (nat * nat)) (resp : unit) :
+      out s r = Some resp -> resp_valid s0 s r resp.
   Proof.
     intros.
     exact I.
@@ -321,16 +320,16 @@ End MakeFreeResponder.
 
 (**************************************************************************)
 
-(** [MakeGetResponder Stor S0] adapts the storage's **get port** to
+(** [MakeGetResponder Stor] adapts the storage's **get port** to
     [ResponderSig p_get]: the get port is driven, the save port is held idle.
-    The response is the pair from the pure core [get_pair S0.s0] (or [GEmpty]
-    if the storage is empty at [S0.s0]), so [resp_valid] is keyed on [S0.s0]
-    via the trajectory implication (D2). *)
+    The response is the pair from the pure core [get_pair s0] (or [GEmpty] if
+    the storage is empty at [s0]), so [resp_valid] is keyed on the snapshot
+    argument [s0] (the storage state at the start of the transaction) via the
+    trajectory implication (D1). *)
 Module MakeGetResponder (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
-    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
-    (S0 : S0Of Stor).
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
 
   Definition t := Stor.t.
   Definition step (s : t) (r : option unit) : t := Stor.step s r None.
@@ -346,10 +345,10 @@ Module MakeGetResponder (clk : ClockCfg)
     | (_, None) => GEmpty
     end.
 
-  Definition resp_valid (s : t) (r : option unit) (resp : GetRes) : Prop :=
+  Definition resp_valid (s0 : t) (s : t) (r : option unit) (resp : GetRes) : Prop :=
     match r with
-    | Some tt => (exists m, s = iter (fun s' => step s' (Some tt)) m S0.s0) ->
-                 resp = get_res_of S0.s0
+    | Some tt => (exists m, s = iter (fun s' => step s' (Some tt)) m s0) ->
+                 resp = get_res_of s0
     | None => True
     end.
 
@@ -405,80 +404,72 @@ Module MakeGetResponder (clk : ClockCfg)
         exact Hout_k.
   Qed.
 
-  (** [get_out_correct_on_traj]: on the held-request trajectory from [S0.s0],
-      the get response, once it appears, equals [get_res_of S0.s0]. Proved from
-      [corr_get_res] + [Stor.stable_get] (D1). *)
-  Lemma get_out_correct_on_traj (m : nat) (resp : GetRes) :
-    out (iter (fun s' => step s' (Some tt)) m S0.s0) (Some tt) = Some resp ->
-    resp = get_res_of S0.s0.
+  (** [get_out_correct_on_traj]: on the held-request trajectory from the
+      snapshot [s0], the get response, once it appears, equals
+      [get_res_of s0]. Proved from [corr_get_res] + [Stor.stable_get] (D1). *)
+  Lemma get_out_correct_on_traj (s0 : t) (m : nat) (resp : GetRes) :
+    out (iter (fun s' => step s' (Some tt)) m s0) (Some tt) = Some resp ->
+    resp = get_res_of s0.
   Proof.
     intro Hout.
-    pose proof (corr_get_res S0.s0) as Hcorr.
+    pose proof (corr_get_res s0) as Hcorr.
     destruct Hcorr as [k [Hkb Hout_k]].
     destruct (Nat.leb m k) eqn:Hmk.
-    - (* m <= k: stable_get at m extends the response from m to k. *)
-      apply (proj1 (Nat.leb_le m k)) in Hmk.
-      pose proof (Stor.stable_get S0.s0 (Some tt) None m k Hmk) as Hstable.
+    - apply (proj1 (Nat.leb_le m k)) in Hmk.
+      pose proof (Stor.stable_get s0 (Some tt) None m k Hmk) as Hstable.
       unfold out, step in Hout.
-      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) m S0.s0) (Some tt) None = Some resp) in Hout.
-      set (SC := Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) m S0.s0) (Some tt) None) in *.
+      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) m s0) (Some tt) None = Some resp) in Hout.
+      set (SC := Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) m s0) (Some tt) None) in *.
       rewrite Hout in Hstable.
       simpl in Hstable.
-      (* Normalize Hstable and Hout_k to the same (unannotated) form so the
-         rewrite matches. *)
-      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) k S0.s0) (Some tt) None = Some resp) in Hstable.
+      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) k s0) (Some tt) None = Some resp) in Hstable.
       unfold out, step in Hout_k.
-      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) k S0.s0) (Some tt) None = Some (get_res_of S0.s0)) in Hout_k.
+      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) k s0) (Some tt) None = Some (get_res_of s0)) in Hout_k.
       rewrite Hstable in Hout_k.
       injection Hout_k as Hresp.
       exact Hresp.
-    - (* m > k, i.e. k < m, so k <= m: stable_get at k extends the response. *)
-      apply (proj1 (Nat.leb_nle m k)) in Hmk.
+    - apply (proj1 (Nat.leb_nle m k)) in Hmk.
       assert (Hkm : k <= m). { lia. }
-      pose proof (Stor.stable_get S0.s0 (Some tt) None k m Hkm) as Hstable.
+      pose proof (Stor.stable_get s0 (Some tt) None k m Hkm) as Hstable.
       unfold out, step in Hout_k.
-      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) k S0.s0) (Some tt) None = Some (get_res_of S0.s0)) in Hout_k.
-      set (SC := Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) k S0.s0) (Some tt) None) in *.
+      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) k s0) (Some tt) None = Some (get_res_of s0)) in Hout_k.
+      set (SC := Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) k s0) (Some tt) None) in *.
       rewrite Hout_k in Hstable.
       simpl in Hstable.
-      (* Normalize Hstable to the unannotated form to match Hout. *)
-      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) m S0.s0) (Some tt) None = Some (get_res_of S0.s0)) in Hstable.
+      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) m s0) (Some tt) None = Some (get_res_of s0)) in Hstable.
       unfold out, step in Hout.
-      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) m S0.s0) (Some tt) None = Some resp) in Hout.
+      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) m s0) (Some tt) None = Some resp) in Hout.
       rewrite Hstable in Hout.
       injection Hout as Hresp.
       exact (eq_sym Hresp).
   Qed.
 
-  Lemma correct (s : t) (r : option unit) (resp : GetRes) :
-      out s r = Some resp -> resp_valid s r resp.
+  Lemma correct (s0 : t) (s : t) (r : option unit) (resp : GetRes) :
+      out s r = Some resp -> resp_valid s0 s r resp.
   Proof.
     intro Hout.
     destruct r as [u |].
-    - (* r = Some u (u : unit). Collapse u to the canonical tt so the request
-         matches get_out_correct_on_traj's (Some tt). *)
-      destruct u.
+    - destruct u.
       intros Htraj.
       destruct Htraj as [m Hs].
       subst s.
-      exact (get_out_correct_on_traj m resp Hout).
-    - (* r = None: resp_valid s None resp = True. *)
-      exact I.
+      exact (get_out_correct_on_traj s0 m resp Hout).
+    - exact I.
   Qed.
 
 End MakeGetResponder.
 
 (**************************************************************************)
 
-(** [MakeSaveResponder Stor S0] adapts the storage's **save port** to
+(** [MakeSaveResponder Stor] adapts the storage's **save port** to
     [ResponderSig p_save]: the save port is driven, the get port is held idle.
-    The response is the [SaveRes] from the pure core [save_pair S0.s0 a1 a2],
-    so [resp_valid] is keyed on [S0.s0] via the trajectory implication (D2). *)
+    The response is the [SaveRes] from the pure core [save_pair s0 a1 a2], so
+    [resp_valid] is keyed on the snapshot argument [s0] (the storage state at
+    the start of the transaction) via the trajectory implication (D1). *)
 Module MakeSaveResponder (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
-    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
-    (S0 : S0Of Stor).
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
 
   Definition t := Stor.t.
   Definition step (s : t) (r : option (nat * nat)) : t := Stor.step s None r.
@@ -491,10 +482,10 @@ Module MakeSaveResponder (clk : ClockCfg)
   Definition save_res_of (s : t) (a1 a2 : nat) : SaveRes :=
     snd (Stor.save_pair s a1 a2).
 
-  Definition resp_valid (s : t) (r : option (nat * nat)) (resp : SaveRes) : Prop :=
+  Definition resp_valid (s0 : t) (s : t) (r : option (nat * nat)) (resp : SaveRes) : Prop :=
     match r with
-    | Some (a1, a2) => (exists m, s = iter (fun s' => step s' (Some (a1, a2))) m S0.s0) ->
-                       resp = save_res_of S0.s0 a1 a2
+    | Some (a1, a2) => (exists m, s = iter (fun s' => step s' (Some (a1, a2))) m s0) ->
+                       resp = save_res_of s0 a1 a2
     | None => True
     end.
 
@@ -549,63 +540,106 @@ Module MakeSaveResponder (clk : ClockCfg)
         exact Hout_k.
   Qed.
 
-  (** [save_out_correct_on_traj]: on the held-request trajectory from [S0.s0],
-      the save response, once it appears, equals [save_res_of S0.s0 a1 a2].
-      Proved from [corr_save_res] + [Stor.stable_save] (D1). *)
-  Lemma save_out_correct_on_traj (m : nat) (a1 a2 : nat) (resp : SaveRes) :
-    out (iter (fun s' => step s' (Some (a1, a2))) m S0.s0) (Some (a1, a2)) = Some resp ->
-    resp = save_res_of S0.s0 a1 a2.
+  (** [save_out_correct_on_traj]: on the held-request trajectory from the
+      snapshot [s0], the save response, once it appears, equals
+      [save_res_of s0 a1 a2]. Proved from [corr_save_res] +
+      [Stor.stable_save] (D1). *)
+  Lemma save_out_correct_on_traj (s0 : t) (m : nat) (a1 a2 : nat) (resp : SaveRes) :
+    out (iter (fun s' => step s' (Some (a1, a2))) m s0) (Some (a1, a2)) = Some resp ->
+    resp = save_res_of s0 a1 a2.
   Proof.
     intro Hout.
-    pose proof (corr_save_res S0.s0 a1 a2) as Hcorr.
+    pose proof (corr_save_res s0 a1 a2) as Hcorr.
     destruct Hcorr as [k [Hkb Hout_k]].
     destruct (Nat.leb m k) eqn:Hmk.
-    - (* m <= k: stable_save at m extends the response from m to k. *)
-      apply (proj1 (Nat.leb_le m k)) in Hmk.
-      pose proof (Stor.stable_save S0.s0 None (Some (a1, a2)) m k Hmk) as Hstable.
+    - apply (proj1 (Nat.leb_le m k)) in Hmk.
+      pose proof (Stor.stable_save s0 None (Some (a1, a2)) m k Hmk) as Hstable.
       unfold out, step in Hout.
-      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) m S0.s0) None (Some (a1, a2)) = Some resp) in Hout.
-      set (SC := Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) m S0.s0) None (Some (a1, a2))) in *.
+      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) m s0) None (Some (a1, a2)) = Some resp) in Hout.
+      set (SC := Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) m s0) None (Some (a1, a2))) in *.
       rewrite Hout in Hstable.
       simpl in Hstable.
-      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) k S0.s0) None (Some (a1, a2)) = Some resp) in Hstable.
+      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) k s0) None (Some (a1, a2)) = Some resp) in Hstable.
       unfold out, step in Hout_k.
-      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) k S0.s0) None (Some (a1, a2)) = Some (save_res_of S0.s0 a1 a2)) in Hout_k.
+      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) k s0) None (Some (a1, a2)) = Some (save_res_of s0 a1 a2)) in Hout_k.
       rewrite Hstable in Hout_k.
       injection Hout_k as Hresp.
       exact Hresp.
-    - (* m > k, i.e. k < m, so k <= m: stable_save at k extends the response. *)
-      apply (proj1 (Nat.leb_nle m k)) in Hmk.
+    - apply (proj1 (Nat.leb_nle m k)) in Hmk.
       assert (Hkm : k <= m). { lia. }
-      pose proof (Stor.stable_save S0.s0 None (Some (a1, a2)) k m Hkm) as Hstable.
+      pose proof (Stor.stable_save s0 None (Some (a1, a2)) k m Hkm) as Hstable.
       unfold out, step in Hout_k.
-      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) k S0.s0) None (Some (a1, a2)) = Some (save_res_of S0.s0 a1 a2)) in Hout_k.
-      set (SC := Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) k S0.s0) None (Some (a1, a2))) in *.
+      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) k s0) None (Some (a1, a2)) = Some (save_res_of s0 a1 a2)) in Hout_k.
+      set (SC := Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) k s0) None (Some (a1, a2))) in *.
       rewrite Hout_k in Hstable.
       simpl in Hstable.
-      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) m S0.s0) None (Some (a1, a2)) = Some (save_res_of S0.s0 a1 a2)) in Hstable.
+      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) m s0) None (Some (a1, a2)) = Some (save_res_of s0 a1 a2)) in Hstable.
       unfold out, step in Hout.
-      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) m S0.s0) None (Some (a1, a2)) = Some resp) in Hout.
+      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) m s0) None (Some (a1, a2)) = Some resp) in Hout.
       rewrite Hstable in Hout.
       injection Hout as Hresp.
       exact (eq_sym Hresp).
   Qed.
 
+  Lemma correct (s0 : t) (s : t) (r : option (nat * nat)) (resp : SaveRes) :
+      out s r = Some resp -> resp_valid s0 s r resp.
+  Proof.
+    intro Hout.
+    destruct r as [[a1 a2] |].
+    - intros Htraj.
+      destruct Htraj as [m Hs].
+      subst s.
+      exact (save_out_correct_on_traj s0 m a1 a2 resp Hout).
+    - exact I.
+  Qed.
+
+End MakeSaveResponder.
+
+(**************************************************************************)
+
+(** Compatibility shims: wrap the reworked adapters (which take a snapshot
+    argument) to present the old [ResponderSig] interface (keyed on [S0.s0]).
+    Used by [ProtoAlloc] and [ProtoSave] until they are generalized (S2/S3). *)
+Module MakeAllocResponderCompat (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorSig clk cfg)
+    (S0 : S0Of Alloc).
+  Module M := MakeAllocResponder clk cfg Alloc.
+  Definition t := M.t.
+  Definition step := M.step.
+  Definition out := M.out.
+  Definition in_flight := M.in_flight.
+  Definition cycle_bound := M.cycle_bound.
+  Definition resp_valid (s : t) (r : option nat) (resp : AllocRes) : Prop :=
+    M.resp_valid S0.s0 s r resp.
+  Definition progress := M.progress.
+  Lemma correct (s : t) (r : option nat) (resp : AllocRes) :
+      out s r = Some resp -> resp_valid s r resp.
+  Proof.
+    intro Hout.
+    exact (M.correct S0.s0 s r resp Hout).
+  Qed.
+End MakeAllocResponderCompat.
+
+Module MakeSaveResponderCompat (clk : ClockCfg)
+    (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
+    (S0 : S0Of Stor).
+  Module M := MakeSaveResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor.
+  Definition t := M.t.
+  Definition step := M.step.
+  Definition out := M.out.
+  Definition in_flight := M.in_flight.
+  Definition cycle_bound := M.cycle_bound.
+  Definition resp_valid (s : t) (r : option (nat * nat)) (resp : SaveRes) : Prop :=
+    M.resp_valid S0.s0 s r resp.
+  Definition progress := M.progress.
   Lemma correct (s : t) (r : option (nat * nat)) (resp : SaveRes) :
       out s r = Some resp -> resp_valid s r resp.
   Proof.
     intro Hout.
-    destruct r as [[a1 a2] |].
-    - (* r = Some (a1, a2): resp_valid is the trajectory implication. *)
-      intros Htraj.
-      destruct Htraj as [m Hs].
-      subst s.
-      exact (save_out_correct_on_traj m a1 a2 resp Hout).
-    - (* r = None: resp_valid s None resp = True. *)
-      exact I.
+    exact (M.correct S0.s0 s r resp Hout).
   Qed.
-
-End MakeSaveResponder.
+End MakeSaveResponderCompat.
 
 (**************************************************************************)
 
@@ -736,40 +770,36 @@ End MakeWriteResponder.
     protocol phase (e.g. "before the get" / "after the get"), and proves the
     [req_stable] law (the request is held while present).
 
-    **The auxiliary state is local to the adapter.** For the loader and the
-    reducer, the auxiliary state *wraps* the part's own machine state (the
-    part is advanced by the adapter's [step]). For the processor, the part's
-    state is **carried externally** (by the controller / composite machine) —
-    the adapter only tracks whether the save is done, because the processor is
-    already running and its state is opaque. *)
+    **The auxiliary state is local to the adapter.** For all three adapters,
+    the auxiliary state tracks only the protocol phase; the part's own machine
+    state is **carried externally** (by the controller / composite machine),
+    not wrapped here. Consequently [step] is the identity on the auxiliary
+    state, and [consume] transitions the auxiliary state on the response,
+    exposing the result through a **window** (an extra [Definition] outside the
+    [RequesterSig] interface). *)
 
 (**************************************************************************)
 
-(** [MakeLoaderRequester Loader Rs0] adapts the **loader** to
-    [RequesterSig p_get]: the loader is the requester of the **get** protocol.
-    The get protocol: the loader requests a pair from the storage (request
-    [unit]); the storage responds with a pair ([GPair a1 a2]) or [GEmpty]; the
-    loader is initialized with the pair ([Loader.init (a1, a2) Rs0.s0]). The
-    auxiliary state is [NotLoaded] (before the get protocol) or [Loaded] (after,
-    wrapping the loader's machine state). [Rs0.s0] is the initial reader state
-    baked into [Loader.init] (packaged in an [S0Of Rd] module, since module
-    functors cannot take a term parameter of the abstract type [Rd.t]). *)
-Module MakeLoaderRequester (clk : ClockCfg) (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
-    (Loader : LoaderSig clk loader_cfg Rd) (Rs0 : S0Of Rd)
+(** [MakeLoaderRequester] adapts the **loader** to [RequesterSig p_get]: the
+    loader is the requester of the **get** protocol. The get protocol: the
+    loader requests a pair from the storage (request [unit]); the storage
+    responds with a pair ([GPair a1 a2]) or [GEmpty]. The auxiliary state is
+    [NotLoaded] (before the get protocol) or [Loaded (a1, a2)] (after, carrying
+    the loaded pair); the loader's machine state is carried externally (by the
+    controller / composite machine), not here. The loaded pair is exposed
+    through the [loaded_pair] window. *)
+Module MakeLoaderRequester (clk : ClockCfg) (loader_cfg : LoaderParams)
     : RequesterSig p_get.
 
   (** The auxiliary state: [NotLoaded] (before the get protocol) or [Loaded]
-      (after, wrapping the loader's machine state). Named [t_aux] and aliased to
-      [t] because [RequesterSig.t] is a [Parameter] that must be implemented by
-      a [Definition], not an [Inductive] (Rocq 9). *)
-  Inductive t_aux := NotLoaded | Loaded of Loader.state.
+      (after, carrying the loaded pair). The loader's machine state is carried
+      externally (by the controller / composite machine), not here. Named
+      [t_aux] and aliased to [t] because [RequesterSig.t] is a [Parameter] that
+      must be implemented by a [Definition], not an [Inductive] (Rocq 9). *)
+  Inductive t_aux := NotLoaded | Loaded of nat * nat.
   Definition t := t_aux.
 
-  Definition step (s : t) : t :=
-    match s with
-    | NotLoaded => NotLoaded
-    | Loaded st => Loaded (Loader.step st)
-    end.
+  Definition step (s : t) : t := s.
 
   Definition req (s : t) : option unit :=
     match s with
@@ -779,15 +809,22 @@ Module MakeLoaderRequester (clk : ClockCfg) (loader_cfg : LoaderParams) (Rd : Me
 
   Definition consume (s : t) (resp : GetRes) : t :=
     match s, resp with
-    | NotLoaded, GPair a1 a2 => Loaded (Loader.init (a1, a2) Rs0.s0)
+    | NotLoaded, GPair a1 a2 => Loaded (a1, a2)
     | NotLoaded, GEmpty => NotLoaded
-    | Loaded st, _ => Loaded st
+    | Loaded p, _ => Loaded p
     end.
 
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
   Proof.
     destruct s; simpl; intros H; try discriminate; reflexivity.
   Qed.
+
+  (** Window: the loaded pair, exposed for the composite machine. *)
+  Definition loaded_pair (s : t) : option (nat * nat) :=
+    match s with
+    | NotLoaded => None
+    | Loaded p => Some p
+    end.
 
 End MakeLoaderRequester.
 
@@ -797,34 +834,32 @@ End MakeLoaderRequester.
     [RequesterSig p_alloc]: the reducer is the requester of the **alloc**
     protocol. The reducer needs **two** allocations (Alloc1 and Alloc2): the
     auxiliary state tracks which allocation is in progress — [Waiting1] (before
-    Alloc1), [Waiting2] (between Alloc1 and Alloc2, carrying the first base
-    [a1]), [Ready] (after both, wrapping the reducer's machine state). The
-    request is the requested size [Init.n] (held across both allocations). On
-    the first [AOk a1], the state moves to [Waiting2 a1]; on the second [AOk],
-    the reducer is initialized with [Reducer.init Init.pa1 Init.pa2 a1] (the
-    first base [a1]; the second address is not used by [init] — it is carried
-    by the controller for the processor). [AOom] leaves the state unchanged
-    (retry). [Init] packages the per-transaction inputs [pa1] / [pa2] / [n]
-    (a [ReducerInit] module, since module functors cannot take term parameters
-    of the abstract type [PreparedAgent reducer_cfg.A reducer_cfg.P]). *)
+    Alloc1), [Waiting2 a1] (between Alloc1 and Alloc2, carrying the first base
+    [a1]), [Ready a1] (after both, carrying the first base). The reducer's
+    machine state is carried externally (by the controller / composite
+    machine), not here. The request is the requested size [Init.n] (held across
+    both allocations). On the first [AOk a1], the state moves to [Waiting2 a1];
+    on the second [AOk], the state moves to [Ready a1] (the first base [a1];
+    the second address is not used by the reducer — it is carried by the
+    controller for the processor). [AOom] leaves the state unchanged (retry).
+    The allocated base is exposed through the [allocated_base] window. [Init]
+    packages the per-transaction inputs [pa1] / [pa2] / [n] (a [ReducerInit]
+    module, since module functors cannot take term parameters of the abstract
+    type [PreparedAgent reducer_cfg.A reducer_cfg.P]). *)
 Module MakeReducerRequester (clk : ClockCfg) (reducer_cfg : ReducerParams)
     (Reducer : ReducerSig clk reducer_cfg) (Init : ReducerInit reducer_cfg)
     : RequesterSig p_alloc.
 
   (** The auxiliary state: [Waiting1] (before Alloc1), [Waiting2] (between
       Alloc1 and Alloc2, carrying the first base), [Ready] (after both,
-      wrapping the reducer's machine state). Named [t_aux] and aliased to [t]
-      because [RequesterSig.t] is a [Parameter] that must be implemented by a
-      [Definition], not an [Inductive] (Rocq 9). *)
-  Inductive t_aux := Waiting1 | Waiting2 of nat | Ready of Reducer.state.
+      carrying the first base). The reducer's machine state is carried
+      externally (by the controller / composite machine), not here. Named
+      [t_aux] and aliased to [t] because [RequesterSig.t] is a [Parameter] that
+      must be implemented by a [Definition], not an [Inductive] (Rocq 9). *)
+  Inductive t_aux := Waiting1 | Waiting2 of nat | Ready of nat.
   Definition t := t_aux.
 
-  Definition step (s : t) : t :=
-    match s with
-    | Waiting1 => Waiting1
-    | Waiting2 a => Waiting2 a
-    | Ready st => Ready (Reducer.step st)
-    end.
+  Definition step (s : t) : t := s.
 
   Definition req (s : t) : option nat :=
     match s with
@@ -837,15 +872,23 @@ Module MakeReducerRequester (clk : ClockCfg) (reducer_cfg : ReducerParams)
     match s, resp with
     | Waiting1, Allocator.AOk a1 => Waiting2 a1
     | Waiting1, Allocator.AOom => Waiting1
-    | Waiting2 a1, Allocator.AOk _ => Ready (Reducer.init Init.pa1 Init.pa2 a1)
+    | Waiting2 a1, Allocator.AOk _ => Ready a1
     | Waiting2 a1, Allocator.AOom => Waiting2 a1
-    | Ready st, _ => Ready st
+    | Ready a, _ => Ready a
     end.
 
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
   Proof.
     destruct s; simpl; intros H; try discriminate; reflexivity.
   Qed.
+
+  (** Window: the allocated base, exposed for the composite machine. *)
+  Definition allocated_base (s : t) : option nat :=
+    match s with
+    | Waiting1 => None
+    | Waiting2 _ => None
+    | Ready a => Some a
+    end.
 
 End MakeReducerRequester.
 
@@ -903,41 +946,307 @@ Module MakeProcessorRequester (clk : ClockCfg) (proc_cfg : ProcessorParams)
 End MakeProcessorRequester.
 
 (**************************************************************************)
-(** ** The MakeProtocol instantiations *)
+(** ** The protocol instantiations *)
 
-(** The [Proto*] modules are the **concrete protocol instantiations**: each
-    instantiates the [MakeProtocol] functor (the fixed construction, DECIDE-16)
-    with a [RequesterSig] adapter (the part that drives the channel) and a
-    [ResponderSig] adapter (the part that responds on the channel). The
-    per-transaction values (the initial states, the prepared agents, the
-    requested size, the boundary pair) are threaded as **packaging modules**
-    ([S0Of] / [ReducerInit] / [AddrPair]) — module functors cannot take term
-    parameters, so each value is wrapped in a module (see the "Packaging the
-    initial state" section). Each [Proto*] module is a functor over its parts
-    and packaging modules; the composite machine (a later subtask) instantiates
-    them, constructing the packaging modules in a context where the types are
-    concrete. *)
+(** The [Proto*] modules are the **concrete protocol instantiations**.
+    [ProtoGet] is **generalized** (D1): the per-transaction values (the
+    storage / reader snapshots at transaction start) live in the **joint
+    state**, and [pstep] takes the **live** responder state as a separate
+    argument; its [pprogress] / [pcorrect] are re-derived for the generalized
+    functor. [ProtoAlloc] / [ProtoSave] still instantiate the fixed
+    [MakeProtocol] functor (DECIDE-16), via thin **compatibility shims**
+    ([MakeAllocResponderCompat] / [MakeSaveResponderCompat]) that key the
+    reworked adapters on a fixed snapshot [S0.s0]; they are generalized in
+    S2 / S3. The per-transaction values (the initial states, the prepared
+    agents, the requested size, the boundary pair) are threaded as
+    **packaging modules** ([S0Of] / [ReducerInit] / [AddrPair]) — module
+    functors cannot take term parameters, so each value is wrapped in a module
+    (see the "Packaging the initial state" section). Each [Proto*] module is a
+    functor over its parts and packaging modules; the composite machine (a
+    later subtask) instantiates them, constructing the packaging modules in a
+    context where the types are concrete. *)
 
 (**************************************************************************)
 
-(** [ProtoGet] is the **get** protocol: the loader (requester) drives the
-    storage's get port (responder). The loader requests a pair; the storage
-    responds with a pair or [GEmpty]; the loader is initialized with the pair.
+(** [ProtoGet] is the **get** protocol, **generalized** (D1): the loader
+    (requester) drives the storage's get port (responder). The loader requests
+    a pair; the storage responds with a pair or [GEmpty]; the loader consumes
+    the pair.
+    * The **joint state** [state] is [phase * Rq.t * Stor.t * Rd.t]: the
+      protocol [phase], the requester's auxiliary state, and the **snapshots**
+      of the storage / reader states at the **start of the transaction**
+      (frozen; the live storage state is threaded separately).
+    * [pstep] takes the joint state **and** the live storage state:
+      [pstep : state * Stor.t -> state * option p_get.R]. The phases are
+      [CheckReady] (advance to [Request] when the requester has a pending
+      request and the responder is not in flight), [Request] / [Wait] (send /
+      hold the request; advance to [Done] when the response appears), and
+      [Done] (consume the response, returning to [CheckReady]).
+    * The coupled trajectory [PQ] threads the live storage state alongside the
+      joint state: [PQ : Rq.t * Stor.t * Rd.t * Stor.t * nat -> state *
+      Stor.t].
+    * [pprogress] / [pcorrect] are **re-derived** for the generalized functor
+      (they do not come from [MakeProtocol]).
     Defined as a module **body** (not a [:=] alias) with nested [Rq] / [Rp]
     modules: Rocq does not permit a **parenthesized** functor application in a
     module alias ([:=] body), so the requester / responder functor applications
-    are bound to nested modules and the [MakeProtocol] instantiation is brought
-    in via [Include]. *)
+    are bound to nested modules. *)
 Module ProtoGet (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
-    (S0 : S0Of Stor)
-    (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
-    (Loader : LoaderSig clk loader_cfg Rd) (Rs0 : S0Of Rd).
-  Module Rq := MakeLoaderRequester clk loader_cfg Rd Loader Rs0.
-  Module Rp := MakeGetResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor S0.
-  Include (MakeProtocol p_get Rq Rp).
+    (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg).
+  Module Rq := MakeLoaderRequester clk loader_cfg.
+  Module Rp := MakeGetResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor.
+
+  Inductive phase := CheckReady | Request | Wait | Done.
+  Definition state : Type := phase * Rq.t * Stor.t * Rd.t.
+
+  Definition pstep (st : state) (live_stor : Stor.t) : state * option p_get.R :=
+    match st with
+    | (CheckReady, rq, stor0, rd0) =>
+        let rq' := Rq.step rq in
+        let ready := (match Rq.req rq with
+                       | None => false
+                       | Some _ => true end)
+                      && negb (Rp.in_flight live_stor) in
+        let phase' := if ready then Request else CheckReady in
+        ((phase', rq', stor0, rd0), None)
+    | (Request, rq, stor0, rd0) =>
+        let rq' := Rq.step rq in
+        let resp_in := Rq.req rq in
+        let out := Rp.out live_stor resp_in in
+        let phase' := (match out with
+                        | None => Wait
+                        | Some _ => Done end) in
+        ((phase', rq', stor0, rd0), resp_in)
+    | (Wait, rq, stor0, rd0) =>
+        let rq' := Rq.step rq in
+        let resp_in := Rq.req rq in
+        let out := Rp.out live_stor resp_in in
+        let phase' := (match out with
+                        | None => Wait
+                        | Some _ => Done end) in
+        ((phase', rq', stor0, rd0), resp_in)
+    | (Done, rq, stor0, rd0) =>
+        let resp_in := Rq.req rq in
+        match Rp.out live_stor resp_in with
+        | Some s =>
+            let rq' := Rq.consume rq s in
+            ((CheckReady, rq', stor0, rd0), None)
+        | None =>
+            ((CheckReady, rq, stor0, rd0), None)
+        end
+    end.
+
+  Fixpoint PQ (rq : Rq.t) (stor0 : Stor.t) (rd0 : Rd.t) (live_stor : Stor.t)
+      (c : nat) : state * Stor.t :=
+    match c with
+    | 0 => ((Request, rq, stor0, rd0), live_stor)
+    | S c' =>
+        let (st_prev, resp_prev) := PQ rq stor0 rd0 live_stor c' in
+        let (st, resp_in) := pstep st_prev resp_prev in
+        (st, Rp.step resp_prev resp_in)
+    end.
+
+  Lemma pcorrect (rq : Rq.t) (stor0 : Stor.t) (rd0 : Rd.t) (live_stor : Stor.t)
+      (r : p_get.R) (s : p_get.S) (n : nat)
+      (Hreq : Rq.req rq = Some r)
+      (Hout : Rp.out (iter (fun s' : Stor.t => Rp.step s' (Some r)) n live_stor) (Some r) = Some s) :
+      Rp.resp_valid stor0 (iter (fun s' : Stor.t => Rp.step s' (Some r)) n live_stor) (Some r) s.
+  Proof.
+    set (f := fun s' : Stor.t => Rp.step s' (Some r)).
+    change (Rp.out (iter f n live_stor) (Some r) = Some s) in Hout.
+    exact (Rp.correct stor0 (iter f n live_stor) (Some r) s Hout).
+  Qed.
+
+  Lemma pprogress (rq : Rq.t) (stor0 : Stor.t) (rd0 : Rd.t) (live_stor : Stor.t)
+      (r : p_get.R)
+      (Hreq : Rq.req rq = Some r)
+      (Hidle : Rp.in_flight live_stor = false) :
+      exists c, c <= Rp.cycle_bound live_stor (Some r) + 1 /\
+        match fst (PQ rq stor0 rd0 live_stor c) with
+        | (Done, _, _, _) => True
+        | _ => False end.
+  Proof.
+    set (f := fun s' : Stor.t => Rp.step s' (Some r)).
+    set (is_done := fun c : nat =>
+      match fst (PQ rq stor0 rd0 live_stor c) with
+      | (Done, _, _, _) => True
+      | _ => False end).
+    set (in_hw := fun c : nat =>
+      exists reqc : Rq.t,
+        (fst (PQ rq stor0 rd0 live_stor c) = (Request, reqc, stor0, rd0) \/
+         fst (PQ rq stor0 rd0 live_stor c) = (Wait, reqc, stor0, rd0)) /\
+        Rq.req reqc = Some r /\
+        snd (PQ rq stor0 rd0 live_stor c) = iter f c live_stor).
+    (* Helper: iter commutes with one step. *)
+    assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+             iter g k (g a) = g (iter g k a)).
+    { intros A g k a.
+      revert a. induction k; intros a; cbn; auto. }
+    (* PREFIX: if no earlier cycle is Done, then at cycle c the protocol is
+       either Done or in the handshake (Request/Wait with the held request). *)
+    assert (PREFIX : forall c, (forall c', c' < c -> ~ is_done c') ->
+             is_done c \/ in_hw c).
+    { intros c Hprem. induction c as [|k IH].
+      - (* c = 0: the protocol starts in Request. *)
+        right.
+        exists rq.
+        split.
+        { left. simpl. reflexivity. }
+        { split.
+          { assumption. }
+          { simpl. reflexivity. } }
+      - (* c = S k *)
+        assert (Hnotdone : ~ is_done k).
+        { intro Hd.
+          pose proof (Hprem k) as Hk.
+          refine (Hk _ Hd).
+          lia. }
+        assert (HIH : is_done k \/ in_hw k).
+        { apply IH. intros c' Hc'.
+          intro Hd.
+          pose proof (Hprem c') as Hk.
+          refine (Hk _ Hd).
+          lia. }
+        destruct HIH as [Hdone | Hinhw].
+        + exfalso. apply Hnotdone. assumption.
+        + destruct Hinhw as [reqc Hrest1].
+          destruct Hrest1 as [Hpk Hrest2].
+          destruct Hrest2 as [Hreqc Hrespc].
+           destruct (Rp.out (iter f k live_stor) (Some r)) eqn:Hout.
+           { (* Some s: the response appeared at cycle k; at S k the phase is Done. *)
+             left.
+             unfold is_done.
+             destruct (PQ rq stor0 rd0 live_stor k) as [st_k resp_k] eqn:Hdestr.
+             simpl in Hpk, Hrespc.
+             change (fst (PQ rq stor0 rd0 live_stor (S k))) with
+                    (fst (let (st_prev, resp_prev) := PQ rq stor0 rd0 live_stor k in
+                          let (st, resp_in) := pstep st_prev resp_prev in
+                          (st, Rp.step resp_prev resp_in))).
+             rewrite Hdestr. simpl.
+             destruct Hpk as [Hpkreq | Hpkwait].
+             { rewrite Hpkreq. simpl.
+               rewrite Hrespc. simpl.
+               rewrite Hreqc. simpl.
+               rewrite Hout. simpl.
+               exact I. }
+             { rewrite Hpkwait. simpl.
+               rewrite Hrespc. simpl.
+               rewrite Hreqc. simpl.
+               rewrite Hout. simpl.
+               exact I. } }
+           { (* None: the response did not appear at k; the protocol stays in
+                the handshake (phase Wait, held request, responder advanced by
+                one step). *)
+             right.
+             exists (Rq.step reqc).
+             split.
+             { (* the phase is Wait *)
+               right.
+               destruct (PQ rq stor0 rd0 live_stor k) as [st_k resp_k] eqn:Hdestr.
+               simpl in Hpk, Hrespc.
+               change (fst (PQ rq stor0 rd0 live_stor (S k))) with
+                      (fst (let (st_prev, resp_prev) := PQ rq stor0 rd0 live_stor k in
+                            let (st, resp_in) := pstep st_prev resp_prev in
+                            (st, Rp.step resp_prev resp_in))).
+               rewrite Hdestr. simpl.
+               destruct Hpk as [Hpkreq | Hpkwait].
+               { rewrite Hpkreq. simpl.
+                 rewrite Hrespc. simpl.
+                 rewrite Hreqc. simpl.
+                 rewrite Hout. simpl.
+                 reflexivity. }
+               { rewrite Hpkwait. simpl.
+                 rewrite Hrespc. simpl.
+                 rewrite Hreqc. simpl.
+                 rewrite Hout. simpl.
+                 reflexivity. } }
+             { split.
+               { (* the held request is stable *)
+                 rewrite <- Hreqc.
+                 apply (Rq.req_stable reqc).
+                 intro Hn.
+                 rewrite Hreqc in Hn.
+                 discriminate Hn. }
+               { (* the responder state advanced by one step *)
+                 destruct (PQ rq stor0 rd0 live_stor k) as [st_k resp_k] eqn:Hdestr.
+                 simpl in Hpk, Hrespc.
+                 change (snd (PQ rq stor0 rd0 live_stor (S k))) with
+                        (snd (let (st_prev, resp_prev) := PQ rq stor0 rd0 live_stor k in
+                              let (st, resp_in) := pstep st_prev resp_prev in
+                              (st, Rp.step resp_prev resp_in))).
+                 rewrite Hdestr. simpl.
+                 destruct Hpk as [Hpkreq | Hpkwait].
+                 { rewrite Hpkreq. simpl.
+                   rewrite Hrespc. simpl.
+                   rewrite Hreqc. simpl.
+                   rewrite (iter_comm _ f k live_stor). reflexivity. }
+                 { rewrite Hpkwait. simpl.
+                   rewrite Hrespc. simpl.
+                   rewrite Hreqc. simpl.
+                   rewrite (iter_comm _ f k live_stor). reflexivity. } } } } }
+    (* Get n0 from Rp.progress. *)
+    set (B := Rp.cycle_bound live_stor (Some r)).
+    assert (Hprog : exists n0, n0 <= B /\ Rp.out (iter f n0 live_stor) (Some r) <> None).
+    { apply Rp.progress. discriminate. }
+    destruct Hprog as [n0 Hn0].
+    destruct Hn0 as [Hn0b Hn0out].
+    (* Case split: exists c, c < n0 /\ is_done c ? *)
+    destruct (classic (exists c, c < n0 /\ is_done c)) as [Hearly | Hnoearly].
+    - (* Hearly: an earlier Done exists. *)
+      destruct Hearly as [c Hc].
+      destruct Hc as [Hclt Hcdone].
+      exists c.
+      split.
+      { lia. }
+      { exact Hcdone. }
+    - (* Hnoearly: no earlier Done. *)
+      assert (Hnoearly' : forall c, c < n0 -> ~ is_done c).
+      { intros c Hc.
+        intro Hd.
+        apply Hnoearly.
+        exists c.
+        split; assumption. }
+      assert (HPREFIX : is_done n0 \/ in_hw n0).
+      { apply PREFIX. assumption. }
+      destruct HPREFIX as [Hdone | Hinhw].
+      + (* is_done n0 *)
+        exists n0.
+        split.
+        { lia. }
+        { exact Hdone. }
+      + (* in_hw n0: the response appeared at n0, so at S n0 the phase is Done. *)
+        destruct Hinhw as [reqn0 Hrest1].
+        destruct Hrest1 as [Hpn0 Hrest2].
+        destruct Hrest2 as [Hreqn0 Hrespn0].
+        exists (S n0).
+        split.
+        { lia. }
+        { unfold is_done.
+           destruct (PQ rq stor0 rd0 live_stor n0) as [st_n0 resp_n0] eqn:Hdestr.
+           simpl in Hpn0, Hrespn0.
+           change (fst (PQ rq stor0 rd0 live_stor (S n0))) with
+                  (fst (let (st_prev, resp_prev) := PQ rq stor0 rd0 live_stor n0 in
+                        let (st, resp_in) := pstep st_prev resp_prev in
+                        (st, Rp.step resp_prev resp_in))).
+           rewrite Hdestr. simpl.
+           destruct Hpn0 as [Hpn0req | Hpn0wait].
+           { rewrite Hpn0req. simpl.
+             rewrite Hrespn0. simpl.
+             rewrite Hreqn0. simpl.
+             destruct (Rp.out (iter f n0 live_stor) (Some r)) eqn:Hout.
+             { simpl. exact I. }
+             { exfalso. apply Hn0out. reflexivity. } }
+           { rewrite Hpn0wait. simpl.
+             rewrite Hrespn0. simpl.
+             rewrite Hreqn0. simpl.
+             destruct (Rp.out (iter f n0 live_stor) (Some r)) eqn:Hout.
+             { simpl. exact I. }
+             { exfalso. apply Hn0out. reflexivity. } } }
+  Qed.
+
 End ProtoGet.
 
 (**************************************************************************)
@@ -945,15 +1254,18 @@ End ProtoGet.
 (** [ProtoAlloc] is the **alloc** protocol: the reducer (requester) drives the
     allocator's alloc port (responder). The reducer requests a block of size
     [Init.n] (twice — Alloc1 and Alloc2); the allocator responds with [AOk base]
-    or [AOom]; the reducer is initialized with the first base. Defined as a
-    module **body** with nested [Rq] / [Rp] modules (see [ProtoGet] for the
-    rationale). *)
+    or [AOom]; the first base is exposed through the requester's
+    [allocated_base] window (the reducer's machine state is carried externally).
+    Instantiates the fixed [MakeProtocol] functor via the
+    [MakeAllocResponderCompat] shim (keyed on [S0.s0]); generalized in S2.
+    Defined as a module **body** with nested [Rq] / [Rp] modules (see [ProtoGet]
+    for the rationale). *)
 Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
     (Alloc : AllocatorSig clk alloc_cfg) (S0 : S0Of Alloc)
     (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
     (Init : ReducerInit reducer_cfg).
   Module Rq := MakeReducerRequester clk reducer_cfg Reducer Init.
-  Module Rp := MakeAllocResponder clk alloc_cfg Alloc S0.
+  Module Rp := MakeAllocResponderCompat clk alloc_cfg Alloc S0.
   Include (MakeProtocol p_alloc Rq Rp).
 End ProtoAlloc.
 
@@ -962,9 +1274,11 @@ End ProtoAlloc.
 (** [ProtoSave] is the **save** protocol: the processor (requester) drives the
     storage's save port (responder). The processor saves the boundary pair
     [(Addr.a1, Addr.a2)]; the storage responds with an ack ([SaveRes]). The
-    processor's state is carried externally (by the composite machine). Defined
-    as a module **body** with nested [Rq] / [Rp] modules (see [ProtoGet] for
-    the rationale). *)
+    processor's state is carried externally (by the composite machine).
+    Instantiates the fixed [MakeProtocol] functor via the
+    [MakeSaveResponderCompat] shim (keyed on [S0.s0]); generalized in S3.
+    Defined as a module **body** with nested [Rq] / [Rp] modules (see [ProtoGet]
+    for the rationale). *)
 Module ProtoSave (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
@@ -976,7 +1290,7 @@ Module ProtoSave (clk : ClockCfg)
     (Addr : AddrPair).
   Module Rq := MakeProcessorRequester clk proc_cfg Wr ap_alloc_cfg ap_alloc
     ap_mem_cfg ap_mem Stor Processor Addr.
-  Module Rp := MakeSaveResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor S0.
+  Module Rp := MakeSaveResponderCompat clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor S0.
   Include (MakeProtocol p_save Rq Rp).
 End ProtoSave.
 
