@@ -65,8 +65,9 @@
  * same level as [Allocator] / [Reducer] / [ActivePairsStorage]. It
  * [Require Import]s [ClockDomain] (for [ClockCfg]), [Util] (for [iter]),
  * [Agent] (for [PreparedAgent] and [EncParams] / [port_field]),
- * [LamaGraph.INet.Net] (for [port_ref]), and [ActivePairsStorage] (for
- * [ActivePairsStorageSig] / [save_pair] / [CapCfg] / [SaveRes]). Dependency
+ * [LamaGraph.INet.Net] (for [port_ref]), [Allocator] (for [RegionCfg] /
+ * [AllocatorSig]), [Mem] (for [MemCfg] / [MemSig]), and [ActivePairsStorage]
+ * (for [ActivePairsStorageSig] / [save_pair] / [SaveRes]). Dependency
  * direction stays acyclic: Arch→Arch / Arch→INet.
  *
  * **What is NOT the processor's job.**
@@ -94,6 +95,8 @@ Require Import ClockDomain.
 Require Import Util.
 Require Import Agent.
 Require Import LamaGraph.INet.Net.
+Require Import Allocator.
+Require Import Mem.
 Require Import ActivePairsStorage.
 
 Open Scope nat_scope.
@@ -193,11 +196,13 @@ Inductive ApplyRes := AApplied | AOom.
 (**************************************************************************)
 (** ** The processor interface *)
 
-(** [ReductionResultProcessorSig clk cfg wr cap st] is the **abstract
-    reduction-result processor** for the clock domain [clk.dom], the
-    configuration [cfg] (the label type [cfg.A], the encoding [cfg.P], the
-    write-data [cfg.D]), the writer [wr], the capacity [cap], and the
-    active-pairs storage [st]: one interface, swappable internals. An
+(** [ReductionResultProcessorSig clk cfg wr ap_alloc_cfg ap_alloc ap_mem_cfg
+    ap_mem st] is the **abstract reduction-result processor** for the clock
+    domain [clk.dom], the configuration [cfg] (the label type [cfg.A], the
+    encoding [cfg.P], the write-data [cfg.D]), the writer [wr], and the
+    active-pairs storage [st] (backed by the active-pairs allocator
+    [ap_alloc] / region [ap_alloc_cfg] and the active-pairs memory [ap_mem] /
+    configuration [ap_mem_cfg]): one interface, swappable internals. An
     implementation provides the **pure helpers** (the encoding + the boundary
     detector), the **pure core** ([apply]) and proofs of the six contract
     laws, and the **machine** (DECIDE-P5): the opaque state [state], the
@@ -215,9 +220,16 @@ Inductive ApplyRes := AApplied | AOom.
     * [wr : MemoryWriterSig cfg] is the **writer** the processor drives
       (DECIDE-P2): the processor threads the writer's state [wr.t] through
       [apply] and the machine.
-    * [st : ActivePairsStorageSig clk cap] is the **storage** the processor
-      drives (DECIDE-P2): the processor threads the storage's state [st.t]
-      through [apply] and the machine, calling [save_pair] per detected pair.
+    * [ap_alloc_cfg : RegionCfg] / [ap_alloc : AllocatorSig clk ap_alloc_cfg]
+      and [ap_mem_cfg : MemCfg] / [ap_mem : MemSig clk ap_mem_cfg] are the
+      **backing components** of the active-pairs storage (the active-pairs
+      allocator + memory). They are declared so the reworked storage sig
+      [st] can be named (the storage's state is the combined state of the
+      backing components).
+    * [st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem]
+      is the **storage** the processor drives (DECIDE-P2): the processor
+      threads the storage's state [st.t] (= [ap_alloc.t * ap_mem.t]) through
+      [apply] and the machine, calling [save_pair] per detected pair.
     * The **pure core is kept** (A1: [apply] stays pure and time-free); the
       **machine is added** (the per-cycle trajectory, A1/A2). The machine
       state is **local** (the processing phase + in-flight data — the delta,
@@ -228,7 +240,10 @@ Inductive ApplyRes := AApplied | AOom.
       [Parameter]s — an implementing module supplies the definitions and the
       proofs. *)
 Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
-    (wr : MemoryWriterSig cfg) (cap : CapCfg) (st : ActivePairsStorageSig clk cap).
+    (wr : MemoryWriterSig cfg)
+    (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
 
   (**************************************************************************)
   (** ** Pure helpers (time-free, A1) *)
@@ -339,17 +354,23 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
                  \/ In (a, wr.mem wr' a) (encode d).
 
   (** **Law 6 — oom_only_on_save.** The OOM is **only** from a save: if the
-      response is [AOom], then the storage **ended full** —
-      [length (stored st') = cap.cap]. (The memory writes are unaffected by
+      response is [AOom], then the storage **ended full** — the backing
+      allocator's region is **full** (no free cell in the region: [forall i,
+      ap_alloc_cfg.rc_lo <= i -> i < ap_alloc_cfg.rc_hi -> ap_alloc.is_free
+      (fst st') i = false], where [st'] is the final storage state and
+      [fst st'] its allocator component). (The memory writes are unaffected by
       the OOM — they always land.) Derivation: an OOM means some save hit a
-      full storage (the storage's [save_oom_full]); a failed save is a no-op
-      ([save_oom_unchanged]); the processor only saves (never gets), so once
-      full the storage stays full — hence the final storage is full.
-      Conversely, with no boundary pairs to save, the response is [AApplied]. *)
+      full storage (the storage's [save_oom_full], now the region-full
+      condition); a failed save is a no-op ([save_oom_unchanged]); the
+      processor only saves (never gets), so once full the storage stays full —
+      hence the final storage's allocator is full. Conversely, with no boundary
+      pairs to save, the response is [AApplied]. *)
   Parameter oom_only_on_save : forall (wr0 : wr.t) (st0 : st.t)
         (d : ApplyDesc cfg.A cfg.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
     apply wr0 st0 d = (wr', st', res)
-    -> (res = AOom -> length (st.stored st') = cap.cap)
+    -> (res = AOom ->
+          forall i, ap_alloc_cfg.rc_lo <= i -> i < ap_alloc_cfg.rc_hi ->
+            ap_alloc.is_free (fst st') i = false)
        /\ (new_boundary_pairs d = nil -> res = AApplied).
 
   (**************************************************************************)

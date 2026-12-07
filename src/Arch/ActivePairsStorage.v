@@ -4,11 +4,19 @@
  * This module defines the **abstract active-pairs storage** — the interface
  * that holds the active pairs (pairs of addresses) the machine has discovered
  * and not yet reduced. It is an **abstract module type**
- * ([ActivePairsStorageSig]): **one interface, swappable internals**. Different
- * implementations (a LIFO stack, a FIFO queue, a bitmap-backed pool) plug in
- * without changing the machine that consumes the interface. **Ordering policy,
- * state layout, and the concrete buffer are implementation details** — they
- * are how an implementation discharges the contract, not part of it.
+ * ([ActivePairsStorageSig]): **one interface, swappable internals**. The
+ * storage is **backed by** an [AllocatorSig] (the active-pairs allocator) and
+ * a [MemSig] (the active-pairs memory): it has **no state of its own** — its
+ * state [t] is the **combined state** of the backing components
+ * ([Alloc.t * Mem.t]), and the [stored] window is **derived** from them (the
+ * pairs decoded from the memory at the allocator's live addresses). The
+ * get/save protocol is a **wrapper** over the backing components: its behavior
+ * ([get_pair] / [save_pair] / the machine) is a [Parameter] constrained by the
+ * laws, so different wrappers (a LIFO stack, a FIFO queue, ...) plug in
+ * without changing the machine that consumes the interface. **Ordering policy
+ * and the wrapper's driving of the backing components are implementation
+ * details** — they are how an implementation discharges the contract, not part
+ * of it.
  *
  * **DECIDE-AP1 — order-agnostic bag.** The contract is stated **up to
  * [Permutation]**: [get_pair] may return *any* stored pair, and the laws speak
@@ -21,19 +29,24 @@
  * [adequate]).
  *
  * **DECIDE-AP2 — the window is the multiset of stored pairs.** The only window
- * into the opaque state [t] is [stored : t -> list (nat * nat)] — the list of
- * stored pairs (a multiset; order is a policy detail, so the laws use
- * [Permutation]). It **subsumes the count** ([length (stored s)]) and is what
- * makes "no loss / no duplication" stateable. A count-only window would be too
- * weak. This mirrors the allocator's [is_free] (the only window into its
- * opaque state).
+ * into the state [t] is [stored : t -> list (nat * nat)] — the list of stored
+ * pairs (a multiset; order is a policy detail, so the laws use [Permutation]).
+ * It **subsumes the count** ([length (stored s)]) and is what makes "no loss /
+ * no duplication" stateable. A count-only window would be too weak. [stored]
+ * is **derived** (a [Definition], not a [Parameter]): it decodes the pairs
+ * from the backing memory at the allocator's **live** (non-free) addresses,
+ * over the allocator's region — so the window is a pure function of the
+ * backing components' state (the storage owns no state of its own). This
+ * mirrors the allocator's [is_free] (the only window into its opaque state).
  *
- * **DECIDE-AP3 — capacity as a [CapCfg] module-type parameter.** The fixed
- * capacity [cap : nat] is packaged in the **module type** [CapCfg] and passed
- * as a **module-type parameter** [cfg : CapCfg] of [ActivePairsStorageSig]. A
- * bare [nat] cannot be a module-type parameter (Rocq module-type parameters
- * must be module types; [nat] is a sort) — the same reason [ClockCfg] wraps
- * its single [dom] field. Minimal: one field, no speculative generality.
+ * **DECIDE-AP3 — capacity is the allocator's region size.** The storage's
+ * capacity is **not** a separate parameter: it is **subsumed** by the backing
+ * allocator's region size ([alloc_cfg.rc_hi - alloc_cfg.rc_lo]). Each live
+ * address contributes at most one pair, so the number of stored pairs is
+ * bounded by the number of cells in the region. The OOM condition is the
+ * allocator's **region-full** condition (no free cell in the region). This
+ * removes the former [CapCfg] module-type parameter (D3): the capacity is a
+ * property of the backing allocator, not of the storage.
  *
  * **DECIDE-AP4 — two-port Mealy machine.** The machine is a **Mealy**
  * transition (A1: pure [state, input -> next-state, output]) over the
@@ -46,13 +59,15 @@
  * [GetRes] / [SaveRes] distinguish "**handled**" (a response value) from
  * "**not handled yet**" ([None]).
  *
- * **Layering.** [ActivePairsStorage] sits at the **bottom of the [Arch]
- * layer** (the same level as [Allocator] and [Util]). It is **not
- * Stdlib-only**: it [Require Import]s [ClockDomain] (for [ClockCfg]) and
- * [Util] (for [iter]) in addition to Rocq Stdlib. This is Arch→Arch, a valid
- * downward dependency. It is **region-agnostic** and **encoding-agnostic** —
- * the element is a bare pair of addresses [(nat * nat)], with no [EncParams],
- * no [Layout], no [Memory] bundle.
+ * **Layering.** [ActivePairsStorage] sits in the **[Arch] layer**, at the same
+ * level as [Allocator] / [Mem] / [Util]. It is **not Stdlib-only**: it
+ * [Require Import]s [ClockDomain] (for [ClockCfg]), [Util] (for [iter]),
+ * [Allocator] (for [RegionCfg] / [AllocatorSig] / [range_cells]), and [Mem]
+ * (for [MemCfg] / [MemSig]) in addition to Rocq Stdlib. This is Arch→Arch, a
+ * valid downward dependency. It is **region-agnostic** and **encoding-agnostic**
+ * — the element is a bare pair of addresses [(nat * nat)], with no [EncParams],
+ * no [Layout], no [Memory] bundle; the backing components' word type
+ * ([mem_cfg.D]) is decoded by the swappable [decode_pair] parameter.
  *
  * **Relationship to the concrete stack.** The existing **concrete**
  * active-pairs stack ([ap_push]/[ap_pop] in [LamaGraph.Arch.Control], over the
@@ -64,9 +79,11 @@
  * **The contract (eight laws).** Every implementation of
  * [ActivePairsStorageSig] must prove the eight laws:
  * * [init_empty] — [stored init = nil] (starts empty).
- * * [capacity] — [length (stored s) <= cfg.cap] (never overflows).
+ * * [capacity] — [length (stored s) <= alloc_cfg.rc_hi - alloc_cfg.rc_lo]
+ *   (never overflows the region).
  * * [save_ok_adds] — a successful save adds the pair (multiset).
- * * [save_oom_full] — OOM iff the storage is full.
+ * * [save_oom_full] — OOM iff the allocator is **full** (no free cell in the
+ *   region).
  * * [save_oom_unchanged] — a failed save is a no-op.
  * * [get_some_removes] — a successful get removes a stored pair (multiset).
  * * [get_none_empty] — get returns [None] iff the storage is empty.
@@ -127,10 +144,13 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.Sorting.Permutation.
 Require Import ClockDomain.
 Require Import Util.
+Require Import Allocator.
+Require Import Mem.
 
 Open Scope nat_scope.
 Open Scope list_scope.
@@ -151,67 +171,84 @@ Inductive SaveRes := SaveOk | SaveOom.
 Inductive GetRes := GPair : nat -> nat -> GetRes | GEmpty : GetRes.
 
 (**************************************************************************)
-(** ** The capacity configuration *)
-
-(** [CapCfg] packages the **fixed capacity** of the storage: the single
-    parameter [cap : nat]. It is a **module type** (rather than a bare [nat])
-    because [ActivePairsStorageSig] is parameterized by it, and Rocq
-    module-type parameters must be module types — a bare [nat] (a sort) cannot
-    serve as a module-type parameter directly (the build rejects
-    [Module Type … (cap : nat)] with "nat is not a module type"). This is the
-    same reason [ClockCfg] wraps its single [dom] field. A concrete
-    configuration is a module providing the capacity, e.g. [Module MyCap :
-    CapCfg. Definition cap := 64. End MyCap.]. (DECIDE-AP3.) *)
-Module Type CapCfg.
-  (** The fixed capacity: the maximum number of pairs the storage holds. *)
-  Parameter cap : nat.
-End CapCfg.
-
-(**************************************************************************)
 (** ** The active-pairs storage interface *)
 
-(** [ActivePairsStorageSig clk cfg] is the **abstract active-pairs storage**
-    for the clock domain [clk.dom] and the fixed capacity [cfg.cap]: one
-    interface, swappable internals. An implementation provides an opaque state
-    [t], the single window [stored] into it, the operations [init] /
-    [get_pair] / [save_pair], and proofs of the eight contract laws below.
-    Ordering policy, state layout, and the concrete buffer are implementation
-    details — they are how an implementation discharges the contract, not part
-    of it.
+(** [ActivePairsStorageSig clk alloc_cfg Alloc mem_cfg Mem] is the **abstract
+    active-pairs storage** for the clock domain [clk.dom], **backed by** the
+    active-pairs allocator [Alloc] (region [alloc_cfg]) and the active-pairs
+    memory [Mem] (configuration [mem_cfg]): one interface, swappable internals.
+    The storage has **no state of its own**: its state [t] is the **combined
+    state** of the backing components ([Alloc.t * Mem.t]), and the [stored]
+    window is **derived** from them. An implementation provides the swappable
+    [decode_pair], the wrapper operations [get_pair] / [save_pair], and proofs
+    of the eight contract laws below. Ordering policy and the wrapper's driving
+    of the backing components are implementation details — they are how an
+    implementation discharges the contract, not part of it.
     * [clk : ClockCfg] is a **module-type parameter** (A4): every inhabitant is
       clock-parametrized by [clk.dom : ClockDomain]; it is the same
       [ClockDomain] threaded through the [Rtl] sequential primitives (unfold,
       reg_init, fsm_at). It is unused in the signature body — it pins the clock
       domain on the interface (every inhabitant is clock-parametrized),
       mirroring [ReducerSig] / [AllocatorSig].
-    * [cfg : CapCfg] packages the **fixed capacity** [cfg.cap : nat]
-      (DECIDE-AP3): the maximum number of pairs the storage holds.
+    * [alloc_cfg : RegionCfg] / [Alloc : AllocatorSig clk alloc_cfg] are the
+      **backing allocator** (the active-pairs allocator, e.g. a stack
+      allocator): it owns the allocation metadata (which addresses are live)
+      and its region [alloc_cfg.rc_lo .. alloc_cfg.rc_hi] is the storage's
+      capacity (DECIDE-AP3).
+    * [mem_cfg : MemCfg] / [Mem : MemSig clk mem_cfg] are the **backing memory**
+      (the active-pairs memory, e.g. register-based): it holds the words
+      ([mem_cfg.D]) at the live addresses.
     * The **pure core is kept** (A1: [get_pair] / [save_pair] stay pure and
       time-free); the **machine is added** (the per-cycle trajectory, A1/A2).
-      The machine state is [t] (the storage metadata the storage already owns,
+      The machine state is [t] (the combined state of the backing components,
       P4) — **not** a separate machine state, and **not** global.
-    * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
-      declarations (types, operations, and the law statements) are all
-      [Parameter]s — an implementing module supplies the definitions and the
-      proofs. *)
-Module Type ActivePairsStorageSig (clk : ClockCfg) (cfg : CapCfg).
+    * [t] / [stored] / [init] are [Definition]s (the storage's state and window
+      are **fixed** by the backing components — the storage owns no state of its
+      own); [decode_pair] / [get_pair] / [save_pair] and the machine are
+      [Parameter]s (the wrapper's behavior is up to the implementer,
+      constrained by the laws). In Rocq 9 a module type's abstract declarations
+      (types, operations, and the law statements) are [Parameter]s — an
+      implementing module supplies the definitions and the proofs. *)
+Module Type ActivePairsStorageSig (clk : ClockCfg)
+    (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
+    (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
 
-  (** [t] is the storage's **opaque state** — the buffer metadata (a stack, a
-      queue, a bitmap, ...). Its layout is an implementation detail; the only
-      window into it is [stored]. (DECIDE-AP2.) *)
-  Parameter t : Type.
+  (** [t] is the storage's **state** — the **combined state** of the backing
+      components: the allocator state ([Alloc.t]) paired with the memory state
+      ([Mem.t]). The storage owns **no state of its own** (D1): its state *is*
+      the backing components' state. (DECIDE-AP2.) *)
+  Definition t : Type := Alloc.t * Mem.t.
+
+  (** [decode_pair w] is the **swappable decode** of a memory word [w] into a
+      pair of addresses: [Some (a1, a2)] if [w] encodes the pair [(a1, a2)],
+      [None] otherwise. The encoding is an **implementation detail** (D4) — the
+      backing memory stores words of type [mem_cfg.D], and this parameter is
+      how the storage recovers the pair from a word. It mirrors the reader's
+      [decode] (the encoding boundary is swappable, not fixed). *)
+  Parameter decode_pair : mem_cfg.D -> option (nat * nat).
 
   (** [stored s] is the **list of the pairs stored** in the state [s] — a
       **multiset** (order is a policy detail, so the laws reason about it up to
-      [Permutation]). It is the *only* window into the opaque state [t]: every
-      law of the contract, and every client of the storage, reasons about the
-      state through it. It **subsumes the count** ([length (stored s)]).
-      (DECIDE-AP2.) *)
-  Parameter stored : t -> list (nat * nat).
+      [Permutation]). It is the *only* window into the state [t]: every law of
+      the contract, and every client of the storage, reasons about the state
+      through it. It **subsumes the count** ([length (stored s)]). It is
+      **derived** (a [Definition], not a [Parameter]): the pairs decoded from
+      the backing memory at the allocator's **live** (non-free) addresses, over
+      the allocator's region [range_cells alloc_cfg.rc_lo alloc_cfg.rc_hi] —
+      each live address contributes at most one pair. (DECIDE-AP2.) *)
+  Definition stored (s : t) : list (nat * nat) :=
+    flat_map (fun a =>
+      match decode_pair (Mem.mem (snd s) a) with
+      | Some p => p :: nil
+      | None => nil
+      end)
+      (filter (fun a => negb (Alloc.is_free (fst s) a))
+              (range_cells alloc_cfg.rc_lo alloc_cfg.rc_hi)).
 
-  (** [init] is the **initial state**: the storage is **empty**
-      ([stored init = nil], see [init_empty]). *)
-  Parameter init : t.
+  (** [init] is the **initial state**: the backing components in their [init]
+      states ([Alloc.init] has every cell free, so no live addresses, so the
+      storage is **empty** — [stored init = nil], see [init_empty]). *)
+  Definition init : t := (Alloc.init, Mem.init).
 
   (** [get_pair s] **destructively reads** one stored pair from the state [s]:
       it returns the updated state together with the result:
@@ -236,9 +273,13 @@ Module Type ActivePairsStorageSig (clk : ClockCfg) (cfg : CapCfg).
   Parameter init_empty : stored init = nil.
 
   (** **Law 2 — capacity (counting invariant).** For every state [s], the
-      number of stored pairs is at most the capacity: [length (stored s) <=
-      cfg.cap]. The storage never overflows. *)
-  Parameter capacity : forall (s : t), length (stored s) <= cfg.cap.
+      number of stored pairs is at most the **region size**: [length (stored s)
+      <= alloc_cfg.rc_hi - alloc_cfg.rc_lo]. Each live address contributes at
+      most one pair, and there are at most [alloc_cfg.rc_hi - alloc_cfg.rc_lo]
+      cells in the region, so the storage never overflows the region.
+      (DECIDE-AP3: the capacity is the allocator's region size.) *)
+  Parameter capacity : forall (s : t),
+    length (stored s) <= alloc_cfg.rc_hi - alloc_cfg.rc_lo.
 
   (** **Law 3 — save_ok_adds.** If [save_pair s a1 a2] succeeds, then the pair
       [(a1, a2)] is **added** to the stored multiset: [stored s'] is a
@@ -249,10 +290,15 @@ Module Type ActivePairsStorageSig (clk : ClockCfg) (cfg : CapCfg).
       Permutation (stored s') (stored s ++ (a1, a2) :: nil).
 
   (** **Law 4 — save_oom_full.** [save_pair s a1 a2] returns [SaveOom] **iff**
-      the storage is **full** ([length (stored s) = cfg.cap]). This is the OOM
-      detection: a save fails exactly when there is no room. *)
+      the backing allocator is **full** — there is **no free cell** in the
+      region ([forall i, alloc_cfg.rc_lo <= i -> i < alloc_cfg.rc_hi ->
+      Alloc.is_free (fst s) i = false]). This is the OOM detection: a save
+      fails exactly when there is no room in the region. (DECIDE-AP3: the OOM
+      condition is the allocator's region-full condition.) *)
   Parameter save_oom_full : forall (s : t) (a1 a2 : nat),
-    snd (save_pair s a1 a2) = SaveOom <-> length (stored s) = cfg.cap.
+    snd (save_pair s a1 a2) = SaveOom <->
+      forall i, alloc_cfg.rc_lo <= i -> i < alloc_cfg.rc_hi ->
+        Alloc.is_free (fst s) i = false.
 
   (** **Law 5 — save_oom_unchanged.** A **failed** save is a **no-op**: if
       [save_pair s a1 a2] returns [SaveOom], the stored multiset is unchanged

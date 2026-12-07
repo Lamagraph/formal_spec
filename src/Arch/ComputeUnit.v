@@ -92,7 +92,7 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
      the whole unit composed from the part signatures. It is parameterized by
      the **six part signatures** + the **two seams** + the **two active-pairs
      components** (the active-pairs allocator + memory), all clock-pinned via
-     [ClockCfg] (19 module-type parameters; the config module types are declared
+     [ClockCfg] (18 module-type parameters; the config module types are declared
      as separate parameters because Rocq module-type parameters must be module
      types):
      * [clk] — the shared clock domain, threaded through every part.
@@ -102,7 +102,8 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
        allocator [alloc].
      * [ap_mem] / [ap_mem_cfg] — the **active-pairs memory**: a second memory
        instance (e.g. register-based) distinct from the agents memory [mem].
-     * [storage] / [cap] — the active-pairs storage (shared with the processor).
+     * [storage] — the active-pairs storage, **backed by** the two active-pairs
+       components ([ap_alloc] + [ap_mem]); shared with the processor.
      * [loader] / [loader_cfg] / [rd] — the active-pairs loader + its memory
        reader seam.
      * [reducer] / [reducer_cfg] — the reducer (the *what*: the abstract
@@ -111,12 +112,15 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
        memory writer seam.
      * [mem] / [mem_cfg] — the memory.
      The two active-pairs components ([ap_alloc] + [ap_mem]) are the **backing**
-     of the active-pairs storage: in this (pre-rework) signature the storage
-     still carries its own state ([storage] / [cap]); the rework wires the
-     storage to be backed by ([ap_alloc] + [ap_mem]) and removes [cap].
-     Note the **shared** parameters: [cap] and [storage] are used by both the
-     composition and the processor ([ReductionResultProcessorSig] takes the same
-     [cap] and [storage]); [clk] is threaded through every part. The [cfg.D] word
+     of the active-pairs storage: the storage has **no state of its own** — its
+     state is the combined state of the backing components ([ap_alloc.t *
+     ap_mem.t]), and its [stored] window is derived from them. The storage's
+     capacity is the allocator's region size (the former [cap] parameter is
+     removed, D3).
+     Note the **shared** parameters: [storage] (and its backing [ap_alloc] /
+     [ap_mem]) is used by both the composition and the processor
+     ([ReductionResultProcessorSig] takes the same [storage] + backing
+     components); [clk] is threaded through every part. The [cfg.D] word
      type appears in [LoaderParams.D] / [ProcessorParams.D] / [MemCfg.D] — the
      composition (#57) instantiates them consistently; the signature does not
      enforce it (it is a parameterization, not a unification).
@@ -129,12 +133,13 @@ Module Type ComputeUnitSig
     (alloc_cfg : RegionCfg) (alloc : AllocatorSig clk alloc_cfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
-    (cap : CapCfg) (storage : ActivePairsStorageSig clk cap)
+    (storage : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
     (loader_cfg : LoaderParams) (rd : MemoryReaderSig loader_cfg)
     (loader : LoaderSig clk loader_cfg rd)
     (reducer_cfg : ReducerParams) (reducer : ReducerSig clk reducer_cfg)
     (proc_cfg : ProcessorParams) (wr : MemoryWriterSig proc_cfg)
-    (processor : ReductionResultProcessorSig clk proc_cfg wr cap storage)
+    (processor : ReductionResultProcessorSig clk proc_cfg wr
+                 ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem storage)
     (mem_cfg : MemCfg) (mem : MemSig clk mem_cfg).
 
   (**************************************************************************)

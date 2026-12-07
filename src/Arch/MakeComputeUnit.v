@@ -326,7 +326,10 @@ End MakeFreeResponder.
     The response is the pair from the pure core [get_pair S0.s0] (or [GEmpty]
     if the storage is empty at [S0.s0]), so [resp_valid] is keyed on [S0.s0]
     via the trajectory implication (D2). *)
-Module MakeGetResponder (clk : ClockCfg) (cap : CapCfg) (Stor : ActivePairsStorageSig clk cap)
+Module MakeGetResponder (clk : ClockCfg)
+    (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
     (S0 : S0Of Stor).
 
   Definition t := Stor.t.
@@ -471,7 +474,10 @@ End MakeGetResponder.
     [ResponderSig p_save]: the save port is driven, the get port is held idle.
     The response is the [SaveRes] from the pure core [save_pair S0.s0 a1 a2],
     so [resp_valid] is keyed on [S0.s0] via the trajectory implication (D2). *)
-Module MakeSaveResponder (clk : ClockCfg) (cap : CapCfg) (Stor : ActivePairsStorageSig clk cap)
+Module MakeSaveResponder (clk : ClockCfg)
+    (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
     (S0 : S0Of Stor).
 
   Definition t := Stor.t.
@@ -859,8 +865,12 @@ End MakeReducerRequester.
     has [state], not [t], so it does not satisfy [HasT] and cannot be packaged
     in an [S0Of] module.) *)
 Module MakeProcessorRequester (clk : ClockCfg) (proc_cfg : ProcessorParams)
-    (Wr : MemoryWriterSig proc_cfg) (cap : CapCfg) (Stor : ActivePairsStorageSig clk cap)
-    (Processor : ReductionResultProcessorSig clk proc_cfg Wr cap Stor)
+    (Wr : MemoryWriterSig proc_cfg)
+    (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
+    (Processor : ReductionResultProcessorSig clk proc_cfg Wr
+                ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor)
     (Addr : AddrPair)
     : RequesterSig p_save.
 
@@ -918,12 +928,15 @@ End MakeProcessorRequester.
     module alias ([:=] body), so the requester / responder functor applications
     are bound to nested modules and the [MakeProtocol] instantiation is brought
     in via [Include]. *)
-Module ProtoGet (clk : ClockCfg) (cap : CapCfg)
-    (Stor : ActivePairsStorageSig clk cap) (S0 : S0Of Stor)
+Module ProtoGet (clk : ClockCfg)
+    (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
+    (S0 : S0Of Stor)
     (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
     (Loader : LoaderSig clk loader_cfg Rd) (Rs0 : S0Of Rd).
   Module Rq := MakeLoaderRequester clk loader_cfg Rd Loader Rs0.
-  Module Rp := MakeGetResponder clk cap Stor S0.
+  Module Rp := MakeGetResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor S0.
   Include (MakeProtocol p_get Rq Rp).
 End ProtoGet.
 
@@ -952,13 +965,18 @@ End ProtoAlloc.
     processor's state is carried externally (by the composite machine). Defined
     as a module **body** with nested [Rq] / [Rp] modules (see [ProtoGet] for
     the rationale). *)
-Module ProtoSave (clk : ClockCfg) (cap : CapCfg)
-    (Stor : ActivePairsStorageSig clk cap) (S0 : S0Of Stor)
+Module ProtoSave (clk : ClockCfg)
+    (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
+    (S0 : S0Of Stor)
     (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
-    (Processor : ReductionResultProcessorSig clk proc_cfg Wr cap Stor)
+    (Processor : ReductionResultProcessorSig clk proc_cfg Wr
+                 ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor)
     (Addr : AddrPair).
-  Module Rq := MakeProcessorRequester clk proc_cfg Wr cap Stor Processor Addr.
-  Module Rp := MakeSaveResponder clk cap Stor S0.
+  Module Rq := MakeProcessorRequester clk proc_cfg Wr ap_alloc_cfg ap_alloc
+    ap_mem_cfg ap_mem Stor Processor Addr.
+  Module Rp := MakeSaveResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor S0.
   Include (MakeProtocol p_save Rq Rp).
 End ProtoSave.
 
@@ -999,35 +1017,39 @@ Module MakeController (clk : ClockCfg)
     (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
-    (cap : CapCfg) (Stor : ActivePairsStorageSig clk cap)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
     (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
     (Loader : LoaderSig clk loader_cfg Rd)
     (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
     (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
-    (Processor : ReductionResultProcessorSig clk proc_cfg Wr cap Stor)
+    (Processor : ReductionResultProcessorSig clk proc_cfg Wr
+                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
 
   (** [cu_state] is the **composite state** of the computation unit: the
-      controller phase + the six part states + the two active-pairs component
-      states. The parts' states are opaque (from the part Sigs); the composition
-      carries them as a product. There is **no protocol-local state**: the
-      protocol phases are derived from the part states during the [step]
-      function (refined in the follow-up task). *)
+      controller phase + the part states. The parts' states are opaque (from the
+      part Sigs); the composition carries them as a product. The storage state
+      [cu_stor] is the reworked [Stor.t] (= [ApAlloc.t * ApMem.t]) — the
+      **combined state** of the two active-pairs components (the active-pairs
+      allocator + memory); the storage has no state of its own, so the two
+      component states are **folded into** [cu_stor] (not carried separately).
+      There is **no protocol-local state**: the protocol phases are derived from
+      the part states during the [step] function (refined in the follow-up
+      task). *)
   Record cu_state := mkCuState {
-    cu_ctl      : ctl_phase;
-    cu_alloc    : Alloc.t;
-    cu_ap_alloc : ApAlloc.t;
-    cu_ap_mem   : ApMem.t;
-    cu_stor     : Stor.t;
-    cu_load     : Loader.state;
-    cu_red      : Reducer.state;
-    cu_proc     : Processor.state;
-    cu_mem      : Mem.t
+    cu_ctl   : ctl_phase;
+    cu_alloc : Alloc.t;
+    cu_stor  : Stor.t;
+    cu_load  : Loader.state;
+    cu_red   : Reducer.state;
+    cu_proc  : Processor.state;
+    cu_mem   : Mem.t
   }.
 
   (** [cu_init] is the **initial composite state**: the controller in
-      [CtlIdle], the allocator / active-pairs allocator / active-pairs
-      memory / storage / memory in their [init] states, and
+      [CtlIdle], the allocator / storage / memory in their [init] states (the
+      storage's [init] is the combined [init] of the two active-pairs
+      components — the active-pairs allocator + memory), and
       the loader / reducer / processor initialized with **placeholder**
       per-transaction values. The loader, reducer, and processor are
       **per-transaction** components: their [init] requires per-transaction
@@ -1040,8 +1062,6 @@ Module MakeController (clk : ClockCfg)
     mkCuState
       CtlIdle
       Alloc.init
-      ApAlloc.init
-      ApMem.init
       Stor.init
       (Loader.init (0, 0) rs0)
       (Reducer.init pa1 pa2 0)
@@ -1135,8 +1155,6 @@ Module MakeController (clk : ClockCfg)
   Definition cu_step (st : cu_state) : cu_state :=
     mkCuState (ctl_next_phase st)
       (cu_alloc st)
-      (cu_ap_alloc st)
-      (cu_ap_mem st)
       (cu_stor st)
       (cu_load st)
       (cu_red st)
@@ -1205,12 +1223,13 @@ End MakeController.
      (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
      (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
      (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
-     (cap : CapCfg) (Stor : ActivePairsStorageSig clk cap)
+     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
      (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
      (Loader : LoaderSig clk loader_cfg Rd)
      (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
      (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
-     (Processor : ReductionResultProcessorSig clk proc_cfg Wr cap Stor)
+     (Processor : ReductionResultProcessorSig clk proc_cfg Wr
+                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
 
    (** [Ctrl] is the controller FSM (S5) over the six parts: it provides the
@@ -1218,7 +1237,7 @@ End MakeController.
        per-cycle step [cu_step], the controller phase projection [cu_ctl], and
        the reducible-pair predicate [ctl_has_reducible_pair]. *)
    Module Ctrl := MakeController clk alloc_cfg Alloc ap_alloc_cfg ApAlloc
-     ap_mem_cfg ApMem cap Stor
+     ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
      mem_cfg Mem.
 
