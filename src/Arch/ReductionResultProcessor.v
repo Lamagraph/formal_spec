@@ -355,22 +355,20 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
 
   (** **Law 6 — oom_only_on_save.** The OOM is **only** from a save: if the
       response is [AOom], then the storage **ended full** — the backing
-      allocator's region is **full** (no free cell in the region: [forall i,
-      ap_alloc_cfg.rc_lo <= i -> i < ap_alloc_cfg.rc_hi -> ap_alloc.is_free
-      (fst st') i = false], where [st'] is the final storage state and
+      allocator's region is **full** ([ap_alloc.region_full (fst st')] — no
+      free cell in the region, where [st'] is the final storage state and
       [fst st'] its allocator component). (The memory writes are unaffected by
       the OOM — they always land.) Derivation: an OOM means some save hit a
       full storage (the storage's [save_oom_full], now the region-full
       condition); a failed save is a no-op ([save_oom_unchanged]); the
       processor only saves (never gets), so once full the storage stays full —
       hence the final storage's allocator is full. Conversely, with no boundary
-      pairs to save, the response is [AApplied]. *)
+      pairs to save, the response is [AApplied]. The region-full condition is
+      named once in [AllocatorSig.region_full]. *)
   Parameter oom_only_on_save : forall (wr0 : wr.t) (st0 : st.t)
         (d : ApplyDesc cfg.A cfg.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
     apply wr0 st0 d = (wr', st', res)
-    -> (res = AOom ->
-          forall i, ap_alloc_cfg.rc_lo <= i -> i < ap_alloc_cfg.rc_hi ->
-            ap_alloc.is_free (fst st') i = false)
+    -> (res = AOom -> ap_alloc.region_full (fst st'))
        /\ (new_boundary_pairs d = nil -> res = AApplied).
 
   (**************************************************************************)

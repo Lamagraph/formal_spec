@@ -518,4 +518,16 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     | false => True
     end.
 
+  (** [region_full s] is [True] iff the region is **full** in the state [s] —
+      there is **no free cell** in the region ([forall i, cfg.rc_lo <= i ->
+      i < cfg.rc_hi -> is_free s i = false]). This is the OOM condition for a
+      region-backed store: a save/alloc fails exactly when the region is full.
+      It is the **single source of truth** for the "region is full" predicate,
+      shared by the active-pairs storage's [save_oom_full] law and the
+      reduction-result processor's [oom_only_on_save] law (DECIDE-AP3). It is a
+      [Definition] (not a [Parameter]): it is a fixed derivation from the
+      [is_free] window, so every implementation inherits it. *)
+  Definition region_full (s : t) : Prop :=
+    forall i, cfg.rc_lo <= i -> i < cfg.rc_hi -> is_free s i = false.
+
 End AllocatorSig.

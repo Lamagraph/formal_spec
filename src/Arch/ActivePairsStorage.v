@@ -59,12 +59,13 @@
  * [GetRes] / [SaveRes] distinguish "**handled**" (a response value) from
  * "**not handled yet**" ([None]).
  *
- * **Layering.** [ActivePairsStorage] sits in the **[Arch] layer**, at the same
- * level as [Allocator] / [Mem] / [Util]. It is **not Stdlib-only**: it
+ * **Layering.** [ActivePairsStorage] sits in the **[Arch] layer**, **above**
+ * [Allocator] / [Mem] / [Util] (it depends on them for the backing components
+ * and the clock/time abstractions). It is **not Stdlib-only**: it
  * [Require Import]s [ClockDomain] (for [ClockCfg]), [Util] (for [iter]),
- * [Allocator] (for [RegionCfg] / [AllocatorSig] / [range_cells]), and [Mem]
- * (for [MemCfg] / [MemSig]) in addition to Rocq Stdlib. This is Arch→Arch, a
- * valid downward dependency. It is **region-agnostic** and **encoding-agnostic**
+ * [Allocator] (for [RegionCfg] / [AllocatorSig] / [range_cells] /
+ * [region_full]), and [Mem] (for [MemCfg] / [MemSig]) in addition to Rocq
+ * Stdlib. This is Arch→Arch, a valid downward dependency. It is **region-agnostic** and **encoding-agnostic**
  * — the element is a bare pair of addresses [(nat * nat)], with no [EncParams],
  * no [Layout], no [Memory] bundle; the backing components' word type
  * ([mem_cfg.D]) is decoded by the swappable [decode_pair] parameter.
@@ -290,15 +291,13 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       Permutation (stored s') (stored s ++ (a1, a2) :: nil).
 
   (** **Law 4 — save_oom_full.** [save_pair s a1 a2] returns [SaveOom] **iff**
-      the backing allocator is **full** — there is **no free cell** in the
-      region ([forall i, alloc_cfg.rc_lo <= i -> i < alloc_cfg.rc_hi ->
-      Alloc.is_free (fst s) i = false]). This is the OOM detection: a save
-      fails exactly when there is no room in the region. (DECIDE-AP3: the OOM
-      condition is the allocator's region-full condition.) *)
+      the backing allocator's region is **full** ([Alloc.region_full (fst s)] —
+      no free cell in the region). This is the OOM detection: a save fails
+      exactly when there is no room in the region. (DECIDE-AP3: the OOM
+      condition is the allocator's region-full condition, named once in
+      [AllocatorSig.region_full].) *)
   Parameter save_oom_full : forall (s : t) (a1 a2 : nat),
-    snd (save_pair s a1 a2) = SaveOom <->
-      forall i, alloc_cfg.rc_lo <= i -> i < alloc_cfg.rc_hi ->
-        Alloc.is_free (fst s) i = false.
+    snd (save_pair s a1 a2) = SaveOom <-> Alloc.region_full (fst s).
 
   (** **Law 5 — save_oom_unchanged.** A **failed** save is a **no-op**: if
       [save_pair s a1 a2] returns [SaveOom], the stored multiset is unchanged
