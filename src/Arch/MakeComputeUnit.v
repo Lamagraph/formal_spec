@@ -25,8 +25,12 @@ Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
 Require Import ClockDomain.
 Require Import Util.
+Require Import Agent.
 Require Import Allocator.
 Require Import ActivePairsStorage.
+Require Import ActivePairsLoader.
+Require Import Reducer.
+Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import Protocol.
 
@@ -36,8 +40,15 @@ Open Scope nat_scope.
 (** ** Channel parameter modules *)
 
 (** [p_alloc] is the protocol channel for the alloc port: request [nat]
-    (a requested size), response [AllocRes]. *)
-Module p_alloc : Protocol.ProtocolParams.
+    (a requested size), response [AllocRes]. Defined **without** the
+    [Protocol.ProtocolParams] annotation so that [p_alloc.R] / [p_alloc.S]
+    **reduce** to their concrete types ([nat] / [AllocRes]): the role adapters
+    use the concrete types (e.g. [option nat] for the request), and the
+    structural check at the [MakeProtocol] call site bridges them to
+    [option p_alloc.R] only when the latter is reducible. (With the annotation,
+    [p_alloc.R] would be the opaque [Parameter] of [ProtocolParams], and
+    [option nat] would not be convertible to [option p_alloc.R].) *)
+Module p_alloc.
   Definition R := nat.
   Definition S := AllocRes.
 End p_alloc.
@@ -50,15 +61,20 @@ Module p_free : Protocol.ProtocolParams.
 End p_free.
 
 (** [p_get] is the protocol channel for the get port: request [unit],
-    response [GetRes]. *)
-Module p_get : Protocol.ProtocolParams.
+    response [GetRes]. Defined **without** the [Protocol.ProtocolParams]
+    annotation so that [p_get.R] / [p_get.S] **reduce** to their concrete types
+    ([unit] / [GetRes]) — see [p_alloc] for the rationale. *)
+Module p_get.
   Definition R := unit.
   Definition S := GetRes.
 End p_get.
 
 (** [p_save] is the protocol channel for the save port: request [nat * nat]
-    (a pair to save), response [SaveRes]. *)
-Module p_save : Protocol.ProtocolParams.
+    (a pair to save), response [SaveRes]. Defined **without** the
+    [Protocol.ProtocolParams] annotation so that [p_save.R] / [p_save.S]
+    **reduce** to their concrete types ([nat * nat] / [SaveRes]) — see [p_alloc]
+    for the rationale. *)
+Module p_save.
   Definition R := prod nat nat.
   Definition S := SaveRes.
 End p_save.
@@ -98,6 +114,34 @@ End HasT.
 Module Type S0Of (A : HasT).
   Parameter s0 : A.t.
 End S0Of.
+
+(** **Threading values through module parameters.** Rocq module functors cannot
+    have **term** parameters — every module parameter must be a module type. So
+    a **value** (of an abstract or concrete type) that must be threaded through
+    a module parameter is **packaged in a module** (a module type with a
+    [Parameter] of that value's type), and the module is passed as the parameter.
+    [S0Of] packages a single value of an abstract state type; the module types
+    below package the other per-transaction values the [Proto*] instantiations
+    thread. The **caller** (the composite machine, in a context where the types
+    are concrete) constructs these packaging modules; the [Proto*] functors only
+    receive them. *)
+
+(** [ReducerInit cfg] packages the **reducer's per-transaction inputs**: the two
+    prepared agents [pa1] / [pa2] (the oriented active pair) and the requested
+    allocation size [n]. It is parameterized by the reducer configuration [cfg]
+    (so [pa1] / [pa2] have type [PreparedAgent cfg.A cfg.P]). *)
+Module Type ReducerInit (cfg : ReducerParams).
+  Parameter pa1 : PreparedAgent cfg.A cfg.P.
+  Parameter pa2 : PreparedAgent cfg.A cfg.P.
+  Parameter n : nat.
+End ReducerInit.
+
+(** [AddrPair] packages a **pair of addresses** [a1] / [a2] (the boundary pair
+    the processor saves to the storage). *)
+Module Type AddrPair.
+  Parameter a1 : nat.
+  Parameter a2 : nat.
+End AddrPair.
 
 (**************************************************************************)
 (** ** The ResponderSig adapters *)
@@ -661,3 +705,248 @@ Module MakeWriteResponder (clk : ClockCfg) (cfg : MemCfg) (Mem : MemSig clk cfg)
   Qed.
 
 End MakeWriteResponder.
+
+(**************************************************************************)
+(** ** The RequesterSig adapters *)
+
+(** The [RequesterSig] adapters are the **requester** half of the peer-to-peer
+    protocol — one per part that *drives* a protocol channel. Unlike the
+    [ResponderSig] adapters (which adapt a 2-port part's driven port), a
+    requester is a **Moore machine** (DECIDE-L5): its [step] takes no per-cycle
+    input (the incoming datum is baked in at [init]), it exposes a [req] window
+    (the request to present when ready), and it folds the response in via
+    [consume]. Each adapter carries a small **auxiliary state** that tracks the
+    protocol phase (e.g. "before the get" / "after the get"), and proves the
+    [req_stable] law (the request is held while present).
+
+    **The auxiliary state is local to the adapter.** For the loader and the
+    reducer, the auxiliary state *wraps* the part's own machine state (the
+    part is advanced by the adapter's [step]). For the processor, the part's
+    state is **carried externally** (by the controller / composite machine) —
+    the adapter only tracks whether the save is done, because the processor is
+    already running and its state is opaque. *)
+
+(**************************************************************************)
+
+(** [MakeLoaderRequester Loader Rs0] adapts the **loader** to
+    [RequesterSig p_get]: the loader is the requester of the **get** protocol.
+    The get protocol: the loader requests a pair from the storage (request
+    [unit]); the storage responds with a pair ([GPair a1 a2]) or [GEmpty]; the
+    loader is initialized with the pair ([Loader.init (a1, a2) Rs0.s0]). The
+    auxiliary state is [NotLoaded] (before the get protocol) or [Loaded] (after,
+    wrapping the loader's machine state). [Rs0.s0] is the initial reader state
+    baked into [Loader.init] (packaged in an [S0Of Rd] module, since module
+    functors cannot take a term parameter of the abstract type [Rd.t]). *)
+Module MakeLoaderRequester (clk : ClockCfg) (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
+    (Loader : LoaderSig clk loader_cfg Rd) (Rs0 : S0Of Rd)
+    : RequesterSig p_get.
+
+  (** The auxiliary state: [NotLoaded] (before the get protocol) or [Loaded]
+      (after, wrapping the loader's machine state). Named [t_aux] and aliased to
+      [t] because [RequesterSig.t] is a [Parameter] that must be implemented by
+      a [Definition], not an [Inductive] (Rocq 9). *)
+  Inductive t_aux := NotLoaded | Loaded of Loader.state.
+  Definition t := t_aux.
+
+  Definition step (s : t) : t :=
+    match s with
+    | NotLoaded => NotLoaded
+    | Loaded st => Loaded (Loader.step st)
+    end.
+
+  Definition req (s : t) : option unit :=
+    match s with
+    | NotLoaded => Some tt
+    | Loaded _ => None
+    end.
+
+  Definition consume (s : t) (resp : GetRes) : t :=
+    match s, resp with
+    | NotLoaded, GPair a1 a2 => Loaded (Loader.init (a1, a2) Rs0.s0)
+    | NotLoaded, GEmpty => NotLoaded
+    | Loaded st, _ => Loaded st
+    end.
+
+  Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
+  Proof.
+    destruct s; simpl; intros H; try discriminate; reflexivity.
+  Qed.
+
+End MakeLoaderRequester.
+
+(**************************************************************************)
+
+(** [MakeReducerRequester Reducer Init] adapts the **reducer** to
+    [RequesterSig p_alloc]: the reducer is the requester of the **alloc**
+    protocol. The reducer needs **two** allocations (Alloc1 and Alloc2): the
+    auxiliary state tracks which allocation is in progress — [Waiting1] (before
+    Alloc1), [Waiting2] (between Alloc1 and Alloc2, carrying the first base
+    [a1]), [Ready] (after both, wrapping the reducer's machine state). The
+    request is the requested size [Init.n] (held across both allocations). On
+    the first [AOk a1], the state moves to [Waiting2 a1]; on the second [AOk],
+    the reducer is initialized with [Reducer.init Init.pa1 Init.pa2 a1] (the
+    first base [a1]; the second address is not used by [init] — it is carried
+    by the controller for the processor). [AOom] leaves the state unchanged
+    (retry). [Init] packages the per-transaction inputs [pa1] / [pa2] / [n]
+    (a [ReducerInit] module, since module functors cannot take term parameters
+    of the abstract type [PreparedAgent reducer_cfg.A reducer_cfg.P]). *)
+Module MakeReducerRequester (clk : ClockCfg) (reducer_cfg : ReducerParams)
+    (Reducer : ReducerSig clk reducer_cfg) (Init : ReducerInit reducer_cfg)
+    : RequesterSig p_alloc.
+
+  (** The auxiliary state: [Waiting1] (before Alloc1), [Waiting2] (between
+      Alloc1 and Alloc2, carrying the first base), [Ready] (after both,
+      wrapping the reducer's machine state). Named [t_aux] and aliased to [t]
+      because [RequesterSig.t] is a [Parameter] that must be implemented by a
+      [Definition], not an [Inductive] (Rocq 9). *)
+  Inductive t_aux := Waiting1 | Waiting2 of nat | Ready of Reducer.state.
+  Definition t := t_aux.
+
+  Definition step (s : t) : t :=
+    match s with
+    | Waiting1 => Waiting1
+    | Waiting2 a => Waiting2 a
+    | Ready st => Ready (Reducer.step st)
+    end.
+
+  Definition req (s : t) : option nat :=
+    match s with
+    | Waiting1 => Some Init.n
+    | Waiting2 _ => Some Init.n
+    | Ready _ => None
+    end.
+
+  Definition consume (s : t) (resp : AllocRes) : t :=
+    match s, resp with
+    | Waiting1, Allocator.AOk a1 => Waiting2 a1
+    | Waiting1, Allocator.AOom => Waiting1
+    | Waiting2 a1, Allocator.AOk _ => Ready (Reducer.init Init.pa1 Init.pa2 a1)
+    | Waiting2 a1, Allocator.AOom => Waiting2 a1
+    | Ready st, _ => Ready st
+    end.
+
+  Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
+  Proof.
+    destruct s; simpl; intros H; try discriminate; reflexivity.
+  Qed.
+
+End MakeReducerRequester.
+
+(**************************************************************************)
+
+(** [MakeProcessorRequester Processor Addr] adapts the **processor** to
+    [RequesterSig p_save]: the processor is the requester of the **save**
+    protocol. The processor saves the boundary pair [(Addr.a1, Addr.a2)] to the
+    storage (request [(Addr.a1, Addr.a2)]); the storage responds with an ack
+    ([SaveRes]). The auxiliary state is [NotSaved] (before the save protocol) or
+    [Saved] (after). **The processor's state is carried externally** (by the
+    controller / composite machine), not by the adapter: the processor is
+    already running (its state is opaque), so the adapter only tracks whether
+    the save is done. [Processor] is carried for the composite machine (unused
+    by the adapter's own logic); [Addr] packages the boundary pair. (The
+    processor's initial state is **not** threaded here: [ReductionResultProcessorSig]
+    has [state], not [t], so it does not satisfy [HasT] and cannot be packaged
+    in an [S0Of] module.) *)
+Module MakeProcessorRequester (clk : ClockCfg) (proc_cfg : ProcessorParams)
+    (Wr : MemoryWriterSig proc_cfg) (cap : CapCfg) (Stor : ActivePairsStorageSig clk cap)
+    (Processor : ReductionResultProcessorSig clk proc_cfg Wr cap Stor)
+    (Addr : AddrPair)
+    : RequesterSig p_save.
+
+  (** The auxiliary state: [NotSaved] (before the save protocol) or [Saved]
+      (after). The processor's state is carried externally, not here. Named
+      [t_aux] and aliased to [t] because [RequesterSig.t] is a [Parameter] that
+      must be implemented by a [Definition], not an [Inductive] (Rocq 9). *)
+  Inductive t_aux := NotSaved | Saved.
+  Definition t := t_aux.
+
+  Definition step (s : t) : t := s.
+
+  Definition req (s : t) : option (nat * nat) :=
+    match s with
+    | NotSaved => Some (Addr.a1, Addr.a2)
+    | Saved => None
+    end.
+
+  Definition consume (s : t) (resp : SaveRes) : t :=
+    match s with
+    | NotSaved => Saved
+    | Saved => Saved
+    end.
+
+  Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
+  Proof.
+    destruct s; simpl; intros H; try discriminate; reflexivity.
+  Qed.
+
+End MakeProcessorRequester.
+
+(**************************************************************************)
+(** ** The MakeProtocol instantiations *)
+
+(** The [Proto*] modules are the **concrete protocol instantiations**: each
+    instantiates the [MakeProtocol] functor (the fixed construction, DECIDE-16)
+    with a [RequesterSig] adapter (the part that drives the channel) and a
+    [ResponderSig] adapter (the part that responds on the channel). The
+    per-transaction values (the initial states, the prepared agents, the
+    requested size, the boundary pair) are threaded as **packaging modules**
+    ([S0Of] / [ReducerInit] / [AddrPair]) — module functors cannot take term
+    parameters, so each value is wrapped in a module (see the "Packaging the
+    initial state" section). Each [Proto*] module is a functor over its parts
+    and packaging modules; the composite machine (a later subtask) instantiates
+    them, constructing the packaging modules in a context where the types are
+    concrete. *)
+
+(**************************************************************************)
+
+(** [ProtoGet] is the **get** protocol: the loader (requester) drives the
+    storage's get port (responder). The loader requests a pair; the storage
+    responds with a pair or [GEmpty]; the loader is initialized with the pair.
+    Defined as a module **body** (not a [:=] alias) with nested [Rq] / [Rp]
+    modules: Rocq does not permit a **parenthesized** functor application in a
+    module alias ([:=] body), so the requester / responder functor applications
+    are bound to nested modules and the [MakeProtocol] instantiation is brought
+    in via [Include]. *)
+Module ProtoGet (clk : ClockCfg) (cap : CapCfg)
+    (Stor : ActivePairsStorageSig clk cap) (S0 : S0Of Stor)
+    (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
+    (Loader : LoaderSig clk loader_cfg Rd) (Rs0 : S0Of Rd).
+  Module Rq := MakeLoaderRequester clk loader_cfg Rd Loader Rs0.
+  Module Rp := MakeGetResponder clk cap Stor S0.
+  Include (MakeProtocol p_get Rq Rp).
+End ProtoGet.
+
+(**************************************************************************)
+
+(** [ProtoAlloc] is the **alloc** protocol: the reducer (requester) drives the
+    allocator's alloc port (responder). The reducer requests a block of size
+    [Init.n] (twice — Alloc1 and Alloc2); the allocator responds with [AOk base]
+    or [AOom]; the reducer is initialized with the first base. Defined as a
+    module **body** with nested [Rq] / [Rp] modules (see [ProtoGet] for the
+    rationale). *)
+Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
+    (Alloc : AllocatorSig clk alloc_cfg) (S0 : S0Of Alloc)
+    (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
+    (Init : ReducerInit reducer_cfg).
+  Module Rq := MakeReducerRequester clk reducer_cfg Reducer Init.
+  Module Rp := MakeAllocResponder clk alloc_cfg Alloc S0.
+  Include (MakeProtocol p_alloc Rq Rp).
+End ProtoAlloc.
+
+(**************************************************************************)
+
+(** [ProtoSave] is the **save** protocol: the processor (requester) drives the
+    storage's save port (responder). The processor saves the boundary pair
+    [(Addr.a1, Addr.a2)]; the storage responds with an ack ([SaveRes]). The
+    processor's state is carried externally (by the composite machine). Defined
+    as a module **body** with nested [Rq] / [Rp] modules (see [ProtoGet] for
+    the rationale). *)
+Module ProtoSave (clk : ClockCfg) (cap : CapCfg)
+    (Stor : ActivePairsStorageSig clk cap) (S0 : S0Of Stor)
+    (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
+    (Processor : ReductionResultProcessorSig clk proc_cfg Wr cap Stor)
+    (Addr : AddrPair).
+  Module Rq := MakeProcessorRequester clk proc_cfg Wr cap Stor Processor Addr.
+  Module Rp := MakeSaveResponder clk cap Stor S0.
+  Include (MakeProtocol p_save Rq Rp).
+End ProtoSave.
