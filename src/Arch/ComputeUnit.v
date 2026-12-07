@@ -6,7 +6,8 @@
  * ("basic") properties as **guardrails** for module developers. It is a single
  * module type — [ComputeUnitSig] — parameterized by the six part signatures
  * (allocator, storage, loader, reducer, processor, memory) + the two
- * memory-access seams (the reader and the writer), all clock-pinned via
+ * memory-access seams (the reader and the writer) + the two active-pairs
+ * components (the active-pairs allocator + memory), all clock-pinned via
  * [ClockCfg]. It declares the composite machine (the opaque state [t], the
  * scheduler-driven [step], the status window [status]), the auxiliary
  * predicates, the representation invariant [rep_inv], and the **core-three
@@ -89,12 +90,18 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
 
  (** [ComputeUnitSig] is the **computation-unit signature** — the interface of
      the whole unit composed from the part signatures. It is parameterized by
-     the **six part signatures** + the **two seams**, all clock-pinned via
-     [ClockCfg] (15 module-type parameters; the config module types are declared
+     the **six part signatures** + the **two seams** + the **two active-pairs
+     components** (the active-pairs allocator + memory), all clock-pinned via
+     [ClockCfg] (19 module-type parameters; the config module types are declared
      as separate parameters because Rocq module-type parameters must be module
      types):
      * [clk] — the shared clock domain, threaded through every part.
      * [alloc] / [alloc_cfg] — the allocator (the *where*: placement).
+     * [ap_alloc] / [ap_alloc_cfg] — the **active-pairs allocator**: a second
+       allocator instance (e.g. a stack allocator) distinct from the agents
+       allocator [alloc].
+     * [ap_mem] / [ap_mem_cfg] — the **active-pairs memory**: a second memory
+       instance (e.g. register-based) distinct from the agents memory [mem].
      * [storage] / [cap] — the active-pairs storage (shared with the processor).
      * [loader] / [loader_cfg] / [rd] — the active-pairs loader + its memory
        reader seam.
@@ -103,6 +110,10 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
      * [processor] / [proc_cfg] / [wr] — the reduction-result processor + its
        memory writer seam.
      * [mem] / [mem_cfg] — the memory.
+     The two active-pairs components ([ap_alloc] + [ap_mem]) are the **backing**
+     of the active-pairs storage: in this (pre-rework) signature the storage
+     still carries its own state ([storage] / [cap]); the rework wires the
+     storage to be backed by ([ap_alloc] + [ap_mem]) and removes [cap].
      Note the **shared** parameters: [cap] and [storage] are used by both the
      composition and the processor ([ReductionResultProcessorSig] takes the same
      [cap] and [storage]); [clk] is threaded through every part. The [cfg.D] word
@@ -116,6 +127,8 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
 Module Type ComputeUnitSig
     (clk : ClockCfg)
     (alloc_cfg : RegionCfg) (alloc : AllocatorSig clk alloc_cfg)
+    (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
     (cap : CapCfg) (storage : ActivePairsStorageSig clk cap)
     (loader_cfg : LoaderParams) (rd : MemoryReaderSig loader_cfg)
     (loader : LoaderSig clk loader_cfg rd)

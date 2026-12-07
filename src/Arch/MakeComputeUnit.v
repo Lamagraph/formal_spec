@@ -988,14 +988,17 @@ Inductive ctl_phase :=
 
 (**************************************************************************)
 
-(** [MakeController] packages the controller FSM over the six parts. The
-    parts' state types are **opaque** (from the part Sigs), so the composite
+(** [MakeController] packages the controller FSM over the six parts + the two
+    active-pairs components (the active-pairs allocator + memory). The parts'
+    state types are **opaque** (from the part Sigs), so the composite
     state [cu_state] is defined in a module that carries the parts as
     parameters. The FSM components ([cu_state], [cu_init], the completion
     predicates, [ctl_next_phase], [cu_step]) and the phase-transition
     invariants live here. *)
 Module MakeController (clk : ClockCfg)
     (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
+    (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
     (cap : CapCfg) (Stor : ActivePairsStorageSig clk cap)
     (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
     (Loader : LoaderSig clk loader_cfg Rd)
@@ -1005,22 +1008,26 @@ Module MakeController (clk : ClockCfg)
     (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
 
   (** [cu_state] is the **composite state** of the computation unit: the
-      controller phase + the six part states. The parts' states are opaque
-      (from the part Sigs); the composition carries them as a product. There is
-      **no protocol-local state**: the protocol phases are derived from the
-      part states during the [step] function (refined in the follow-up task). *)
+      controller phase + the six part states + the two active-pairs component
+      states. The parts' states are opaque (from the part Sigs); the composition
+      carries them as a product. There is **no protocol-local state**: the
+      protocol phases are derived from the part states during the [step]
+      function (refined in the follow-up task). *)
   Record cu_state := mkCuState {
-    cu_ctl   : ctl_phase;
-    cu_alloc : Alloc.t;
-    cu_stor  : Stor.t;
-    cu_load  : Loader.state;
-    cu_red   : Reducer.state;
-    cu_proc  : Processor.state;
-    cu_mem   : Mem.t
+    cu_ctl      : ctl_phase;
+    cu_alloc    : Alloc.t;
+    cu_ap_alloc : ApAlloc.t;
+    cu_ap_mem   : ApMem.t;
+    cu_stor     : Stor.t;
+    cu_load     : Loader.state;
+    cu_red      : Reducer.state;
+    cu_proc     : Processor.state;
+    cu_mem      : Mem.t
   }.
 
   (** [cu_init] is the **initial composite state**: the controller in
-      [CtlIdle], the allocator / storage / memory in their [init] states, and
+      [CtlIdle], the allocator / active-pairs allocator / active-pairs
+      memory / storage / memory in their [init] states, and
       the loader / reducer / processor initialized with **placeholder**
       per-transaction values. The loader, reducer, and processor are
       **per-transaction** components: their [init] requires per-transaction
@@ -1033,6 +1040,8 @@ Module MakeController (clk : ClockCfg)
     mkCuState
       CtlIdle
       Alloc.init
+      ApAlloc.init
+      ApMem.init
       Stor.init
       (Loader.init (0, 0) rs0)
       (Reducer.init pa1 pa2 0)
@@ -1126,6 +1135,8 @@ Module MakeController (clk : ClockCfg)
   Definition cu_step (st : cu_state) : cu_state :=
     mkCuState (ctl_next_phase st)
       (cu_alloc st)
+      (cu_ap_alloc st)
+      (cu_ap_mem st)
       (cu_stor st)
       (cu_load st)
       (cu_red st)
@@ -1169,7 +1180,8 @@ End MakeController.
  (** ** The composite machine (S6) *)
 
  (** [MakeComputeUnit] is the **composition functor**: it takes the six part
-     modules (inhabiting their Sigs) + the two seams and constructs the
+     modules (inhabiting their Sigs) + the two seams + the two active-pairs
+     components (the active-pairs allocator + memory) and constructs the
      composite machine. It reuses [MakeController] (S5) for the controller FSM
      and the composite state, and exposes the composite machine's interface:
      the opaque state [t], the initial state [init], the per-cycle transition
@@ -1191,6 +1203,8 @@ End MakeController.
  Module MakeComputeUnit
      (clk : ClockCfg)
      (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
+     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
+     (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
      (cap : CapCfg) (Stor : ActivePairsStorageSig clk cap)
      (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
      (Loader : LoaderSig clk loader_cfg Rd)
@@ -1203,7 +1217,8 @@ End MakeController.
        composite state [cu_state], the initial-state factory [cu_init], the
        per-cycle step [cu_step], the controller phase projection [cu_ctl], and
        the reducible-pair predicate [ctl_has_reducible_pair]. *)
-   Module Ctrl := MakeController clk alloc_cfg Alloc cap Stor
+   Module Ctrl := MakeController clk alloc_cfg Alloc ap_alloc_cfg ApAlloc
+     ap_mem_cfg ApMem cap Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
      mem_cfg Mem.
 
