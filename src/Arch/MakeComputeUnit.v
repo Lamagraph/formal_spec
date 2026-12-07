@@ -4,8 +4,8 @@
  * This module defines the **role adapters** — [ResponderSig] adapters (one per
  * 2-port part × driven port: the driven port is exposed, the other port is
  * held idle) and [RequesterSig] adapters (one per requesting part) — and the
- * **protocol instantiations** ([ProtoGet] / [ProtoAlloc] / [ProtoSave]) that
- * wire them into the [Protocol] machinery.
+ * **protocol instantiations** ([ProtoGet] / [ProtoAlloc] / [ProtoSave] /
+ * [ProtoFree]) that wire them into the [Protocol] machinery.
  *
  * **The [resp_valid] choice (D1).** Each [ResponderSig] adapter's
  * [resp_valid] / [correct] take a **snapshot** argument [s0] — the part's
@@ -24,16 +24,17 @@
  * carried externally (by the controller / composite machine). [step] is the
  * identity on [t]; [consume] transitions the auxiliary state on the response
  * and exposes the result through a **window** (an extra [Definition] outside
- * the [RequesterSig] interface).
+ * the [RequesterSig] interface). The per-transaction inputs the [req] needs
+ * (the requested size [n] for the alloc requester, the boundary pair for the
+ * save requester, the [(base, size)] for the free requester) are carried in
+ * the auxiliary state (D1 / D2: they are not part states, so carrying them in
+ * the aux state does not violate D2).
  *
- * **The protocols.** [ProtoGet] is **generalized** (D1): the per-transaction
- * values (the storage / reader snapshots at transaction start) live in the
- * joint state, and [pstep] takes the **live** responder state as a separate
- * argument; its [pprogress] / [pcorrect] are re-derived for the generalized
- * functor. [ProtoAlloc] / [ProtoSave] still instantiate the fixed
- * [MakeProtocol] functor, via thin **compatibility shims** that key the
- * reworked adapters on a fixed snapshot [S0.s0]; they are generalized in S2 /
- * S3.
+ * **The protocols.** All four ([ProtoGet] / [ProtoAlloc] / [ProtoSave] /
+ * [ProtoFree]) are **generalized** (D1): the per-transaction values (the
+ * part-state snapshots at transaction start) live in the joint state, and
+ * [pstep] takes the **live** responder state as a separate argument (D2);
+ * each [pprogress] / [pcorrect] is re-derived for the generalized functor.
  *
  * **Layering.** [MakeComputeUnit] sits in the [Arch] layer, above the part
  * Sigs it is parameterized by. It [Require Import]s the part Sigs +
@@ -127,55 +128,20 @@ Module p_write (cfg : MemCfg).
 End p_write.
 
 (**************************************************************************)
-(** ** Packaging the initial state [s0] *)
+(** ** Per-transaction values (D1 / D2) *)
 
-(** [HasT] is the uniform fragment of every 2-port part Sig that the adapters
-    need: an opaque state type [t]. Every part Sig ([AllocatorSig],
-    [ActivePairsStorageSig], [MemSig]) satisfies it, so a single [S0Of] can
-    package the initial state for all of them. *)
-Module Type HasT.
-  Parameter t : Type.
-End HasT.
-
-(** [S0Of A] packages the **initial state** [s0 : A.t] of a part [A]. Module
-    parameters must be module types, but [s0] is a value of the part's abstract
-    state type [A.t] — so it is packaged in a module (the standard idiom for
-    threading a value of an abstract type through a module parameter). Used by
-    the **compatibility shims** ([MakeAllocResponderCompat] /
-    [MakeSaveResponderCompat]) that key the reworked adapters on a fixed
-    snapshot [S0.s0] until [ProtoAlloc] / [ProtoSave] are generalized (S2 /
-    S3). *)
-Module Type S0Of (A : HasT).
-  Parameter s0 : A.t.
-End S0Of.
-
-(** **Threading values through module parameters.** Rocq module functors cannot
-    have **term** parameters — every module parameter must be a module type. So
-    a **value** (of an abstract or concrete type) that must be threaded through
-    a module parameter is **packaged in a module** (a module type with a
-    [Parameter] of that value's type), and the module is passed as the parameter.
-    [S0Of] packages a single value of an abstract state type; the module types
-    below package the other per-transaction values the [Proto*] instantiations
-    thread. The **caller** (the composite machine, in a context where the types
-    are concrete) constructs these packaging modules; the [Proto*] functors only
-    receive them. *)
-
-(** [ReducerInit cfg] packages the **reducer's per-transaction inputs**: the two
-    prepared agents [pa1] / [pa2] (the oriented active pair) and the requested
-    allocation size [n]. It is parameterized by the reducer configuration [cfg]
-    (so [pa1] / [pa2] have type [PreparedAgent cfg.A cfg.P]). *)
-Module Type ReducerInit (cfg : ReducerParams).
-  Parameter pa1 : PreparedAgent cfg.A cfg.P.
-  Parameter pa2 : PreparedAgent cfg.A cfg.P.
-  Parameter n : nat.
-End ReducerInit.
-
-(** [AddrPair] packages a **pair of addresses** [a1] / [a2] (the boundary pair
-    the processor saves to the storage). *)
-Module Type AddrPair.
-  Parameter a1 : nat.
-  Parameter a2 : nat.
-End AddrPair.
+(** The per-transaction values (the part-state snapshots at transaction start,
+    and the non-part-state inputs the requester's [req] needs) are **not**
+    packaged in modules: they are carried in the **joint state** of the
+    [Proto*] functors (the part-state snapshots) and in the **requester's
+    auxiliary state** (the [req] inputs). This is the D1 / D2 resolution:
+    Rocq module functors cannot take term parameters, so the per-transaction
+    values (which change every transaction and are only available at runtime)
+    are carried in the state, not in packaging modules. The [Proto*] functors
+    are therefore **generalized** (D1): the per-transaction values live in the
+    joint state, and [pstep] takes the **live** responder state as a separate
+    argument (D2). See the [ProtoGet] / [ProtoAlloc] / [ProtoSave] /
+    [ProtoFree] modules for the concrete joint-state shapes. *)
 
 (**************************************************************************)
 (** ** The ResponderSig adapters *)
@@ -597,63 +563,16 @@ End MakeSaveResponder.
 
 (**************************************************************************)
 
-(** Compatibility shims: wrap the reworked adapters (which take a snapshot
-    argument) to present the old [ResponderSig] interface (keyed on [S0.s0]).
-    Used by [ProtoAlloc] and [ProtoSave] until they are generalized (S2/S3). *)
-Module MakeAllocResponderCompat (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorSig clk cfg)
-    (S0 : S0Of Alloc).
-  Module M := MakeAllocResponder clk cfg Alloc.
-  Definition t := M.t.
-  Definition step := M.step.
-  Definition out := M.out.
-  Definition in_flight := M.in_flight.
-  Definition cycle_bound := M.cycle_bound.
-  Definition resp_valid (s : t) (r : option nat) (resp : AllocRes) : Prop :=
-    M.resp_valid S0.s0 s r resp.
-  Definition progress := M.progress.
-  Lemma correct (s : t) (r : option nat) (resp : AllocRes) :
-      out s r = Some resp -> resp_valid s r resp.
-  Proof.
-    intro Hout.
-    exact (M.correct S0.s0 s r resp Hout).
-  Qed.
-End MakeAllocResponderCompat.
-
-Module MakeSaveResponderCompat (clk : ClockCfg)
-    (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
-    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
-    (S0 : S0Of Stor).
-  Module M := MakeSaveResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor.
-  Definition t := M.t.
-  Definition step := M.step.
-  Definition out := M.out.
-  Definition in_flight := M.in_flight.
-  Definition cycle_bound := M.cycle_bound.
-  Definition resp_valid (s : t) (r : option (nat * nat)) (resp : SaveRes) : Prop :=
-    M.resp_valid S0.s0 s r resp.
-  Definition progress := M.progress.
-  Lemma correct (s : t) (r : option (nat * nat)) (resp : SaveRes) :
-      out s r = Some resp -> resp_valid s r resp.
-  Proof.
-    intro Hout.
-    exact (M.correct S0.s0 s r resp Hout).
-  Qed.
-End MakeSaveResponderCompat.
-
-(**************************************************************************)
-
-(** [MakeReadResponder Mem S0] adapts the memory's **read port** to
+(** [MakeReadResponder Mem] adapts the memory's **read port** to
     [ResponderSig (p_read cfg)]: the read port is driven, the write port is
     held idle. Unlike the other adapters, [resp_valid] is keyed on the
-    **current** state [s] (not [S0.s0]): [Mem.read_out_correct] pins a
-    completed read's word to [mem s a] at its **completion** cycle [s], so
-    [resp_valid s (Some a) d := d = Mem.mem s a] and [correct] is a direct
-    application of [Mem.read_out_correct]. [S0] is carried for uniformity
-    (unused here). [MemSig] has no [cycle_bound] window, so the adapter
-    supplies the configured read latency [cfg.read_lat] as a constant bound. *)
-Module MakeReadResponder (clk : ClockCfg) (cfg : MemCfg) (Mem : MemSig clk cfg)
-    (S0 : S0Of Mem).
+    **current** state [s]: [Mem.read_out_correct] pins a completed read's word
+    to [mem s a] at its **completion** cycle [s], so [resp_valid s (Some a) d
+    := d = Mem.mem s a] and [correct] is a direct application of
+    [Mem.read_out_correct]. [MemSig] has no [cycle_bound] window, so the
+    adapter supplies the configured read latency [cfg.read_lat] as a constant
+    bound. *)
+Module MakeReadResponder (clk : ClockCfg) (cfg : MemCfg) (Mem : MemSig clk cfg).
 
   Definition t := Mem.t.
   Definition step (s : t) (r : option nat) : t := Mem.step s r None.
@@ -706,14 +625,13 @@ End MakeReadResponder.
 
 (**************************************************************************)
 
-(** [MakeWriteResponder Mem S0] adapts the memory's **write port** to
+(** [MakeWriteResponder Mem] adapts the memory's **write port** to
     [ResponderSig (p_write cfg)]: the write port is driven, the read port is
     held idle. The write response is an **ack** (no data), so [resp_valid] is
-    trivially [True] and [correct] is immediate. [S0] is carried for uniformity
-    (unused here). [MemSig] has no [cycle_bound] window, so the adapter
-    supplies the configured write latency [cfg.write_lat] as a constant bound. *)
-Module MakeWriteResponder (clk : ClockCfg) (cfg : MemCfg) (Mem : MemSig clk cfg)
-    (S0 : S0Of Mem).
+    trivially [True] and [correct] is immediate. [MemSig] has no [cycle_bound]
+    window, so the adapter supplies the configured write latency
+    [cfg.write_lat] as a constant bound. *)
+Module MakeWriteResponder (clk : ClockCfg) (cfg : MemCfg) (Mem : MemSig clk cfg).
 
   Definition t := Mem.t.
   Definition step (s : t) (r : option (nat * cfg.D)) : t := Mem.step s None r.
@@ -830,51 +748,51 @@ End MakeLoaderRequester.
 
 (**************************************************************************)
 
-(** [MakeReducerRequester Reducer Init] adapts the **reducer** to
+(** [MakeReducerRequester] adapts the **reducer** to
     [RequesterSig p_alloc]: the reducer is the requester of the **alloc**
     protocol. The reducer needs **two** allocations (Alloc1 and Alloc2): the
-    auxiliary state tracks which allocation is in progress — [Waiting1] (before
-    Alloc1), [Waiting2 a1] (between Alloc1 and Alloc2, carrying the first base
-    [a1]), [Ready a1] (after both, carrying the first base). The reducer's
-    machine state is carried externally (by the controller / composite
-    machine), not here. The request is the requested size [Init.n] (held across
-    both allocations). On the first [AOk a1], the state moves to [Waiting2 a1];
-    on the second [AOk], the state moves to [Ready a1] (the first base [a1];
-    the second address is not used by the reducer — it is carried by the
-    controller for the processor). [AOom] leaves the state unchanged (retry).
-    The allocated base is exposed through the [allocated_base] window. [Init]
-    packages the per-transaction inputs [pa1] / [pa2] / [n] (a [ReducerInit]
-    module, since module functors cannot take term parameters of the abstract
-    type [PreparedAgent reducer_cfg.A reducer_cfg.P]). *)
-Module MakeReducerRequester (clk : ClockCfg) (reducer_cfg : ReducerParams)
-    (Reducer : ReducerSig clk reducer_cfg) (Init : ReducerInit reducer_cfg)
-    : RequesterSig p_alloc.
+    auxiliary state tracks which allocation is in progress — [Waiting1 n]
+    (before Alloc1, carrying the requested size [n]), [Waiting2 (a1, n)]
+    (between Alloc1 and Alloc2, carrying the first base [a1] and the size [n]),
+    [Ready (a1, n)] (after both, carrying the first base [a1] and the size
+    [n]). The reducer's machine state is carried externally (by the controller
+    / composite machine), not here. The requested size [n] is carried in the
+    auxiliary state (D1 / D2: the per-transaction input the [req] needs is in
+    the aux state, not a packaging module). The request is the requested size
+    [n] (held across both allocations). On the first [AOk a1], the state moves
+    to [Waiting2 (a1, n)]; on the second [AOk], the state moves to
+    [Ready (a1, n)] (the first base [a1]; the second address is not used by the
+    reducer — it is carried by the controller for the processor). [AOom] leaves
+    the state unchanged (retry). The allocated base is exposed through the
+    [allocated_base] window. *)
+Module MakeReducerRequester (clk : ClockCfg) : RequesterSig p_alloc.
 
-  (** The auxiliary state: [Waiting1] (before Alloc1), [Waiting2] (between
-      Alloc1 and Alloc2, carrying the first base), [Ready] (after both,
-      carrying the first base). The reducer's machine state is carried
+  (** The auxiliary state: [Waiting1 n] (before Alloc1, carrying the size
+      [n]), [Waiting2 (a1, n)] (between Alloc1 and Alloc2, carrying the first
+      base [a1] and the size [n]), [Ready (a1, n)] (after both, carrying the
+      first base [a1] and the size [n]). The reducer's machine state is carried
       externally (by the controller / composite machine), not here. Named
       [t_aux] and aliased to [t] because [RequesterSig.t] is a [Parameter] that
       must be implemented by a [Definition], not an [Inductive] (Rocq 9). *)
-  Inductive t_aux := Waiting1 | Waiting2 of nat | Ready of nat.
+  Inductive t_aux := Waiting1 of nat | Waiting2 of nat * nat | Ready of nat * nat.
   Definition t := t_aux.
 
   Definition step (s : t) : t := s.
 
   Definition req (s : t) : option nat :=
     match s with
-    | Waiting1 => Some Init.n
-    | Waiting2 _ => Some Init.n
+    | Waiting1 n => Some n
+    | Waiting2 (_, n) => Some n
     | Ready _ => None
     end.
 
   Definition consume (s : t) (resp : AllocRes) : t :=
     match s, resp with
-    | Waiting1, Allocator.AOk a1 => Waiting2 a1
-    | Waiting1, Allocator.AOom => Waiting1
-    | Waiting2 a1, Allocator.AOk _ => Ready a1
-    | Waiting2 a1, Allocator.AOom => Waiting2 a1
-    | Ready a, _ => Ready a
+    | Waiting1 n, Allocator.AOk a1 => Waiting2 (a1, n)
+    | Waiting1 n, Allocator.AOom => Waiting1 n
+    | Waiting2 (a1, n), Allocator.AOk _ => Ready (a1, n)
+    | Waiting2 (a1, n), Allocator.AOom => Waiting2 (a1, n)
+    | Ready (a1, n), _ => Ready (a1, n)
     end.
 
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
@@ -885,56 +803,47 @@ Module MakeReducerRequester (clk : ClockCfg) (reducer_cfg : ReducerParams)
   (** Window: the allocated base, exposed for the composite machine. *)
   Definition allocated_base (s : t) : option nat :=
     match s with
-    | Waiting1 => None
+    | Waiting1 _ => None
     | Waiting2 _ => None
-    | Ready a => Some a
+    | Ready (a1, _) => Some a1
     end.
 
 End MakeReducerRequester.
 
 (**************************************************************************)
 
-(** [MakeProcessorRequester Processor Addr] adapts the **processor** to
+(** [MakeProcessorRequester] adapts the **processor** to
     [RequesterSig p_save]: the processor is the requester of the **save**
-    protocol. The processor saves the boundary pair [(Addr.a1, Addr.a2)] to the
-    storage (request [(Addr.a1, Addr.a2)]); the storage responds with an ack
-    ([SaveRes]). The auxiliary state is [NotSaved] (before the save protocol) or
-    [Saved] (after). **The processor's state is carried externally** (by the
-    controller / composite machine), not by the adapter: the processor is
-    already running (its state is opaque), so the adapter only tracks whether
-    the save is done. [Processor] is carried for the composite machine (unused
-    by the adapter's own logic); [Addr] packages the boundary pair. (The
-    processor's initial state is **not** threaded here: [ReductionResultProcessorSig]
-    has [state], not [t], so it does not satisfy [HasT] and cannot be packaged
-    in an [S0Of] module.) *)
-Module MakeProcessorRequester (clk : ClockCfg) (proc_cfg : ProcessorParams)
-    (Wr : MemoryWriterSig proc_cfg)
-    (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
-    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
-    (Processor : ReductionResultProcessorSig clk proc_cfg Wr
-                ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor)
-    (Addr : AddrPair)
-    : RequesterSig p_save.
+    protocol. The processor saves the boundary pair [(a1, a2)] to the storage
+    (request [(a1, a2)]); the storage responds with an ack ([SaveRes]). The
+    auxiliary state is [NotSaved (a1, a2)] (before the save protocol, carrying
+    the boundary pair) or [Saved] (after). **The processor's state is carried
+    externally** (by the controller / composite machine), not by the adapter:
+    the processor is already running (its state is opaque), so the adapter only
+    tracks whether the save is done. The boundary pair [(a1, a2)] is carried in
+    the auxiliary state (D1 / D2: the per-transaction input the [req] needs is
+    in the aux state, not a packaging module). *)
+Module MakeProcessorRequester (clk : ClockCfg) : RequesterSig p_save.
 
-  (** The auxiliary state: [NotSaved] (before the save protocol) or [Saved]
-      (after). The processor's state is carried externally, not here. Named
-      [t_aux] and aliased to [t] because [RequesterSig.t] is a [Parameter] that
-      must be implemented by a [Definition], not an [Inductive] (Rocq 9). *)
-  Inductive t_aux := NotSaved | Saved.
+  (** The auxiliary state: [NotSaved (a1, a2)] (before the save protocol,
+      carrying the boundary pair) or [Saved] (after). The processor's state is
+      carried externally, not here. Named [t_aux] and aliased to [t] because
+      [RequesterSig.t] is a [Parameter] that must be implemented by a
+      [Definition], not an [Inductive] (Rocq 9). *)
+  Inductive t_aux := NotSaved of nat * nat | Saved.
   Definition t := t_aux.
 
   Definition step (s : t) : t := s.
 
   Definition req (s : t) : option (nat * nat) :=
     match s with
-    | NotSaved => Some (Addr.a1, Addr.a2)
+    | NotSaved (a1, a2) => Some (a1, a2)
     | Saved => None
     end.
 
   Definition consume (s : t) (resp : SaveRes) : t :=
     match s with
-    | NotSaved => Saved
+    | NotSaved _ => Saved
     | Saved => Saved
     end.
 
@@ -946,25 +855,62 @@ Module MakeProcessorRequester (clk : ClockCfg) (proc_cfg : ProcessorParams)
 End MakeProcessorRequester.
 
 (**************************************************************************)
+
+(** [MakeFreeRequester] is the **free** requester: a small auxiliary-state
+    machine (NOT a part) that presents [Some (base, size)] on the free port
+    **twice** (once for Free1, once for Free2). The auxiliary state counts the
+    two frees: [FreePending (base, size)] (before Free1), [FreePending2
+    (base, size)] (after the first ack, before Free2), [Freed] (after the
+    second ack). The [req] returns [Some (base, size)] while pending and
+    [None] when freed. The [base] / [size] are carried in the auxiliary state
+    (D1 / D2: the per-transaction inputs the [req] needs are in the aux state,
+    not a packaging module). *)
+Module MakeFreeRequester (clk : ClockCfg) : RequesterSig p_free.
+
+  (** The auxiliary state: [FreePending (base, size)] (before Free1),
+      [FreePending2 (base, size)] (after the first ack, before Free2), [Freed]
+      (after the second ack). Named [t_aux] and aliased to [t] because
+      [RequesterSig.t] is a [Parameter] that must be implemented by a
+      [Definition], not an [Inductive] (Rocq 9). *)
+  Inductive t_aux := FreePending of nat * nat | FreePending2 of nat * nat | Freed.
+  Definition t := t_aux.
+
+  Definition step (s : t) : t := s.
+
+  Definition req (s : t) : option (nat * nat) :=
+    match s with
+    | FreePending (b, sz) => Some (b, sz)
+    | FreePending2 (b, sz) => Some (b, sz)
+    | Freed => None
+    end.
+
+  Definition consume (s : t) (resp : unit) : t :=
+    match s with
+    | FreePending (b, sz) => FreePending2 (b, sz)
+    | FreePending2 (b, sz) => Freed
+    | Freed => Freed
+    end.
+
+  Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
+  Proof.
+    destruct s; simpl; intros H; try discriminate; reflexivity.
+  Qed.
+
+End MakeFreeRequester.
+
+(**************************************************************************)
 (** ** The protocol instantiations *)
 
-(** The [Proto*] modules are the **concrete protocol instantiations**.
-    [ProtoGet] is **generalized** (D1): the per-transaction values (the
-    storage / reader snapshots at transaction start) live in the **joint
-    state**, and [pstep] takes the **live** responder state as a separate
-    argument; its [pprogress] / [pcorrect] are re-derived for the generalized
-    functor. [ProtoAlloc] / [ProtoSave] still instantiate the fixed
-    [MakeProtocol] functor (DECIDE-16), via thin **compatibility shims**
-    ([MakeAllocResponderCompat] / [MakeSaveResponderCompat]) that key the
-    reworked adapters on a fixed snapshot [S0.s0]; they are generalized in
-    S2 / S3. The per-transaction values (the initial states, the prepared
-    agents, the requested size, the boundary pair) are threaded as
-    **packaging modules** ([S0Of] / [ReducerInit] / [AddrPair]) — module
-    functors cannot take term parameters, so each value is wrapped in a module
-    (see the "Packaging the initial state" section). Each [Proto*] module is a
-    functor over its parts and packaging modules; the composite machine (a
-    later subtask) instantiates them, constructing the packaging modules in a
-    context where the types are concrete. *)
+(** The [Proto*] modules are the **concrete protocol instantiations**. All four
+    ([ProtoGet] / [ProtoAlloc] / [ProtoSave] / [ProtoFree]) are **generalized**
+    (D1): the per-transaction values (the part-state snapshots at transaction
+    start, and the non-part-state inputs the requester's [req] needs) live in
+    the **joint state** (the part-state snapshots) and in the **requester's
+    auxiliary state** (the [req] inputs), and [pstep] takes the **live**
+    responder state as a separate argument (D2); each [pprogress] / [pcorrect]
+    is re-derived for the generalized functor. Each [Proto*] module is a
+    functor over its parts; the composite machine (a later subtask)
+    instantiates them. *)
 
 (**************************************************************************)
 
@@ -1251,48 +1197,849 @@ End ProtoGet.
 
 (**************************************************************************)
 
-(** [ProtoAlloc] is the **alloc** protocol: the reducer (requester) drives the
-    allocator's alloc port (responder). The reducer requests a block of size
-    [Init.n] (twice — Alloc1 and Alloc2); the allocator responds with [AOk base]
-    or [AOom]; the first base is exposed through the requester's
-    [allocated_base] window (the reducer's machine state is carried externally).
-    Instantiates the fixed [MakeProtocol] functor via the
-    [MakeAllocResponderCompat] shim (keyed on [S0.s0]); generalized in S2.
-    Defined as a module **body** with nested [Rq] / [Rp] modules (see [ProtoGet]
-    for the rationale). *)
+(** [ProtoAlloc] is the **alloc** protocol, **generalized** (D1): the reducer
+    (requester) drives the allocator's alloc port (responder). The reducer
+    requests a block of size [n] (twice — Alloc1 and Alloc2); the allocator
+    responds with [AOk base] or [AOom]; the first base is exposed through the
+    requester's [allocated_base] window (the reducer's machine state is carried
+    externally).
+    * The **joint state** [state] is [phase * Rq.t * Alloc.t]: the protocol
+      [phase], the requester's auxiliary state (carrying the requested size
+      [n]), and the **snapshot** of the allocator state at the **start of the
+      transaction** (frozen; the live allocator state is threaded separately).
+    * [pstep] takes the joint state **and** the live allocator state:
+      [pstep : state * Alloc.t -> state * option p_alloc.R]. The phases are
+      [CheckReady] (advance to [Request] when the requester has a pending
+      request and the responder is not in flight), [Request] / [Wait] (send /
+      hold the request; advance to [Done] when the response appears), and
+      [Done] (consume the response, returning to [CheckReady]).
+    * The coupled trajectory [PQ] threads the live allocator state alongside
+      the joint state: [PQ : Rq.t * Alloc.t * Alloc.t * nat -> state *
+      Alloc.t].
+    * [pprogress] / [pcorrect] are **re-derived** for the generalized functor
+      (they do not come from [MakeProtocol]).
+    Defined as a module **body** (not a [:=] alias) with nested [Rq] / [Rp]
+    modules: Rocq does not permit a **parenthesized** functor application in a
+    module alias ([:=] body), so the requester / responder functor applications
+    are bound to nested modules. *)
 Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
-    (Alloc : AllocatorSig clk alloc_cfg) (S0 : S0Of Alloc)
-    (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
-    (Init : ReducerInit reducer_cfg).
-  Module Rq := MakeReducerRequester clk reducer_cfg Reducer Init.
-  Module Rp := MakeAllocResponderCompat clk alloc_cfg Alloc S0.
-  Include (MakeProtocol p_alloc Rq Rp).
+    (Alloc : AllocatorSig clk alloc_cfg).
+  Module Rq := MakeReducerRequester clk.
+  Module Rp := MakeAllocResponder clk alloc_cfg Alloc.
+
+  Inductive phase := CheckReady | Request | Wait | Done.
+  Definition state : Type := phase * Rq.t * Alloc.t.
+
+  Definition pstep (st : state) (live_alloc : Alloc.t) : state * option p_alloc.R :=
+    match st with
+    | (CheckReady, rq, alloc0) =>
+        let rq' := Rq.step rq in
+        let ready := (match Rq.req rq with
+                       | None => false
+                       | Some _ => true end)
+                      && negb (Rp.in_flight live_alloc) in
+        let phase' := if ready then Request else CheckReady in
+        ((phase', rq', alloc0), None)
+    | (Request, rq, alloc0) =>
+        let rq' := Rq.step rq in
+        let resp_in := Rq.req rq in
+        let out := Rp.out live_alloc resp_in in
+        let phase' := (match out with
+                        | None => Wait
+                        | Some _ => Done end) in
+        ((phase', rq', alloc0), resp_in)
+    | (Wait, rq, alloc0) =>
+        let rq' := Rq.step rq in
+        let resp_in := Rq.req rq in
+        let out := Rp.out live_alloc resp_in in
+        let phase' := (match out with
+                        | None => Wait
+                        | Some _ => Done end) in
+        ((phase', rq', alloc0), resp_in)
+    | (Done, rq, alloc0) =>
+        let resp_in := Rq.req rq in
+        match Rp.out live_alloc resp_in with
+        | Some s =>
+            let rq' := Rq.consume rq s in
+            ((CheckReady, rq', alloc0), None)
+        | None =>
+            ((CheckReady, rq, alloc0), None)
+        end
+    end.
+
+  Fixpoint PQ (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
+      (c : nat) : state * Alloc.t :=
+    match c with
+    | 0 => ((Request, rq, alloc0), live_alloc)
+    | S c' =>
+        let (st_prev, resp_prev) := PQ rq alloc0 live_alloc c' in
+        let (st, resp_in) := pstep st_prev resp_prev in
+        (st, Rp.step resp_prev resp_in)
+    end.
+
+  Lemma pcorrect (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
+      (r : p_alloc.R) (s : p_alloc.S) (n : nat)
+      (Hreq : Rq.req rq = Some r)
+      (Hout : Rp.out (iter (fun s' : Alloc.t => Rp.step s' (Some r)) n live_alloc) (Some r) = Some s) :
+      Rp.resp_valid alloc0 (iter (fun s' : Alloc.t => Rp.step s' (Some r)) n live_alloc) (Some r) s.
+  Proof.
+    set (f := fun s' : Alloc.t => Rp.step s' (Some r)).
+    change (Rp.out (iter f n live_alloc) (Some r) = Some s) in Hout.
+    exact (Rp.correct alloc0 (iter f n live_alloc) (Some r) s Hout).
+  Qed.
+
+  Lemma pprogress (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
+      (r : p_alloc.R)
+      (Hreq : Rq.req rq = Some r)
+      (Hidle : Rp.in_flight live_alloc = false) :
+      exists c, c <= Rp.cycle_bound live_alloc (Some r) + 1 /\
+        match fst (PQ rq alloc0 live_alloc c) with
+        | (Done, _, _) => True
+        | _ => False end.
+  Proof.
+    set (f := fun s' : Alloc.t => Rp.step s' (Some r)).
+    set (is_done := fun c : nat =>
+      match fst (PQ rq alloc0 live_alloc c) with
+      | (Done, _, _) => True
+      | _ => False end).
+    set (in_hw := fun c : nat =>
+      exists reqc : Rq.t,
+        (fst (PQ rq alloc0 live_alloc c) = (Request, reqc, alloc0) \/
+         fst (PQ rq alloc0 live_alloc c) = (Wait, reqc, alloc0)) /\
+        Rq.req reqc = Some r /\
+        snd (PQ rq alloc0 live_alloc c) = iter f c live_alloc).
+    (* Helper: iter commutes with one step. *)
+    assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+             iter g k (g a) = g (iter g k a)).
+    { intros A g k a.
+      revert a. induction k; intros a; cbn; auto. }
+    (* PREFIX: if no earlier cycle is Done, then at cycle c the protocol is
+       either Done or in the handshake (Request/Wait with the held request). *)
+    assert (PREFIX : forall c, (forall c', c' < c -> ~ is_done c') ->
+             is_done c \/ in_hw c).
+    { intros c Hprem. induction c as [|k IH].
+      - (* c = 0: the protocol starts in Request. *)
+        right.
+        exists rq.
+        split.
+        { left. simpl. reflexivity. }
+        { split.
+          { assumption. }
+          { simpl. reflexivity. } }
+      - (* c = S k *)
+        assert (Hnotdone : ~ is_done k).
+        { intro Hd.
+          pose proof (Hprem k) as Hk.
+          refine (Hk _ Hd).
+          lia. }
+        assert (HIH : is_done k \/ in_hw k).
+        { apply IH. intros c' Hc'.
+          intro Hd.
+          pose proof (Hprem c') as Hk.
+          refine (Hk _ Hd).
+          lia. }
+        destruct HIH as [Hdone | Hinhw].
+        + exfalso. apply Hnotdone. assumption.
+        + destruct Hinhw as [reqc Hrest1].
+          destruct Hrest1 as [Hpk Hrest2].
+          destruct Hrest2 as [Hreqc Hrespc].
+           destruct (Rp.out (iter f k live_alloc) (Some r)) eqn:Hout.
+           { (* Some s: the response appeared at cycle k; at S k the phase is Done. *)
+             left.
+             unfold is_done.
+             destruct (PQ rq alloc0 live_alloc k) as [st_k resp_k] eqn:Hdestr.
+             simpl in Hpk, Hrespc.
+             change (fst (PQ rq alloc0 live_alloc (S k))) with
+                    (fst (let (st_prev, resp_prev) := PQ rq alloc0 live_alloc k in
+                          let (st, resp_in) := pstep st_prev resp_prev in
+                          (st, Rp.step resp_prev resp_in))).
+             rewrite Hdestr. simpl.
+             destruct Hpk as [Hpkreq | Hpkwait].
+             { rewrite Hpkreq. simpl.
+               rewrite Hrespc. simpl.
+               rewrite Hreqc. simpl.
+               rewrite Hout. simpl.
+               exact I. }
+             { rewrite Hpkwait. simpl.
+               rewrite Hrespc. simpl.
+               rewrite Hreqc. simpl.
+               rewrite Hout. simpl.
+               exact I. } }
+           { (* None: the response did not appear at k; the protocol stays in
+                the handshake (phase Wait, held request, responder advanced by
+                one step). *)
+             right.
+             exists (Rq.step reqc).
+             split.
+             { (* the phase is Wait *)
+               right.
+               destruct (PQ rq alloc0 live_alloc k) as [st_k resp_k] eqn:Hdestr.
+               simpl in Hpk, Hrespc.
+               change (fst (PQ rq alloc0 live_alloc (S k))) with
+                      (fst (let (st_prev, resp_prev) := PQ rq alloc0 live_alloc k in
+                            let (st, resp_in) := pstep st_prev resp_prev in
+                            (st, Rp.step resp_prev resp_in))).
+               rewrite Hdestr. simpl.
+               destruct Hpk as [Hpkreq | Hpkwait].
+               { rewrite Hpkreq. simpl.
+                 rewrite Hrespc. simpl.
+                 rewrite Hreqc. simpl.
+                 rewrite Hout. simpl.
+                 reflexivity. }
+               { rewrite Hpkwait. simpl.
+                 rewrite Hrespc. simpl.
+                 rewrite Hreqc. simpl.
+                 rewrite Hout. simpl.
+                 reflexivity. } }
+             { split.
+               { (* the held request is stable *)
+                 rewrite <- Hreqc.
+                 apply (Rq.req_stable reqc).
+                 intro Hn.
+                 rewrite Hreqc in Hn.
+                 discriminate Hn. }
+               { (* the responder state advanced by one step *)
+                 destruct (PQ rq alloc0 live_alloc k) as [st_k resp_k] eqn:Hdestr.
+                 simpl in Hpk, Hrespc.
+                 change (snd (PQ rq alloc0 live_alloc (S k))) with
+                        (snd (let (st_prev, resp_prev) := PQ rq alloc0 live_alloc k in
+                              let (st, resp_in) := pstep st_prev resp_prev in
+                              (st, Rp.step resp_prev resp_in))).
+                 rewrite Hdestr. simpl.
+                 destruct Hpk as [Hpkreq | Hpkwait].
+                 { rewrite Hpkreq. simpl.
+                   rewrite Hrespc. simpl.
+                   rewrite Hreqc. simpl.
+                   rewrite (iter_comm _ f k live_alloc). reflexivity. }
+                 { rewrite Hpkwait. simpl.
+                   rewrite Hrespc. simpl.
+                   rewrite Hreqc. simpl.
+                   rewrite (iter_comm _ f k live_alloc). reflexivity. } } } } }
+    (* Get n0 from Rp.progress. *)
+    set (B := Rp.cycle_bound live_alloc (Some r)).
+    assert (Hprog : exists n0, n0 <= B /\ Rp.out (iter f n0 live_alloc) (Some r) <> None).
+    { apply Rp.progress. discriminate. }
+    destruct Hprog as [n0 Hn0].
+    destruct Hn0 as [Hn0b Hn0out].
+    (* Case split: exists c, c < n0 /\ is_done c ? *)
+    destruct (classic (exists c, c < n0 /\ is_done c)) as [Hearly | Hnoearly].
+    - (* Hearly: an earlier Done exists. *)
+      destruct Hearly as [c Hc].
+      destruct Hc as [Hclt Hcdone].
+      exists c.
+      split.
+      { lia. }
+      { exact Hcdone. }
+    - (* Hnoearly: no earlier Done. *)
+      assert (Hnoearly' : forall c, c < n0 -> ~ is_done c).
+      { intros c Hc.
+        intro Hd.
+        apply Hnoearly.
+        exists c.
+        split; assumption. }
+      assert (HPREFIX : is_done n0 \/ in_hw n0).
+      { apply PREFIX. assumption. }
+      destruct HPREFIX as [Hdone | Hinhw].
+      + (* is_done n0 *)
+        exists n0.
+        split.
+        { lia. }
+        { exact Hdone. }
+      + (* in_hw n0: the response appeared at n0, so at S n0 the phase is Done. *)
+        destruct Hinhw as [reqn0 Hrest1].
+        destruct Hrest1 as [Hpn0 Hrest2].
+        destruct Hrest2 as [Hreqn0 Hrespn0].
+        exists (S n0).
+        split.
+        { lia. }
+        { unfold is_done.
+           destruct (PQ rq alloc0 live_alloc n0) as [st_n0 resp_n0] eqn:Hdestr.
+           simpl in Hpn0, Hrespn0.
+           change (fst (PQ rq alloc0 live_alloc (S n0))) with
+                  (fst (let (st_prev, resp_prev) := PQ rq alloc0 live_alloc n0 in
+                        let (st, resp_in) := pstep st_prev resp_prev in
+                        (st, Rp.step resp_prev resp_in))).
+           rewrite Hdestr. simpl.
+           destruct Hpn0 as [Hpn0req | Hpn0wait].
+           { rewrite Hpn0req. simpl.
+             rewrite Hrespn0. simpl.
+             rewrite Hreqn0. simpl.
+             destruct (Rp.out (iter f n0 live_alloc) (Some r)) eqn:Hout.
+             { simpl. exact I. }
+             { exfalso. apply Hn0out. reflexivity. } }
+           { rewrite Hpn0wait. simpl.
+             rewrite Hrespn0. simpl.
+             rewrite Hreqn0. simpl.
+             destruct (Rp.out (iter f n0 live_alloc) (Some r)) eqn:Hout.
+             { simpl. exact I. }
+             { exfalso. apply Hn0out. reflexivity. } } }
+  Qed.
+
 End ProtoAlloc.
 
 (**************************************************************************)
 
-(** [ProtoSave] is the **save** protocol: the processor (requester) drives the
-    storage's save port (responder). The processor saves the boundary pair
-    [(Addr.a1, Addr.a2)]; the storage responds with an ack ([SaveRes]). The
-    processor's state is carried externally (by the composite machine).
-    Instantiates the fixed [MakeProtocol] functor via the
-    [MakeSaveResponderCompat] shim (keyed on [S0.s0]); generalized in S3.
-    Defined as a module **body** with nested [Rq] / [Rp] modules (see [ProtoGet]
-    for the rationale). *)
+(** [ProtoSave] is the **save** protocol, **generalized** (D1): the processor
+    (requester) drives the storage's save port (responder). The processor saves
+    the boundary pair [(a1, a2)]; the storage responds with an ack ([SaveRes]).
+    The processor's state is carried externally (by the composite machine).
+    * The **joint state** [state] is [phase * Rq.t * Stor.t]: the protocol
+      [phase], the requester's auxiliary state (carrying the boundary pair
+      [(a1, a2)]), and the **snapshot** of the storage state at the **start of
+      the transaction** (frozen; the live storage state is threaded
+      separately).
+    * [pstep] takes the joint state **and** the live storage state:
+      [pstep : state * Stor.t -> state * option p_save.R]. The phases are
+      [CheckReady] (advance to [Request] when the requester has a pending
+      request and the responder is not in flight), [Request] / [Wait] (send /
+      hold the request; advance to [Done] when the response appears), and
+      [Done] (consume the response, returning to [CheckReady]).
+    * The coupled trajectory [PQ] threads the live storage state alongside the
+      joint state: [PQ : Rq.t * Stor.t * Stor.t * nat -> state * Stor.t].
+    * [pprogress] / [pcorrect] are **re-derived** for the generalized functor
+      (they do not come from [MakeProtocol]).
+    Defined as a module **body** (not a [:=] alias) with nested [Rq] / [Rp]
+    modules: Rocq does not permit a **parenthesized** functor application in a
+    module alias ([:=] body), so the requester / responder functor applications
+    are bound to nested modules. *)
 Module ProtoSave (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
-    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
-    (S0 : S0Of Stor)
-    (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
-    (Processor : ReductionResultProcessorSig clk proc_cfg Wr
-                 ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor)
-    (Addr : AddrPair).
-  Module Rq := MakeProcessorRequester clk proc_cfg Wr ap_alloc_cfg ap_alloc
-    ap_mem_cfg ap_mem Stor Processor Addr.
-  Module Rp := MakeSaveResponderCompat clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor S0.
-  Include (MakeProtocol p_save Rq Rp).
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
+  Module Rq := MakeProcessorRequester clk.
+  Module Rp := MakeSaveResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor.
+
+  Inductive phase := CheckReady | Request | Wait | Done.
+  Definition state : Type := phase * Rq.t * Stor.t.
+
+  Definition pstep (st : state) (live_stor : Stor.t) : state * option p_save.R :=
+    match st with
+    | (CheckReady, rq, stor0) =>
+        let rq' := Rq.step rq in
+        let ready := (match Rq.req rq with
+                       | None => false
+                       | Some _ => true end)
+                      && negb (Rp.in_flight live_stor) in
+        let phase' := if ready then Request else CheckReady in
+        ((phase', rq', stor0), None)
+    | (Request, rq, stor0) =>
+        let rq' := Rq.step rq in
+        let resp_in := Rq.req rq in
+        let out := Rp.out live_stor resp_in in
+        let phase' := (match out with
+                        | None => Wait
+                        | Some _ => Done end) in
+        ((phase', rq', stor0), resp_in)
+    | (Wait, rq, stor0) =>
+        let rq' := Rq.step rq in
+        let resp_in := Rq.req rq in
+        let out := Rp.out live_stor resp_in in
+        let phase' := (match out with
+                        | None => Wait
+                        | Some _ => Done end) in
+        ((phase', rq', stor0), resp_in)
+    | (Done, rq, stor0) =>
+        let resp_in := Rq.req rq in
+        match Rp.out live_stor resp_in with
+        | Some s =>
+            let rq' := Rq.consume rq s in
+            ((CheckReady, rq', stor0), None)
+        | None =>
+            ((CheckReady, rq, stor0), None)
+        end
+    end.
+
+  Fixpoint PQ (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
+      (c : nat) : state * Stor.t :=
+    match c with
+    | 0 => ((Request, rq, stor0), live_stor)
+    | S c' =>
+        let (st_prev, resp_prev) := PQ rq stor0 live_stor c' in
+        let (st, resp_in) := pstep st_prev resp_prev in
+        (st, Rp.step resp_prev resp_in)
+    end.
+
+  Lemma pcorrect (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
+      (r : p_save.R) (s : p_save.S) (n : nat)
+      (Hreq : Rq.req rq = Some r)
+      (Hout : Rp.out (iter (fun s' : Stor.t => Rp.step s' (Some r)) n live_stor) (Some r) = Some s) :
+      Rp.resp_valid stor0 (iter (fun s' : Stor.t => Rp.step s' (Some r)) n live_stor) (Some r) s.
+  Proof.
+    set (f := fun s' : Stor.t => Rp.step s' (Some r)).
+    change (Rp.out (iter f n live_stor) (Some r) = Some s) in Hout.
+    exact (Rp.correct stor0 (iter f n live_stor) (Some r) s Hout).
+  Qed.
+
+  Lemma pprogress (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
+      (r : p_save.R)
+      (Hreq : Rq.req rq = Some r)
+      (Hidle : Rp.in_flight live_stor = false) :
+      exists c, c <= Rp.cycle_bound live_stor (Some r) + 1 /\
+        match fst (PQ rq stor0 live_stor c) with
+        | (Done, _, _) => True
+        | _ => False end.
+  Proof.
+    set (f := fun s' : Stor.t => Rp.step s' (Some r)).
+    set (is_done := fun c : nat =>
+      match fst (PQ rq stor0 live_stor c) with
+      | (Done, _, _) => True
+      | _ => False end).
+    set (in_hw := fun c : nat =>
+      exists reqc : Rq.t,
+        (fst (PQ rq stor0 live_stor c) = (Request, reqc, stor0) \/
+         fst (PQ rq stor0 live_stor c) = (Wait, reqc, stor0)) /\
+        Rq.req reqc = Some r /\
+        snd (PQ rq stor0 live_stor c) = iter f c live_stor).
+    (* Helper: iter commutes with one step. *)
+    assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+             iter g k (g a) = g (iter g k a)).
+    { intros A g k a.
+      revert a. induction k; intros a; cbn; auto. }
+    (* PREFIX: if no earlier cycle is Done, then at cycle c the protocol is
+       either Done or in the handshake (Request/Wait with the held request). *)
+    assert (PREFIX : forall c, (forall c', c' < c -> ~ is_done c') ->
+             is_done c \/ in_hw c).
+    { intros c Hprem. induction c as [|k IH].
+      - (* c = 0: the protocol starts in Request. *)
+        right.
+        exists rq.
+        split.
+        { left. simpl. reflexivity. }
+        { split.
+          { assumption. }
+          { simpl. reflexivity. } }
+      - (* c = S k *)
+        assert (Hnotdone : ~ is_done k).
+        { intro Hd.
+          pose proof (Hprem k) as Hk.
+          refine (Hk _ Hd).
+          lia. }
+        assert (HIH : is_done k \/ in_hw k).
+        { apply IH. intros c' Hc'.
+          intro Hd.
+          pose proof (Hprem c') as Hk.
+          refine (Hk _ Hd).
+          lia. }
+        destruct HIH as [Hdone | Hinhw].
+        + exfalso. apply Hnotdone. assumption.
+        + destruct Hinhw as [reqc Hrest1].
+          destruct Hrest1 as [Hpk Hrest2].
+          destruct Hrest2 as [Hreqc Hrespc].
+           destruct (Rp.out (iter f k live_stor) (Some r)) eqn:Hout.
+           { (* Some s: the response appeared at cycle k; at S k the phase is Done. *)
+             left.
+             unfold is_done.
+             destruct (PQ rq stor0 live_stor k) as [st_k resp_k] eqn:Hdestr.
+             simpl in Hpk, Hrespc.
+             change (fst (PQ rq stor0 live_stor (S k))) with
+                    (fst (let (st_prev, resp_prev) := PQ rq stor0 live_stor k in
+                          let (st, resp_in) := pstep st_prev resp_prev in
+                          (st, Rp.step resp_prev resp_in))).
+             rewrite Hdestr. simpl.
+             destruct Hpk as [Hpkreq | Hpkwait].
+             { rewrite Hpkreq. simpl.
+               rewrite Hrespc. simpl.
+               rewrite Hreqc. simpl.
+               rewrite Hout. simpl.
+               exact I. }
+             { rewrite Hpkwait. simpl.
+               rewrite Hrespc. simpl.
+               rewrite Hreqc. simpl.
+               rewrite Hout. simpl.
+               exact I. } }
+           { (* None: the response did not appear at k; the protocol stays in
+                the handshake (phase Wait, held request, responder advanced by
+                one step). *)
+             right.
+             exists (Rq.step reqc).
+             split.
+             { (* the phase is Wait *)
+               right.
+               destruct (PQ rq stor0 live_stor k) as [st_k resp_k] eqn:Hdestr.
+               simpl in Hpk, Hrespc.
+               change (fst (PQ rq stor0 live_stor (S k))) with
+                      (fst (let (st_prev, resp_prev) := PQ rq stor0 live_stor k in
+                            let (st, resp_in) := pstep st_prev resp_prev in
+                            (st, Rp.step resp_prev resp_in))).
+               rewrite Hdestr. simpl.
+               destruct Hpk as [Hpkreq | Hpkwait].
+               { rewrite Hpkreq. simpl.
+                 rewrite Hrespc. simpl.
+                 rewrite Hreqc. simpl.
+                 rewrite Hout. simpl.
+                 reflexivity. }
+               { rewrite Hpkwait. simpl.
+                 rewrite Hrespc. simpl.
+                 rewrite Hreqc. simpl.
+                 rewrite Hout. simpl.
+                 reflexivity. } }
+             { split.
+               { (* the held request is stable *)
+                 rewrite <- Hreqc.
+                 apply (Rq.req_stable reqc).
+                 intro Hn.
+                 rewrite Hreqc in Hn.
+                 discriminate Hn. }
+               { (* the responder state advanced by one step *)
+                 destruct (PQ rq stor0 live_stor k) as [st_k resp_k] eqn:Hdestr.
+                 simpl in Hpk, Hrespc.
+                 change (snd (PQ rq stor0 live_stor (S k))) with
+                        (snd (let (st_prev, resp_prev) := PQ rq stor0 live_stor k in
+                              let (st, resp_in) := pstep st_prev resp_prev in
+                              (st, Rp.step resp_prev resp_in))).
+                 rewrite Hdestr. simpl.
+                 destruct Hpk as [Hpkreq | Hpkwait].
+                 { rewrite Hpkreq. simpl.
+                   rewrite Hrespc. simpl.
+                   rewrite Hreqc. simpl.
+                   rewrite (iter_comm _ f k live_stor). reflexivity. }
+                 { rewrite Hpkwait. simpl.
+                   rewrite Hrespc. simpl.
+                   rewrite Hreqc. simpl.
+                   rewrite (iter_comm _ f k live_stor). reflexivity. } } } } }
+    (* Get n0 from Rp.progress. *)
+    set (B := Rp.cycle_bound live_stor (Some r)).
+    assert (Hprog : exists n0, n0 <= B /\ Rp.out (iter f n0 live_stor) (Some r) <> None).
+    { apply Rp.progress. discriminate. }
+    destruct Hprog as [n0 Hn0].
+    destruct Hn0 as [Hn0b Hn0out].
+    (* Case split: exists c, c < n0 /\ is_done c ? *)
+    destruct (classic (exists c, c < n0 /\ is_done c)) as [Hearly | Hnoearly].
+    - (* Hearly: an earlier Done exists. *)
+      destruct Hearly as [c Hc].
+      destruct Hc as [Hclt Hcdone].
+      exists c.
+      split.
+      { lia. }
+      { exact Hcdone. }
+    - (* Hnoearly: no earlier Done. *)
+      assert (Hnoearly' : forall c, c < n0 -> ~ is_done c).
+      { intros c Hc.
+        intro Hd.
+        apply Hnoearly.
+        exists c.
+        split; assumption. }
+      assert (HPREFIX : is_done n0 \/ in_hw n0).
+      { apply PREFIX. assumption. }
+      destruct HPREFIX as [Hdone | Hinhw].
+      + (* is_done n0 *)
+        exists n0.
+        split.
+        { lia. }
+        { exact Hdone. }
+      + (* in_hw n0: the response appeared at n0, so at S n0 the phase is Done. *)
+        destruct Hinhw as [reqn0 Hrest1].
+        destruct Hrest1 as [Hpn0 Hrest2].
+        destruct Hrest2 as [Hreqn0 Hrespn0].
+        exists (S n0).
+        split.
+        { lia. }
+        { unfold is_done.
+           destruct (PQ rq stor0 live_stor n0) as [st_n0 resp_n0] eqn:Hdestr.
+           simpl in Hpn0, Hrespn0.
+           change (fst (PQ rq stor0 live_stor (S n0))) with
+                  (fst (let (st_prev, resp_prev) := PQ rq stor0 live_stor n0 in
+                        let (st, resp_in) := pstep st_prev resp_prev in
+                        (st, Rp.step resp_prev resp_in))).
+           rewrite Hdestr. simpl.
+           destruct Hpn0 as [Hpn0req | Hpn0wait].
+           { rewrite Hpn0req. simpl.
+             rewrite Hrespn0. simpl.
+             rewrite Hreqn0. simpl.
+             destruct (Rp.out (iter f n0 live_stor) (Some r)) eqn:Hout.
+             { simpl. exact I. }
+             { exfalso. apply Hn0out. reflexivity. } }
+           { rewrite Hpn0wait. simpl.
+             rewrite Hrespn0. simpl.
+             rewrite Hreqn0. simpl.
+             destruct (Rp.out (iter f n0 live_stor) (Some r)) eqn:Hout.
+             { simpl. exact I. }
+             { exfalso. apply Hn0out. reflexivity. } } }
+  Qed.
+
 End ProtoSave.
+
+(**************************************************************************)
+
+(** [ProtoFree] is the **free** protocol, **generalized** (D1): the free
+    requester (a small auxiliary-state machine, NOT a part) drives the
+    allocator's free port (responder). The requester presents [Some (base,
+    size)] on the free port **twice** (once for Free1, once for Free2); the
+    allocator responds with an ack ([unit]) each time.
+    * The **joint state** [state] is [phase * Rq.t * Alloc.t]: the protocol
+      [phase], the requester's auxiliary state (carrying [(base, size)] and
+      counting the two frees), and the **snapshot** of the allocator state at
+      the **start of the transaction** (frozen; the live allocator state is
+      threaded separately).
+    * [pstep] takes the joint state **and** the live allocator state:
+      [pstep : state * Alloc.t -> state * option p_free.R]. The phases are
+      [CheckReady] (advance to [Request] when the requester has a pending
+      request and the responder is not in flight), [Request] / [Wait] (send /
+      hold the request; advance to [Done] when the response appears), and
+      [Done] (consume the response, returning to [CheckReady]).
+    * The coupled trajectory [PQ] threads the live allocator state alongside
+      the joint state: [PQ : Rq.t * Alloc.t * Alloc.t * nat -> state *
+      Alloc.t].
+    * [pprogress] / [pcorrect] are **re-derived** for the generalized functor
+      (they do not come from [MakeProtocol]).
+    Defined as a module **body** (not a [:=] alias) with nested [Rq] / [Rp]
+    modules: Rocq does not permit a **parenthesized** functor application in a
+    module alias ([:=] body), so the requester / responder functor applications
+    are bound to nested modules. *)
+Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
+    (Alloc : AllocatorSig clk alloc_cfg).
+  Module Rq := MakeFreeRequester clk.
+  Module Rp := MakeFreeResponder clk alloc_cfg Alloc.
+
+  Inductive phase := CheckReady | Request | Wait | Done.
+  Definition state : Type := phase * Rq.t * Alloc.t.
+
+  Definition pstep (st : state) (live_alloc : Alloc.t) : state * option p_free.R :=
+    match st with
+    | (CheckReady, rq, alloc0) =>
+        let rq' := Rq.step rq in
+        let ready := (match Rq.req rq with
+                       | None => false
+                       | Some _ => true end)
+                      && negb (Rp.in_flight live_alloc) in
+        let phase' := if ready then Request else CheckReady in
+        ((phase', rq', alloc0), None)
+    | (Request, rq, alloc0) =>
+        let rq' := Rq.step rq in
+        let resp_in := Rq.req rq in
+        let out := Rp.out live_alloc resp_in in
+        let phase' := (match out with
+                        | None => Wait
+                        | Some _ => Done end) in
+        ((phase', rq', alloc0), resp_in)
+    | (Wait, rq, alloc0) =>
+        let rq' := Rq.step rq in
+        let resp_in := Rq.req rq in
+        let out := Rp.out live_alloc resp_in in
+        let phase' := (match out with
+                        | None => Wait
+                        | Some _ => Done end) in
+        ((phase', rq', alloc0), resp_in)
+    | (Done, rq, alloc0) =>
+        let resp_in := Rq.req rq in
+        match Rp.out live_alloc resp_in with
+        | Some s =>
+            let rq' := Rq.consume rq s in
+            ((CheckReady, rq', alloc0), None)
+        | None =>
+            ((CheckReady, rq, alloc0), None)
+        end
+    end.
+
+  Fixpoint PQ (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
+      (c : nat) : state * Alloc.t :=
+    match c with
+    | 0 => ((Request, rq, alloc0), live_alloc)
+    | S c' =>
+        let (st_prev, resp_prev) := PQ rq alloc0 live_alloc c' in
+        let (st, resp_in) := pstep st_prev resp_prev in
+        (st, Rp.step resp_prev resp_in)
+    end.
+
+  Lemma pcorrect (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
+      (r : p_free.R) (s : p_free.S) (n : nat)
+      (Hreq : Rq.req rq = Some r)
+      (Hout : Rp.out (iter (fun s' : Alloc.t => Rp.step s' (Some r)) n live_alloc) (Some r) = Some s) :
+      Rp.resp_valid alloc0 (iter (fun s' : Alloc.t => Rp.step s' (Some r)) n live_alloc) (Some r) s.
+  Proof.
+    set (f := fun s' : Alloc.t => Rp.step s' (Some r)).
+    change (Rp.out (iter f n live_alloc) (Some r) = Some s) in Hout.
+    exact (Rp.correct alloc0 (iter f n live_alloc) (Some r) s Hout).
+  Qed.
+
+  Lemma pprogress (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
+      (r : p_free.R)
+      (Hreq : Rq.req rq = Some r)
+      (Hidle : Rp.in_flight live_alloc = false) :
+      exists c, c <= Rp.cycle_bound live_alloc (Some r) + 1 /\
+        match fst (PQ rq alloc0 live_alloc c) with
+        | (Done, _, _) => True
+        | _ => False end.
+  Proof.
+    set (f := fun s' : Alloc.t => Rp.step s' (Some r)).
+    set (is_done := fun c : nat =>
+      match fst (PQ rq alloc0 live_alloc c) with
+      | (Done, _, _) => True
+      | _ => False end).
+    set (in_hw := fun c : nat =>
+      exists reqc : Rq.t,
+        (fst (PQ rq alloc0 live_alloc c) = (Request, reqc, alloc0) \/
+         fst (PQ rq alloc0 live_alloc c) = (Wait, reqc, alloc0)) /\
+        Rq.req reqc = Some r /\
+        snd (PQ rq alloc0 live_alloc c) = iter f c live_alloc).
+    (* Helper: iter commutes with one step. *)
+    assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+             iter g k (g a) = g (iter g k a)).
+    { intros A g k a.
+      revert a. induction k; intros a; cbn; auto. }
+    (* PREFIX: if no earlier cycle is Done, then at cycle c the protocol is
+       either Done or in the handshake (Request/Wait with the held request). *)
+    assert (PREFIX : forall c, (forall c', c' < c -> ~ is_done c') ->
+             is_done c \/ in_hw c).
+    { intros c Hprem. induction c as [|k IH].
+      - (* c = 0: the protocol starts in Request. *)
+        right.
+        exists rq.
+        split.
+        { left. simpl. reflexivity. }
+        { split.
+          { assumption. }
+          { simpl. reflexivity. } }
+      - (* c = S k *)
+        assert (Hnotdone : ~ is_done k).
+        { intro Hd.
+          pose proof (Hprem k) as Hk.
+          refine (Hk _ Hd).
+          lia. }
+        assert (HIH : is_done k \/ in_hw k).
+        { apply IH. intros c' Hc'.
+          intro Hd.
+          pose proof (Hprem c') as Hk.
+          refine (Hk _ Hd).
+          lia. }
+        destruct HIH as [Hdone | Hinhw].
+        + exfalso. apply Hnotdone. assumption.
+        + destruct Hinhw as [reqc Hrest1].
+          destruct Hrest1 as [Hpk Hrest2].
+          destruct Hrest2 as [Hreqc Hrespc].
+           destruct (Rp.out (iter f k live_alloc) (Some r)) eqn:Hout.
+           { (* Some s: the response appeared at cycle k; at S k the phase is Done. *)
+             left.
+             unfold is_done.
+             destruct (PQ rq alloc0 live_alloc k) as [st_k resp_k] eqn:Hdestr.
+             simpl in Hpk, Hrespc.
+             change (fst (PQ rq alloc0 live_alloc (S k))) with
+                    (fst (let (st_prev, resp_prev) := PQ rq alloc0 live_alloc k in
+                          let (st, resp_in) := pstep st_prev resp_prev in
+                          (st, Rp.step resp_prev resp_in))).
+             rewrite Hdestr. simpl.
+             destruct Hpk as [Hpkreq | Hpkwait].
+             { rewrite Hpkreq. simpl.
+               rewrite Hrespc. simpl.
+               rewrite Hreqc. simpl.
+               rewrite Hout. simpl.
+               exact I. }
+             { rewrite Hpkwait. simpl.
+               rewrite Hrespc. simpl.
+               rewrite Hreqc. simpl.
+               rewrite Hout. simpl.
+               exact I. } }
+           { (* None: the response did not appear at k; the protocol stays in
+                the handshake (phase Wait, held request, responder advanced by
+                one step). *)
+             right.
+             exists (Rq.step reqc).
+             split.
+             { (* the phase is Wait *)
+               right.
+               destruct (PQ rq alloc0 live_alloc k) as [st_k resp_k] eqn:Hdestr.
+               simpl in Hpk, Hrespc.
+               change (fst (PQ rq alloc0 live_alloc (S k))) with
+                      (fst (let (st_prev, resp_prev) := PQ rq alloc0 live_alloc k in
+                            let (st, resp_in) := pstep st_prev resp_prev in
+                            (st, Rp.step resp_prev resp_in))).
+               rewrite Hdestr. simpl.
+               destruct Hpk as [Hpkreq | Hpkwait].
+               { rewrite Hpkreq. simpl.
+                 rewrite Hrespc. simpl.
+                 rewrite Hreqc. simpl.
+                 rewrite Hout. simpl.
+                 reflexivity. }
+               { rewrite Hpkwait. simpl.
+                 rewrite Hrespc. simpl.
+                 rewrite Hreqc. simpl.
+                 rewrite Hout. simpl.
+                 reflexivity. } }
+             { split.
+               { (* the held request is stable *)
+                 rewrite <- Hreqc.
+                 apply (Rq.req_stable reqc).
+                 intro Hn.
+                 rewrite Hreqc in Hn.
+                 discriminate Hn. }
+               { (* the responder state advanced by one step *)
+                 destruct (PQ rq alloc0 live_alloc k) as [st_k resp_k] eqn:Hdestr.
+                 simpl in Hpk, Hrespc.
+                 change (snd (PQ rq alloc0 live_alloc (S k))) with
+                        (snd (let (st_prev, resp_prev) := PQ rq alloc0 live_alloc k in
+                              let (st, resp_in) := pstep st_prev resp_prev in
+                              (st, Rp.step resp_prev resp_in))).
+                 rewrite Hdestr. simpl.
+                 destruct Hpk as [Hpkreq | Hpkwait].
+                 { rewrite Hpkreq. simpl.
+                   rewrite Hrespc. simpl.
+                   rewrite Hreqc. simpl.
+                   rewrite (iter_comm _ f k live_alloc). reflexivity. }
+                 { rewrite Hpkwait. simpl.
+                   rewrite Hrespc. simpl.
+                   rewrite Hreqc. simpl.
+                   rewrite (iter_comm _ f k live_alloc). reflexivity. } } } } }
+    (* Get n0 from Rp.progress. *)
+    set (B := Rp.cycle_bound live_alloc (Some r)).
+    assert (Hprog : exists n0, n0 <= B /\ Rp.out (iter f n0 live_alloc) (Some r) <> None).
+    { apply Rp.progress. discriminate. }
+    destruct Hprog as [n0 Hn0].
+    destruct Hn0 as [Hn0b Hn0out].
+    (* Case split: exists c, c < n0 /\ is_done c ? *)
+    destruct (classic (exists c, c < n0 /\ is_done c)) as [Hearly | Hnoearly].
+    - (* Hearly: an earlier Done exists. *)
+      destruct Hearly as [c Hc].
+      destruct Hc as [Hclt Hcdone].
+      exists c.
+      split.
+      { lia. }
+      { exact Hcdone. }
+    - (* Hnoearly: no earlier Done. *)
+      assert (Hnoearly' : forall c, c < n0 -> ~ is_done c).
+      { intros c Hc.
+        intro Hd.
+        apply Hnoearly.
+        exists c.
+        split; assumption. }
+      assert (HPREFIX : is_done n0 \/ in_hw n0).
+      { apply PREFIX. assumption. }
+      destruct HPREFIX as [Hdone | Hinhw].
+      + (* is_done n0 *)
+        exists n0.
+        split.
+        { lia. }
+        { exact Hdone. }
+      + (* in_hw n0: the response appeared at n0, so at S n0 the phase is Done. *)
+        destruct Hinhw as [reqn0 Hrest1].
+        destruct Hrest1 as [Hpn0 Hrest2].
+        destruct Hrest2 as [Hreqn0 Hrespn0].
+        exists (S n0).
+        split.
+        { lia. }
+        { unfold is_done.
+           destruct (PQ rq alloc0 live_alloc n0) as [st_n0 resp_n0] eqn:Hdestr.
+           simpl in Hpn0, Hrespn0.
+           change (fst (PQ rq alloc0 live_alloc (S n0))) with
+                  (fst (let (st_prev, resp_prev) := PQ rq alloc0 live_alloc n0 in
+                        let (st, resp_in) := pstep st_prev resp_prev in
+                        (st, Rp.step resp_prev resp_in))).
+           rewrite Hdestr. simpl.
+           destruct Hpn0 as [Hpn0req | Hpn0wait].
+           { rewrite Hpn0req. simpl.
+             rewrite Hrespn0. simpl.
+             rewrite Hreqn0. simpl.
+             destruct (Rp.out (iter f n0 live_alloc) (Some r)) eqn:Hout.
+             { simpl. exact I. }
+             { exfalso. apply Hn0out. reflexivity. } }
+           { rewrite Hpn0wait. simpl.
+             rewrite Hrespn0. simpl.
+             rewrite Hreqn0. simpl.
+             destruct (Rp.out (iter f n0 live_alloc) (Some r)) eqn:Hout.
+             { simpl. exact I. }
+             { exfalso. apply Hn0out. reflexivity. } } }
+  Qed.
+
+End ProtoFree.
 
 (**************************************************************************)
 (** ** The controller FSM (S5) *)
