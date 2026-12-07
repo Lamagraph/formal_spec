@@ -1,5 +1,5 @@
 (**
- * MakeComputeUnit — the composition functor (S4a: the ResponderSig adapters).
+ * MakeComputeUnit — the composition functor.
  *
  * This module defines the **ResponderSig adapters** — one per 2-port part ×
  * driven port, parameterized by the initial state [s0]. Each adapter takes a
@@ -33,6 +33,8 @@ Require Import Reducer.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import Protocol.
+Require Import ComputeUnit.
+Require Import LamaGraph.INet.Net.
 
 Open Scope nat_scope.
 
@@ -1153,3 +1155,132 @@ Module MakeController (clk : ClockCfg)
   Qed.
 
 End MakeController.
+
+ (**************************************************************************)
+ (** ** The composite machine (S6) *)
+
+ (** [MakeComputeUnit] is the **composition functor**: it takes the six part
+     modules (inhabiting their Sigs) + the two seams and constructs the
+     composite machine. It reuses [MakeController] (S5) for the controller FSM
+     and the composite state, and exposes the composite machine's interface:
+     the opaque state [t], the initial state [init], the per-cycle transition
+     [step], the status window [status], and the auxiliary predicates
+     ([has_reducible_pair], [completed_reduction], [global_cycle_bound],
+     [rep_inv]).
+     **Plain module (not a [ComputeUnitSig] implementation).** The core-three
+     unit laws ([unit_progress], [one_step_soundness], [inv_preservation]) are
+     proved in S7–S9 and packaged into a [ComputeUnitSig] implementation there;
+     this functor defines only the composite machine (the laws' subject matter),
+     so the laws are not declared here (avoiding unchecked placeholders).
+     **Placeholders.** [init], [completed_reduction], [global_cycle_bound], and
+     [rep_inv] are placeholders refined in S7–S9 (see their individual
+     comments). *)
+ Module MakeComputeUnit
+     (clk : ClockCfg)
+     (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
+     (cap : CapCfg) (Stor : ActivePairsStorageSig clk cap)
+     (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
+     (Loader : LoaderSig clk loader_cfg Rd)
+     (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
+     (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
+     (Processor : ReductionResultProcessorSig clk proc_cfg Wr cap Stor)
+     (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
+
+   (** [Ctrl] is the controller FSM (S5) over the six parts: it provides the
+       composite state [cu_state], the initial-state factory [cu_init], the
+       per-cycle step [cu_step], the controller phase projection [cu_ctl], and
+       the reducible-pair predicate [ctl_has_reducible_pair]. *)
+   Module Ctrl := MakeController clk alloc_cfg Alloc cap Stor
+     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+     mem_cfg Mem.
+
+   (** [t] is the **opaque composite state** of the whole unit: the controller
+       phase + the six part states (the [MakeController] composite state). *)
+   Definition t : Type := Ctrl.cu_state.
+
+   (** [init] is the **initial state** of the unit. **Placeholder:** the
+       per-transaction values the concrete initialization needs (the reader
+       state [Rd.t], the writer state [Wr.t], the prepared agents) are
+       **opaque** (from the seam / part Sigs) and cannot be constructed in the
+       functor, so [init] is an abstract declaration. The concrete
+       initialization is [Ctrl.cu_init rs0 wr0 pa1 pa2]; it is made concrete in
+       S7–S9 (the [ComputeUnitSig] implementation, which threads the
+       per-transaction values as packaging modules). *)
+   Parameter init : t.
+
+   (** [step s] advances the unit by **one cycle**: the next state after [s].
+       It is the scheduler-driven per-cycle transition (the [MakeController]
+       step, S5). *)
+   Definition step (s : t) : t := Ctrl.cu_step s.
+
+   (** [status s] is the **status window**: derived from the controller phase.
+       [CtlIdle] → [CuIdle]; any active phase → [CuReducing]. (The terminal
+       statuses [CuSucceeded] / [CuOom] / [CuNoRule] are deferred — the
+       concrete status refinement is worked out in S7–S9.) *)
+   Definition status (s : t) : cu_status :=
+     match Ctrl.cu_ctl s with
+     | CtlIdle => CuIdle
+     | _ => CuReducing
+     end.
+
+   (** [has_reducible_pair s] holds iff the **storage** in [s] contains a
+       reducible pair (the [MakeController] predicate, S5). *)
+   Definition has_reducible_pair (s : t) : Prop :=
+     Ctrl.ctl_has_reducible_pair s = true.
+
+   (** [completed_reduction s s'] holds iff [s'] is reached from [s] by one
+       completed reduction. **Placeholder (rough approximation):** both [s] and
+       [s'] are in [CtlIdle]. The full definition (the controller traversed the
+       transaction sequence [CtlGet → … → CtlSave] in between) is refined in
+       S7. *)
+   Definition completed_reduction (s s' : t) : Prop :=
+     Ctrl.cu_ctl s = CtlIdle /\ Ctrl.cu_ctl s' = CtlIdle.
+
+   (** [global_cycle_bound s] is the **global bound** on the number of global
+       cycles for one reduction from [s]. **Placeholder:** [0]. The exact bound
+       (the sum of the per-transaction part bounds, each evaluated at the start
+       of its transaction) is worked out in S8. *)
+   Definition global_cycle_bound (s : t) : nat := 0.
+
+   (** [rep_inv s N] is the **representation invariant**: the state [s]
+       represents the net [N]. **Placeholder:** [True]. The exact formalization
+       (the memory contents represent a well-formed net under the encoding ∧ the
+       allocator state is consistent with the live agents ∧ the storage holds
+       exactly the net's active pairs) is worked out in S7. *)
+   Definition rep_inv (s : t) (N : Net reducer_cfg.A) : Prop := True.
+
+   (**************************************************************************)
+   (** ** Basic properties of the composite machine *)
+
+   (** [step_ctl]: one [step] advances the controller phase to
+       [Ctrl.ctl_next_phase] (the per-cycle transition drives the controller
+       FSM, S5). A basic sanity check that the composite machine's [step] is
+       wired to the controller. *)
+   Lemma step_ctl (s : t) : Ctrl.cu_ctl (step s) = Ctrl.ctl_next_phase s.
+   Proof.
+     unfold step, Ctrl.cu_step.
+     simpl.
+     reflexivity.
+   Qed.
+
+   (** [status_idle]: the [status] window reports [CuIdle] exactly when the
+       controller is in [CtlIdle] (the [status] window is derived from the
+       controller phase). *)
+   Lemma status_idle (s : t) :
+     status s = CuIdle <-> Ctrl.cu_ctl s = CtlIdle.
+   Proof.
+     split.
+     - (* status s = CuIdle: the match on the phase returned CuIdle, so the
+          phase is CtlIdle. Case-split on the phase; the CtlIdle branch leaves
+          the goal CtlIdle = CtlIdle (reflexive), the others give
+          CuReducing = CuIdle (discriminated). *)
+       intro H. unfold status in H.
+       destruct (Ctrl.cu_ctl s).
+       all: simpl in H.
+       all: try discriminate H.
+       all: reflexivity.
+     - (* the phase is CtlIdle: the match returns CuIdle. *)
+       intro H. unfold status. rewrite H. simpl. reflexivity.
+   Qed.
+
+ End MakeComputeUnit.
