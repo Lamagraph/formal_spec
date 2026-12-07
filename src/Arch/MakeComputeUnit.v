@@ -732,6 +732,12 @@ Module MakeLoaderRequester (clk : ClockCfg) (loader_cfg : LoaderParams)
     | Loaded p, _ => Loaded p
     end.
 
+  Definition progress (s : t) : nat :=
+    match s with
+    | NotLoaded => 0
+    | Loaded _ => 1
+    end.
+
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
   Proof.
     destruct s; simpl; intros H; try discriminate; reflexivity.
@@ -795,6 +801,13 @@ Module MakeReducerRequester (clk : ClockCfg) : RequesterSig p_alloc.
     | Ready (a1, n), _ => Ready (a1, n)
     end.
 
+  Definition progress (s : t) : nat :=
+    match s with
+    | Waiting1 _ => 0
+    | Waiting2 _ => 1
+    | Ready _ => 2
+    end.
+
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
   Proof.
     destruct s; simpl; intros H; try discriminate; reflexivity.
@@ -847,6 +860,12 @@ Module MakeProcessorRequester (clk : ClockCfg) : RequesterSig p_save.
     | Saved => Saved
     end.
 
+  Definition progress (s : t) : nat :=
+    match s with
+    | NotSaved _ => 0
+    | Saved => 1
+    end.
+
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
   Proof.
     destruct s; simpl; intros H; try discriminate; reflexivity.
@@ -889,6 +908,13 @@ Module MakeFreeRequester (clk : ClockCfg) : RequesterSig p_free.
     | FreePending (b, sz) => FreePending2 (b, sz)
     | FreePending2 (b, sz) => Freed
     | Freed => Freed
+    end.
+
+  Definition progress (s : t) : nat :=
+    match s with
+    | FreePending _ => 0
+    | FreePending2 _ => 1
+    | Freed => 2
     end.
 
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
@@ -2087,18 +2113,55 @@ Module MakeController (clk : ClockCfg)
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
 
+  (**************************************************************************)
+  (** ** The protocol instantiations (D1 / D2) *)
+
+  (** The four [Proto*] functors are instantiated over the controller's parts:
+      [PG] (get), [PA] (alloc), [PS] (save), [PF] (free). Each carries the
+      protocol's **joint state** (the protocol phase + the requester's auxiliary
+      state + the per-transaction snapshot) and its [pstep] (which takes the
+      joint state **and** the live responder state, per D2). The composite
+      machine (S4) drives the active part via these [pstep]s. *)
+  Module PG := ProtoGet clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd.
+  Module PA := ProtoAlloc clk alloc_cfg Alloc.
+  Module PS := ProtoSave clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor.
+  Module PF := ProtoFree clk alloc_cfg Alloc.
+
+  (**************************************************************************)
+  (** ** The protocol-local state *)
+
+  (** [proto_local] is the **protocol-local state** of the **active** protocol:
+      a sum over the four protocols' joint states (plus [PLNone] when no
+      protocol is active — the direct-drive phases [CtlIdle] / [CtlPrepare] /
+      [CtlReduce] / [CtlApply]). The **consistency invariant**
+      ([proto_consistent]) ties [cu_ctl] to [cu_proto]: the active protocol's
+      joint state is present exactly when the controller is in that protocol's
+      phase. The **live** part states ([cu_alloc], [cu_stor], ...) are carried
+      **once each** in [cu_state] (D2); the joint state carries only the
+      protocol phase + the requester's auxiliary state + the per-transaction
+      snapshot (a frozen copy, not the live part state). *)
+  Inductive proto_local :=
+    | PLNone
+    | PLGet   of PG.state
+    | PLAlloc of PA.state
+    | PLFree  of PF.state
+    | PLSave  of PS.state.
+
+  (**************************************************************************)
+
   (** [cu_state] is the **composite state** of the computation unit: the
-      controller phase + the part states. The parts' states are opaque (from the
-      part Sigs); the composition carries them as a product. The storage state
-      [cu_stor] is the reworked [Stor.t] (= [ApAlloc.t * ApMem.t]) — the
-      **combined state** of the two active-pairs components (the active-pairs
-      allocator + memory); the storage has no state of its own, so the two
-      component states are **folded into** [cu_stor] (not carried separately).
-      There is **no protocol-local state**: the protocol phases are derived from
-      the part states during the [step] function (refined in the follow-up
-      task). *)
+      controller phase + the **protocol-local state** of the active protocol +
+      the part states. The parts' states are opaque (from the part Sigs); the
+      composition carries them as a product. The storage state [cu_stor] is the
+      reworked [Stor.t] (= [ApAlloc.t * ApMem.t]) — the **combined state** of
+      the two active-pairs components (the active-pairs allocator + memory); the
+      storage has no state of its own, so the two component states are **folded
+      into** [cu_stor] (not carried separately). The protocol-local state
+      [cu_proto] carries the active protocol's joint state (D1 / D2); the live
+      part states are carried **once each** (not duplicated across protocols). *)
   Record cu_state := mkCuState {
     cu_ctl   : ctl_phase;
+    cu_proto : proto_local;
     cu_alloc : Alloc.t;
     cu_stor  : Stor.t;
     cu_load  : Loader.state;
@@ -2122,12 +2185,40 @@ Module MakeController (clk : ClockCfg)
       (pa1 pa2 : PreparedAgent reducer_cfg.A reducer_cfg.P) : cu_state :=
     mkCuState
       CtlIdle
+      PLNone
       Alloc.init
       Stor.init
       (Loader.init (0, 0) rs0)
       (Reducer.init pa1 pa2 0)
       (Processor.init (mkApplyDesc nil nil) wr0 Stor.init)
       Mem.init.
+
+  (** [proto_consistent st] is the **consistency invariant** tying the
+      controller phase [cu_ctl st] to the protocol-local state [cu_proto st]:
+      the active protocol's joint state is present exactly when the controller
+      is in that protocol's phase.
+        * [cu_ctl = CtlGet] → [cu_proto = PLGet _]
+        * [cu_ctl] in {CtlIdle, CtlPrepare, CtlReduce, CtlApply} → [cu_proto = PLNone]
+        * [cu_ctl] in {CtlAlloc1, CtlAlloc2} → [cu_proto = PLAlloc _]
+        * [cu_ctl] in {CtlFree1, CtlFree2} → [cu_proto = PLFree _]
+        * [cu_ctl = CtlSave] → [cu_proto = PLSave _]
+      This is the load-bearing property S4 / S5 rely on: S4 proves it is
+      **preserved** by [cu_step] (the real drive). It is stated here as a
+      [Prop] (not proved in S3). *)
+  Definition proto_consistent (st : cu_state) : Prop :=
+    match cu_ctl st, cu_proto st with
+    | CtlIdle,    PLNone    => True
+    | CtlPrepare, PLNone    => True
+    | CtlReduce,  PLNone    => True
+    | CtlApply,   PLNone    => True
+    | CtlGet,     PLGet _   => True
+    | CtlAlloc1,  PLAlloc _ => True
+    | CtlAlloc2,  PLAlloc _ => True
+    | CtlFree1,   PLFree _  => True
+    | CtlFree2,   PLFree _  => True
+    | CtlSave,    PLSave _  => True
+    | _,          _         => False
+    end.
 
   (** [ctl_has_reducible_pair st] is [true] when the storage contains a
       reducible pair (the [CtlIdle → CtlGet] transition condition). Every
@@ -2140,15 +2231,57 @@ Module MakeController (clk : ClockCfg)
     | _ => true
     end.
 
+  (**************************************************************************)
+  (** ** The requester auxiliary-state projections *)
+
+  (** The completion predicates read the **requester's auxiliary state** (the
+      2nd component of the active protocol's joint state) out of [cu_proto].
+      These projections extract that auxiliary state as an [option] — [Some]
+      when the corresponding protocol is active, [None] otherwise. The
+      auxiliary state is the 2nd component of the joint state: for the 4-tuple
+      [PG.state] it is [snd (fst (fst _))], for the 3-tuples [PA.state] /
+      [PF.state] it is [snd (fst _)]. The completion predicates then test the
+      extracted auxiliary state via the requester's [progress] accessor: the
+      aux state is opaque behind [RequesterSig], so [progress] is the window
+      that reveals transaction completion. *)
+
+  (** [get_aux st] is the get protocol's requester auxiliary state (the loader's
+      [NotLoaded] / [Loaded] state), if the get protocol is active
+      ([cu_proto = PLGet _]); [None] otherwise. *)
+  Definition get_aux (st : cu_state) : option (PG.Rq.t) :=
+    match cu_proto st with
+    | PLGet gst => Some (snd (fst (fst gst)))
+    | _ => None
+    end.
+
+  (** [alloc_aux st] is the alloc protocol's requester auxiliary state (the
+      reducer's [Waiting1] / [Waiting2] / [Ready] state), if the alloc protocol
+      is active ([cu_proto = PLAlloc _]); [None] otherwise. *)
+  Definition alloc_aux (st : cu_state) : option (PA.Rq.t) :=
+    match cu_proto st with
+    | PLAlloc ast => Some (snd (fst ast))
+    | _ => None
+    end.
+
+  (** [free_aux st] is the free protocol's requester auxiliary state (the free
+      requester's [FreePending] / [FreePending2] / [Freed] state), if the free
+      protocol is active ([cu_proto = PLFree _]); [None] otherwise. *)
+  Definition free_aux (st : cu_state) : option (PF.Rq.t) :=
+    match cu_proto st with
+    | PLFree frst => Some (snd (fst frst))
+    | _ => None
+    end.
+
+  (**************************************************************************)
+
   (** [ctl_get_done st] is [true] when the [get] protocol has completed (the
-      loader has the pair). **Placeholder:** the get protocol's completion is
-      tracked by the protocol's phase, which is **not** part of [cu_state] in
-      S5 (the protocol-local state is added in the follow-up task). In terms of the part states
-      alone, the loader's state is opaque and there is no window that
-      distinguishes "initialized with a pair" from "not yet initialized".
-      Refined in the follow-up task. *)
+      loader has the pair): the get protocol's requester auxiliary state is
+      [Loaded] (the [CtlGet → CtlPrepare] transition condition). *)
   Definition ctl_get_done (st : cu_state) : bool :=
-    false.  (* TODO: the get protocol's phase (added in the follow-up task) — refined in the follow-up task. *)
+    match get_aux st with
+    | Some a => 1 <=? PG.Rq.progress a
+    | None => false
+    end.
 
   (** [ctl_prepare_done st] is [true] when the loader's [out] window is
       populated (the pair is prepared — the [CtlPrepare → CtlAlloc1] transition
@@ -2160,15 +2293,23 @@ Module MakeController (clk : ClockCfg)
     end.
 
   (** [ctl_alloc1_done st] is [true] when the first [alloc] protocol has
-      completed. **Placeholder:** the alloc protocol's phase is not part of
-      [cu_state] in S5 (added in the follow-up task). Refined in the follow-up task. *)
+      completed: the alloc protocol's requester auxiliary state has moved past
+      [Waiting1] (i.e. [Waiting2 _] or [Ready _]) (the [CtlAlloc1 → CtlAlloc2]
+      transition condition). *)
   Definition ctl_alloc1_done (st : cu_state) : bool :=
-    false.  (* TODO: the alloc protocol's phase (added in the follow-up task) — refined in the follow-up task. *)
+    match alloc_aux st with
+    | Some a => 1 <=? PA.Rq.progress a
+    | None => false
+    end.
 
   (** [ctl_alloc2_done st] is [true] when the second [alloc] protocol has
-      completed. **Placeholder:** see [ctl_alloc1_done]. Refined in the follow-up task. *)
+      completed: the alloc protocol's requester auxiliary state is [Ready _]
+      (the [CtlAlloc2 → CtlReduce] transition condition). *)
   Definition ctl_alloc2_done (st : cu_state) : bool :=
-    false.  (* TODO: the alloc protocol's phase (added in the follow-up task) — refined in the follow-up task. *)
+    match alloc_aux st with
+    | Some a => 2 <=? PA.Rq.progress a
+    | None => false
+    end.
 
   (** [ctl_reduce_done st] is [true] when the reducer's [done] window is
       [true] (the [CtlReduce → CtlApply] transition condition). *)
@@ -2181,15 +2322,23 @@ Module MakeController (clk : ClockCfg)
     Processor.done (cu_proc st).
 
   (** [ctl_free1_done st] is [true] when the first [free] protocol has
-      completed. **Placeholder:** the free protocol's phase is not part of
-      [cu_state] in S5 (added in the follow-up task). Refined in the follow-up task. *)
+      completed: the free protocol's requester auxiliary state has moved past
+      [FreePending] (i.e. [FreePending2 _] or [Freed]) (the [CtlFree1 →
+      CtlFree2] transition condition). *)
   Definition ctl_free1_done (st : cu_state) : bool :=
-    false.  (* TODO: the free protocol's phase (added in the follow-up task) — refined in the follow-up task. *)
+    match free_aux st with
+    | Some a => 1 <=? PF.Rq.progress a
+    | None => false
+    end.
 
   (** [ctl_free2_done st] is [true] when the second [free] protocol has
-      completed. **Placeholder:** see [ctl_free1_done]. Refined in the follow-up task. *)
+      completed: the free protocol's requester auxiliary state is [Freed] (the
+      [CtlFree2 → CtlSave] transition condition). *)
   Definition ctl_free2_done (st : cu_state) : bool :=
-    false.  (* TODO: the free protocol's phase (added in the follow-up task) — refined in the follow-up task. *)
+    match free_aux st with
+    | Some a => 2 <=? PF.Rq.progress a
+    | None => false
+    end.
 
   (** [ctl_next_phase st] is the controller's next phase, given the current
       composite state [st]. The transition is determined by the current phase
@@ -2211,10 +2360,12 @@ Module MakeController (clk : ClockCfg)
   (** [cu_step st] is the composite machine's per-cycle transition: drive the
       active part (via the protocol's [pstep] or the part's [step]) and update
       the controller phase. **Placeholder:** this updates the controller phase
-      ([ctl_next_phase]) but leaves the part states unchanged; the exact step
-      (driving the active part) is refined in the follow-up task. *)
+      ([ctl_next_phase]) but leaves the part states **and** the protocol-local
+      state ([cu_proto]) unchanged; the exact step (driving the active part via
+      the [pstep]s and advancing [cu_proto]) is refined in S4. *)
   Definition cu_step (st : cu_state) : cu_state :=
     mkCuState (ctl_next_phase st)
+      (cu_proto st)
       (cu_alloc st)
       (cu_stor st)
       (cu_load st)

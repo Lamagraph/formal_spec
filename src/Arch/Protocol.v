@@ -194,7 +194,7 @@ Open Scope nat_scope.
  Module Type RequesterSig (p : ProtocolParams).
 
    (** [t] is the requester's **opaque state**. Its layout is an
-       implementation detail; the only window into it is [req]. (Mirrors the
+       implementation detail; the windows into it are [req] and [progress]. (Mirrors the
        opaque-state pattern of the part Sigs.) *)
    Parameter t : Type.
 
@@ -214,6 +214,16 @@ Open Scope nat_scope.
        after consuming the responder's response [resp]. It is applied at the
        protocol's Done phase, when the response has appeared. *)
    Parameter consume : t -> p.S -> t.
+
+    (** [progress s] is the **monotonic progress counter** of the requester:
+        a [nat] that rises as the requester's transaction advances ([0] at
+        start, increasing through the intermediate states, reaching its
+        maximum when the transaction is complete). It is a **window** into the
+        opaque state [t] (alongside [req]) that lets the composite machine
+        detect transaction completion without exposing [t]'s structure. It is
+        a [Parameter] with **no law**: its monotonicity is a property of the
+        concrete adapter, not a signature obligation. *)
+    Parameter progress : t -> nat.
 
    (**************************************************************************)
    (** ** The stability law (the request is held while present) *)
