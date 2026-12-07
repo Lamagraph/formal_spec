@@ -950,3 +950,206 @@ Module ProtoSave (clk : ClockCfg) (cap : CapCfg)
   Module Rp := MakeSaveResponder clk cap Stor S0.
   Include (MakeProtocol p_save Rq Rp).
 End ProtoSave.
+
+(**************************************************************************)
+(** ** The controller FSM (S5) *)
+
+(** The **controller** is a fixed combinator (DECIDE-16) that sequences the
+    transactions of one reduction: [get → prepare → alloc×2 → reduce → apply →
+    free×2 → save]. The controller ticks the **active part** every cycle until
+    its transaction completes (P5: no intra-transaction interleaving), so the
+    part's [cycle_bound] is the global bound for that transaction. This section
+    establishes the **structure** of the controller: the phase inductive
+    ([ctl_phase]), the composite state ([cu_state]), the next-phase function
+    ([ctl_next_phase]), and the per-cycle step ([cu_step]). The exact
+    completion predicates and the step's part-driving are **placeholders**
+    refined in S6 (the composite machine). *)
+
+(**************************************************************************)
+
+(** [ctl_phase] is the controller's finite-state machine phase. The
+    transaction sequence (DECIDE-16) is:
+    [CtlIdle → CtlGet → CtlPrepare → CtlAlloc1 → CtlAlloc2 → CtlReduce →
+     CtlApply → CtlFree1 → CtlFree2 → CtlSave → CtlIdle]. *)
+Inductive ctl_phase :=
+  | CtlIdle | CtlGet | CtlPrepare | CtlAlloc1 | CtlAlloc2
+  | CtlReduce | CtlApply | CtlFree1 | CtlFree2 | CtlSave.
+
+(**************************************************************************)
+
+(** [MakeController] packages the controller FSM over the six parts. The
+    parts' state types are **opaque** (from the part Sigs), so the composite
+    state [cu_state] is defined in a module that carries the parts as
+    parameters. The FSM components ([cu_state], [cu_init], the completion
+    predicates, [ctl_next_phase], [cu_step]) and the phase-transition
+    invariants live here. *)
+Module MakeController (clk : ClockCfg)
+    (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
+    (cap : CapCfg) (Stor : ActivePairsStorageSig clk cap)
+    (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
+    (Loader : LoaderSig clk loader_cfg Rd)
+    (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
+    (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
+    (Processor : ReductionResultProcessorSig clk proc_cfg Wr cap Stor)
+    (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
+
+  (** [cu_state] is the **composite state** of the computation unit: the
+      controller phase + the six part states. The parts' states are opaque
+      (from the part Sigs); the composition carries them as a product. There is
+      **no protocol-local state**: the protocol phases are derived from the
+      part states during the [step] function (refined in S6). *)
+  Record cu_state := mkCuState {
+    cu_ctl   : ctl_phase;
+    cu_alloc : Alloc.t;
+    cu_stor  : Stor.t;
+    cu_load  : Loader.state;
+    cu_red   : Reducer.state;
+    cu_proc  : Processor.state;
+    cu_mem   : Mem.t
+  }.
+
+  (** [cu_init] is the **initial composite state**: the controller in
+      [CtlIdle], the allocator / storage / memory in their [init] states, and
+      the loader / reducer / processor initialized with **placeholder**
+      per-transaction values. The loader, reducer, and processor are
+      **per-transaction** components: their [init] requires per-transaction
+      values (the address pair + reader state, the prepared agents + base, the
+      delta + writer state) that are not available at machine startup, so they
+      are **threaded as parameters** (the real initialization is worked out in
+      S6). *)
+  Definition cu_init (rs0 : Rd.t) (wr0 : Wr.t)
+      (pa1 pa2 : PreparedAgent reducer_cfg.A reducer_cfg.P) : cu_state :=
+    mkCuState
+      CtlIdle
+      Alloc.init
+      Stor.init
+      (Loader.init (0, 0) rs0)
+      (Reducer.init pa1 pa2 0)
+      (Processor.init (mkApplyDesc nil nil) wr0 Stor.init)
+      Mem.init.
+
+  (** [ctl_has_reducible_pair st] is [true] when the storage contains a
+      reducible pair (the [CtlIdle → CtlGet] transition condition). Every
+      stored pair is an active pair the controller will attempt to reduce, so
+      the predicate is "the storage is non-empty" — defined in terms of the
+      storage's [stored] window. *)
+  Definition ctl_has_reducible_pair (st : cu_state) : bool :=
+    match Stor.stored (cu_stor st) with
+    | nil => false
+    | _ => true
+    end.
+
+  (** [ctl_get_done st] is [true] when the [get] protocol has completed (the
+      loader has the pair). **Placeholder:** the get protocol's completion is
+      tracked by the protocol's phase, which is **not** part of [cu_state] in
+      S5 (the protocol-local state is added in S6). In terms of the part states
+      alone, the loader's state is opaque and there is no window that
+      distinguishes "initialized with a pair" from "not yet initialized".
+      Refined in S6. *)
+  Definition ctl_get_done (st : cu_state) : bool :=
+    false.  (* TODO: the get protocol's phase (added in S6) — refined in S6. *)
+
+  (** [ctl_prepare_done st] is [true] when the loader's [out] window is
+      populated (the pair is prepared — the [CtlPrepare → CtlAlloc1] transition
+      condition). *)
+  Definition ctl_prepare_done (st : cu_state) : bool :=
+    match Loader.out (cu_load st) with
+    | None => false
+    | Some _ => true
+    end.
+
+  (** [ctl_alloc1_done st] is [true] when the first [alloc] protocol has
+      completed. **Placeholder:** the alloc protocol's phase is not part of
+      [cu_state] in S5 (added in S6). Refined in S6. *)
+  Definition ctl_alloc1_done (st : cu_state) : bool :=
+    false.  (* TODO: the alloc protocol's phase (added in S6) — refined in S6. *)
+
+  (** [ctl_alloc2_done st] is [true] when the second [alloc] protocol has
+      completed. **Placeholder:** see [ctl_alloc1_done]. Refined in S6. *)
+  Definition ctl_alloc2_done (st : cu_state) : bool :=
+    false.  (* TODO: the alloc protocol's phase (added in S6) — refined in S6. *)
+
+  (** [ctl_reduce_done st] is [true] when the reducer's [done] window is
+      [true] (the [CtlReduce → CtlApply] transition condition). *)
+  Definition ctl_reduce_done (st : cu_state) : bool :=
+    Reducer.done (cu_red st).
+
+  (** [ctl_apply_done st] is [true] when the processor's [done] window is
+      [true] (the [CtlApply → CtlFree1] transition condition). *)
+  Definition ctl_apply_done (st : cu_state) : bool :=
+    Processor.done (cu_proc st).
+
+  (** [ctl_free1_done st] is [true] when the first [free] protocol has
+      completed. **Placeholder:** the free protocol's phase is not part of
+      [cu_state] in S5 (added in S6). Refined in S6. *)
+  Definition ctl_free1_done (st : cu_state) : bool :=
+    false.  (* TODO: the free protocol's phase (added in S6) — refined in S6. *)
+
+  (** [ctl_free2_done st] is [true] when the second [free] protocol has
+      completed. **Placeholder:** see [ctl_free1_done]. Refined in S6. *)
+  Definition ctl_free2_done (st : cu_state) : bool :=
+    false.  (* TODO: the free protocol's phase (added in S6) — refined in S6. *)
+
+  (** [ctl_next_phase st] is the controller's next phase, given the current
+      composite state [st]. The transition is determined by the current phase
+      and the completion condition. *)
+  Definition ctl_next_phase (st : cu_state) : ctl_phase :=
+    match cu_ctl st with
+    | CtlIdle    => if ctl_has_reducible_pair st then CtlGet else CtlIdle
+    | CtlGet     => if ctl_get_done st then CtlPrepare else CtlGet
+    | CtlPrepare => if ctl_prepare_done st then CtlAlloc1 else CtlPrepare
+    | CtlAlloc1  => if ctl_alloc1_done st then CtlAlloc2 else CtlAlloc1
+    | CtlAlloc2  => if ctl_alloc2_done st then CtlReduce else CtlAlloc2
+    | CtlReduce  => if ctl_reduce_done st then CtlApply else CtlReduce
+    | CtlApply   => if ctl_apply_done st then CtlFree1 else CtlApply
+    | CtlFree1   => if ctl_free1_done st then CtlFree2 else CtlFree1
+    | CtlFree2   => if ctl_free2_done st then CtlSave else CtlFree2
+    | CtlSave    => CtlIdle
+    end.
+
+  (** [cu_step st] is the composite machine's per-cycle transition: drive the
+      active part (via the protocol's [pstep] or the part's [step]) and update
+      the controller phase. **Placeholder:** this updates the controller phase
+      ([ctl_next_phase]) but leaves the part states unchanged; the exact step
+      (driving the active part) is refined in S6. *)
+  Definition cu_step (st : cu_state) : cu_state :=
+    mkCuState (ctl_next_phase st)
+      (cu_alloc st)
+      (cu_stor st)
+      (cu_load st)
+      (cu_red st)
+      (cu_proc st)
+      (cu_mem st).
+
+  (**************************************************************************)
+  (** ** The phase-transition invariants *)
+
+  (** [ctl_save_to_idle]: from [CtlSave], the next phase is [CtlIdle] (the
+      save transaction completes unconditionally — the [CtlSave → CtlIdle]
+      transition). *)
+  Lemma ctl_save_to_idle (st : cu_state) :
+    cu_ctl st = CtlSave -> ctl_next_phase st = CtlIdle.
+  Proof.
+    unfold ctl_next_phase.
+    intros Hsave.
+    rewrite Hsave.
+    simpl.
+    reflexivity.
+  Qed.
+
+  (** [ctl_idle_no_pair]: from [CtlIdle] with no reducible pair, the next
+      phase is [CtlIdle] (the controller stays idle until a pair is available). *)
+  Lemma ctl_idle_no_pair (st : cu_state) :
+    cu_ctl st = CtlIdle -> ctl_has_reducible_pair st = false ->
+      ctl_next_phase st = CtlIdle.
+  Proof.
+    unfold ctl_next_phase.
+    intros Hidle Hnopair.
+    rewrite Hidle.
+    simpl.
+    rewrite Hnopair.
+    simpl.
+    reflexivity.
+  Qed.
+
+End MakeController.
