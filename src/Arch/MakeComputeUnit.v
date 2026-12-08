@@ -2735,20 +2735,37 @@ End MakeController.
      Ctrl.ctl_has_reducible_pair s = true.
 
    (** [completed_reduction s s'] holds iff [s'] is reached from [s] by one
-       completed reduction. **Placeholder (rough approximation):** both [s] and
-       [s'] are in [CtlIdle]. The full definition (the controller traversed the
-       transaction sequence [CtlGet → … → CtlSave] in between) is refined in
-       S7. *)
+       **completed reduction**: the controller has run the current transaction
+       to completion, i.e. [s'] is in [CtlIdle] (the transaction
+       [… → CtlSave → CtlIdle] has finished) and the state actually changed
+       ([s <> s']). The start state [s] is **not** required to be in
+       [CtlIdle]: a transaction may be entered mid-sequence (the
+       [well_configured] entry condition is phase-aware), so only the
+       **terminal** phase is pinned. This is the relation the [unit_progress]
+       and [one_step_soundness] laws state. *)
    Definition completed_reduction (s s' : t) : Prop :=
-     Ctrl.cu_ctl s = CtlIdle /\ Ctrl.cu_ctl s' = CtlIdle.
+     Ctrl.cu_ctl s' = CtlIdle /\ s <> s'.
 
-   (** [global_cycle_bound s] is the **global bound** on the number of cycles
-       for one completed reduction: the sum of the per-transaction part bounds
-       (get + prepare + alloc1 + alloc2 + reduce + apply + free1 + free2 + save).
-       The exact bound depends on the parts' [cycle_bound] windows (which are
-       opaque); for now, a concrete constant is used as a placeholder upper
-       bound. The exact bound is refined as the composition matures. *)
-   Definition global_cycle_bound (s : t) : nat := 100.
+   (** [global_cycle_bound s] is the **global bound** on the number of global
+       cycles for one completed reduction from [s]: the **sum** of the
+       per-transaction part bounds (get + prepare + alloc1 + alloc2 + reduce +
+       apply + free1 + free2) plus a fixed phase-transition overhead. Each
+       protocol phase contributes its responder's [cycle_bound] (+1 for the
+       [CheckReady → Request] handshaking); each direct-drive phase
+       contributes its part's [cycle_bound]; the overhead covers the
+       [CtlIdle] dispatch and the [CtlSave → CtlIdle] close-out. The
+       per-phase bounds are evaluated at [s]'s part states (the entry states
+       for the phases, by the carry-through the [unit_progress] proof uses).
+       It replaces the placeholder constant; the [unit_progress] law
+       discharges it. *)
+   Definition global_cycle_bound (s : t) : nat :=
+     15
+     + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
+     + Loader.cycle_bound (Ctrl.cu_load s)
+     + 2 * Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some 1)
+     + Reducer.cycle_bound (Ctrl.cu_red s)
+     + Processor.cycle_bound (Ctrl.cu_proc s)
+     + 2 * Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) (Some (0, 0)).
 
    (** [rep_inv s N] is the **representation invariant** (D3): the composite
        state [s] represents the abstract net [N]. Formally, the net [N] is
@@ -2761,6 +2778,92 @@ End MakeController.
        follow-up task rely on it). *)
    Definition rep_inv (s : t) (N : Net reducer_cfg.A) : Prop :=
      well_formed reducer_cfg.A (sys_arity (reducer_cfg.S)) N.
+
+   (**************************************************************************)
+   (** ** The well-configured predicate (S5) *)
+
+   (** [well_configured s] is the **phase-aware entry condition** for a
+       transaction. For a state [s] in controller phase [P], it asserts the
+       part preconditions that the [progress] law of [P] **and of every later
+       phase of the transaction** needs, each stated in terms of [s]'s part
+       states. The later-phase preconditions are stated in terms of [s]'s part
+       states because those parts are not driven between [P] and the later
+       phase, so [s]'s part state is the later phase's entry state (the
+       carry-through the [unit_progress] proof relies on). Concretely:
+       * **quiescence** — the responder of the **current** protocol phase has
+         [in_flight = false] at the phase entry and after the [CheckReady]
+         [None]-step (so the phase's [pprogress] applies); for [CtlIdle], the
+         storage's get port is quiescent (so the get protocol can start).
+       * **loader** — [Loader.out = None] (so [Loader.progress] applies at
+         [CtlPrepare]); asserted while the loader has not yet been driven.
+       * **reducer** — [Reducer.busy = true] (so [Reducer.progress] applies at
+         [CtlReduce]); asserted while the reducer has not yet been driven.
+       * **processor** — [Processor.done = false] (so [Processor.progress]
+         applies at [CtlApply]); asserted while the processor has not yet been
+         driven.
+       * **allocator (OOM guard)** — the requested allocations succeed in the
+         pure core ([snd (Alloc.alloc …) <> AOom]), so the alloc protocols do
+         not retry on [AOom]; asserted while the corresponding allocation has
+         not yet been performed.
+       It is the **entry** condition — it need not be preserved by a single
+       [step] (stepping changes the phase and the parts' states); the
+       [unit_progress] proof tracks progress with per-phase helpers instead.
+       It is a **guardrail**: the composition (#57) discharges [unit_progress]
+       from [well_configured] + the part contracts, so it transfers to any
+       conforming part. *)
+   Definition well_configured (s : t) : Prop :=
+     let a1ok :=
+           snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom in
+     let a2ok :=
+           snd (Alloc.alloc (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) 1)
+           <> Allocator.AOom in
+     match Ctrl.cu_ctl s with
+     | CtlIdle =>
+         Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
+         Loader.out (Ctrl.cu_load s) = None /\
+         Reducer.busy (Ctrl.cu_red s) = true /\
+         Processor.done (Ctrl.cu_proc s) = false /\
+         a1ok /\ a2ok
+     | CtlGet =>
+         Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
+         Ctrl.PG.Rp.in_flight (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) = false /\
+         Loader.out (Ctrl.cu_load s) = None /\
+         Reducer.busy (Ctrl.cu_red s) = true /\
+         Processor.done (Ctrl.cu_proc s) = false /\
+         a1ok /\ a2ok
+     | CtlPrepare =>
+         Loader.out (Ctrl.cu_load s) = None /\
+         Reducer.busy (Ctrl.cu_red s) = true /\
+         Processor.done (Ctrl.cu_proc s) = false /\
+         a1ok /\ a2ok
+     | CtlAlloc1 =>
+         Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+         Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+         Reducer.busy (Ctrl.cu_red s) = true /\
+         Processor.done (Ctrl.cu_proc s) = false /\
+         a1ok /\ a2ok
+     | CtlAlloc2 =>
+         Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+         Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+         snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom /\
+         Reducer.busy (Ctrl.cu_red s) = true /\
+         Processor.done (Ctrl.cu_proc s) = false
+     | CtlReduce =>
+         Reducer.busy (Ctrl.cu_red s) = true /\
+         Processor.done (Ctrl.cu_proc s) = false
+     | CtlApply =>
+         Processor.done (Ctrl.cu_proc s) = false
+     | CtlFree1 =>
+         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+         Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+     | CtlFree2 =>
+         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+         Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+     | CtlSave =>
+         Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
+         Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false
+     end.
+
 
    (**************************************************************************)
    (** ** Basic properties of the composite machine *)
@@ -2940,6 +3043,157 @@ End MakeController.
          apply cu_drive_preserves_consistent; assumption.
      - (* CtlSave: always advance to CtlIdle / PLNone *)
        unfold Ctrl.proto_consistent. cbn. trivial.
+   Qed.
+
+   (**************************************************************************)
+   (** ** Get-phase bridge (S5a) *)
+
+   (** [get_traj gst0 stor0 n] is the **get-protocol trajectory**: the joint
+       state + live storage after [n] iterations of one [PG.pstep] + one
+       [PG.Rp.step], starting from the entry joint state [gst0] and entry
+       storage [stor0]. This is the **generalized** [PG.PQ] trajectory: unlike
+       [PG.PQ] (which starts in [PG.Request] at [c = 0]), [get_traj] starts in
+       **any** phase (the entry phase of the composite machine's get protocol),
+       so it models the composite trajectory from an arbitrary entry state.
+       The storage is threaded by [PG.Rp.step] (= [Stor.step _ _ None]), the
+       same step the composite drive applies to the storage in [CtlGet]. *)
+   Fixpoint get_traj (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (n : nat)
+     : Ctrl.PG.state * Stor.t :=
+     match n with
+     | 0 => (gst0, stor0)
+     | S n' =>
+         let (gst, stor) := get_traj gst0 stor0 n' in
+         let (gst', resp_in) := Ctrl.PG.pstep gst stor in
+         (gst', Ctrl.PG.Rp.step stor resp_in)
+     end.
+
+   (** [step_get_eval]: in [CtlGet], [step st] (= [Ctrl.cu_step st]) is the
+       [CtlPrepare] state if the get is done, else the driven state. This is
+       the [CtlGet] branch of [Ctrl.cu_step], isolated as a lemma so the
+       bridge proof can [rewrite] with it robustly (the [step]/[cu_step]
+       unfolding + let-zeta in the bridge goal is fragile). *)
+   Lemma step_get_eval (st : t) :
+     Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlGet ->
+     step st =
+       if Ctrl.ctl_get_done (Ctrl.cu_drive st)
+       then Ctrl.mkCuState CtlPrepare Ctrl.PLNone
+            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
+            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+       else Ctrl.cu_drive st.
+   Proof.
+     intro Hph.
+     unfold step.
+     unfold Ctrl.cu_step.
+     cbv zeta.
+     rewrite Hph.
+     cbn.
+     reflexivity.
+   Qed.
+
+   (** [get_bridge]: the **Get-phase bridge**. While the controller stays in
+       [CtlGet] (the [k <= n] premise), the composite machine's protocol joint
+       state + storage after [n] [step]s equal the [get_traj] trajectory from
+       the entry joint state [gst0] and entry storage [cu_stor s].
+       **Why it holds.** In [CtlGet], [cu_drive] applies exactly one
+       [PG.pstep] (to the joint state) + one [Stor.step _ _ None] (=
+       [PG.Rp.step]) to the storage — the same recurrence [get_traj] iterates.
+       The [k <= n] premise ensures [cu_step] never advances out of [CtlGet]
+       (so [cu_step s' = cu_drive s'], the driven state, at every step).
+       This is the model for the other protocol-phase bridges (S5b). *)
+   Lemma get_bridge (s : t) (gst0 : Ctrl.PG.state) (n : nat) :
+     Ctrl.cu_ctl s = CtlGet ->
+     Ctrl.cu_proto s = Ctrl.PLGet gst0 ->
+     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlGet) ->
+     let (gst, stor) := get_traj gst0 (Ctrl.cu_stor s) n in
+     Ctrl.cu_proto (iter step n s) = Ctrl.PLGet gst /\
+     Ctrl.cu_stor (iter step n s) = stor.
+   Proof.
+     intros Hctl Hproto Hstay.
+     induction n as [| n' IH].
+     - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
+        cbn. split.
+       + exact Hproto.
+       + reflexivity.
+     - (* n = S n': step the IH state. *)
+        assert (Hle : n' <= S n'). { lia. }
+        assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = CtlGet).
+        { intros k Hk.
+          pose proof (Hstay k) as Hk'.
+          refine (Hk' _).
+          lia. }
+        pose proof (IH Hstay') as HIH.
+        repeat (rewrite let_pair_eq in HIH).
+        cbn in HIH.
+        destruct HIH as [Hproto' Hstor'].
+        assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlGet).
+        { cbn in Hstay. exact (Hstay n' Hle). }
+        (* cu_drive keeps the phase. *)
+        assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlGet).
+        { unfold Ctrl.cu_drive.
+          cbn.
+          rewrite Hctl'.
+          rewrite Hproto'.
+          cbn.
+          repeat (rewrite let_pair_eq).
+          cbn.
+          reflexivity. }
+        (* [iter step (S n') s] = [iter step n' (step s)] (the [iter] recursion
+           applies [step] to [s] FIRST) = [step (iter step n' s)] (commute) —
+           the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
+           [cbn] does not syntactically iota-reduce this nested-recursive
+           [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
+        assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+                 iter f (S n') a = iter f n' (f a)).
+        { intros. reflexivity. }
+        assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+                 iter g k (g a) = g (iter g k a)).
+        { intros A g k a.
+          revert a. induction k; intros a; cbn; auto. }
+        rewrite (iter_S _ step n' s).
+        rewrite (iter_comm _ step n' s).
+        (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
+           let-pairs (only singleton lets) — [let_pair_eq] does. *)
+        repeat (rewrite let_pair_eq).
+        (* Evaluate [step (iter step n' s)] via [step_get_eval] (robust: avoids
+           the fragile [step]/[cu_step] unfold + let-zeta in this goal). *)
+        rewrite (step_get_eval (iter step n' s) Hph).
+        destruct (Ctrl.ctl_get_done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
+        + (* done = true: [step] advances to [CtlPrepare], contradicting
+             [Hstay (S n')] (the controller stays in [CtlGet] for all k <= n). *)
+          exfalso.
+          assert (HleS : S n' <= S n'). { lia. }
+          pose proof (Hstay (S n') HleS) as HstayS.
+          (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
+             n' s)] (the same state, via the [iter] recursion laws) so it
+             matches [Hprep]. *)
+          rewrite (iter_S _ step n' s) in HstayS.
+          rewrite (iter_comm _ step n' s) in HstayS.
+          (* [step_get_eval] + [Hdone = true]: [step (iter step n' s)] is the
+             [CtlPrepare] state, so its controller phase is [CtlPrepare]. *)
+          assert (Hprep : Ctrl.cu_ctl (step (iter step n' s)) = CtlPrepare).
+          { rewrite (step_get_eval (iter step n' s) Hph).
+            rewrite Hdone.
+            cbn.
+            reflexivity. }
+          rewrite Hprep in HstayS.
+          discriminate HstayS.
+        + (* done = false: cu_step _ = cu_drive _. *)
+          cbn.
+          unfold Ctrl.cu_drive.
+          cbn.
+          rewrite Hctl'.
+          rewrite Hproto'.
+          cbn.
+          rewrite Hstor'.
+          cbn.
+          repeat (rewrite let_pair_eq).
+          cbn.
+          split.
+          * reflexivity.
+          * unfold Ctrl.PG.Rp.step.
+            cbn.
+            reflexivity.
    Qed.
 
    (** [status_idle]: the [status] window reports [CuIdle] exactly when the

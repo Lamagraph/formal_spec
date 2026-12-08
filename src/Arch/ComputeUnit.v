@@ -200,20 +200,39 @@ Module Type ComputeUnitSig
       unit. *)
   Parameter rep_inv : t -> Net reducer_cfg.A -> Prop.
 
+  (** [well_configured s] is the **phase-aware entry condition** for a
+      transaction: for each controller phase, it asserts the part precondition
+      that phase's [progress] law needs (e.g. the responder's [in_flight] is
+      [false] for a protocol phase, the reducer's [busy] is [true] for
+      [CtlReduce], the loader's [out] is [None] for [CtlPrepare], etc.). It is
+      the **entry** condition — it need not be preserved by a single [step]
+      (stepping changes the phase and the parts' states); the [unit_progress]
+      proof tracks progress with per-phase helpers instead. It is a
+      **guardrail**: the composition (#57) discharges [unit_progress] from
+      [well_configured] + the part contracts, so it transfers to any conforming
+      part. A [Parameter] every implementation must provide. *)
+  Parameter well_configured : t -> Prop.
+
   (**************************************************************************)
   (** ** The core-three unit laws (the guardrails) *)
 
-  (** **unit_progress (liveness).** From a state [s] with a **reducible pair**,
-      **one reduction completes** within [global_cycle_bound s] global cycles:
-      there is an [n <= global_cycle_bound s] such that the state reached from
-      [s] in [n] cycles ([iter step n s]) is related to [s] by
-      [completed_reduction]. This is *not* "the status becomes terminal": one
-      reduction completing leaves the unit possibly still reducing (more
-      reducible pairs may remain). It is a **guardrail** for module developers:
-      the composition (#57) discharges it black-box from the part contracts, so
-      it transfers to any conforming part. A [Parameter] every implementation
-      must prove. *)
-  Parameter unit_progress : forall (s : t), has_reducible_pair s ->
+  (** **unit_progress (liveness).** From a state [s] that **represents** [N],
+      is **well-configured** (the phase-aware entry condition), and has a
+      **reducible pair**, **one reduction completes** within
+      [global_cycle_bound s] global cycles: there is an [n <=
+      global_cycle_bound s] such that the state reached from [s] in [n] cycles
+      ([iter step n s]) is related to [s] by [completed_reduction]. This is
+      *not* "the status becomes terminal": one reduction completing leaves the
+      unit possibly still reducing (more reducible pairs may remain). The
+      [rep_inv s N] and [well_configured s] preconditions exclude
+      unreachable/stuck states (e.g. a protocol in [CheckReady] while the
+      responder thinks a request is in flight — the fields are independent, so
+      such a state is constructible but not well-configured). It is a
+      **guardrail** for module developers: the composition (#57) discharges it
+      black-box from the part contracts, so it transfers to any conforming
+      part. A [Parameter] every implementation must prove. *)
+  Parameter unit_progress : forall (s : t) (N : Net reducer_cfg.A),
+    rep_inv s N -> well_configured s -> has_reducible_pair s ->
     exists (n : nat), n <= global_cycle_bound s /\
       completed_reduction s (iter step n s).
 
