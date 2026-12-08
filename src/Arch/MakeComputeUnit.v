@@ -4443,6 +4443,705 @@ End MakeController.
    Qed.
 
    (**************************************************************************)
+   (** ** Alloc / Free / Save-phase bridges (S5b) *)
+
+   (** [alloc_traj ast0 alloc0 n] is the **alloc-protocol trajectory**: the
+       joint state + live allocator after [n] iterations of one [PA.pstep] +
+       one [PA.Rp.step], starting from the entry joint state [ast0] and entry
+       allocator [alloc0]. This is the **generalized** [PA.PQ] trajectory:
+       unlike [PA.PQ] (which starts in [PA.Request] at [c = 0]), [alloc_traj]
+       starts in **any** phase (the entry phase of the composite machine's
+       alloc protocol), so it models the composite trajectory from an
+       arbitrary entry state. The allocator is threaded by [PA.Rp.step]
+       (= [Alloc.step _ _ None], the alloc port driven, the free port held
+       idle), the same step the composite drive applies to the allocator in
+       [CtlAlloc1] / [CtlAlloc2]. *)
+   Fixpoint alloc_traj (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (n : nat)
+     : Ctrl.PA.state * Alloc.t :=
+     match n with
+     | 0 => (ast0, alloc0)
+     | S n' =>
+         let (ast, alloc) := alloc_traj ast0 alloc0 n' in
+         let (ast', resp_in) := Ctrl.PA.pstep ast alloc in
+         (ast', Ctrl.PA.Rp.step alloc resp_in)
+     end.
+
+   (** [free_traj frst0 alloc0 n] is the **free-protocol trajectory**: the
+       joint state + live allocator after [n] iterations of one [PF.pstep] +
+       one [PF.Rp.step], starting from the entry joint state [frst0] and entry
+       allocator [alloc0]. This is the **generalized** [PF.PQ] trajectory:
+       unlike [PF.PQ] (which starts in [PF.Request] at [c = 0]), [free_traj]
+       starts in **any** phase (the entry phase of the composite machine's
+       free protocol), so it models the composite trajectory from an
+       arbitrary entry state. The allocator is threaded by [PF.Rp.step]
+       (= [Alloc.step _ None _], the free port driven, the alloc port held
+       idle), the same step the composite drive applies to the allocator in
+       [CtlFree1] / [CtlFree2]. *)
+   Fixpoint free_traj (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat)
+     : Ctrl.PF.state * Alloc.t :=
+     match n with
+     | 0 => (frst0, alloc0)
+     | S n' =>
+         let (frst, alloc) := free_traj frst0 alloc0 n' in
+         let (frst', resp_in) := Ctrl.PF.pstep frst alloc in
+         (frst', Ctrl.PF.Rp.step alloc resp_in)
+     end.
+
+   (** [save_traj sst0 stor0 n] is the **save-protocol trajectory**: the
+       joint state + live storage after [n] iterations of one [PS.pstep] +
+       one [PS.Rp.step], starting from the entry joint state [sst0] and entry
+       storage [stor0]. This is the **generalized** [PS.PQ] trajectory:
+       unlike [PS.PQ] (which starts in [PS.Request] at [c = 0]), [save_traj]
+       starts in **any** phase (the entry phase of the composite machine's
+       save protocol), so it models the composite trajectory from an
+       arbitrary entry state. The storage is threaded by [PS.Rp.step]
+       (= [Stor.step _ None _], the save port driven, the get port held
+       idle), the same step the composite drive applies to the storage in
+       [CtlSave]. *)
+   Fixpoint save_traj (sst0 : Ctrl.PS.state) (stor0 : Stor.t) (n : nat)
+     : Ctrl.PS.state * Stor.t :=
+     match n with
+     | 0 => (sst0, stor0)
+     | S n' =>
+         let (sst, stor) := save_traj sst0 stor0 n' in
+         let (sst', resp_in) := Ctrl.PS.pstep sst stor in
+         (sst', Ctrl.PS.Rp.step stor resp_in)
+     end.
+
+   (** [step_alloc1_eval]: in [CtlAlloc1], [step st] (= [Ctrl.cu_step st]) is
+       the [CtlAlloc2] state (the joint state carried) if the first alloc
+       protocol is done, else the driven state. This is the [CtlAlloc1]
+       branch of [Ctrl.cu_step], isolated as a lemma so the bridge proof can
+       [rewrite] with it robustly (the [step]/[cu_step] unfolding + let-zeta
+       in the bridge goal is fragile). *)
+   Lemma step_alloc1_eval (st : t) :
+     Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlAlloc1 ->
+     step st =
+       if Ctrl.ctl_alloc1_done (Ctrl.cu_drive st)
+       then Ctrl.mkCuState CtlAlloc2 (Ctrl.cu_proto (Ctrl.cu_drive st))
+            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
+            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+       else Ctrl.cu_drive st.
+   Proof.
+     intro Hph.
+     unfold step.
+     unfold Ctrl.cu_step.
+     cbv zeta.
+     rewrite Hph.
+     cbn.
+     reflexivity.
+   Qed.
+
+   (** [step_alloc2_eval]: in [CtlAlloc2], [step st] (= [Ctrl.cu_step st]) is
+       the [CtlReduce] state (the protocol-local state reset to [PLNone]) if
+       the second alloc protocol is done, else the driven state. This is the
+       [CtlAlloc2] branch of [Ctrl.cu_step], isolated as a lemma so the
+       bridge proof can [rewrite] with it robustly (the [step]/[cu_step]
+       unfolding + let-zeta in the bridge goal is fragile). *)
+   Lemma step_alloc2_eval (st : t) :
+     Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlAlloc2 ->
+     step st =
+       if Ctrl.ctl_alloc2_done (Ctrl.cu_drive st)
+       then Ctrl.mkCuState CtlReduce Ctrl.PLNone
+            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
+            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+       else Ctrl.cu_drive st.
+   Proof.
+     intro Hph.
+     unfold step.
+     unfold Ctrl.cu_step.
+     cbv zeta.
+     rewrite Hph.
+     cbn.
+     reflexivity.
+   Qed.
+
+   (** [step_free1_eval]: in [CtlFree1], [step st] (= [Ctrl.cu_step st]) is
+       the [CtlFree2] state (the joint state carried) if the first free
+       protocol is done, else the driven state. This is the [CtlFree1]
+       branch of [Ctrl.cu_step], isolated as a lemma so the bridge proof can
+       [rewrite] with it robustly (the [step]/[cu_step] unfolding + let-zeta
+       in the bridge goal is fragile). *)
+   Lemma step_free1_eval (st : t) :
+     Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlFree1 ->
+     step st =
+       if Ctrl.ctl_free1_done (Ctrl.cu_drive st)
+       then Ctrl.mkCuState CtlFree2 (Ctrl.cu_proto (Ctrl.cu_drive st))
+            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
+            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+       else Ctrl.cu_drive st.
+   Proof.
+     intro Hph.
+     unfold step.
+     unfold Ctrl.cu_step.
+     cbv zeta.
+     rewrite Hph.
+     cbn.
+     reflexivity.
+   Qed.
+
+   (** [step_free2_eval]: in [CtlFree2], [step st] (= [Ctrl.cu_step st]) is
+       the [CtlSave] state (the save protocol freshly initialized) if the
+       second free protocol is done, else the driven state. This is the
+       [CtlFree2] branch of [Ctrl.cu_step], isolated as a lemma so the
+       bridge proof can [rewrite] with it robustly (the [step]/[cu_step]
+       unfolding + let-zeta in the bridge goal is fragile). *)
+   Lemma step_free2_eval (st : t) :
+     Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlFree2 ->
+     step st =
+       if Ctrl.ctl_free2_done (Ctrl.cu_drive st)
+       then Ctrl.mkCuState CtlSave
+            (Ctrl.PLSave (Ctrl.init_save_proto (Ctrl.cu_drive st)))
+            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
+            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+       else Ctrl.cu_drive st.
+   Proof.
+     intro Hph.
+     unfold step.
+     unfold Ctrl.cu_step.
+     cbv zeta.
+     rewrite Hph.
+     cbn.
+     reflexivity.
+   Qed.
+
+   (** [step_save_eval]: in [CtlSave], [step st] (= [Ctrl.cu_step st]) is
+       **always** the [CtlIdle] state (the save transaction completes
+       unconditionally — the [CtlSave → CtlIdle] transition has no completion
+       predicate), so the controller never stays in [CtlSave] for a full
+       step. This is the [CtlSave] branch of [Ctrl.cu_step], isolated as a
+       lemma so the bridge proof can [rewrite] with it robustly (the
+       [step]/[cu_step] unfolding + let-zeta in the bridge goal is fragile). *)
+   Lemma step_save_eval (st : t) :
+     Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlSave ->
+     step st =
+       Ctrl.mkCuState CtlIdle Ctrl.PLNone
+         (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
+         (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+         (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st)).
+   Proof.
+     intro Hph.
+     unfold step.
+     unfold Ctrl.cu_step.
+     cbv zeta.
+     rewrite Hph.
+     cbn.
+     reflexivity.
+   Qed.
+
+   (** [alloc1_bridge]: the **Alloc1-phase bridge**. While the controller
+       stays in [CtlAlloc1] (the [k <= n] premise), the composite machine's
+       protocol joint state + allocator after [n] [step]s equal the
+       [alloc_traj] trajectory from the entry joint state [ast0] and entry
+       allocator [cu_alloc s].
+       **Why it holds.** In [CtlAlloc1], [cu_drive] applies exactly one
+       [PA.pstep] (to the joint state) + one [Alloc.step _ _ None] (=
+       [PA.Rp.step]) to the allocator — the same recurrence [alloc_traj]
+       iterates. The [k <= n] premise ensures [cu_step] never advances out of
+       [CtlAlloc1] (so [cu_step s' = cu_drive s'], the driven state, at every
+       step). Mirrors [get_bridge] for the [CtlAlloc1] phase. *)
+   Lemma alloc1_bridge (s : t) (ast0 : Ctrl.PA.state) (n : nat) :
+     Ctrl.cu_ctl s = CtlAlloc1 ->
+     Ctrl.cu_proto s = Ctrl.PLAlloc ast0 ->
+     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc1) ->
+     let (ast, alloc) := alloc_traj ast0 (Ctrl.cu_alloc s) n in
+     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast /\
+     Ctrl.cu_alloc (iter step n s) = alloc.
+   Proof.
+     intros Hctl Hproto Hstay.
+     induction n as [| n' IH].
+     - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
+       cbn. split.
+       + exact Hproto.
+       + reflexivity.
+     - (* n = S n': step the IH state. *)
+       assert (Hle : n' <= S n'). { lia. }
+       assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = CtlAlloc1).
+       { intros k Hk.
+         pose proof (Hstay k) as Hk'.
+         refine (Hk' _).
+         lia. }
+       pose proof (IH Hstay') as HIH.
+       repeat (rewrite let_pair_eq in HIH).
+       cbn in HIH.
+       destruct HIH as [Hproto' Halloc'].
+       assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlAlloc1).
+       { cbn in Hstay. exact (Hstay n' Hle). }
+       (* cu_drive keeps the phase. *)
+       assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlAlloc1).
+       { unfold Ctrl.cu_drive.
+         cbn.
+         rewrite Hctl'.
+         rewrite Hproto'.
+         cbn.
+         repeat (rewrite let_pair_eq).
+         cbn.
+         reflexivity. }
+       (* [iter step (S n') s] = [iter step n' (step s)] (the [iter] recursion
+          applies [step] to [s] FIRST) = [step (iter step n' s)] (commute) —
+          the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
+          [cbn] does not syntactically iota-reduce this nested-recursive
+          [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
+       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+                iter f (S n') a = iter f n' (f a)).
+       { intros. reflexivity. }
+       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+                iter g k (g a) = g (iter g k a)).
+       { intros A g k a.
+         revert a. induction k; intros a; cbn; auto. }
+       rewrite (iter_S _ step n' s).
+       rewrite (iter_comm _ step n' s).
+       (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
+          let-pairs (only singleton lets) — [let_pair_eq] does. *)
+       repeat (rewrite let_pair_eq).
+       (* Evaluate [step (iter step n' s)] via [step_alloc1_eval] (robust:
+          avoids the fragile [step]/[cu_step] unfold + let-zeta in this goal). *)
+       rewrite (step_alloc1_eval (iter step n' s) Hph).
+       destruct (Ctrl.ctl_alloc1_done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
+       + (* done = true: [step] advances to [CtlAlloc2], contradicting
+            [Hstay (S n')] (the controller stays in [CtlAlloc1] for all
+            k <= n). *)
+         exfalso.
+         assert (HleS : S n' <= S n'). { lia. }
+         pose proof (Hstay (S n') HleS) as HstayS.
+         (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
+            n' s)] (the same state, via the [iter] recursion laws) so it
+            matches [Hnext]. *)
+         rewrite (iter_S _ step n' s) in HstayS.
+         rewrite (iter_comm _ step n' s) in HstayS.
+         (* [step_alloc1_eval] + [Hdone = true]: [step (iter step n' s)] is
+            the [CtlAlloc2] state, so its controller phase is [CtlAlloc2]. *)
+         assert (Hnext : Ctrl.cu_ctl (step (iter step n' s)) = CtlAlloc2).
+         { rewrite (step_alloc1_eval (iter step n' s) Hph).
+           rewrite Hdone.
+           cbn.
+           reflexivity. }
+         rewrite Hnext in HstayS.
+         discriminate HstayS.
+       + (* done = false: cu_step _ = cu_drive _. *)
+         cbn.
+         unfold Ctrl.cu_drive.
+         cbn.
+         rewrite Hctl'.
+         rewrite Hproto'.
+         cbn.
+         rewrite Halloc'.
+         cbn.
+         repeat (rewrite let_pair_eq).
+         cbn.
+         split.
+         * reflexivity.
+         * unfold Ctrl.PA.Rp.step.
+           cbn.
+           reflexivity.
+   Qed.
+
+   (** [alloc2_bridge]: the **Alloc2-phase bridge**. While the controller
+       stays in [CtlAlloc2] (the [k <= n] premise), the composite machine's
+       protocol joint state + allocator after [n] [step]s equal the
+       [alloc_traj] trajectory from the entry joint state [ast0] and entry
+       allocator [cu_alloc s].
+       **Why it holds.** In [CtlAlloc2], [cu_drive] applies exactly one
+       [PA.pstep] (to the joint state) + one [Alloc.step _ _ None] (=
+       [PA.Rp.step]) to the allocator — the same recurrence [alloc_traj]
+       iterates. The [k <= n] premise ensures [cu_step] never advances out of
+       [CtlAlloc2] (so [cu_step s' = cu_drive s'], the driven state, at every
+       step). Mirrors [get_bridge] for the [CtlAlloc2] phase. *)
+   Lemma alloc2_bridge (s : t) (ast0 : Ctrl.PA.state) (n : nat) :
+     Ctrl.cu_ctl s = CtlAlloc2 ->
+     Ctrl.cu_proto s = Ctrl.PLAlloc ast0 ->
+     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc2) ->
+     let (ast, alloc) := alloc_traj ast0 (Ctrl.cu_alloc s) n in
+     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast /\
+     Ctrl.cu_alloc (iter step n s) = alloc.
+   Proof.
+     intros Hctl Hproto Hstay.
+     induction n as [| n' IH].
+     - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
+       cbn. split.
+       + exact Hproto.
+       + reflexivity.
+     - (* n = S n': step the IH state. *)
+       assert (Hle : n' <= S n'). { lia. }
+       assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = CtlAlloc2).
+       { intros k Hk.
+         pose proof (Hstay k) as Hk'.
+         refine (Hk' _).
+         lia. }
+       pose proof (IH Hstay') as HIH.
+       repeat (rewrite let_pair_eq in HIH).
+       cbn in HIH.
+       destruct HIH as [Hproto' Halloc'].
+       assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlAlloc2).
+       { cbn in Hstay. exact (Hstay n' Hle). }
+       (* cu_drive keeps the phase. *)
+       assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlAlloc2).
+       { unfold Ctrl.cu_drive.
+         cbn.
+         rewrite Hctl'.
+         rewrite Hproto'.
+         cbn.
+         repeat (rewrite let_pair_eq).
+         cbn.
+         reflexivity. }
+       (* [iter step (S n') s] = [iter step n' (step s)] (the [iter] recursion
+          applies [step] to [s] FIRST) = [step (iter step n' s)] (commute) —
+          the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
+          [cbn] does not syntactically iota-reduce this nested-recursive
+          [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
+       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+                iter f (S n') a = iter f n' (f a)).
+       { intros. reflexivity. }
+       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+                iter g k (g a) = g (iter g k a)).
+       { intros A g k a.
+         revert a. induction k; intros a; cbn; auto. }
+       rewrite (iter_S _ step n' s).
+       rewrite (iter_comm _ step n' s).
+       (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
+          let-pairs (only singleton lets) — [let_pair_eq] does. *)
+       repeat (rewrite let_pair_eq).
+       (* Evaluate [step (iter step n' s)] via [step_alloc2_eval] (robust:
+          avoids the fragile [step]/[cu_step] unfold + let-zeta in this goal). *)
+       rewrite (step_alloc2_eval (iter step n' s) Hph).
+       destruct (Ctrl.ctl_alloc2_done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
+       + (* done = true: [step] advances to [CtlReduce], contradicting
+            [Hstay (S n')] (the controller stays in [CtlAlloc2] for all
+            k <= n). *)
+         exfalso.
+         assert (HleS : S n' <= S n'). { lia. }
+         pose proof (Hstay (S n') HleS) as HstayS.
+         (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
+            n' s)] (the same state, via the [iter] recursion laws) so it
+            matches [Hnext]. *)
+         rewrite (iter_S _ step n' s) in HstayS.
+         rewrite (iter_comm _ step n' s) in HstayS.
+         (* [step_alloc2_eval] + [Hdone = true]: [step (iter step n' s)] is
+            the [CtlReduce] state, so its controller phase is [CtlReduce]. *)
+         assert (Hnext : Ctrl.cu_ctl (step (iter step n' s)) = CtlReduce).
+         { rewrite (step_alloc2_eval (iter step n' s) Hph).
+           rewrite Hdone.
+           cbn.
+           reflexivity. }
+         rewrite Hnext in HstayS.
+         discriminate HstayS.
+       + (* done = false: cu_step _ = cu_drive _. *)
+         cbn.
+         unfold Ctrl.cu_drive.
+         cbn.
+         rewrite Hctl'.
+         rewrite Hproto'.
+         cbn.
+         rewrite Halloc'.
+         cbn.
+         repeat (rewrite let_pair_eq).
+         cbn.
+         split.
+         * reflexivity.
+         * unfold Ctrl.PA.Rp.step.
+           cbn.
+           reflexivity.
+   Qed.
+
+   (** [free1_bridge]: the **Free1-phase bridge**. While the controller stays
+       in [CtlFree1] (the [k <= n] premise), the composite machine's protocol
+       joint state + allocator after [n] [step]s equal the [free_traj]
+       trajectory from the entry joint state [frst0] and entry allocator
+       [cu_alloc s].
+       **Why it holds.** In [CtlFree1], [cu_drive] applies exactly one
+       [PF.pstep] (to the joint state) + one [Alloc.step _ None _] (=
+       [PF.Rp.step]) to the allocator — the same recurrence [free_traj]
+       iterates. The [k <= n] premise ensures [cu_step] never advances out of
+       [CtlFree1] (so [cu_step s' = cu_drive s'], the driven state, at every
+       step). Mirrors [get_bridge] for the [CtlFree1] phase. *)
+   Lemma free1_bridge (s : t) (frst0 : Ctrl.PF.state) (n : nat) :
+     Ctrl.cu_ctl s = CtlFree1 ->
+     Ctrl.cu_proto s = Ctrl.PLFree frst0 ->
+     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlFree1) ->
+     let (frst, alloc) := free_traj frst0 (Ctrl.cu_alloc s) n in
+     Ctrl.cu_proto (iter step n s) = Ctrl.PLFree frst /\
+     Ctrl.cu_alloc (iter step n s) = alloc.
+   Proof.
+     intros Hctl Hproto Hstay.
+     induction n as [| n' IH].
+     - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
+       cbn. split.
+       + exact Hproto.
+       + reflexivity.
+     - (* n = S n': step the IH state. *)
+       assert (Hle : n' <= S n'). { lia. }
+       assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = CtlFree1).
+       { intros k Hk.
+         pose proof (Hstay k) as Hk'.
+         refine (Hk' _).
+         lia. }
+       pose proof (IH Hstay') as HIH.
+       repeat (rewrite let_pair_eq in HIH).
+       cbn in HIH.
+       destruct HIH as [Hproto' Halloc'].
+       assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlFree1).
+       { cbn in Hstay. exact (Hstay n' Hle). }
+       (* cu_drive keeps the phase. *)
+       assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlFree1).
+       { unfold Ctrl.cu_drive.
+         cbn.
+         rewrite Hctl'.
+         rewrite Hproto'.
+         cbn.
+         repeat (rewrite let_pair_eq).
+         cbn.
+         reflexivity. }
+       (* [iter step (S n') s] = [iter step n' (step s)] (the [iter] recursion
+          applies [step] to [s] FIRST) = [step (iter step n' s)] (commute) —
+          the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
+          [cbn] does not syntactically iota-reduce this nested-recursive
+          [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
+       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+                iter f (S n') a = iter f n' (f a)).
+       { intros. reflexivity. }
+       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+                iter g k (g a) = g (iter g k a)).
+       { intros A g k a.
+         revert a. induction k; intros a; cbn; auto. }
+       rewrite (iter_S _ step n' s).
+       rewrite (iter_comm _ step n' s).
+       (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
+          let-pairs (only singleton lets) — [let_pair_eq] does. *)
+       repeat (rewrite let_pair_eq).
+       (* Evaluate [step (iter step n' s)] via [step_free1_eval] (robust:
+          avoids the fragile [step]/[cu_step] unfold + let-zeta in this goal). *)
+       rewrite (step_free1_eval (iter step n' s) Hph).
+       destruct (Ctrl.ctl_free1_done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
+       + (* done = true: [step] advances to [CtlFree2], contradicting
+            [Hstay (S n')] (the controller stays in [CtlFree1] for all
+            k <= n). *)
+         exfalso.
+         assert (HleS : S n' <= S n'). { lia. }
+         pose proof (Hstay (S n') HleS) as HstayS.
+         (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
+            n' s)] (the same state, via the [iter] recursion laws) so it
+            matches [Hnext]. *)
+         rewrite (iter_S _ step n' s) in HstayS.
+         rewrite (iter_comm _ step n' s) in HstayS.
+         (* [step_free1_eval] + [Hdone = true]: [step (iter step n' s)] is
+            the [CtlFree2] state, so its controller phase is [CtlFree2]. *)
+         assert (Hnext : Ctrl.cu_ctl (step (iter step n' s)) = CtlFree2).
+         { rewrite (step_free1_eval (iter step n' s) Hph).
+           rewrite Hdone.
+           cbn.
+           reflexivity. }
+         rewrite Hnext in HstayS.
+         discriminate HstayS.
+       + (* done = false: cu_step _ = cu_drive _. *)
+         cbn.
+         unfold Ctrl.cu_drive.
+         cbn.
+         rewrite Hctl'.
+         rewrite Hproto'.
+         cbn.
+         rewrite Halloc'.
+         cbn.
+         repeat (rewrite let_pair_eq).
+         cbn.
+         split.
+         * reflexivity.
+         * unfold Ctrl.PF.Rp.step.
+           cbn.
+           reflexivity.
+   Qed.
+
+   (** [free2_bridge]: the **Free2-phase bridge**. While the controller stays
+       in [CtlFree2] (the [k <= n] premise), the composite machine's protocol
+       joint state + allocator after [n] [step]s equal the [free_traj]
+       trajectory from the entry joint state [frst0] and entry allocator
+       [cu_alloc s].
+       **Why it holds.** In [CtlFree2], [cu_drive] applies exactly one
+       [PF.pstep] (to the joint state) + one [Alloc.step _ None _] (=
+       [PF.Rp.step]) to the allocator — the same recurrence [free_traj]
+       iterates. The [k <= n] premise ensures [cu_step] never advances out of
+       [CtlFree2] (so [cu_step s' = cu_drive s'], the driven state, at every
+       step). Mirrors [get_bridge] for the [CtlFree2] phase. *)
+   Lemma free2_bridge (s : t) (frst0 : Ctrl.PF.state) (n : nat) :
+     Ctrl.cu_ctl s = CtlFree2 ->
+     Ctrl.cu_proto s = Ctrl.PLFree frst0 ->
+     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlFree2) ->
+     let (frst, alloc) := free_traj frst0 (Ctrl.cu_alloc s) n in
+     Ctrl.cu_proto (iter step n s) = Ctrl.PLFree frst /\
+     Ctrl.cu_alloc (iter step n s) = alloc.
+   Proof.
+     intros Hctl Hproto Hstay.
+     induction n as [| n' IH].
+     - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
+       cbn. split.
+       + exact Hproto.
+       + reflexivity.
+     - (* n = S n': step the IH state. *)
+       assert (Hle : n' <= S n'). { lia. }
+       assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = CtlFree2).
+       { intros k Hk.
+         pose proof (Hstay k) as Hk'.
+         refine (Hk' _).
+         lia. }
+       pose proof (IH Hstay') as HIH.
+       repeat (rewrite let_pair_eq in HIH).
+       cbn in HIH.
+       destruct HIH as [Hproto' Halloc'].
+       assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlFree2).
+       { cbn in Hstay. exact (Hstay n' Hle). }
+       (* cu_drive keeps the phase. *)
+       assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlFree2).
+       { unfold Ctrl.cu_drive.
+         cbn.
+         rewrite Hctl'.
+         rewrite Hproto'.
+         cbn.
+         repeat (rewrite let_pair_eq).
+         cbn.
+         reflexivity. }
+       (* [iter step (S n') s] = [iter step n' (step s)] (the [iter] recursion
+          applies [step] to [s] FIRST) = [step (iter step n' s)] (commute) —
+          the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
+          [cbn] does not syntactically iota-reduce this nested-recursive
+          [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
+       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+                iter f (S n') a = iter f n' (f a)).
+       { intros. reflexivity. }
+       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+                iter g k (g a) = g (iter g k a)).
+       { intros A g k a.
+         revert a. induction k; intros a; cbn; auto. }
+       rewrite (iter_S _ step n' s).
+       rewrite (iter_comm _ step n' s).
+       (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
+          let-pairs (only singleton lets) — [let_pair_eq] does. *)
+       repeat (rewrite let_pair_eq).
+       (* Evaluate [step (iter step n' s)] via [step_free2_eval] (robust:
+          avoids the fragile [step]/[cu_step] unfold + let-zeta in this goal). *)
+       rewrite (step_free2_eval (iter step n' s) Hph).
+       destruct (Ctrl.ctl_free2_done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
+       + (* done = true: [step] advances to [CtlSave], contradicting
+            [Hstay (S n')] (the controller stays in [CtlFree2] for all
+            k <= n). *)
+         exfalso.
+         assert (HleS : S n' <= S n'). { lia. }
+         pose proof (Hstay (S n') HleS) as HstayS.
+         (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
+            n' s)] (the same state, via the [iter] recursion laws) so it
+            matches [Hnext]. *)
+         rewrite (iter_S _ step n' s) in HstayS.
+         rewrite (iter_comm _ step n' s) in HstayS.
+         (* [step_free2_eval] + [Hdone = true]: [step (iter step n' s)] is
+            the [CtlSave] state, so its controller phase is [CtlSave]. *)
+         assert (Hnext : Ctrl.cu_ctl (step (iter step n' s)) = CtlSave).
+         { rewrite (step_free2_eval (iter step n' s) Hph).
+           rewrite Hdone.
+           cbn.
+           reflexivity. }
+         rewrite Hnext in HstayS.
+         discriminate HstayS.
+       + (* done = false: cu_step _ = cu_drive _. *)
+         cbn.
+         unfold Ctrl.cu_drive.
+         cbn.
+         rewrite Hctl'.
+         rewrite Hproto'.
+         cbn.
+         rewrite Halloc'.
+         cbn.
+         repeat (rewrite let_pair_eq).
+         cbn.
+         split.
+         * reflexivity.
+         * unfold Ctrl.PF.Rp.step.
+           cbn.
+           reflexivity.
+   Qed.
+
+   (** [save_bridge]: the **Save-phase bridge**. While the controller stays
+       in [CtlSave] (the [k <= n] premise), the composite machine's protocol
+       joint state + storage after [n] [step]s equal the [save_traj]
+       trajectory from the entry joint state [sst0] and entry storage
+       [cu_stor s].
+       **Why it holds.** In [CtlSave], [cu_drive] applies exactly one
+       [PS.pstep] (to the joint state) + one [Stor.step _ None _] (=
+       [PS.Rp.step]) to the storage — the same recurrence [save_traj]
+       iterates. The [k <= n] premise ensures [cu_step] never advances out of
+       [CtlSave] (so [cu_step s' = cu_drive s'], the driven state, at every
+       step). Mirrors [get_bridge] for the [CtlSave] phase.
+       **Note.** Unlike the other protocol phases, [cu_step] in [CtlSave]
+       advances to [CtlIdle] **unconditionally** (the save transaction
+       completes with no completion predicate), so the [k <= n] premise is
+       satisfiable only for [n = 0]: the [S n'] case of the proof is a direct
+       contradiction with [Hstay (S n')]. *)
+   Lemma save_bridge (s : t) (sst0 : Ctrl.PS.state) (n : nat) :
+     Ctrl.cu_ctl s = CtlSave ->
+     Ctrl.cu_proto s = Ctrl.PLSave sst0 ->
+     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlSave) ->
+     let (sst, stor) := save_traj sst0 (Ctrl.cu_stor s) n in
+     Ctrl.cu_proto (iter step n s) = Ctrl.PLSave sst /\
+     Ctrl.cu_stor (iter step n s) = stor.
+   Proof.
+     intros Hctl Hproto Hstay.
+     induction n as [| n' IH].
+     - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
+       cbn. split.
+       + exact Hproto.
+       + reflexivity.
+     - (* n = S n': contradiction — [cu_step] in [CtlSave] always advances to
+          [CtlIdle], so the controller cannot stay in [CtlSave] for a full
+          step (contradicting [Hstay (S n')]). *)
+       assert (Hle : n' <= S n'). { lia. }
+       assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = CtlSave).
+       { intros k Hk.
+         pose proof (Hstay k) as Hk'.
+         refine (Hk' _).
+         lia. }
+       pose proof (IH Hstay') as HIH.
+       repeat (rewrite let_pair_eq in HIH).
+       cbn in HIH.
+       destruct HIH as [Hproto' Hstor'].
+       assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlSave).
+       { cbn in Hstay. exact (Hstay n' Hle). }
+       (* cu_drive keeps the phase. *)
+       assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlSave).
+       { unfold Ctrl.cu_drive.
+         cbn.
+         rewrite Hctl'.
+         rewrite Hproto'.
+         cbn.
+         repeat (rewrite let_pair_eq).
+         cbn.
+         reflexivity. }
+       exfalso.
+       assert (HleS : S n' <= S n'). { lia. }
+       pose proof (Hstay (S n') HleS) as HstayS.
+       (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
+          n' s)] (the same state, via the [iter] recursion laws) so it
+          matches [Hidle]. *)
+       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+                iter f (S n') a = iter f n' (f a)).
+       { intros. reflexivity. }
+       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+                iter g k (g a) = g (iter g k a)).
+       { intros A g k a.
+         revert a. induction k; intros a; cbn; auto. }
+       rewrite (iter_S _ step n' s) in HstayS.
+       rewrite (iter_comm _ step n' s) in HstayS.
+       (* [step_save_eval]: [step (iter step n' s)] is the [CtlIdle] state,
+          so its controller phase is [CtlIdle]. *)
+       assert (Hidle : Ctrl.cu_ctl (step (iter step n' s)) = CtlIdle).
+       { rewrite (step_save_eval (iter step n' s) Hph).
+         cbn.
+         reflexivity. }
+       rewrite Hidle in HstayS.
+       discriminate HstayS.
+   Qed.
+
+   (**************************************************************************)
    (** ** The representation invariant (S7) *)
 
    (** **inv_preservation (invariant preservation).** The representation
