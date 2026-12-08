@@ -103,6 +103,64 @@ Definition port_used (A : Type) (N : Net A) (pr : port_ref) : Prop :=
   exists l, In l (nt_links N) /\ link_end l pr.
 
 (**************************************************************************)
+(** ** Lexicographic order on port references *)
+
+(** [PortRefOrder] is the lexicographic order on port references — agent id
+    first, then port number — as a total boolean order, the interface required
+    by the stdlib sorting functor. It is defined before [well_formed] because
+    the [wf_canonical] condition references [mk_link], which needs this order. *)
+Module PortRefOrder <: TotalLeBool'.
+  Definition t := port_ref.
+  Definition leb (x y : port_ref) : bool :=
+    match x, y with
+    | (a1, p1), (a2, p2) =>
+        if Nat.eqb a1 a2 then Nat.leb p1 p2 else Nat.ltb a1 a2
+    end.
+  Infix "<=?" := leb (at level 70, no associativity).
+
+  (** [leb] computes the lexicographic order: [leb x y = true] exactly when
+      [x] precedes [y] (agent id first, then port number). *)
+  Lemma leb_rel (a1 p1 a2 p2 : nat) :
+    leb (a1, p1) (a2, p2) = true <-> a1 < a2 \/ (a1 = a2 /\ p1 <= p2).
+  Proof.
+    simpl.
+    case_eq (Nat.eqb a1 a2); intros Hb.
+    - apply (Nat.eqb_eq a1 a2) in Hb.
+      subst a2.
+      split.
+      + intro H. rewrite Nat.leb_le in H. right. split; [reflexivity | exact H].
+      + intro H. destruct H as [Hlt | [Heq Hle]].
+        * exfalso. apply Nat.lt_irrefl in Hlt. contradiction.
+        * rewrite Nat.leb_le. exact Hle.
+    - assert (Hne : a1 <> a2).
+      { intro Ha. subst a2.
+        assert (Htrue : Nat.eqb a1 a1 = true) by (apply (Nat.eqb_eq a1 a1); reflexivity).
+        rewrite Htrue in Hb.
+        discriminate Hb. }
+      split.
+      + intro H. rewrite Nat.ltb_lt in H. left. exact H.
+      + intro H. destruct H as [Hlt | [Heq Hle]].
+        * rewrite Nat.ltb_lt. exact Hlt.
+        * exfalso. apply Hne. exact Heq.
+  Qed.
+
+  Theorem leb_total : forall x y, (x <=? y) = true \/ (y <=? x) = true.
+  Proof.
+    intros x y. destruct x as [a1 p1]; destruct y as [a2 p2].
+    rewrite (leb_rel a1 p1 a2 p2), (leb_rel a2 p2 a1 p1).
+    lia.
+  Qed.
+End PortRefOrder.
+
+(** [mk_link e1 e2] is the canonical orientation of the (unordered) link
+    joining [e1] and [e2]: the pair sorted in [PortRefOrder.leb] order. Giving
+    wire links this canonical orientation identifies the two splice orders that
+    materialize the same physical wire in opposite directions. Defined before
+    [well_formed] because the [wf_canonical] condition references it. *)
+Definition mk_link (e1 e2 : port_ref) : port_ref * port_ref :=
+  if PortRefOrder.leb e1 e2 then (e1, e2) else (e2, e1).
+
+(**************************************************************************)
 (** ** Well-formedness *)
 
 (** [well_formed A Ar N] is the well-formedness predicate for a net [N] of
@@ -110,11 +168,12 @@ Definition port_used (A : Type) (N : Net A) (pr : port_ref) : Prop :=
     label is the number of its auxiliary ports; the port-range check needs it,
     which is why [Ar] is a parameter).
 
-    It is a record whose four fields are the four well-formedness conditions,
+    It is a record whose five fields are the five well-formedness conditions,
     each exposed as a named projection so that later modules can address them
     individually (this is the "projection lemma" for each condition — no
-    separate lemma is needed, [wf_ids H], [wf_links H], [wf_ports H] and
-    [wf_ends H] extract the corresponding conjunct from a proof [H]):
+    separate lemma is needed, [wf_ids H], [wf_links H], [wf_ports H],
+    [wf_canonical H] and [wf_ends H] extract the corresponding conjunct from a
+    proof [H]):
     * [wf_ids] — unique agent ids: no agent id appears more than once in the
       agent list. This makes the label of a present agent well-defined (the
       consequence [wf_ids_functional]: no id carries two labels) and is what
@@ -122,6 +181,11 @@ Definition port_used (A : Type) (N : Net A) (pr : port_ref) : Prop :=
     * [wf_links] — valid links: every link joins two present agents, and each
       end's port number is in range for that agent's arity;
     * [wf_ports] — port-injectivity: no port is an end of two distinct links;
+    * [wf_canonical] — canonical link orientation: every link is stored in its
+      canonical orientation ([mk_link] form). A net has at most one link between
+      any two ports, and its orientation is fixed to the canonical one; this
+      makes [mk_link] the identity on the net's links, which is what keeps the
+      canonicalized link comparison ([net_iso.ni_links]) injective;
     * [wf_ends] — distinct link ends: the two ends of each link differ. *)
 Record well_formed (A : Type) (Ar : A -> nat) (N : Net A) : Prop := mkWellFormed {
   wf_ids : NoDup (map fst (nt_agents N));
@@ -135,15 +199,17 @@ Record well_formed (A : Type) (Ar : A -> nat) (N : Net A) : Prop := mkWellFormed
   wf_ports : forall pr l1 l2,
     In l1 (nt_links N) -> In l2 (nt_links N) -> l1 <> l2
     -> ~(link_end l1 pr /\ link_end l2 pr);
+  wf_canonical : forall l, In l (nt_links N) -> l = mk_link (fst l) (snd l);
   wf_ends : forall l, In l (nt_links N) -> fst l <> snd l
 }.
 
 (* The parameters [A], [Ar], [N] are recoverable from a [well_formed] proof,
    so make them implicit in the projections: [wf_ids H], [wf_links H],
-   [wf_ports H] and [wf_ends H] read naturally. *)
+   [wf_ports H], [wf_canonical H] and [wf_ends H] read naturally. *)
 Arguments wf_ids {A Ar N} _.
 Arguments wf_links {A Ar N} _.
 Arguments wf_ports {A Ar N} _.
+Arguments wf_canonical {A Ar N} _.
 Arguments wf_ends {A Ar N} _.
 
 (**************************************************************************)
@@ -315,55 +381,6 @@ Definition free_ports_of (A : Type) (Ar : A -> nat) (N : Net A) (a : nat) (alpha
   map (fun p => (a, p))
       (filter (fun p => negb (port_used_b A N (a, p))) (seq 0 (S (Ar alpha)))).
 
-(**************************************************************************)
-(** ** Lexicographic order on port references *)
-
-(** [PortRefOrder] is the lexicographic order on port references — agent id
-    first, then port number — as a total boolean order, the interface required
-    by the stdlib sorting functor. *)
-Module PortRefOrder <: TotalLeBool'.
-  Definition t := port_ref.
-  Definition leb (x y : port_ref) : bool :=
-    match x, y with
-    | (a1, p1), (a2, p2) =>
-        if Nat.eqb a1 a2 then Nat.leb p1 p2 else Nat.ltb a1 a2
-    end.
-  Infix "<=?" := leb (at level 70, no associativity).
-
-  (** [leb] computes the lexicographic order: [leb x y = true] exactly when
-      [x] precedes [y] (agent id first, then port number). *)
-  Lemma leb_rel (a1 p1 a2 p2 : nat) :
-    leb (a1, p1) (a2, p2) = true <-> a1 < a2 \/ (a1 = a2 /\ p1 <= p2).
-  Proof.
-    simpl.
-    case_eq (Nat.eqb a1 a2); intros Hb.
-    - apply (Nat.eqb_eq a1 a2) in Hb.
-      subst a2.
-      split.
-      + intro H. rewrite Nat.leb_le in H. right. split; [reflexivity | exact H].
-      + intro H. destruct H as [Hlt | [Heq Hle]].
-        * exfalso. apply Nat.lt_irrefl in Hlt. contradiction.
-        * rewrite Nat.leb_le. exact Hle.
-    - assert (Hne : a1 <> a2).
-      { intro Ha. subst a2.
-        assert (Htrue : Nat.eqb a1 a1 = true) by (apply (Nat.eqb_eq a1 a1); reflexivity).
-        rewrite Htrue in Hb.
-        discriminate Hb. }
-      split.
-      + intro H. rewrite Nat.ltb_lt in H. left. exact H.
-      + intro H. destruct H as [Hlt | [Heq Hle]].
-        * rewrite Nat.ltb_lt. exact Hlt.
-        * exfalso. apply Hne. exact Heq.
-  Qed.
-
-  Theorem leb_total : forall x y, (x <=? y) = true \/ (y <=? x) = true.
-  Proof.
-    intros x y. destruct x as [a1 p1]; destruct y as [a2 p2].
-    rewrite (leb_rel a1 p1 a2 p2), (leb_rel a2 p2 a1 p1).
-    lia.
-  Qed.
-End PortRefOrder.
-
 (** [PortRefSort] is the stdlib mergesort instantiated with [PortRefOrder]:
     [PortRefSort.sort l] is a permutation of [l] that is sorted in
     lexicographic (agent id, port number) order. *)
@@ -384,13 +401,6 @@ Proof.
   destruct x as [a1 p1]; destruct y as [a2 p2]; simpl.
   exact (PortRefOrder.leb_rel a1 p1 a2 p2).
 Qed.
-
-(** [mk_link e1 e2] is the canonical orientation of the (unordered) link
-    joining [e1] and [e2]: the pair sorted in [port_ref_le] order. Giving wire
-    links this canonical orientation identifies the two splice orders that
-    materialize the same physical wire in opposite directions. *)
-Definition mk_link (e1 e2 : port_ref) : port_ref * port_ref :=
-  if PortRefOrder.leb e1 e2 then (e1, e2) else (e2, e1).
 
 (** [mk_link e1 e2] is sorted: its first end precedes its second. *)
 Lemma mk_link_sorted (e1 e2 : port_ref) :
@@ -466,6 +476,166 @@ Proof.
       destruct (PortRefOrder.leb_total (a1, p1) (a2, p2)) as [Ht|Ht].
       { rewrite H1 in Ht. discriminate Ht. }
       { rewrite H2 in Ht. discriminate Ht. } } }
+Qed.
+
+(** [mk_link] is idempotent: canonicalizing an already-canonical link is a
+    no-op. Together with [mk_link_comm] this makes canonicalizing *both* sides
+    of a link comparison orientation-insensitive (used by [net_iso.ni_links]). *)
+Lemma mk_link_idempotent (a b : port_ref) :
+  mk_link (fst (mk_link a b)) (snd (mk_link a b)) = mk_link a b.
+Proof.
+  pose proof (mk_link_sorted a b) as Hsorted.
+  destruct (mk_link a b) as [x y].
+  assert (Hxy : PortRefOrder.leb x y = true).
+  { apply (proj2 (port_ref_leb_spec x y)). exact Hsorted. }
+  change ((if PortRefOrder.leb x y then (x, y) else (y, x)) = (x, y)).
+  rewrite Hxy.
+  simpl.
+  reflexivity.
+Qed.
+
+(** [mk_link] is the identity on an already-canonical link: if [l] is stored in
+    its canonical orientation ([wf_canonical]), re-canonicalizing it is a no-op.
+    This is what makes [mk_link] injective on the links of a well-formed net. *)
+Lemma mk_link_id_on_canonical (l : port_ref * port_ref)
+      (H : l = mk_link (fst l) (snd l)) :
+  mk_link (fst l) (snd l) = l.
+Proof.
+  symmetry. exact H.
+Qed.
+
+(** [mk_link e1 e2] computes to [(e1, e2)] when [e1] precedes [e2]. *)
+Lemma mk_link_leb_true (e1 e2 : port_ref) (H : PortRefOrder.leb e1 e2 = true) :
+  mk_link e1 e2 = (e1, e2).
+Proof.
+  change ((if PortRefOrder.leb e1 e2 then (e1, e2) else (e2, e1)) = (e1, e2)).
+  rewrite H. simpl. reflexivity.
+Qed.
+
+(** [mk_link e1 e2] computes to [(e2, e1)] when [e2] precedes [e1]. *)
+Lemma mk_link_leb_false (e1 e2 : port_ref) (H : PortRefOrder.leb e1 e2 = false) :
+  mk_link e1 e2 = (e2, e1).
+Proof.
+  change ((if PortRefOrder.leb e1 e2 then (e1, e2) else (e2, e1)) = (e2, e1)).
+  rewrite H. simpl. reflexivity.
+Qed.
+
+(** Canonicalization is invariant under endpoint-renaming: for a renaming
+    [img] that acts independently on each endpoint (as agent-id renaming does),
+    [mk_link (fst (img l)) (snd (img l))] = [mk_link (fst (img (mk_link (fst l)
+    (snd l)))) (snd (img (mk_link (fst l) (snd l))))]. In words: renaming a link
+    and canonicalizing gives the same result whether the link was canonicalized
+    before renaming or not. This is what makes [net_iso.ni_links] (which
+    canonicalizes both sides) well-behaved under composition and inversion. *)
+Lemma mk_link_can_rename (h : nat -> nat) (l : port_ref * port_ref) :
+  let img := fun l : port_ref * port_ref =>
+              ((h (fst (fst l)), snd (fst l)), (h (fst (snd l)), snd (snd l))) in
+  mk_link (fst (img l)) (snd (img l))
+  = mk_link (fst (img (mk_link (fst l) (snd l))))
+            (snd (img (mk_link (fst l) (snd l)))).
+Proof.
+  simpl.
+  destruct l as [e1 e2].
+  simpl.
+  destruct (PortRefOrder.leb e1 e2) eqn:Hleb.
+  - (* [mk_link e1 e2 = (e1, e2)]: the renaming sees the same link *)
+    rewrite (mk_link_leb_true e1 e2 Hleb).
+    simpl. reflexivity.
+  - (* [mk_link e1 e2 = (e2, e1)]: the renaming commutes with the swap, and
+         canonicalization is swap-invariant ([mk_link_comm]) *)
+    rewrite (mk_link_leb_false e1 e2 Hleb).
+    simpl.
+    rewrite mk_link_comm.
+    reflexivity.
+Qed.
+
+(** Canonicalization ([mk_link]) preserves [link_end]: a port [x] is an end of
+    a link [l] iff it is an end of [l]'s canonical form. Canonicalization only
+    reorders the two endpoints, and [link_end] is symmetric in them. *)
+Lemma link_end_mk_link (l : port_ref * port_ref) (x : port_ref) :
+  link_end (mk_link (fst l) (snd l)) x <-> link_end l x.
+Proof.
+  split.
+  - (* [link_end (mk_link ...) x -> link_end l x] *)
+    intros H. destruct l as [e1 e2].
+    change (e1 = x \/ e2 = x).
+    simpl in H.
+    change (fst (mk_link e1 e2) = x \/ snd (mk_link e1 e2) = x) in H.
+    destruct (PortRefOrder.leb e1 e2) eqn:Hleb.
+    + rewrite (mk_link_leb_true e1 e2 Hleb) in H.
+      simpl in H.
+      exact H.
+    + rewrite (mk_link_leb_false e1 e2 Hleb) in H.
+      simpl in H.
+      destruct H as [H|H].
+      * right. exact H.
+      * left. exact H.
+  - (* [link_end l x -> link_end (mk_link ...) x] *)
+    intros H. destruct l as [e1 e2].
+    simpl in H. simpl.
+    change (e1 = x \/ e2 = x) in H.
+    destruct (PortRefOrder.leb e1 e2) eqn:Hleb.
+    + rewrite (mk_link_leb_true e1 e2 Hleb).
+      change (e1 = x \/ e2 = x).
+      destruct H as [H|H].
+      * left. exact H.
+      * right. exact H.
+    + rewrite (mk_link_leb_false e1 e2 Hleb).
+      change (e2 = x \/ e1 = x).
+      destruct H as [H|H].
+      * right. exact H.
+      * left. exact H.
+Qed.
+
+(** [In y (map f l)] yields a witness [x] in [l] with [f x = y] (no
+    injectivity of [f] required). *)
+Lemma In_map_witness (A B : Type) (f : A -> B) (l : list A) (y : B) :
+  In y (map f l) -> exists x, In x l /\ f x = y.
+Proof.
+  induction l as [|x xl IH].
+  - intros H. exfalso. exact H.
+  - intros H.
+    destruct H as [Hh|Ht].
+    + exists x. split.
+      * exact (or_introl eq_refl).
+      * exact Hh.
+    + destruct (IH Ht) as [x0 [Hx0 Hfx0]].
+      exists x0. split.
+      * right. exact Hx0.
+      * exact Hfx0.
+Qed.
+
+(** Equality of two canonicalized links determines the endpoint
+    correspondence: the ends either match in order or are swapped. Canonical
+    orientation sorts the two ends, so [mk_link X Y = mk_link X' Y'] means the
+    (multi)set of ends {[X, Y]} equals {[X', Y']}. This case analysis is what
+    lets the well-formedness transfer ([net_iso_pres_wf]) recover the endpoint
+    correspondence under the canonicalized link comparison. *)
+Lemma mk_link_eq_cases (X Y X' Y' : port_ref)
+    (H : mk_link X Y = mk_link X' Y') :
+  (X = X' /\ Y = Y') \/ (X = Y' /\ Y = X').
+Proof.
+  destruct (PortRefOrder.leb X Y) eqn:Hxy.
+  - (* Hxy = true: mk_link X Y = (X, Y) *)
+    destruct (PortRefOrder.leb X' Y') eqn:Hxy'.
+    + (* Hxy' = true: (X, Y) = (X', Y') *)
+      rewrite (mk_link_leb_true X Y Hxy), (mk_link_leb_true X' Y' Hxy') in H.
+      injection H as HXX' HYY'.
+      left. split; assumption.
+    + (* Hxy' = false: (X, Y) = (Y', X') *)
+      rewrite (mk_link_leb_true X Y Hxy), (mk_link_leb_false X' Y' Hxy') in H.
+      injection H as HXY' HYY'.
+      right. split; assumption.
+  - (* Hxy = false: mk_link X Y = (Y, X) *)
+    destruct (PortRefOrder.leb X' Y') eqn:Hxy'.
+    + (* Hxy' = true: (Y, X) = (X', Y') *)
+      rewrite (mk_link_leb_false X Y Hxy), (mk_link_leb_true X' Y' Hxy') in H.
+      injection H as HYX' HXY'.
+      right. split; assumption.
+    + (* Hxy' = false: (Y, X) = (Y', X') *)
+      rewrite (mk_link_leb_false X Y Hxy), (mk_link_leb_false X' Y' Hxy') in H.
+      injection H as HYY' HXX'.
+      left. split; assumption.
 Qed.
 
 (** Changing the relation of a [Sorted.HdRel] / [Sorted.Sorted] proof: if [R]
@@ -853,8 +1023,8 @@ Record net_iso (A : Type) (Ar : A -> nat) (N1 N2 : Net A) := mkNetIso {
     has_agent A N1 a1 -> has_agent A N1 a2
     -> ni_map a1 = ni_map a2 -> a1 = a2;
   ni_links : Permutation
-               (map (fun l => ((ni_map (fst (fst l)), snd (fst l)),
-                               (ni_map (fst (snd l)), snd (snd l))))
+               (map (fun l => mk_link (ni_map (fst (fst l)), snd (fst l))
+                                       (ni_map (fst (snd l)), snd (snd l)))
                    (nt_links N1))
                (nt_links N2)
 }.
@@ -1114,7 +1284,8 @@ Qed.
 (** ** net_iso is an equivalence (on well-formed nets) *)
 
 (** [net_iso] is reflexive. *)
-Lemma net_iso_reflexive (A : Type) (Ar : A -> nat) (N : Net A) :
+Lemma net_iso_reflexive (A : Type) (Ar : A -> nat) (N : Net A)
+      (Hwf : well_formed A Ar N) :
   net_iso A Ar N N.
 Proof.
   refine (mkNetIso (fun a : nat => a) _ _ _).
@@ -1125,16 +1296,22 @@ Proof.
       intros p _. destruct p as [a la]. reflexivity. }
     rewrite Heq. apply Permutation_refl.
   - intros a1 a2 _ _ Heq. simpl in Heq. exact Heq.
-  - change (Permutation (map (fun l : port_ref * port_ref =>
-                              ((fst (fst l), snd (fst l)),
-                               (fst (snd l), snd (snd l))))
-                             (nt_links N)) (nt_links N)).
+  - (* ni_links: Permutation (map L3 (nt_links N)) (nt_links N). N's links are
+        canonical (wf_canonical), so L3 is the identity on them. *)
+    change (Permutation (map (fun l : port_ref * port_ref =>
+                               mk_link (fst (fst l), snd (fst l))
+                                       (fst (snd l), snd (snd l)))
+                             (nt_links N))
+                        (nt_links N)).
     assert (Heq : map (fun l : port_ref * port_ref =>
-                        ((fst (fst l), snd (fst l)),
-                         (fst (snd l), snd (snd l))))
-                   (nt_links N) = nt_links N).
+                       mk_link (fst (fst l), snd (fst l))
+                               (fst (snd l), snd (snd l)))
+                      (nt_links N) = nt_links N).
     { apply map_id_on_elements.
-      intros l _. destruct l as [[a p] [b q]]. reflexivity. }
+      intros l Hl.
+      destruct l as [[a p] [b q]].
+      simpl.
+      exact (mk_link_id_on_canonical _ (wf_canonical Hwf _ Hl)). }
     rewrite Heq. apply Permutation_refl.
 Qed.
 
@@ -1173,14 +1350,32 @@ Proof.
            (net_iso_agent_fwd A Ar N1 N2 H12 a1 Ha1)
            (net_iso_agent_fwd A Ar N1 N2 H12 a2 Ha2)) in Heq.
     exact Heq.
-  - (* ni_links *)
-    change (Permutation (map imgfg (nt_links N1)) (nt_links N3)).
-    assert (Heq : map imgfg (nt_links N1) = map imgg (map imgf (nt_links N1))).
-    { rewrite (map_comp imgg imgf (nt_links N1)).
-      f_equal. }
-    rewrite Heq.
-    apply (Permutation_trans (Permutation_map imgg (ni_links H12))
-                             (ni_links H23)).
+  - (* ni_links: both sides are canonicalized. The composed renaming's
+        canonicalized image [L1] regroups as [Lg o Lf] up to the
+        swap-invariance of canonicalization under renaming
+        ([mk_link_can_rename]), letting us chain [ni_links H12] and
+        [ni_links H23] through [Permutation_map Lg]. *)
+    set (L1 := fun l : (nat * nat) * (nat * nat) =>
+             mk_link (g (f (fst (fst l))), snd (fst l))
+                     (g (f (fst (snd l))), snd (snd l))) .
+    set (Lf := fun l : (nat * nat) * (nat * nat) =>
+             mk_link (f (fst (fst l)), snd (fst l))
+                     (f (fst (snd l)), snd (snd l))) .
+    set (Lg := fun l : (nat * nat) * (nat * nat) =>
+             mk_link (g (fst (fst l)), snd (fst l))
+                     (g (fst (snd l)), snd (snd l))) .
+    change (Permutation (map L1 (nt_links N1)) (nt_links N3)).
+    (* [L1 l = Lg (Lf l)]: [L1 l = Lg (imgf l)] and [Lg (imgf l) = Lg (Lf l)]
+       by swap-invariance of canonicalization under renaming. Both sides equal
+       [map (fun l => Lg (Lf l)) (nt_links N1)]. *)
+    assert (Heq1 : map L1 (nt_links N1) = map Lg (map Lf (nt_links N1))).
+    { transitivity (map (fun l => Lg (Lf l)) (nt_links N1)).
+      - apply map_ext.
+        intros l. apply (mk_link_can_rename g (imgf l)).
+      - symmetry. apply (map_comp Lg Lf (nt_links N1)). }
+    rewrite Heq1.
+    refine (Permutation_trans (Permutation_map Lg (ni_links H12)) _).
+    exact (ni_links H23).
 Qed.
 
 (** [net_iso] is symmetric on well-formed sources: the inverse of the
@@ -1267,13 +1462,43 @@ Proof.
       f_equal.
       + exact H1.
       + exact H2. }
-    change (Permutation (map imgg (nt_links N2)) (nt_links N1)).
-    assert (Hmc : map imgg (map imgf (nt_links N1)) = nt_links N1).
-    { rewrite (map_comp imgg imgf (nt_links N1)).
-      apply map_id_on_elements.
-      intros l Hl. exact (Hcomp l Hl). }
-    rewrite <- Hmc.
-    exact (Permutation_sym (Permutation_map imgg (ni_links H))).
+    set (L3 := fun l : (nat * nat) * (nat * nat) => mk_link (fst l) (snd l)).
+    set (Lf := fun l : (nat * nat) * (nat * nat) =>
+             mk_link (f (fst (fst l)), snd (fst l))
+                     (f (fst (snd l)), snd (snd l))) .
+    set (Lg := fun l : (nat * nat) * (nat * nat) =>
+             mk_link (g (fst (fst l)), snd (fst l))
+                     (g (fst (snd l)), snd (snd l))) .
+    change (Permutation (map Lg (nt_links N2)) (nt_links N1)).
+    refine (Permutation_trans (Permutation_map Lg (Permutation_sym (ni_links H))) _).
+    (* [map Lg (map Lf (nt_links N1)) = map L3 (nt_links N1)]: [g o f] is the
+       identity on N1's links ([Hcomp]), and canonicalization is swap-invariant
+       under renaming ([mk_link_can_rename]). *)
+    assert (Hstep3 : map Lg (map Lf (nt_links N1)) = map L3 (nt_links N1)).
+    { induction (nt_links N1) as [|ll ttl IH].
+      - reflexivity.
+      - simpl.
+        f_equal.
+        + transitivity (Lg (imgf ll)).
+          * symmetry. apply (mk_link_can_rename g (imgf ll)).
+          * change (mk_link (fst (imgg (imgf ll))) (snd (imgg (imgf ll)))
+                      = mk_link (fst ll) (snd ll)).
+            f_equal.
+            ** rewrite (Hcomp ll (or_introl eq_refl)). reflexivity.
+            ** rewrite (Hcomp ll (or_introl eq_refl)). reflexivity.
+        + apply IH.
+          intros l Hl. exact (Hcomp l (or_intror Hl)). }
+    (* [map L3 (nt_links N1) = nt_links N1]: N1's links are canonical. *)
+    assert (Hstep4 : map L3 (nt_links N1) = nt_links N1).
+    { apply map_id_on_elements.
+      intros l Hl.
+      destruct l as [[a p] [b q]].
+      simpl.
+      exact (mk_link_id_on_canonical _ (wf_canonical Hwf _ Hl)). }
+    change (Permutation (map Lg (map Lf (nt_links N1))) (nt_links N1)).
+    rewrite Hstep3.
+    rewrite Hstep4.
+    apply Permutation_refl.
 Qed.
 
 (**************************************************************************)
@@ -1321,10 +1546,10 @@ Definition net_iso_on_wfnet (A : Type) (Ar : A -> nat) (N1 N2 : WfNet A Ar) : Pr
     /\ (forall a1 a2,
          has_agent A (wfn_net N1) a1 -> has_agent A (wfn_net N1) a2
          -> f a1 = f a2 -> a1 = a2)
-    /\ Permutation (map (fun l => ((f (fst (fst l)), snd (fst l)),
-                                   (f (fst (snd l)), snd (snd l))))
+    /\ Permutation (map (fun l => mk_link (f (fst (fst l)), snd (fst l))
+                                     (f (fst (snd l)), snd (snd l)))
                       (nt_links (wfn_net N1)))
-                  (nt_links (wfn_net N2)).
+                      (nt_links (wfn_net N2)).
 
 (** The record form implies the [Prop] form: the witness map is [ni_map]. *)
 Lemma net_iso_to_on_wfnet (A : Type) (Ar : A -> nat) (N1 N2 : WfNet A Ar)
@@ -1348,7 +1573,7 @@ Proof.
   - (* reflexive: the identity map. *)
     intros N.
     apply (net_iso_to_on_wfnet A Ar N N).
-    apply (net_iso_reflexive A Ar (wfn_net N)).
+    apply (net_iso_reflexive A Ar (wfn_net N) (wfn_well_formed N)).
   - (* symmetric: unpack the witness map, rebuild the record, and apply
        [net_iso_symmetric] (which needs the source well-formed). The goal is
        [Prop], so destructing the existential is a legal elimination. *)
@@ -1452,39 +1677,51 @@ Proof.
   set (imgf := fun l : (nat * nat) * (nat * nat) =>
                  ((f (fst (fst l)), snd (fst l)),
                   (f (fst (snd l)), snd (snd l)))).
+  set (Lf := fun l : (nat * nat) * (nat * nat) =>
+           mk_link (f (fst (fst l)), snd (fst l))
+                   (f (fst (snd l)), snd (snd l))) .
   split.
   - (* forward: a link of [N1] ending at (a,p) maps to a link of [N2]
-       ending at (f a, p). *)
-    intro Hpu1.
-    destruct Hpu1 as [l1 [Hl1 Hle1]].
-    exists (imgf l1).
-    split.
-    + apply (Permutation_in _ (ni_links H)).
-      apply (In_map imgf (nt_links N1) l1).
-      exact Hl1.
-    + destruct l1 as [[a1 p1] [b1 q1]].
-      destruct Hle1 as [Hle1|Hle1].
-      * (* fst l1 = (a, p) *)
-        injection Hle1 as Hap Hpp.
-        subst a1 p1.
-        left.
-        reflexivity.
-      * (* snd l1 = (a, p) *)
-        injection Hle1 as Hap Hpp.
-        subst b1 q1.
-        right.
-        reflexivity.
-  - (* backward: a link of [N2] ending at (f a, p) has a unique preimage link
-       of [N1] ending at (a, p). *)
-    intro Hpu2.
-    destruct Hpu2 as [l2 [Hl2 Hle2]].
-    apply (Permutation_in _ (Permutation_sym (ni_links H))) in Hl2.
-    apply In_map_inv in Hl2 as [l1 [Hl1 Hle1]].
-    subst l2.
+        ending at (f a, p). The image is the canonical f-image [Lf l1];
+        [ni_links H] places it among N2's links, and [link_end_mk_link]
+        transfers the end-port property. *)
+     intro Hpu1.
+     destruct Hpu1 as [l1 [Hl1 Hle1]].
+     assert (Hin : In (Lf l1) (nt_links N2)).
+     { apply (Permutation_in _ (ni_links H)).
+       apply (In_map Lf (nt_links N1) l1). exact Hl1. }
+     exists (Lf l1).
+     split.
+     + exact Hin.
+     + apply (proj2 (link_end_mk_link (imgf l1) (f a, p))).
+       destruct l1 as [[a1 p1] [b1 q1]].
+       simpl.
+       destruct Hle1 as [Hle1|Hle1].
+       * injection Hle1 as Hap Hpp. subst a1 p1.
+         left. reflexivity.
+       * injection Hle1 as Hap Hpp. subst b1 q1.
+         right. reflexivity.
+  - (* backward: a link of [N2] ending at (f a, p) has a preimage link of
+        [N1] ending at (a, p). Pull the link back through [ni_links H] to a
+        canonical f-image, then use [link_end_mk_link] and [ni_inj] on the
+        endpoints. *)
+     intro Hpu2.
+     destruct Hpu2 as [l2 [Hl2 Hle2]].
+     assert (Hin : In l2 (map Lf (nt_links N1))).
+     { apply (Permutation_in _ (Permutation_sym (ni_links H))). exact Hl2. }
+     assert (Hex : exists l1, In l1 (nt_links N1) /\ Lf l1 = l2).
+     { apply (In_map_witness _ _ Lf (nt_links N1) l2). exact Hin. }
+     destruct Hex as [l1 [Hl1 Heq1]].
+     assert (Himg : link_end (imgf l1) (f a, p)).
+     { apply (proj1 (link_end_mk_link (imgf l1) (f a, p))).
+       change (link_end (Lf l1) (f a, p)).
+       rewrite Heq1.
+       exact Hle2. }
     destruct l1 as [[a1 p1] [b1 q1]].
-    destruct Hle2 as [Hle2|Hle2].
-    * (* (f a, p) = (f a1, p1) *)
-      injection Hle2 as Hfa Hpa.
+    simpl.
+    destruct Himg as [Himg|Himg].
+    * (* fst (imgf l1) = (f a, p), i.e., (f a1, p1) = (f a, p) *)
+      injection Himg as Hfa Hpa.
       subst p.
       assert (Ha1 : has_agent A N1 a1).
       { destruct (wf_links Hwf a1 b1 p1 q1 Hl1) as [Ha1 _]. exact Ha1. }
@@ -1496,8 +1733,8 @@ Proof.
       + subst a1.
         left.
         reflexivity.
-    * (* (f a, p) = (f b1, q1) *)
-      injection Hle2 as Hfa Hpa.
+    * (* snd (imgf l1) = (f a, p), i.e., (f b1, q1) = (f a, p) *)
+      injection Himg as Hfa Hpa.
       subst p.
       assert (Hb1 : has_agent A N1 b1).
       { destruct (wf_links Hwf a1 b1 p1 q1 Hl1) as [_ [Hb1 _]]. exact Hb1. }
@@ -1570,7 +1807,11 @@ Proof.
   set (imgf := fun l : (nat * nat) * (nat * nat) =>
                  ((f (fst (fst l)), snd (fst l)),
                   (f (fst (snd l)), snd (snd l)))).
-  refine (mkWellFormed A Ar N2 _ _ _ _).
+  set (L3 := fun l : (nat * nat) * (nat * nat) => mk_link (fst l) (snd l)).
+  set (Lf := fun l : (nat * nat) * (nat * nat) =>
+           mk_link (f (fst (fst l)), snd (fst l))
+                   (f (fst (snd l)), snd (snd l))) .
+  refine (mkWellFormed A Ar N2 _ _ _ _ _).
   - (* wf_ids: NoDup (map fst (nt_agents N2)) *)
     assert (Hperm : Permutation (map (fun p : nat * A => f (fst p)) (nt_agents N1))
                                  (map fst (nt_agents N2))).
@@ -1594,56 +1835,87 @@ Proof.
     apply (Permutation_in _ (Permutation_sym (ni_links H))) in Hl.
     apply In_map_inv in Hl as [l [Hl1 Hle]].
     destruct l as [[a1 p1] [b1 q1]].
-    change (((f a1, p1), (f b1, q1)) = (a, p, (b, q))) in Hle.
-    inversion Hle.
     destruct (wf_links Hwf a1 b1 p1 q1 Hl1) as [Ha1 [Hb1 Hbounds]].
-    split.
-    + exact (net_iso_agent_fwd A Ar N1 N2 H a1 Ha1).
-    + split.
-      * exact (net_iso_agent_fwd A Ar N1 N2 H b1 Hb1).
-      * intros la lb Hal Halb.
-        change (agent_label A N2 (ni_map H a1) = Some la) in Hal.
-        change (agent_label A N2 (ni_map H b1) = Some lb) in Halb.
-        assert (Hla : agent_label A N1 a1 = Some la).
-        { rewrite (net_iso_label A Ar N1 N2 H Hwf a1 Ha1) in Hal.
-          exact Hal. }
-        assert (Hlb : agent_label A N1 b1 = Some lb).
-        { rewrite (net_iso_label A Ar N1 N2 H Hwf b1 Hb1) in Halb.
-          exact Halb. }
-        rewrite <- H2, <- H4.
-        exact (Hbounds la lb Hla Hlb).
+    (* Hle : mk_link (f a1, p1) (f b1, q1) = ((a,p),(b,q)): the N2 link is the
+       canonical f-image of an N1 link, so its ends are (f a1,p1) and (f b1,q1)
+       in sorted order. *)
+    change (mk_link (f a1, p1) (f b1, q1) = ((a, p), (b, q))) in Hle.
+    destruct (PortRefOrder.leb (f a1, p1) (f b1, q1)) eqn:Hleb.
+    { (* (f a1,p1) <=? (f b1,q1): mk_link = ((f a1,p1),(f b1,q1)) *)
+      rewrite (mk_link_leb_true (f a1, p1) (f b1, q1) Hleb) in Hle.
+      injection Hle as Hfa Hpa Hfb Hqb.
+      subst a b p q.
+      split.
+      - exact (net_iso_agent_fwd A Ar N1 N2 H a1 Ha1).
+      - split.
+        + exact (net_iso_agent_fwd A Ar N1 N2 H b1 Hb1).
+        + intros la lb Hal Halb.
+          change (agent_label A N2 (ni_map H a1) = Some la) in Hal.
+          change (agent_label A N2 (ni_map H b1) = Some lb) in Halb.
+          assert (Hla : agent_label A N1 a1 = Some la).
+          { rewrite (net_iso_label A Ar N1 N2 H Hwf a1 Ha1) in Hal. exact Hal. }
+          assert (Hlb : agent_label A N1 b1 = Some lb).
+          { rewrite (net_iso_label A Ar N1 N2 H Hwf b1 Hb1) in Halb. exact Halb. }
+          exact (Hbounds la lb Hla Hlb).
+    }
+    { (* (f a1,p1) >? (f b1,q1): mk_link = ((f b1,q1),(f a1,p1)) *)
+      rewrite (mk_link_leb_false (f a1, p1) (f b1, q1) Hleb) in Hle.
+      injection Hle as Hfb Hqa Hfa Hpb.
+      subst a b p q.
+      split.
+      - exact (net_iso_agent_fwd A Ar N1 N2 H b1 Hb1).
+      - split.
+        + exact (net_iso_agent_fwd A Ar N1 N2 H a1 Ha1).
+        + intros la lb Hal Halb.
+          change (agent_label A N2 (ni_map H b1) = Some la) in Hal.
+          change (agent_label A N2 (ni_map H a1) = Some lb) in Halb.
+          assert (Hlb : agent_label A N1 b1 = Some la).
+          { rewrite (net_iso_label A Ar N1 N2 H Hwf b1 Hb1) in Hal. exact Hal. }
+          assert (Hla : agent_label A N1 a1 = Some lb).
+          { rewrite (net_iso_label A Ar N1 N2 H Hwf a1 Ha1) in Halb. exact Halb. }
+          destruct (Hbounds lb la Hla Hlb) as [Hp Hq].
+          split.
+          * exact Hq.
+          * exact Hp.
+    }
   - (* wf_ports *)
     intros pr l1 l2 Hl1 Hl2 Hneq.
     intro Hcontra.
     destruct Hcontra as [Hl1pr Hl2pr].
     apply (Permutation_in _ (Permutation_sym (ni_links H))) in Hl1.
     apply (Permutation_in _ (Permutation_sym (ni_links H))) in Hl2.
-    apply In_map_inv in Hl1 as [l1' [Hl1' Hle1]].
-    apply In_map_inv in Hl2 as [l2' [Hl2' Hle2]].
-    destruct l1' as [[a1 p1] [b1 q1]].
-    destruct l2' as [[a2 p2] [b2 q2]].
+    apply In_map_inv in Hl1 as [m1 [Hm1 Hle1]].
+    apply In_map_inv in Hl2 as [m2 [Hm2 Hle2]].
+    destruct m1 as [[a1 p1] [b1 q1]].
+    destruct m2 as [[a2 p2] [b2 q2]].
+    simpl in Hle1, Hle2.
     subst l1 l2.
     assert (Ha1 : has_agent A N1 a1).
-    { exact (proj1 (wf_link_agents A Ar N1 Hwf a1 b1 p1 q1 Hl1')). }
+    { exact (proj1 (wf_link_agents A Ar N1 Hwf a1 b1 p1 q1 Hm1)). }
     assert (Hb1 : has_agent A N1 b1).
-    { exact (proj2 (wf_link_agents A Ar N1 Hwf a1 b1 p1 q1 Hl1')). }
+    { exact (proj2 (wf_link_agents A Ar N1 Hwf a1 b1 p1 q1 Hm1)). }
     assert (Ha2 : has_agent A N1 a2).
-    { exact (proj1 (wf_link_agents A Ar N1 Hwf a2 b2 p2 q2 Hl2')). }
+    { exact (proj1 (wf_link_agents A Ar N1 Hwf a2 b2 p2 q2 Hm2)). }
     assert (Hb2 : has_agent A N1 b2).
-    { exact (proj2 (wf_link_agents A Ar N1 Hwf a2 b2 p2 q2 Hl2')). }
+    { exact (proj2 (wf_link_agents A Ar N1 Hwf a2 b2 p2 q2 Hm2)). }
     assert (Hneq' : ((a1, p1), (b1, q1)) <> ((a2, p2), (b2, q2))).
     { intro Heq.
+      injection Heq as Ha1' Hp1' Hb1' Hq1'.
+      subst a1 p1 b1 q1.
       exfalso.
       apply Hneq.
-      change (imgf ((a1, p1), (b1, q1)) = imgf ((a2, p2), (b2, q2))).
-      f_equal.
-      exact Heq. }
-    destruct Hl1pr as [Hl1pr|Hl1pr]; destruct Hl2pr as [Hl2pr|Hl2pr].
+      reflexivity. }
+    (* Each N2 link is a canonical mk_link, so its ends are the two f-images. *)
+    assert (Hl1pr' : link_end ((f a1, p1), (f b1, q1)) pr).
+    { apply (proj1 (link_end_mk_link ((f a1, p1), (f b1, q1)) pr)). exact Hl1pr. }
+    assert (Hl2pr' : link_end ((f a2, p2), (f b2, q2)) pr).
+    { apply (proj1 (link_end_mk_link ((f a2, p2), (f b2, q2)) pr)). exact Hl2pr. }
+    destruct Hl1pr' as [Hl1pr'|Hl1pr']; destruct Hl2pr' as [Hl2pr'|Hl2pr'].
     + (* pr = (f a1, p1) = (f a2, p2) *)
-      change ((f a1, p1) = pr) in Hl1pr.
-      change ((f a2, p2) = pr) in Hl2pr.
       assert (Heq : (f a1, p1) = (f a2, p2)).
-      { rewrite Hl1pr, <- Hl2pr. reflexivity. }
+      { transitivity pr.
+        - exact Hl1pr'.
+        - symmetry. exact Hl2pr'. }
       injection Heq as Hfa Hpa.
       subst p2.
       assert (Heq' : a1 = a2).
@@ -1651,13 +1923,13 @@ Proof.
       subst a2.
       exfalso.
       apply (wf_ports Hwf (a1, p1) ((a1, p1), (b1, q1)) ((a1, p1), (b2, q2))
-                      Hl1' Hl2' Hneq').
+                      Hm1 Hm2 Hneq').
       split; [left; reflexivity | left; reflexivity].
     + (* pr = (f a1, p1) = (f b2, q2) *)
-      change ((f a1, p1) = pr) in Hl1pr.
-      change ((f b2, q2) = pr) in Hl2pr.
       assert (Heq : (f a1, p1) = (f b2, q2)).
-      { rewrite Hl1pr, <- Hl2pr. reflexivity. }
+      { transitivity pr.
+        - exact Hl1pr'.
+        - symmetry. exact Hl2pr'. }
       injection Heq as Hfa Hpa.
       subst q2.
       assert (Heq' : a1 = b2).
@@ -1665,57 +1937,89 @@ Proof.
       subst b2.
       exfalso.
       apply (wf_ports Hwf (a1, p1) ((a1, p1), (b1, q1)) ((a2, p2), (a1, p1))
-                      Hl1' Hl2' Hneq').
+                      Hm1 Hm2 Hneq').
       split; [left; reflexivity | right; reflexivity].
     + (* pr = (f b1, q1) = (f a2, p2) *)
-      change ((f b1, q1) = pr) in Hl1pr.
-      change ((f a2, p2) = pr) in Hl2pr.
       assert (Heq : (f b1, q1) = (f a2, p2)).
-      { rewrite Hl1pr, <- Hl2pr. reflexivity. }
-      injection Heq as Hfa Hqa.
+      { transitivity pr.
+        - exact Hl1pr'.
+        - symmetry. exact Hl2pr'. }
+      injection Heq as Hfb Hqa.
       subst p2.
       assert (Heq' : b1 = a2).
-      { exact (ni_inj H b1 a2 Hb1 Ha2 Hfa). }
+      { exact (ni_inj H b1 a2 Hb1 Ha2 Hfb). }
       subst a2.
       exfalso.
       apply (wf_ports Hwf (b1, q1) ((a1, p1), (b1, q1)) ((b1, q1), (b2, q2))
-                      Hl1' Hl2' Hneq').
+                      Hm1 Hm2 Hneq').
       split; [right; reflexivity | left; reflexivity].
     + (* pr = (f b1, q1) = (f b2, q2) *)
-      change ((f b1, q1) = pr) in Hl1pr.
-      change ((f b2, q2) = pr) in Hl2pr.
       assert (Heq : (f b1, q1) = (f b2, q2)).
-      { rewrite Hl1pr, <- Hl2pr. reflexivity. }
-      injection Heq as Hfa Hqa.
+      { transitivity pr.
+        - exact Hl1pr'.
+        - symmetry. exact Hl2pr'. }
+      injection Heq as Hfb Hqa.
       subst q2.
       assert (Heq' : b1 = b2).
-      { exact (ni_inj H b1 b2 Hb1 Hb2 Hfa). }
+      { exact (ni_inj H b1 b2 Hb1 Hb2 Hfb). }
       subst b2.
       exfalso.
       apply (wf_ports Hwf (b1, q1) ((a1, p1), (b1, q1)) ((a2, p2), (b1, q1))
-                      Hl1' Hl2' Hneq').
+                      Hm1 Hm2 Hneq').
       split; [right; reflexivity | right; reflexivity].
+  - (* wf_canonical: every N2 link is in canonical form. Each N2 link is the
+        canonical f-image of an N1 link (by ni_links), hence a mk_link. *)
+    intros l Hl.
+    apply (Permutation_in _ (Permutation_sym (ni_links H))) in Hl.
+    apply In_map_inv in Hl as [m [Hm Hle]].
+    destruct m as [[a1 p1] [b1 q1]].
+    simpl in Hle.
+    subst l.
+    symmetry.
+    exact (mk_link_idempotent (f a1, p1) (f b1, q1)).
   - (* wf_ends *)
     intros l Hl.
     intro Heq.
     apply (Permutation_in _ (Permutation_sym (ni_links H))) in Hl.
     apply In_map_inv in Hl as [l1 [Hl1 Hle]].
     destruct l1 as [[a1 p1] [b1 q1]].
+    simpl in Hle.
     subst l.
-    injection Heq as Hfa Hpa.
+    change (fst (mk_link (f a1, p1) (f b1, q1))
+           = snd (mk_link (f a1, p1) (f b1, q1))) in Heq.
     assert (Ha1 : has_agent A N1 a1).
     { exact (proj1 (wf_link_agents A Ar N1 Hwf a1 b1 p1 q1 Hl1)). }
     assert (Hb1 : has_agent A N1 b1).
     { exact (proj2 (wf_link_agents A Ar N1 Hwf a1 b1 p1 q1 Hl1)). }
-    assert (Heq1 : a1 = b1).
-    { exact (ni_inj H a1 b1 Ha1 Hb1 Hfa). }
-    assert (Hends : (a1, p1) = (b1, q1)).
-    { f_equal.
-      + exact Heq1.
-      + exact Hpa. }
-    exfalso.
-    apply (wf_ends Hwf ((a1, p1), (b1, q1)) Hl1).
-    exact Hends.
+    (* Heq : the two ends of the canonical link mk_link (f a1,p1) (f b1,q1)
+       coincide, so the two f-images coincide. *)
+    destruct (PortRefOrder.leb (f a1, p1) (f b1, q1)) eqn:Hleb.
+    { rewrite (mk_link_leb_true (f a1, p1) (f b1, q1) Hleb) in Heq.
+      simpl in Heq.
+      injection Heq as Hfa Hpa.
+      assert (Heq1 : a1 = b1).
+      { exact (ni_inj H a1 b1 Ha1 Hb1 Hfa). }
+      assert (Hends : (a1, p1) = (b1, q1)).
+      { f_equal.
+        + exact Heq1.
+        + exact Hpa. }
+      exfalso.
+      apply (wf_ends Hwf ((a1, p1), (b1, q1)) Hl1).
+      exact Hends.
+    }
+    { rewrite (mk_link_leb_false (f a1, p1) (f b1, q1) Hleb) in Heq.
+      simpl in Heq.
+      injection Heq as Hfb Hqa.
+      assert (Heq1 : b1 = a1).
+      { exact (ni_inj H b1 a1 Hb1 Ha1 Hfb). }
+      assert (Hends : (a1, p1) = (b1, q1)).
+      { f_equal.
+        + symmetry. exact Heq1.
+        + symmetry. exact Hqa. }
+      exfalso.
+      apply (wf_ends Hwf ((a1, p1), (b1, q1)) Hl1).
+      exact Hends.
+    }
 Qed.
 
 (** [net_iso] preserves active pairs: if [a] and [b] form an active pair in
@@ -1729,9 +2033,9 @@ Lemma net_iso_pres_active_pair (A : Type) (Ar : A -> nat) (N1 N2 : Net A)
   is_active_pair A Ar N1 a b -> is_active_pair A Ar N2 (ni_map H a) (ni_map H b).
 Proof.
   set (f := ni_map H).
-  set (imgf := fun l : (nat * nat) * (nat * nat) =>
-                 ((f (fst (fst l)), snd (fst l)),
-                  (f (fst (snd l)), snd (snd l)))).
+  set (Lf := fun l : (nat * nat) * (nat * nat) =>
+           mk_link (f (fst (fst l)), snd (fst l))
+                   (f (fst (snd l)), snd (snd l))) .
   intro Hap.
   destruct Hap as [Hneq [Haa [Hba Hablink]]].
   unfold is_active_pair.
@@ -1742,16 +2046,26 @@ Proof.
     exact (ni_inj H a b Haa Hba Heq).
   - exact (net_iso_agent_fwd A Ar N1 N2 H a Haa).
   - exact (net_iso_agent_fwd A Ar N1 N2 H b Hba).
-  - (* the link (a,0)-(b,0) of [N1] maps to the link (f a,0)-(f b,0) of [N2]. *)
+  - (* the link (a,0)-(b,0) of [N1] maps to the link (f a,0)-(f b,0) of [N2]:
+        its canonical image is mk_link (f a,0) (f b,0), which is one of the two
+        orientations. *)
     destruct Hablink as [Hl|Hl].
-    + left.
-      apply (Permutation_in _ (ni_links H)).
-      apply (In_map imgf (nt_links N1) ((a, 0), (b, 0))).
-      exact Hl.
-    + right.
-      apply (Permutation_in _ (ni_links H)).
-      apply (In_map imgf (nt_links N1) ((b, 0), (a, 0))).
-      exact Hl.
+    + assert (Hin : In (mk_link (f a, 0) (f b, 0)) (nt_links N2)).
+      { apply (Permutation_in _ (ni_links H)).
+        apply (In_map Lf (nt_links N1) ((a, 0), (b, 0))). exact Hl. }
+      destruct (PortRefOrder.leb (f a, 0) (f b, 0)) eqn:Hleb.
+      { rewrite (mk_link_leb_true (f a, 0) (f b, 0) Hleb) in Hin.
+        left. exact Hin. }
+      { rewrite (mk_link_leb_false (f a, 0) (f b, 0) Hleb) in Hin.
+        right. exact Hin. }
+    + assert (Hin : In (mk_link (f b, 0) (f a, 0)) (nt_links N2)).
+      { apply (Permutation_in _ (ni_links H)).
+        apply (In_map Lf (nt_links N1) ((b, 0), (a, 0))). exact Hl. }
+      destruct (PortRefOrder.leb (f b, 0) (f a, 0)) eqn:Hleb.
+      { rewrite (mk_link_leb_true (f b, 0) (f a, 0) Hleb) in Hin.
+        right. exact Hin. }
+      { rewrite (mk_link_leb_false (f b, 0) (f a, 0) Hleb) in Hin.
+        left. exact Hin. }
 Qed.
 
 (** [net_iso] preserves the interface: the free ports of [N1], with their agent
