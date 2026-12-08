@@ -385,6 +385,89 @@ Proof.
   exact (PortRefOrder.leb_rel a1 p1 a2 p2).
 Qed.
 
+(** [mk_link e1 e2] is the canonical orientation of the (unordered) link
+    joining [e1] and [e2]: the pair sorted in [port_ref_le] order. Giving wire
+    links this canonical orientation identifies the two splice orders that
+    materialize the same physical wire in opposite directions. *)
+Definition mk_link (e1 e2 : port_ref) : port_ref * port_ref :=
+  if PortRefOrder.leb e1 e2 then (e1, e2) else (e2, e1).
+
+(** [mk_link e1 e2] is sorted: its first end precedes its second. *)
+Lemma mk_link_sorted (e1 e2 : port_ref) :
+  port_ref_le (fst (mk_link e1 e2)) (snd (mk_link e1 e2)).
+Proof.
+  unfold mk_link.
+  destruct (PortRefOrder.leb e1 e2) eqn:H.
+  - change (port_ref_le e1 e2).
+    apply (proj1 (port_ref_leb_spec e1 e2)). exact H.
+  - change (port_ref_le e2 e1).
+    apply (proj1 (port_ref_leb_spec e2 e1)).
+    destruct (PortRefOrder.leb_total e1 e2) as [Ht|Ht].
+    + exfalso. rewrite Ht in H. discriminate H.
+    + exact Ht.
+Qed.
+
+(** [mk_link e1 e2] is a link whose two ends are exactly [e1] and [e2]. *)
+Lemma mk_link_ends (e1 e2 : port_ref) :
+  link_end (mk_link e1 e2) e1 /\ link_end (mk_link e1 e2) e2.
+Proof.
+  unfold mk_link, link_end.
+  destruct (PortRefOrder.leb e1 e2) eqn:H.
+  - split.
+    + left. reflexivity.
+    + right. reflexivity.
+  - split.
+    + right. reflexivity.
+    + left. reflexivity.
+Qed.
+
+(** An endpoint of [mk_link e1 e2] is one of [e1] or [e2] (the canonical
+    orientation does not change the set of ends). *)
+Lemma mk_link_end_cases (e1 e2 e : port_ref) :
+  link_end (mk_link e1 e2) e -> e = e1 \/ e = e2.
+Proof.
+  unfold mk_link, link_end.
+  destruct (PortRefOrder.leb e1 e2) eqn:H.
+  - intros He. destruct He as [He|He].
+    + left. symmetry. exact He.
+    + right. symmetry. exact He.
+  - intros He. destruct He as [He|He].
+    + right. symmetry. exact He.
+    + left. symmetry. exact He.
+Qed.
+
+(** [mk_link] is symmetric: the canonical orientation does not depend on the
+    order in which the two ends are given. *)
+Lemma mk_link_comm (e1 e2 : port_ref) : mk_link e1 e2 = mk_link e2 e1.
+Proof.
+  unfold mk_link.
+  destruct e1 as [a1 p1]. destruct e2 as [a2 p2].
+  destruct (PortRefOrder.leb (a1, p1) (a2, p2)) eqn:H1.
+  { destruct (PortRefOrder.leb (a2, p2) (a1, p1)) eqn:H2.
+    { (* both directions hold: the ends coincide *)
+      assert (Hle1 : a1 < a2 \/ (a1 = a2 /\ p1 <= p2)).
+      { apply (proj1 (port_ref_leb_spec (a1, p1) (a2, p2))). exact H1. }
+      assert (Hle2 : a2 < a1 \/ (a2 = a1 /\ p2 <= p1)).
+      { apply (proj1 (port_ref_leb_spec (a2, p2) (a1, p1))). exact H2. }
+      destruct Hle1 as [Hlt1|[Heq1 Hle1']].
+      { destruct Hle2 as [Hlt2|[Heq2 Hle2']].
+        { lia. }
+        { subst a2. lia. } }
+      { subst a2.
+        destruct Hle2 as [Hlt2|[Heq2 Hle2']].
+        { lia. }
+        { assert (Hpeq : p1 = p2). { lia. }
+          subst p2. simpl. reflexivity. } } }
+    { simpl. reflexivity. } }
+  { destruct (PortRefOrder.leb (a2, p2) (a1, p1)) eqn:H2.
+    { simpl. reflexivity. }
+    { (* neither direction holds: contradicts totality *)
+      exfalso.
+      destruct (PortRefOrder.leb_total (a1, p1) (a2, p2)) as [Ht|Ht].
+      { rewrite H1 in Ht. discriminate Ht. }
+      { rewrite H2 in Ht. discriminate Ht. } } }
+Qed.
+
 (** Changing the relation of a [Sorted.HdRel] / [Sorted.Sorted] proof: if [R]
     and [R'] agree pointwise, a list that is [R]-sorted is also [R']-sorted.
     This moves the sortedness certificate from the boolean order

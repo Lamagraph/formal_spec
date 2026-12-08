@@ -26,6 +26,8 @@ secondary, gap-filling entries.
 - **`simpl` went too far / want to undo it** — `fold t` restores the folded term; prefer `cbn`/`cbv` for controlled reduction.
 - **`apply` loops or picks the wrong candidate** — constrain the type: `apply (t : T)`, or use `exact`/`now` when the term is exactly the goal.
 - **Goal is `False` with contradictory hypotheses** — `contradiction` (or `discriminate` for constructor equalities).
+- **`[x; y]` list literals are a syntax error in Rocq 9.3** — the `[...]` literal notation is gone; write `x :: y :: nil` (and `::` needs `list_scope`, opened by `Require Import Stdlib.Lists.List`). Symptom: `Syntax error: '.' expected after [gallina]` pointing at the `[`.
+- **`*` is nat multiplication by default in Rocq 9.3, not the product type** — `nat * nat` fails with `The term "nat" has type "Set" while it is expected to have type "nat"`. The product needs `type_scope` (`Open Scope type_scope.`) or `prod A B`. `Net.v` opens `type_scope`; `Rewrite.v` does not (it opens `nat_scope`), so in `Rewrite.v` write `prod` or rely on `port_ref`/existing pairs.
 
 ## (b) Core tactics (one line each)
 
