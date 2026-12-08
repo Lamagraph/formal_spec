@@ -9692,6 +9692,11 @@ Section Commutation.
     ((comm_map sc_M sc_M1 sc_M2 (fst (fst l)), snd (fst l)),
      (comm_map sc_M sc_M1 sc_M2 (fst (snd l)), snd (snd l))).
 
+  (* Rename both endpoints of a link by [comm_map] and re-canonicalize: this is
+     exactly the [ni_links] renaming applied to a link of [sc_N12]. *)
+  Local Definition canon_rename (l : port_ref * port_ref) : port_ref * port_ref :=
+    mk_link (fst (cm_pair_link l)) (snd (cm_pair_link l)).
+
   (* The four rewire maps (by [r1] or [r2], relative to [N], [sc_N1], or [sc_N2]). *)
   Local Definition rw1  (l : port_ref * port_ref) : port_ref * port_ref := rewire_link A Ar N a b r1 l.
   Local Definition rw2' (l : port_ref * port_ref) : port_ref * port_ref := rewire_link A Ar N c d r2 l.
@@ -12487,6 +12492,115 @@ Section Commutation.
      options under consideration (fix the model / restrict the domain / descope).
      The supporting block lemmas above remain, for reuse once the model is fixed
      or restricted. *)
+
+  (* [canon_rename] commutes with [mk_link]: renaming both endpoints and
+     re-canonicalizing is the same as canonicalizing the renamed endpoints. *)
+  Local Lemma canon_rename_mk_link (e1 e2 : port_ref) :
+    canon_rename (mk_link e1 e2)
+      = mk_link (comm_map sc_M sc_M1 sc_M2 (fst e1), snd e1)
+                (comm_map sc_M sc_M1 sc_M2 (fst e2), snd e2).
+  Proof.
+    unfold canon_rename, cm_pair_link.
+    destruct (PortRefOrder.leb e1 e2) eqn:Hleb.
+    - assert (Hml : mk_link e1 e2 = (e1, e2)).
+      { unfold mk_link. rewrite Hleb. simpl. reflexivity. }
+      rewrite Hml.
+      simpl.
+      reflexivity.
+    - assert (Hml : mk_link e1 e2 = (e2, e1)).
+      { unfold mk_link. rewrite Hleb. simpl. reflexivity. }
+      rewrite Hml.
+      simpl.
+      rewrite (mk_link_comm (comm_map sc_M sc_M1 sc_M2 (fst e2), snd e2)
+                            (comm_map sc_M sc_M1 sc_M2 (fst e1), snd e1)).
+      reflexivity.
+  Qed.
+
+  (* The kept-links block: a kept link, rewired by [r1] then [r2] and renamed
+     (canonicalized), equals the same kept link rewired by [r2] then [r1]. This
+     is [sc_crux] plus the [mk_link]-commutation of [canon_rename]. *)
+  Local Lemma canon_kept (l : port_ref * port_ref) (Hl : In l Lk12) :
+    canon_rename (crw2 (rw1 l)) = crw1' (rw2' l).
+  Proof.
+    unfold crw2, crw1'.
+    set (e1 := fst (rw2 (rw1 l))).
+    set (e2 := snd (rw2 (rw1 l))).
+    change (canon_rename (mk_link e1 e2) = mk_link (fst (rw1' (rw2' l))) (snd (rw1' (rw2' l)))).
+    rewrite (canon_rename_mk_link e1 e2).
+    assert (H1 : (comm_map sc_M sc_M1 sc_M2 (fst e1), snd e1) = fst (cm_pair_link (rw2 (rw1 l)))).
+    { unfold cm_pair_link, e1. simpl. reflexivity. }
+    assert (H2 : (comm_map sc_M sc_M1 sc_M2 (fst e2), snd e2) = snd (cm_pair_link (rw2 (rw1 l)))).
+    { unfold cm_pair_link, e2. simpl. reflexivity. }
+    rewrite H1, H2.
+    assert (Hcrux : cm_pair_link (rw2 (rw1 l)) = rw1' (rw2' l)).
+    { exact (sc_crux l Hl). }
+    rewrite Hcrux.
+    reflexivity.
+  Qed.
+
+  (* The [r1] fresh-links block: [canon_rename] carries the [r1] fresh links
+     (freshened rel. [N]) to the [r1] fresh links freshened rel. [sc_N2]. This
+     is [map_cm_fl1] lifted through [mk_link]. *)
+  Local Lemma canon_cfl1 : map canon_rename cfl1 = cfl1p.
+  Proof.
+    unfold cfl1, cfl1p.
+    rewrite map_map.
+    apply map_ptw_link.
+    intros l Hl.
+    destruct l as [[x u] [y v]].
+    set (e1 := freshen_pr A N (x, u)).
+    set (e2 := freshen_pr A N (y, v)).
+    change (canon_rename (mk_link e1 e2)
+           = mk_link (freshen_pr A sc_N2 (x, u)) (freshen_pr A sc_N2 (y, v))).
+    rewrite (canon_rename_mk_link e1 e2).
+    assert (H1 : comm_map sc_M sc_M1 sc_M2 (fst e1) = fst (freshen_pr A sc_N2 (x, u))).
+    { unfold e1, freshen_pr.
+      simpl.
+      assert (Hx : In x (map fst (nt_agents (ru_rhs r1)))).
+      { apply (proj1 (has_agent_In A (ru_rhs r1) x)).
+        exact (proj1 (wf_links Hr1 x y u v Hl)). }
+      exact (cm_fresh1 x Hx). }
+    assert (H2 : comm_map sc_M sc_M1 sc_M2 (fst e2) = fst (freshen_pr A sc_N2 (y, v))).
+    { unfold e2, freshen_pr.
+      simpl.
+      assert (Hy : In y (map fst (nt_agents (ru_rhs r1)))).
+      { apply (proj1 (has_agent_In A (ru_rhs r1) y)).
+        exact (proj1 (proj2 (wf_links Hr1 x y u v Hl))). }
+      exact (cm_fresh1 y Hy). }
+    rewrite H1, H2.
+    unfold e1, e2, freshen_pr.
+    simpl.
+    reflexivity.
+  Qed.
+
+  (* The [r2] fresh-links block: [canon_rename] carries the [r2] fresh links
+     (freshened rel. [sc_N1]) back to the [r2] fresh links freshened rel. [N].
+     This is [map_cm_fl2p] lifted through [mk_link]. *)
+  Local Lemma canon_cfl2p : map canon_rename cfl2p = cfl2.
+  Proof.
+    unfold cfl2p, cfl2.
+    rewrite map_map.
+    apply map_ptw_link.
+    intros l Hl.
+    destruct l as [[x u] [y v]].
+    set (e1 := freshen_pr A sc_N1 (x, u)).
+    set (e2 := freshen_pr A sc_N1 (y, v)).
+    change (canon_rename (mk_link e1 e2)
+           = mk_link (freshen_pr A N (x, u)) (freshen_pr A N (y, v))).
+    rewrite (canon_rename_mk_link e1 e2).
+    assert (H1 : comm_map sc_M sc_M1 sc_M2 (fst e1) = fst (freshen_pr A N (x, u))).
+    { unfold e1, freshen_pr.
+      simpl.
+      exact (cm_fresh2p x). }
+    assert (H2 : comm_map sc_M sc_M1 sc_M2 (fst e2) = fst (freshen_pr A N (y, v))).
+    { unfold e2, freshen_pr.
+      simpl.
+      exact (cm_fresh2p y). }
+    rewrite H1, H2.
+    unfold e1, e2, freshen_pr.
+    simpl.
+    reflexivity.
+  Qed.
 
   End Commutation.
 
