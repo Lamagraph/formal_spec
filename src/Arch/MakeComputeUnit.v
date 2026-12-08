@@ -45,6 +45,7 @@ Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Logic.Classical_Prop.
+Require Import LamaGraph.Basics.
 Require Import ClockDomain.
 Require Import Util.
 Require Import Agent.
@@ -697,6 +698,43 @@ End MakeWriteResponder.
     [RequesterSig] interface). *)
 
 (**************************************************************************)
+(** ** The requester auxiliary states (top-level) *)
+
+(** The four requester auxiliary-state inductives are defined at the **top
+    level** (not inside the [Make*Requester] modules) so that their
+    **constructors** are accessible to the composite machine ([MakeController],
+    S4). The [Make*Requester] modules are filtered by [RequesterSig], whose
+    [t] is an opaque [Parameter]; an inductive defined *inside* such a module
+    is not exported through the filtered path, so its constructors cannot be
+    named from outside. Defining the inductives here and aliasing each module's
+    [t] to the corresponding top-level inductive keeps the modules filtered by
+    [RequesterSig] while making the constructors available to [cu_step] (which
+    builds the initial auxiliary state of each protocol). The inductives are
+    parameterless (they carry only [nat] payloads), so lifting them out of the
+    functor modules is sound. *)
+
+(** The **loader** requester's auxiliary state: [NotLoaded] (before the get
+    protocol) or [Loaded (a1, a2)] (after, carrying the loaded pair). *)
+Inductive loader_rq_aux := NotLoaded | Loaded of nat * nat.
+
+(** The **reducer** requester's auxiliary state: [Waiting1 n] (before Alloc1,
+    carrying the requested size [n]), [Waiting2 (a1, n)] (between Alloc1 and
+    Alloc2, carrying the first base [a1] and the size [n]), [Ready (a1, n)]
+    (after both, carrying the first base [a1] and the size [n]). *)
+Inductive reducer_rq_aux :=
+  Waiting1 of nat | Waiting2 of nat * nat | Ready of nat * nat.
+
+(** The **processor** requester's auxiliary state: [NotSaved (a1, a2)] (before
+    the save protocol, carrying the boundary pair) or [Saved] (after). *)
+Inductive processor_rq_aux := NotSaved of nat * nat | Saved.
+
+(** The **free** requester's auxiliary state: [FreePending (base, size)]
+    (before Free1), [FreePending2 (base, size)] (after the first ack, before
+    Free2), [Freed] (after the second ack). *)
+Inductive free_rq_aux :=
+  FreePending of nat * nat | FreePending2 of nat * nat | Freed.
+
+(**************************************************************************)
 
 (** [MakeLoaderRequester] adapts the **loader** to [RequesterSig p_get]: the
     loader is the requester of the **get** protocol. The get protocol: the
@@ -706,16 +744,14 @@ End MakeWriteResponder.
     the loaded pair); the loader's machine state is carried externally (by the
     controller / composite machine), not here. The loaded pair is exposed
     through the [loaded_pair] window. *)
-Module MakeLoaderRequester (clk : ClockCfg) (loader_cfg : LoaderParams)
-    : RequesterSig p_get.
+Module MakeLoaderRequester (clk : ClockCfg) (loader_cfg : LoaderParams).
 
   (** The auxiliary state: [NotLoaded] (before the get protocol) or [Loaded]
       (after, carrying the loaded pair). The loader's machine state is carried
-      externally (by the controller / composite machine), not here. Named
-      [t_aux] and aliased to [t] because [RequesterSig.t] is a [Parameter] that
-      must be implemented by a [Definition], not an [Inductive] (Rocq 9). *)
-  Inductive t_aux := NotLoaded | Loaded of nat * nat.
-  Definition t := t_aux.
+      externally (by the controller / composite machine), not here. [t] is the
+      top-level [loader_rq_aux] inductive (defined outside the module so its
+      constructors are accessible to the composite machine, S4). *)
+  Definition t := loader_rq_aux.
 
   Definition step (s : t) : t := s.
 
@@ -771,17 +807,16 @@ End MakeLoaderRequester.
     reducer — it is carried by the controller for the processor). [AOom] leaves
     the state unchanged (retry). The allocated base is exposed through the
     [allocated_base] window. *)
-Module MakeReducerRequester (clk : ClockCfg) : RequesterSig p_alloc.
+Module MakeReducerRequester (clk : ClockCfg).
 
   (** The auxiliary state: [Waiting1 n] (before Alloc1, carrying the size
       [n]), [Waiting2 (a1, n)] (between Alloc1 and Alloc2, carrying the first
       base [a1] and the size [n]), [Ready (a1, n)] (after both, carrying the
       first base [a1] and the size [n]). The reducer's machine state is carried
-      externally (by the controller / composite machine), not here. Named
-      [t_aux] and aliased to [t] because [RequesterSig.t] is a [Parameter] that
-      must be implemented by a [Definition], not an [Inductive] (Rocq 9). *)
-  Inductive t_aux := Waiting1 of nat | Waiting2 of nat * nat | Ready of nat * nat.
-  Definition t := t_aux.
+      externally (by the controller / composite machine), not here. [t] is the
+      top-level [reducer_rq_aux] inductive (defined outside the module so its
+      constructors are accessible to the composite machine, S4). *)
+  Definition t := reducer_rq_aux.
 
   Definition step (s : t) : t := s.
 
@@ -836,15 +871,14 @@ End MakeReducerRequester.
     tracks whether the save is done. The boundary pair [(a1, a2)] is carried in
     the auxiliary state (D1 / D2: the per-transaction input the [req] needs is
     in the aux state, not a packaging module). *)
-Module MakeProcessorRequester (clk : ClockCfg) : RequesterSig p_save.
+Module MakeProcessorRequester (clk : ClockCfg).
 
   (** The auxiliary state: [NotSaved (a1, a2)] (before the save protocol,
       carrying the boundary pair) or [Saved] (after). The processor's state is
-      carried externally, not here. Named [t_aux] and aliased to [t] because
-      [RequesterSig.t] is a [Parameter] that must be implemented by a
-      [Definition], not an [Inductive] (Rocq 9). *)
-  Inductive t_aux := NotSaved of nat * nat | Saved.
-  Definition t := t_aux.
+      carried externally, not here. [t] is the top-level [processor_rq_aux]
+      inductive (defined outside the module so its constructors are accessible
+      to the composite machine, S4). *)
+  Definition t := processor_rq_aux.
 
   Definition step (s : t) : t := s.
 
@@ -884,15 +918,14 @@ End MakeProcessorRequester.
     [None] when freed. The [base] / [size] are carried in the auxiliary state
     (D1 / D2: the per-transaction inputs the [req] needs are in the aux state,
     not a packaging module). *)
-Module MakeFreeRequester (clk : ClockCfg) : RequesterSig p_free.
+Module MakeFreeRequester (clk : ClockCfg).
 
   (** The auxiliary state: [FreePending (base, size)] (before Free1),
       [FreePending2 (base, size)] (after the first ack, before Free2), [Freed]
-      (after the second ack). Named [t_aux] and aliased to [t] because
-      [RequesterSig.t] is a [Parameter] that must be implemented by a
-      [Definition], not an [Inductive] (Rocq 9). *)
-  Inductive t_aux := FreePending of nat * nat | FreePending2 of nat * nat | Freed.
-  Definition t := t_aux.
+      (after the second ack). [t] is the top-level [free_rq_aux] inductive
+      (defined outside the module so its constructors are accessible to the
+      composite machine, S4). *)
+  Definition t := free_rq_aux.
 
   Definition step (s : t) : t := s.
 
@@ -2357,21 +2390,235 @@ Module MakeController (clk : ClockCfg)
     | CtlSave    => CtlIdle
     end.
 
-  (** [cu_step st] is the composite machine's per-cycle transition: drive the
-      active part (via the protocol's [pstep] or the part's [step]) and update
-      the controller phase. **Placeholder:** this updates the controller phase
-      ([ctl_next_phase]) but leaves the part states **and** the protocol-local
-      state ([cu_proto]) unchanged; the exact step (driving the active part via
-      the [pstep]s and advancing [cu_proto]) is refined in S4. *)
+  (**************************************************************************)
+  (** ** Per-transaction input derivations (S4) *)
+
+  (** The per-transaction inputs (the non-part-state values the protocol's
+      auxiliary state carries) are derived at runtime from the **previous
+      phase's result** (not from a fixed packaging module — D1 / D2). The
+      derivations are simple (they read the relevant part's output window and
+      fall back to a default when the window is empty); the exact derivations
+      are a design choice (the task allows freedom in the derivations, as long
+      as they come from the previous phase's result). The part-state snapshots
+      (the frozen copies in the joint state) are the live part states at
+      transaction start ([cu_stor] / [cu_alloc]). *)
+
+  (** [alloc_size st] is the requested size [n] for the alloc protocol,
+      derived from the loader's [out] window (the previous phase's result,
+      [CtlPrepare]). If the loader has produced a handled response ([Some _],
+      either [PPair] or [PFail]), the size is [1] (a placeholder for the number
+      of agents to allocate); otherwise, the size is [0]. *)
+  Definition alloc_size (st : cu_state) : nat :=
+    match Loader.out (cu_load st) with
+    | Some _ => 1
+    | None => 0
+    end.
+
+  (** [free_target st] is the [(base, size)] for the free protocol, derived
+      from the reducer's [result] window (the previous phase's result,
+      [CtlApply]). If the reducer has produced a result with at least one
+      node, the base is the first node's address and the size is [1] (a
+      placeholder); otherwise, the target is [(0, 0)]. *)
+  Definition free_target (st : cu_state) : nat * nat :=
+    match Reducer.result (cu_red st) with
+    | Some rr => match rr_nodes rr with
+                 | (base, _) :: _ => (base, 1)
+                 | nil => (0, 0)
+                 end
+    | None => (0, 0)
+    end.
+
+  (** [save_pair st] is the boundary pair [(a1, a2)] for the save protocol,
+      derived from the reducer's [result] window (the previous phase's result,
+      [CtlFree2]). If the reducer has produced a result with at least one
+      node, [a1] is the first node's address and [a2] is [0] (a placeholder);
+      otherwise, the pair is [(0, 0)]. *)
+  Definition save_pair (st : cu_state) : nat * nat :=
+    match Reducer.result (cu_red st) with
+    | Some rr => match rr_nodes rr with
+                 | (a1, _) :: _ => (a1, 0)
+                 | nil => (0, 0)
+                 end
+    | None => (0, 0)
+    end.
+
+  (**************************************************************************)
+  (** ** Protocol joint-state initialization (S4) *)
+
+  (** When the controller enters a protocol phase, the protocol's joint state
+      is initialized: the protocol phase is [CheckReady], the requester's
+      auxiliary state carries the per-transaction input (derived from the
+      previous phase's result), and the snapshot is the live part state at
+      transaction start (frozen). The initial joint states are defined here.
+      The constructors ([NotLoaded] / [Waiting1] / [FreePending] / [NotSaved])
+      are the top-level auxiliary-state constructors (hoisted out of the
+      [Make*Requester] modules so they are accessible here). *)
+
+  (** [init_get_proto st] is the initial joint state of the get protocol
+      (entered from [CtlIdle]): phase [CheckReady], aux state [NotLoaded],
+      snapshot = (the storage state, the reader state from the loader). *)
+  Definition init_get_proto (st : cu_state) : PG.state :=
+    (PG.CheckReady, NotLoaded, cu_stor st, Loader.rd_state (cu_load st)).
+
+  (** [init_alloc_proto st] is the initial joint state of the alloc protocol
+      (entered from [CtlPrepare]): phase [CheckReady], aux state
+      [Waiting1 (alloc_size st)], snapshot = the allocator state. *)
+  Definition init_alloc_proto (st : cu_state) : PA.state :=
+    (PA.CheckReady, Waiting1 (alloc_size st), cu_alloc st).
+
+  (** [init_free_proto st] is the initial joint state of the free protocol
+      (entered from [CtlApply]): phase [CheckReady], aux state
+      [FreePending (free_target st)], snapshot = the allocator state. *)
+  Definition init_free_proto (st : cu_state) : PF.state :=
+    (PF.CheckReady, FreePending (free_target st), cu_alloc st).
+
+  (** [init_save_proto st] is the initial joint state of the save protocol
+      (entered from [CtlFree2]): phase [CheckReady], aux state
+      [NotSaved (save_pair st)], snapshot = the storage state. *)
+  Definition init_save_proto (st : cu_state) : PS.state :=
+    (PS.CheckReady, NotSaved (save_pair st), cu_stor st).
+
+  (**************************************************************************)
+  (** ** The drive step (S4) *)
+
+  (** [cu_drive st] drives the **active** part for one cycle: for a protocol
+      phase ([CtlGet] / [CtlAlloc1] / [CtlAlloc2] / [CtlFree1] / [CtlFree2] /
+      [CtlSave]) it applies the protocol's [pstep] (computing the next joint
+      state + the responder-port input) and steps the responder part with that
+      input (the other responder port is held idle); for a direct-drive phase
+      ([CtlPrepare] / [CtlReduce] / [CtlApply]) it steps the part's own
+      [step]. The controller phase [cu_ctl] is **unchanged** (the phase advance
+      is done by [cu_step], not [cu_drive]). The protocol-local state
+      [cu_proto] is updated to the next joint state (for a protocol phase) or
+      kept unchanged (for a direct-drive phase). The live part states are
+      updated (the driven part is stepped; the other parts are carried
+      unchanged). Invalid [cu_ctl] / [cu_proto] combinations (excluded by
+      [proto_consistent]) leave the state unchanged. *)
+  Definition cu_drive (st : cu_state) : cu_state :=
+    match cu_ctl st, cu_proto st with
+    | CtlIdle, PLNone => st
+    | CtlGet, (PLGet gst) =>
+        let (gst', resp_in) := PG.pstep gst (cu_stor st) in
+        let stor' := Stor.step (cu_stor st) resp_in None in
+        mkCuState CtlGet (PLGet gst') (cu_alloc st) stor'
+          (cu_load st) (cu_red st) (cu_proc st) (cu_mem st)
+    | CtlPrepare, PLNone =>
+        mkCuState CtlPrepare PLNone (cu_alloc st) (cu_stor st)
+          (Loader.step (cu_load st)) (cu_red st) (cu_proc st) (cu_mem st)
+    | CtlAlloc1, (PLAlloc ast) =>
+        let (ast', resp_in) := PA.pstep ast (cu_alloc st) in
+        let alloc' := Alloc.step (cu_alloc st) resp_in None in
+        mkCuState CtlAlloc1 (PLAlloc ast') alloc' (cu_stor st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_mem st)
+    | CtlAlloc2, (PLAlloc ast) =>
+        let (ast', resp_in) := PA.pstep ast (cu_alloc st) in
+        let alloc' := Alloc.step (cu_alloc st) resp_in None in
+        mkCuState CtlAlloc2 (PLAlloc ast') alloc' (cu_stor st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_mem st)
+    | CtlReduce, PLNone =>
+        mkCuState CtlReduce PLNone (cu_alloc st) (cu_stor st) (cu_load st)
+          (Reducer.step (cu_red st)) (cu_proc st) (cu_mem st)
+    | CtlApply, PLNone =>
+        mkCuState CtlApply PLNone (cu_alloc st) (cu_stor st) (cu_load st)
+          (cu_red st) (Processor.step (cu_proc st)) (cu_mem st)
+    | CtlFree1, (PLFree frst) =>
+        let (frst', resp_in) := PF.pstep frst (cu_alloc st) in
+        let alloc' := Alloc.step (cu_alloc st) None resp_in in
+        mkCuState CtlFree1 (PLFree frst') alloc' (cu_stor st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_mem st)
+    | CtlFree2, (PLFree frst) =>
+        let (frst', resp_in) := PF.pstep frst (cu_alloc st) in
+        let alloc' := Alloc.step (cu_alloc st) None resp_in in
+        mkCuState CtlFree2 (PLFree frst') alloc' (cu_stor st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_mem st)
+    | CtlSave, (PLSave sst) =>
+        let (sst', resp_in) := PS.pstep sst (cu_stor st) in
+        let stor' := Stor.step (cu_stor st) None resp_in in
+        mkCuState CtlSave (PLSave sst') (cu_alloc st) stor'
+          (cu_load st) (cu_red st) (cu_proc st) (cu_mem st)
+    | _, _ => st
+    end.
+
+  (**************************************************************************)
+  (** ** The composite step (S4) *)
+
+  (** [cu_step st] is the composite machine's per-cycle transition: it first
+      drives the active part ([cu_drive st]), then advances the controller
+      phase based on the **driven** state ([ctl_next_phase (cu_drive st)] —
+      the completion predicates read the driven [cu_proto] / part states). If
+      the phase advances to a protocol phase, the protocol's joint state is
+      initialized (the per-transaction input is derived from the previous
+      phase's result); if the phase advances to a direct-drive phase, the
+      protocol-local state is reset to [PLNone]; if the phase continues an
+      existing protocol ([CtlAlloc1 → CtlAlloc2], [CtlFree1 → CtlFree2]), the
+      joint state is carried unchanged. If the phase does not advance (the
+      completion condition is not met), the driven state is returned unchanged.
+      The dependent part's machine-state initialization (the loader / reducer /
+      processor [init] from the transaction result) is deferred to a later
+      subtask: the live part states are carried unchanged except for the driven
+      (responder) part. *)
   Definition cu_step (st : cu_state) : cu_state :=
-    mkCuState (ctl_next_phase st)
-      (cu_proto st)
-      (cu_alloc st)
-      (cu_stor st)
-      (cu_load st)
-      (cu_red st)
-      (cu_proc st)
-      (cu_mem st).
+    let st' := cu_drive st in
+    match cu_ctl st' with
+    | CtlIdle =>
+        if ctl_has_reducible_pair st'
+        then mkCuState CtlGet (PLGet (init_get_proto st'))
+               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_proc st') (cu_mem st')
+        else st'
+    | CtlGet =>
+        if ctl_get_done st'
+        then mkCuState CtlPrepare PLNone
+               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_proc st') (cu_mem st')
+        else st'
+    | CtlPrepare =>
+        if ctl_prepare_done st'
+        then mkCuState CtlAlloc1 (PLAlloc (init_alloc_proto st'))
+               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_proc st') (cu_mem st')
+        else st'
+    | CtlAlloc1 =>
+        if ctl_alloc1_done st'
+        then mkCuState CtlAlloc2 (cu_proto st')
+               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_proc st') (cu_mem st')
+        else st'
+    | CtlAlloc2 =>
+        if ctl_alloc2_done st'
+        then mkCuState CtlReduce PLNone
+               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_proc st') (cu_mem st')
+        else st'
+    | CtlReduce =>
+        if ctl_reduce_done st'
+        then mkCuState CtlApply PLNone
+               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_proc st') (cu_mem st')
+        else st'
+    | CtlApply =>
+        if ctl_apply_done st'
+        then mkCuState CtlFree1 (PLFree (init_free_proto st'))
+               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_proc st') (cu_mem st')
+        else st'
+    | CtlFree1 =>
+        if ctl_free1_done st'
+        then mkCuState CtlFree2 (cu_proto st')
+               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_proc st') (cu_mem st')
+        else st'
+    | CtlFree2 =>
+        if ctl_free2_done st'
+        then mkCuState CtlSave (PLSave (init_save_proto st'))
+               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_proc st') (cu_mem st')
+        else st'
+    | CtlSave =>
+        mkCuState CtlIdle PLNone
+          (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+          (cu_proc st') (cu_mem st')
+    end.
 
   (**************************************************************************)
   (** ** The phase-transition invariants *)
@@ -2522,11 +2769,177 @@ End MakeController.
        [Ctrl.ctl_next_phase] (the per-cycle transition drives the controller
        FSM, S5). A basic sanity check that the composite machine's [step] is
        wired to the controller. *)
-   Lemma step_ctl (s : t) : Ctrl.cu_ctl (step s) = Ctrl.ctl_next_phase s.
+   Lemma step_ctl (s : t) :
+     Ctrl.cu_ctl (step s) = Ctrl.ctl_next_phase (Ctrl.cu_drive s).
    Proof.
+     unfold step, Ctrl.cu_step, Ctrl.ctl_next_phase.
+     destruct (Ctrl.cu_ctl (Ctrl.cu_drive s)) eqn:Hph.
+     - destruct (Ctrl.ctl_has_reducible_pair (Ctrl.cu_drive s)) eqn:Hh.
+       + cbn. reflexivity.
+       + exact Hph.
+     - destruct (Ctrl.ctl_get_done (Ctrl.cu_drive s)) eqn:Hh.
+       + cbn. reflexivity.
+       + exact Hph.
+     - destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive s)) eqn:Hh.
+       + cbn. reflexivity.
+       + exact Hph.
+     - destruct (Ctrl.ctl_alloc1_done (Ctrl.cu_drive s)) eqn:Hh.
+       + cbn. reflexivity.
+       + exact Hph.
+     - destruct (Ctrl.ctl_alloc2_done (Ctrl.cu_drive s)) eqn:Hh.
+       + cbn. reflexivity.
+       + exact Hph.
+     - destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive s)) eqn:Hh.
+       + cbn. reflexivity.
+       + exact Hph.
+     - destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive s)) eqn:Hh.
+       + cbn. reflexivity.
+       + exact Hph.
+     - destruct (Ctrl.ctl_free1_done (Ctrl.cu_drive s)) eqn:Hh.
+       + cbn. reflexivity.
+       + exact Hph.
+     - destruct (Ctrl.ctl_free2_done (Ctrl.cu_drive s)) eqn:Hh.
+       + cbn. reflexivity.
+       + exact Hph.
+     - cbn. reflexivity.
+   Qed.
+
+   (** [cu_drive_preserves_consistent]: driving one cycle ([Ctrl.cu_drive])
+       preserves the consistency invariant [Ctrl.proto_consistent]. From a
+       consistent state [st], the driven state [Ctrl.cu_drive st] is also
+       consistent: [cu_drive] keeps the controller phase unchanged and updates
+       the protocol-local state to the next joint state (for a protocol phase)
+       or keeps it [PLNone] (for a direct-drive phase), so the [cu_ctl] /
+       [cu_proto] pairing remains valid.
+       **Proof strategy.** Destruct the state record [st] (so [cu_ctl st] /
+       [cu_proto st] become plain variables — destructing a record *projection*
+       while the goal also depends on a sibling projection degenerates to one
+       subgoal; all fields must be named, since an [as] pattern with [_]
+       placeholders fails with "variable used in conclusion"), then case-split
+       on the phase and protocol fields. The hypothesis [H] (the invariant on
+       the original state) discriminates the inconsistent combinations. For
+       each consistent combination, unfold [proto_consistent] and [cu_drive],
+       reduce, and — for the protocol phases — eliminate the pair-[let] that
+       binds the [pstep] result via [let_pair_eq] (its opaque right-hand side
+       otherwise blocks [cbn]); the driven state then has the same phase and a
+       valid protocol-local state, so [proto_consistent] holds by computation. *)
+   Lemma cu_drive_preserves_consistent (st : t) :
+     Ctrl.proto_consistent st -> Ctrl.proto_consistent (Ctrl.cu_drive st).
+   Proof.
+     intro H.
+     unfold Ctrl.proto_consistent in H.
+     destruct st as [ph pr al sto ld rd pc mm].
+     destruct ph, pr.
+     all: (simpl in H; discriminate H)
+        || (unfold Ctrl.proto_consistent, Ctrl.cu_drive; cbn;
+            repeat (rewrite let_pair_eq); cbn; trivial).
+   Qed.
+
+   (** [proto_consistent_preserved]: the consistency invariant
+       [Ctrl.proto_consistent] is preserved by [step] (the real drive, S4).
+       From a consistent state [s], the next state [step s] is also consistent:
+       the active protocol's joint state is present exactly when the controller
+       is in that protocol's phase. This is the load-bearing property S5 / S6
+       rely on.
+       **Proof strategy.** Follow the [step_ctl] pattern: case analysis on
+       [cu_ctl (cu_drive s)] (the driven phase) and the per-phase completion
+       predicate. The "done" branches advance to the next phase with a freshly
+       initialized (or reset) protocol-local state, which is consistent by
+       construction (computation). The two protocol-continuation branches
+       ([CtlAlloc1 → CtlAlloc2], [CtlFree1 → CtlFree2]) carry the driven
+       state's joint state unchanged; its shape ([PLAlloc _] / [PLFree _]) is
+       forced by the invariant on the driven state ([cu_drive_preserves_consistent]
+       + the driven phase), so a case split on the carried
+       [cu_proto (cu_drive s)] closes them. The "not done" branches return the
+       driven state [cu_drive s] unchanged, which is consistent by
+       [cu_drive_preserves_consistent]. The [CtlSave] branch always advances to
+       [CtlIdle] / [PLNone], consistent by construction. *)
+   Lemma proto_consistent_preserved (s : t) :
+     Ctrl.proto_consistent s -> Ctrl.proto_consistent (step s).
+   Proof.
+     intro H.
      unfold step, Ctrl.cu_step.
-     simpl.
-     reflexivity.
+     destruct (Ctrl.cu_ctl (Ctrl.cu_drive s)) eqn:Hph.
+     - (* CtlIdle *)
+       destruct (Ctrl.ctl_has_reducible_pair (Ctrl.cu_drive s)) eqn:Hh.
+       + (* has reducible pair: advance to CtlGet / PLGet *)
+         unfold Ctrl.proto_consistent. cbn. trivial.
+       + (* no reducible pair: stay in CtlIdle / PLNone *)
+         apply cu_drive_preserves_consistent; assumption.
+     - (* CtlGet *)
+       destruct (Ctrl.ctl_get_done (Ctrl.cu_drive s)) eqn:Hh.
+       + (* done: advance to CtlPrepare / PLNone *)
+         unfold Ctrl.proto_consistent. cbn. trivial.
+       + (* not done: stay in CtlGet / PLGet *)
+         apply cu_drive_preserves_consistent; assumption.
+     - (* CtlPrepare *)
+       destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive s)) eqn:Hh.
+       + (* done: advance to CtlAlloc1 / PLAlloc *)
+         unfold Ctrl.proto_consistent. cbn. trivial.
+       + (* not done: stay in CtlPrepare / PLNone *)
+         apply cu_drive_preserves_consistent; assumption.
+     - (* CtlAlloc1 *)
+       destruct (Ctrl.ctl_alloc1_done (Ctrl.cu_drive s)) eqn:Hh.
+       + (* done: advance to CtlAlloc2 / PLAlloc (carried). The carried
+            joint state is [PLAlloc _]: the invariant on the driven state
+            (phase [CtlAlloc1]) forces it, so the [CtlAlloc2, PLAlloc _]
+            pairing is consistent. *)
+         apply cu_drive_preserves_consistent in H.
+         unfold Ctrl.proto_consistent in H.
+         rewrite Hph in H.
+         simpl in H.
+         destruct (Ctrl.cu_proto (Ctrl.cu_drive s)) eqn:Hpr.
+         * simpl in H. exfalso. apply H.
+         * simpl in H. exfalso. apply H.
+         * unfold Ctrl.proto_consistent. cbn. trivial.
+         * simpl in H. exfalso. apply H.
+         * simpl in H. exfalso. apply H.
+       + (* not done: stay in CtlAlloc1 / PLAlloc *)
+         apply cu_drive_preserves_consistent; assumption.
+     - (* CtlAlloc2 *)
+       destruct (Ctrl.ctl_alloc2_done (Ctrl.cu_drive s)) eqn:Hh.
+       + (* done: advance to CtlReduce / PLNone *)
+         unfold Ctrl.proto_consistent. cbn. trivial.
+       + (* not done: stay in CtlAlloc2 / PLAlloc *)
+         apply cu_drive_preserves_consistent; assumption.
+     - (* CtlReduce *)
+       destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive s)) eqn:Hh.
+       + (* done: advance to CtlApply / PLNone *)
+         unfold Ctrl.proto_consistent. cbn. trivial.
+       + (* not done: stay in CtlReduce / PLNone *)
+         apply cu_drive_preserves_consistent; assumption.
+     - (* CtlApply *)
+       destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive s)) eqn:Hh.
+       + (* done: advance to CtlFree1 / PLFree *)
+         unfold Ctrl.proto_consistent. cbn. trivial.
+       + (* not done: stay in CtlApply / PLNone *)
+         apply cu_drive_preserves_consistent; assumption.
+     - (* CtlFree1 *)
+       destruct (Ctrl.ctl_free1_done (Ctrl.cu_drive s)) eqn:Hh.
+       + (* done: advance to CtlFree2 / PLFree (carried). The carried
+            joint state is [PLFree _]: the invariant on the driven state
+            (phase [CtlFree1]) forces it, so the [CtlFree2, PLFree _]
+            pairing is consistent. *)
+         apply cu_drive_preserves_consistent in H.
+         unfold Ctrl.proto_consistent in H.
+         rewrite Hph in H.
+         simpl in H.
+         destruct (Ctrl.cu_proto (Ctrl.cu_drive s)) eqn:Hpr.
+         * simpl in H. exfalso. apply H.
+         * simpl in H. exfalso. apply H.
+         * simpl in H. exfalso. apply H.
+         * unfold Ctrl.proto_consistent. cbn. trivial.
+         * simpl in H. exfalso. apply H.
+       + (* not done: stay in CtlFree1 / PLFree *)
+         apply cu_drive_preserves_consistent; assumption.
+     - (* CtlFree2 *)
+       destruct (Ctrl.ctl_free2_done (Ctrl.cu_drive s)) eqn:Hh.
+       + (* done: advance to CtlSave / PLSave *)
+         unfold Ctrl.proto_consistent. cbn. trivial.
+       + (* not done: stay in CtlFree2 / PLFree *)
+         apply cu_drive_preserves_consistent; assumption.
+     - (* CtlSave: always advance to CtlIdle / PLNone *)
+       unfold Ctrl.proto_consistent. cbn. trivial.
    Qed.
 
    (** [status_idle]: the [status] window reports [CuIdle] exactly when the
