@@ -9781,6 +9781,45 @@ Section Commutation.
              negb (is_main_main_link a b l)
              && negb (link_incident_wire_bound A Ar a b r1 l)) wl2).
 
+  (* The **combined** wire resolution in [N]: follow the identification chain
+     through the wire graphs of **both** [r1] and [r2]. At each step, take the
+     far endpoint in [N]; if it is a wire-bound port of [r1], jump to its [r1]
+     wire partner; if it is a wire-bound port of [r2], jump to its [r2] wire
+     partner; otherwise terminate. [n] bounds the number of steps. This is the
+     order-independent resolution that both single-splice resolutions
+     ([resolve_wire_endpoint] over [sc_N2] for [r1], over [sc_N1] for [r2])
+     simulate: the [sc_N2] resolution of an [r1] wire-bound port equals
+     [comb_resolve] rewired by [rw2'], and the [sc_N1] resolution of an [r2]
+     wire-bound port equals [comb_resolve] rewired by [rw1]. *)
+  Local Fixpoint comb_resolve (n : nat) (p : port_ref) : option port_ref :=
+    match n with
+    | 0 => None
+    | S n' =>
+        match far_endpoint A N p with
+        | None => None
+        | Some e =>
+            if is_wire_bound_pos A Ar a b r1 e then
+              match wire_partner_of A Ar a b r1 e with
+              | None => None
+              | Some e' => comb_resolve n' e'
+              end
+            else if is_wire_bound_pos A Ar c d r2 e then
+              match wire_partner_of A Ar c d r2 e with
+              | None => None
+              | Some e' => comb_resolve n' e'
+              end
+            else Some e
+        end
+    end.
+
+  (* The step bounds for the combined resolution and the single-splice
+     resolutions. [sc_bb1] / [sc_bb2] are the boundary counts of [r1] / [r2];
+     [sc_cb] is the combined bound (the sum), which suffices for
+     [comb_resolve] to traverse the full identification chain. *)
+  Local Definition sc_bb1 := Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1)).
+  Local Definition sc_bb2 := Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2)).
+  Local Definition sc_cb  := sc_bb1 + sc_bb2.
+
   (* --- Foundational facts --- *)
 
   (* A fresh id of [N] is strictly above [sc_M], hence distinct from [a b c d]. *)
@@ -12600,6 +12639,160 @@ Section Commutation.
     unfold e1, e2, freshen_pr.
     simpl.
     reflexivity.
+  Qed.
+
+  (* --- Well-formedness of the single splices --- *)
+
+  (* [sc_N1] (= splice [r1] over [N]) is well-formed. *)
+  Local Lemma sc_wf1 : well_formed A Ar sc_N1.
+  Proof.
+    unfold sc_N1.
+    apply (raw_splice_wf A Ar N a b r1 (fst (ru_lhs r1)) (snd (ru_lhs r1))).
+    - exact Hol1.
+    - exact Hol2.
+    - destruct (ru_lhs r1) as [α β]; reflexivity.
+    - exact Hwf.
+    - exact Hap_ab.
+    - exact Hr1.
+    - exact Hc1.
+  Qed.
+
+  (* [sc_N2] (= splice [r2] over [N]) is well-formed. *)
+  Local Lemma sc_wf2 : well_formed A Ar sc_N2.
+  Proof.
+    unfold sc_N2.
+    apply (raw_splice_wf A Ar N c d r2 (fst (ru_lhs r2)) (snd (ru_lhs r2))).
+    - exact Hol3.
+    - exact Hol4.
+    - destruct (ru_lhs r2) as [α β]; reflexivity.
+    - exact Hwf.
+    - exact Hap_cd.
+    - exact Hr2.
+    - exact Hc2.
+  Qed.
+
+  (* [comm_map] fixes a [c d] port id: such ids are [<= sc_M] and survive the
+     [r1] splice (hence [<= sc_M1]), so they fall in the identity block. *)
+  Local Lemma cm_fixes_cd (x : nat) (Hx : x = c \/ x = d) :
+    comm_map sc_M sc_M1 sc_M2 x = x.
+  Proof.
+    destruct Hx as [Hx|Hx]; subst x.
+    - assert (HcM : c <= sc_M). { exact (abcd_le_scM c Hc). }
+      assert (HcM1 : c <= sc_M1).
+      { apply surv_scN1.
+        - exact Hc.
+        - intro H. apply Hac. symmetry. exact H.
+        - intro H. apply Hbc. symmetry. exact H. }
+      apply cm_id. apply nat_le_min. exact HcM. exact HcM1.
+    - assert (HdM : d <= sc_M). { exact (abcd_le_scM d Hd). }
+      assert (HdM1 : d <= sc_M1).
+      { apply surv_scN1.
+        - exact Hd.
+        - intro H. apply Had. symmetry. exact H.
+        - intro H. apply Hbd. symmetry. exact H. }
+      apply cm_id. apply nat_le_min. exact HdM. exact HdM1.
+  Qed.
+
+  (* [comm_map] fixes the id of any agent of [N] outside the four fired agents:
+     it is [<= sc_M] and survives the [r1] splice (hence [<= sc_M1] by
+     [surv_scN1]), so it falls in the identity block. (The [c d] case is
+     [cm_fixes_cd].) *)
+  Local Lemma cm_fixes_agent (x : nat) (Hx : has_agent A N x)
+        (Hxa : x <> a) (Hxb : x <> b) (Hxc : x <> c) (Hxd : x <> d) :
+    comm_map sc_M sc_M1 sc_M2 x = x.
+  Proof.
+    apply cm_id. apply nat_le_min.
+    - exact (agent_id_le_max_agent_id A N x Hx).
+    - exact (surv_scN1 x Hx Hxa Hxb).
+  Qed.
+
+  (* The endpoint bridge: renaming by [comm_map] commutes with the [r2] rewire,
+     comparing the rewire relative to [sc_N1] ([rw2e]) against the rewire
+     relative to [N] ([rw2'e]). The two rewires agree everywhere except the
+     hand-off case, where they differ only in the freshening base
+     ([fresh_id A sc_N1] vs [fresh_id A N]); [comm_map] exactly undoes that
+     shift ([cm_fresh2p]). Off [c d] both rewires are the identity and
+     [comm_map] fixes the id ([cm_fixes_cd] / [cm_fixes_agent]). The premises
+     pin [e] to a port of [N] outside [a b] (the case the correspondence
+     needs: a resolution terminal). *)
+  Local Lemma bridge_ep (e : port_ref) (He : has_agent A N (fst e))
+        (Hea : fst e <> a) (Heb : fst e <> b) :
+    (comm_map sc_M sc_M1 sc_M2 (fst (rw2e e)), snd (rw2e e)) = rw2'e e.
+  Proof.
+    destruct e as [x p].
+    unfold rw2e, rw2'e, rewire_endpoint.
+    destruct (Nat.eqb x c) eqn:Hxc.
+    - (* e is a [c] port *)
+      apply (proj1 (Nat.eqb_eq x c)) in Hxc. subst x.
+      destruct (Nat.leb 1 p && Nat.leb p (Ar (fst (ru_lhs r2)))) eqn:Hr.
+      + (* in range *)
+        unfold rewire_at_bound.
+        destruct (conn_of_bound A (ru_conn r2) (p - 1)) as [hc|].
+        { destruct (handoff_port A hc) as [pr|].
+          { (* hand-off: freshening bases differ, [cm] undoes the shift *)
+            destruct pr as [ia pa].
+            unfold freshen_pr.
+            change ((comm_map sc_M sc_M1 sc_M2 (fresh_id A sc_N1 ia), pa)
+                   = (fresh_id A N ia, pa)).
+            f_equal.
+            exact (cm_fresh2p ia). }
+          { (* wire / no hand-off: kept unchanged *)
+            simpl.
+            change ((comm_map sc_M sc_M1 sc_M2 c, p) = (c, p)).
+            f_equal.
+            exact (cm_fixes_cd c (or_introl eq_refl)). } }
+        { (* no connection: kept unchanged *)
+          simpl.
+          change ((comm_map sc_M sc_M1 sc_M2 c, p) = (c, p)).
+          f_equal.
+          exact (cm_fixes_cd c (or_introl eq_refl)). }
+      + (* out of range: kept unchanged *)
+        simpl.
+        change ((comm_map sc_M sc_M1 sc_M2 c, p) = (c, p)).
+        f_equal.
+        exact (cm_fixes_cd c (or_introl eq_refl)).
+    - (* e is not a [c] port *)
+      destruct (Nat.eqb x d) eqn:Hxd.
+      + (* e is a [d] port *)
+        apply (proj1 (Nat.eqb_eq x d)) in Hxd. subst x.
+        destruct (Nat.leb 1 p && Nat.leb p (Ar (snd (ru_lhs r2)))) eqn:Hr.
+        * (* in range *)
+          unfold rewire_at_bound.
+          destruct (conn_of_bound A (ru_conn r2) (Ar (fst (ru_lhs r2)) + (p - 1))) as [hc|].
+          { destruct (handoff_port A hc) as [pr|].
+            { (* hand-off *)
+              destruct pr as [ia pa].
+              unfold freshen_pr.
+              change ((comm_map sc_M sc_M1 sc_M2 (fresh_id A sc_N1 ia), pa)
+                     = (fresh_id A N ia, pa)).
+              f_equal.
+              exact (cm_fresh2p ia). }
+            { (* wire / no hand-off *)
+              simpl.
+              change ((comm_map sc_M sc_M1 sc_M2 d, p) = (d, p)).
+              f_equal.
+              exact (cm_fixes_cd d (or_intror eq_refl)). } }
+          { (* no connection *)
+            simpl.
+            change ((comm_map sc_M sc_M1 sc_M2 d, p) = (d, p)).
+            f_equal.
+            exact (cm_fixes_cd d (or_intror eq_refl)). }
+        * (* out of range *)
+          simpl.
+          change ((comm_map sc_M sc_M1 sc_M2 d, p) = (d, p)).
+          f_equal.
+          exact (cm_fixes_cd d (or_intror eq_refl)).
+      + (* e is neither [c] nor [d]: both rewires fix it, [cm] fixes the id *)
+        assert (Hxcn : x <> c).
+        { intro Heq. apply (proj2 (Nat.eqb_eq x c)) in Heq.
+          rewrite Hxc in Heq. discriminate Heq. }
+        assert (Hxdn : x <> d).
+        { intro Heq. apply (proj2 (Nat.eqb_eq x d)) in Heq.
+          rewrite Hxd in Heq. discriminate Heq. }
+        simpl.
+        change ((comm_map sc_M sc_M1 sc_M2 x, p) = (x, p)).
+        f_equal.
+        exact (cm_fixes_agent x He Hea Heb Hxcn Hxdn).
   Qed.
 
   End Commutation.
