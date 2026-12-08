@@ -41,6 +41,10 @@ src/
 │   ├── Agent.v         #   agents and their rewrite rules
 │   ├── Net.v           #   nets, redexes, the rewrite step
 │   └── Rewrite.v       #   the rewrite relation + its basic properties
+├── LambdaCalculus/     # the (a, d, e) interaction system for the untyped λ-calculus
+│   ├── Huet/           #   vendored: Huet's untyped λ-calculus (de Bruijn, confluence + unique NF)
+│   ├── Agents.v        #   the (a, d, e) agents + 6 interaction rules, a System of the INet model
+│   └── LambdaCalculus.v  #   layer entry point / documentation anchor
 ├── Arch/               # the co-processor architecture (concrete)
 │   ├── ClockDomain.v   #   clock-domain time abstraction (several domains, explicit interleaving)
 │   ├── Rtl.v           #   generic RTL primitives: waveforms, the one unfolding, registers, FSMs, clock-domain placement
@@ -135,6 +139,21 @@ subtask, and at review — live in the design-principles family:
   stuck on a global argument (infinite sequence ⇒ pump; normalizable ⇒ no pump)
   that a net-local well-founded measure cannot supply. Recorded as a conjecture;
   not part of the delivered result.
+- **Untyped-first λ-calculus layer (task #67).** The lambda / interaction-net
+  round trip is developed **untyped first**. The layer's foundation is the
+  vendored Huet untyped lambda calculus (`src/LambdaCalculus/Huet/`, from
+  `rocq-archive/lambda`): a self-contained development of the syntax,
+  reduction, and meta-theory (confluence / Church–Rosser, hence unique normal
+  forms) in **de Bruijn indices**. On top of it, `src/LambdaCalculus/Agents.v`
+  instantiates the abstract INet model with the **(a, d, e)** agent system
+  (constructor / duplicator / eraser) and its six interaction rules, packaged
+  as a `System lam_agent` whose validity (`lam_system_valid`) is proved. *Why
+  untyped first:* the untyped calculus is the minimal setting in which the
+  (a, d, e) interaction system is complete and confluent, and it is what the
+  interaction-net encoding targets. The **typed** tier (simple types, subject
+  reduction) is **deferred** pending a mathcomp-based development: the typed
+  meta-theory leans on algebraic structure that mathcomp supplies more
+  ergonomically than the current Stdlib-only stack.
 - **BRAM + clock-domain model (task #12).** The first RTL-like (concrete) layer
   is a dual-port BRAM (`src/Arch/Bram.v`) over a pure clock-domain time
   abstraction (`src/Arch/ClockDomain.v`). Decisions and why: (a) memory is a
