@@ -3196,6 +3196,295 @@ End MakeController.
             reflexivity.
    Qed.
 
+   (** [get_traj_from_request]: [get_traj] from the [Request] entry phase is
+       exactly [PG.PQ] (which also starts in [Request] at [c = 0]): the two
+       fixpoints have the same recurrence and the same base case. This lets the
+       Get-phase progress lemma apply [PG.pprogress] (stated for [PQ]) to the
+       composite machine's [get_traj] trajectory when the entry phase is
+       [Request]. *)
+   Lemma get_traj_from_request (rq : Ctrl.PG.Rq.t) (stor0 : Stor.t)
+       (rd0 : Rd.t) (live : Stor.t) (n : nat) :
+     get_traj (Ctrl.PG.Request, rq, stor0, rd0) live n
+       = Ctrl.PG.PQ rq stor0 rd0 live n.
+   Proof.
+     induction n as [| n' IH].
+     - reflexivity.
+     - cbn.
+       repeat (rewrite let_pair_eq).
+       rewrite IH.
+       repeat (rewrite let_pair_eq).
+       cbn.
+       reflexivity.
+   Qed.
+
+   (** [pg_aux gst] is the get protocol's requester auxiliary state (the 2nd
+       component of the joint state): [NotLoaded] before the pair is retrieved,
+       [Loaded _] after. [pg_is_loaded gst] is its boolean form. These are the
+       windows the Get-phase progress argument reasons about. *)
+   Definition pg_aux (gst : Ctrl.PG.state) : Ctrl.PG.Rq.t := snd (fst (fst gst)).
+   Definition pg_is_loaded (gst : Ctrl.PG.state) : bool :=
+     match pg_aux gst with
+     | Loaded _ => true
+     | NotLoaded => false
+     end.
+
+   (** [pg_is_loaded_mono]: the aux state, once [Loaded], stays [Loaded] through
+       one protocol step. [Rq.step] is the identity on [Loaded]; [Rq.consume] on
+       [Loaded] keeps it [Loaded] regardless of the response. Hence the aux is
+       monotone along the whole [get_traj] trajectory. *)
+   Lemma pg_is_loaded_mono (gst : Ctrl.PG.state) (live : Stor.t) :
+     pg_is_loaded gst = true ->
+     pg_is_loaded (fst (Ctrl.PG.pstep gst live)) = true.
+   Proof.
+     refine (match gst with (ph, rq, stor0, rd0) => _ end).
+     intro Hloaded.
+     change (pg_is_loaded (ph, rq, stor0, rd0) = true) in Hloaded.
+     cbn in Hloaded.
+     destruct rq as [ | lp].
+     - (* rq = NotLoaded: Hloaded says false = true. *)
+       exfalso.
+       cbn in Hloaded.
+       discriminate Hloaded.
+     - (* rq = Loaded lp: the aux stays Loaded after one pstep. *)
+       destruct ph as [ | | | ].
+       + (* CheckReady: rq' = step (Loaded lp) = Loaded lp. *)
+         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+       + (* Request: rq' = step (Loaded lp) = Loaded lp. *)
+         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+       + (* Wait: rq' = step (Loaded lp) = Loaded lp. *)
+         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+       + (* Done: rq' = consume (Loaded lp) _ = Loaded lp. The response match is
+            on [Rp.out live None] (req (Loaded lp) = None); destruct it so the
+            match reduces. *)
+         cbn. repeat (rewrite let_pair_eq). cbn.
+         destruct (Ctrl.PG.Rp.out live None) as [resp |].
+         * (* Some resp: rq' = consume (Loaded lp) resp = Loaded lp. *)
+           cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+         * (* None: rq' = Loaded lp. *)
+           cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+   Qed.
+
+   (** One-level expansions of the [get_traj] / [PG.PQ] fixpoints (keep the
+       recursive call intact so the induction hypothesis can [rewrite] it). *)
+   Lemma get_traj_S (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (n : nat) :
+     get_traj gst0 stor0 (S n) =
+       let (gst, stor) := get_traj gst0 stor0 n in
+       let (gst', resp_in) := Ctrl.PG.pstep gst stor in
+       (gst', Ctrl.PG.Rp.step stor resp_in).
+   Proof. reflexivity. Qed.
+
+   Lemma PQ_S (rq : Ctrl.PG.Rq.t) (stor0 : Stor.t) (rd0 : Rd.t) (live : Stor.t)
+       (c : nat) :
+     Ctrl.PG.PQ rq stor0 rd0 live (S c) =
+       let (st_prev, resp_prev) := Ctrl.PG.PQ rq stor0 rd0 live c in
+       let (st, resp_in) := Ctrl.PG.pstep st_prev resp_prev in
+       (st, Ctrl.PG.Rp.step resp_prev resp_in).
+   Proof. reflexivity. Qed.
+
+   (** [get_traj_from_checkready]: [get_traj] from the [CheckReady] entry phase
+       (with a pending request and an idle storage) is [PG.PQ] (which starts in
+       [Request]) shifted by one step, at the post-[CheckReady] live storage.
+       This aligns the composite machine's [get_traj] trajectory with [PG.PQ] so
+       that [PG.pprogress] (stated for [PQ]) applies. *)
+   Lemma get_traj_from_checkready (stor0 : Stor.t) (rd0 : Rd.t) (live : Stor.t)
+       (c : nat)
+       (Hreq : Ctrl.PG.Rq.req NotLoaded = Some tt)
+       (Hidle : Ctrl.PG.Rp.in_flight live = false) :
+     get_traj (Ctrl.PG.CheckReady, NotLoaded, stor0, rd0) live (S c)
+       = Ctrl.PG.PQ NotLoaded stor0 rd0 (Ctrl.PG.Rp.step live None) c.
+   Proof.
+     induction c as [| c' IH].
+     - (* c = 0: get_traj ... 1 = (Request, NotLoaded, stor0, rd0, Rp.step live None)
+          = PQ ... 0. The CheckReady->Request transition fires (ready = true). *)
+       cbn.
+       repeat (rewrite let_pair_eq).
+       rewrite Hidle.
+       cbn.
+       repeat (rewrite let_pair_eq).
+       cbn.
+       reflexivity.
+     - (* c = S c': expand both sides one level (keeping the recursive call
+          intact), then rewrite the recursive call with the IH. *)
+       rewrite (get_traj_S (Ctrl.PG.CheckReady, NotLoaded, stor0, rd0) live (S c')).
+       rewrite (PQ_S NotLoaded stor0 rd0 (Ctrl.PG.Rp.step live None) c').
+       rewrite IH.
+       cbn.
+       repeat (rewrite let_pair_eq).
+       cbn.
+       reflexivity.
+   Qed.
+
+   (** [get_stay_when_notloaded]: while the get protocol's aux state stays
+       [NotLoaded] along the [get_traj] trajectory (from the entry joint state
+       [gst], live storage [cu_stor s]), the composite controller stays in
+       [CtlGet]. This is the forward direction of the phase characterization:
+       the controller advances out of [CtlGet] exactly when the aux state
+       becomes [Loaded]. *)
+   Lemma get_stay_when_notloaded (s : t) (gst : Ctrl.PG.state) (k : nat) :
+     Ctrl.cu_ctl s = CtlGet ->
+     Ctrl.cu_proto s = Ctrl.PLGet gst ->
+     (forall j, j <= k -> pg_is_loaded (fst (get_traj gst (Ctrl.cu_stor s) j)) = false) ->
+     (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlGet).
+   Proof.
+     intros Hctl Hproto Haux.
+     induction k as [| k' IH].
+     - (* k = 0: the controller is in CtlGet at step 0. *)
+       intros j Hj.
+       assert (Hj0 : j = 0). { lia. }
+       subst j.
+       assumption.
+     - (* k = S k'. The IH (generalized over the [k]-dependent [Haux]):
+            [Hauxk -> forall j, j <= k' -> cu_ctl (iter step j s) = CtlGet],
+            where [Hauxk] is the aux-NotLoaded premise bounded by [k']. *)
+       (* Narrow [Haux] (bounded by [S k']) to [k']. *)
+       assert (Hauxk : forall j, j <= k' ->
+                       pg_is_loaded (fst (get_traj gst (Ctrl.cu_stor s) j)) = false).
+       { intros jj Hjj. apply Haux. lia. }
+       intros j Hj.
+       assert (Hj' : j <= k' \/ j = S k'). { lia. }
+       destruct Hj' as [Hjle | HjS].
+       + (* j <= k': use the IH. *)
+         exact (IH Hauxk j Hjle).
+       + (* j = S k': the controller is in CtlGet at step k' and does not
+            advance (the aux is NotLoaded at step S k'). *)
+         subst j.
+         assert (Hstayk : Ctrl.cu_ctl (iter step k' s) = CtlGet).
+         { exact (IH Hauxk k' (le_n k')). }
+         (* get_bridge: the composite joint state at step k' is J_{k'}. The
+            [k <= n] premise is the IH (the controller stays in [CtlGet] for
+            all k <= k'). *)
+         pose proof (get_bridge s gst k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
+           as Hbridge.
+         repeat (rewrite let_pair_eq in Hbridge).
+         cbn in Hbridge.
+         destruct Hbridge as [Hproto' Hstor'].
+         (* cu_proto (cu_drive (iter step k' s)) = PLGet (J_{S k'}): the
+            [CtlGet] branch of [cu_drive] applies one [PG.pstep] to the joint
+            state at step k' (= J_{k'}) with the live storage at step k'
+            (= S_{k'}), which is exactly the [get_traj] recurrence one level
+            up (= J_{S k'}). Closed by [reflexivity] (the kernel's conversion
+            iota-reduces [get_traj ... (S k')] and zeta-reduces the let-pair). *)
+         assert (Hpr : Ctrl.cu_proto (Ctrl.cu_drive (iter step k' s))
+                    = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) (S k')))).
+         { unfold Ctrl.cu_drive.
+           cbn.
+           rewrite Hstayk.
+           rewrite Hproto'.
+           cbn.
+           rewrite Hstor'.
+           cbn.
+           repeat (rewrite let_pair_eq).
+           cbn.
+           reflexivity. }
+         (* ctl_get_done (cu_drive (iter step k' s)) = false: the aux of the
+            driven joint state (J_{S k'}) is NotLoaded (Haux at S k'), so its
+            [progress] is 0 and [1 <=? 0 = false]. *)
+         assert (Hnotdone : Ctrl.ctl_get_done (Ctrl.cu_drive (iter step k' s)) = false).
+         { unfold Ctrl.ctl_get_done.
+           unfold Ctrl.get_aux.
+           rewrite Hpr.
+           cbn.
+           change ((1 <=? Ctrl.PG.Rq.progress
+                      (pg_aux (fst (get_traj gst (Ctrl.cu_stor s) (S k'))))) = false).
+           (* The aux of J_{S k'} is NotLoaded (Haux at S k'). *)
+           assert (HauxS : pg_is_loaded (fst (get_traj gst (Ctrl.cu_stor s) (S k'))) = false).
+           { apply Haux. lia. }
+           (* Unfold [pg_is_loaded] so the match is on [pg_aux ...] (the same
+              term we destruct); do NOT [cbn] (it would delta-reduce [pg_aux]
+              and break the syntactic match). *)
+           unfold pg_is_loaded in HauxS.
+           destruct (pg_aux (fst (get_traj gst (Ctrl.cu_stor s) (S k')))) as [ | lp].
+           + (* NotLoaded: progress = 0, so 1 <=? 0 = false. *)
+             cbn.
+             change ((1 <=? 0) = false).
+             reflexivity.
+           + (* Loaded lp: HauxS is true = false (discriminated). *)
+             discriminate HauxS. }
+         (* cu_drive keeps the phase CtlGet (same unfold pattern as [Hpr]). *)
+         assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k' s)) = CtlGet).
+         { unfold Ctrl.cu_drive.
+           cbn.
+           rewrite Hstayk.
+           rewrite Hproto'.
+           cbn.
+           repeat (rewrite let_pair_eq).
+           cbn.
+           reflexivity. }
+         (* Normalize [iter step (S k') s] to [step (iter step k' s)] (the
+            [iter] recursion laws; plain [cbn] does not iota-reduce this
+            nested-recursive [iter] in Rocq 9.3). *)
+         assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+                  iter f (S n') a = iter f n' (f a)).
+         { intros. reflexivity. }
+         assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+                  iter g k (g a) = g (iter g k a)).
+         { intros A g k a.
+           revert a. induction k; intros a; cbn; auto. }
+         rewrite (iter_S _ step k' s).
+         rewrite (iter_comm _ step k' s).
+         (* step (iter step k' s) = cu_drive (iter step k' s) (stays in CtlGet):
+            [step_get_eval] + [Hnotdone] give [step _ = cu_drive _]. *)
+         rewrite (step_get_eval (iter step k' s) Hph).
+         rewrite Hnotdone.
+         cbn.
+         exact Hph.
+   Qed.
+
+   (** [first_true]: for a monotone boolean predicate [P] (once true, stays
+       true) that is false at 0 and true at [bound], there is a **first** step
+       [m <= bound] where [P] becomes true (false at every earlier step). This
+       is the well-ordering of [nat] applied to the upward-closed set
+       {[k | P k = true]}. *)
+   Lemma first_true (P : nat -> bool) (bound : nat)
+      (Hmono : forall k, P k = true -> P (S k) = true)
+      (H0 : P 0 = false)
+      (HB : P bound = true) :
+    exists m, m <= bound /\ P m = true /\ (forall j, j < m -> P j = false).
+   Proof.
+     (* Upward closure: P j = true and j <= k implies P k = true. *)
+     assert (Hup : forall j k, j <= k -> P j = true -> P k = true).
+     { intros j k Hjk Hpj.
+       induction Hjk as [| k' Hjk' IH].
+       - assumption.
+       - apply Hmono.
+         exact IH. }
+     (* Move [HB] into the goal so the IH carries the [P b' = true] premise. *)
+     revert HB.
+     induction bound as [| b' IHb].
+     - (* bound = 0: P 0 = true and P 0 = false. Contradiction. *)
+       intro HB.
+       exfalso.
+       rewrite HB in H0.
+       discriminate H0.
+     - (* bound = S b'. *)
+       intro HB. (* HB : P (S b') = true *)
+       destruct (P b') eqn:Hpb.
+       + (* P b' = true: the first true step is <= b' (use the IH). *)
+         pose proof (IHb eq_refl) as Him.
+         destruct Him as [m [Hm [Hpm Hj]]].
+         exists m.
+         split. { lia. }
+         split. { assumption. }
+         { intros j Hjlt.
+           exact (Hj j Hjlt). }
+       + (* P b' = false: the first true step is S b'. *)
+         exists (S b').
+         split. { lia. }
+         split. { assumption. }
+         { intros j Hjlt.
+           assert (Hjb : j <= b'). { lia. }
+           assert (Hpjfalse : P j = false).
+           { destruct (P j) eqn:Hpf.
+             + (* P j = true: contradicts Hup + Hpb. *)
+               exfalso.
+               pose proof (Hup j b' Hjb Hpf) as Hpbtrue.
+               rewrite Hpb in Hpbtrue.
+               discriminate Hpbtrue.
+             + (* P j = false. *)
+               reflexivity. }
+           assumption. }
+   Qed.
+
    (** [status_idle]: the [status] window reports [CuIdle] exactly when the
        controller is in [CtlIdle] (the [status] window is derived from the
        controller phase). *)
