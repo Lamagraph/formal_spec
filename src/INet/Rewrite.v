@@ -9898,6 +9898,241 @@ Section Commutation.
   Local Definition sc_bb2 := Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2)).
   Local Definition sc_cb  := sc_bb1 + sc_bb2.
 
+  (* The combined (r1 ∨ r2) resolution walk as a **list** of boundary ports:
+     the direction-independent counterpart of [comb_resolve]. Starting from [b],
+     repeatedly take the far endpoint in [N]; if it is a wire-bound port of
+     [r1] (resp. [r2]), jump to its [r1] (resp. [r2]) wire partner and continue;
+     otherwise stop. The list records every port visited, starting at [b] and
+     ending at the terminal port; the far endpoint of the terminal port is the
+     resolved external port (when the walk stops on a non-wire-bound endpoint).
+     [n] bounds the number of steps. *)
+  Local Fixpoint comb_walk (n : nat) (bs : port_ref) : list port_ref :=
+    match n with
+    | 0 => nil
+    | S n' =>
+        match far_endpoint A N bs with
+        | None => bs :: nil
+        | Some e =>
+            if is_wire_bound_pos A Ar a b r1 e then
+              match wire_partner_of A Ar a b r1 e with
+              | None => bs :: nil
+              | Some e' => bs :: comb_walk n' e'
+              end
+            else if is_wire_bound_pos A Ar c d r2 e then
+              match wire_partner_of A Ar c d r2 e with
+              | None => bs :: nil
+              | Some e' => bs :: comb_walk n' e'
+              end
+            else bs :: nil
+        end
+    end.
+
+  (* A [Some] result of the combined resolution means the walk list ends at a
+     position [bl] whose far endpoint is [e] (non-wire-bound by both [r1] and
+     [r2]): the walk stopped at [bl] because [e] is not a wire-bound port of
+     either rule. *)
+  Local Lemma comb_walk_reaches_last (n : nat) :
+    forall bs e : port_ref,
+    comb_resolve n bs = Some e ->
+    exists bl pre, comb_walk n bs = pre ++ bl :: nil
+    /\ far_endpoint A N bl = Some e
+    /\ is_wire_bound_pos A Ar a b r1 e = false
+    /\ is_wire_bound_pos A Ar c d r2 e = false.
+  Proof.
+    induction n as [|n' IHn']; intros bs e H.
+    - simpl in H. inversion H.
+    - simpl in H.
+      destruct (far_endpoint A N bs) as [f|] eqn:Hfe.
+      + destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hib1.
+        * (* f r1-wire-bound: the walk continues to the r1 wire partner *)
+          destruct (wire_partner_of A Ar a b r1 f) as [fp|] eqn:Hwp1.
+          { (* Some fp *)
+            apply IHn' in H as [bl [pre [Hwalk [Hfe_bl [Hnb1 Hnb2]]]]].
+            exists bl, (bs :: pre).
+            split.
+            { simpl. rewrite Hfe. simpl. rewrite Hib1. simpl. rewrite Hwp1. simpl.
+              rewrite Hwalk. reflexivity. }
+            { exact (conj Hfe_bl (conj Hnb1 Hnb2)). } }
+          { (* None *)
+            inversion H. }
+        * (* f not r1-wire-bound *)
+          destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hib2.
+          { (* f r2-wire-bound: the walk continues to the r2 wire partner *)
+            destruct (wire_partner_of A Ar c d r2 f) as [fp|] eqn:Hwp2.
+            { (* Some fp *)
+              apply IHn' in H as [bl [pre [Hwalk [Hfe_bl [Hnb1 Hnb2]]]]].
+              exists bl, (bs :: pre).
+              split.
+              { simpl. rewrite Hfe. simpl. rewrite Hib1. simpl. rewrite Hib2. simpl.
+                rewrite Hwp2. simpl. rewrite Hwalk. reflexivity. }
+              { exact (conj Hfe_bl (conj Hnb1 Hnb2)). } }
+            { (* None *)
+              inversion H. } }
+          { (* f non-wire-bound by both: the walk stops at [bs], returning [f] *)
+            change (Some f = Some e) in H.
+            injection H as He. subst e.
+            exists bs, nil.
+            split.
+            { simpl. rewrite Hfe. simpl. rewrite Hib1. simpl. rewrite Hib2. simpl.
+              reflexivity. }
+            { exact (conj Hfe (conj Hib1 Hib2)). } }
+      + inversion H.
+  Qed.
+
+  (* A non-empty [comb_walk] list starts at its start port. *)
+  Local Lemma comb_walk_head (n : nat) :
+    forall (bs : port_ref) (l : list port_ref) (H : comb_walk n bs = l)
+           (Hnl : l <> nil) (x : port_ref) (rest : list port_ref),
+      l = x :: rest -> x = bs.
+  Proof.
+    induction n as [|n' IHn']; intros bs l H Hnl x rest Hlr.
+    - (* [n = 0]: [comb_walk 0 bs = nil] *)
+      pose proof (eq_trans H Hlr) as Hcomb.
+      unfold comb_walk in Hcomb. simpl in Hcomb.
+      inversion Hcomb.
+    - (* [n = S n'] *)
+      pose proof (eq_trans H Hlr) as Hcomb.
+      unfold comb_walk in Hcomb. cbn in Hcomb.
+      destruct (far_endpoint A N bs) as [f|] eqn:Hfe.
+      { (* far endpoint present: [Some f] *)
+        destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hib1.
+        { (* r1 wire-bound *)
+          destruct (wire_partner_of A Ar a b r1 f) as [fp|] eqn:Hwp1.
+          { (* walk continues via r1: [Hcomb : bs :: comb_walk n' fp = x :: rest] *)
+            injection Hcomb as Hx Hrest. subst x. reflexivity. }
+          { (* no r1 wire partner: [Hcomb : bs :: nil = x :: rest] *)
+            injection Hcomb as Hx Hrest. subst x. reflexivity. } }
+        { (* r1 not wire-bound *)
+          destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hib2.
+          { (* r2 wire-bound *)
+            destruct (wire_partner_of A Ar c d r2 f) as [fp|] eqn:Hwp2.
+            { (* walk continues via r2: [Hcomb : bs :: comb_walk n' fp = x :: rest] *)
+              injection Hcomb as Hx Hrest. subst x. reflexivity. }
+            { (* no r2 wire partner: [Hcomb : bs :: nil = x :: rest] *)
+              injection Hcomb as Hx Hrest. subst x. reflexivity. } }
+          { (* far endpoint not wire-bound by either: [Hcomb : bs :: nil = x :: rest] *)
+            injection Hcomb as Hx Hrest. subst x. reflexivity. } } }
+      { (* no far endpoint: [Hcomb : bs :: nil = x :: rest] *)
+        injection Hcomb as Hx Hrest. subst x. reflexivity. }
+  Qed.
+
+  (* The bridge between the combined resolution and its walk: [comb_resolve n p]
+     is [Some e] exactly when the walk from [p] ends at a port [bl] whose far
+     endpoint is [e] and [e] is non-wire-bound by both [r1] and [r2]. The forward
+     direction is [comb_walk_reaches_last]; the backward direction is a direct
+     induction on [n] unfolding both fixpoints in lockstep. *)
+  Local Lemma comb_resolve_from_walk (n : nat) (p : port_ref) :
+    forall e : port_ref, comb_resolve n p = Some e <->
+      exists bl pre, comb_walk n p = pre ++ bl :: nil
+      /\ far_endpoint A N bl = Some e
+      /\ is_wire_bound_pos A Ar a b r1 e = false
+      /\ is_wire_bound_pos A Ar c d r2 e = false.
+  Proof.
+    revert p.
+    induction n as [|n' IHn'].
+    - (* [n = 0]: both sides are empty *)
+      intros p e. split.
+      + intros H. simpl in H. inversion H.
+      + intros [bl [pre [Hwalk [Hfe [Hnb1 Hnb2]]]]].
+        unfold comb_walk in Hwalk. simpl in Hwalk.
+        destruct pre.
+        { inversion Hwalk. }
+        { inversion Hwalk. }
+    - (* [n = S n'] *)
+      intros p e. split.
+      + (* forward: [comb_walk_reaches_last] *)
+        intros H. exact (comb_walk_reaches_last (S n') p e H).
+      + (* backward: direct induction unfolding both fixpoints *)
+        intros [bl [pre [Hwalk [Hfe_bl [Hnb1 Hnb2]]]]].
+        unfold comb_walk in Hwalk. cbn beta iota in Hwalk.
+        destruct (far_endpoint A N p) as [f|] eqn:Hfe_p.
+        { (* far endpoint [f]: [comb_walk (S n') p] continues or stops at [f] *)
+          destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hib1.
+          { (* r1 wire-bound *)
+            destruct (wire_partner_of A Ar a b r1 f) as [fp|] eqn:Hwp1.
+            { (* r1 partner [fp]: [comb_walk (S n') p = p :: comb_walk n' fp] *)
+              destruct pre as [|x pre'].
+              { (* [pre = nil]: [bl = p], so [e = f] is r1-wire-bound, contradicting [Hnb1] *)
+                rewrite app_nil_l in Hwalk.
+                injection Hwalk as Hpb Hnil2. subst bl.
+                pose proof (eq_trans (eq_sym Hfe_bl) Hfe_p) as Hef.
+                injection Hef as He. subst e.
+                rewrite Hib1 in Hnb1. inversion Hnb1. }
+              { (* [pre = x :: pre']: apply the IH to [fp] *)
+                injection Hwalk as Hpx Hrest. subst x.
+                simpl. rewrite Hfe_p. simpl. rewrite Hib1. simpl. rewrite Hwp1. simpl.
+                apply (proj2 (IHn' fp e)).
+                exists bl, pre'.
+                exact (conj Hrest (conj Hfe_bl (conj Hnb1 Hnb2))). } }
+            { (* r1 partner absent: [comb_walk (S n') p = p :: nil] *)
+              destruct pre as [|x pre'].
+              { rewrite app_nil_l in Hwalk.
+                injection Hwalk as Hbl. subst bl.
+                pose proof (eq_trans (eq_sym Hfe_bl) Hfe_p) as Hef.
+                injection Hef as He. subst e.
+                rewrite Hib1 in Hnb1. inversion Hnb1. }
+              { injection Hwalk as Hpx Htail. subst x.
+                destruct pre'.
+                { rewrite app_nil_l in Htail. inversion Htail. }
+                { inversion Htail. } } } }
+          { (* r1 not wire-bound *)
+            destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hib2.
+            { (* r2 wire-bound *)
+              destruct (wire_partner_of A Ar c d r2 f) as [fp|] eqn:Hwp2.
+              { (* r2 partner [fp]: [comb_walk (S n') p = p :: comb_walk n' fp] *)
+                destruct pre as [|x pre'].
+                { (* [pre = nil]: [bl = p], so [e = f] is r2-wire-bound, contradicting [Hnb2] *)
+                  rewrite app_nil_l in Hwalk.
+                  injection Hwalk as Hpb Hnil2. subst bl.
+                  pose proof (eq_trans (eq_sym Hfe_bl) Hfe_p) as Hef.
+                  injection Hef as He. subst e.
+                  rewrite Hib2 in Hnb2. inversion Hnb2. }
+                { (* [pre = x :: pre']: apply the IH to [fp] *)
+                  injection Hwalk as Hpx Hrest. subst x.
+                  simpl. rewrite Hfe_p. simpl. rewrite Hib1. simpl. rewrite Hib2. simpl.
+                  rewrite Hwp2. simpl.
+                  apply (proj2 (IHn' fp e)).
+                  exists bl, pre'.
+                  exact (conj Hrest (conj Hfe_bl (conj Hnb1 Hnb2))). } }
+              { (* r2 partner absent: [comb_walk (S n') p = p :: nil] *)
+                destruct pre as [|x pre'].
+                { rewrite app_nil_l in Hwalk.
+                  injection Hwalk as Hbl. subst bl.
+                  pose proof (eq_trans (eq_sym Hfe_bl) Hfe_p) as Hef.
+                  injection Hef as He. subst e.
+                  rewrite Hib2 in Hnb2. inversion Hnb2. }
+                { injection Hwalk as Hpx Htail. subst x.
+                  destruct pre'.
+                  { rewrite app_nil_l in Htail. inversion Htail. }
+                  { inversion Htail. } } } }
+            { (* neither wire-bound: [comb_walk (S n') p = p :: nil] *)
+              destruct pre as [|x pre'].
+              { (* [pre = nil]: [bl = p], so [e = f] *)
+                rewrite app_nil_l in Hwalk.
+                injection Hwalk as Hbl. subst bl.
+                pose proof (eq_trans (eq_sym Hfe_bl) Hfe_p) as Hef.
+                injection Hef as He. subst e.
+                simpl. rewrite Hfe_p. simpl. rewrite Hib1. simpl. rewrite Hib2. simpl.
+                reflexivity. }
+              { (* [pre = x :: pre']: impossible ([comb_walk (S n') p = p :: nil]) *)
+                injection Hwalk as Hpx Htail. subst x.
+                destruct pre'.
+                { rewrite app_nil_l in Htail. inversion Htail. }
+                { inversion Htail. } } } } }
+        { (* far endpoint absent: [comb_walk (S n') p = p :: nil] *)
+          destruct pre as [|x pre'].
+          { (* [pre = nil]: [p :: nil = bl :: nil], so [bl = p], contradicting [Hfe_bl] *)
+            rewrite app_nil_l in Hwalk.
+            injection Hwalk as Hbl. subst bl.
+            pose proof (eq_trans (eq_sym Hfe_bl) Hfe_p) as Hef.
+            inversion Hef. }
+          { (* [pre = x :: pre']: [p :: nil = x :: _], so [nil = pre' ++ bl :: nil] *)
+            injection Hwalk as Hpx Htail. subst x.
+            destruct pre'.
+            { rewrite app_nil_l in Htail. inversion Htail. }
+            { inversion Htail. } } }
+  Qed.
+
   (* --- Foundational facts --- *)
 
   (* A fresh id of [N] is strictly above [sc_M], hence distinct from [a b c d]. *)
