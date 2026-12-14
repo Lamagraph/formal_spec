@@ -14672,6 +14672,44 @@ Section Commutation.
 
   (* --- The wire block: the materialized wire links commute --- *)
 
+  (* The **combined** wire link of [N] for a wire connection [cc] of rule [r]
+     (agents [a1 a2]): it joins the **combined-resolved** external endpoints of
+     the two boundary positions (each resolved through the wire graphs of
+     **both** [r1] and [r2] by [comb_resolve]). This is the order-independent
+     wire link: it does not depend on which rule is spliced first. [None] when
+     either side is dangling. *)
+  Local Definition comb_wire_link (a1 a2 : nat) (r : Rule A) (cc : connection A) : option (port_ref * port_ref) :=
+    match wire_positions A cc with
+    | None => None
+    | Some (i, j) =>
+        let aa := Ar (fst (ru_lhs r)) in
+        let ab := Ar (snd (ru_lhs r)) in
+        let bi := bound_port_of_pos aa ab a1 a2 i in
+        let bj := bound_port_of_pos aa ab a1 a2 j in
+        match comb_resolve sc_cb bi, comb_resolve sc_cb bj with
+        | Some qi, Some qj => Some (mk_link qi qj)
+        | _, _ => None
+        end
+    end.
+
+  (* The combined wire links of [N], one per wire connection of [r1] (resp.
+     [r2]), deduplicated within each rule. [cwl_comb] is their concatenation:
+     the order-independent wire-link multiset that both [sc_N12] and [sc_N21]
+     carry (up to the [canon_rename] renaming). *)
+  Local Definition cwl1_comb :=
+    remove_dup_links (flat_map (fun cc : connection A =>
+      match comb_wire_link a b r1 cc with
+      | None => nil
+      | Some l => l :: nil
+      end) (ru_conn r1)).
+  Local Definition cwl2_comb :=
+    remove_dup_links (flat_map (fun cc : connection A =>
+      match comb_wire_link c d r2 cc with
+      | None => nil
+      | Some l => l :: nil
+      end) (ru_conn r2)).
+  Local Definition cwl_comb := cwl1_comb ++ cwl2_comb.
+
   (* The wire-link block: [canon_rename] carries the [r1] wire links that survive
      the [c d] splice (plus the [r2] wire links materialized in [sc_N1]) to the
      [r2] wire links that survive the [a b] splice (plus the [r1] wire links
