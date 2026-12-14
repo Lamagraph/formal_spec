@@ -14714,6 +14714,29 @@ Section Commutation.
      the [c d] splice (plus the [r2] wire links materialized in [sc_N1]) to the
      [r2] wire links that survive the [a b] splice (plus the [r1] wire links
      materialized in [sc_N2]). *)
+  (* [PROOF PLAN for [sc_wl_block] — the live gap of #59 S4.]
+     Both sides permute to [cwl_comb] (the order-independent combined wire links
+     of [N], banked above):
+       (1) map canon_rename (cwl1s ++ wl2p) ~ cwl_comb
+       (2) cwl2s ++ wl1p                 ~ cwl_comb
+     and [sc_wl_block] follows by [Permutation_trans].
+     The tool is the single-splice <-> combined-resolution bridge: the [r1]
+     resolution in [sc_N2] (where [r2]'s wires are materialized as links) equals
+     the combined resolution in [N] with the [r2] wire sub-chains collapsed, the
+     terminal related by [rw2'e]. The crux is the far-endpoint compatibility:
+       far_endpoint A sc_N2 p = Some e /\ e r1-wire-bound
+       -> exists f, far_endpoint A N p = Some f /\ e = rw2'e f.
+     Decomposing the link of [sc_N2] joining [p] and [e] against
+     [sc_links_N2 : nt_links sc_N2 = map crw2' Lk2 ++ cfl2 ++ wl2]:
+       - [map crw2' Lk2] (kept link rewired): PROVABLE. [p] is an [r1]-bound
+         port (a/b, not c/d by [Hdisj]), so [rw2'e] is the identity on [p]'s
+         preimage [p0]; hence [p = p0], [far_endpoint A N p = Some e0], and
+         [e = rw2'e e0] with [f := e0].
+       - [cfl2] (r2 fresh): [e] would be a fresh port (id > sc_M), contradicting
+         [e] r1-wire-bound (id a or b < sc_M). DISCHARGE by id-range.
+       - [wl2] (r2 wire link): the "crossing" case — [e] is the far endpoint of
+         an [r2]-wire-bound port; [f] is that [r2]-wire-bound port and the [r2]
+         wire partner chain must be walked. This is the remaining work. *)
   Local Lemma sc_wl_block :
     Permutation (map canon_rename (cwl1s ++ wl2p)) (cwl2s ++ wl1p).
   Admitted.
