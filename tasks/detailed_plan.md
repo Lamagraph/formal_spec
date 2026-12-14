@@ -56,7 +56,7 @@ touching.
 | setup | — | Turn off the pre-P10 concrete reducer (`Datapath.v`, `Reducer.v`) | [done] `d349b9d` |
 | S1 | #60 | Delete the wire transitive-reduction block | [done] `5f9e179` |
 | S2 | #60 | Strip the standalone-wire apparatus from the core model | — |
-| S3 | #60 | Add the unified `ru_conn` RHS interface | — |
+| S3 | #60 | Add the unified `ru_conn` RHS interface | [done] `a5aca99` |
 | S4 | #60 | Re-establish confluence + unique-NF | `Closes #60` |
 | S5 | #61 | Result agent (reserved label, exactly one, main port free) | `Closes #61` |
 | S6 | #62 | Single connected component (precondition + result property) | `Closes #62` |
@@ -236,7 +236,7 @@ doc (3351–3362, drop "ALL ids" clause), `raw_splice` doc (drop "Wires" para
 
 ---
 
-### S3: Add the unified `ru_conn` RHS interface
+### S3: Add the unified `ru_conn` RHS interface [done] a5aca99
 
 **Code:** `src/INet/Agent.v` (and `Rewrite.v` for the splice).
 
