@@ -1,0 +1,202 @@
+---
+name: proof-strategy
+description: Use when a subtask introduces a proof (any theorem or lemma to be proved). Multi-agent proof protocol orchestrated by the parent: 4 parallel read-only analysts propose the proof structure (each writes a .md report), the parent synthesizes the best structure into the detailed plan, up to 4 parallel worktree-isolated workers prove independent parts, and on systematic struggle (Blocked or >=2 failed approach families) up to 4 analysts run a global analysis (statement correctness, settings consistency, design gaps) before the parent revises the plan or escalates.
+---
+
+# Proof Strategy (multi-agent proof protocol)
+
+The outer orchestration for proofs. **coqtop** is the inner loop its
+analysts and workers use (recipes and pitfalls: the `coqtop` skill);
+**subtask-loop** is the execution model (fresh subagents, parent as sole
+interface to the user, report discipline, Blocked protocol). This skill
+defines only the proof-specific deltas: the roles, the phases, the report
+formats, and worktree isolation.
+
+## When to use
+
+Any subtask whose **Tests** section introduces a proof runs this protocol —
+regardless of expected size. The statement-audit lens makes the structure
+phase cheap insurance: a wrong statement is caught before proof effort is
+spent. Pure-definition subtasks without proofs do not run it.
+
+Per the proof-phase exception in the `subtask-loop` Execution Model, the
+**parent executes the subtask cycle directly** for proof-bearing subtasks
+(the steps and report format are unchanged); this protocol replaces only the
+Prove step.
+
+## Roles
+
+- **Analyst** (Phases 1 and 3): fresh subagent, **read-only**. May read
+  code/docs, run `dune build` (to resolve compiled `.vo` files for coqtop),
+  and use coqtop (`Search`, `Compute`, `Print`, scripted tactic trials). Must
+  NOT edit `.v` files, commit, or modify plan files. Writes exactly one `.md`
+  report at the path the parent specifies.
+- **Worker** (Phase 2): fresh subagent working in **its own git worktree**.
+  Proves its assigned lemmas, builds, and commits inside the worktree. Never
+  touches the feature branch, plan files, or the user.
+- **Parent**: orchestrates everything — spawns analysts/workers, synthesizes
+  reports, integrates (squash-merge), commits on the feature branch,
+  escalates blocks.
+
+Every spawned subagent follows the `subtask-loop` execution model: fresh,
+depth 1 (analysts and workers never spawn subagents of their own), and the
+parent remains the sole interface to the user. The parallelism here is the
+sanctioned exception to the Sequential rule (see the `subtask-loop`
+Execution Model).
+
+## Phase 1 — Structure (4 parallel analysts)
+
+The parent spawns 4 analysts **in parallel**. Each prompt is self-contained
+(subtask spec, the exact statement(s) to prove, the accumulated context
+digest, proof aids — composed per the `subtask-loop` parent duties) plus one
+**lens**. The four lenses are defined once here and reused in Phase 3:
+
+1. **Infrastructure** — what already exists (lemmas, definitions, invariants,
+   tactics, Stdlib material) and how to build on it.
+2. **Statement audit** — is the statement correct in global settings? Hunt
+   counterexamples (`Compute` on concrete inputs, QuickChick probes); check
+   statement ↔ actual definitions/encoding consistency.
+3. **Structure** — lemma decomposition, induction strategy, dependency
+   graph, which parts are independent (parallelizable).
+4. **Design gaps** — global design gaps, missing infrastructure, layering
+   issues, alternative formulations.
+
+Each analyst writes its report to
+`tasks/proof_notes/<issue>/<subtask>/analysis-<i>.md` (`i` = lens number,
+fixed mapping). **Mandatory skeleton** (prevents omissions):
+
+```
+# Proof Structure Analysis — S<n>: <title> (lens: <name>)
+## Statement
+- Exact Rocq signature(s) to be proved
+## Landscape
+- Relevant existing lemmas/definitions/invariants (name, module, one-line relevance)
+## Proposed proof structure
+- Lemma decomposition (name, statement, one-line justification each)
+- Dependency graph (which lemma depends on which)
+- Independence marking (which lemmas can be proved in parallel)
+- Strategy per lemma (induction / case split / tactic family)
+## Risks and open questions
+## Recommendation
+- Top-3 recommended next steps
+```
+
+The analyst's final message is a 3–5 line summary pointing at the report
+file.
+
+## Phase 2 — Synthesis + parallel workers
+
+The parent reads all 4 reports, compares the structures, and merges the best
+one. The result is appended to `tasks/detailed_plan.md` as a
+`#### Proof Plan` subsection under the subtask's entry — the detailed plan
+is the single source of truth for subtask execution, and the existing issue
+mirror (`scripts/sync_plan_comment.py`) carries it; there is no separate
+proof-plan file and no second persistence channel:
+
+```
+#### Proof Plan
+- Final statement(s)
+- Lemma decomposition (final, ordered)
+- Dependency graph
+- Independent groups (for parallel workers)
+- Per-lemma strategy + proof aids (tactics, Stdlib lemmas, patterns)
+- Rejected alternatives (and why)
+```
+
+If the structure splits into **independent subgoals** (disjoint lemmas, no
+mutual dependency), the parent spawns **up to 4 workers in parallel**, one
+per independent group. Each worker gets a detailed guide: its worktree path,
+the assigned lemmas with statements and strategies from the Proof Plan, the
+context digest, and proof aids.
+
+**Worker protocol:**
+
+1. Work only inside the assigned worktree — its own branch cut from the
+   feature branch HEAD (harness worktree tool, or
+   `git worktree add <dir> -b <branch> <feature-HEAD>`).
+2. Prove the assigned lemmas in coqtop; port the working proofs into the
+   `.v` file **in the worktree**.
+3. Gate: `dune build` green **in the worktree** (per the `build` skill). No
+   `Admitted`/`Admit`/`Abort`.
+4. Commit in the worktree (checkpoint; the message is transient — the
+   parent's squash commit carries the canonical message per
+   `git-workflow`).
+5. Report: status, lemmas proved, worktree commit hash, proof techniques
+   that worked, pitfalls/dead ends. If stuck: **Blocked** with the exact
+   `Goal` state and the approaches tried.
+
+Notes:
+
+- A fresh worktree means a full `dune build` (slower first build) — the
+  accepted cost of isolation.
+- Assignments must be **disjoint** (distinct files where possible; disjoint
+  regions if sharing a file) so the parent's merges are clean.
+- If the proof does not split, a single worker (or the parent directly)
+  follows the Proof Plan.
+
+**Parent integration:**
+
+1. Verify each worker report against reality (commit exists on the worktree
+   branch, build green there).
+2. Squash-merge each worker branch into the feature branch (sequentially),
+   resolving any conflict (rare when assignments are disjoint).
+3. One commit carrying the subtask's SN identifier (per `git-workflow`) —
+   one commit per subtask is preserved.
+4. Remove the worktrees (inspect before any force removal).
+5. The parent's `dune build` after integration is the authoritative gate.
+
+**Bounded uncommitted work:** workers commit checkpoints in their worktrees,
+so the feature branch never holds more than one subtask's worth of
+uncommitted work.
+
+## Phase 3 — Global analysis on systematic struggle
+
+**Trigger:** a worker reports **Blocked** on a goal, or the same goal fails
+under **≥2 distinct approach families** (e.g. both induction and case split
+fail). The problem may not be local — the statement or the global settings
+may be at fault.
+
+The parent spawns up to 4 analysts (the same 4 lenses, focused on the stuck
+goal; each prompt includes the stuck goal's exact `Goal` state and the
+approaches tried from the worker report). Each writes
+`tasks/proof_notes/<issue>/<subtask>/global-analysis-<i>.md` with this
+**mandatory skeleton**:
+
+```
+# Global Analysis — <stuck goal> (lens: <name>)
+## Stuck goal
+- Exact Goal state, module, approaches tried
+## Statement correctness
+- Verdict: correct | incorrect | unknown + evidence (counterexample term, or argument)
+## Settings consistency
+- Mismatches between the statement's assumptions and the actual definitions/encoding (or "consistent")
+## Global design gaps
+- Missing infrastructure/lemmas/definitions, layering issues (or "none found")
+## Recommendation
+- Concrete plan to proceed (revise statement / add infrastructure / new strategy / descope)
+```
+
+The parent synthesizes a verdict and acts:
+
+| Verdict | Action |
+|---|---|
+| Statement incorrect | Escalate to the user (statement revision is a design decision) — per the `subtask-loop` Blocked Work Protocol |
+| Settings inconsistent with the statement | Escalate to the user (encoding/definition change is a design decision) |
+| Missing infrastructure (small) | Parent adds it to the Proof Plan and re-dispatches workers |
+| Proof-strategy issue | Revised Proof Plan + guided workers (fresh worktrees, detailed hints from the analysis) |
+
+Durable findings (wrong statements, design gaps) are recorded through the
+**existing channels only**: `## Design Notes` in `tasks/detailed_plan.md`
+(template per the `planning` skill) and/or issue comments per the Blocked
+protocol. This skill defines no new persistence format.
+
+## Boundaries
+
+- coqtop is the inner loop for analysts and workers (the `coqtop` skill).
+- Execution model, report discipline, Blocked protocol, and "done" criteria:
+  the `subtask-loop` skill.
+- Commit format and merge procedure: the `git-workflow` skill.
+- The Proof Plan lives in `tasks/detailed_plan.md` — never in a separate
+  file.
+- Raw analyst reports are ephemeral scratch (untracked, never mirrored) —
+  they exist to prevent in-session loss, not as a record.

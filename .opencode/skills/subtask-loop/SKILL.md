@@ -21,6 +21,14 @@ Rules:
   previous child session.
 - **Depth 1.** A subtask subagent must not spawn subagents of its own. No
   tree-like structure, no parallelism.
+- **Proof-phase exception.** A proof-bearing subtask (one whose Tests section
+  introduces a proof) is executed by the **parent directly**, using the
+  `proof-strategy` protocol: the parent runs the cycle steps itself and, for
+  the Prove step, spawns parallel read-only analysts (structure phase),
+  parallel worktree-isolated workers (independent proof parts), and — on
+  systematic struggle — parallel global-analysis analysts. Fresh and Depth 1
+  still hold for every spawned subagent (analysts and workers never spawn
+  subagents); Sequential is suspended only within the proof phase.
 - **The parent is the sole interface to the user.** A subagent that needs a
   decision reports *Blocked* (see the Blocked Work Protocol); the parent
   relays the report to the user and feeds the resulting guidance into the
@@ -62,7 +70,9 @@ the full gate (rocqchk + `@doc`) remains task-level (parent).
 
 Run the cycle below (steps 1–8) exactly, then end with the structured report
 (step 8). The child's final message is the report — the parent receives it
-when the child goes idle.
+when the child goes idle. For proof-bearing subtasks the parent runs this
+cycle itself (Execution Model, proof-phase exception); the steps and report
+format are unchanged.
 
 Before designing, implementing, or proving, read the design-principles family —
 `docs/principles-project.md`, `docs/principles-arch.md`,
@@ -108,6 +118,12 @@ references in `AGENTS.md` (References).
 
 Complete the proofs and add the QuickChick / extraction tests specified in the
 subtask's **Tests** section.
+
+**Proof-bearing subtasks run the `proof-strategy` protocol.** Load the
+`proof-strategy` skill: 4 parallel analysts propose the structure, the parent
+synthesizes the Proof Plan into `tasks/detailed_plan.md`, and up to 4 parallel
+worktree-isolated workers prove independent parts. coqtop remains the inner
+loop for analysts and workers.
 
 **Working method — the coqtop loop, not the build loop.** Load the `coqtop`
 skill. Develop proofs in coqtop (lemma statement in the file, proof open,
@@ -268,7 +284,8 @@ The subagent (child):
    - **Remaining Work**: concrete, actionable items — not vague goals.
    - **Admitted Goals**: list any `Admitted` goals and the reason.
 
-   Commit this summary so the plan serves as a persistent design record for
+   Sync the mirror (`python3 scripts/sync_plan_comment.py <N>`) so the plan
+   comment on the task issue serves as the persistent design record for
    future task refinement.
 3. Post the block report (the `## Design Notes` content) as a comment on the
    task issue, so the block is visible in the task record.
@@ -277,14 +294,19 @@ The subagent (child):
 
 The parent:
 
-5. Before asking, consults the references in `AGENTS.md` (References) for
+5. If the block is proof-related, first runs the **global-analysis phase** of
+   the `proof-strategy` skill (up to 4 analysts on the stuck goal) and acts
+   on its verdict: revise the Proof Plan and re-dispatch workers when the
+   statement and settings are sound; escalate to the user only when the
+   verdict is statement-incorrect or settings-inconsistent.
+6. Before asking, consults the references in `AGENTS.md` (References) for
    candidate resolutions (a tactic, a standard-library lemma, library
    support) and relays the report to the user with those concrete options
    alongside the usual guidance questions: additional subtasks, a different
    encoding, descoping, or splitting the task.
-6. Transfers the user guidance to the task per the `user-guidance-transfer`
+7. Transfers the user guidance to the task per the `user-guidance-transfer`
    skill — posted verbatim as a comment on the task issue.
-7. Starts a **fresh** subagent whose prompt includes the guidance and the
+8. Starts a **fresh** subagent whose prompt includes the guidance and the
    Design Notes.
 
 ## Task Completion Verification

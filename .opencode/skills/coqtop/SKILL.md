@@ -83,6 +83,9 @@ stable):
 
 ## Boundaries
 
+- Outer orchestration: the multi-agent proof protocol (analysts, workers,
+  global analysis) lives in the `proof-strategy` skill; coqtop is the inner
+  loop its analysts and workers use.
 - Not a gate: a proof that checks in coqtop must still pass `dune build`
   (+ `rocqchk` at merge). The `.v` file is the single source of truth —
   nothing persists across coqtop sessions; port results back.
