@@ -475,6 +475,34 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
               save_out s gr sr <> None ->
                 in_flight_save (step s gr sr) = false).
 
+   (**************************************************************************)
+   (** ** The idle-cycle laws (quiescent no-op) ***)
+
+   (** **idle_noop.** An **idle cycle** from a **quiescent** state is a
+       **no-op**: if no get or save request is in flight ([in_flight_get s =
+       false] and [in_flight_save s = false]) and both ports are idle ([gr =
+       None], [sr = None]), then the machine's state is unchanged ([step s None
+       None = s]). With both ports idle and no in-flight request there is no
+       operation to perform, so the cycle-accurate machine holds its state.
+       This is the strong form of the idle-cycle law; [idle_preserves_stored]
+       is its weakening to the stored-pair content. *)
+   Parameter idle_noop : forall (s : t),
+     in_flight_get s = false -> in_flight_save s = false -> step s None None = s.
+
+   (** **idle_preserves_stored.** An **idle cycle** from a **quiescent** state
+       **preserves the stored pairs**: if no get or save request is in flight
+       and both ports are idle, then the stored multiset is unchanged ([stored
+       (step s None None) = stored s]). A quiescent idle cycle neither creates
+       nor destroys active pairs (the "no-out-of-thin-air" principle: pairs
+       enter only via the initial state or a save, and leave only via a get).
+       This is the weakening of [idle_noop] to the stored-pair content, and is
+       the form the Get-phase progress argument uses: it pins the get response
+       via [corr_get] to the post-idle state, whose stored content equals the
+       snapshot's, so [has_reducible_pair] guarantees a [GPair]. *)
+   Parameter idle_preserves_stored : forall (s : t),
+     in_flight_get s = false -> in_flight_save s = false ->
+       stored (step s None None) = stored s.
+
   (**************************************************************************)
   (** ** The joint-port laws (F) *)
 
