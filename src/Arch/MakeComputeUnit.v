@@ -5604,4 +5604,35 @@ End MakeController.
    (** [save_progress]: from [CtlSave], one [step] reaches [CtlIdle]
        (the save transaction completes unconditionally — no completion
        predicate). *)
+   (** [save_progress]: from [CtlSave], one [step] reaches [CtlIdle]
+       (the save transaction completes unconditionally — no completion
+       predicate). *)
+   Lemma save_progress (s : t) :
+     Ctrl.cu_ctl s = CtlSave ->
+     Ctrl.cu_ctl (step s) = CtlIdle.
+   Proof.
+     intro Hctl.
+     rewrite (step_ctl s).
+     unfold Ctrl.ctl_next_phase.
+     (* Show cu_ctl (cu_drive s) = CtlSave: cu_drive preserves the phase. *)
+     assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlSave).
+     { unfold Ctrl.cu_drive.
+       rewrite Hctl.
+       destruct (Ctrl.cu_proto s) as [ | g | a | f | s0].
+       - (* PLNone: catch-all, cu_drive returns s unchanged *)
+         exact Hctl.
+       - (* PLGet: catch-all *)
+         exact Hctl.
+       - (* PLAlloc: catch-all *)
+         exact Hctl.
+       - (* PLFree: catch-all *)
+         exact Hctl.
+       - (* PLSave: specific case, cu_drive returns mkCuState CtlSave ... *)
+         destruct (Ctrl.PS.pstep s0 (Ctrl.cu_stor s)) as [sst' resp_in] eqn:Hps.
+         cbn. reflexivity. }
+     rewrite Hph.
+     cbn.
+     reflexivity.
+   Qed.
+
  End MakeComputeUnit.
