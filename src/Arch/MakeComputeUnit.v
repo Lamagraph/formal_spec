@@ -2913,7 +2913,7 @@ End MakeController.
        It replaces the placeholder constant; the [unit_progress] law
        discharges it. *)
    Definition global_cycle_bound (s : t) : nat :=
-     15
+     17
      + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
      + Loader.cycle_bound (Ctrl.cu_load s)
      + 2 * Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some 1)
@@ -5597,4 +5597,11 @@ End MakeController.
      exact H.
    Qed.
 
+   (* Per-phase progress lemmas (S5d): bound the number of global cycles for
+      the controller to advance from one phase to the next, starting from a
+      [well_configured] state. Building blocks for [unit_progress]. *)
+
+   (** [save_progress]: from [CtlSave], one [step] reaches [CtlIdle]
+       (the save transaction completes unconditionally — no completion
+       predicate). *)
  End MakeComputeUnit.

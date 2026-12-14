@@ -453,6 +453,19 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
               free_out s ar fr = true ->
                 in_flight_free (step s ar fr) = false).
 
+  (** **idle_preserves_alloc.** An **idle cycle** from a **quiescent** state
+      **preserves the pure-core alloc result**: if no alloc or free request
+      is in flight and both ports are idle, then [snd (alloc (step s None
+      None) n) = snd (alloc s n)]. This is the allocator's analogue of the
+      storage's [idle_preserves_stored] and is the form the Alloc-phase
+      progress argument uses: it pins the alloc response via [corr_alloc] to
+      the post-idle state, whose alloc result equals the snapshot's, so the
+      OOM guard in [well_configured] (stated at the snapshot) transfers to
+      the post-CheckReady state where the protocol response is pinned. *)
+  Parameter idle_preserves_alloc : forall (s : t) (n : nat),
+    in_flight_alloc s = false -> in_flight_free s = false ->
+      snd (alloc (step s None None) n) = snd (alloc s n).
+
   (**************************************************************************)
   (** ** The joint-port laws (F) *)
 
