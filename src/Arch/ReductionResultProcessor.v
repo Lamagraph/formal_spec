@@ -433,6 +433,14 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
   Parameter progress : forall (s : state),
     done s = false -> exists n : nat, n <= cycle_bound s /\ done (iter step n s) = true.
 
+  (** [done_sticky]: once [done] is [true], it stays [true] under [step]
+      (completion is latched: a fully-applied delta stays applied). This
+      makes the [done] predicate on the [step] trajectory monotone, which the
+      composition's per-phase progress argument (the [CtlApply -> CtlFree1]
+      transition bound) needs. (Mirrors [LoaderSig.out_sticky].) *)
+  Parameter done_sticky : forall (s : state),
+    done s = true -> done (step s) = true.
+
   (**************************************************************************)
   (** ** The correspondence law (P1) *)
 

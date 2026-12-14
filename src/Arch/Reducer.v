@@ -405,6 +405,14 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
   Parameter progress : forall (s : state),
     busy s = true -> exists n, n <= cycle_bound s /\ done (iter step n s) = true.
 
+  (** [done_sticky]: once [done] is [true], it stays [true] under [step]
+      (handling is latched: a handled pair stays handled). This makes the
+      [done] predicate on the [step] trajectory monotone, which the
+      composition's per-phase progress argument (the [CtlReduce -> CtlApply]
+      transition bound) needs. (Mirrors [LoaderSig.out_sticky].) *)
+  Parameter done_sticky : forall (s : state),
+    done s = true -> done (step s) = true.
+
   (**************************************************************************)
   (** ** The correspondence law (P1) *)
 

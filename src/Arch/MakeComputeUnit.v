@@ -2950,8 +2950,11 @@ End MakeController.
          storage's get port is quiescent (so the get protocol can start).
        * **loader** — [Loader.out = None] (so [Loader.progress] applies at
          [CtlPrepare]); asserted while the loader has not yet been driven.
-       * **reducer** — [Reducer.busy = true] (so [Reducer.progress] applies at
-         [CtlReduce]); asserted while the reducer has not yet been driven.
+       * **reducer** — [Reducer.busy = true] and [Reducer.done = false] (so
+         [Reducer.progress] applies at [CtlReduce] and the [done] predicate
+         starts false, letting the first-true argument bound the
+         [CtlReduce -> CtlApply] transition); asserted while the reducer has
+         not yet been driven.
        * **processor** — [Processor.done = false] (so [Processor.progress]
          applies at [CtlApply]); asserted while the processor has not yet been
          driven.
@@ -3005,6 +3008,7 @@ End MakeController.
          Processor.done (Ctrl.cu_proc s) = false
      | CtlReduce =>
          Reducer.busy (Ctrl.cu_red s) = true /\
+         Reducer.done (Ctrl.cu_red s) = false /\
          Processor.done (Ctrl.cu_proc s) = false
      | CtlApply =>
          Processor.done (Ctrl.cu_proc s) = false
@@ -5604,9 +5608,6 @@ End MakeController.
    (** [save_progress]: from [CtlSave], one [step] reaches [CtlIdle]
        (the save transaction completes unconditionally — no completion
        predicate). *)
-   (** [save_progress]: from [CtlSave], one [step] reaches [CtlIdle]
-       (the save transaction completes unconditionally — no completion
-       predicate). *)
    Lemma save_progress (s : t) :
      Ctrl.cu_ctl s = CtlSave ->
      Ctrl.cu_ctl (step s) = CtlIdle.
@@ -5633,6 +5634,662 @@ End MakeController.
      rewrite Hph.
      cbn.
      reflexivity.
+   Qed.
+
+    (** [iter_comm]: [iter f k (f a) = f (iter f k a)] — commuting one [f]
+        past [k] iterations of [f]. Relates [f (iter f k a)] to
+        [iter f (S k) a] in the per-phase progress arguments. *)
+    Lemma iter_comm (A : Type) (f : A -> A) (k : nat) (a : A) :
+      iter f k (f a) = f (iter f k a).
+    Proof.
+      revert a. induction k; intros a; cbn; auto.
+    Qed.
+
+    (** [iter_S]: [iter f (S n) a = iter f n (f a)] (the [iter] recursion law).
+        Together with [iter_comm], normalizes [iter f (S n) a] to
+        [f (iter f n a)]. *)
+    Lemma iter_S (A : Type) (f : A -> A) (n : nat) (a : A) :
+      iter f (S n) a = iter f n (f a).
+    Proof.
+      intros. reflexivity.
+    Qed.
+
+   (** [prepare_stay_when_notdone]: while the loader's [out] window stays
+       [None] along the [Loader.step] trajectory (for all steps [j <= k]),
+       the controller stays in [CtlPrepare] (for all composite steps
+       [j <= k]). The [CtlPrepare -> CtlAlloc1] transition at composite step
+       [j+1] is gated on [out (Loader.step (cu_load (iter step j s)))], which
+       the [prepare_bridge] pins to [out (iter Loader.step (S j) (cu_load s))];
+       so the transition cannot fire while [out] is [None]. The protocol-local
+       state is [PLNone] throughout (the [CtlPrepare] branch of [cu_drive]
+       keeps it [PLNone]). *)
+   Lemma prepare_stay_when_notdone (s : t) (k : nat) :
+     Ctrl.cu_ctl s = CtlPrepare ->
+     Ctrl.cu_proto s = Ctrl.PLNone ->
+     (forall j, j <= k -> Loader.out (iter Loader.step j (Ctrl.cu_load s)) = None) ->
+     (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlPrepare /\
+                           Ctrl.cu_proto (iter step j s) = Ctrl.PLNone).
+   Proof.
+     intros Hctl Hproto Hout.
+     induction k as [| k IH]; intros j Hjle.
+     - (* k = 0: j = 0, the entry state. *)
+       assert (Hj0 : j = 0). { lia. }
+       subst j. split; auto.
+     - (* k = S k: j <= S k. *)
+       assert (Hjle' : j <= k \/ j = S k). { lia. }
+       destruct Hjle' as [Hjle' | Hjle'].
+       + (* j <= k: IH. *)
+         assert (Hout_k : forall j0, j0 <= k -> Loader.out (iter Loader.step j0 (Ctrl.cu_load s)) = None).
+         { intros j0 Hj0.
+           assert (Hj0S : j0 <= S k). { lia. }
+           exact (Hout j0 Hj0S). }
+         exact (IH Hout_k j Hjle').
+       + (* j = S k: show the transition at step k does not fire. *) {
+         subst j.
+         assert (Hout_k : forall j0, j0 <= k -> Loader.out (iter Loader.step j0 (Ctrl.cu_load s)) = None).
+         { intros j0 Hj0.
+           assert (Hj0S : j0 <= S k). { lia. }
+           exact (Hout j0 Hj0S). }
+         assert (Hk : Ctrl.cu_ctl (iter step k s) = CtlPrepare).
+         { exact (proj1 (IH Hout_k k (le_n k))). }
+         assert (Hkproto : Ctrl.cu_proto (iter step k s) = Ctrl.PLNone).
+         { exact (proj2 (IH Hout_k k (le_n k))). }
+         (* The driven state stays in CtlPrepare / PLNone. *)
+         assert (Hdrive : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k s)) = CtlPrepare).
+         { unfold Ctrl.cu_drive.
+           rewrite Hk, Hkproto.
+           cbn. reflexivity. }
+         (* The loader's out window after one more Loader.step is None. *)
+         assert (Hdone_false : Ctrl.ctl_prepare_done (Ctrl.cu_drive (iter step k s)) = false).
+         { unfold Ctrl.ctl_prepare_done.
+           (* cu_drive steps the loader: cu_load (cu_drive st) = Loader.step (cu_load st). *)
+            assert (Hload_drive : Ctrl.cu_load (Ctrl.cu_drive (iter step k s))
+                               = Loader.step (Ctrl.cu_load (iter step k s))).
+            { unfold Ctrl.cu_drive.
+              rewrite Hk, Hkproto.
+              cbn. reflexivity. }
+           rewrite Hload_drive.
+           (* Bridge: cu_load (iter step k s) = iter Loader.step k (cu_load s). *)
+           pose proof (prepare_bridge s k Hctl Hproto
+                      (fun j Hj => proj1 (IH Hout_k j Hj))) as Hbr.
+           rewrite Hbr.
+           (* Loader.step (iter Loader.step k s0) = iter Loader.step (S k) s0. *)
+           assert (HstepS : Loader.step (iter Loader.step k (Ctrl.cu_load s))
+                         = iter Loader.step (S k) (Ctrl.cu_load s)).
+           { cbn.
+             rewrite (iter_comm _ Loader.step k (Ctrl.cu_load s)).
+             reflexivity. }
+           rewrite HstepS.
+           (* Hout with j = S k: S k <= S k. Rewrite it to reduce the match. *)
+           rewrite (Hout (S k) (le_n (S k))).
+           cbn. reflexivity. }
+         (* Normalize [iter step (S k) s] to [step (iter step k s)] (plain
+            [cbn] does not iota-reduce the nested-recursive [iter]). *)
+         rewrite (iter_S _ step k s).
+         rewrite (iter_comm _ step k s).
+         (* step_ctl: the next phase is CtlPrepare (done = false). *)
+         rewrite (step_ctl (iter step k s)).
+         unfold Ctrl.ctl_next_phase.
+         rewrite Hdrive.
+         cbn.
+         rewrite Hdone_false.
+         cbn.
+         split.
+         - (* cu_ctl = CtlPrepare *)
+           reflexivity.
+         - (* cu_proto = PLNone: step keeps the driven state (done = false),
+              and cu_drive keeps PLNone in the CtlPrepare branch. *)
+           assert (Hstep_eq : step (iter step k s) = Ctrl.cu_drive (iter step k s)).
+           { rewrite (step_prepare_eval (iter step k s) Hdrive).
+             cbn. rewrite Hdone_false. cbn. reflexivity. }
+           rewrite Hstep_eq.
+           unfold Ctrl.cu_drive.
+           rewrite Hk, Hkproto.
+           cbn. reflexivity. }
+   Qed.
+
+   (** [prepare_progress]: from a [well_configured] state in [CtlPrepare]
+       (protocol-local state [PLNone]), the controller reaches [CtlAlloc1]
+       within [Loader.cycle_bound (cu_load s)] global cycles. The loader's
+       [progress] law bounds the [Loader.step] trajectory at which [out]
+       becomes populated; [out_sticky] makes that predicate monotone, so
+       [first_true] finds the first such step [m]; the stay lemma keeps the
+       controller in [CtlPrepare] for all steps < m; at step m the
+       [CtlPrepare -> CtlAlloc1] transition fires. *)
+   Lemma prepare_progress (s : t) :
+     well_configured s ->
+     Ctrl.cu_ctl s = CtlPrepare ->
+     Ctrl.cu_proto s = Ctrl.PLNone ->
+     exists n,
+       n <= Loader.cycle_bound (Ctrl.cu_load s)
+       /\ Ctrl.cu_ctl (iter step n s) = CtlAlloc1.
+   Proof.
+     intros Hwc Hctl Hproto.
+     (* Extract Loader.out (cu_load s) = None from well_configured. *)
+     unfold well_configured in Hwc.
+     cbn in Hwc.
+     rewrite Hctl in Hwc.
+     cbn in Hwc.
+     destruct Hwc as [Hload0 _].
+     (* Loader.progress: out becomes non-None within CB_L. *)
+     pose proof (Loader.progress (Ctrl.cu_load s) Hload0) as Hprog.
+     destruct Hprog as [n0 [Hn0le Hn0]].
+      set (P := fun j : nat =>
+        match Loader.out (iter Loader.step j (Ctrl.cu_load s)) with
+        | None => false
+        | Some _ => true
+        end).
+      assert (H0 : P 0 = false).
+      { unfold P. cbn. rewrite Hload0. cbn. reflexivity. }
+      assert (Hpn0 : P n0 = true).
+      { unfold P.
+        destruct (Loader.out (iter Loader.step n0 (Ctrl.cu_load s))) eqn:Hout_n0.
+        - (* Some x: eqn-substitution already reduces the goal's match. *)
+          cbn. reflexivity.
+        - (* None: Hn0 is substituted to None <> None; apply leaves None = None. *)
+          exfalso. apply Hn0. reflexivity. }
+      (* P j = true <-> out_j <> None. *)
+      assert (P_true : forall j, P j = true <-> Loader.out (iter Loader.step j (Ctrl.cu_load s)) <> None).
+      { intros j. split.
+        - intro Hp.
+          unfold P in Hp.
+          intro Hnone.
+          rewrite Hnone in Hp. cbn in Hp. discriminate Hp.
+        - intro Hneq.
+          unfold P.
+          destruct (Loader.out (iter Loader.step j (Ctrl.cu_load s))) eqn:Hout_j;
+          [ cbn; reflexivity
+          | exfalso; apply Hneq; reflexivity ]. }
+      assert (Hmono : forall k, P k = true -> P (S k) = true).
+      { intros k Hpk.
+        pose proof (proj1 (P_true k) Hpk) as Hsome.
+        pose proof (Loader.out_sticky (iter Loader.step k (Ctrl.cu_load s)) Hsome) as Hst.
+        (* Bridge Hst's form to P_true (S k)'s form (iter_S + iter_comm). *)
+        assert (Hiter : Loader.out (iter Loader.step (S k) (Ctrl.cu_load s))
+                     = Loader.out (Loader.step (iter Loader.step k (Ctrl.cu_load s)))).
+        { rewrite (iter_S _ Loader.step k (Ctrl.cu_load s)).
+          rewrite (iter_comm _ Loader.step k (Ctrl.cu_load s)).
+          reflexivity. }
+        rewrite <- Hiter in Hst.
+        exact (proj2 (P_true (S k)) Hst). }
+      pose proof (first_true P n0 Hmono H0 Hpn0) as Hfirst.
+      destruct Hfirst as [m [Hm [Hpm Hj]]].
+      (* m > 0: P m = true and P 0 = false. *)
+      assert (Hmneq0 : m <> 0).
+      { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
+      assert (Hmpos : 0 < m). { lia. }
+      (* Stay: controller in CtlPrepare for all steps <= m - 1. *)
+      assert (Hout_false : forall j, j <= m - 1 -> Loader.out (iter Loader.step j (Ctrl.cu_load s)) = None).
+      { intros j Hjle.
+        assert (Hjlt : j < m). { lia. }
+        pose proof (Hj j Hjlt) as HjP.
+        unfold P in HjP.
+        destruct (Loader.out (iter Loader.step j (Ctrl.cu_load s))) eqn:Hout_j;
+        [ cbn in HjP; discriminate HjP
+        | reflexivity ]. }
+     pose proof (prepare_stay_when_notdone s (m - 1) Hctl Hproto Hout_false) as Hstay.
+     assert (Hm1le : m - 1 <= m - 1). { lia. }
+     pose proof (Hstay (m - 1) Hm1le) as Hstay_m1.
+     destruct Hstay_m1 as [Hctl_m1 Hproto_m1].
+     (* At step m - 1: the transition fires (P m = true). *)
+     exists m.
+     split.
+     - (* m <= CB_L *)
+       lia.
+     - (* cu_ctl (iter step m s) = CtlAlloc1 *)
+       assert (Hdrive : Ctrl.cu_ctl (Ctrl.cu_drive (iter step (m - 1) s)) = CtlPrepare).
+       { unfold Ctrl.cu_drive.
+         rewrite Hctl_m1, Hproto_m1.
+         cbn. reflexivity. }
+       assert (Hdone_true : Ctrl.ctl_prepare_done (Ctrl.cu_drive (iter step (m - 1) s)) = true).
+       { unfold Ctrl.ctl_prepare_done.
+         assert (Hload_drive : Ctrl.cu_load (Ctrl.cu_drive (iter step (m - 1) s))
+                            = Loader.step (Ctrl.cu_load (iter step (m - 1) s))).
+         { unfold Ctrl.cu_drive.
+           rewrite Hctl_m1, Hproto_m1.
+           cbn. reflexivity. }
+         rewrite Hload_drive.
+         pose proof (prepare_bridge s (m - 1) Hctl Hproto
+                    (fun j Hj => proj1 (Hstay j Hj))) as Hbr.
+         rewrite Hbr.
+         assert (HstepS : Loader.step (iter Loader.step (m - 1) (Ctrl.cu_load s))
+                       = iter Loader.step m (Ctrl.cu_load s)).
+         { assert (HmS : m = S (m - 1)). { lia. }
+           assert (Hrhs : iter Loader.step m (Ctrl.cu_load s)
+                        = iter Loader.step (S (m - 1)) (Ctrl.cu_load s)).
+           { rewrite HmS at 1. reflexivity. }
+           rewrite Hrhs.
+           cbn.
+           rewrite (iter_comm _ Loader.step (m - 1) (Ctrl.cu_load s)).
+           reflexivity. }
+         rewrite HstepS.
+         unfold P in Hpm.
+         cbn in Hpm.
+         exact Hpm. }
+      (* Normalize iter step m s to step (iter step (m-1) s) (m = S (m-1)). *)
+      assert (HmS2 : m = S (m - 1)). { lia. }
+      rewrite HmS2 at 1.
+      rewrite (iter_S _ step (m - 1) s).
+      rewrite (iter_comm _ step (m - 1) s).
+      rewrite (step_ctl (iter step (m - 1) s)).
+      unfold Ctrl.ctl_next_phase.
+      rewrite Hdrive.
+      cbn.
+      rewrite Hdone_true.
+      cbn.
+      reflexivity.
+   Qed.
+
+
+   (** [reduce_stay_when_notdone]: while the reducer's [done] window stays
+       [false] along the [Reducer.step] trajectory (for all steps [j <= k]),
+       the controller stays in [CtlReduce] (for all composite steps
+       [j <= k]). The [CtlReduce -> CtlApply] transition at composite step
+       [j+1] is gated on [done (Reducer.step (cu_red (iter step j s)))], which
+       the [reduce_bridge] pins to [done (iter Reducer.step (S j) (cu_red s))];
+       so the transition cannot fire while [done] is [false]. The
+       protocol-local state is [PLNone] throughout (the [CtlReduce] branch of
+       [cu_drive] keeps it [PLNone]). Mirrors [prepare_stay_when_notdone]. *)
+   Lemma reduce_stay_when_notdone (s : t) (k : nat) :
+     Ctrl.cu_ctl s = CtlReduce ->
+     Ctrl.cu_proto s = Ctrl.PLNone ->
+     (forall j, j <= k -> Reducer.done (iter Reducer.step j (Ctrl.cu_red s)) = false) ->
+     (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlReduce /\
+                           Ctrl.cu_proto (iter step j s) = Ctrl.PLNone).
+   Proof.
+     intros Hctl Hproto Hdone.
+     induction k as [| k IH]; intros j Hjle.
+     - (* k = 0: j = 0, the entry state. *)
+       assert (Hj0 : j = 0). { lia. }
+       subst j. split; auto.
+     - (* k = S k: j <= S k. *)
+       assert (Hjle' : j <= k \/ j = S k). { lia. }
+       destruct Hjle' as [Hjle' | Hjle'].
+       + (* j <= k: IH. *)
+         assert (Hdone_k : forall j0, j0 <= k -> Reducer.done (iter Reducer.step j0 (Ctrl.cu_red s)) = false).
+         { intros j0 Hj0.
+           assert (Hj0S : j0 <= S k). { lia. }
+           exact (Hdone j0 Hj0S). }
+         exact (IH Hdone_k j Hjle').
+       + (* j = S k: show the transition at step k does not fire. *) {
+         subst j.
+         assert (Hdone_k : forall j0, j0 <= k -> Reducer.done (iter Reducer.step j0 (Ctrl.cu_red s)) = false).
+         { intros j0 Hj0.
+           assert (Hj0S : j0 <= S k). { lia. }
+           exact (Hdone j0 Hj0S). }
+         assert (Hk : Ctrl.cu_ctl (iter step k s) = CtlReduce).
+         { exact (proj1 (IH Hdone_k k (le_n k))). }
+         assert (Hkproto : Ctrl.cu_proto (iter step k s) = Ctrl.PLNone).
+         { exact (proj2 (IH Hdone_k k (le_n k))). }
+         (* The driven state stays in CtlReduce / PLNone. *)
+         assert (Hdrive : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k s)) = CtlReduce).
+         { unfold Ctrl.cu_drive.
+           rewrite Hk, Hkproto.
+           cbn. reflexivity. }
+         (* The reducer's done window after one more Reducer.step is false. *)
+         assert (Hdone_false : Ctrl.ctl_reduce_done (Ctrl.cu_drive (iter step k s)) = false).
+         { unfold Ctrl.ctl_reduce_done.
+           (* cu_drive steps the reducer: cu_red (cu_drive st) = Reducer.step (cu_red st). *)
+           assert (Hred_drive : Ctrl.cu_red (Ctrl.cu_drive (iter step k s))
+                              = Reducer.step (Ctrl.cu_red (iter step k s))).
+           { unfold Ctrl.cu_drive.
+             rewrite Hk, Hkproto.
+             cbn. reflexivity. }
+           rewrite Hred_drive.
+           (* Bridge: cu_red (iter step k s) = iter Reducer.step k (cu_red s). *)
+           pose proof (reduce_bridge s k Hctl Hproto
+                      (fun j Hj => proj1 (IH Hdone_k j Hj))) as Hbr.
+           rewrite Hbr.
+           (* Reducer.step (iter Reducer.step k s0) = iter Reducer.step (S k) s0. *)
+           assert (HstepS : Reducer.step (iter Reducer.step k (Ctrl.cu_red s))
+                         = iter Reducer.step (S k) (Ctrl.cu_red s)).
+           { cbn.
+             rewrite (iter_comm _ Reducer.step k (Ctrl.cu_red s)).
+             reflexivity. }
+           rewrite HstepS.
+           (* Hdone with j = S k: S k <= S k. *)
+           rewrite (Hdone (S k) (le_n (S k))).
+           cbn. reflexivity. }
+         (* Normalize [iter step (S k) s] to [step (iter step k s)] (plain
+            [cbn] does not iota-reduce the nested-recursive [iter]). *)
+         rewrite (iter_S _ step k s).
+         rewrite (iter_comm _ step k s).
+         (* step_ctl: the next phase is CtlReduce (done = false). *)
+         rewrite (step_ctl (iter step k s)).
+         unfold Ctrl.ctl_next_phase.
+         rewrite Hdrive.
+         cbn.
+         rewrite Hdone_false.
+         cbn.
+         split.
+         - (* cu_ctl = CtlReduce *)
+           reflexivity.
+         - (* cu_proto = PLNone: step keeps the driven state (done = false),
+              and cu_drive keeps PLNone in the CtlReduce branch. *)
+           assert (Hstep_eq : step (iter step k s) = Ctrl.cu_drive (iter step k s)).
+           { rewrite (step_reduce_eval (iter step k s) Hdrive).
+             cbn. rewrite Hdone_false. cbn. reflexivity. }
+           rewrite Hstep_eq.
+           unfold Ctrl.cu_drive.
+           rewrite Hk, Hkproto.
+           cbn. reflexivity. }
+   Qed.
+
+   (** [reduce_progress]: from a [well_configured] state in [CtlReduce]
+       (protocol-local state [PLNone]), the controller reaches [CtlApply]
+       within [Reducer.cycle_bound (cu_red s)] global cycles. The reducer's
+       [progress] law bounds the [Reducer.step] trajectory at which [done]
+       becomes true; [done_sticky] makes that predicate monotone, so
+       [first_true] finds the first such step [m]; the stay lemma keeps the
+       controller in [CtlReduce] for all steps < m; at step m the
+       [CtlReduce -> CtlApply] transition fires. Mirrors
+       [prepare_progress]. *)
+   Lemma reduce_progress (s : t) :
+     well_configured s ->
+     Ctrl.cu_ctl s = CtlReduce ->
+     Ctrl.cu_proto s = Ctrl.PLNone ->
+     exists n,
+       n <= Reducer.cycle_bound (Ctrl.cu_red s)
+       /\ Ctrl.cu_ctl (iter step n s) = CtlApply.
+   Proof.
+     intros Hwc Hctl Hproto.
+     (* Extract the CtlReduce preconditions from well_configured. *)
+     unfold well_configured in Hwc.
+     cbn in Hwc.
+     rewrite Hctl in Hwc.
+     cbn in Hwc.
+     destruct Hwc as [Hbusy [Hdone0 Hproc]].
+     (* Reducer.progress: done becomes true within CB_R cycles. *)
+     pose proof (Reducer.progress (Ctrl.cu_red s) Hbusy) as Hprog.
+     destruct Hprog as [n0 [Hn0le Hn0]].
+     (* P j = the reducer's done window at reducer step j. *)
+     set (P := fun j : nat => Reducer.done (iter Reducer.step j (Ctrl.cu_red s))).
+     assert (H0 : P 0 = false).
+     { unfold P. cbn. exact Hdone0. }
+     assert (Hpn0 : P n0 = true).
+     { unfold P. exact Hn0. }
+     (* P is monotone (done_sticky). *)
+     assert (Hmono : forall k, P k = true -> P (S k) = true).
+     { intros k Hpk.
+       pose proof (Reducer.done_sticky (iter Reducer.step k (Ctrl.cu_red s)) Hpk) as Hst.
+       unfold P.
+       (* Bridge Hst's form to P (S k)'s form (iter_S + iter_comm). *)
+       assert (Hiter : Reducer.done (iter Reducer.step (S k) (Ctrl.cu_red s))
+                    = Reducer.done (Reducer.step (iter Reducer.step k (Ctrl.cu_red s)))).
+       { rewrite (iter_S _ Reducer.step k (Ctrl.cu_red s)).
+         rewrite (iter_comm _ Reducer.step k (Ctrl.cu_red s)).
+         reflexivity. }
+       rewrite Hiter.
+       exact Hst. }
+     pose proof (first_true P n0 Hmono H0 Hpn0) as Hfirst.
+     destruct Hfirst as [m [Hm [Hpm Hj]]].
+     (* m > 0: P m = true and P 0 = false. *)
+     assert (Hmneq0 : m <> 0).
+     { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
+     assert (Hmpos : 0 < m). { lia. }
+     (* Stay: controller in CtlReduce for all steps <= m - 1. *)
+     assert (Hdone_false : forall j, j <= m - 1 -> Reducer.done (iter Reducer.step j (Ctrl.cu_red s)) = false).
+     { intros j Hjle.
+       assert (Hjlt : j < m). { lia. }
+       pose proof (Hj j Hjlt) as HjP.
+       unfold P in HjP.
+       exact HjP. }
+     pose proof (reduce_stay_when_notdone s (m - 1) Hctl Hproto Hdone_false) as Hstay.
+     assert (Hm1le : m - 1 <= m - 1). { lia. }
+     pose proof (Hstay (m - 1) Hm1le) as Hstay_m1.
+     destruct Hstay_m1 as [Hctl_m1 Hproto_m1].
+     (* At step m - 1: the transition fires (P m = true). *)
+     exists m.
+     split.
+     - (* m <= CB_R *)
+       lia.
+     - (* cu_ctl (iter step m s) = CtlApply *)
+       assert (Hdrive : Ctrl.cu_ctl (Ctrl.cu_drive (iter step (m - 1) s)) = CtlReduce).
+       { unfold Ctrl.cu_drive.
+         rewrite Hctl_m1, Hproto_m1.
+         cbn. reflexivity. }
+       assert (Hdone_true : Ctrl.ctl_reduce_done (Ctrl.cu_drive (iter step (m - 1) s)) = true).
+       { unfold Ctrl.ctl_reduce_done.
+         assert (Hred_drive : Ctrl.cu_red (Ctrl.cu_drive (iter step (m - 1) s))
+                            = Reducer.step (Ctrl.cu_red (iter step (m - 1) s))).
+         { unfold Ctrl.cu_drive.
+           rewrite Hctl_m1, Hproto_m1.
+           cbn. reflexivity. }
+         rewrite Hred_drive.
+         pose proof (reduce_bridge s (m - 1) Hctl Hproto
+                    (fun j Hj => proj1 (Hstay j Hj))) as Hbr.
+         rewrite Hbr.
+         assert (HstepS : Reducer.step (iter Reducer.step (m - 1) (Ctrl.cu_red s))
+                       = iter Reducer.step m (Ctrl.cu_red s)).
+         { assert (HmS : m = S (m - 1)). { lia. }
+           assert (Hrhs : iter Reducer.step m (Ctrl.cu_red s)
+                        = iter Reducer.step (S (m - 1)) (Ctrl.cu_red s)).
+           { rewrite HmS at 1. reflexivity. }
+           rewrite Hrhs.
+           cbn.
+           rewrite (iter_comm _ Reducer.step (m - 1) (Ctrl.cu_red s)).
+           reflexivity. }
+         rewrite HstepS.
+         unfold P in Hpm.
+         exact Hpm. }
+       (* Normalize iter step m s to step (iter step (m-1) s) (m = S (m-1)). *)
+       assert (HmS2 : m = S (m - 1)). { lia. }
+       rewrite HmS2 at 1.
+       rewrite (iter_S _ step (m - 1) s).
+       rewrite (iter_comm _ step (m - 1) s).
+       rewrite (step_ctl (iter step (m - 1) s)).
+       unfold Ctrl.ctl_next_phase.
+       rewrite Hdrive.
+       cbn.
+       rewrite Hdone_true.
+       cbn.
+       reflexivity.
+   Qed.
+
+
+   (** [apply_stay_when_notdone]: while the processor's [done] window stays
+       [false] along the [Processor.step] trajectory (for all steps [j <= k]),
+       the controller stays in [CtlApply] (for all composite steps
+       [j <= k]). The [CtlApply -> CtlFree1] transition at composite step
+       [j+1] is gated on [done (Processor.step (cu_proc (iter step j s)))], which
+       the [apply_bridge] pins to [done (iter Processor.step (S j) (cu_proc s))];
+       so the transition cannot fire while [done] is [false]. The
+       protocol-local state is [PLNone] throughout (the [CtlApply] branch of
+       [cu_drive] keeps it [PLNone]). Mirrors [reduce_stay_when_notdone]. *)
+   Lemma apply_stay_when_notdone (s : t) (k : nat) :
+     Ctrl.cu_ctl s = CtlApply ->
+     Ctrl.cu_proto s = Ctrl.PLNone ->
+     (forall j, j <= k -> Processor.done (iter Processor.step j (Ctrl.cu_proc s)) = false) ->
+     (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlApply /\
+                           Ctrl.cu_proto (iter step j s) = Ctrl.PLNone).
+   Proof.
+     intros Hctl Hproto Hdone.
+     induction k as [| k IH]; intros j Hjle.
+     - (* k = 0: j = 0, the entry state. *)
+       assert (Hj0 : j = 0). { lia. }
+       subst j. split; auto.
+     - (* k = S k: j <= S k. *)
+       assert (Hjle' : j <= k \/ j = S k). { lia. }
+       destruct Hjle' as [Hjle' | Hjle'].
+       + (* j <= k: IH. *)
+         assert (Hdone_k : forall j0, j0 <= k -> Processor.done (iter Processor.step j0 (Ctrl.cu_proc s)) = false).
+         { intros j0 Hj0.
+           assert (Hj0S : j0 <= S k). { lia. }
+           exact (Hdone j0 Hj0S). }
+         exact (IH Hdone_k j Hjle').
+       + (* j = S k: show the transition at step k does not fire. *) {
+         subst j.
+         assert (Hdone_k : forall j0, j0 <= k -> Processor.done (iter Processor.step j0 (Ctrl.cu_proc s)) = false).
+         { intros j0 Hj0.
+           assert (Hj0S : j0 <= S k). { lia. }
+           exact (Hdone j0 Hj0S). }
+         assert (Hk : Ctrl.cu_ctl (iter step k s) = CtlApply).
+         { exact (proj1 (IH Hdone_k k (le_n k))). }
+         assert (Hkproto : Ctrl.cu_proto (iter step k s) = Ctrl.PLNone).
+         { exact (proj2 (IH Hdone_k k (le_n k))). }
+         (* The driven state stays in CtlApply / PLNone. *)
+         assert (Hdrive : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k s)) = CtlApply).
+         { unfold Ctrl.cu_drive.
+           rewrite Hk, Hkproto.
+           cbn. reflexivity. }
+         (* The reducer's done window after one more Processor.step is false. *)
+         assert (Hdone_false : Ctrl.ctl_apply_done (Ctrl.cu_drive (iter step k s)) = false).
+         { unfold Ctrl.ctl_apply_done.
+           (* cu_drive steps the processor: cu_proc (cu_drive st) = Processor.step (cu_proc st). *)
+           assert (Hred_drive : Ctrl.cu_proc (Ctrl.cu_drive (iter step k s))
+                              = Processor.step (Ctrl.cu_proc (iter step k s))).
+           { unfold Ctrl.cu_drive.
+             rewrite Hk, Hkproto.
+             cbn. reflexivity. }
+           rewrite Hred_drive.
+           (* Bridge: cu_proc (iter step k s) = iter Processor.step k (cu_proc s). *)
+           pose proof (apply_bridge s k Hctl Hproto
+                      (fun j Hj => proj1 (IH Hdone_k j Hj))) as Hbr.
+           rewrite Hbr.
+           (* Processor.step (iter Processor.step k s0) = iter Processor.step (S k) s0. *)
+           assert (HstepS : Processor.step (iter Processor.step k (Ctrl.cu_proc s))
+                         = iter Processor.step (S k) (Ctrl.cu_proc s)).
+           { cbn.
+             rewrite (iter_comm _ Processor.step k (Ctrl.cu_proc s)).
+             reflexivity. }
+           rewrite HstepS.
+           (* Hdone with j = S k: S k <= S k. *)
+           rewrite (Hdone (S k) (le_n (S k))).
+           cbn. reflexivity. }
+         (* Normalize [iter step (S k) s] to [step (iter step k s)] (plain
+            [cbn] does not iota-reduce the nested-recursive [iter]). *)
+         rewrite (iter_S _ step k s).
+         rewrite (iter_comm _ step k s).
+         (* step_ctl: the next phase is CtlApply (done = false). *)
+         rewrite (step_ctl (iter step k s)).
+         unfold Ctrl.ctl_next_phase.
+         rewrite Hdrive.
+         cbn.
+         rewrite Hdone_false.
+         cbn.
+         split.
+         - (* cu_ctl = CtlApply *)
+           reflexivity.
+         - (* cu_proto = PLNone: step keeps the driven state (done = false),
+              and cu_drive keeps PLNone in the CtlApply branch. *)
+           assert (Hstep_eq : step (iter step k s) = Ctrl.cu_drive (iter step k s)).
+           { rewrite (step_apply_eval (iter step k s) Hdrive).
+             cbn. rewrite Hdone_false. cbn. reflexivity. }
+           rewrite Hstep_eq.
+           unfold Ctrl.cu_drive.
+           rewrite Hk, Hkproto.
+           cbn. reflexivity. }
+   Qed.
+
+   (** [reduce_progress]: from a [well_configured] state in [CtlApply]
+       (protocol-local state [PLNone]), the controller reaches [CtlFree1]
+       within [Processor.cycle_bound (cu_proc s)] global cycles. The reducer's
+       [progress] law bounds the [Processor.step] trajectory at which [done]
+       becomes true; [done_sticky] makes that predicate monotone, so
+       [first_true] finds the first such step [m]; the stay lemma keeps the
+       controller in [CtlApply] for all steps < m; at step m the
+       [CtlApply -> CtlFree1] transition fires. Mirrors
+       [reduce_progress]. *)
+   Lemma apply_progress (s : t) :
+     well_configured s ->
+     Ctrl.cu_ctl s = CtlApply ->
+     Ctrl.cu_proto s = Ctrl.PLNone ->
+     exists n,
+       n <= Processor.cycle_bound (Ctrl.cu_proc s)
+       /\ Ctrl.cu_ctl (iter step n s) = CtlFree1.
+   Proof.
+     intros Hwc Hctl Hproto.
+     (* Extract the CtlApply precondition from well_configured:
+        Processor.done (cu_proc s) = false (Hwc itself). *)
+     unfold well_configured in Hwc.
+     cbn in Hwc.
+     rewrite Hctl in Hwc.
+     cbn in Hwc.
+     (* Processor.progress: done becomes true within CB_P cycles. *)
+     pose proof (Processor.progress (Ctrl.cu_proc s) Hwc) as Hprog.
+     destruct Hprog as [n0 [Hn0le Hn0]].
+     (* P j = the processor's done window at processor step j. *)
+     set (P := fun j : nat => Processor.done (iter Processor.step j (Ctrl.cu_proc s))).
+     assert (H0 : P 0 = false).
+     { unfold P. cbn. exact Hwc. }
+     assert (Hpn0 : P n0 = true).
+     { unfold P. exact Hn0. }
+     (* P is monotone (done_sticky). *)
+     assert (Hmono : forall k, P k = true -> P (S k) = true).
+     { intros k Hpk.
+       pose proof (Processor.done_sticky (iter Processor.step k (Ctrl.cu_proc s)) Hpk) as Hst.
+       unfold P.
+       (* Bridge Hst's form to P (S k)'s form (iter_S + iter_comm). *)
+       assert (Hiter : Processor.done (iter Processor.step (S k) (Ctrl.cu_proc s))
+                    = Processor.done (Processor.step (iter Processor.step k (Ctrl.cu_proc s)))).
+       { rewrite (iter_S _ Processor.step k (Ctrl.cu_proc s)).
+         rewrite (iter_comm _ Processor.step k (Ctrl.cu_proc s)).
+         reflexivity. }
+       rewrite Hiter.
+       exact Hst. }
+     pose proof (first_true P n0 Hmono H0 Hpn0) as Hfirst.
+     destruct Hfirst as [m [Hm [Hpm Hj]]].
+     (* m > 0: P m = true and P 0 = false. *)
+     assert (Hmneq0 : m <> 0).
+     { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
+     assert (Hmpos : 0 < m). { lia. }
+     (* Stay: controller in CtlApply for all steps <= m - 1. *)
+     assert (Hdone_false : forall j, j <= m - 1 -> Processor.done (iter Processor.step j (Ctrl.cu_proc s)) = false).
+     { intros j Hjle.
+       assert (Hjlt : j < m). { lia. }
+       pose proof (Hj j Hjlt) as HjP.
+       unfold P in HjP.
+       exact HjP. }
+     pose proof (apply_stay_when_notdone s (m - 1) Hctl Hproto Hdone_false) as Hstay.
+     assert (Hm1le : m - 1 <= m - 1). { lia. }
+     pose proof (Hstay (m - 1) Hm1le) as Hstay_m1.
+     destruct Hstay_m1 as [Hctl_m1 Hproto_m1].
+     (* At step m - 1: the transition fires (P m = true). *)
+     exists m.
+     split.
+     - (* m <= CB_P *)
+       lia.
+     - (* cu_ctl (iter step m s) = CtlFree1 *)
+       assert (Hdrive : Ctrl.cu_ctl (Ctrl.cu_drive (iter step (m - 1) s)) = CtlApply).
+       { unfold Ctrl.cu_drive.
+         rewrite Hctl_m1, Hproto_m1.
+         cbn. reflexivity. }
+       assert (Hdone_true : Ctrl.ctl_apply_done (Ctrl.cu_drive (iter step (m - 1) s)) = true).
+       { unfold Ctrl.ctl_apply_done.
+         assert (Hred_drive : Ctrl.cu_proc (Ctrl.cu_drive (iter step (m - 1) s))
+                            = Processor.step (Ctrl.cu_proc (iter step (m - 1) s))).
+         { unfold Ctrl.cu_drive.
+           rewrite Hctl_m1, Hproto_m1.
+           cbn. reflexivity. }
+         rewrite Hred_drive.
+         pose proof (apply_bridge s (m - 1) Hctl Hproto
+                    (fun j Hj => proj1 (Hstay j Hj))) as Hbr.
+         rewrite Hbr.
+         assert (HstepS : Processor.step (iter Processor.step (m - 1) (Ctrl.cu_proc s))
+                       = iter Processor.step m (Ctrl.cu_proc s)).
+         { assert (HmS : m = S (m - 1)). { lia. }
+           assert (Hrhs : iter Processor.step m (Ctrl.cu_proc s)
+                        = iter Processor.step (S (m - 1)) (Ctrl.cu_proc s)).
+           { rewrite HmS at 1. reflexivity. }
+           rewrite Hrhs.
+           cbn.
+           rewrite (iter_comm _ Processor.step (m - 1) (Ctrl.cu_proc s)).
+           reflexivity. }
+         rewrite HstepS.
+         unfold P in Hpm.
+         exact Hpm. }
+       (* Normalize iter step m s to step (iter step (m-1) s) (m = S (m-1)). *)
+       assert (HmS2 : m = S (m - 1)). { lia. }
+       rewrite HmS2 at 1.
+       rewrite (iter_S _ step (m - 1) s).
+       rewrite (iter_comm _ step (m - 1) s).
+       rewrite (step_ctl (iter step (m - 1) s)).
+       unfold Ctrl.ctl_next_phase.
+       rewrite Hdrive.
+       cbn.
+       rewrite Hdone_true.
+       cbn.
+       reflexivity.
    Qed.
 
  End MakeComputeUnit.
