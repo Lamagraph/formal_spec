@@ -2904,22 +2904,40 @@ End MakeController.
        cycles for one completed reduction from [s]: the **sum** of the
        per-transaction part bounds (get + prepare + alloc1 + alloc2 + reduce +
        apply + free1 + free2) plus a fixed phase-transition overhead. Each
-       protocol phase contributes its responder's [cycle_bound] (+1 for the
-       [CheckReady → Request] handshaking); each direct-drive phase
-       contributes its part's [cycle_bound]; the overhead covers the
-       [CtlIdle] dispatch and the [CtlSave → CtlIdle] close-out. The
-       per-phase bounds are evaluated at [s]'s part states (the entry states
-       for the phases, by the carry-through the [unit_progress] proof uses).
-       It replaces the placeholder constant; the [unit_progress] law
-       discharges it. *)
+       protocol phase contributes its responder's [cycle_bound] (the +1 for
+       the [CheckReady → Request] handshaking is folded into the fixed
+       overhead); each direct-drive phase contributes its part's
+       [cycle_bound]; the overhead covers the [CtlIdle] dispatch and the
+       [CtlSave → CtlIdle] close-out.
+
+       The get / prepare / reduce / apply / save bounds are evaluated at
+       [s]'s part states (the entry states for those phases, by the
+       carry-through the [unit_progress] proof uses). The alloc and free
+       bounds are evaluated at **pure-core proxy states**, because the
+       allocator is driven between the two phases of each protocol (so the
+       responder's [cycle_bound] at the second phase's entry state is not the
+       same as at the first). The proxies are:
+       * [A0 = cu_alloc s] — the alloc1 entry state.
+       * [A1 = fst (Alloc.alloc A0 1)] — the pure-core result after alloc1.
+       * [A2 = fst (Alloc.alloc A1 1)] — the pure-core result after alloc2.
+       The alloc2 bound uses [A1] and the free1 / free2 bounds use [A2]; the
+       [cycle_bound_step_mono] / [cycle_bound_free_mono] /
+       [cycle_bound_free_uniform] laws of [AllocatorSig] ensure each proxy
+       upper-bounds the actual phase-entry [cycle_bound]. It replaces the
+       placeholder constant; the [unit_progress] law discharges it. *)
    Definition global_cycle_bound (s : t) : nat :=
+     let A0 := Ctrl.cu_alloc s in
+     let A1 := fst (Alloc.alloc A0 1) in
+     let A2 := fst (Alloc.alloc A1 1) in
      17
      + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
      + Loader.cycle_bound (Ctrl.cu_load s)
-     + 2 * Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some 1)
+     + Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step A0 None) (Some 1)
+     + Ctrl.PA.Rp.cycle_bound A1 (Some 1)
      + Reducer.cycle_bound (Ctrl.cu_red s)
      + Processor.cycle_bound (Ctrl.cu_proc s)
-     + 2 * Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) (Some (0, 0)).
+     + Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))
+     + Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0)).
 
    (** [rep_inv s N] is the **representation invariant** (D3): the composite
        state [s] represents the abstract net [N]. Formally, the net [N] is
@@ -4490,6 +4508,112 @@ End MakeController.
          let (frst', resp_in) := Ctrl.PF.pstep frst alloc in
          (frst', Ctrl.PF.Rp.step alloc resp_in)
      end.
+
+   (** [pf_aux frst] is the free protocol's requester auxiliary state (the 2nd
+       component of the joint state): [FreePending _] before the first ack,
+       [FreePending2 _] after the first ack, [Freed] after the second ack.
+       [pf_is_pending2 frst] is its boolean form (progress >= 1), i.e. the
+       [CtlFree1 -> CtlFree2] completion window. These are the windows the
+       Free1-phase progress argument reasons about. *)
+   Definition pf_aux (frst : Ctrl.PF.state) : Ctrl.PF.Rq.t := snd (fst frst).
+   Definition pf_is_pending2 (frst : Ctrl.PF.state) : bool :=
+     1 <=? Ctrl.PF.Rq.progress (pf_aux frst).
+
+   (** [pf_is_pending2_mono]: the aux state, once past [FreePending]
+       (progress >= 1), stays past [FreePending] through one protocol step.
+       [Rq.step] is the identity; [Rq.consume] advances [FreePending2 -> Freed]
+       or holds [Freed]. Hence the aux progress is monotone along the whole
+       [free_traj] trajectory. *)
+   Lemma pf_is_pending2_mono (frst : Ctrl.PF.state) (live : Alloc.t) :
+     pf_is_pending2 frst = true ->
+     pf_is_pending2 (fst (Ctrl.PF.pstep frst live)) = true.
+   Proof.
+     refine (match frst with (ph, rq, alloc0) => _ end).
+     intro Hpend.
+     change (pf_is_pending2 (ph, rq, alloc0) = true) in Hpend.
+     cbn in Hpend.
+     destruct rq as [b_sz | b_sz2 | ].
+     - (* rq = FreePending _: progress 0, so Hpend : 1 <=? 0 = false. *)
+       cbn in Hpend. discriminate Hpend.
+     - (* rq = FreePending2 _: progress 1. The aux stays >= 1 after one pstep. *)
+       destruct ph as [ | | | ].
+       + (* CheckReady: rq' = step (FreePending2 _) = FreePending2 _. *)
+         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+       + (* Request: rq' = step (FreePending2 _) = FreePending2 _. *)
+         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+       + (* Wait: rq' = step (FreePending2 _) = FreePending2 _. *)
+         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+       + (* Done: rq' = consume (FreePending2 _) _ = Freed (progress 2) or
+            FreePending2 (progress 1); both >= 1. The request reduces to
+            Some (fst b_sz2, snd b_sz2) (req destructs the pair). *)
+         cbn. repeat (rewrite let_pair_eq). cbn.
+         destruct (Ctrl.PF.Rp.out live (Some (fst b_sz2, snd b_sz2))) as [resp |].
+         * (* Some: aux = Freed, progress 2. *)
+           cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+         * (* None: aux = FreePending2, progress 1. *)
+           cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+     - (* rq = Freed: progress 2. Stays Freed. *)
+       destruct ph as [ | | | ].
+       + cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+       + cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+       + cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+       + cbn. repeat (rewrite let_pair_eq). cbn.
+         destruct (Ctrl.PF.Rp.out live None) as [resp |].
+         * cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+         * cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+   Qed.
+
+   (** One-level expansions of the [free_traj] / [PF.PQ] fixpoints (keep the
+       recursive call intact so the induction hypothesis can [rewrite] it). *)
+   Lemma free_traj_S (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat) :
+     free_traj frst0 alloc0 (S n) =
+       let (frst, alloc) := free_traj frst0 alloc0 n in
+       let (frst', resp_in) := Ctrl.PF.pstep frst alloc in
+       (frst', Ctrl.PF.Rp.step alloc resp_in).
+   Proof. reflexivity. Qed.
+
+   Lemma PF_PQ_S (rq : Ctrl.PF.Rq.t) (alloc0 : Alloc.t) (live : Alloc.t)
+       (c : nat) :
+     Ctrl.PF.PQ rq alloc0 live (S c) =
+       let (st_prev, resp_prev) := Ctrl.PF.PQ rq alloc0 live c in
+       let (st, resp_in) := Ctrl.PF.pstep st_prev resp_prev in
+       (st, Ctrl.PF.Rp.step resp_prev resp_in).
+   Proof. reflexivity. Qed.
+
+   (** [free_traj_from_checkready]: [free_traj] from the [CheckReady] entry
+       phase (with a pending request and an idle allocator) is [PF.PQ] (which
+       starts in [Request]) shifted by one step, at the post-[CheckReady] live
+       allocator. This aligns the composite machine's [free_traj] trajectory
+       with [PF.PQ] so that [PF.pprogress] (stated for [PQ]) applies. *)
+   Lemma free_traj_from_checkready (t : nat * nat) (alloc0 : Alloc.t)
+       (live : Alloc.t) (c : nat)
+       (Hreq : Ctrl.PF.Rq.req (FreePending t) = Some t)
+       (Hidle : Ctrl.PF.Rp.in_flight live = false) :
+     free_traj (Ctrl.PF.CheckReady, FreePending t, alloc0) live (S c)
+       = Ctrl.PF.PQ (FreePending t) alloc0 (Ctrl.PF.Rp.step live None) c.
+   Proof.
+     induction c as [| c' IH].
+     - (* c = 0: free_traj ... 1 = (Request, FreePending t, alloc0, Rp.step live None)
+          = PQ ... 0. The CheckReady->Request transition fires (ready = true). *)
+       cbn.
+       repeat (rewrite let_pair_eq).
+       rewrite Hidle.
+       cbn.
+       repeat (rewrite let_pair_eq).
+       cbn.
+       reflexivity.
+     - (* c = S c': expand both sides one level, rewrite the recursive call with IH. *)
+       rewrite (free_traj_S (Ctrl.PF.CheckReady, FreePending t, alloc0) live (S c')).
+       rewrite (PF_PQ_S (FreePending t) alloc0 (Ctrl.PF.Rp.step live None) c').
+       rewrite IH.
+       cbn.
+       repeat (rewrite let_pair_eq).
+       cbn.
+       reflexivity.
+   Qed.
+
+
+
 
    (** [save_traj sst0 stor0 n] is the **save-protocol trajectory**: the
        joint state + live storage after [n] iterations of one [PS.pstep] +
@@ -6290,6 +6414,83 @@ End MakeController.
        rewrite Hdone_true.
        cbn.
        reflexivity.
+   Qed.
+
+   (** [free1_stay_when_pending]: while the free protocol's aux state stays at
+       [FreePending] (progress < 1, i.e. [pf_is_pending2 = false]) along the
+       [free_traj] trajectory (from the entry joint state [frst], live allocator
+       [cu_alloc s]), the composite controller stays in [CtlFree1]. The
+       [CtlFree1 -> CtlFree2] transition is gated on [ctl_free1_done], which
+       equals [pf_is_pending2] of the driven joint state; so the transition
+       cannot fire while the aux is [FreePending]. Mirrors
+       [get_stay_when_notloaded]. *)
+   Lemma free1_stay_when_pending (s : t) (frst : Ctrl.PF.state) (k : nat) :
+     Ctrl.cu_ctl s = CtlFree1 ->
+     Ctrl.cu_proto s = Ctrl.PLFree frst ->
+     (forall j, j <= k -> pf_is_pending2 (fst (free_traj frst (Ctrl.cu_alloc s) j)) = false) ->
+     (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlFree1).
+   Proof.
+     intros Hctl Hproto Haux.
+     induction k as [| k' IH].
+     - (* k = 0: the controller is in CtlFree1 at step 0. *)
+       intros j Hj.
+       assert (Hj0 : j = 0). { lia. }
+       subst j.
+       assumption.
+     - (* k = S k'. *)
+       assert (Hauxk : forall j, j <= k' ->
+                       pf_is_pending2 (fst (free_traj frst (Ctrl.cu_alloc s) j)) = false).
+       { intros jj Hjj. apply Haux. lia. }
+       intros j Hj.
+       assert (Hj' : j <= k' \/ j = S k'). { lia. }
+       destruct Hj' as [Hjle | HjS].
+       + (* j <= k': use the IH. *)
+         exact (IH Hauxk j Hjle).
+       + (* j = S k': the controller is in CtlFree1 at step k' and does not
+            advance (the aux is FreePending at step S k'). *)
+         subst j.
+         assert (Hstayk : Ctrl.cu_ctl (iter step k' s) = CtlFree1).
+         { exact (IH Hauxk k' (le_n k')). }
+         pose proof (free1_bridge s frst k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
+           as Hbridge.
+         repeat (rewrite let_pair_eq in Hbridge).
+         cbn in Hbridge.
+         destruct Hbridge as [Hproto' Halloc'].
+         assert (Hpr : Ctrl.cu_proto (Ctrl.cu_drive (iter step k' s))
+                    = Ctrl.PLFree (fst (free_traj frst (Ctrl.cu_alloc s) (S k')))).
+         { unfold Ctrl.cu_drive.
+           cbn.
+           rewrite Hstayk.
+           rewrite Hproto'.
+           cbn.
+           rewrite Halloc'.
+           cbn.
+           repeat (rewrite let_pair_eq).
+           cbn.
+           reflexivity. }
+         assert (Hnotdone : Ctrl.ctl_free1_done (Ctrl.cu_drive (iter step k' s)) = false).
+         { unfold Ctrl.ctl_free1_done, Ctrl.free_aux.
+           rewrite Hpr.
+           cbn.
+           assert (HauxS : pf_is_pending2 (fst (free_traj frst (Ctrl.cu_alloc s) (S k'))) = false).
+           { apply Haux. lia. }
+           unfold pf_is_pending2, pf_aux in HauxS.
+           exact HauxS. }
+         assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k' s)) = CtlFree1).
+         { unfold Ctrl.cu_drive.
+           cbn.
+           rewrite Hstayk.
+           rewrite Hproto'.
+           cbn.
+           repeat (rewrite let_pair_eq).
+           cbn.
+           reflexivity. }
+         rewrite (iter_S _ step k' s).
+         rewrite (iter_comm _ step k' s).
+         rewrite (step_free1_eval (iter step k' s) Hph).
+         rewrite Hnotdone.
+         cbn.
+         exact Hph.
    Qed.
 
  End MakeComputeUnit.

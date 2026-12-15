@@ -345,6 +345,40 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       port inputs. *)
   Parameter cycle_bound : t -> option nat -> option (nat * nat) -> nat.
 
+  (** [cycle_bound_step_mono] is the **monotone non-increasing** property of
+      [cycle_bound] under one allocator step: stepping the allocator (with any
+      port inputs) does not increase the [cycle_bound] (evaluated with any port
+      inputs). By iteration, [cycle_bound] is non-increasing along any driven
+      trajectory. This lets the composite [global_cycle_bound] bound the
+      [cycle_bound] at a protocol phase's entry state (a few overhead steps
+      after the pure-core handling state) by the [cycle_bound] at the pure-core
+      handling state, so the pure-core result states serve as proxies for the
+      phase entry states. *)
+  Parameter cycle_bound_step_mono : forall (s : t) (ar1 : option nat)
+      (fr1 : option (nat * nat)) (ar2 : option nat) (fr2 : option (nat * nat)),
+    cycle_bound (step s ar1 fr1) ar2 fr2 <= cycle_bound s ar2 fr2.
+
+  (** [cycle_bound_free_uniform] is the **free-request uniformity** of
+      [cycle_bound]: the bound on handling a free request does not depend on
+      the specific (base, size) target, only on the state. This lets the
+      composite [global_cycle_bound] use a fixed placeholder target for the
+      free protocol even though the actual target (derived from the reducer's
+      result) is only determined once the reducer phase has run. *)
+  Parameter cycle_bound_free_uniform : forall (s : t) (t1 t2 : nat * nat),
+    cycle_bound s None (Some t1) = cycle_bound s None (Some t2).
+
+  (** [cycle_bound_free_mono] is the **free-operation monotonicity** of
+      [cycle_bound]: performing a pure-core [free] operation does not increase
+      the [cycle_bound] for a subsequent free request (evaluated with any free
+      request). Combined with [cycle_bound_step_mono] (which covers the
+      protocol-overhead steps after the free) and [cycle_bound_free_uniform]
+      (which removes the target dependence), this lets the composite
+      [global_cycle_bound] bound the [cycle_bound] at the free2 phase's entry
+      state (after the free1 operation) by the [cycle_bound] at the alloc2
+      result state. *)
+  Parameter cycle_bound_free_mono : forall (s : t) (b sz : nat) (t : nat * nat),
+    cycle_bound (free s b sz) None (Some t) <= cycle_bound s None (Some t).
+
   (**************************************************************************)
   (** ** The progress laws (DECIDE-18) *)
 
