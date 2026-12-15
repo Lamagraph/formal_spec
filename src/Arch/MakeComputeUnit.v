@@ -5334,6 +5334,43 @@ End MakeController.
         exact (IHk Hk'le).
     Qed.
 
+    (** [pa_phase_checkready_after_done]: a [PA.pstep] from the [Done] phase
+        always lands in [CheckReady] (the [Done] case of [pstep] resets the
+        phase to [CheckReady] whether or not the allocator responded). Pins the
+        endpoint phase of the alloc1/alloc2 progress lemmas (GAP F). *)
+    Lemma pa_phase_checkready_after_done (ast : Ctrl.PA.state) (live : Alloc.t) :
+      fst (fst ast) = Ctrl.PA.Done ->
+      fst (fst (fst (Ctrl.PA.pstep ast live))) = Ctrl.PA.CheckReady.
+    Proof.
+      intro Hdone.
+      destruct ast as [[ph aux] alloc0].
+      cbn in Hdone.
+      unfold Ctrl.PA.pstep.
+      rewrite Hdone.
+      cbn.
+      destruct (Ctrl.PA.Rp.out live (Ctrl.PA.Rq.req aux)) as [resp | ].
+      - cbn. reflexivity.
+      - cbn. reflexivity.
+    Qed.
+
+    (** [pf_phase_checkready_after_done]: the free-protocol analogue of
+        [pa_phase_checkready_after_done] (GAP F for the free1/free2 progress
+        lemmas). *)
+    Lemma pf_phase_checkready_after_done (ast : Ctrl.PF.state) (live : Alloc.t) :
+      fst (fst ast) = Ctrl.PF.Done ->
+      fst (fst (fst (Ctrl.PF.pstep ast live))) = Ctrl.PF.CheckReady.
+    Proof.
+      intro Hdone.
+      destruct ast as [[ph aux] alloc0].
+      cbn in Hdone.
+      unfold Ctrl.PF.pstep.
+      rewrite Hdone.
+      cbn.
+      destruct (Ctrl.PF.Rp.out live (Ctrl.PF.Rq.req aux)) as [resp | ].
+      - cbn. reflexivity.
+      - cbn. reflexivity.
+    Qed.
+
     (** [alloc_traj_from_checkready]: [alloc_traj] from the [CheckReady] entry
         phase (with a pending request and an idle allocator) is [PA.PQ] (which
         starts in [Request]) shifted by one step, at the post-[CheckReady]
