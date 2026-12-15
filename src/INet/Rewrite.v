@@ -15343,7 +15343,8 @@ Section Commutation.
       comb_resolve (S n) p = comb_resolve n e.
   Admitted.
 
-  Local Lemma sc_wl_char (n : nat) (p : port_ref) (t : port_ref) :
+  Local Lemma sc_wl_char (n : nat) (p : port_ref) (t : port_ref)
+        (Hp : has_agent A N (fst p)) (Hpc : fst p <> c) (Hpd : fst p <> d) :
     resolve_wire_endpoint A Ar sc_N2 a b r1 n p = Some t ->
     exists t', comb_resolve (n + sc_bb2) p = Some t' /\ t = rw2'e t'.
   Admitted.
