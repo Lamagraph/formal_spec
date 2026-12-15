@@ -1146,3 +1146,30 @@ Proof.
     subst ps.
     reflexivity. }
 Qed.
+
+(**************************************************************************)
+(** ** The round trip *)
+
+(** Decoding the encoding of a closed term yields the term itself. The decode
+    reads the net's unique free port — its interface, a singleton by
+    [encode_interface_singleton] — against the empty context; reading that
+    output port with link-count fuel returns the original term
+    ([LamaGraph.LambdaCalculus.Decode.decode_port_fuel_some]). Because the
+    terms are de Bruijn-indexed, the equality is plain syntactic equality:
+    there is no α-renaming to quotient by. *)
+Theorem roundtrip (l : lambda) (Hrange : in_range l 0) :
+  decode (encode l) = l.
+Proof.
+  set (out := enc_out (encode_aux l nil 0)).
+  unfold decode.
+  rewrite (encode_interface_singleton l Hrange).
+  simpl.
+  change (decode_port (encode l) out nil = l).
+  unfold decode_port.
+  pose proof (decode_port_fuel_some l nil 0
+    (fun pr Hpr => match Hpr with end) (@NoDup_nil port_ref) Hrange) as Hsome.
+  change (decode_port_fuel (length (nt_links (encode l))) (encode l) out nil = Some l) in Hsome.
+  rewrite Hsome.
+  simpl.
+  reflexivity.
+Qed.
