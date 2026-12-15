@@ -1049,3 +1049,100 @@ Proof.
     }
 
 Qed.
+
+(**************************************************************************)
+(** ** The output port of a closed encoding is free *)
+
+(** In the encoding of a closed term, the output port is a free port: the
+    agent it names is present in the net, the port number is within that
+    agent's arity, and the port is not an end of any link. The presence and
+    arity bound come from [enc_out_valid] (the output agent is either present
+    or is a context port — the latter is impossible for a closed net); the
+    non-use comes from the [net_ok] invariant. Together with
+    [encode_aux_free_char] (the output port is the *only* free port), this
+    makes the interface of a closed encoding a singleton. *)
+Lemma encode_out_free (l : lambda) (Hrange : in_range l 0) :
+  is_free lam_agent lam_arity (encode l) (enc_out (encode_aux l nil 0)).
+Proof.
+  set (N := encode l).
+  set (out := enc_out (encode_aux l nil 0)).
+  change (is_free lam_agent lam_arity N out).
+  pose proof (encode_ok_thm l nil 0 (fun pr Hpr => match Hpr with end) (@NoDup_nil port_ref) Hrange) as Hok.
+  unfold encode_ok in Hok.
+  destruct Hok as [Hnetok _].
+  pose proof (nok_npu (enc_net (encode_aux l nil 0)) nil (enc_out (encode_aux l nil 0)) 0
+               (enc_k (encode_aux l nil 0)) Hnetok) as Hnpu.
+  change (~ port_used lam_agent N out) in Hnpu.
+  pose proof (enc_out_valid l nil 0 Hrange) as Hvalid.
+  change ((has_agent lam_agent N (fst out) \/ In out nil)
+        /\ (forall la, agent_label lam_agent N (fst out) = Some la
+               -> snd out <= lam_arity la)) in Hvalid.
+  destruct Hvalid as [Hpres Hbound].
+  destruct Hpres as [Hha | Hin].
+  { (* the output agent is present: exhibit its label *)
+    unfold has_agent in Hha.
+    destruct (agent_label lam_agent N (fst out)) as [la | ] eqn:Hlab.
+    { (* [Some la]: the output agent carries label [la] *)
+      exists la.
+      split.
+      { change (agent_label lam_agent N (fst out) = Some la).
+        exact Hlab. }
+      { split.
+        { exact (Hbound la eq_refl). }
+        { exact Hnpu. } } }
+    { (* [None]: contradicts presence *)
+      exfalso. apply Hha. reflexivity. } }
+  { (* [out] is a context port: impossible for a closed net *)
+    exfalso. inversion Hin. }
+Qed.
+
+(**************************************************************************)
+(** ** The interface of a closed encoding is a singleton *)
+
+(** The interface of the encoding of a closed term is exactly the singleton
+    list containing the output port. The output port is free
+    ([encode_out_free]), hence in the interface ([free_in_interface]); every
+    port in the interface is free ([interface_free]) and therefore equals the
+    output port ([encode_aux_free_char]); and the interface has no duplicates
+    ([interface_nodup]). A duplicate-free list that contains [out] and whose
+    elements are all [out] is precisely [out :: nil]. *)
+Lemma encode_interface_singleton (l : lambda) (Hrange : in_range l 0) :
+  interface lam_agent lam_arity (encode l) = enc_out (encode_aux l nil 0) :: nil.
+Proof.
+  set (N := encode l).
+  set (out := enc_out (encode_aux l nil 0)).
+  change (interface lam_agent lam_arity N = out :: nil).
+  pose proof (encode_well_formed l Hrange) as Hwf.
+  change (well_formed lam_agent lam_arity N) in Hwf.
+  pose proof (interface_nodup lam_agent lam_arity N Hwf) as Hnodup.
+  change (NoDup (interface lam_agent lam_arity N)) in Hnodup.
+  pose proof (encode_out_free l Hrange) as Houtfree.
+  change (is_free lam_agent lam_arity N out) in Houtfree.
+  pose proof (free_in_interface lam_agent lam_arity N Hwf out Houtfree) as Hin.
+  change (In out (interface lam_agent lam_arity N)) in Hin.
+  assert (Hall : forall pr, In pr (interface lam_agent lam_arity N) -> pr = out).
+  { intros pr Hinpr.
+    pose proof (interface_free lam_agent lam_arity N Hwf pr Hinpr) as Hfree.
+    exact (encode_aux_free_char l nil 0
+      (fun pr' Hpr' => match Hpr' with end) (@NoDup_nil port_ref) Hrange pr Hfree). }
+  destruct (interface lam_agent lam_arity N) as [|p ps].
+  { (* the interface is non-empty: it contains [out] *)
+    exfalso. inversion Hin. }
+  { (* the head is [out]; the tail is empty (no duplicates) *)
+    assert (Hp : p = out).
+    { apply Hall. left. reflexivity. }
+    subst p.
+    assert (Hps : ps = nil).
+    { destruct ps as [|q qs].
+      { reflexivity. }
+      { assert (Hq : q = out).
+        { apply Hall. right. left. reflexivity. }
+        subst q.
+        apply (proj1 (NoDup_cons_iff out (out :: qs))) in Hnodup.
+        destruct Hnodup as [Hnot Hnd].
+        exfalso.
+        apply Hnot.
+        left. reflexivity. } }
+    subst ps.
+    reflexivity. }
+Qed.
