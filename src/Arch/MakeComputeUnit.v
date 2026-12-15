@@ -3275,7 +3275,7 @@ End MakeController.
      let A0 := Ctrl.cu_alloc s in
      let A1 := fst (Alloc.alloc A0 1) in
      let A2 := fst (Alloc.alloc A1 1) in
-     17
+     19
      + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
      + Loader.cycle_bound (Ctrl.cu_load s)
      + Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step A0 None) (Some 1)
