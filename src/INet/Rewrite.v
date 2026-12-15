@@ -7300,13 +7300,274 @@ Proof.
 Qed.
 
 
-(** No-duplicates predicate on a list of ports, built without assuming
-    decidable equality on [port_ref]. [tn_cons] requires the new head to be
-    absent from the tail, so every element of the list is pairwise distinct. *)
-Inductive t_nodup : list port_ref -> Prop :=
+(* ============ In-over-app lemmas (general list facts) ============ *)
+
+(** Membership is preserved when appending to the right. *)
+Lemma in_app_l {A : Type} (x : A) (l1 l2 : list A) : In x l1 -> In x (l1 ++ l2).
+Proof.
+  induction l1 as [|h tl1 IHl1]; intros H.
+  - simpl. inversion H.
+  - simpl.
+    destruct H as [Hh|Hhtl].
+    + left. subst x. reflexivity.
+    + right. apply IHl1. exact Hhtl.
+Qed.
+
+(** Membership is preserved when appending to the left. *)
+Lemma in_app_r {A : Type} (x : A) (l1 l2 : list A) : In x l2 -> In x (l1 ++ l2).
+Proof.
+  induction l1 as [|h tl1 IHl1]; intros H.
+  - simpl. exact H.
+  - simpl. right. apply IHl1. exact H.
+Qed.
+
+(** Membership in an append decomposes into the two halves. *)
+Lemma in_app {A : Type} (x : A) (l1 l2 : list A) : In x (l1 ++ l2) -> In x l1 \/ In x l2.
+Proof.
+  induction l1 as [|h tl1 IHl1]; intros H.
+  - simpl. right. exact H.
+  - simpl.
+    destruct H as [Hh|Hhtl].
+    + left. left. subst x. reflexivity.
+    + apply IHl1 in Hhtl. destruct Hhtl as [Hh1|Hh2].
+      { left. right. exact Hh1. }
+      { right. exact Hh2. }
+Qed.
+
+(** Membership is preserved when consing to the front: [In x (a :: l)]
+    unfolds to [a = x \/ In x l], whose second disjunct is the hypothesis. *)
+Lemma in_cons_front {A : Type} (x a : A) (l : list A) : In x l -> In x (a :: l).
+Proof.
+  intro H. simpl. right. exact H.
+Qed.
+
+(** A member of [l] splits [l] around its first occurrence. *)
+Lemma in_split_eq {A : Type} (x : A) (l : list A) (Hx : In x l) :
+  exists l1 l2, l = l1 ++ x :: l2.
+Proof.
+  induction l as [|h tl IHl].
+  - inversion Hx.
+  - destruct Hx as [Hhx|Hhtl].
+    + (* x = h *)
+      subst x. exists nil. exists tl. simpl. reflexivity.
+    + (* In x tl *)
+      apply IHl in Hhtl. destruct Hhtl as [l1 [l2 Heq]].
+      exists (h :: l1). exists l2.
+      rewrite Heq. simpl. reflexivity.
+Qed.
+
+(** No-duplicates predicate on a list, built without assuming decidable
+    equality on the element type. [tn_cons] requires the new head to be absent
+    from the tail, so every element of the list is pairwise distinct. Polymorphic
+    in the element type so it can be reused for counting arguments over lists of
+    boundary positions ([nat]). *)
+Inductive t_nodup {A : Type} : list A -> Prop :=
 | tn_nil : t_nodup nil
-| tn_cons : forall (x : port_ref) (l : list port_ref),
+| tn_cons : forall (x : A) (l : list A),
     ~ In x l -> t_nodup l -> t_nodup (x :: l).
+
+(* ============ t_nodup over appends ============ *)
+
+(** [t_nodup] is preserved under append of disjoint lists. *)
+Lemma t_nodup_app {A : Type} (l1 l2 : list A) :
+  t_nodup l1 -> t_nodup l2 -> (forall x, In x l1 -> ~ In x l2) -> t_nodup (l1 ++ l2).
+Proof.
+  induction l1 as [|h tl1 IHl1]; intros Htl1 Hl2 Hdisj.
+  - simpl. exact Hl2.
+  - inversion Htl1. subst x l.
+    rename H1 into Hnh. rename H2 into Htl1'.
+    apply (tn_cons h (tl1 ++ l2)).
+    { (* ~ In h (tl1 ++ l2) *)
+      intro Hh.
+      pose proof (in_app h tl1 l2 Hh) as Hhapp.
+      destruct Hhapp as [Hh1|Hh2].
+      { exact (Hnh Hh1). }
+      { apply (Hdisj h).
+        { simpl. left. reflexivity. }
+        { exact Hh2. } } }
+    { apply (IHl1 Htl1' Hl2).
+      { intros x Hx. apply Hdisj. apply in_cons_front. exact Hx. } }
+Qed.
+
+(** [t_nodup] over an append implies [t_nodup] on both halves and disjointness. *)
+Lemma t_nodup_app_inv {A : Type} (l1 l2 : list A) :
+  t_nodup (l1 ++ l2) -> t_nodup l1 /\ t_nodup l2 /\ (forall x, In x l1 -> ~ In x l2).
+Proof.
+  induction l1 as [|h tl1 IHl1]; intros Htn.
+  - simpl in Htn.
+    split.
+    { apply tn_nil. }
+    { split.
+      { exact Htn. }
+      { intros x Hx. inversion Hx. } }
+  - inversion Htn. subst x l.
+    rename H1 into Hnh. rename H2 into Hrest.
+    pose proof (IHl1 Hrest) as HIH.
+    destruct HIH as [Htl1 [Hl2 Hdisj]].
+    split.
+    { (* t_nodup (h :: tl1) *)
+      apply (tn_cons h tl1).
+      { (* ~ In h tl1 *)
+        intro Hh.
+        apply Hnh.
+        apply in_app_l.
+        exact Hh. }
+      { exact Htl1. } }
+    { split.
+      { exact Hl2. }
+      { (* forall x, In x (h :: tl1) -> ~ In x l2 *)
+        intros x Hx.
+        destruct Hx as [Hxh|Hxtl1].
+        { (* x = h *)
+          subst x.
+          intro Hh.
+          apply Hnh.
+          apply in_app_r.
+          exact Hh. }
+        { (* In x tl1 *)
+          intro Hx2.
+          apply (Hdisj x Hxtl1).
+          exact Hx2. } } }
+Qed.
+
+(** Removing one element from a [t_nodup] list preserves [t_nodup] and the
+    removed element is absent from the remainder. *)
+Lemma t_nodup_split_rem {A : Type} (a : A) (tl : list A) (Htn : t_nodup tl) :
+  forall (tl1 tl2 : list A), tl = tl1 ++ a :: tl2 ->
+    t_nodup (tl1 ++ tl2) /\ ~ In a (tl1 ++ tl2).
+Proof.
+  intros tl1 tl2 Hsplit.
+  rewrite Hsplit in Htn.
+  pose proof (t_nodup_app_inv tl1 (a :: tl2) Htn) as Hinv.
+  destruct Hinv as [Htl1 [Hta Hdisj]].
+  inversion Hta. subst x l.
+  rename H1 into Hna. rename H2 into Htl2.
+  split.
+  - apply (t_nodup_app tl1 tl2 Htl1 Htl2).
+    { intros y Hy.
+      intro Hyx.
+      apply (Hdisj y Hy).
+      apply in_cons_front.
+      exact Hyx. }
+  - intro Ha.
+    pose proof (in_app a tl1 tl2 Ha) as Haapp.
+    destruct Haapp as [Ha1|Ha2].
+    { apply (Hdisj a Ha1).
+      simpl. left. reflexivity. }
+    { apply Hna. exact Ha2. }
+Qed.
+
+(* ============ counting ============ *)
+
+(** Decidable equality on [nat] as a sum type, for use with [In_dec]. Built
+    from [Nat.eqb]; the [eqn:] equality is what [Nat.eqb_eq]/[Nat.eqb_neq]
+    consume. *)
+Definition nat_eq_dec (x y : nat) : {x = y} + {x <> y}.
+Proof.
+  destruct (Nat.eqb x y) eqn:H.
+  - left. apply (proj1 (Nat.eqb_eq x y)). exact H.
+  - right. apply (proj1 (Nat.eqb_neq x y)). exact H.
+Qed.
+
+(** A [t_nodup] list of naturals all strictly below [n] has length at most
+    [n]: its elements are distinct members of the [n]-element range
+    [0 .. n-1]. Induct on [n]; when the head is not [n-1] but [n-1] occurs in
+    the tail, swap the two (the swapped list is again [t_nodup], still bounded
+    by [n-1], and has the same length as the tail). *)
+Lemma t_nodup_range_len (n : nat) (l : list nat)
+      (Htn : t_nodup l)
+      (Hrange : forall x, In x l -> x < n) :
+  length l <= n.
+Proof.
+  generalize dependent l.
+  induction n as [|m IHm]; intros l Htn Hrange.
+  - (* n = 0: no element can be < 0, so l is empty *)
+    destruct l as [|h tl].
+    { simpl. lia. }
+    { assert (Hhlt0 : h < 0).
+      { apply (Hrange h). left. reflexivity. }
+      lia. }
+  - (* n = S m *)
+    destruct l as [|h tl].
+    { simpl. lia. }
+    { inversion Htn. subst x l.
+      rename H1 into Hnh. rename H2 into Htl.
+      destruct (Nat.eqb h m) eqn:Hhm.
+      - (* h = m: the tail is bounded by m *)
+        apply (proj1 (Nat.eqb_eq h m)) in Hhm. subst h.
+        assert (Hrange' : forall x, In x tl -> x < m).
+        { intros x Hx.
+          assert (HxSm : x < S m).
+          { apply (Hrange x). apply in_cons_front. exact Hx. }
+          assert (Hxm : x <> m).
+          { intro H. subst x. apply Hnh. exact Hx. }
+          lia. }
+        assert (Hlen : length tl <= m).
+        { exact (IHm tl Htl Hrange'). }
+        simpl. lia.
+      - (* h <> m, hence h < m *)
+        apply (proj1 (Nat.eqb_neq h m)) in Hhm.
+        assert (Hhlt : h < m).
+        { assert (HhSm : h < S m).
+          { apply (Hrange h). left. reflexivity. }
+          lia. }
+        destruct (In_dec (fun x y => nat_eq_dec x y) m tl) as [Hmin|Hmnot].
+        + (* m in tl: swap h and m *)
+          apply in_split_eq in Hmin.
+          destruct Hmin as [tl1 [tl2 Hsplit]].
+          (* tl = tl1 ++ m :: tl2 *)
+          pose proof (t_nodup_split_rem m tl Htl tl1 tl2 Hsplit) as Hrem.
+          destruct Hrem as [Hremtn Hremnotin].
+          (* m' = h :: tl1 ++ tl2: t_nodup, all elements < m, length = length tl *)
+          assert (Hmtn : t_nodup (h :: tl1 ++ tl2)).
+          { apply (tn_cons h (tl1 ++ tl2)).
+            { (* ~ In h (tl1 ++ tl2) *)
+              intro Hh.
+              apply Hnh.
+              rewrite Hsplit.
+              pose proof (in_app h tl1 tl2 Hh) as Hhapp.
+              destruct Hhapp as [Hh1|Hh2].
+              { apply in_app_l. exact Hh1. }
+              { apply in_app_r. apply in_cons_front. exact Hh2. } }
+            { exact Hremtn. } }
+          assert (Hmrange : forall x, In x (h :: tl1 ++ tl2) -> x < m).
+          { intros x Hx.
+            destruct Hx as [Hxh|Hxrest].
+            { subst x. exact Hhlt. }
+            { assert (Hxltl : In x tl).
+              { rewrite Hsplit.
+                pose proof (in_app x tl1 tl2 Hxrest) as Hxapp.
+                destruct Hxapp as [Hx1|Hx2].
+                { apply in_app_l. exact Hx1. }
+                { apply in_app_r. apply in_cons_front. exact Hx2. } }
+              assert (HxSm : x < S m).
+              { apply (Hrange x). apply in_cons_front. exact Hxltl. }
+              assert (Hxm : x <> m).
+              { intro H. subst x. apply Hremnotin. exact Hxrest. }
+              lia. } }
+          pose proof (IHm (h :: tl1 ++ tl2) Hmtn Hmrange) as Hlen.
+          (* Hlen : length (h :: tl1 ++ tl2) <= m *)
+          assert (Hlenm : length (h :: tl1 ++ tl2) = length tl).
+          { rewrite Hsplit.
+            simpl.
+            rewrite (List.length_app tl1 (m :: tl2)).
+            rewrite (List.length_cons tl2 m).
+            rewrite (List.length_app tl1 tl2).
+            lia. }
+          rewrite Hlenm in Hlen.
+          simpl. lia.
+        + (* m not in tl: the tail is bounded by m *)
+          assert (Hrange' : forall x, In x tl -> x < m).
+          { intros x Hx.
+            assert (HxSm : x < S m).
+            { apply (Hrange x). apply in_cons_front. exact Hx. }
+            assert (Hxm : x <> m).
+            { intro H. subst x. apply Hmnot. exact Hx. }
+            lia. }
+          assert (Hlen : length tl <= m).
+          { exact (IHm tl Htl Hrange'). }
+          simpl. lia. }
+Qed.
 
 (** A terminating resolution walk is deterministic. If two [t_chain] walks
     from the same start port both end at the same terminal port [t] at which
@@ -7462,6 +7723,129 @@ Proof.
       apply (IHHchain Hlast'). }
 Qed.
 
+
+(* ============ position map ============ *)
+
+(** The boundary position of [e], or [0] if [e] is not a boundary port. *)
+Definition pos_of (aa ab : nat) (a1 a2 : nat) (e : port_ref) : nat :=
+  match bound_pos_of aa ab a1 a2 e with
+  | None => 0
+  | Some i => i
+  end.
+
+(** Membership in a mapped list lifts to membership in the source list. *)
+Lemma in_map {A B : Type} (f : A -> B) (l : list A) (b : B) :
+  In b (map f l) -> exists a, In a l /\ f a = b.
+Proof.
+  induction l as [|h tl IHl]; intros H.
+  - simpl in H. inversion H.
+  - simpl in H.
+    destruct H as [Hh|Hhtl].
+    + exists h. split.
+      { left. reflexivity. }
+      { rewrite <- Hh. reflexivity. }
+    + apply IHl in Hhtl. destruct Hhtl as [a [Ha Ha']].
+      exists a. split.
+      { right. exact Ha. }
+      { exact Ha'. }
+Qed.
+
+(** An injective-on-[l] map preserves [t_nodup]. *)
+Lemma map_inj_nodup {A B : Type} (f : A -> B) (l : list A) (Htn : t_nodup l)
+      (Hinj : forall x y, In x l -> In y l -> x <> y -> f x <> f y) :
+  t_nodup (map f l).
+Proof.
+  induction l as [|h tl IHl]; simpl.
+  - apply tn_nil.
+  - inversion Htn. subst x l.
+    rename H1 into Hnh. rename H2 into Htl.
+    apply (tn_cons (f h) (map f tl)).
+    { (* ~ In (f h) (map f tl) *)
+      intro Hfh.
+      apply in_map in Hfh.
+      destruct Hfh as [y [Hy Hyf]].
+      assert (Hyh : y <> h).
+      { intro H. subst y. apply Hnh. exact Hy. }
+      assert (Hyin : In y (h :: tl)). { right. exact Hy. }
+      assert (Hhin : In h (h :: tl)). { left. reflexivity. }
+      pose proof (Hinj y h Hyin Hhin Hyh) as Hfneq.
+      exact (Hfneq Hyf). }
+    { apply (IHl Htl).
+      { intros x y Hx Hy Hxy.
+        assert (Hxin : In x (h :: tl)). { right. exact Hx. }
+        assert (Hyin : In y (h :: tl)). { right. exact Hy. }
+        exact (Hinj x y Hxin Hyin Hxy). } }
+Qed.
+
+(* ============ the length bound ============ *)
+
+(** A terminating resolution walk from a wire-boundary position visits at most
+    one port per boundary position: every element of the walk is a
+    wire-boundary port (hence a boundary port with a position in
+    [0 .. aa'-1 + ab'-1]), the walk is [t_nodup], and distinct boundary ports
+    have distinct positions. Counting positions gives the bound. *)
+Lemma t_chain_terminating_len_bound (A : Type) (Ar : A -> nat) (N : Net A)
+      (a1 a2 : nat) (r : Rule A) (aa ab : nat)
+      (Hneq : a1 <> a2)
+      (Hconn : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
+      (b : port_ref) (l : list port_ref) (t : port_ref)
+      (Hchain : t_chain A Ar N a1 a2 r aa ab b l)
+      (Hlast : t_last l = Some t)
+      (Hstep : t_step A Ar N a1 a2 r aa ab t = None)
+      (Hwb : is_wire_bound_pos A Ar a1 a2 r b = true) :
+  length l <= Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r)).
+Proof.
+  set (aa' := Ar (fst (ru_lhs r))).
+  set (ab' := Ar (snd (ru_lhs r))).
+  pose proof (t_chain_terminating_distinct A Ar N a1 a2 r aa ab b l t Hchain Hlast Hstep) as Hnodup.
+  (* Hnodup : t_nodup l *)
+  pose proof (t_chain_elems_wire_bound A Ar N a1 a2 r aa ab Hneq Hconn b l Hchain Hwb) as Hwbelems.
+  (* Hwbelems : forall x, In x l -> is_wire_bound_pos A Ar a1 a2 r x = true *)
+  (* Every element is a boundary port with an in-range position. *)
+  assert (Hpos : forall x, In x l -> exists i, bound_pos_of aa' ab' a1 a2 x = Some i /\ i < aa' + ab').
+  { intros x Hx.
+    pose proof (wire_bound_implies_bound A Ar a1 a2 r x (Hwbelems x Hx)) as Hbound.
+    unfold is_bound_port in Hbound.
+    destruct (bound_pos_of aa' ab' a1 a2 x) as [i|] eqn:Hposx.
+    { exists i. split.
+      { reflexivity. }
+      { exact (bound_pos_of_Some_range aa' ab' a1 a2 x i Hposx). } }
+    { exfalso. unfold aa' in Hposx. unfold ab' in Hposx.
+      rewrite Hposx in Hbound. simpl in Hbound. inversion Hbound. } }
+  (* Distinct elements of the walk have distinct positions. *)
+  assert (Hposinj : forall x y, In x l -> In y l -> x <> y ->
+    pos_of aa' ab' a1 a2 x <> pos_of aa' ab' a1 a2 y).
+  { intros x y Hx Hy Hxy.
+    destruct (Hpos x Hx) as [ix [Hpx Hix]].
+    destruct (Hpos y Hy) as [iy [Hpy Hiy]].
+    intro Hpeq.
+    unfold pos_of in Hpeq.
+    rewrite Hpx in Hpeq.
+    rewrite Hpy in Hpeq.
+    simpl in Hpeq.
+    subst iy.
+    pose proof (bound_pos_of_Some_inv aa' ab' a1 a2 Hneq x ix Hix Hpx) as Hxport.
+    pose proof (bound_pos_of_Some_inv aa' ab' a1 a2 Hneq y ix Hiy Hpy) as Hyport.
+    apply Hxy.
+    rewrite Hxport.
+    rewrite <- Hyport.
+    reflexivity. }
+  (* The position list is t_nodup and bounded by aa' + ab'. *)
+  pose proof (map_inj_nodup (pos_of aa' ab' a1 a2) l Hnodup Hposinj) as Hmapnodup.
+  assert (Hmaprange : forall x, In x (map (pos_of aa' ab' a1 a2) l) -> x < aa' + ab').
+  { intros x Hx.
+    apply in_map in Hx.
+    destruct Hx as [y [Hy Hyf]].
+    destruct (Hpos y Hy) as [iy [Hpy Hiy]].
+    rewrite <- Hyf.
+    unfold pos_of.
+    rewrite Hpy.
+    simpl.
+    exact Hiy. }
+  pose proof (t_nodup_range_len (aa' + ab') (map (pos_of aa' ab' a1 a2) l) Hmapnodup Hmaprange) as Hlen.
+  rewrite (List.length_map (pos_of aa' ab' a1 a2) l) in Hlen.
+  exact Hlen.
+Qed.
 
 (** Two distinct wire links do not share an endpoint. If [pr] were an end of
     both, one position of each connection would resolve to [pr]; the two
