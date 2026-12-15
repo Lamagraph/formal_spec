@@ -5547,3 +5547,297 @@ Qed.
 
 
 End AppLocality.
+
+(**************************************************************************)
+(** ** Totality: reading the output port with link-count fuel yields the
+    original term on [encode_ok] fragments. *)
+
+(** [decode_port_fuel_some]: on a well-scoped term [t] in a fresh, duplicate-
+    free context, reading the output port of the encoding with fuel equal to
+    the number of links yields [Some t]. This is the fuel-sufficiency (totality)
+    lemma: the link count is enough fuel to complete the decode traversal. *)
+Lemma decode_port_fuel_some (t : lambda) (ctx : list port_ref) (k : nat)
+    (Hfresh : forall pr, In pr ctx -> fst pr < k)
+    (Hnodup : NoDup ctx)
+    (Hrange : in_range t (length ctx)) :
+  decode_port_fuel (length (nt_links (enc_net (encode_aux t ctx k))))
+                   (enc_net (encode_aux t ctx k))
+                   (enc_out (encode_aux t ctx k))
+                   ctx = Some t.
+Proof.
+  revert Hrange.
+  revert Hnodup.
+  revert Hfresh.
+  revert k.
+  revert ctx.
+  induction t as [n | b IHb | tf IHTf ta IHTa];
+    intros ctx k Hfresh Hnodup Hrange.
+  - (* t = Ref n: the fragment is the empty net, output is the [n]-th context
+       port; reading it classifies as [PC_Ref n]. *)
+    simpl.
+    assert (Hn : n < length ctx). { exact Hrange. }
+    assert (Hio : index_of (nth_port ctx n) ctx = Some n).
+    { apply (index_of_nth_port ctx n). exact Hnodup. exact Hn. }
+    assert (Hcl : classify (mkNet nil nil) (nth_port ctx n) ctx = Some (PC_Ref n)).
+    { unfold classify. rewrite Hio. simpl. reflexivity. }
+    rewrite Hcl. simpl. reflexivity.
+  - (* t = Abs b: the output is [(k, 0)]; one [Abs] hop to the body output,
+       then the IH on the body (transferred to the full net by locality). *)
+    set (rb := encode_aux b ((k, 2) :: ctx) (S k)).
+    change (length (nt_links (enc_net (encode_aux (Abs b) ctx k))))
+      with (length (nt_links (Nfull b ctx k))).
+    change (enc_net (encode_aux (Abs b) ctx k)) with (Nfull b ctx k).
+    rewrite (enc_out_Abs b ctx k).
+    (* The body output is never [(k, 0)]: it is either a body-agent port
+       (id >= S k) or a context port of [(k, 2) :: ctx]. *)
+    assert (Houtb : enc_out rb <> (k, 0)).
+    { intro Heq.
+      pose proof (enc_out_valid b ((k, 2) :: ctx) (S k) Hrange) as Hov.
+      unfold encode_aux in Hov. simpl in Hov.
+      destruct Hov as [Hov1 _].
+      destruct Hov1 as [Hag | Hinc].
+      { (* enc_out rb is an agent port of the body net (id >= S k) *)
+        assert (Hfreshb : forall pr, In pr ((k, 2) :: ctx) -> fst pr < S k).
+        { intros pr Hpr. destruct Hpr as [Hh | Hh].
+          { subst pr. simpl. lia. }
+          { apply Hfresh in Hh. lia. } }
+        assert (Hnodupb : NoDup ((k, 2) :: ctx)).
+        { apply NoDup_cons.
+          { intro H. apply Hfresh in H. change (fst (k, 2) < k) in H. simpl in H. lia. }
+          exact Hnodup. }
+        pose proof (encode_ok_thm b ((k, 2) :: ctx) (S k) Hfreshb Hnodupb Hrange) as Henc.
+        unfold encode_ok in Henc. destruct Henc as [Hnetok _].
+        destruct Hnetok as [_ _ _ Hids _ _ _].
+        apply (Hids (fst (enc_out rb))) in Hag.
+        rewrite Heq in Hag. simpl in Hag. lia. }
+      { (* enc_out rb is a context port of [(k, 2) :: ctx] *)
+        change (In (enc_out rb) ((k, 2) :: ctx)) in Hinc.
+        rewrite Heq in Hinc. simpl in Hinc.
+        destruct Hinc as [Hh | Hh].
+        { inversion Hh. }
+        { apply Hfresh in Hh. change (fst (k, 0) < k) in Hh. simpl in Hh. lia. } } }
+    (* classify (Nfull b ctx k) (k, 0) ctx = Some (PC_Abs k) *)
+    assert (Hnctx : ~ In (k, 0) ctx).
+    { intro H. apply Hfresh in H. change (fst (k, 0) < k) in H. simpl in H. lia. }
+    assert (Hio : index_of (k, 0) ctx = None).
+    { apply (index_of_not_In (k, 0) ctx). exact Hnctx. }
+    assert (Hlab : agent_label lam_agent (Nfull b ctx k) k = Some A).
+    { rewrite (abs_agent_label b ctx k k).
+      rewrite (Nat.eqb_refl k). simpl. reflexivity. }
+    assert (Hcl : classify (Nfull b ctx k) (k, 0) ctx = Some (PC_Abs k)).
+    { unfold classify. rewrite Hio. simpl. rewrite Hlab. simpl. reflexivity. }
+    (* Split on the E/no-E branch to know the net shape (hence the fuel). *)
+    destruct (Nat.eqb (use_count b 0) 0) eqn:Huc.
+    { (* E branch: F = S (S (length (nt_links (enc_net rb)))) *)
+      assert (Hlinks : length (nt_links (Nfull b ctx k)) =
+        S (S (length (nt_links (enc_net rb))))).
+      { unfold Nfull. rewrite (abs_net_shape b ctx k).
+        rewrite Huc. simpl. reflexivity. }
+      destruct (length (nt_links (Nfull b ctx k))) as [|F'] eqn:Hlen.
+      { exfalso. rewrite Hlinks in Hlen. simpl in Hlen. lia. }
+      { (* F = S F'; from Hlinks, F' = S (length (nt_links (enc_net rb))) *)
+        assert (HF' : F' = S (length (nt_links (enc_net rb)))).
+        { injection Hlinks as Hf'. exact Hf'. }
+        rewrite (decode_port_fuel_compute (S F') (Nfull b ctx k) (k, 0) ctx
+                 (Some (PC_Abs k)) Hcl).
+        assert (Hpar : link_partner (Nfull b ctx k) (k, 1) = Some (enc_out rb)).
+        { exact (enc_link_Abs_body b ctx k Hfresh Hnodup Hrange). }
+        rewrite Hpar. simpl.
+        assert (Hloc : decode_port_fuel F' (Nfull b ctx k) (enc_out rb) ((k, 2) :: ctx)
+                   = decode_port_fuel F' (enc_net rb) (enc_out rb) ((k, 2) :: ctx)).
+        { apply (abs_locality b ctx k Hfresh Hnodup Hrange F' (enc_out rb) ((k, 2) :: ctx)).
+          { exact Houtb. }
+          { intro H. simpl in H. destruct H as [Hh | Hh].
+            { inversion Hh. }
+            { apply Hfresh in Hh. change (fst (k, 1) < k) in Hh. simpl in Hh. lia. } } }
+        rewrite Hloc. rewrite HF'.
+        assert (HIH : decode_port_fuel (length (nt_links (enc_net rb)))
+                   (enc_net rb) (enc_out rb) ((k, 2) :: ctx) = Some b).
+        { apply IHb.
+          { intros pr Hpr. destruct Hpr as [Hh | Hh].
+            { subst pr. simpl. lia. }
+            { apply Hfresh in Hh. lia. } }
+          { apply NoDup_cons.
+            { intro H. apply Hfresh in H. change (fst (k, 2) < k) in H. simpl in H. lia. }
+            exact Hnodup. }
+          { exact Hrange. } }
+        assert (Hst : decode_port_fuel (S (length (nt_links (enc_net rb))))
+                   (enc_net rb) (enc_out rb) ((k, 2) :: ctx)
+                 = decode_port_fuel (length (nt_links (enc_net rb)))
+                   (enc_net rb) (enc_out rb) ((k, 2) :: ctx)).
+        { apply (decode_port_fuel_stable (length (nt_links (enc_net rb)))
+                 (S (length (nt_links (enc_net rb)))) (enc_net rb) (enc_out rb) ((k, 2) :: ctx)).
+          { rewrite HIH. intros H. discriminate H. }
+          lia. }
+        rewrite Hst. rewrite HIH. simpl. reflexivity. } }
+    { (* no-E branch: F = S (length (nt_links (enc_net rb))) *)
+      assert (Hlinks : length (nt_links (Nfull b ctx k)) =
+        S (length (nt_links (enc_net rb)))).
+      { unfold Nfull. rewrite (abs_net_shape b ctx k).
+        rewrite Huc. simpl. reflexivity. }
+      destruct (length (nt_links (Nfull b ctx k))) as [|F'] eqn:Hlen.
+      { exfalso. rewrite Hlinks in Hlen. simpl in Hlen. lia. }
+      { (* F = S F'; from Hlinks, F' = length (nt_links (enc_net rb)) *)
+        assert (HF' : F' = length (nt_links (enc_net rb))).
+        { injection Hlinks as Hf'. exact Hf'. }
+        rewrite (decode_port_fuel_compute (S F') (Nfull b ctx k) (k, 0) ctx
+                 (Some (PC_Abs k)) Hcl).
+        assert (Hpar : link_partner (Nfull b ctx k) (k, 1) = Some (enc_out rb)).
+        { exact (enc_link_Abs_body b ctx k Hfresh Hnodup Hrange). }
+        rewrite Hpar. simpl.
+        assert (Hloc : decode_port_fuel F' (Nfull b ctx k) (enc_out rb) ((k, 2) :: ctx)
+                   = decode_port_fuel F' (enc_net rb) (enc_out rb) ((k, 2) :: ctx)).
+        { apply (abs_locality b ctx k Hfresh Hnodup Hrange F' (enc_out rb) ((k, 2) :: ctx)).
+          { exact Houtb. }
+          { intro H. simpl in H. destruct H as [Hh | Hh].
+            { inversion Hh. }
+            { apply Hfresh in Hh. change (fst (k, 1) < k) in Hh. simpl in Hh. lia. } } }
+        rewrite Hloc. rewrite HF'.
+        assert (HIH : decode_port_fuel (length (nt_links (enc_net rb)))
+                   (enc_net rb) (enc_out rb) ((k, 2) :: ctx) = Some b).
+        { apply IHb.
+          { intros pr Hpr. destruct Hpr as [Hh | Hh].
+            { subst pr. simpl. lia. }
+            { apply Hfresh in Hh. lia. } }
+          { apply NoDup_cons.
+            { intro H. apply Hfresh in H. change (fst (k, 2) < k) in H. simpl in H. lia. }
+            exact Hnodup. }
+          { exact Hrange. } }
+        rewrite HIH. simpl. reflexivity. } }
+  - (* t = App tf ta *)
+    change (enc_net (encode_aux (App tf ta) ctx k)) with (Napp tf ta ctx k).
+    change (enc_out (encode_aux (App tf ta) ctx k)) with (enc_k (ra tf ta ctx k), 1).
+    (* The output port (enc_k ra, 1) is not ta context port (its id >= k). *)
+    assert (Hnctx : ~ In (enc_k (ra tf ta ctx k), 1) ctx).
+    { intro H. apply Hfresh in H.
+      change (fst (enc_k (ra tf ta ctx k), 1) < k) in H. simpl in H.
+      assert (Hge : k <= enc_k (ra tf ta ctx k)).
+      { apply (enc_out_App_fst_ge tf ta ctx k). }
+      lia. }
+    assert (Hio : index_of (enc_k (ra tf ta ctx k), 1) ctx = None).
+    { apply (index_of_not_In (enc_k (ra tf ta ctx k), 1) ctx). exact Hnctx. }
+    assert (Hlab : agent_label lam_agent (Napp tf ta ctx k) (enc_k (ra tf ta ctx k)) = Some A).
+    { rewrite (app_agent_label tf ta ctx k (enc_k (ra tf ta ctx k))).
+      rewrite (Nat.eqb_refl (enc_k (ra tf ta ctx k))). simpl. reflexivity. }
+    assert (Hcl : classify (Napp tf ta ctx k) (enc_k (ra tf ta ctx k), 1) ctx
+             = Some (PC_App (enc_k (ra tf ta ctx k)))).
+    { unfold classify. rewrite Hio. simpl. rewrite Hlab. simpl. reflexivity. }
+    (* Fuel: F = 2 + length (nt_links (ds_net rd)) + length (nt_links Nf) + length (nt_links Na) *)
+    assert (Hlinks : length (nt_links (Napp tf ta ctx k)) =
+      2 + length (nt_links (ds_net (rd tf ta ctx k)))
+          + length (nt_links (Nf tf ta ctx k))
+          + length (nt_links (Na tf ta ctx k))).
+    { rewrite (app_nt_links tf ta ctx k). simpl. f_equal. rewrite length_app. rewrite length_app. lia. }
+    (* Destruct F = S (S F'') *)
+    destruct (length (nt_links (Napp tf ta ctx k))) as [|F1] eqn:Hlen1.
+    { exfalso. lia. }
+    { (* F = S F1: one [App] hop, then the func/arg reads with fuel [F1] *)
+      rewrite (decode_port_fuel_compute (S F1) (Napp tf ta ctx k)
+               (enc_k (ra tf ta ctx k), 1) ctx
+               (Some (PC_App (enc_k (ra tf ta ctx k)))) Hcl).
+      simpl.
+      (* Partner facts *)
+      assert (Hparf : link_partner (Napp tf ta ctx k) (enc_k (ra tf ta ctx k), 0)
+                 = Some (enc_out (rf tf ta ctx k))).
+      { exact (enc_link_App_func tf ta ctx k Hfresh Hnodup Hrange). }
+      assert (Hpara : link_partner (Napp tf ta ctx k) (enc_k (ra tf ta ctx k), 2)
+                 = Some (enc_out (ra tf ta ctx k))).
+      { exact (enc_link_App_arg tf ta ctx k Hfresh Hnodup Hrange). }
+      rewrite Hparf. rewrite Hpara. simpl.
+      destruct F1 as [|F''] eqn:Hlen2.
+      { exfalso. lia. }
+      { (* F1 = S F''; the goal fuel is now [S (S F'')] by substitution *)
+        (* Fuel bounds: F'' = 1 + Ld + Lf + La, hence F'' >= Lf and F'' >= La *)
+      assert (Hge_f : length (nt_links (Nf tf ta ctx k)) <= F'').
+      { lia. }
+      assert (Hge_a : length (nt_links (Na tf ta ctx k)) <= F'').
+      { lia. }
+      (* IH premises for the func *)
+      assert (Hlen_f : length (ds_ctx_f (rd tf ta ctx k)) = length ctx).
+      { exact (proj1 (prepare_Ds_len ctx 0 tf ta k)). }
+      assert (Hrange_f : in_range tf (length (ds_ctx_f (rd tf ta ctx k)))).
+      { rewrite Hlen_f.
+        change (in_range (App tf ta) (length ctx)) in Hrange.
+        simpl in Hrange. exact (proj1 Hrange). }
+      assert (Hfresh_f : forall pr, In pr (ds_ctx_f (rd tf ta ctx k))
+               -> fst pr < ds_k (rd tf ta ctx k)).
+      { apply (ds_ctx_f_fresh ctx 0 tf ta k Hfresh). }
+      assert (Hnodup_f : NoDup (ds_ctx_f (rd tf ta ctx k))).
+      { apply (ds_ctx_f_nodup ctx 0 tf ta k Hfresh Hnodup). }
+      assert (HIHf0 : decode_port_fuel (length (nt_links (Nf tf ta ctx k)))
+                 (Nf tf ta ctx k) (enc_out (rf tf ta ctx k))
+                 (ds_ctx_f (rd tf ta ctx k)) = Some tf).
+      { apply IHTf.
+        { exact Hfresh_f. }
+        { exact Hnodup_f. }
+        { exact Hrange_f. } }
+      assert (HIHf : decode_port_fuel F'' (Nf tf ta ctx k)
+                 (enc_out (rf tf ta ctx k)) (ds_ctx_f (rd tf ta ctx k)) = Some tf).
+      { assert (Hstf : decode_port_fuel F'' (Nf tf ta ctx k)
+                   (enc_out (rf tf ta ctx k)) (ds_ctx_f (rd tf ta ctx k))
+                 = decode_port_fuel (length (nt_links (Nf tf ta ctx k)))
+                   (Nf tf ta ctx k) (enc_out (rf tf ta ctx k))
+                   (ds_ctx_f (rd tf ta ctx k))).
+        { apply (decode_port_fuel_stable (length (nt_links (Nf tf ta ctx k))) F''
+                 (Nf tf ta ctx k) (enc_out (rf tf ta ctx k)) (ds_ctx_f (rd tf ta ctx k))).
+          { rewrite HIHf0. intros H. discriminate H. }
+          exact Hge_f. }
+        rewrite Hstf. exact HIHf0. }
+      assert (Hlocf : decode_port_fuel (S F'') (Napp tf ta ctx k)
+                 (enc_out (rf tf ta ctx k)) ctx
+               = decode_port_fuel F'' (Nf tf ta ctx k)
+                 (enc_out (rf tf ta ctx k)) (ds_ctx_f (rd tf ta ctx k))).
+      { apply (app_func_locality tf ta ctx k Hfresh Hnodup Hrange
+               nil (enc_out (rf tf ta ctx k)) F'').
+        { intros pr Hpr. inversion Hpr. }
+        { simpl. rewrite HIHf. intros H. discriminate H. } }
+      (* IH premises for the arg *)
+      assert (Hlen_a : length (ds_ctx_a (rd tf ta ctx k)) = length ctx).
+      { exact (proj2 (prepare_Ds_len ctx 0 tf ta k)). }
+      assert (Hrange_a : in_range ta (length (ds_ctx_a (rd tf ta ctx k)))).
+      { rewrite Hlen_a.
+        change (in_range (App tf ta) (length ctx)) in Hrange.
+        simpl in Hrange. exact (proj2 Hrange). }
+      assert (Hfresh_a0 : forall pr, In pr (ds_ctx_a (rd tf ta ctx k))
+               -> fst pr < ds_k (rd tf ta ctx k)).
+      { apply (ds_ctx_a_fresh ctx 0 tf ta k Hfresh). }
+      assert (Hge1 : ds_k (rd tf ta ctx k) <= enc_k (rf tf ta ctx k)).
+      { apply (enc_k_ge tf (ds_ctx_f (rd tf ta ctx k)) (ds_k (rd tf ta ctx k))). }
+      assert (Hfresh_a : forall pr, In pr (ds_ctx_a (rd tf ta ctx k))
+               -> fst pr < enc_k (rf tf ta ctx k)).
+      { intros pr Hpr.
+        apply (Nat.lt_le_trans (fst pr) (ds_k (rd tf ta ctx k)) (enc_k (rf tf ta ctx k))).
+        exact (Hfresh_a0 pr Hpr). exact Hge1. }
+      assert (Hnodup_a : NoDup (ds_ctx_a (rd tf ta ctx k))).
+      { apply (ds_ctx_a_nodup ctx 0 tf ta k Hfresh Hnodup). }
+      assert (HIHa0 : decode_port_fuel (length (nt_links (Na tf ta ctx k)))
+                 (Na tf ta ctx k) (enc_out (ra tf ta ctx k))
+                 (ds_ctx_a (rd tf ta ctx k)) = Some ta).
+      { apply IHTa.
+        { exact Hfresh_a. }
+        { exact Hnodup_a. }
+        { exact Hrange_a. } }
+      assert (HIHa : decode_port_fuel F'' (Na tf ta ctx k)
+                 (enc_out (ra tf ta ctx k)) (ds_ctx_a (rd tf ta ctx k)) = Some ta).
+      { assert (Hsta : decode_port_fuel F'' (Na tf ta ctx k)
+                   (enc_out (ra tf ta ctx k)) (ds_ctx_a (rd tf ta ctx k))
+                 = decode_port_fuel (length (nt_links (Na tf ta ctx k)))
+                   (Na tf ta ctx k) (enc_out (ra tf ta ctx k))
+                   (ds_ctx_a (rd tf ta ctx k))).
+        { apply (decode_port_fuel_stable (length (nt_links (Na tf ta ctx k))) F''
+                 (Na tf ta ctx k) (enc_out (ra tf ta ctx k)) (ds_ctx_a (rd tf ta ctx k))).
+          { rewrite HIHa0. intros H. discriminate H. }
+          exact Hge_a. }
+        rewrite Hsta. exact HIHa0. }
+      assert (Hloca : decode_port_fuel (S F'') (Napp tf ta ctx k)
+                 (enc_out (ra tf ta ctx k)) ctx
+               = decode_port_fuel F'' (Na tf ta ctx k)
+                 (enc_out (ra tf ta ctx k)) (ds_ctx_a (rd tf ta ctx k))).
+      { apply (app_arg_locality tf ta ctx k Hfresh Hnodup Hrange
+               nil (enc_out (ra tf ta ctx k)) F'').
+        { intros pr Hpr. inversion Hpr. }
+        { simpl. rewrite HIHa. intros H. discriminate H. } }
+      rewrite Hlocf. rewrite Hloca.
+      rewrite HIHf. rewrite HIHa. simpl. reflexivity. }
+    }
+Qed.
