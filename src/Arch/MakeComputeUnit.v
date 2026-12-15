@@ -5405,6 +5405,41 @@ End MakeController.
         + cbn. trivial.
     Qed.
 
+    (** [pa_w1_step_neq_ready]: a [PA.pstep] from a [Waiting1] aux can never
+        reach [Ready] (stated as a negation, avoiding the irreducible match
+        that [pa_w1_step_not_ready] concludes with). Used to close the Ready
+        branch of the alloc1 endpoint (GAP F). *)
+    Lemma pa_w1_step_neq_ready (ast : Ctrl.PA.state) (live : Alloc.t) (n : nat) :
+      pa_aux ast = Waiting1 n ->
+      forall (a1 sz : nat), pa_aux (fst (Ctrl.PA.pstep ast live)) <> Ready (a1, sz).
+    Proof.
+      intro Haux0.
+      intros a1 sz.
+      destruct ast as [[ph aux] alloc0].
+      cbn in Haux0.
+      destruct ph.
+      - (* CheckReady: aux unchanged = Waiting1 n, not Ready. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        rewrite Haux0. cbn.
+        intros H. discriminate H.
+      - (* Request: aux unchanged. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        rewrite Haux0. cbn.
+        intros H. discriminate H.
+      - (* Wait: aux unchanged. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        rewrite Haux0. cbn.
+        intros H. discriminate H.
+      - (* Done: aux becomes Waiting2 (a1, n) [AOk] or Waiting1 n [AOom/None]. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        rewrite Haux0. cbn.
+        destruct (Ctrl.PA.Rp.out live (Some n)) as [resp | ].
+        + destruct resp as [a1' | ].
+          cbn. intros H. discriminate H.
+          cbn. intros H. discriminate H.
+        + cbn. intros H. discriminate H.
+    Qed.
+
     (** [pa_aux_w1_to_w2_impl_done]: if a [PA.pstep] moves the aux from
         [Waiting1 n] to [Waiting2 (a1, n)], the step was in the [Done] phase
         (the only phase whose [Rq.consume] can advance the aux; the other
@@ -7553,7 +7588,11 @@ End MakeController.
       Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) ->
       exists n,
         n <= Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some 1) + 3
-        /\ Ctrl.cu_ctl (iter step n s) = CtlAlloc2.
+        /\ Ctrl.cu_ctl (iter step n s) = CtlAlloc2
+        /\ exists (ast0' : Ctrl.PA.state) (a1 : nat),
+             Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0'
+             /\ pa_aux ast0' = Waiting2 (a1, 1)
+             /\ fst (fst ast0') = Ctrl.PA.CheckReady.
     Proof.
       intros Hwc Hctl Hproto.
       set (ast0 := Ctrl.init_alloc_proto s).
@@ -7829,13 +7868,125 @@ End MakeController.
                    iter h k (h a) = h (iter h k a)).
           { intros A h k a. revert a. induction k; intros a; cbn; auto. }
           pose proof (step_alloc1_eval (iter step (m - 1) s) Hph) as Hsae.
-          rewrite HmS.
-          cbn.
-          rewrite (iter_comm _ step (m - 1) s).
-          rewrite Hsae.
-          rewrite Hdone_drive.
-          cbn.
-          reflexivity.
+          split.
+          { (* B: cu_ctl (iter step m s) = CtlAlloc2. *)
+            rewrite HmS.
+            cbn.
+            rewrite (iter_comm _ step (m - 1) s).
+            rewrite Hsae.
+            rewrite Hdone_drive.
+            cbn.
+            reflexivity. }
+          (* C: the GAP-F facts at the CtlAlloc2 entry. *)
+          (* Relate the m-th trajectory state to the one pstep from the m-1 state. *)
+          assert (Hastm : fst (alloc_traj ast0 (Ctrl.cu_alloc s) m)
+                     = fst (Ctrl.PA.pstep (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))
+                                        (snd (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1))))).
+          { assert (Htraj_m : alloc_traj ast0 (Ctrl.cu_alloc s) m
+                       = alloc_traj ast0 (Ctrl.cu_alloc s) (S (m - 1))).
+            { f_equal. exact HmS. }
+            rewrite Htraj_m.
+            rewrite (alloc_traj_S ast0 (Ctrl.cu_alloc s) (m - 1)).
+            repeat (rewrite let_pair_eq).
+            cbn.
+            reflexivity. }
+          (* The initial aux is Waiting1 1. *)
+          assert (Haux0 : pa_aux ast0 = Waiting1 1).
+          { unfold pa_aux. rewrite Hast0. cbn. reflexivity. }
+          (* The aux at m-1 is Waiting1 (P (m-1) = false). *)
+          destruct (pa_aux (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))) as [n0 | a1_n0 | a1_n2_0] eqn:Haux_m1_eq.
+          - (* Waiting1 n0: proceed. *)
+            (* The aux at m is not Ready (one-step from Waiting1 n0). *)
+            assert (Hauxm_not_ready : match pa_aux (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m)) with Ready _ => False | _ => True end).
+            { rewrite Hastm.
+              apply (pa_w1_step_not_ready (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))
+                                             (snd (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1))) n0).
+              exact Haux_m1_eq. }
+            (* The aux at m is Waiting2 (a1, 1). *)
+             assert (Hauxm_w2_1 : exists a1, pa_aux (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m)) = Waiting2 (a1, 1)).
+             { destruct (pa_aux (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m))) as [n | a1_n | a1_n2] eqn:Hauxm_eq.
+               + (* Waiting1 n: contradicts Hpm (pa_is_waiting2 Waiting1 = false). *)
+                 assert (Hpm_false : P m = false).
+                 { unfold P. unfold pa_is_waiting2.
+                   rewrite Hauxm_eq.
+                   cbn.
+                   reflexivity. }
+                 rewrite Hpm_false in Hpm.
+                 discriminate Hpm.
+               + (* Waiting2 (a1, n): show n = 1, then eexists a1. *)
+                 destruct a1_n as [a1 n].
+                 assert (Hn1 : n = 1).
+                 { pose proof (pa_aux_always_one ast0 (Ctrl.cu_alloc s) m Haux0) as Halways.
+                   specialize (Halways m (Nat.le_refl m)).
+                   rewrite Hauxm_eq in Halways.
+                   cbn in Halways.
+                   exact Halways. }
+                 eexists a1.
+                 rewrite <- Hn1.
+                 unfold pa_aux.
+                 reflexivity.
+               + (* Ready (a1, n): contradicts pa_w1_step_neq_ready. *)
+                 exfalso.
+                 destruct a1_n2 as [a1r szr].
+                 pose proof (pa_w1_step_neq_ready (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))
+                                                (snd (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1))) n0 Haux_m1_eq) as Hneq.
+                 specialize (Hneq a1r szr).
+                 apply Hneq.
+                 rewrite <- Hastm.
+                 exact Hauxm_eq. }
+            destruct Hauxm_w2_1 as [a1 Hauxm_eq].
+            (* n0 = 1 (size preserved at m-1). *)
+            assert (Hn0_1 : n0 = 1).
+            { pose proof (pa_aux_always_one ast0 (Ctrl.cu_alloc s) (m - 1) Haux0) as Halways.
+              specialize (Halways (m - 1) (Nat.le_refl (m - 1))).
+              rewrite Haux_m1_eq in Halways.
+              cbn in Halways.
+              exact Halways. }
+            (* The phase at m-1 was Done (Waiting1 1 -> Waiting2 (a1, 1)). *)
+            assert (Hph_m1_done : fst (fst (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))) = Ctrl.PA.Done).
+            { apply (pa_aux_w1_to_w2_impl_done (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))
+                                                (snd (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1))) 1 a1).
+              - rewrite Haux_m1_eq. rewrite Hn0_1. reflexivity.
+              - rewrite <- Hastm. exact Hauxm_eq. }
+            (* The phase at m is CheckReady. *)
+            assert (Hphase_cr : fst (fst (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m))) = Ctrl.PA.CheckReady).
+            { rewrite Hastm.
+              apply (pa_phase_checkready_after_done (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))
+                                                     (snd (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))).
+              exact Hph_m1_done. }
+            eexists (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m)).
+            eexists a1.
+            split.
+            { (* cu_proto (iter step m s) = PLAlloc (fst (alloc_traj ... m)). *)
+              rewrite HmS. cbn. rewrite (iter_comm _ step (m - 1) s).
+              rewrite Hsae. rewrite Hdone_drive. cbn.
+              rewrite Hproto_drive.
+              (* Bridge the let form back to the fixpoint form (m-1 is not a
+                 literal, so the fixpoint does not iota-reduce under
+                 conversion): fold the let with [<- alloc_traj_S], then fold
+                 [S (m-1)] back to [m] with [<- HmS]. *)
+              rewrite <- (alloc_traj_S ast0 (Ctrl.cu_alloc s) (m - 1)).
+              rewrite <- HmS.
+              reflexivity. }
+            split.
+            { exact Hauxm_eq. }
+            { exact Hphase_cr. }
+          - (* Waiting2 (a1, n0): contradicts P (m-1) = false. *)
+            exfalso.
+            unfold P in Haux_false.
+            specialize (Haux_false (m - 1) Hm1le).
+            unfold pa_is_waiting2 in Haux_false.
+            rewrite Haux_m1_eq in Haux_false.
+            cbn in Haux_false.
+            discriminate Haux_false.
+          - (* Ready (a1, n0): contradicts P (m-1) = false. *)
+            exfalso.
+            unfold P in Haux_false.
+            specialize (Haux_false (m - 1) Hm1le).
+            unfold pa_is_waiting2 in Haux_false.
+            rewrite Haux_m1_eq in Haux_false.
+            cbn in Haux_false.
+            discriminate Haux_false.
         + (* Wait: IDENTICAL to the Request branch (same pstep shape). *)
           subst rq_c.
           unfold Ctrl.PA.pstep in Hdone.
@@ -7986,13 +8137,125 @@ End MakeController.
                    iter h k (h a) = h (iter h k a)).
           { intros A h k a. revert a. induction k; intros a; cbn; auto. }
           pose proof (step_alloc1_eval (iter step (m - 1) s) Hph) as Hsae.
-          rewrite HmS.
-          cbn.
-          rewrite (iter_comm _ step (m - 1) s).
-          rewrite Hsae.
-          rewrite Hdone_drive.
-          cbn.
-          reflexivity.
+          split.
+          { (* B: cu_ctl (iter step m s) = CtlAlloc2. *)
+            rewrite HmS.
+            cbn.
+            rewrite (iter_comm _ step (m - 1) s).
+            rewrite Hsae.
+            rewrite Hdone_drive.
+            cbn.
+            reflexivity. }
+          (* C: the GAP-F facts at the CtlAlloc2 entry. *)
+          (* Relate the m-th trajectory state to the one pstep from the m-1 state. *)
+          assert (Hastm : fst (alloc_traj ast0 (Ctrl.cu_alloc s) m)
+                     = fst (Ctrl.PA.pstep (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))
+                                        (snd (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1))))).
+          { assert (Htraj_m : alloc_traj ast0 (Ctrl.cu_alloc s) m
+                       = alloc_traj ast0 (Ctrl.cu_alloc s) (S (m - 1))).
+            { f_equal. exact HmS. }
+            rewrite Htraj_m.
+            rewrite (alloc_traj_S ast0 (Ctrl.cu_alloc s) (m - 1)).
+            repeat (rewrite let_pair_eq).
+            cbn.
+            reflexivity. }
+          (* The initial aux is Waiting1 1. *)
+          assert (Haux0 : pa_aux ast0 = Waiting1 1).
+          { unfold pa_aux. rewrite Hast0. cbn. reflexivity. }
+          (* The aux at m-1 is Waiting1 (P (m-1) = false). *)
+          destruct (pa_aux (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))) as [n0 | a1_n0 | a1_n2_0] eqn:Haux_m1_eq.
+          - (* Waiting1 n0: proceed. *)
+            (* The aux at m is not Ready (one-step from Waiting1 n0). *)
+            assert (Hauxm_not_ready : match pa_aux (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m)) with Ready _ => False | _ => True end).
+            { rewrite Hastm.
+              apply (pa_w1_step_not_ready (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))
+                                             (snd (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1))) n0).
+              exact Haux_m1_eq. }
+            (* The aux at m is Waiting2 (a1, 1). *)
+             assert (Hauxm_w2_1 : exists a1, pa_aux (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m)) = Waiting2 (a1, 1)).
+             { destruct (pa_aux (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m))) as [n | a1_n | a1_n2] eqn:Hauxm_eq.
+               + (* Waiting1 n: contradicts Hpm (pa_is_waiting2 Waiting1 = false). *)
+                 assert (Hpm_false : P m = false).
+                 { unfold P. unfold pa_is_waiting2.
+                   rewrite Hauxm_eq.
+                   cbn.
+                   reflexivity. }
+                 rewrite Hpm_false in Hpm.
+                 discriminate Hpm.
+               + (* Waiting2 (a1, n): show n = 1, then eexists a1. *)
+                 destruct a1_n as [a1 n].
+                 assert (Hn1 : n = 1).
+                 { pose proof (pa_aux_always_one ast0 (Ctrl.cu_alloc s) m Haux0) as Halways.
+                   specialize (Halways m (Nat.le_refl m)).
+                   rewrite Hauxm_eq in Halways.
+                   cbn in Halways.
+                   exact Halways. }
+                 eexists a1.
+                 rewrite <- Hn1.
+                 unfold pa_aux.
+                 reflexivity.
+               + (* Ready (a1, n): contradicts pa_w1_step_neq_ready. *)
+                 exfalso.
+                 destruct a1_n2 as [a1r szr].
+                 pose proof (pa_w1_step_neq_ready (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))
+                                                (snd (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1))) n0 Haux_m1_eq) as Hneq.
+                 specialize (Hneq a1r szr).
+                 apply Hneq.
+                 rewrite <- Hastm.
+                 exact Hauxm_eq. }
+            destruct Hauxm_w2_1 as [a1 Hauxm_eq].
+            (* n0 = 1 (size preserved at m-1). *)
+            assert (Hn0_1 : n0 = 1).
+            { pose proof (pa_aux_always_one ast0 (Ctrl.cu_alloc s) (m - 1) Haux0) as Halways.
+              specialize (Halways (m - 1) (Nat.le_refl (m - 1))).
+              rewrite Haux_m1_eq in Halways.
+              cbn in Halways.
+              exact Halways. }
+            (* The phase at m-1 was Done (Waiting1 1 -> Waiting2 (a1, 1)). *)
+            assert (Hph_m1_done : fst (fst (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))) = Ctrl.PA.Done).
+            { apply (pa_aux_w1_to_w2_impl_done (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))
+                                                (snd (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1))) 1 a1).
+              - rewrite Haux_m1_eq. rewrite Hn0_1. reflexivity.
+              - rewrite <- Hastm. exact Hauxm_eq. }
+            (* The phase at m is CheckReady. *)
+            assert (Hphase_cr : fst (fst (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m))) = Ctrl.PA.CheckReady).
+            { rewrite Hastm.
+              apply (pa_phase_checkready_after_done (fst (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))
+                                                     (snd (alloc_traj ast0 (Ctrl.cu_alloc s) (m - 1)))).
+              exact Hph_m1_done. }
+            eexists (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m)).
+            eexists a1.
+            split.
+            { (* cu_proto (iter step m s) = PLAlloc (fst (alloc_traj ... m)). *)
+              rewrite HmS. cbn. rewrite (iter_comm _ step (m - 1) s).
+              rewrite Hsae. rewrite Hdone_drive. cbn.
+              rewrite Hproto_drive.
+              (* Bridge the let form back to the fixpoint form (m-1 is not a
+                 literal, so the fixpoint does not iota-reduce under
+                 conversion): fold the let with [<- alloc_traj_S], then fold
+                 [S (m-1)] back to [m] with [<- HmS]. *)
+              rewrite <- (alloc_traj_S ast0 (Ctrl.cu_alloc s) (m - 1)).
+              rewrite <- HmS.
+              reflexivity. }
+            split.
+            { exact Hauxm_eq. }
+            { exact Hphase_cr. }
+          - (* Waiting2 (a1, n0): contradicts P (m-1) = false. *)
+            exfalso.
+            unfold P in Haux_false.
+            specialize (Haux_false (m - 1) Hm1le).
+            unfold pa_is_waiting2 in Haux_false.
+            rewrite Haux_m1_eq in Haux_false.
+            cbn in Haux_false.
+            discriminate Haux_false.
+          - (* Ready (a1, n0): contradicts P (m-1) = false. *)
+            exfalso.
+            unfold P in Haux_false.
+            specialize (Haux_false (m - 1) Hm1le).
+            unfold pa_is_waiting2 in Haux_false.
+            rewrite Haux_m1_eq in Haux_false.
+            cbn in Haux_false.
+            discriminate Haux_false.
         + (* Done: pstep goes to CheckReady, never Done. Contradiction. *)
           unfold Ctrl.PA.pstep in Hdone.
           cbn in Hdone.
