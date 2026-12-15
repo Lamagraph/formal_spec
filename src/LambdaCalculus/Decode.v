@@ -1571,6 +1571,206 @@ Proof.
 Qed.
 
 (**************************************************************************)
+(** ** Classification facts *)
+
+(** A [PC_Ref] classification records exactly the context index. *)
+Lemma classify_Ref_facts (N : Net lam_agent) (q : port_ref)
+    (ctx' : list port_ref) (n : nat) :
+  classify N q ctx' = Some (PC_Ref n) -> index_of q ctx' = Some n.
+Proof.
+  intros H.
+  destruct q as [d nq].
+  unfold classify in H.
+  destruct (index_of (d, nq) ctx') as [n' | ] eqn:Hio.
+  - (* Some n' branch: H : Some (PC_Ref n') = Some (PC_Ref n) *)
+    simpl in H.
+    injection H as Hnn.
+    subst n'.
+    reflexivity.
+  - (* None branch: H is the agent-label match; the goal is None = Some n *)
+    exfalso.
+    simpl in H.
+    (* Destruct to concrete values: a plain [destruct nq] keeps [S nq']
+       (dependent elimination), which leaves the match stuck. *)
+    destruct nq as [ | [ | [ | nq'']]].
+    { (* nq = 0: H = match agent_label ... with Some A => Some (PC_Abs d) | _ => None end = Some (PC_Ref n) *)
+      simpl in H.
+      destruct (agent_label lam_agent N d) as [la | ].
+      { destruct la.
+        simpl in H.
+        discriminate H.
+        discriminate H.
+        discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* nq = 1: H = match agent_label ... with Some A => Some (PC_App d) | Some D => Some (PC_Dup d) | _ => None end = Some (PC_Ref n) *)
+      simpl in H.
+      destruct (agent_label lam_agent N d) as [la | ].
+      { destruct la.
+        simpl in H.
+        discriminate H.
+        discriminate H.
+        discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* nq = 2: H = match agent_label ... with Some D => Some (PC_Dup d) | _ => None end = Some (PC_Ref n) *)
+      simpl in H.
+      destruct (agent_label lam_agent N d) as [la | ].
+      { destruct la.
+        simpl in H.
+        discriminate H.
+        discriminate H.
+        discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* nq >= 3: H = None = Some (PC_Ref n) *)
+      simpl in H.
+      discriminate H. }
+Qed.
+
+Lemma index_classify_ref (N : Net lam_agent) (q : port_ref)
+    (ctx' : list port_ref) (n : nat) :
+  index_of q ctx' = Some n -> classify N q ctx' = Some (PC_Ref n).
+Proof.
+  intros Hio.
+  unfold classify.
+  rewrite Hio. simpl. reflexivity.
+Qed.
+
+(** A [PC_Abs] classification of [q] against [N] pins [q] to [(a, 0)]
+    and [a] to an [A] agent of [N]. *)
+Lemma classify_Abs_facts (N : Net lam_agent) (q : port_ref) (ctx' : list port_ref) (a : nat)
+    (H : classify N q ctx' = Some (PC_Abs a)) :
+  q = (a, 0) /\ agent_label lam_agent N a = Some A.
+Proof.
+  unfold classify in H.
+  destruct (index_of q ctx') as [n | ] eqn:Hio.
+  { simpl in H. discriminate H. }
+  { destruct q as [a' p'].
+    simpl in H.
+    destruct p' as [ | [ | [ | p''']]].
+    { (* p' = 0: H = match agent_label ... with Some A => Some (PC_Abs a') | _ => None end = Some (PC_Abs a) *)
+      simpl in H.
+      destruct (agent_label lam_agent N a') as [la | ] eqn:Hlab.
+      { destruct la.
+        - simpl in H.
+          injection H as Hnn. subst a'.
+          split.
+          { reflexivity. }
+          { exact Hlab. }
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' = 1: arms are PC_App / PC_Dup / None, never PC_Abs *)
+      simpl in H.
+      destruct (agent_label lam_agent N a') as [la | ].
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' = 2: arms are PC_Dup / None, never PC_Abs *)
+      simpl in H.
+      destruct (agent_label lam_agent N a') as [la | ].
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' > 2: H = None = Some (PC_Abs a) *)
+      simpl in H. discriminate H. } }
+Qed.
+
+(** A [PC_App] classification of [q] against [N] pins [q] to [(a, 1)]
+    and [a] to an [A] agent of [N]. *)
+Lemma classify_App_facts (N : Net lam_agent) (q : port_ref) (ctx' : list port_ref) (a : nat)
+    (H : classify N q ctx' = Some (PC_App a)) :
+  q = (a, 1) /\ agent_label lam_agent N a = Some A.
+Proof.
+  unfold classify in H.
+  destruct (index_of q ctx') as [n | ] eqn:Hio.
+  { simpl in H. discriminate H. }
+  { destruct q as [a' p'].
+    simpl in H.
+    destruct p' as [ | [ | [ | p''']]].
+    { (* p' = 0: arms are PC_Abs / None, never PC_App *)
+      simpl in H.
+      destruct (agent_label lam_agent N a') as [la | ].
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' = 1: H = match agent_label ... with Some A => Some (PC_App a') | Some D => Some (PC_Dup a') | _ => None end = Some (PC_App a) *)
+      simpl in H.
+      destruct (agent_label lam_agent N a') as [la | ] eqn:Hlab.
+      { destruct la.
+        - simpl in H.
+          injection H as Hnn. subst a'.
+          split.
+          { reflexivity. }
+          { exact Hlab. }
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' = 2: arms are PC_Dup / None, never PC_App *)
+      simpl in H.
+      destruct (agent_label lam_agent N a') as [la | ].
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' > 2: H = None = Some (PC_App a) *)
+      simpl in H. discriminate H. } }
+Qed.
+
+(** A [PC_Dup] classification of [q] against [N] pins [q] to [(d, 1)]
+    or [(d, 2)] and [d] to a [D] agent of [N]. *)
+Lemma classify_Dup_facts (N : Net lam_agent) (q : port_ref) (ctx' : list port_ref) (d : nat)
+    (H : classify N q ctx' = Some (PC_Dup d)) :
+  (q = (d, 1) \/ q = (d, 2)) /\ agent_label lam_agent N d = Some D.
+Proof.
+  unfold classify in H.
+  destruct (index_of q ctx') as [n | ] eqn:Hio.
+  { simpl in H. discriminate H. }
+  { destruct q as [a' p'].
+    simpl in H.
+    destruct p' as [ | [ | [ | p''']]].
+    { (* p' = 0: arms are PC_Abs / None, never PC_Dup *)
+      simpl in H.
+      destruct (agent_label lam_agent N a') as [la | ].
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' = 1: H = match agent_label ... with Some A => Some (PC_App a') | Some D => Some (PC_Dup a') | _ => None end = Some (PC_Dup d) *)
+      simpl in H.
+      destruct (agent_label lam_agent N a') as [la | ] eqn:Hlab.
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H.
+          injection H as Hnn. subst a'.
+          split.
+          { left. reflexivity. }
+          { exact Hlab. }
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' = 2: H = match agent_label ... with Some D => Some (PC_Dup a') | _ => None end = Some (PC_Dup d) *)
+      simpl in H.
+      destruct (agent_label lam_agent N a') as [la | ] eqn:Hlab.
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H.
+          injection H as Hnn. subst a'.
+          split.
+          { right. reflexivity. }
+          { exact Hlab. }
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' > 2: H = None = Some (PC_Dup d) *)
+      simpl in H. discriminate H. } }
+Qed.
+
+(**************************************************************************)
 (** ** Locality: reading a sub-encoding inside the full encoding *)
 
 (** When an [Abs] is encoded, the body is encoded on its own (counter [S k],
@@ -1807,206 +2007,6 @@ Lemma abs_k0_free_full : ~ port_used lam_agent Nfull (k, 0).
 Proof.
   destruct (abs_full_netok) as [_ _ Hnpu _ _ _ _].
   exact Hnpu.
-Qed.
-
-(**************************************************************************)
-(** ** Classification facts *)
-
-(** A [PC_Ref] classification records exactly the context index. *)
-Lemma classify_Ref_facts (N : Net lam_agent) (q : port_ref)
-    (ctx' : list port_ref) (n : nat) :
-  classify N q ctx' = Some (PC_Ref n) -> index_of q ctx' = Some n.
-Proof.
-  intros H.
-  destruct q as [d nq].
-  unfold classify in H.
-  destruct (index_of (d, nq) ctx') as [n' | ] eqn:Hio.
-  - (* Some n' branch: H : Some (PC_Ref n') = Some (PC_Ref n) *)
-    simpl in H.
-    injection H as Hnn.
-    subst n'.
-    reflexivity.
-  - (* None branch: H is the agent-label match; the goal is None = Some n *)
-    exfalso.
-    simpl in H.
-    (* Destruct to concrete values: a plain [destruct nq] keeps [S nq']
-       (dependent elimination), which leaves the match stuck. *)
-    destruct nq as [ | [ | [ | nq'']]].
-    { (* nq = 0: H = match agent_label ... with Some A => Some (PC_Abs d) | _ => None end = Some (PC_Ref n) *)
-      simpl in H.
-      destruct (agent_label lam_agent N d) as [la | ].
-      { destruct la.
-        simpl in H.
-        discriminate H.
-        discriminate H.
-        discriminate H. }
-      { simpl in H. discriminate H. } }
-    { (* nq = 1: H = match agent_label ... with Some A => Some (PC_App d) | Some D => Some (PC_Dup d) | _ => None end = Some (PC_Ref n) *)
-      simpl in H.
-      destruct (agent_label lam_agent N d) as [la | ].
-      { destruct la.
-        simpl in H.
-        discriminate H.
-        discriminate H.
-        discriminate H. }
-      { simpl in H. discriminate H. } }
-    { (* nq = 2: H = match agent_label ... with Some D => Some (PC_Dup d) | _ => None end = Some (PC_Ref n) *)
-      simpl in H.
-      destruct (agent_label lam_agent N d) as [la | ].
-      { destruct la.
-        simpl in H.
-        discriminate H.
-        discriminate H.
-        discriminate H. }
-      { simpl in H. discriminate H. } }
-    { (* nq >= 3: H = None = Some (PC_Ref n) *)
-      simpl in H.
-      discriminate H. }
-Qed.
-
-Lemma index_classify_ref (N : Net lam_agent) (q : port_ref)
-    (ctx' : list port_ref) (n : nat) :
-  index_of q ctx' = Some n -> classify N q ctx' = Some (PC_Ref n).
-Proof.
-  intros Hio.
-  unfold classify.
-  rewrite Hio. simpl. reflexivity.
-Qed.
-
-(** A [PC_Abs] classification of [q] against [Nbody] pins [q] to [(a, 0)]
-    and [a] to an [A] agent of the body. *)
-Lemma classify_Abs_facts (q : port_ref) (ctx' : list port_ref) (a : nat)
-    (H : classify Nbody q ctx' = Some (PC_Abs a)) :
-  q = (a, 0) /\ agent_label lam_agent Nbody a = Some A.
-Proof.
-  unfold classify in H.
-  destruct (index_of q ctx') as [n | ] eqn:Hio.
-  { simpl in H. discriminate H. }
-  { destruct q as [a' p'].
-    simpl in H.
-    destruct p' as [ | [ | [ | p''']]].
-    { (* p' = 0: H = match agent_label ... with Some A => Some (PC_Abs a') | _ => None end = Some (PC_Abs a) *)
-      simpl in H.
-      destruct (agent_label lam_agent Nbody a') as [la | ] eqn:Hlab.
-      { destruct la.
-        - simpl in H.
-          injection H as Hnn. subst a'.
-          split.
-          { reflexivity. }
-          { exact Hlab. }
-        - simpl in H. discriminate H.
-        - simpl in H. discriminate H. }
-      { simpl in H. discriminate H. } }
-    { (* p' = 1: arms are PC_App / PC_Dup / None, never PC_Abs *)
-      simpl in H.
-      destruct (agent_label lam_agent Nbody a') as [la | ].
-      { destruct la.
-        - simpl in H. discriminate H.
-        - simpl in H. discriminate H.
-        - simpl in H. discriminate H. }
-      { simpl in H. discriminate H. } }
-    { (* p' = 2: arms are PC_Dup / None, never PC_Abs *)
-      simpl in H.
-      destruct (agent_label lam_agent Nbody a') as [la | ].
-      { destruct la.
-        - simpl in H. discriminate H.
-        - simpl in H. discriminate H.
-        - simpl in H. discriminate H. }
-      { simpl in H. discriminate H. } }
-    { (* p' > 2: H = None = Some (PC_Abs a) *)
-      simpl in H. discriminate H. } }
-Qed.
-
-(** A [PC_App] classification of [q] against [Nbody] pins [q] to [(a, 1)]
-    and [a] to an [A] agent of the body. *)
-Lemma classify_App_facts (q : port_ref) (ctx' : list port_ref) (a : nat)
-    (H : classify Nbody q ctx' = Some (PC_App a)) :
-  q = (a, 1) /\ agent_label lam_agent Nbody a = Some A.
-Proof.
-  unfold classify in H.
-  destruct (index_of q ctx') as [n | ] eqn:Hio.
-  { simpl in H. discriminate H. }
-  { destruct q as [a' p'].
-    simpl in H.
-    destruct p' as [ | [ | [ | p''']]].
-    { (* p' = 0: arms are PC_Abs / None, never PC_App *)
-      simpl in H.
-      destruct (agent_label lam_agent Nbody a') as [la | ].
-      { destruct la.
-        - simpl in H. discriminate H.
-        - simpl in H. discriminate H.
-        - simpl in H. discriminate H. }
-      { simpl in H. discriminate H. } }
-    { (* p' = 1: H = match agent_label ... with Some A => Some (PC_App a') | Some D => Some (PC_Dup a') | _ => None end = Some (PC_App a) *)
-      simpl in H.
-      destruct (agent_label lam_agent Nbody a') as [la | ] eqn:Hlab.
-      { destruct la.
-        - simpl in H.
-          injection H as Hnn. subst a'.
-          split.
-          { reflexivity. }
-          { exact Hlab. }
-        - simpl in H. discriminate H.
-        - simpl in H. discriminate H. }
-      { simpl in H. discriminate H. } }
-    { (* p' = 2: arms are PC_Dup / None, never PC_App *)
-      simpl in H.
-      destruct (agent_label lam_agent Nbody a') as [la | ].
-      { destruct la.
-        - simpl in H. discriminate H.
-        - simpl in H. discriminate H.
-        - simpl in H. discriminate H. }
-      { simpl in H. discriminate H. } }
-    { (* p' > 2: H = None = Some (PC_App a) *)
-      simpl in H. discriminate H. } }
-Qed.
-
-(** A [PC_Dup] classification of [q] against [Nbody] pins [q] to [(d, 1)]
-    or [(d, 2)] and [d] to a [D] agent of the body. *)
-Lemma classify_Dup_facts (q : port_ref) (ctx' : list port_ref) (d : nat)
-    (H : classify Nbody q ctx' = Some (PC_Dup d)) :
-  (q = (d, 1) \/ q = (d, 2)) /\ agent_label lam_agent Nbody d = Some D.
-Proof.
-  unfold classify in H.
-  destruct (index_of q ctx') as [n | ] eqn:Hio.
-  { simpl in H. discriminate H. }
-  { destruct q as [a' p'].
-    simpl in H.
-    destruct p' as [ | [ | [ | p''']]].
-    { (* p' = 0: arms are PC_Abs / None, never PC_Dup *)
-      simpl in H.
-      destruct (agent_label lam_agent Nbody a') as [la | ].
-      { destruct la.
-        - simpl in H. discriminate H.
-        - simpl in H. discriminate H.
-        - simpl in H. discriminate H. }
-      { simpl in H. discriminate H. } }
-    { (* p' = 1: H = match agent_label ... with Some A => Some (PC_App a') | Some D => Some (PC_Dup a') | _ => None end = Some (PC_Dup d) *)
-      simpl in H.
-      destruct (agent_label lam_agent Nbody a') as [la | ] eqn:Hlab.
-      { destruct la.
-        - simpl in H. discriminate H.
-        - simpl in H.
-          injection H as Hnn. subst a'.
-          split.
-          { left. reflexivity. }
-          { exact Hlab. }
-        - simpl in H. discriminate H. }
-      { simpl in H. discriminate H. } }
-    { (* p' = 2: H = match agent_label ... with Some D => Some (PC_Dup a') | _ => None end = Some (PC_Dup d) *)
-      simpl in H.
-      destruct (agent_label lam_agent Nbody a') as [la | ] eqn:Hlab.
-      { destruct la.
-        - simpl in H. discriminate H.
-        - simpl in H.
-          injection H as Hnn. subst a'.
-          split.
-          { right. reflexivity. }
-          { exact Hlab. }
-        - simpl in H. discriminate H. }
-      { simpl in H. discriminate H. } }
-    { (* p' > 2: H = None = Some (PC_Dup d) *)
-      simpl in H. discriminate H. } }
 Qed.
 
 (**************************************************************************)
@@ -2407,7 +2407,7 @@ Proof.
                    (Some (PC_Ref n)) Hcl). }
           rewrite Hlhs. rewrite Hrhs. reflexivity. }
         { (* PC_Abs a: q = (a, 0), a an A-agent of the body *)
-          destruct (classify_Abs_facts q ctx' a Hcl) as [Hq Hlab].
+          destruct (classify_Abs_facts Nbody q ctx' a Hcl) as [Hq Hlab].
           subst q.
           assert (Hak : a <> k).
           { intro H. subst a.
@@ -2570,7 +2570,7 @@ Proof.
             { (* no partner in the full net either *)
               simpl. reflexivity. } } }
         { (* PC_App a: q = (a, 1), a an A-agent of the body *)
-          destruct (classify_App_facts q ctx' a Hcl) as [Hq Hlab].
+          destruct (classify_App_facts Nbody q ctx' a Hcl) as [Hq Hlab].
           subst q.
           assert (Hak : a <> k).
           { intro H. subst a.
@@ -2771,7 +2771,7 @@ Proof.
               rewrite Hlp''. simpl.
               reflexivity. } } }
         { (* PC_Dup d: q = (d, 1) or (d, 2), d a D-agent of the body *)
-          destruct (classify_Dup_facts q ctx' d Hcl) as [Hq Hlab].
+          destruct (classify_Dup_facts Nbody q ctx' d Hcl) as [Hq Hlab].
           assert (Hdk : d <> k).
           { intro H. subst d.
             rewrite (abs_no_agent_k) in Hlab. discriminate Hlab. }
