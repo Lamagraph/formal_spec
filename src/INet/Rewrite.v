@@ -7847,6 +7847,54 @@ Proof.
   exact Hlen.
 Qed.
 
+(** A terminating t_chain from [b] of length at most [n] whose terminal [t]
+    has unbound far endpoint [q] resolves to [q] within fuel [n]: the walk
+    makes [length l - 1] jumps and one final check, totalling [length l] fuel
+    units, which is at most [n]. *)
+Lemma t_chain_terminating_resolves (A : Type) (Ar : A -> nat) (N : Net A)
+      (a1 a2 : nat) (r : Rule A) (n : nat)
+      (b t : port_ref) (l : list port_ref) (q : port_ref)
+      (Hc : t_chain A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) b l)
+      (Hlast : t_last l = Some t)
+      (Hstep : t_step A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) t = None)
+      (Hfe : far_endpoint A N t = Some q)
+      (Hnb : is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 q = false)
+      (Hlen : length l <= n) :
+  resolve_wire_endpoint A Ar N a1 a2 r n b = Some q.
+Proof.
+  generalize dependent Hlast.
+  generalize dependent Hlen.
+  generalize dependent n.
+  induction Hc as [|b1 l1 Hs Hc1 IH1]; intros n Hlen Hlast.
+  - (* l = b :: nil; t = b; need n >= 1 *)
+    assert (Hn : n <> 0). { intro Hn0. subst n. simpl in Hlen. lia. }
+    destruct n as [|n0].
+    { exfalso. apply Hn. reflexivity. }
+    simpl.
+    assert (Htb : t = b).
+    { unfold t_last in Hlast. simpl in Hlast.
+      destruct t as [ta tp]. destruct b as [ba bp].
+      inversion Hlast. subst ta tp. reflexivity. }
+    subst t.
+    rewrite Hfe. simpl. rewrite Hnb. simpl. reflexivity.
+  - (* l = b1 :: l1 :: Hs; IH is IHIH1 (auto-named) *)
+    assert (Hlast' : t_last (l1 :: Hs) = Some t).
+    { rewrite (t_last_cons b1 (l1 :: Hs) (cons_ne_nil l1 Hs)) in Hlast. exact Hlast. }
+    assert (HnS : exists n0, n = S n0 /\ length (l1 :: Hs) <= n0).
+    { destruct n as [|n0].
+      { exfalso. simpl in Hlen. lia. }
+      { exists n0. split. { reflexivity. } { simpl. simpl in Hlen. lia. } } }
+    destruct HnS as [n0 [Hn Hlen']]. subst n.
+    simpl.
+    pose proof (t_step_Some_char A Ar N a1 a2 r
+               (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) b1 l1 Hc1) as Hchar.
+    destruct Hchar as [e [Hfeb [Hib Hwp]]].
+    rewrite Hfeb. simpl.
+    rewrite Hib. simpl.
+    rewrite Hwp. simpl.
+    exact (IHIH1 n0 Hlen' Hlast').
+Qed.
+
 (** Two distinct wire links do not share an endpoint. If [pr] were an end of
     both, one position of each connection would resolve to [pr]; the two
     resolution walks ([t_chain]) end at the same terminal port, so one start
