@@ -5371,6 +5371,80 @@ End MakeController.
       - cbn. reflexivity.
     Qed.
 
+    (** [pa_w1_step_not_ready]: a [PA.pstep] from a [Waiting1] aux can never
+        reach [Ready] (the [Done] case [Rq.consume] on [Waiting1 n] yields
+        [Waiting2 (a1, n)] on [AOk] or stays [Waiting1 n] on [AOom]/[None]; the
+        other phases leave the aux unchanged). Used to pin the alloc1 endpoint
+        aux to [Waiting2] (not [Ready]) (GAP F). *)
+    Lemma pa_w1_step_not_ready (ast : Ctrl.PA.state) (live : Alloc.t) (n : nat) :
+      pa_aux ast = Waiting1 n ->
+      (match pa_aux (fst (Ctrl.PA.pstep ast live)) with
+       | Ready _ => False
+       | _ => True end).
+    Proof.
+      intro Haux0.
+      destruct ast as [[ph aux] alloc0].
+      cbn in Haux0.
+      destruct ph.
+      - (* CheckReady: Rq.step = identity, aux unchanged. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        rewrite Haux0. cbn. trivial.
+      - (* Request: Rq.step = identity, aux unchanged. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        rewrite Haux0. cbn. trivial.
+      - (* Wait: Rq.step = identity, aux unchanged. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        rewrite Haux0. cbn. trivial.
+      - (* Done: Rq.consume on Waiting1 n -> Waiting2 (a1, n) [AOk] / Waiting1 n [AOom, None]. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        rewrite Haux0. cbn.
+        destruct (Ctrl.PA.Rp.out live (Some n)) as [resp | ].
+        + destruct resp as [a1 | ].
+          cbn. trivial.
+          cbn. trivial.
+        + cbn. trivial.
+    Qed.
+
+    (** [pa_aux_w1_to_w2_impl_done]: if a [PA.pstep] moves the aux from
+        [Waiting1 n] to [Waiting2 (a1, n)], the step was in the [Done] phase
+        (the only phase whose [Rq.consume] can advance the aux; the other
+        phases leave it unchanged). Pins the pre-step phase for the
+        [pa_phase_checkready_after_done] application (GAP F). *)
+    Lemma pa_aux_w1_to_w2_impl_done (ast : Ctrl.PA.state) (live : Alloc.t)
+        (n : nat) (a1 : nat) :
+      pa_aux ast = Waiting1 n ->
+      pa_aux (fst (Ctrl.PA.pstep ast live)) = Waiting2 (a1, n) ->
+      fst (fst ast) = Ctrl.PA.Done.
+    Proof.
+      intros Haux0 Haux1.
+      destruct ast as [[ph aux] alloc0].
+      cbn in Haux0.
+      destruct ph.
+      - (* CheckReady: aux unchanged = Waiting1 n, contradicts Haux1. *)
+        exfalso.
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        cbn in Haux1.
+        rewrite Haux0 in Haux1.
+        cbn in Haux1.
+        inversion Haux1.
+      - (* Request: aux unchanged = Waiting1 n, contradicts Haux1. *)
+        exfalso.
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        cbn in Haux1.
+        rewrite Haux0 in Haux1.
+        cbn in Haux1.
+        inversion Haux1.
+      - (* Wait: aux unchanged = Waiting1 n, contradicts Haux1. *)
+        exfalso.
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        cbn in Haux1.
+        rewrite Haux0 in Haux1.
+        cbn in Haux1.
+        inversion Haux1.
+      - (* Done: the phase is Done. *)
+        reflexivity.
+    Qed.
+
     (** [alloc_traj_from_checkready]: [alloc_traj] from the [CheckReady] entry
         phase (with a pending request and an idle allocator) is [PA.PQ] (which
         starts in [Request]) shifted by one step, at the post-[CheckReady]
