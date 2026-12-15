@@ -89,7 +89,7 @@ committed**.
 |-----|-------|-----------|--------|
 | S1 | Vendor Huet `rocq-archive/lambda` (untyped) | — | — |
 | S2 | Instantiate the IN model with `(a,d,e)` agents + 6 rules | S1 | — |
-| S3 | Untyped `encode` + `decode` (Huet) | S1,S2 | — |
+| S3 | Untyped `encode` + `decode` (Huet) | S1,S2 | [wip] encode `6941b0f`; decode def+link lemmas `5aa649f`; totality pending |
 | S4 | Untyped round trip | S3 | — |
 | S5 | Semantic preservation (untyped) | S4 + **#59 S4** | — |
 | S6 | Examples + verification | S5 | `Closes #67` |
@@ -240,5 +240,69 @@ provisioned (working opam repo or prebuilt `.vo`s for Rocq 9.3). When resumed:
   untyped-first; the typed tier is deferred.
 - **Huet is LGPL 2.1+** (project is MIT). Source-level vendoring of a proof library
   is a non-issue in practice; keep per-file license headers + attribution.
+- **S3 is encode-only so far.** The subagent that "finished S3" proved
+  `encode_ok_thm` (0 admits) but **did not implement `decode`** — there is no
+  `decode` anywhere in `src/LambdaCalculus/`. S4 (round trip) is therefore blocked
+  on implementing `decode` first.
+- **Decode design (the inverse read).** The output port of `encode_aux t ctx k`
+  characterizes the term's top constructor (proved lemmas `enc_out_Ref/Abs/App`):
+  - `Ref n` → output is a **context port** `nth_port ctx n`;
+  - `Abs b` → output is **port 0** of a fresh `A` agent (body on port 1, bound var
+    on port 2, or an `E` eraser on port 2 when the bound var is unused);
+  - `App f a` → output is **port 1** of a fresh `A` agent (func on port 0, arg on
+    port 2).
+  So `decode` reads a port `p` against a context `ctx`: `p ∈ ctx` ⇒ `Ref` (index of
+  `p` in `ctx`); `p = (a,0)` with `a : A` ⇒ `Abs`; `p = (a,1)` with `a : A` ⇒ `App`.
+  The **hard part** is the `D` (duplicator) agents: a shared variable is duplicated
+  into `(d,1)`/`(d,2)`, which become *context ports* in the modified func/arg
+  contexts, so `decode` must mirror the encode's context modification
+  (`prepare_Ds_rec`) to look up the right index. For a closed term the net has a
+  **unique free port** (the output), so `decode (encode l)` starts from that port
+  with the empty context. Termination/well-definedness of the graph traversal is the
+  main proof obligation.
+- **Decode implemented (S3, commit 5aa649f).** `src/LambdaCalculus/Decode.v`
+  contains: `port_class`, `classify` (ctx-membership-first), `link_partner`,
+  `decode_port_fuel` (fuel = depth budget, consumed only on recursive steps),
+  `decode_port` (fuel = `length (nt_links N)`, `Ref 0` fallback), `decode`
+  (closed net, unique free port). Plus the totality scaffolding: `fwd`,
+  `fwd_plus`, `decode_acyclic`, `fwd_actual`, `link_partner_rec_sound`,
+  `link_partner_find`, `rwf_ports_puamo`, `encode_ok_puamo`,
+  `enc_out_body_neq_k1`, `enc_out_agent_lt_enc_k`, `enc_link_Abs_body`,
+  `enc_link_App_func`, `enc_link_App_arg`. All build green, 0 admits.
+- **BLOCKER: totality lemma (fuel sufficiency).** The remaining S3 obligation is
+  `decode_port_fuel (length (nt_links N)) N (enc_out r) ctx <> None` on
+  `encode_ok` nets. Root cause: the recursive calls in `decode_port_fuel` use the
+  **total net** `N`, not the sub-net of the sub-term. So the IH (which is
+  stated for the sub-net) cannot be applied directly. A **locality lemma** is
+  needed: "adding the fresh A/E/D agents + links of the enclosing Abs/App does
+  not change `decode_port_fuel` at the sub-term output port, because the
+  traversal from that port never reaches the fresh agents."
+- **Approaches tried for the locality/acyclicity proof:**
+  1. **Max-element argument on A-id:** suppose a cycle exists; let `M` be the
+     max A-id in it. An Abs output `(M,0)` steps to the body's output with
+     A-id `> M` (contradiction) or a context port (terminal, contradiction). An
+     App output `(M,1)` steps to func/arg outputs with A-id `< M`; from there,
+     Abs steps can only reach A-ids `< M` (sub-encoding closure). Gap: proving
+     the sub-encoding closure ("all A-ids in the func/arg sub-encoding,
+     including bodies of Abs therein, are `< M`") requires `nok_ids` from
+     `encode_ok` on the sub-encodings, which requires the IH — circular.
+  2. **Direct induction on the term** for the totality lemma: blocked by the
+     same locality issue (IH is for the sub-net, recursive call uses the total
+     net).
+  3. **Fuel accounting** (each step follows a unique link, so ≤ `length
+     (nt_links N)` steps): reduces to acyclicity (can the traversal revisit a
+     port?), which is the same problem.
+- **Next steps (for the next session):**
+  - Prove the sub-encoding closure lemma: for an App at counter `k` with fresh
+    A counter `M = enc_k ra`, all agent ids in `enc_net rf` and `enc_net ra`
+    (and in the bodies of Abs within them) are `< M`. This follows from
+    `nok_ids` + `enc_k_ge` + `enc_k_Abs_gt` but needs to be stated as a
+    standalone lemma (not buried in `encode_ok_thm`).
+  - Use the sub-encoding closure to prove `decode_acyclic` for `encode_ok`
+    nets via the max-element argument.
+  - Alternatively, prove the locality lemma directly: show that
+    `classify` and `link_partner` agree between the total net and the sub-net
+    for the sub-term output port and all ports reachable from it.
+  - Then prove the totality lemma and `RoundTrip.v`.
 - _(more to be populated as the subtasks run — confluence interactions, encoding
   subtleties)_

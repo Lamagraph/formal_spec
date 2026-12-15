@@ -756,3 +756,69 @@ Proof.
   - (* Hinj: port_used_at_most_once N (enc_k ra, 2) *)
     apply (encode_ok_puamo (App f a) ctx k Hfresh Hnodup Hrange).
 Qed.
+
+(** Sub-encoding closure: all agent ids in the func and arg sub-nets of an
+    [App] encoding are strictly below the fresh [A] agent's id [enc_k ra].
+    This is the key property for the max-element acyclicity argument: the
+    traversal from the App output can only reach A-ids below [enc_k ra], so it
+    can never return to [enc_k ra] or higher. *)
+Lemma app_subencoding_ids_lt (f a : lambda) (ctx : list port_ref) (k : nat)
+    (Hfresh : forall pr, In pr ctx -> fst pr < k)
+    (Hnodup : NoDup ctx)
+    (Hrange : in_range (App f a) (length ctx)) :
+  let rd := prepare_Ds_rec ctx 0 f a k in
+  let rf := encode_aux f (ds_ctx_f rd) (ds_k rd) in
+  let ra := encode_aux a (ds_ctx_a rd) (enc_k rf) in
+  (forall a', has_agent lam_agent (enc_net rf) a' -> a' < enc_k ra)
+  /\ (forall a', has_agent lam_agent (enc_net ra) a' -> a' < enc_k ra).
+Proof.
+  set (rd := prepare_Ds_rec ctx 0 f a k).
+  set (rf := encode_aux f (ds_ctx_f rd) (ds_k rd)).
+  set (ra := encode_aux a (ds_ctx_a rd) (enc_k rf)).
+  split.
+  - (* func: all agent ids in enc_net rf are < enc_k ra *)
+    intros a' Ha'.
+    assert (Hlen_f : length (ds_ctx_f rd) = length ctx).
+    { exact (proj1 (prepare_Ds_len ctx 0 f a k)). }
+    assert (Hrange_f : in_range f (length (ds_ctx_f rd))).
+    { rewrite Hlen_f.
+      change (in_range (App f a) (length ctx)) in Hrange.
+      simpl in Hrange. exact (proj1 Hrange). }
+    assert (Hfresh_f : forall pr, In pr (ds_ctx_f rd) -> fst pr < ds_k rd).
+    { apply (ds_ctx_f_fresh ctx 0 f a k Hfresh). }
+    assert (Hnodup_f : NoDup (ds_ctx_f rd)).
+    { apply (ds_ctx_f_nodup ctx 0 f a k Hfresh Hnodup). }
+    pose proof (encode_ok_thm f (ds_ctx_f rd) (ds_k rd) Hfresh_f Hnodup_f Hrange_f) as Henc_f.
+    unfold encode_ok in Henc_f.
+    destruct Henc_f as [Hnetok _].
+    destruct Hnetok as [_ _ _ Hids _ _ _].
+    assert (Hge : enc_k rf <= enc_k ra).
+    { apply (enc_k_ge a (ds_ctx_a rd) (enc_k rf)). }
+    assert (Hlt : a' < enc_k rf).
+    { apply (proj2 (Hids a' Ha')). }
+    apply (Nat.lt_le_trans a' (enc_k rf) (enc_k ra)).
+    exact Hlt. exact Hge.
+  - (* arg: all agent ids in enc_net ra are < enc_k ra *)
+    intros a' Ha'.
+    assert (Hlen_a : length (ds_ctx_a rd) = length ctx).
+    { exact (proj2 (prepare_Ds_len ctx 0 f a k)). }
+    assert (Hrange_a : in_range a (length (ds_ctx_a rd))).
+    { rewrite Hlen_a.
+      change (in_range (App f a) (length ctx)) in Hrange.
+      simpl in Hrange. exact (proj2 Hrange). }
+    assert (Hfresh_a0 : forall pr, In pr (ds_ctx_a rd) -> fst pr < ds_k rd).
+    { apply (ds_ctx_a_fresh ctx 0 f a k Hfresh). }
+    assert (Hge : ds_k rd <= enc_k rf).
+    { apply (enc_k_ge f (ds_ctx_f rd) (ds_k rd)). }
+    assert (Hfresh_a : forall pr, In pr (ds_ctx_a rd) -> fst pr < enc_k rf).
+    { intros pr Hpr.
+      apply (Nat.lt_le_trans (fst pr) (ds_k rd) (enc_k rf)).
+      exact (Hfresh_a0 pr Hpr). exact Hge. }
+    assert (Hnodup_a : NoDup (ds_ctx_a rd)).
+    { apply (ds_ctx_a_nodup ctx 0 f a k Hfresh Hnodup). }
+    pose proof (encode_ok_thm a (ds_ctx_a rd) (enc_k rf) Hfresh_a Hnodup_a Hrange_a) as Henc_a.
+    unfold encode_ok in Henc_a.
+    destruct Henc_a as [Hnetok _].
+    destruct Hnetok as [_ _ _ Hids _ _ _].
+    apply (proj2 (Hids a' Ha')).
+Qed.
