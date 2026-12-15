@@ -15347,6 +15347,29 @@ Section Commutation.
         (Hp : has_agent A N (fst p)) (Hpc : fst p <> c) (Hpd : fst p <> d) :
     resolve_wire_endpoint A Ar sc_N2 a b r1 n p = Some t ->
     exists t', comb_resolve (n + sc_bb2) p = Some t' /\ t = rw2'e t'.
+  Proof.
+    induction n as [|n' IHn']; intros H.
+    { (* [n = 0]: [resolve ... 0 p = None], contradicts [H] *)
+      simpl in H. discriminate H. }
+    { (* [n = S n']: one r1-step in [sc_N2] corresponds to a combined step in [N] *)
+      unfold resolve_wire_endpoint in H.
+      destruct (far_endpoint A sc_N2 p) as [e|] eqn:Hfe_sc.
+      { (* [far_endpoint sc_N2 p = Some e] *)
+        cbn in H.
+        pose proof (sc_far_endpoint p Hp Hpc Hpd) as HfeN_eq.
+        rewrite Hfe_sc in HfeN_eq.
+        destruct (far_endpoint A N p) as [f|] eqn:HfeN_destr.
+        { (* [far_endpoint N p = Some f] *)
+          cbn in HfeN_eq.
+          destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hwb2.
+          { (* [f] r2-wire-bound: [Some e = r2_jump f] (r2 wire absorbed) — HARD *)
+            admit. }
+          { (* [f] not r2-wire-bound: [Some e = Some (rw2'e f)] (link kept, rewired) *)
+            admit. } }
+        { (* [far_endpoint N p = None]: contradicts [HfeN_eq] *)
+          cbn in HfeN_eq. discriminate HfeN_eq. } }
+      { (* [far_endpoint sc_N2 p = None]: contradicts [H] *)
+        cbn in H. discriminate H. } }
   Admitted.
 
   (* [canon_rename] commutes with [mk_link]: renaming both endpoints and
