@@ -15348,7 +15348,8 @@ Section Commutation.
     resolve_wire_endpoint A Ar sc_N2 a b r1 n p = Some t ->
     exists t', comb_resolve (n + sc_bb2) p = Some t' /\ t = rw2'e t'.
   Proof.
-    induction n as [|n' IHn']; intros H.
+    revert p t Hp Hpc Hpd.
+    induction n as [|n' IHn']; intros p t Hp Hpc Hpd H.
     { (* [n = 0]: [resolve ... 0 p = None], contradicts [H] *)
       simpl in H. discriminate H. }
     { (* [n = S n']: one r1-step in [sc_N2] corresponds to a combined step in [N] *)
@@ -15365,11 +15366,25 @@ Section Commutation.
           { (* [f] r2-wire-bound: [Some e = r2_jump f] (r2 wire absorbed) — HARD *)
             admit. }
           { (* [f] not r2-wire-bound: [Some e = Some (rw2'e f)] (link kept, rewired) *)
-            admit. } }
+            cbn in HfeN_eq.
+            injection HfeN_eq as He. subst e.
+            destruct (is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (rw2'e f)) eqn:Hib.
+            { (* [e] r1-bound: [e'] is the r1 partner; apply the IH to [e'] — TODO *)
+              admit. }
+            { (* [e] not r1-bound: [t = rw2'e f]; the combined walk terminates at [f] *)
+              change (Some (rw2'e f) = Some t) in H. injection H as Ht. subst t.
+              exists f. split.
+              { unfold comb_resolve. cbn. rewrite HfeN_destr. cbn.
+                destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hwb1.
+                { (* [f] r1-wire-bound: contradicts [Hib] — TODO *)
+                  admit. }
+                { (* [f] not r1-wire-bound: the walk terminates at [f] *)
+                  rewrite Hwb2. cbn. reflexivity. } }
+              { reflexivity. } } } }
         { (* [far_endpoint N p = None]: contradicts [HfeN_eq] *)
           cbn in HfeN_eq. discriminate HfeN_eq. } }
       { (* [far_endpoint sc_N2 p = None]: contradicts [H] *)
-        cbn in H. discriminate H. } }
+        simpl in H. discriminate H. } }
   Admitted.
 
   (* [canon_rename] commutes with [mk_link]: renaming both endpoints and
