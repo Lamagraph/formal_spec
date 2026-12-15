@@ -822,3 +822,354 @@ Proof.
     destruct Hnetok as [_ _ _ Hids _ _ _].
     apply (proj2 (Hids a' Ha')).
 Qed.
+
+(** Abs step increases A-id: if the body's output of an [Abs] encoding at
+    counter [k] is an agent port, its agent id is strictly above [k]. This is
+    the other key property for the max-element acyclicity argument: the
+    traversal from an Abs output can only reach A-ids above [k] (or a context
+    port, which is terminal). *)
+Lemma abs_body_agent_id_gt (b : lambda) (ctx : list port_ref) (k : nat)
+    (Hfresh : forall pr, In pr ctx -> fst pr < k)
+    (Hnodup : NoDup ctx)
+    (Hrange : in_range (Abs b) (length ctx)) :
+  has_agent lam_agent (enc_net (encode_aux b ((k, 2) :: ctx) (S k)))
+             (fst (enc_out (encode_aux b ((k, 2) :: ctx) (S k))))
+    -> fst (enc_out (encode_aux b ((k, 2) :: ctx) (S k))) > k.
+Proof.
+  set (rb := encode_aux b ((k, 2) :: ctx) (S k)).
+  change (has_agent lam_agent (enc_net rb) (fst (enc_out rb))
+            -> fst (enc_out rb) > k).
+  intros Hag.
+  (* encode_ok for the body encoding *)
+  assert (Hfresh_b : forall pr, In pr ((k, 2) :: ctx) -> fst pr < S k).
+  { intros pr Hpr.
+    destruct Hpr as [Heq | Hpr].
+    { subst pr. simpl. lia. }
+    { assert (Hlt : fst pr < k). { apply Hfresh. exact Hpr. }
+      lia. } }
+  assert (Hnodup_b : NoDup ((k, 2) :: ctx)).
+  { apply NoDup_cons.
+    - (* ~ In (k, 2) ctx *)
+      intros HIn.
+      apply Hfresh in HIn.
+      simpl in HIn. lia.
+    - exact Hnodup. }
+  assert (Hrange_b : in_range b (S (length ctx))).
+  { change (in_range (Abs b) (length ctx)) in Hrange.
+    simpl in Hrange. exact Hrange. }
+  pose proof (encode_ok_thm b ((k, 2) :: ctx) (S k) Hfresh_b Hnodup_b Hrange_b) as Henc_b.
+  unfold encode_ok in Henc_b.
+  destruct Henc_b as [Hnetok _].
+  destruct Hnetok as [_ _ _ Hids _ _ _].
+  (* Hids : forall a', has_agent lam_agent (enc_net rb) a' -> S k <= a' < enc_k rb *)
+  assert (Hge : S k <= fst (enc_out rb)).
+  { apply (proj1 (Hids (fst (enc_out rb)) Hag)). }
+  lia.
+Qed.
+
+(**************************************************************************)
+(** ** Fuel monotonicity *)
+
+(** A reading that succeeds with [f] units of fuel also succeeds with any
+    larger budget. The reading is deterministic and fuel is only tested at
+    recursive steps, so extra fuel is never harmful. This lets the induction
+    hypothesis (stated at the sub-net's own fuel) be lifted to the full net's
+    larger fuel in the totality / round-trip proofs. *)
+Lemma decode_port_fuel_mono (f g : nat) (N : Net lam_agent) (p : port_ref)
+    (ctx : list port_ref)
+    (H : decode_port_fuel f N p ctx <> None) :
+  f <= g -> decode_port_fuel g N p ctx <> None.
+Proof.
+  revert p ctx g H.
+  induction f as [| f IHf]; intros p ctx g H Hle.
+  - (* f = 0 *)
+    destruct Hle as [ | g' _].
+    { (* g = 0 (substituted): goal is exactly H *)
+      exact H. }
+    { (* g = S g' *)
+      destruct (classify N p ctx) as [pc | ] eqn:Hcl.
+      { destruct pc as [n | a | a | d].
+        { (* PC_Ref n *)
+          assert (Hcomp : decode_port_fuel (S g') N p ctx = Some (Ref n)).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite Hcomp. intros Hc. discriminate. }
+        { (* PC_Abs a: no fuel -> None *)
+          assert (H0 : decode_port_fuel 0 N p ctx = None).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite H0 in H. exfalso. apply H. reflexivity. }
+        { (* PC_App a *)
+          assert (H0 : decode_port_fuel 0 N p ctx = None).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite H0 in H. exfalso. apply H. reflexivity. }
+        { (* PC_Dup d *)
+          assert (H0 : decode_port_fuel 0 N p ctx = None).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite H0 in H. exfalso. apply H. reflexivity. } }
+      { (* classify = None *)
+        assert (H0 : decode_port_fuel 0 N p ctx = None).
+        { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+        rewrite H0 in H. exfalso. apply H. reflexivity. } }
+  - (* f = S f *)
+    destruct Hle as [ | g' Hle'].
+    { (* g = S f (substituted): goal is exactly H *)
+      exact H. }
+    { (* g = S g', Hle' : S f <= g' *)
+      destruct (classify N p ctx) as [pc | ] eqn:Hcl.
+      { destruct pc as [n | a | a | d].
+        { (* PC_Ref n: fuel-independent *)
+          assert (Hcomp : decode_port_fuel (S g') N p ctx = Some (Ref n)).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite Hcomp. intros Hc. discriminate. }
+        { (* PC_Abs a *)
+          assert (Hcomp : decode_port_fuel (S f) N p ctx
+                     = match link_partner N (a, 1) with
+                       | None => None
+                       | Some pb =>
+                           match decode_port_fuel f N pb ((a, 2) :: ctx)
+                           with None => None | Some b => Some (Abs b) end
+                       end).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          destruct (link_partner N (a, 1)) as [pb | ] eqn:Hlp.
+          { (* Some pb *)
+            destruct (decode_port_fuel f N pb ((a, 2) :: ctx)) as [b | ] eqn:Hd.
+            { (* Some b: H consistent (result = Some (Abs b)); use Hd for IH *)
+              assert (Hgoal : decode_port_fuel (S g') N p ctx
+                         = match decode_port_fuel g' N pb ((a, 2) :: ctx)
+                           with None => None | Some b' => Some (Abs b') end).
+              { unfold decode_port_fuel. rewrite Hcl. rewrite Hlp. simpl.
+                reflexivity. }
+              rewrite Hgoal.
+              assert (Hfg' : f <= g'). { lia. }
+              assert (Hrec : decode_port_fuel g' N pb ((a, 2) :: ctx) <> None).
+              { apply (IHf pb ((a, 2) :: ctx) g').
+                - rewrite Hd. intros Hc. discriminate.
+                - exact Hfg'. }
+              destruct (decode_port_fuel g' N pb ((a, 2) :: ctx))
+                as [b' | ] eqn:Hd'.
+              { simpl. intros Hc. discriminate. }
+              { exfalso. apply Hrec. reflexivity. } }
+            { (* None: decode_port_fuel (S f) N p ctx = None, contra H *)
+              assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+              { firstorder. }
+              rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+          { (* link_partner = None: decode_port_fuel (S f) N p ctx = None *)
+            assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+            { firstorder. }
+            rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+        { (* PC_App a *)
+          assert (Hcomp : decode_port_fuel (S f) N p ctx
+                     = match link_partner N (a, 0) with
+                       | None => None
+                       | Some pf =>
+                           match link_partner N (a, 2) with
+                             | None => None
+                             | Some pa =>
+                                 match decode_port_fuel f N pf ctx with
+                                   | None => None
+                                   | Some fu =>
+                                       match decode_port_fuel f N pa ctx with
+                                         | None => None
+                                         | Some ar => Some (App fu ar)
+                                       end
+                                 end
+                           end
+                       end).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          destruct (link_partner N (a, 0)) as [pf | ] eqn:Hlpf.
+          { (* Some pf *)
+            destruct (link_partner N (a, 2)) as [pa | ] eqn:Hlpa.
+            { (* Some pa *)
+              destruct (decode_port_fuel f N pf ctx) as [fu | ] eqn:Hdf.
+              { (* Some fu *)
+                destruct (decode_port_fuel f N pa ctx) as [ar | ] eqn:Hda.
+                { (* Some ar: H consistent; use Hdf/Hda for IH *)
+                  assert (Hgoal : decode_port_fuel (S g') N p ctx
+                             = match decode_port_fuel g' N pf ctx with
+                                 | None => None
+                                 | Some fu' =>
+                                     match decode_port_fuel g' N pa ctx with
+                                       | None => None
+                                       | Some ar' => Some (App fu' ar')
+                                     end
+                               end).
+                  { unfold decode_port_fuel. rewrite Hcl. rewrite Hlpf.
+                    rewrite Hlpa. simpl. reflexivity. }
+                  rewrite Hgoal.
+                  assert (Hfg' : f <= g'). { lia. }
+                  assert (Hrecf : decode_port_fuel g' N pf ctx <> None).
+                  { apply (IHf pf ctx g').
+                    - rewrite Hdf. intros Hc. discriminate.
+                    - exact Hfg'. }
+                  assert (Hreca : decode_port_fuel g' N pa ctx <> None).
+                  { apply (IHf pa ctx g').
+                    - rewrite Hda. intros Hc. discriminate.
+                    - exact Hfg'. }
+                  destruct (decode_port_fuel g' N pf ctx) as [fu' | ] eqn:Hdf'.
+                  { destruct (decode_port_fuel g' N pa ctx) as [ar' | ] eqn:Hda'.
+                    { simpl. intros Hc. discriminate. }
+                    { exfalso. apply Hreca. reflexivity. } }
+                  { exfalso. apply Hrecf. reflexivity. } }
+                { (* None for pa: decode_port_fuel (S f) N p ctx = None *)
+                  assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+                  { firstorder. }
+                  rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+              { (* None for pf: decode_port_fuel (S f) N p ctx = None *)
+                assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+                { firstorder. }
+                rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+            { (* link_partner (a,2) = None *)
+              assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+              { firstorder. }
+              rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+          { (* link_partner (a,0) = None *)
+            assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+            { firstorder. }
+            rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+        { (* PC_Dup d *)
+          assert (Hcomp : decode_port_fuel (S f) N p ctx
+                     = match link_partner N (d, 0) with
+                       | None => None
+                       | Some pd => decode_port_fuel f N pd ctx
+                       end).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          destruct (link_partner N (d, 0)) as [pd | ] eqn:Hlpd.
+          { (* Some pd *)
+            destruct (decode_port_fuel f N pd ctx) as [bd | ] eqn:Hdd.
+            { (* Some bd: H consistent; use Hdd for IH *)
+              assert (Hgoal : decode_port_fuel (S g') N p ctx
+                         = decode_port_fuel g' N pd ctx).
+              { unfold decode_port_fuel. rewrite Hcl. rewrite Hlpd. simpl.
+                reflexivity. }
+              rewrite Hgoal.
+              assert (Hfg' : f <= g'). { lia. }
+              apply (IHf pd ctx g').
+              - rewrite Hdd. intros Hc. discriminate.
+              - exact Hfg'. }
+            { (* None: decode_port_fuel (S f) N p ctx = None, contra H *)
+              assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+              { firstorder. }
+              rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+          { (* link_partner (d,0) = None *)
+            assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+            { firstorder. }
+            rewrite Hnone in H. exfalso. apply H. reflexivity. } } }
+      { (* classify = None *)
+        assert (H0 : decode_port_fuel (S f) N p ctx = None).
+        { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+        rewrite H0 in H. exfalso. apply H. reflexivity. } }
+Qed.
+
+(**************************************************************************)
+(** ** Locality: reading a sub-encoding inside the full encoding *)
+
+(** When an [Abs] is encoded, the body is encoded on its own (counter [S k],
+    context [(k, 2) :: ctx]) and then wrapped: a fresh [A] agent [k] is added
+    with its body input [(k, 1)] linked to the body's output, and — when the
+    bound variable is unused — an [E] eraser absorbs [(k, 2)]. Reading a body
+    port inside the full net therefore behaves exactly as reading it in the
+    body net alone: the only new link touches [(k, 1)], which the traversal
+    never follows from a body port. The lemmas below establish this for the
+    [Abs] case; the [App] case is analogous (with the [D]-transparency
+    adjustment). *)
+
+Section AbsLocality.
+Variables (b : lambda) (ctx : list port_ref) (k : nat).
+Hypotheses Hfresh : forall pr, In pr ctx -> fst pr < k.
+Hypotheses Hnodup : NoDup ctx.
+Hypotheses Hrange : in_range (Abs b) (length ctx).
+
+Definition rb := encode_aux b ((k, 2) :: ctx) (S k).
+Definition Nbody := enc_net rb.
+Definition Nfull := enc_net (encode_aux (Abs b) ctx k).
+
+(** The full [Abs] net is the body net wrapped by the fresh [A] agent [k]
+    (and, when the bound variable is unused, the [E] eraser [enc_k rb]):
+    stated definitionally, so that the [add_agent]/[add_link] label lemmas
+    apply directly. *)
+Lemma abs_net_shape :
+  enc_net (encode_aux (Abs b) ctx k) =
+    if Nat.eqb (use_count b 0) 0 then
+      add_link (add_agent (add_link (add_agent (enc_net rb) k A) (mk_link (k, 1) (enc_out rb))) (enc_k rb) E) (mk_link (k, 2) ((enc_k rb), 0))
+    else
+      add_link (add_agent (enc_net rb) k A) (mk_link (k, 1) (enc_out rb)).
+Proof.
+  destruct (Nat.eqb (use_count b 0) 0) eqn:H.
+  - simpl. rewrite H. simpl. reflexivity.
+  - simpl. rewrite H. simpl. reflexivity.
+Qed.
+
+(** Agent labels of the full [Abs] net: only [k] (label [A]) and, when the
+    bound variable is unused, [enc_k rb] (label [E]) are new; every other id
+    keeps its body label. *)
+Lemma abs_agent_label (a : nat) :
+  agent_label lam_agent Nfull a =
+    if Nat.eqb a k then Some A
+    else if Nat.eqb (use_count b 0) 0 then
+           if Nat.eqb a (enc_k rb) then Some E
+           else agent_label lam_agent Nbody a
+         else agent_label lam_agent Nbody a.
+Proof.
+  (* The body is encoded at base [S k] and the counter never decreases, so
+     [k] is strictly below [enc_k rb]; in particular the two ids differ. *)
+  assert (Hge : S k <= enc_k rb).
+  { apply (enc_k_ge b ((k, 2) :: ctx) (S k)). }
+  assert (Hneq : Nat.eqb k (enc_k rb) = false).
+  { apply Nat.eqb_neq.
+    intro H.
+    rewrite H in Hge.
+    lia. }
+  unfold Nfull.
+  rewrite abs_net_shape.
+  destruct (Nat.eqb (use_count b 0) 0) eqn:Huc.
+  - (* eraser present: Nfull = net4 *)
+    destruct (Nat.eqb a k) eqn:Hak.
+    { (* a = k *)
+      apply (Nat.eqb_eq a k) in Hak.
+      subst a.
+      rewrite (add_link_agent_label _ _ k).
+      assert (Hstep : agent_label lam_agent (add_agent (add_link (add_agent (enc_net rb) k A) (mk_link (k, 1) (enc_out rb))) (enc_k rb) E) k = agent_label lam_agent (add_link (add_agent (enc_net rb) k A) (mk_link (k, 1) (enc_out rb))) k).
+      { apply (add_agent_other_label _ k (enc_k rb) E). exact Hneq. }
+      rewrite Hstep.
+      rewrite (add_link_agent_label _ _ k).
+      rewrite (add_agent_label _ k A).
+      simpl.
+      reflexivity. }
+    { (* a <> k *)
+      destruct (Nat.eqb a (enc_k rb)) eqn:Harb.
+      { (* a = enc_k rb *)
+        apply (Nat.eqb_eq a (enc_k rb)) in Harb.
+        subst a.
+        rewrite (add_link_agent_label _ _ (enc_k rb)).
+        rewrite (add_agent_label _ (enc_k rb) E).
+        simpl.
+        reflexivity. }
+      { (* a <> enc_k rb *)
+        rewrite (add_link_agent_label _ _ a).
+        assert (Hstep1 : agent_label lam_agent (add_agent (add_link (add_agent (enc_net rb) k A) (mk_link (k, 1) (enc_out rb))) (enc_k rb) E) a = agent_label lam_agent (add_link (add_agent (enc_net rb) k A) (mk_link (k, 1) (enc_out rb))) a).
+        { apply (add_agent_other_label _ a (enc_k rb) E). exact Harb. }
+        rewrite Hstep1.
+        rewrite (add_link_agent_label _ _ a).
+        assert (Hstep2 : agent_label lam_agent (add_agent (enc_net rb) k A) a = agent_label lam_agent (enc_net rb) a).
+        { apply (add_agent_other_label _ a k A). exact Hak. }
+        rewrite Hstep2.
+        simpl.
+        reflexivity. } }
+  - (* no eraser: Nfull = net2 *)
+    destruct (Nat.eqb a k) eqn:Hak.
+    { (* a = k *)
+      apply (Nat.eqb_eq a k) in Hak.
+      subst a.
+      rewrite (add_link_agent_label _ _ k).
+      rewrite (add_agent_label _ k A).
+      simpl.
+      reflexivity. }
+    { (* a <> k *)
+      rewrite (add_link_agent_label _ _ a).
+      assert (Hstep : agent_label lam_agent (add_agent (enc_net rb) k A) a = agent_label lam_agent (enc_net rb) a).
+      { apply (add_agent_other_label _ a k A). exact Hak. }
+      rewrite Hstep.
+      simpl.
+      reflexivity. }
+Qed.
+
+End AbsLocality.
