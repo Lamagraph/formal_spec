@@ -491,23 +491,36 @@ Proof.
         assert (Hk : agent_of pr = k). { apply (Nat.eqb_eq (agent_of pr) k). exact Hak. }
         rewrite Hk in Hlab.
         simpl in Hlab. rewrite Huc in Hlab. simpl in Hlab.
-        rewrite <- Hlab in Hrange'. simpl in Hrange'. clear Hlab.
-        destruct (port_of pr) as [|p].
+        assert (Hge : S k <= enc_k rb).
+        { exact (enc_k_ge body ((k, 2) :: ctx) (S k)). }
+        assert (Heqb : (k =? enc_k rb) = false).
+        { destruct (k =? enc_k rb) eqn:Hq.
+          { exfalso. apply (Nat.eqb_eq k (enc_k rb)) in Hq. subst. lia. }
+          { reflexivity. } }
+        rewrite (add_link_agent_label _ _ k) in Hlab.
+        rewrite (add_agent_other_label _ k (enc_k rb) E Heqb) in Hlab.
+        rewrite (add_link_agent_label _ _ k) in Hlab.
+        rewrite (add_agent_label _ k A) in Hlab.
+        injection Hlab. intros. subst la.
+        destruct pr as [a p].
+        assert (Ha : a = k). { exact Hk. }
+        rewrite Ha in *.
+        destruct p as [|p].
         { (* pr = (k, 0): the output port *)
-          reflexivity. }
+          simpl. rewrite Huc. simpl. reflexivity. }
         { destruct p as [|p].
           { (* pr = (k, 1): linked to enc_out rb *)
             exfalso. apply Hunused.
             exists (mk_link (k, 1) (enc_out rb)).
             split.
-            - simpl. left. reflexivity.
+            - simpl. rewrite Huc. simpl. right. simpl. left. reflexivity.
             - exact (proj1 (mk_link_ends (k, 1) (enc_out rb))). }
           { destruct p as [|p].
             { (* pr = (k, 2): linked to the [E] agent *)
               exfalso. apply Hunused.
               exists (mk_link (k, 2) ((enc_k rb), 0)).
               split.
-              - simpl. right. simpl. right. simpl. left. reflexivity.
+              - simpl. rewrite Huc. simpl. left. reflexivity.
               - exact (proj1 (mk_link_ends (k, 2) ((enc_k rb), 0))). }
             { (* pr = (k, S (S p)): out of range for [A] (arity 2) *)
               exfalso. simpl in Hrange'. lia. } } } }
@@ -528,22 +541,27 @@ Proof.
         assert (Hk : agent_of pr = k). { apply (Nat.eqb_eq (agent_of pr) k). exact Hak. }
         rewrite Hk in Hlab.
         simpl in Hlab. rewrite Huc in Hlab. simpl in Hlab.
-        rewrite <- Hlab in Hrange'. simpl in Hrange'. clear Hlab.
-        destruct (port_of pr) as [|p].
+        rewrite (add_link_agent_label _ _ k) in Hlab.
+        rewrite (add_agent_label _ k A) in Hlab.
+        injection Hlab. intros. subst la.
+        destruct pr as [a p].
+        assert (Ha : a = k). { exact Hk. }
+        rewrite Ha in *.
+        destruct p as [|p].
         { (* pr = (k, 0): the output port *)
-          reflexivity. }
+          simpl. rewrite Huc. simpl. reflexivity. }
         { destruct p as [|p].
           { (* pr = (k, 1): linked to enc_out rb *)
             exfalso. apply Hunused.
             exists (mk_link (k, 1) (enc_out rb)).
             split.
-            - simpl. left. reflexivity.
+            - simpl. rewrite Huc. simpl. left. reflexivity.
             - exact (proj1 (mk_link_ends (k, 1) (enc_out rb))). }
           { destruct p as [|p].
             { (* pr = (k, 2): used by the body via [encode_aux_uses_var] *)
               exfalso. apply Hunused.
               assert (Huseb : use_count body 0 > 0).
-              { apply Nat.ltb_neq in Huc. lia. }
+              { apply Nat.eqb_neq in Huc. lia. }
               assert (Hnb : 0 < length ((k, 2) :: ctx)). { simpl. lia. }
               assert (Hfreshb : forall pr', In pr' ((k, 2) :: ctx) -> fst pr' < S k).
               { intros pr' Hpr'. destruct Hpr' as [Hh | Hh].
@@ -562,14 +580,14 @@ Proof.
               { (* (k,2) is used by the body net, hence by the full net *)
                 destruct Hused as [l [Hl Hle]].
                 exists l. split.
-                - simpl. right. simpl. left. exact Hl.
+                - simpl. rewrite Huc. simpl. right. exact Hl.
                 - exact Hle. }
               { (* (k,2) = enc_out rb: linked to (k,1) *)
-                subst.
+                simpl in Hout. rewrite Hout.
                 exists (mk_link (k, 1) (enc_out rb)).
                 split.
-                - simpl. left. reflexivity.
-                - exact (proj2 (mk_link_ends (k, 1) (enc_out rb))). } } }
+                - simpl. rewrite Huc. simpl. left. reflexivity.
+                - exact (proj2 (mk_link_ends (k, 1) (enc_out rb))). } }
             { (* pr = (k, S (S p)): out of range for [A] (arity 2) *)
               exfalso. simpl in Hrange'. lia. } } } }
       { (* agent_of pr ≠ k *)
