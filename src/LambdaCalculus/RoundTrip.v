@@ -439,6 +439,137 @@ Proof.
 Qed.
 
 (**************************************************************************)
+(** ** Structure of the [D]-net *)
+
+(** Port [0] of every [D] agent is the source of its fan-out link, hence is
+    used in the [D]-net. *)
+Lemma ds_net_d0_used (ctx : list port_ref) (idx : nat) (f a : lambda) (k : nat) (d : nat)
+    (H : k <= d < ds_k (prepare_Ds_rec ctx idx f a k)) :
+  port_used lam_agent (ds_net (prepare_Ds_rec ctx idx f a k)) (d, 0).
+Proof.
+  revert H.
+  generalize dependent idx.
+  induction ctx as [|p rest IH]; intros idx H; simpl in *.
+  - exfalso. destruct H as [Hlo Hhi]. lia.
+  - set (r := prepare_Ds_rec rest (S idx) f a k).
+    destruct (Nat.ltb 0 (use_count f idx)) eqn:Hf;
+      destruct (Nat.ltb 0 (use_count a idx)) eqn:Ha; simpl.
+    { (* shared: a new [D] at [ds_k r] *)
+      set (dk := ds_k (prepare_Ds_rec rest (S idx) f a k)).
+      simpl in H.
+      change (k <= d < S dk) in H.
+      destruct H as [Hlo Hhi].
+      destruct (Nat.eqb d dk) eqn:Hd.
+      { (* d = dk: the new [D]; its input port is linked to [p] *)
+        apply Nat.eqb_eq in Hd. subst d.
+        exists (mk_link (dk, 0) p).
+        split.
+        - simpl. left. reflexivity.
+        - exact (proj1 (mk_link_ends (dk, 0) p)). }
+      { (* d < dk: an old [D] *)
+        apply Nat.eqb_neq in Hd.
+        assert (Hr : k <= d < dk).
+        { split.
+          - exact Hlo.
+          - lia. }
+        exact (port_used_join_right
+                 (mkNet ((dk, D) :: nil) (mk_link (dk, 0) p :: nil))
+                 (ds_net (prepare_Ds_rec rest (S idx) f a k)) (d, 0)
+                 (IH (S idx) Hr)). } }
+    { (* not shared: the [D]-net is unchanged *)
+      simpl in H.
+      exact (IH (S idx) H). }
+    { (* not shared *)
+      simpl in H.
+      exact (IH (S idx) H). }
+    { (* not shared *)
+      simpl in H.
+      exact (IH (S idx) H). }
+Qed.
+
+(** Every [D] agent [d] in [k .. ds_k) was created for exactly one shared
+    context slot [n]: both prepared contexts point slot [n] at the outputs of
+    [d], and both sub-terms use that slot. *)
+Lemma ds_agent_shared (ctx : list port_ref) (idx : nat) (f a : lambda) (k : nat) (d : nat)
+    (H : k <= d < ds_k (prepare_Ds_rec ctx idx f a k)) :
+  exists n, n < length ctx
+    /\ nth_port (ds_ctx_f (prepare_Ds_rec ctx idx f a k)) n = (d, 1)
+    /\ nth_port (ds_ctx_a (prepare_Ds_rec ctx idx f a k)) n = (d, 2)
+    /\ Nat.ltb 0 (use_count f (idx + n)) = true
+    /\ Nat.ltb 0 (use_count a (idx + n)) = true.
+Proof.
+  revert H.
+  generalize dependent idx.
+  induction ctx as [|p rest IH]; intros idx H; simpl in *.
+  - exfalso. destruct H as [Hlo Hhi]. lia.
+  - set (r := prepare_Ds_rec rest (S idx) f a k).
+    destruct (Nat.ltb 0 (use_count f idx)) eqn:Hf;
+      destruct (Nat.ltb 0 (use_count a idx)) eqn:Ha; simpl.
+    { (* shared: a new [D] at [ds_k r] *)
+      set (dk := ds_k (prepare_Ds_rec rest (S idx) f a k)).
+      simpl in H.
+      change (k <= d < S dk) in H.
+      destruct H as [Hlo Hhi].
+      destruct (Nat.eqb d dk) eqn:Hd.
+      { (* d = dk: the new [D], created for slot 0 *)
+        apply Nat.eqb_eq in Hd. subst d.
+        exists 0.
+        split.
+        { lia. }
+        { repeat split.
+          - replace (idx + 0) with idx; [exact Hf | lia].
+          - replace (idx + 0) with idx; [exact Ha | lia]. } }
+      { (* d < dk: an old [D] *)
+        apply Nat.eqb_neq in Hd.
+        assert (Hr : k <= d < dk).
+        { split.
+          - exact Hlo.
+          - lia. }
+        specialize (IH (S idx) Hr) as Hsh.
+        destruct Hsh as [n [Hn [Hnf [Hna [Huf Hua]]]]].
+        exists (S n).
+        split. { simpl in Hn. lia. }
+        repeat split.
+        - exact Hnf.
+        - exact Hna.
+        - replace (idx + S n) with (S idx + n); [exact Huf | lia].
+        - replace (idx + S n) with (S idx + n); [exact Hua | lia]. } }
+    { (* not shared: pass-through *)
+      simpl in H.
+      specialize (IH (S idx) H) as Hsh.
+      destruct Hsh as [n [Hn [Hnf [Hna [Huf Hua]]]]].
+      exists (S n).
+      split. { simpl in Hn. lia. }
+      repeat split.
+      - exact Hnf.
+      - exact Hna.
+      - replace (idx + S n) with (S idx + n); [exact Huf | lia].
+      - replace (idx + S n) with (S idx + n); [exact Hua | lia]. }
+    { (* not shared *)
+      simpl in H.
+      specialize (IH (S idx) H) as Hsh.
+      destruct Hsh as [n [Hn [Hnf [Hna [Huf Hua]]]]].
+      exists (S n).
+      split. { simpl in Hn. lia. }
+      repeat split.
+      - exact Hnf.
+      - exact Hna.
+      - replace (idx + S n) with (S idx + n); [exact Huf | lia].
+      - replace (idx + S n) with (S idx + n); [exact Hua | lia]. }
+    { (* not shared *)
+      simpl in H.
+      specialize (IH (S idx) H) as Hsh.
+      destruct Hsh as [n [Hn [Hnf [Hna [Huf Hua]]]]].
+      exists (S n).
+      split. { simpl in Hn. lia. }
+      repeat split.
+      - exact Hnf.
+      - exact Hna.
+      - replace (idx + S n) with (S idx + n); [exact Huf | lia].
+      - replace (idx + S n) with (S idx + n); [exact Hua | lia]. }
+Qed.
+
+(**************************************************************************)
 (** ** The encoding leaves only the output port free *)
 
 (** In the encoding of [t] against context [ctx] starting at counter [k],
@@ -667,6 +798,254 @@ Proof.
         split.
         - simpl. rewrite Huc. simpl. left. reflexivity.
         - exact (proj2 (mk_link_ends (k, 1) (enc_out rb))). } }
-  - admit.
+  - (* t = App tf ta *)
+    rename tf into func, ta into arg.
+    set (rd := prepare_Ds_rec ctx 0 func arg k).
+    set (rf := encode_aux func (ds_ctx_f rd) (ds_k rd)).
+    set (ra := encode_aux arg (ds_ctx_a rd) (enc_k rf)).
+    set (N12 := join (ds_net rd) (enc_net rf)).
+    set (net1 := join N12 (enc_net ra)).
+    set (net2 := add_agent net1 (enc_k ra) A).
+    set (l3 := mk_link ((enc_k ra), 0) (enc_out rf)).
+    set (l4 := mk_link ((enc_k ra), 2) (enc_out ra)).
+    set (N := add_link (add_link net2 l3) l4).
+    destruct Hfree as [la [Hlab [Hrange' Hunused]]].
+    simpl in Hlab.
+    rewrite (add_link_agent_label _ _ (agent_of pr)) in Hlab.
+    rewrite (add_link_agent_label _ _ (agent_of pr)) in Hlab.
+    destruct (Nat.eqb (agent_of pr) (enc_k ra)) eqn:Haka.
+    { (* agent_of pr = enc_k ra: the [A] agent *)
+      assert (Hka : agent_of pr = enc_k ra).
+      { apply (Nat.eqb_eq (agent_of pr) (enc_k ra)). exact Haka. }
+      rewrite Hka in Hlab.
+      rewrite (add_agent_label _ (enc_k ra) A) in Hlab.
+      injection Hlab. intros. subst la.
+      destruct pr as [a p].
+      assert (Ha : a = enc_k ra). { simpl in Hka. exact Hka. }
+      rewrite Ha in *.
+      destruct p as [|p].
+      { (* pr = (enc_k ra, 0): endpoint of [l3] *)
+        exfalso. apply Hunused.
+        exists l3. split.
+        - simpl. right. simpl. left. reflexivity.
+        - exact (proj1 (mk_link_ends ((enc_k ra), 0) (enc_out rf))). }
+      { destruct p as [|p].
+        { (* pr = (enc_k ra, 1): the output port *)
+          simpl. reflexivity. }
+        { destruct p as [|p].
+          { (* pr = (enc_k ra, 2): endpoint of [l4] *)
+            exfalso. apply Hunused.
+            exists l4. split.
+            - simpl. left. reflexivity.
+            - exact (proj1 (mk_link_ends ((enc_k ra), 2) (enc_out ra))). }
+          { (* pr = (enc_k ra, S (S (S p))): out of range for [A] *)
+            exfalso. simpl in Hrange'. lia. } } } }
+    { (* agent_of pr ≠ enc_k ra *)
+      rewrite (add_agent_other_label _ (agent_of pr) (enc_k ra) A Haka) in Hlab.
+      assert (Hlenf : length (ds_ctx_f rd) = length ctx).
+      { exact (proj1 (prepare_Ds_len ctx 0 func arg k)). }
+      assert (Hlena : length (ds_ctx_a rd) = length ctx).
+      { exact (proj2 (prepare_Ds_len ctx 0 func arg k)). }
+      assert (Hrangef0 : in_range func (length ctx)).
+      { cbn in Hrange. exact (proj1 Hrange). }
+      assert (Hrangea0 : in_range arg (length ctx)).
+      { cbn in Hrange. exact (proj2 Hrange). }
+      assert (Hrangef : in_range func (length (ds_ctx_f rd))).
+      { rewrite Hlenf. exact Hrangef0. }
+      assert (Hrangea : in_range arg (length (ds_ctx_a rd))).
+      { rewrite Hlena. exact Hrangea0. }
+      assert (Hfreshf : forall pr', In pr' (ds_ctx_f rd) -> fst pr' < ds_k rd).
+      { exact (ds_ctx_f_fresh ctx 0 func arg k Hfresh). }
+      assert (Hfresha : forall pr', In pr' (ds_ctx_a rd) -> fst pr' < ds_k rd).
+      { exact (ds_ctx_a_fresh ctx 0 func arg k Hfresh). }
+      assert (Hkge : ds_k rd <= enc_k rf).
+      { exact (enc_k_ge func (ds_ctx_f rd) (ds_k rd)). }
+      assert (Hfresha' : forall pr', In pr' (ds_ctx_a rd) -> fst pr' < enc_k rf).
+      { intros pr' Hpr'. apply Hfresha in Hpr'. lia. }
+      assert (Hnodupf : NoDup (ds_ctx_f rd)).
+      { exact (ds_ctx_f_nodup ctx 0 func arg k Hfresh Hnodup). }
+      assert (Hnodupa : NoDup (ds_ctx_a rd)).
+      { exact (ds_ctx_a_nodup ctx 0 func arg k Hfresh Hnodup). }
+      destruct (agent_label lam_agent N12 (agent_of pr)) as [la' | ] eqn:HL12.
+      { (* present in [N12]: in the [rf] net or the [D]-net *)
+        pose proof (agent_label_join_left N12 (enc_net ra) (agent_of pr) la' HL12) as Hj.
+        change (agent_label lam_agent (join N12 (enc_net ra)) (agent_of pr) = Some la) in Hlab.
+        rewrite Hj in Hlab.
+        injection Hlab. intros. subst la.
+        destruct (agent_label lam_agent (ds_net rd) (agent_of pr)) as [la'' | ] eqn:HD.
+        { (* present in the [D]-net: a [D] agent *)
+          pose proof (agent_label_join_left (ds_net rd) (enc_net rf) (agent_of pr) la'' HD) as Hj2.
+          change (agent_label lam_agent (join (ds_net rd) (enc_net rf)) (agent_of pr) = Some la') in HL12.
+          rewrite Hj2 in HL12.
+          injection HL12. intros. subst la'.
+          assert (Hund : ~ port_used lam_agent (ds_net rd) pr).
+          { intro Hud.
+            assert (Hp1 : port_used lam_agent N12 pr).
+            { exact (port_used_join_left (ds_net rd) (enc_net rf) pr Hud). }
+            assert (Hp2 : port_used lam_agent net1 pr).
+            { exact (port_used_join_left N12 (enc_net ra) pr Hp1). }
+            assert (Hp3 : port_used lam_agent net2 pr).
+            { exact (port_used_add_agent net1 (enc_k ra) A pr Hp2). }
+            assert (Hp4 : port_used lam_agent (add_link net2 l3) pr).
+            { exact (port_used_add_link net2 l3 pr Hp3). }
+            assert (Hp5 : port_used lam_agent N pr).
+            { exact (port_used_add_link (add_link net2 l3) l4 pr Hp4). }
+            apply Hunused. exact Hp5. }
+          specialize (ds_net_ok ctx 0 func arg k Hfresh Hnodup pr Hund) as Hdsok.
+          assert (Hd : k <= agent_of pr < ds_k rd).
+          { apply (nok_ids (ds_net rd) ctx pr k (ds_k rd) Hdsok).
+            unfold has_agent.
+            rewrite HD.
+            discriminate. }
+          change (agent_label lam_agent (ds_net (prepare_Ds_rec ctx 0 func arg k)) (agent_of pr) = Some la'') in HD.
+          rewrite (ds_D_label ctx 0 func arg k (agent_of pr) Hd) in HD.
+          injection HD. intros. subst la''.
+          simpl in Hrange'.
+          destruct pr as [a p].
+          simpl in Hd.
+          destruct p as [|p].
+          { (* pr = (a, 0): the [D] input port, linked in the [D]-net *)
+            exfalso. apply Hunused.
+            assert (Hd0 : port_used lam_agent (ds_net rd) (a, 0)).
+            { exact (ds_net_d0_used ctx 0 func arg k a Hd). }
+            assert (Hp1 : port_used lam_agent N12 (a, 0)).
+            { exact (port_used_join_left (ds_net rd) (enc_net rf) (a, 0) Hd0). }
+            assert (Hp2 : port_used lam_agent net1 (a, 0)).
+            { exact (port_used_join_left N12 (enc_net ra) (a, 0) Hp1). }
+            assert (Hp3 : port_used lam_agent net2 (a, 0)).
+            { exact (port_used_add_agent net1 (enc_k ra) A (a, 0) Hp2). }
+            assert (Hp4 : port_used lam_agent (add_link net2 l3) (a, 0)).
+            { exact (port_used_add_link net2 l3 (a, 0) Hp3). }
+            assert (Hp5 : port_used lam_agent N (a, 0)).
+            { exact (port_used_add_link (add_link net2 l3) l4 (a, 0) Hp4). }
+            exact Hp5. }
+          { destruct p as [|p].
+            { (* pr = (a, 1): feeds the [rf] net *)
+              pose proof (ds_agent_shared ctx 0 func arg k a Hd) as Hsh.
+              destruct Hsh as [n [Hn [Hnf [Hna [Huf Hua]]]]].
+              assert (Hnlen : n < length (ds_ctx_f rd)).
+              { unfold rd. rewrite (proj1 (prepare_Ds_len ctx 0 func arg k)). exact Hn. }
+              assert (Husef : use_count func n > 0).
+              { apply Nat.ltb_lt in Huf. exact Huf. }
+              specialize (encode_aux_uses_var func (ds_ctx_f rd) (ds_k rd)
+                         Hfreshf Hnodupf Hrangef n Hnlen Husef) as Hchar.
+              destruct Hchar as [Hused | Hout].
+              { (* (a, 1) is used by the [rf] net *)
+                exfalso. apply Hunused.
+                unfold rd in Hused.
+                rewrite Hnf in Hused.
+                assert (Hp1 : port_used lam_agent N12 (a, 1)).
+                { exact (port_used_join_right (ds_net rd) (enc_net rf) (a, 1) Hused). }
+                assert (Hp2 : port_used lam_agent net1 (a, 1)).
+                { exact (port_used_join_left N12 (enc_net ra) (a, 1) Hp1). }
+                assert (Hp3 : port_used lam_agent net2 (a, 1)).
+                { exact (port_used_add_agent net1 (enc_k ra) A (a, 1) Hp2). }
+                assert (Hp4 : port_used lam_agent (add_link net2 l3) (a, 1)).
+                { exact (port_used_add_link net2 l3 (a, 1) Hp3). }
+                assert (Hp5 : port_used lam_agent N (a, 1)).
+                { exact (port_used_add_link (add_link net2 l3) l4 (a, 1) Hp4). }
+                exact Hp5. }
+              { (* (a, 1) = enc_out rf: endpoint of [l3] *)
+                exfalso. apply Hunused.
+                unfold rd in Hout.
+                rewrite Hnf in Hout.
+                rewrite Hout.
+                exists l3. split.
+                - simpl. right. simpl. left. reflexivity.
+                - exact (proj2 (mk_link_ends ((enc_k ra), 0) (enc_out rf))). } } 
+            { destruct p as [|p].
+              { (* pr = (a, 2): feeds the [ra] net *)
+                pose proof (ds_agent_shared ctx 0 func arg k a Hd) as Hsh.
+                destruct Hsh as [n [Hn [Hnf [Hna [Huf Hua]]]]].
+                assert (Hnlen : n < length (ds_ctx_a rd)).
+                { unfold rd. rewrite (proj2 (prepare_Ds_len ctx 0 func arg k)). exact Hn. }
+                assert (Husea : use_count arg n > 0).
+                { apply Nat.ltb_lt in Hua. exact Hua. }
+                specialize (encode_aux_uses_var arg (ds_ctx_a rd) (enc_k rf)
+                           Hfresha' Hnodupa Hrangea n Hnlen Husea) as Hchar.
+                destruct Hchar as [Hused | Hout].
+                { (* (a, 2) is used by the [ra] net *)
+                  exfalso. apply Hunused.
+                  unfold rd in Hused.
+                  rewrite Hna in Hused.
+                  assert (Hp1 : port_used lam_agent net1 (a, 2)).
+                  { exact (port_used_join_right N12 (enc_net ra) (a, 2) Hused). }
+                  assert (Hp2 : port_used lam_agent net2 (a, 2)).
+                  { exact (port_used_add_agent net1 (enc_k ra) A (a, 2) Hp1). }
+                  assert (Hp3 : port_used lam_agent (add_link net2 l3) (a, 2)).
+                  { exact (port_used_add_link net2 l3 (a, 2) Hp2). }
+                  assert (Hp4 : port_used lam_agent N (a, 2)).
+                  { exact (port_used_add_link (add_link net2 l3) l4 (a, 2) Hp3). }
+                  exact Hp4. }
+                { (* (a, 2) = enc_out ra: endpoint of [l4] *)
+                  exfalso. apply Hunused.
+                  unfold rd in Hout.
+                  rewrite Hna in Hout.
+                  rewrite Hout.
+                  exists l4. split.
+                  - simpl. left. reflexivity.
+                  - exact (proj2 (mk_link_ends ((enc_k ra), 2) (enc_out ra))). } } 
+              { (* pr = (a, S (S (S p))): out of range for [D] *)
+                simpl in Hrange'.
+                exfalso. lia. } } } }
+        { (* absent from the [D]-net: the agent is in the [rf] net *)
+          change (agent_label lam_agent (join (ds_net rd) (enc_net rf)) (agent_of pr) = Some la') in HL12.
+          rewrite (agent_label_join_right (ds_net rd) (enc_net rf) (agent_of pr) HD) in HL12.
+          assert (Hunrf : ~ port_used lam_agent (enc_net rf) pr).
+          { intro Hprf.
+            assert (Hp1 : port_used lam_agent N12 pr).
+            { exact (port_used_join_right (ds_net rd) (enc_net rf) pr Hprf). }
+            assert (Hp2 : port_used lam_agent net1 pr).
+            { exact (port_used_join_left N12 (enc_net ra) pr Hp1). }
+            assert (Hp3 : port_used lam_agent net2 pr).
+            { exact (port_used_add_agent net1 (enc_k ra) A pr Hp2). }
+            assert (Hp4 : port_used lam_agent (add_link net2 l3) pr).
+            { exact (port_used_add_link net2 l3 pr Hp3). }
+            assert (Hp5 : port_used lam_agent N pr).
+            { exact (port_used_add_link (add_link net2 l3) l4 pr Hp4). }
+            apply Hunused. exact Hp5. }
+          assert (Hfreerf : is_free lam_agent lam_arity (enc_net rf) pr).
+          { exists la'. split.
+            - exact HL12.
+            - split.
+              + exact Hrange'.
+              + exact Hunrf. }
+          specialize (IHtf (ds_ctx_f rd) (ds_k rd) Hfreshf Hnodupf Hrangef
+                     pr Hfreerf) as Hih.
+          exfalso. apply Hunused.
+          rewrite Hih.
+          exists l3. split.
+          - simpl. right. simpl. left. reflexivity.
+          - exact (proj2 (mk_link_ends ((enc_k ra), 0) (enc_out rf))). }
+      }
+      { (* absent from [N12]: the agent is in the [ra] net *)
+        pose proof (agent_label_join_right N12 (enc_net ra) (agent_of pr) HL12) as Hj3.
+        change (agent_label lam_agent (join N12 (enc_net ra)) (agent_of pr) = Some la) in Hlab.
+        rewrite Hj3 in Hlab.
+        assert (Hunra : ~ port_used lam_agent (enc_net ra) pr).
+        { intro Hpra.
+          assert (Hp1 : port_used lam_agent net1 pr).
+          { exact (port_used_join_right N12 (enc_net ra) pr Hpra). }
+          assert (Hp2 : port_used lam_agent net2 pr).
+          { exact (port_used_add_agent net1 (enc_k ra) A pr Hp1). }
+          assert (Hp3 : port_used lam_agent (add_link net2 l3) pr).
+          { exact (port_used_add_link net2 l3 pr Hp2). }
+          assert (Hp4 : port_used lam_agent N pr).
+          { exact (port_used_add_link (add_link net2 l3) l4 pr Hp3). }
+          apply Hunused. exact Hp4. }
+        assert (Hfreea : is_free lam_agent lam_arity (enc_net ra) pr).
+        { exists la. split.
+          - exact Hlab.
+          - split.
+            + exact Hrange'.
+            + exact Hunra. }
+        specialize (IHa (ds_ctx_a rd) (enc_k rf) Hfresha' Hnodupa Hrangea
+                   pr Hfreea) as Hih.
+        exfalso. apply Hunused.
+        rewrite Hih.
+        exists l4. split.
+        - simpl. left. reflexivity.
+        - exact (proj2 (mk_link_ends ((enc_k ra), 2) (enc_out ra))). }
+    }
 
 Qed.
