@@ -3529,4 +3529,969 @@ Proof.
     apply (rwf_ports_puamo Napp ctx Hrelfull pr). }
 Qed.
 
+Lemma app_func_locality (P : list port_ref) (q : port_ref) (f' : nat)
+    (HP : forall pr, In pr P -> exists a, pr = (a, 2) /\ agent_label lam_agent Nf a = Some A)
+    (HRHS : decode_port_fuel f' Nf q (P ++ ds_ctx_f rd) <> None) :
+  decode_port_fuel (S f') Napp q (P ++ ctx) = decode_port_fuel f' Nf q (P ++ ds_ctx_f rd).
+Proof.
+  revert P q HP HRHS.
+  induction f' as [|f' IH]; intros P q HP HRHS.
+  - (* f' = 0: only [PC_Ref] can succeed with no fuel *)
+    destruct (classify Nf q (P ++ ds_ctx_f rd)) as [pc | ] eqn:Hcl.
+    { destruct pc as [n | aa | mm | dd].
+      { (* PC_Ref n: both sides read [Ref n] *)
+        assert (Hio : index_of q (P ++ ds_ctx_f rd) = Some n).
+        { apply (classify_Ref_facts Nf q (P ++ ds_ctx_f rd) n). exact Hcl. }
+        assert (Hrhs : decode_port_fuel 0 Nf q (P ++ ds_ctx_f rd) = Some (Ref n)).
+        { exact (decode_port_fuel_compute 0 Nf q (P ++ ds_ctx_f rd)
+                 (Some (PC_Ref n)) Hcl). }
+        assert (Hinq : In q (P ++ ds_ctx_f rd)).
+        { apply (index_of_some_In q (P ++ ds_ctx_f rd) n). exact Hio. }
+        destruct (proj1 (in_app_split _ _ P (ds_ctx_f rd)) Hinq) as [Hinp | Hinds].
+        { (* q in P: same index in [P ++ ctx] *)
+          assert (HioP : index_of q P = Some n).
+          { rewrite (index_of_app_head q P (ds_ctx_f rd) Hinp) in Hio.
+            exact Hio. }
+          assert (Hioctx : index_of q (P ++ ctx) = Some n).
+          { rewrite (index_of_app_head q P ctx Hinp).
+            exact HioP. }
+          assert (Hclapp : classify Napp q (P ++ ctx) = Some (PC_Ref n)).
+          { apply (index_classify_ref Napp q (P ++ ctx) n). exact Hioctx. }
+          assert (Hlhs : decode_port_fuel 1 Napp q (P ++ ctx) = Some (Ref n)).
+          { exact (decode_port_fuel_compute 1 Napp q (P ++ ctx)
+                   (Some (PC_Ref n)) Hclapp). }
+          rewrite Hlhs. rewrite Hrhs. reflexivity. }
+        { (* q in the [f]-prepared context, not in [P] *)
+          assert (Hnp : ~ In q P).
+          { intro Hinp.
+            destruct (HP _ Hinp) as [aa [Hqa Hag]].
+            destruct (ds_ctx_f_elem ctx 0 f a k q Hinds) as [Hqc | [d [Hd Hqd]]].
+            { (* q in ctx: fst q < k, but q = (a, 2) with a >= ds_k rd >= k *)
+              apply Hfresh in Hqc.
+              pose proof (f_equal (fun pr : port_ref => fst pr) Hqa) as Hfa.
+              simpl in Hfa.
+              rewrite Hfa in Hqc.
+              assert (Hhas : has_agent lam_agent Nf aa).
+              { unfold has_agent. intro H. rewrite H in Hag. discriminate Hag. }
+              apply (app_Nf_ids aa) in Hhas.
+              destruct Hhas as [Hlo Hhi].
+              assert (Hge : k <= ds_k rd).
+              { exact (ds_k_ge ctx 0 f a k). }
+              lia. }
+            { (* q = (d, 1) and q = (a, 2): port-number mismatch *)
+              pose proof (f_equal (fun pr : port_ref => snd pr) Hqa) as Hsa.
+              simpl in Hsa.
+              pose proof (f_equal (fun pr : port_ref => snd pr) Hqd) as Hsd.
+              simpl in Hsd.
+              rewrite Hsa in Hsd.
+              exfalso. lia. } }
+          assert (Htail : index_of q (P ++ ds_ctx_f rd) =
+                     match index_of q (ds_ctx_f rd) with
+                     | Some i => Some (length P + i)
+                     | None => None
+                     end).
+          { exact (index_of_app_tail q P (ds_ctx_f rd) Hnp). }
+          rewrite Htail in Hio.
+          destruct (index_of q (ds_ctx_f rd)) as [i | ] eqn:Hio2.
+          { (* Some i: n = length P + i *)
+            simpl in Hio.
+            injection Hio as Hni. subst n.
+            assert (Hqin : In q (ds_ctx_f rd)). { exact Hinds. }
+            destruct (In_nth_port (ds_ctx_f rd) q Hqin) as [j [Hjl Hqj]].
+            assert (Hioj : index_of (nth_port (ds_ctx_f rd) j) (ds_ctx_f rd) = Some j).
+            { apply (index_of_nth_port (ds_ctx_f rd) j).
+              { apply (ds_ctx_f_nodup ctx 0 f a k Hfresh Hnodup). }
+              { exact Hjl. } }
+            rewrite <- Hqj in Hioj.
+            rewrite Hioj in Hio2.
+            injection Hio2 as Hij. subst j.
+            assert (Hilen : i < length ctx).
+            { unfold rd in Hjl.
+              rewrite (proj1 (prepare_Ds_len ctx 0 f a k)) in Hjl.
+              exact Hjl. }
+            destruct (Nat.ltb 0 (use_count f i) && Nat.ltb 0 (use_count a i)) eqn:Hboth.
+            { (* shared at slot i: q = (d, 1), a [D] output *)
+              apply (proj1 (andb_true_iff _ _)) in Hboth.
+              destruct Hboth as [Hf Ha].
+              assert (Hsh : Nat.ltb 0 (use_count f i) = true
+                         /\ Nat.ltb 0 (use_count a i) = true).
+              { split; [exact Hf | exact Ha]. }
+              destruct (prepare_Ds_shared ctx 0 f a k i Hilen Hsh)
+                as [d [Hd [Hqf Hqa]]].
+              unfold rd in Hqj.
+              rewrite Hqf in Hqj.
+              assert (Hnctx : ~ In q (P ++ ctx)).
+              { intro H.
+                apply (proj1 (in_app_split _ _ P ctx)) in H.
+                destruct H as [HqP | HqC].
+                { exfalso. apply Hnp. exact HqP. }
+                { apply Hfresh in HqC.
+                  pose proof (f_equal (fun pr : port_ref => fst pr) Hqj) as Hfq.
+                  change (fst q = d) in Hfq.
+                  rewrite Hfq in HqC.
+                  destruct Hd as [Hlo Hhi].
+                  lia. } }
+              assert (Hioapp : index_of q (P ++ ctx) = None).
+              { apply (index_of_not_In q (P ++ ctx)). exact Hnctx. }
+              assert (Hlab : agent_label lam_agent Napp d = Some D).
+              { rewrite (app_agent_label d).
+                assert (Hneq : d <> enc_k ra).
+                { intro H. subst d.
+                  destruct Hd as [Hlo Hhi].
+                  change (enc_k ra < ds_k rd) in Hhi.
+                  assert (Hge1 : ds_k rd <= enc_k rf).
+                  { apply (enc_k_ge f (ds_ctx_f rd) (ds_k rd)). }
+                  assert (Hge2 : enc_k rf <= enc_k ra).
+                  { apply (enc_k_ge a (ds_ctx_a rd) (enc_k rf)). }
+                  lia. }
+                rewrite (proj2 (Nat.eqb_neq d (enc_k ra)) Hneq).
+                simpl.
+                assert (Hdn : agent_label lam_agent (ds_net rd) d = Some D).
+                { exact (ds_D_label ctx 0 f a k d Hd). }
+                assert (Hj1 : agent_label lam_agent (join (ds_net rd) Nf) d = Some D).
+                { exact (agent_label_join_left (ds_net rd) Nf d D Hdn). }
+                exact (agent_label_join_left (join (ds_net rd) Nf) Na d D Hj1). }
+              assert (Hclapp : classify Napp q (P ++ ctx) = Some (PC_Dup d)).
+              { unfold classify.
+                rewrite Hioapp.
+                destruct q as [dq pq].
+                pose proof (f_equal (fun pr : port_ref => fst pr) Hqj) as Hfq.
+                simpl in Hfq.
+                pose proof (f_equal (fun pr : port_ref => snd pr) Hqj) as Hsq.
+                simpl in Hsq.
+                subst dq. subst pq.
+                simpl.
+                rewrite Hlab.
+                simpl.
+                reflexivity. }
+              assert (Hlink : In (mk_link (d, 0) (nth_port ctx i))
+                             (nt_links (ds_net rd))).
+              { exact (ds_D_link_pos ctx 0 f a k Hfresh i d Hilen Hd Hqf). }
+              assert (Hlinkapp : In (mk_link (d, 0) (nth_port ctx i))
+                             (nt_links Napp)).
+              { rewrite app_nt_links.
+                right. right.
+                apply (proj2 (in_app_split _ _ (nt_links (ds_net rd) ++ nt_links Nf) (nt_links Na))).
+                left.
+                apply (proj2 (in_app_split _ _ (nt_links (ds_net rd)) (nt_links Nf))).
+                left.
+                exact Hlink. }
+              assert (Hneq : (nth_port ctx i) <> (d, 0)).
+              { intro H.
+                apply (f_equal (fun pr : port_ref => fst pr)) in H.
+                simpl in H.
+                assert (Hfctx : fst (nth_port ctx i) < k).
+                { apply Hfresh.
+                  apply (nth_port_In ctx i). exact Hilen. }
+                destruct Hd as [Hlo Hhi].
+                lia. }
+              assert (Hlpapp : link_partner Napp (d, 0) = Some (nth_port ctx i)).
+              { apply (link_partner_find Napp (d, 0) (nth_port ctx i) Hneq).
+                { exists (mk_link (d, 0) (nth_port ctx i)).
+                  split.
+                  { exact Hlinkapp. }
+                  { split.
+                    { apply (proj1 (mk_link_ends (d, 0) (nth_port ctx i))). }
+                    { apply (proj2 (mk_link_ends (d, 0) (nth_port ctx i))). } } }
+                { destruct app_full_netok as [Hrelfull _ _ _ _ _ _].
+                  apply (rwf_ports_puamo Napp ctx Hrelfull (d, 0)). } }
+              assert (Hcomp : decode_port_fuel 1 Napp q (P ++ ctx) =
+                       match link_partner Napp (d, 0) with
+                       | None => None
+                       | Some pd => decode_port_fuel 0 Napp pd (P ++ ctx)
+                       end).
+              { exact (decode_port_fuel_compute 1 Napp q (P ++ ctx)
+                       (Some (PC_Dup d)) Hclapp). }
+              rewrite Hcomp.
+              rewrite Hlpapp.
+              simpl.
+              assert (Hnp3 : ~ In (nth_port ctx i) P).
+              { intro Hinp.
+                destruct (HP _ Hinp) as [aa [Hqa' Hag']].
+                assert (Hfctx : fst (nth_port ctx i) < k).
+                { apply Hfresh.
+                  apply (nth_port_In ctx i). exact Hilen. }
+                pose proof (f_equal (fun pr : port_ref => fst pr) Hqa') as Hfa.
+                simpl in Hfa.
+                rewrite Hfa in Hfctx.
+                assert (Hhas : has_agent lam_agent Nf aa).
+                { unfold has_agent. intro H. rewrite H in Hag'. discriminate Hag'. }
+                apply (app_Nf_ids aa) in Hhas.
+                destruct Hhas as [Hlo Hhi].
+                assert (Hge : k <= ds_k rd).
+                { exact (ds_k_ge ctx 0 f a k). }
+                lia. }
+              assert (Hioctx : index_of (nth_port ctx i) (P ++ ctx) = Some (length P + i)).
+              { rewrite (index_of_app_tail (nth_port ctx i) P ctx Hnp3).
+                rewrite (index_of_nth_port ctx i Hnodup Hilen).
+                simpl.
+                reflexivity. }
+              assert (Hclref : classify Napp (nth_port ctx i) (P ++ ctx)
+                       = Some (PC_Ref (length P + i))).
+              { apply (index_classify_ref Napp (nth_port ctx i) (P ++ ctx) (length P + i)).
+                exact Hioctx. }
+              unfold decode_port_fuel.
+              rewrite Hclref, Hcl.
+              simpl.
+              reflexivity. }
+            { (* not shared at slot i: q = nth_port ctx i, a context port *)
+              assert (Hns : ~ (Nat.ltb 0 (use_count f i) = true
+                         /\ Nat.ltb 0 (use_count a i) = true)).
+              { intro H.
+                assert (Htrue : Nat.ltb 0 (use_count f i) && Nat.ltb 0 (use_count a i) = true).
+                { apply (proj2 (andb_true_iff _ _)). exact H. }
+                rewrite Htrue in Hboth.
+                discriminate Hboth. }
+              destruct (prepare_Ds_nonshared ctx 0 f a k i Hilen Hns) as [Hqf Hqa].
+              unfold rd in Hqj.
+              rewrite Hqf in Hqj.
+              assert (Hqinctx : In q ctx).
+              { rewrite Hqj.
+                apply (nth_port_In ctx i). exact Hilen. }
+              assert (Hnp2 : ~ In q P).
+              { intro Hinp.
+                destruct (HP _ Hinp) as [aa [Hqa' Hag']].
+                apply Hfresh in Hqinctx.
+                pose proof (f_equal (fun pr : port_ref => fst pr) Hqa') as Hfa.
+                simpl in Hfa.
+                rewrite Hfa in Hqinctx.
+                assert (Hhas : has_agent lam_agent Nf aa).
+                { unfold has_agent. intro H. rewrite H in Hag'. discriminate Hag'. }
+                apply (app_Nf_ids aa) in Hhas.
+                destruct Hhas as [Hlo Hhi].
+                assert (Hge : k <= ds_k rd).
+                { exact (ds_k_ge ctx 0 f a k). }
+                lia. }
+              assert (Hioctx : index_of q (P ++ ctx) = Some (length P + i)).
+              { rewrite (index_of_app_tail q P ctx Hnp2).
+                rewrite Hqj.
+                rewrite (index_of_nth_port ctx i Hnodup Hilen).
+                simpl.
+                reflexivity. }
+              assert (Hclapp : classify Napp q (P ++ ctx) = Some (PC_Ref (length P + i))).
+              { apply (index_classify_ref Napp q (P ++ ctx) (length P + i)).
+                exact Hioctx. }
+              unfold decode_port_fuel.
+              rewrite Hclapp, Hcl.
+              simpl.
+              reflexivity. } }
+          { (* None: contradicts [Hio] *)
+            simpl in Hio.
+            discriminate Hio. } } } 
+      { (* PC_Abs aa: no fuel -> None *)
+        assert (Hcl' : classify Nf q (P ++ ds_ctx_f rd) = Some (PC_Abs aa)).
+        { exact Hcl. }
+        assert (H0 : decode_port_fuel 0 Nf q (P ++ ds_ctx_f rd) = None).
+        { exact (decode_port_fuel_compute 0 Nf q (P ++ ds_ctx_f rd)
+                 (Some (PC_Abs aa)) Hcl'). }
+        rewrite H0 in HRHS. exfalso. apply HRHS. reflexivity. }
+      { (* PC_App mm: no fuel -> None *)
+        assert (Hcl' : classify Nf q (P ++ ds_ctx_f rd) = Some (PC_App mm)).
+        { exact Hcl. }
+        assert (H0 : decode_port_fuel 0 Nf q (P ++ ds_ctx_f rd) = None).
+        { exact (decode_port_fuel_compute 0 Nf q (P ++ ds_ctx_f rd)
+                 (Some (PC_App mm)) Hcl'). }
+        rewrite H0 in HRHS. exfalso. apply HRHS. reflexivity. }
+      { (* PC_Dup dd: no fuel -> None *)
+        assert (Hcl' : classify Nf q (P ++ ds_ctx_f rd) = Some (PC_Dup dd)).
+        { exact Hcl. }
+        assert (H0 : decode_port_fuel 0 Nf q (P ++ ds_ctx_f rd) = None).
+        { exact (decode_port_fuel_compute 0 Nf q (P ++ ds_ctx_f rd)
+                 (Some (PC_Dup dd)) Hcl'). }
+        rewrite H0 in HRHS. exfalso. apply HRHS. reflexivity. }
+    }
+    { (* classify = None *)
+      assert (H0 : decode_port_fuel 0 Nf q (P ++ ds_ctx_f rd) = None).
+      { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+      rewrite H0 in HRHS. exfalso. apply HRHS. reflexivity. }
+  - (* f' = S f': the general step *)
+    destruct (classify Nf q (P ++ ds_ctx_f rd)) as [pc | ] eqn:Hcl.
+    { destruct pc as [n | aa | mm | dd].
+      { (* PC_Ref n: both sides read [Ref n] *)
+        assert (Hio : index_of q (P ++ ds_ctx_f rd) = Some n).
+        { apply (classify_Ref_facts Nf q (P ++ ds_ctx_f rd) n). exact Hcl. }
+        assert (Hrhs : decode_port_fuel (S f') Nf q (P ++ ds_ctx_f rd) = Some (Ref n)).
+        { exact (decode_port_fuel_compute (S f') Nf q (P ++ ds_ctx_f rd)
+                 (Some (PC_Ref n)) Hcl). }
+        assert (Hinq : In q (P ++ ds_ctx_f rd)).
+        { apply (index_of_some_In q (P ++ ds_ctx_f rd) n). exact Hio. }
+        destruct (proj1 (in_app_split _ _ P (ds_ctx_f rd)) Hinq) as [Hinp | Hinds].
+        { (* q in P: same index in [P ++ ctx] *)
+          assert (HioP : index_of q P = Some n).
+          { rewrite (index_of_app_head q P (ds_ctx_f rd) Hinp) in Hio.
+            exact Hio. }
+          assert (Hioctx : index_of q (P ++ ctx) = Some n).
+          { rewrite (index_of_app_head q P ctx Hinp).
+            exact HioP. }
+          assert (Hclapp : classify Napp q (P ++ ctx) = Some (PC_Ref n)).
+          { apply (index_classify_ref Napp q (P ++ ctx) n). exact Hioctx. }
+          assert (Hlhs : decode_port_fuel (S (S f')) Napp q (P ++ ctx) = Some (Ref n)).
+          { exact (decode_port_fuel_compute (S (S f')) Napp q (P ++ ctx)
+                   (Some (PC_Ref n)) Hclapp). }
+          rewrite Hlhs. rewrite Hrhs. reflexivity. }
+        { (* q in the [f]-prepared context, not in [P] *)
+          assert (Hnp : ~ In q P).
+          { intro Hinp.
+            destruct (HP _ Hinp) as [aa [Hqa Hag]].
+            destruct (ds_ctx_f_elem ctx 0 f a k q Hinds) as [Hqc | [d [Hd Hqd]]].
+            { (* q in ctx: fst q < k, but q = (a, 2) with a >= ds_k rd >= k *)
+              apply Hfresh in Hqc.
+              pose proof (f_equal (fun pr : port_ref => fst pr) Hqa) as Hfa.
+              simpl in Hfa.
+              rewrite Hfa in Hqc.
+              assert (Hhas : has_agent lam_agent Nf aa).
+              { unfold has_agent. intro H. rewrite H in Hag. discriminate Hag. }
+              apply (app_Nf_ids aa) in Hhas.
+              destruct Hhas as [Hlo Hhi].
+              assert (Hge : k <= ds_k rd).
+              { exact (ds_k_ge ctx 0 f a k). }
+              lia. }
+            { (* q = (d, 1) and q = (a, 2): port-number mismatch *)
+              pose proof (f_equal (fun pr : port_ref => snd pr) Hqa) as Hsa.
+              simpl in Hsa.
+              pose proof (f_equal (fun pr : port_ref => snd pr) Hqd) as Hsd.
+              simpl in Hsd.
+              rewrite Hsa in Hsd.
+              exfalso. lia. } }
+          assert (Htail : index_of q (P ++ ds_ctx_f rd) =
+                     match index_of q (ds_ctx_f rd) with
+                     | Some i => Some (length P + i)
+                     | None => None
+                     end).
+          { exact (index_of_app_tail q P (ds_ctx_f rd) Hnp). }
+          rewrite Htail in Hio.
+          destruct (index_of q (ds_ctx_f rd)) as [i | ] eqn:Hio2.
+          { (* Some i: n = length P + i *)
+            simpl in Hio.
+            injection Hio as Hni. subst n.
+            assert (Hqin : In q (ds_ctx_f rd)). { exact Hinds. }
+            destruct (In_nth_port (ds_ctx_f rd) q Hqin) as [j [Hjl Hqj]].
+            assert (Hioj : index_of (nth_port (ds_ctx_f rd) j) (ds_ctx_f rd) = Some j).
+            { apply (index_of_nth_port (ds_ctx_f rd) j).
+              { apply (ds_ctx_f_nodup ctx 0 f a k Hfresh Hnodup). }
+              { exact Hjl. } }
+            rewrite <- Hqj in Hioj.
+            rewrite Hioj in Hio2.
+            injection Hio2 as Hij. subst j.
+            assert (Hilen : i < length ctx).
+            { unfold rd in Hjl.
+              rewrite (proj1 (prepare_Ds_len ctx 0 f a k)) in Hjl.
+              exact Hjl. }
+            destruct (Nat.ltb 0 (use_count f i) && Nat.ltb 0 (use_count a i)) eqn:Hboth.
+            { (* shared at slot i: q = (d, 1), a [D] output *)
+              apply (proj1 (andb_true_iff _ _)) in Hboth.
+              destruct Hboth as [Hf Ha].
+              assert (Hsh : Nat.ltb 0 (use_count f i) = true
+                         /\ Nat.ltb 0 (use_count a i) = true).
+              { split; [exact Hf | exact Ha]. }
+              destruct (prepare_Ds_shared ctx 0 f a k i Hilen Hsh)
+                as [d [Hd [Hqf Hqa]]].
+              unfold rd in Hqj.
+              rewrite Hqf in Hqj.
+              assert (Hnctx : ~ In q (P ++ ctx)).
+              { intro H.
+                apply (proj1 (in_app_split _ _ P ctx)) in H.
+                destruct H as [HqP | HqC].
+                { exfalso. apply Hnp. exact HqP. }
+                { apply Hfresh in HqC.
+                  pose proof (f_equal (fun pr : port_ref => fst pr) Hqj) as Hfq.
+                  change (fst q = d) in Hfq.
+                  rewrite Hfq in HqC.
+                  destruct Hd as [Hlo Hhi].
+                  lia. } }
+              assert (Hioapp : index_of q (P ++ ctx) = None).
+              { apply (index_of_not_In q (P ++ ctx)). exact Hnctx. }
+              assert (Hlab : agent_label lam_agent Napp d = Some D).
+              { rewrite (app_agent_label d).
+                assert (Hneq : d <> enc_k ra).
+                { intro H. subst d.
+                  destruct Hd as [Hlo Hhi].
+                  change (enc_k ra < ds_k rd) in Hhi.
+                  assert (Hge1 : ds_k rd <= enc_k rf).
+                  { apply (enc_k_ge f (ds_ctx_f rd) (ds_k rd)). }
+                  assert (Hge2 : enc_k rf <= enc_k ra).
+                  { apply (enc_k_ge a (ds_ctx_a rd) (enc_k rf)). }
+                  lia. }
+                rewrite (proj2 (Nat.eqb_neq d (enc_k ra)) Hneq).
+                simpl.
+                assert (Hdn : agent_label lam_agent (ds_net rd) d = Some D).
+                { exact (ds_D_label ctx 0 f a k d Hd). }
+                assert (Hj1 : agent_label lam_agent (join (ds_net rd) Nf) d = Some D).
+                { exact (agent_label_join_left (ds_net rd) Nf d D Hdn). }
+                exact (agent_label_join_left (join (ds_net rd) Nf) Na d D Hj1). }
+              assert (Hclapp : classify Napp q (P ++ ctx) = Some (PC_Dup d)).
+              { unfold classify.
+                rewrite Hioapp.
+                destruct q as [dq pq].
+                pose proof (f_equal (fun pr : port_ref => fst pr) Hqj) as Hfq.
+                simpl in Hfq.
+                pose proof (f_equal (fun pr : port_ref => snd pr) Hqj) as Hsq.
+                simpl in Hsq.
+                subst dq. subst pq.
+                simpl.
+                rewrite Hlab.
+                simpl.
+                reflexivity. }
+              assert (Hlink : In (mk_link (d, 0) (nth_port ctx i))
+                             (nt_links (ds_net rd))).
+              { exact (ds_D_link_pos ctx 0 f a k Hfresh i d Hilen Hd Hqf). }
+              assert (Hlinkapp : In (mk_link (d, 0) (nth_port ctx i))
+                             (nt_links Napp)).
+              { rewrite app_nt_links.
+                right. right.
+                apply (proj2 (in_app_split _ _ (nt_links (ds_net rd) ++ nt_links Nf) (nt_links Na))).
+                left.
+                apply (proj2 (in_app_split _ _ (nt_links (ds_net rd)) (nt_links Nf))).
+                left.
+                exact Hlink. }
+              assert (Hneq : (nth_port ctx i) <> (d, 0)).
+              { intro H.
+                apply (f_equal (fun pr : port_ref => fst pr)) in H.
+                simpl in H.
+                assert (Hfctx : fst (nth_port ctx i) < k).
+                { apply Hfresh.
+                  apply (nth_port_In ctx i). exact Hilen. }
+                destruct Hd as [Hlo Hhi].
+                lia. }
+              assert (Hlpapp : link_partner Napp (d, 0) = Some (nth_port ctx i)).
+              { apply (link_partner_find Napp (d, 0) (nth_port ctx i) Hneq).
+                { exists (mk_link (d, 0) (nth_port ctx i)).
+                  split.
+                  { exact Hlinkapp. }
+                  { split.
+                    { apply (proj1 (mk_link_ends (d, 0) (nth_port ctx i))). }
+                    { apply (proj2 (mk_link_ends (d, 0) (nth_port ctx i))). } } }
+                { destruct app_full_netok as [Hrelfull _ _ _ _ _ _].
+                  apply (rwf_ports_puamo Napp ctx Hrelfull (d, 0)). } }
+              assert (Hcomp : decode_port_fuel (S (S f')) Napp q (P ++ ctx) =
+                       match link_partner Napp (d, 0) with
+                       | None => None
+                       | Some pd => decode_port_fuel (S f') Napp pd (P ++ ctx)
+                       end).
+              { exact (decode_port_fuel_compute (S (S f')) Napp q (P ++ ctx)
+                       (Some (PC_Dup d)) Hclapp). }
+              rewrite Hcomp.
+              rewrite Hlpapp.
+              simpl.
+              assert (Hnp3 : ~ In (nth_port ctx i) P).
+              { intro Hinp.
+                destruct (HP _ Hinp) as [aa [Hqa' Hag']].
+                assert (Hfctx : fst (nth_port ctx i) < k).
+                { apply Hfresh.
+                  apply (nth_port_In ctx i). exact Hilen. }
+                pose proof (f_equal (fun pr : port_ref => fst pr) Hqa') as Hfa.
+                simpl in Hfa.
+                rewrite Hfa in Hfctx.
+                assert (Hhas : has_agent lam_agent Nf aa).
+                { unfold has_agent. intro H. rewrite H in Hag'. discriminate Hag'. }
+                apply (app_Nf_ids aa) in Hhas.
+                destruct Hhas as [Hlo Hhi].
+                assert (Hge : k <= ds_k rd).
+                { exact (ds_k_ge ctx 0 f a k). }
+                lia. }
+              assert (Hioctx : index_of (nth_port ctx i) (P ++ ctx) = Some (length P + i)).
+              { rewrite (index_of_app_tail (nth_port ctx i) P ctx Hnp3).
+                rewrite (index_of_nth_port ctx i Hnodup Hilen).
+                simpl.
+                reflexivity. }
+              assert (Hclref : classify Napp (nth_port ctx i) (P ++ ctx)
+                       = Some (PC_Ref (length P + i))).
+              { apply (index_classify_ref Napp (nth_port ctx i) (P ++ ctx) (length P + i)).
+                exact Hioctx. }
+              unfold decode_port_fuel.
+              rewrite Hclref, Hcl.
+              simpl.
+              reflexivity. }
+            { (* not shared at slot i: q = nth_port ctx i, a context port *)
+              assert (Hns : ~ (Nat.ltb 0 (use_count f i) = true
+                         /\ Nat.ltb 0 (use_count a i) = true)).
+              { intro H.
+                assert (Htrue : Nat.ltb 0 (use_count f i) && Nat.ltb 0 (use_count a i) = true).
+                { apply (proj2 (andb_true_iff _ _)). exact H. }
+                rewrite Htrue in Hboth.
+                discriminate Hboth. }
+              destruct (prepare_Ds_nonshared ctx 0 f a k i Hilen Hns) as [Hqf Hqa].
+              unfold rd in Hqj.
+              rewrite Hqf in Hqj.
+              assert (Hqinctx : In q ctx).
+              { rewrite Hqj.
+                apply (nth_port_In ctx i). exact Hilen. }
+              assert (Hnp2 : ~ In q P).
+              { intro Hinp.
+                destruct (HP _ Hinp) as [aa [Hqa' Hag']].
+                apply Hfresh in Hqinctx.
+                pose proof (f_equal (fun pr : port_ref => fst pr) Hqa') as Hfa.
+                simpl in Hfa.
+                rewrite Hfa in Hqinctx.
+                assert (Hhas : has_agent lam_agent Nf aa).
+                { unfold has_agent. intro H. rewrite H in Hag'. discriminate Hag'. }
+                apply (app_Nf_ids aa) in Hhas.
+                destruct Hhas as [Hlo Hhi].
+                assert (Hge : k <= ds_k rd).
+                { exact (ds_k_ge ctx 0 f a k). }
+                lia. }
+              assert (Hioctx : index_of q (P ++ ctx) = Some (length P + i)).
+              { rewrite (index_of_app_tail q P ctx Hnp2).
+                rewrite Hqj.
+                rewrite (index_of_nth_port ctx i Hnodup Hilen).
+                simpl.
+                reflexivity. }
+              assert (Hclapp : classify Napp q (P ++ ctx) = Some (PC_Ref (length P + i))).
+              { apply (index_classify_ref Napp q (P ++ ctx) (length P + i)).
+                exact Hioctx. }
+              unfold decode_port_fuel.
+              rewrite Hclapp, Hcl.
+              simpl.
+              reflexivity. } }
+          { (* None: contradicts [Hio] *)
+            simpl in Hio.
+            discriminate Hio. } } } 
+      { (* PC_Abs aa: q = (aa, 0), aa an [A]-agent of [Nf]; both sides take an
+          [Abs] hop to the partner of [(aa, 1)], then the IH with [P' = (aa, 2) :: P] *)
+        destruct (classify_Abs_facts Nf q (P ++ ds_ctx_f rd) aa Hcl) as [Hq Hlab].
+        subst q.
+        assert (Hlabapp : agent_label lam_agent Napp aa = Some A).
+        { rewrite (app_agent_label aa).
+          assert (Hneq : aa <> enc_k ra).
+          { intro H.
+            assert (Hhas : has_agent lam_agent Nf aa).
+            { unfold has_agent. intro Hh. rewrite Hh in Hlab. discriminate Hlab. }
+            apply (app_Nf_ids aa) in Hhas.
+            destruct Hhas as [Hlo Hhi].
+            assert (Hge : enc_k rf <= enc_k ra).
+            { apply (enc_k_ge a (ds_ctx_a rd) (enc_k rf)). }
+            rewrite H in Hhi.
+            lia. }
+          rewrite (proj2 (Nat.eqb_neq aa (enc_k ra)) Hneq).
+          simpl.
+          assert (Hnone : agent_label lam_agent (ds_net rd) aa = None).
+          { assert (Hno : agent_label lam_agent (ds_net rd) aa <> None -> False).
+            { intro Hhas.
+              apply (app_D_id_bound ctx 0 f a k aa) in Hhas.
+              destruct Hhas as [Hlo Hhi].
+              change (aa < ds_k rd) in Hhi.
+              assert (HhasNf : has_agent lam_agent Nf aa).
+              { unfold has_agent. intro Hh. rewrite Hh in Hlab. discriminate Hlab. }
+              apply (app_Nf_ids aa) in HhasNf.
+              destruct HhasNf as [Hlo2 Hhi2].
+              lia. }
+            destruct (agent_label lam_agent (ds_net rd) aa) as [la | ].
+            { simpl. exfalso. apply Hno. intro H. discriminate H. }
+            { reflexivity. } }
+          assert (Hj1 : agent_label lam_agent (join (ds_net rd) Nf) aa = Some A).
+          { apply (agent_label_join_right (ds_net rd) Nf aa) in Hnone.
+            rewrite Hnone.
+            exact Hlab. }
+          exact (agent_label_join_left (join (ds_net rd) Nf) Na aa A Hj1). }
+        assert (Hnctx : ~ In (aa, 0) (P ++ ctx)).
+        { intro H.
+          apply (proj1 (in_app_split _ _ P ctx)) in H.
+          destruct H as [HqP | HqC].
+          { (* (aa, 0) in P: port-number mismatch with (a, 2) *)
+            destruct (HP _ HqP) as [a' [Hqa Hag]].
+            pose proof (f_equal (fun pr : port_ref => snd pr) Hqa) as Hsa.
+            simpl in Hsa.
+            discriminate Hsa. }
+          { (* (aa, 0) in ctx: fst aa >= ds_k rd >= k, but ctx ports have fst < k *)
+            apply Hfresh in HqC.
+            change (aa < k) in HqC.
+            assert (Hhas : has_agent lam_agent Nf aa).
+            { unfold has_agent. intro Hh. rewrite Hh in Hlab. discriminate Hlab. }
+            apply (app_Nf_ids aa) in Hhas.
+            destruct Hhas as [Hlo Hhi].
+            assert (Hge : k <= ds_k rd).
+            { exact (ds_k_ge ctx 0 f a k). }
+            lia. } }
+        assert (Hioapp : index_of (aa, 0) (P ++ ctx) = None).
+        { apply (index_of_not_In (aa, 0) (P ++ ctx)). exact Hnctx. }
+        assert (Hclapp : classify Napp (aa, 0) (P ++ ctx) = Some (PC_Abs aa)).
+        { unfold classify.
+          rewrite Hioapp.
+          simpl.
+          rewrite Hlabapp.
+          simpl.
+          reflexivity. }
+        assert (HcompL : decode_port_fuel (S (S f')) Napp (aa, 0) (P ++ ctx) =
+                 match link_partner Napp (aa, 1) with
+                 | None => None
+                 | Some pb =>
+                     match decode_port_fuel (S f') Napp pb ((aa, 2) :: P ++ ctx) with
+                     | None => None
+                     | Some b => Some (Abs b)
+                     end
+                 end).
+        { exact (decode_port_fuel_compute (S (S f')) Napp (aa, 0) (P ++ ctx)
+                 (Some (PC_Abs aa)) Hclapp). }
+        assert (HcompR : decode_port_fuel (S f') Nf (aa, 0) (P ++ ds_ctx_f rd) =
+                 match link_partner Nf (aa, 1) with
+                 | None => None
+                 | Some pb =>
+                     match decode_port_fuel f' Nf pb ((aa, 2) :: P ++ ds_ctx_f rd) with
+                     | None => None
+                     | Some b => Some (Abs b)
+                     end
+                 end).
+        { exact (decode_port_fuel_compute (S f') Nf (aa, 0) (P ++ ds_ctx_f rd)
+                 (Some (PC_Abs aa)) Hcl). }
+        destruct (link_partner Nf (aa, 1)) as [pb | ] eqn:Hlp.
+        { (* (aa, 1) linked: the partner is the same in [Napp], then the IH
+             with [P' = (aa, 2) :: P] *)
+          assert (Hlp' : link_partner Napp (aa, 1) = Some pb).
+          { apply (app_func_partner_lift (aa, 1) pb Hlp). }
+          rewrite HcompR in HRHS.
+          (* HRHS : (match decode_port_fuel f' Nf pb ((aa, 2) :: P ++ ds_ctx_f rd)
+                     *          with | None => None | Some b => Some (Abs b) end) <> None *)
+           rewrite HcompL. rewrite HcompR.
+           rewrite Hlp'.
+           simpl.
+           f_equal.
+           simpl.
+           (* goal: decode_port_fuel (S f') Napp pb ((aa, 2) :: P ++ ctx)
+                    = decode_port_fuel f' Nf pb ((aa, 2) :: P ++ ds_ctx_f rd) *)
+           assert (HP' : forall pr, In pr ((aa, 2) :: P) ->
+                      exists a, pr = (a, 2) /\ agent_label lam_agent Nf a = Some A).
+           { intros pr Hpr.
+             destruct Hpr as [Hpr0 | Hprrest].
+             { subst pr.
+               exists aa.
+               split.
+               { reflexivity. }
+               { exact Hlab. } }
+             { exact (HP _ Hprrest). } }
+           assert (Hpre : decode_port_fuel f' Nf pb ((aa, 2) :: P ++ ds_ctx_f rd) <> None).
+           { intro H.
+             rewrite H in HRHS.
+             simpl in HRHS.
+             exfalso. apply HRHS. reflexivity. }
+           pose proof (IH ((aa, 2) :: P) pb HP' Hpre) as HIHeq.
+           simpl in HIHeq.
+           rewrite HIHeq at 1.
+           reflexivity. }
+        { (* (aa, 1) free in [Nf]: RHS = None, contradicts [HRHS] *)
+          assert (H0 : decode_port_fuel (S f') Nf (aa, 0) (P ++ ds_ctx_f rd) = None).
+          { exact HcompR. }
+          rewrite H0 in HRHS. exfalso. apply HRHS. reflexivity. } }
+      { (* PC_App mm: q = (mm, 1), mm an [A]-agent of [Nf]; both sides take an
+          [App] hop to the partners of [(mm, 0)] and [(mm, 2)], then the IH
+          twice with [P] unchanged. Destructing the [Nf] partners reduces
+          [HcompR] in each branch, so the [None] branches contradict [HRHS]
+          directly. *)
+        destruct (classify_App_facts Nf q (P ++ ds_ctx_f rd) mm Hcl) as [Hq Hlab].
+        subst q.
+        assert (Hlabapp : agent_label lam_agent Napp mm = Some A).
+        { rewrite (app_agent_label mm).
+          assert (Hneq : mm <> enc_k ra).
+          { intro H.
+            assert (Hhas : has_agent lam_agent Nf mm).
+            { unfold has_agent. intro Hh. rewrite Hh in Hlab. discriminate Hlab. }
+            apply (app_Nf_ids mm) in Hhas.
+            destruct Hhas as [Hlo Hhi].
+            assert (Hge : enc_k rf <= enc_k ra).
+            { apply (enc_k_ge a (ds_ctx_a rd) (enc_k rf)). }
+            rewrite H in Hhi.
+            lia. }
+          rewrite (proj2 (Nat.eqb_neq mm (enc_k ra)) Hneq).
+          simpl.
+          assert (Hnone : agent_label lam_agent (ds_net rd) mm = None).
+          { assert (Hno : agent_label lam_agent (ds_net rd) mm <> None -> False).
+            { intro Hhas.
+              apply (app_D_id_bound ctx 0 f a k mm) in Hhas.
+              destruct Hhas as [Hlo Hhi].
+              change (mm < ds_k rd) in Hhi.
+              assert (HhasNf : has_agent lam_agent Nf mm).
+              { unfold has_agent. intro Hh. rewrite Hh in Hlab. discriminate Hlab. }
+              apply (app_Nf_ids mm) in HhasNf.
+              destruct HhasNf as [Hlo2 Hhi2].
+              lia. }
+            destruct (agent_label lam_agent (ds_net rd) mm) as [la | ].
+            { simpl. exfalso. apply Hno. intro H. discriminate H. }
+            { reflexivity. } }
+          assert (Hj1 : agent_label lam_agent (join (ds_net rd) Nf) mm = Some A).
+          { apply (agent_label_join_right (ds_net rd) Nf mm) in Hnone.
+            rewrite Hnone.
+            exact Hlab. }
+          exact (agent_label_join_left (join (ds_net rd) Nf) Na mm A Hj1). }
+        assert (Hnctx : ~ In (mm, 1) (P ++ ctx)).
+        { intro H.
+          apply (proj1 (in_app_split _ _ P ctx)) in H.
+          destruct H as [HqP | HqC].
+          { (* (mm, 1) in P: port-number mismatch with (a, 2) *)
+            destruct (HP _ HqP) as [a' [Hqa Hag']].
+            pose proof (f_equal (fun pr : port_ref => snd pr) Hqa) as Hsa.
+            simpl in Hsa.
+            discriminate Hsa. }
+          { (* (mm, 1) in ctx: fst mm >= ds_k rd >= k, but ctx ports have fst < k *)
+            apply Hfresh in HqC.
+            change (mm < k) in HqC.
+            assert (Hhas : has_agent lam_agent Nf mm).
+            { unfold has_agent. intro Hh. rewrite Hh in Hlab. discriminate Hlab. }
+            apply (app_Nf_ids mm) in Hhas.
+            destruct Hhas as [Hlo Hhi].
+            assert (Hge : k <= ds_k rd).
+            { exact (ds_k_ge ctx 0 f a k). }
+            lia. } }
+        assert (Hioapp : index_of (mm, 1) (P ++ ctx) = None).
+        { apply (index_of_not_In (mm, 1) (P ++ ctx)). exact Hnctx. }
+        assert (Hclapp : classify Napp (mm, 1) (P ++ ctx) = Some (PC_App mm)).
+        { unfold classify.
+          rewrite Hioapp.
+          simpl.
+          rewrite Hlabapp.
+          simpl.
+          reflexivity. }
+        assert (HcompL : decode_port_fuel (S (S f')) Napp (mm, 1) (P ++ ctx) =
+                 match link_partner Napp (mm, 0) with
+                 | None => None
+                 | Some pf =>
+                     match link_partner Napp (mm, 2) with
+                     | None => None
+                     | Some pa =>
+                         match decode_port_fuel (S f') Napp pf (P ++ ctx) with
+                         | None => None
+                         | Some fu =>
+                             match decode_port_fuel (S f') Napp pa (P ++ ctx) with
+                             | None => None
+                             | Some ar => Some (App fu ar)
+                             end
+                         end
+                     end
+                 end).
+        { exact (decode_port_fuel_compute (S (S f')) Napp (mm, 1) (P ++ ctx)
+                 (Some (PC_App mm)) Hclapp). }
+        assert (HcompR : decode_port_fuel (S f') Nf (mm, 1) (P ++ ds_ctx_f rd) =
+                 match link_partner Nf (mm, 0) with
+                 | None => None
+                 | Some pf =>
+                     match link_partner Nf (mm, 2) with
+                     | None => None
+                     | Some pa =>
+                         match decode_port_fuel f' Nf pf (P ++ ds_ctx_f rd) with
+                         | None => None
+                         | Some fu =>
+                             match decode_port_fuel f' Nf pa (P ++ ds_ctx_f rd) with
+                             | None => None
+                             | Some ar => Some (App fu ar)
+                             end
+                         end
+                     end
+                 end).
+        { exact (decode_port_fuel_compute (S f') Nf (mm, 1) (P ++ ds_ctx_f rd)
+                 (Some (PC_App mm)) Hcl). }
+        destruct (link_partner Nf (mm, 0)) as [pf | ] eqn:Hlpf.
+        { (* (mm, 0) linked: the partner is the same in [Napp] *)
+          assert (Hlpf' : link_partner Napp (mm, 0) = Some pf).
+          { apply (app_func_partner_lift (mm, 0) pf Hlpf). }
+          destruct (link_partner Nf (mm, 2)) as [pa | ] eqn:Hlpa.
+          { (* (mm, 2) linked: the partner is the same in [Napp]; by [HRHS] both
+               inner reads succeed, then the IH twice with [P] unchanged *)
+            assert (Hlpa' : link_partner Napp (mm, 2) = Some pa).
+            { apply (app_func_partner_lift (mm, 2) pa Hlpa). }
+            rewrite HcompL.
+            rewrite Hlpf'. rewrite Hlpa'.
+            rewrite HcompR.
+            simpl.
+             destruct (decode_port_fuel f' Nf pf (P ++ ds_ctx_f rd)) as [fu | ] eqn:Hdf.
+             { (* func decode = Some fu *)
+               destruct (decode_port_fuel f' Nf pa (P ++ ds_ctx_f rd)) as [ar | ] eqn:Hda.
+                { (* arg decode = Some ar: RHS = [Some (App fu ar)]; the IH twice
+                     (with [P] unchanged) gives the LHS *)
+                  assert (Hpre1 : decode_port_fuel f' Nf pf (P ++ ds_ctx_f rd) <> None).
+                  { intro H. rewrite Hdf in H. discriminate H. }
+                  pose proof (IH P pf HP Hpre1) as HIHeq.
+                  assert (Hlhs : decode_port_fuel (S f') Napp pf (P ++ ctx) = Some fu).
+                  { rewrite HIHeq. rewrite Hdf. reflexivity. }
+                   setoid_rewrite Hlhs. simpl.
+                  assert (Hpre2 : decode_port_fuel f' Nf pa (P ++ ds_ctx_f rd) <> None).
+                  { intro H. rewrite Hda in H. discriminate H. }
+                  pose proof (IH P pa HP Hpre2) as HIHeq2.
+                  assert (Hlhs2 : decode_port_fuel (S f') Napp pa (P ++ ctx) = Some ar).
+                  { rewrite HIHeq2. rewrite Hda. reflexivity. }
+                   setoid_rewrite Hlhs2. simpl.
+                  reflexivity. }
+               { (* arg decode = None: RHS = None, contradicts [HRHS] *)
+                 assert (H0 : decode_port_fuel (S f') Nf (mm, 1) (P ++ ds_ctx_f rd) = None).
+                 { rewrite (decode_port_fuel_compute (S f') Nf (mm, 1) (P ++ ds_ctx_f rd)
+                          (Some (PC_App mm)) Hcl).
+                   simpl.
+                   rewrite Hlpf. simpl.
+                   rewrite Hlpa. simpl.
+                   rewrite Hdf. simpl.
+                   rewrite Hda. simpl.
+                   reflexivity. }
+                 rewrite H0 in HRHS. exfalso. apply HRHS. reflexivity. }
+             }
+             { (* func decode = None: RHS = None, contradicts [HRHS] *)
+               assert (H0 : decode_port_fuel (S f') Nf (mm, 1) (P ++ ds_ctx_f rd) = None).
+               { rewrite (decode_port_fuel_compute (S f') Nf (mm, 1) (P ++ ds_ctx_f rd)
+                        (Some (PC_App mm)) Hcl).
+                 simpl.
+                 rewrite Hlpf. simpl.
+                 rewrite Hlpa. simpl.
+                 rewrite Hdf. simpl.
+                 reflexivity. }
+               rewrite H0 in HRHS. exfalso. apply HRHS. reflexivity. }
+           }
+          { (* (mm, 2) free in [Nf]: RHS = None, contradicts [HRHS] *)
+            assert (H0 : decode_port_fuel (S f') Nf (mm, 1) (P ++ ds_ctx_f rd) = None).
+            { rewrite (decode_port_fuel_compute (S f') Nf (mm, 1) (P ++ ds_ctx_f rd)
+                     (Some (PC_App mm)) Hcl).
+              simpl.
+              rewrite Hlpf. simpl.
+              rewrite Hlpa. simpl.
+              reflexivity. }
+            rewrite H0 in HRHS. exfalso. apply HRHS. reflexivity. }
+        }
+        { (* (mm, 0) free in [Nf]: RHS = None, contradicts [HRHS] *)
+          assert (H0 : decode_port_fuel (S f') Nf (mm, 1) (P ++ ds_ctx_f rd) = None).
+          { rewrite (decode_port_fuel_compute (S f') Nf (mm, 1) (P ++ ds_ctx_f rd)
+                   (Some (PC_App mm)) Hcl).
+            simpl.
+            rewrite Hlpf. simpl.
+            reflexivity. }
+          rewrite H0 in HRHS. exfalso. apply HRHS. reflexivity. }
+       }
+      { (* PC_Dup dd: both sides take a [D] hop, then the IH with the same [P] *)
+        destruct (classify_Dup_facts Nf q (P ++ ds_ctx_f rd) dd Hcl) as [Hq Hlab].
+        (* Hq : q = (dd, 1) \/ q = (dd, 2); Hlab : agent_label lam_agent Nf dd = Some D *)
+        assert (Hlabapp : agent_label lam_agent Napp dd = Some D).
+        { rewrite (app_agent_label dd).
+          assert (Hneq : dd <> enc_k ra).
+          { intro H.
+            assert (Hhas : has_agent lam_agent Nf dd).
+            { unfold has_agent. intro Hh. rewrite Hh in Hlab. discriminate Hlab. }
+            apply (app_Nf_ids dd) in Hhas.
+            destruct Hhas as [Hlo Hhi].
+            assert (Hge : enc_k rf <= enc_k ra).
+            { apply (enc_k_ge a (ds_ctx_a rd) (enc_k rf)). }
+            rewrite H in Hhi.
+            lia. }
+          rewrite (proj2 (Nat.eqb_neq dd (enc_k ra)) Hneq).
+          simpl.
+          (* [dd] is a [D]-agent of [Nf], whose ids lie in [[ds_k rd .. enc_k rf)),
+             disjoint from the [D]-net ids [[k .. ds_k rd)]; hence [dd] is
+             absent from [ds_net rd]. *)
+          assert (Hnone : agent_label lam_agent (ds_net rd) dd = None).
+          { assert (Hno : agent_label lam_agent (ds_net rd) dd <> None -> False).
+            { intro Hhas.
+              apply (app_D_id_bound ctx 0 f a k dd) in Hhas.
+              destruct Hhas as [Hlo Hhi].
+              change (dd < ds_k rd) in Hhi.
+              assert (HhasNf : has_agent lam_agent Nf dd).
+              { unfold has_agent. intro Hh. rewrite Hh in Hlab. discriminate Hlab. }
+              apply (app_Nf_ids dd) in HhasNf.
+              destruct HhasNf as [Hlo2 Hhi2].
+              lia. }
+            destruct (agent_label lam_agent (ds_net rd) dd) as [la | ].
+            { simpl. exfalso. apply Hno. intro H. discriminate H. }
+            { reflexivity. } }
+          assert (Hj1 : agent_label lam_agent (join (ds_net rd) Nf) dd = Some D).
+          { apply (agent_label_join_right (ds_net rd) Nf dd) in Hnone.
+            rewrite Hnone.
+            exact Hlab. }
+          exact (agent_label_join_left (join (ds_net rd) Nf) Na dd D Hj1). }
+        assert (Hnctx : ~ In q (P ++ ctx)).
+        { intro H.
+          apply (proj1 (in_app_split _ _ P ctx)) in H.
+          destruct H as [HqP | HqC].
+          { (* q in P *)
+            destruct Hq as [Hq1 | Hq2].
+            { (* q = (dd, 1): port-number mismatch with (aa, 2) *)
+              destruct (HP _ HqP) as [aa [Hqa Hag]].
+              pose proof (f_equal (fun pr : port_ref => snd pr) Hqa) as Hsa.
+              simpl in Hsa.
+              pose proof (f_equal (fun pr : port_ref => snd pr) Hq1) as Hs1.
+              simpl in Hs1.
+              rewrite Hs1 in Hsa.
+              exfalso. lia. }
+            { (* q = (dd, 2): aa = dd, but aa is an [A] agent and dd a [D] agent *)
+              destruct (HP _ HqP) as [aa [Hqa Hag]].
+              pose proof (f_equal (fun pr : port_ref => fst pr) Hqa) as Hfa.
+              simpl in Hfa.
+              pose proof (f_equal (fun pr : port_ref => fst pr) Hq2) as Hf2.
+              simpl in Hf2.
+              rewrite Hf2 in Hfa.
+              subst aa.
+              rewrite Hlab in Hag.
+              discriminate Hag. } }
+          { (* q in ctx: fst q = dd >= ds_k rd >= k, but ctx ports have fst < k *)
+            destruct Hq as [Hq1 | Hq2].
+            { apply Hfresh in HqC.
+              pose proof (f_equal (fun pr : port_ref => fst pr) Hq1) as Hf1.
+              simpl in Hf1.
+              rewrite Hf1 in HqC.
+              assert (Hhas : has_agent lam_agent Nf dd).
+              { unfold has_agent. intro Hh. rewrite Hh in Hlab. discriminate Hlab. }
+              apply (app_Nf_ids dd) in Hhas.
+              destruct Hhas as [Hlo Hhi].
+              assert (Hge : k <= ds_k rd).
+              { exact (ds_k_ge ctx 0 f a k). }
+              lia. }
+            { apply Hfresh in HqC.
+              pose proof (f_equal (fun pr : port_ref => fst pr) Hq2) as Hf2.
+              simpl in Hf2.
+              rewrite Hf2 in HqC.
+              assert (Hhas : has_agent lam_agent Nf dd).
+              { unfold has_agent. intro Hh. rewrite Hh in Hlab. discriminate Hlab. }
+              apply (app_Nf_ids dd) in Hhas.
+              destruct Hhas as [Hlo Hhi].
+              assert (Hge : k <= ds_k rd).
+              { exact (ds_k_ge ctx 0 f a k). }
+              lia. } } }
+        assert (Hioapp : index_of q (P ++ ctx) = None).
+        { apply (index_of_not_In q (P ++ ctx)). exact Hnctx. }
+        assert (Hclapp : classify Napp q (P ++ ctx) = Some (PC_Dup dd)).
+        { unfold classify.
+          rewrite Hioapp.
+          destruct Hq as [Hq1 | Hq2].
+          { (* q = (dd, 1) *)
+            rewrite Hq1.
+            simpl.
+            rewrite Hlabapp.
+            simpl.
+            reflexivity. }
+          { (* q = (dd, 2) *)
+            rewrite Hq2.
+            simpl.
+            rewrite Hlabapp.
+            simpl.
+            reflexivity. } }
+        assert (HcompL : decode_port_fuel (S (S f')) Napp q (P ++ ctx) =
+                 match link_partner Napp (dd, 0) with
+                 | None => None
+                 | Some pd => decode_port_fuel (S f') Napp pd (P ++ ctx)
+                 end).
+        { exact (decode_port_fuel_compute (S (S f')) Napp q (P ++ ctx)
+                 (Some (PC_Dup dd)) Hclapp). }
+        assert (HcompR : decode_port_fuel (S f') Nf q (P ++ ds_ctx_f rd) =
+                 match link_partner Nf (dd, 0) with
+                 | None => None
+                 | Some pd => decode_port_fuel f' Nf pd (P ++ ds_ctx_f rd)
+                 end).
+        { exact (decode_port_fuel_compute (S f') Nf q (P ++ ds_ctx_f rd)
+                 (Some (PC_Dup dd)) Hcl). }
+        destruct (link_partner Nf (dd, 0)) as [pd | ] eqn:Hlp.
+        { (* (dd, 0) linked: the partner is the same in [Napp], then the IH *)
+          assert (Hlp' : link_partner Napp (dd, 0) = Some pd).
+          { apply (app_func_partner_lift (dd, 0) pd Hlp). }
+          rewrite HcompR in HRHS.
+          (* HRHS : decode_port_fuel f' Nf pd (P ++ ds_ctx_f rd) <> None *)
+          transitivity (decode_port_fuel (S f') Napp pd (P ++ ctx)).
+          { (* LHS = decode_port_fuel (S f') Napp pd (P ++ ctx) *)
+            rewrite HcompL. rewrite Hlp'. simpl. reflexivity. }
+          { (* decode_port_fuel (S f') Napp pd (P ++ ctx) = RHS *)
+            rewrite (IH P pd HP HRHS).
+            rewrite <- HcompR.
+            reflexivity. } }
+        { (* (dd, 0) free in [Nf]: RHS = None, contradicts [HRHS] *)
+          assert (H0 : decode_port_fuel (S f') Nf q (P ++ ds_ctx_f rd) = None).
+          { exact HcompR. }
+          rewrite H0 in HRHS. exfalso. apply HRHS. reflexivity. } }
+    }
+    { (* classify = None: RHS = None, contradicts [HRHS] *)
+      assert (H0 : decode_port_fuel (S f') Nf q (P ++ ds_ctx_f rd) = None).
+      { exact (decode_port_fuel_compute (S f') Nf q (P ++ ds_ctx_f rd)
+               None Hcl). }
+      rewrite H0 in HRHS. exfalso. apply HRHS. reflexivity. }
+Qed.
+
 End AppLocality.
