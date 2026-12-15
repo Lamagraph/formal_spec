@@ -5238,6 +5238,102 @@ End MakeController.
         (st, Ctrl.PA.Rp.step resp_prev resp_in).
     Proof. reflexivity. Qed.
 
+    (** [pa_aux_size_one_step]: the size carried in the alloc-protocol aux is
+        preserved through one [pstep]. [Rq.step] is the identity (CheckReady /
+        Request / Wait); [Rq.consume] preserves the size in every case (Done).
+        Stated for a single step so the [alloc_traj] fixpoint is never
+        destructed (only expanded one level by [alloc_traj_S]). *)
+    Lemma pa_aux_size_one_step (ast : Ctrl.PA.state) (alloc : Alloc.t) :
+      (match pa_aux ast with
+       | Waiting1 sz => sz = 1
+       | Waiting2 (_, sz) => sz = 1
+       | Ready _ => True
+       end) ->
+      (match pa_aux (fst (Ctrl.PA.pstep ast alloc)) with
+       | Waiting1 sz => sz = 1
+       | Waiting2 (_, sz) => sz = 1
+       | Ready _ => True
+       end).
+    Proof.
+      intro Hsz.
+      destruct ast as [[ph aux] snap].
+      destruct ph.
+      * (* CheckReady: Rq.step = identity, new aux = aux. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        exact Hsz.
+      * (* Request: Rq.step = identity, new aux = aux. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        exact Hsz.
+      * (* Wait: Rq.step = identity, new aux = aux. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        exact Hsz.
+      * (* Done: Rq.consume preserves the size. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        destruct aux as [n_sz | a1_n_sz | a1_n2_sz].
+        - (* Waiting1 n_sz: consume -> Waiting2 (a1, n_sz) [AOk] / Waiting1 n_sz [AOom, None]. *)
+          cbn in Hsz.
+          cbn.
+          destruct (Ctrl.PA.Rp.out alloc (Some n_sz)) as [resp |].
+          + destruct resp as [a1 |].
+            cbn. trivial.
+            cbn. exact Hsz.
+          + cbn. exact Hsz.
+        - (* Waiting2 (a1, n_sz): consume -> Ready (a1, n_sz) [AOk] / Waiting2 (a1, n_sz) [AOom, None]. *)
+          destruct a1_n_sz as [a1 n_sz].
+          cbn in Hsz.
+          cbn.
+          destruct (Ctrl.PA.Rp.out alloc (Some n_sz)) as [resp |].
+          + destruct resp as [a1' |].
+            cbn. trivial.
+            cbn. exact Hsz.
+          + cbn. exact Hsz.
+        - (* Ready: consume -> Ready (a1, n_sz) (size irrelevant). Destruct
+            the pair so [Ready (a1, n)] is a literal and [Rq.consume] reduces
+            (a variable pair would generate a stuck let-pair). *)
+          destruct a1_n2_sz as [a1 n].
+          cbn.
+          destruct (Ctrl.PA.Rp.out alloc None) as [resp |].
+          + cbn. trivial.
+          + cbn. trivial.
+    Qed.
+
+    (** [pa_aux_always_one]: if the initial aux is [Waiting1 1], the size in
+        the aux is always 1 along any [alloc_traj] trajectory (whenever the aux
+        is [Waiting1] or [Waiting2]). Built by induction on the step count,
+        applying [pa_aux_size_one_step] at each step (so the [alloc_traj]
+        fixpoint is never destructed, only expanded one level by
+        [alloc_traj_S]). *)
+    Lemma pa_aux_always_one (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (n : nat) :
+      pa_aux ast0 = Waiting1 1 ->
+      forall k, k <= n ->
+        (match pa_aux (fst (alloc_traj ast0 alloc0 k)) with
+         | Waiting1 sz => sz = 1
+         | Waiting2 (_, sz) => sz = 1
+         | Ready _ => True
+         end).
+    Proof.
+      intro Haux0.
+      intros k Hk.
+      induction k as [| k' IHk]; intros.
+      - (* k = 0: the aux is the initial aux = Waiting1 1. *)
+        assert (Htraj0 : alloc_traj ast0 alloc0 0 = (ast0, alloc0)). { reflexivity. }
+        rewrite Htraj0.
+        assert (Hfst : fst (ast0, alloc0) = ast0). { reflexivity. }
+        rewrite Hfst.
+        rewrite Haux0.
+        cbn.
+        reflexivity.
+      - (* k = S k': apply the one-step size-preservation fact. *)
+        assert (Hk'le : k' <= n). { lia. }
+        rewrite (alloc_traj_S ast0 alloc0 k').
+        cbn.
+        repeat (rewrite let_pair_eq).
+        cbn.
+        apply (pa_aux_size_one_step (fst (alloc_traj ast0 alloc0 k'))
+                                       (snd (alloc_traj ast0 alloc0 k'))).
+        exact (IHk Hk'le).
+    Qed.
+
     (** [alloc_traj_from_checkready]: [alloc_traj] from the [CheckReady] entry
         phase (with a pending request and an idle allocator) is [PA.PQ] (which
         starts in [Request]) shifted by one step, at the post-[CheckReady]
