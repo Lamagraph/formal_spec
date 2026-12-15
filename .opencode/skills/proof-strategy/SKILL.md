@@ -14,10 +14,11 @@ formats, and worktree isolation.
 
 ## When to use
 
-Any subtask whose **Tests** section introduces a proof runs this protocol —
-regardless of expected size. The statement-audit lens makes the structure
-phase cheap insurance: a wrong statement is caught before proof effort is
-spent. Pure-definition subtasks without proofs do not run it.
+Any proof-bearing subtask (definition: the proof-phase exception in the
+`subtask-loop` Execution Model) runs this protocol — regardless of expected
+size (pure-definition subtasks without proofs do not). The statement-audit
+lens makes the structure phase cheap insurance: a wrong statement is caught
+before proof effort is spent.
 
 Per the proof-phase exception in the `subtask-loop` Execution Model, the
 **parent executes the subtask cycle directly** for proof-bearing subtasks
@@ -38,18 +39,19 @@ Prove step.
   reports, integrates (squash-merge), commits on the feature branch,
   escalates blocks.
 
-Every spawned subagent follows the `subtask-loop` execution model: fresh,
-depth 1 (analysts and workers never spawn subagents of their own), and the
-parent remains the sole interface to the user. The parallelism here is the
-sanctioned exception to the Sequential rule (see the `subtask-loop`
-Execution Model).
+Every spawned subagent follows the `subtask-loop` execution model (fresh,
+depth 1, parent as sole interface to the user); the parallelism here is the
+sanctioned exception to its Sequential rule.
 
 ## Phase 1 — Structure (4 parallel analysts)
 
 The parent spawns 4 analysts **in parallel**. Each prompt is self-contained
 (subtask spec, the exact statement(s) to prove, the accumulated context
-digest, proof aids — composed per the `subtask-loop` parent duties) plus one
-**lens**. The four lenses are defined once here and reused in Phase 3:
+digest, proof aids — content per the `subtask-loop` parent duties) plus one
+**lens**, and the instruction to load **this** skill and follow the Analyst
+role — not the `subtask-loop` cycle (whose template would drag in Depth 1
+and the full implement/commit/mark-done cycle). The four lenses are defined
+once here and reused in Phase 3:
 
 1. **Infrastructure** — what already exists (lemmas, definitions, invariants,
    tactics, Stdlib material) and how to build on it.
@@ -107,7 +109,9 @@ If the structure splits into **independent subgoals** (disjoint lemmas, no
 mutual dependency), the parent spawns **up to 4 workers in parallel**, one
 per independent group. Each worker gets a detailed guide: its worktree path,
 the assigned lemmas with statements and strategies from the Proof Plan, the
-context digest, and proof aids.
+context digest, proof aids, and the instruction to follow the Worker protocol
+of this skill — not the `subtask-loop` cycle (in particular: never touch plan
+files, never commit on the feature branch).
 
 **Worker protocol:**
 
@@ -196,7 +200,5 @@ protocol. This skill defines no new persistence format.
 - Execution model, report discipline, Blocked protocol, and "done" criteria:
   the `subtask-loop` skill.
 - Commit format and merge procedure: the `git-workflow` skill.
-- The Proof Plan lives in `tasks/detailed_plan.md` — never in a separate
-  file.
-- Raw analyst reports are ephemeral scratch (untracked, never mirrored) —
-  they exist to prevent in-session loss, not as a record.
+- The Proof Plan and raw analyst reports: location and persistence rules per
+  the `tasks/` README.

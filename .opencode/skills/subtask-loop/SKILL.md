@@ -11,22 +11,23 @@ self-contained cycle — by a **fresh subagent**, not by the parent inline.
 ## Execution Model
 
 Every subtask — including doc-only ones — is executed by a **fresh
-subagent** spawned by the parent (main) agent.
+subagent** spawned by the parent (main) agent, except proof-bearing
+subtasks, which the parent executes directly (proof-phase exception below).
 
 Rules:
 
 - **Sequential.** One subagent at a time. Start S(n+1) only after S(n)'s
-  subagent has finished and its report has been verified. No concurrency.
+  subagent has finished and its report has been verified. No concurrency
+  between subtasks (within a proof phase: the exception below).
 - **Fresh.** Every subtask gets a new subagent. Never continue or reuse a
   previous child session.
 - **Depth 1.** A subtask subagent must not spawn subagents of its own. No
-  tree-like structure, no parallelism.
+  tree-like structure. (The proof-phase exception below suspends this for
+  the parent's analysts/workers.)
 - **Proof-phase exception.** A proof-bearing subtask (one whose Tests section
   introduces a proof) is executed by the **parent directly**, using the
   `proof-strategy` protocol: the parent runs the cycle steps itself and, for
-  the Prove step, spawns parallel read-only analysts (structure phase),
-  parallel worktree-isolated workers (independent proof parts), and — on
-  systematic struggle — parallel global-analysis analysts. Fresh and Depth 1
+  the Prove step, spawns the protocol's parallel subagents. Fresh and Depth 1
   still hold for every spawned subagent (analysts and workers never spawn
   subagents); Sequential is suspended only within the proof phase.
 - **The parent is the sole interface to the user.** A subagent that needs a
@@ -41,7 +42,9 @@ the full gate (rocqchk + `@doc`) remains task-level (parent).
 
 ### Parent duties (per subtask)
 
-1. Take the next subtask from `tasks/detailed_plan.md`.
+1. Take the next subtask from `tasks/detailed_plan.md`. If it is
+   proof-bearing (see the proof-phase exception), execute the cycle directly
+   — do not spawn a child; steps 2–5 below apply to non-proof subtasks.
 2. Compose a **self-contained prompt** containing:
    - the subtask's full spec (Code/Tests/Docs/Spec) from the plan;
    - task context: issue number, feature branch, commit convention
@@ -119,11 +122,12 @@ references in `AGENTS.md` (References).
 Complete the proofs and add the QuickChick / extraction tests specified in the
 subtask's **Tests** section.
 
-**Proof-bearing subtasks run the `proof-strategy` protocol.** Load the
-`proof-strategy` skill: 4 parallel analysts propose the structure, the parent
-synthesizes the Proof Plan into `tasks/detailed_plan.md`, and up to 4 parallel
-worktree-isolated workers prove independent parts. coqtop remains the inner
-loop for analysts and workers.
+**Proof-bearing subtasks run the `proof-strategy` protocol — parent-executed**
+(Execution Model, proof-phase exception). Load the `proof-strategy` skill. A
+child that finds itself executing a proof-bearing subtask does **not** attempt
+the protocol (Depth 1 forbids it from spawning subagents) — it stops and
+reports to the parent, which takes over. coqtop remains the inner loop for
+analysts and workers.
 
 **Working method — the coqtop loop, not the build loop.** Load the `coqtop`
 skill. Develop proofs in coqtop (lemma statement in the file, proof open,
@@ -254,9 +258,7 @@ Example for subtask S1:
 
 ## Multi-Subtask Discipline
 
-Subtasks are executed **strictly sequentially** per the Execution Model: one
-fresh subagent per subtask, S(n+1) starting only after S(n)'s report has been
-verified. Within a subtask:
+Subtasks are executed per the Execution Model. Within a subtask:
 
 1. Complete all cycle steps (Implement → Prove/Test → Docs → Pre-Commit Check
    → Quality → Commit → Mark Done → Report) before the subagent ends.
@@ -295,10 +297,9 @@ The subagent (child):
 The parent:
 
 5. If the block is proof-related, first runs the **global-analysis phase** of
-   the `proof-strategy` skill (up to 4 analysts on the stuck goal) and acts
-   on its verdict: revise the Proof Plan and re-dispatch workers when the
-   statement and settings are sound; escalate to the user only when the
-   verdict is statement-incorrect or settings-inconsistent.
+   the `proof-strategy` skill and acts on its verdict per that skill's
+   verdict table (revise the Proof Plan and re-dispatch workers, or escalate
+   to the user).
 6. Before asking, consults the references in `AGENTS.md` (References) for
    candidate resolutions (a tactic, a standard-library lemma, library
    support) and relays the report to the user with those concrete options
