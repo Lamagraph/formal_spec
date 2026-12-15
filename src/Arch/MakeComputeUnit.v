@@ -7763,6 +7763,470 @@ End MakeController.
           cbn in Hdone; exfalso; apply Hdone.
     Qed.
 
+    (** [alloc2_progress]: from a well-configured [CtlAlloc2] entry state whose
+        proto is the carried alloc protocol [ast0] (aux [Waiting2 (a1, 1)],
+        phase [CheckReady]), the composite machine reaches [CtlReduce] within
+        [PA.Rp.cycle_bound (PA.Rp.step (cu_alloc s) None) (Some 1) + 3] steps.
+        Clone of [free2_progress] (GAP F: the carried proto's alloc0 is frozen
+        at the previous phase's entry while [cu_alloc s] has advanced) for the
+        Alloc protocol, with the OOM guard: the alloc response must be [AOk]
+        (not [AOom]) for the aux to advance to [Ready], established via
+        [alloc_out_correct_on_traj] + [idle_preserves_alloc] + the CtlAlloc2
+        [a1ok] conjunct. *)
+    Lemma alloc2_progress (s : t) (ast0 : Ctrl.PA.state) (a1 : nat) :
+      well_configured s ->
+      Ctrl.cu_ctl s = CtlAlloc2 ->
+      Ctrl.cu_proto s = Ctrl.PLAlloc ast0 ->
+      pa_aux ast0 = Waiting2 (a1, 1) ->
+      fst (fst ast0) = Ctrl.PA.CheckReady ->
+      exists n,
+        n <= Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some 1) + 3
+        /\ Ctrl.cu_ctl (iter step n s) = CtlReduce.
+    Proof.
+      intros Hwc Hctl Hproto Haux0 Hphase.
+      (* Extract the quiescence facts from well_configured (CtlAlloc2 case: 6 conjuncts). *)
+      unfold well_configured in Hwc.
+      rewrite Hctl in Hwc.
+      cbn in Hwc.
+      destruct Hwc as [Hidle [Hidle2 [Hidle_free [Ha1ok [Hbusy Hpd]]]]].
+      (* The alloc request. *)
+      assert (Hreq : Ctrl.PA.Rq.req (Waiting2 (a1, 1)) = Some 1).
+      { cbn. reflexivity. }
+      (* pprogress: the protocol reaches Done within the bound (c is the FIRST Done). *)
+      pose proof (Ctrl.PA.pprogress (Waiting2 (a1, 1)) (snd ast0)
+                 (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) 1 Hreq Hidle2) as Hprog.
+      destruct Hprog as [c [Hcb [Hdone [Hcpos [Hconn [Hph_c' Hfirst]]]]]].
+      set (P := fun j : nat => pa_is_ready (fst (alloc_traj ast0 (Ctrl.cu_alloc s) j))).
+      (* P 0 = false: the aux is Waiting2 at step 0 (progress 1 < 2). *)
+      assert (H0 : P 0 = false).
+      { unfold P.
+        assert (Hbase : alloc_traj ast0 (Ctrl.cu_alloc s) 0 = (ast0, Ctrl.cu_alloc s)).
+        { reflexivity. }
+        rewrite Hbase.
+        assert (Hfst : fst (ast0, Ctrl.cu_alloc s) = ast0).
+        { reflexivity. }
+        rewrite Hfst.
+        unfold pa_is_ready.
+        rewrite Haux0.
+        cbn.
+        reflexivity. }
+      (* Monotonicity: the aux, once ready, stays ready along alloc_traj. *)
+      assert (Hmono : forall k, P k = true -> P (S k) = true).
+      { intros k Hpk.
+        unfold P.
+        rewrite (alloc_traj_S ast0 (Ctrl.cu_alloc s) k).
+        repeat (rewrite let_pair_eq).
+        cbn.
+        apply pa_is_ready_mono.
+        exact Hpk. }
+      (* c > 0 (PQ 0 is Request, not Done) + expand PQ … c via PQ_S. *)
+      destruct c as [| c'].
+      * (* c = 0: PQ … 0 is in the Request phase, not Done. Contradiction. *)
+        cbn in Hdone.
+        exfalso.
+        apply Hdone.
+      * (* c = S c'. *)
+        set (live0 := Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None).
+        set (f := fun s' : Alloc.t => Ctrl.PA.Rp.step s' (Some 1)).
+        change (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) with live0 in Hdone.
+        set (live_c := iter f (S c') live0).
+        pose proof (PA_PQ_S (Waiting2 (a1, 1)) (snd ast0) live0 c') as Hexp.
+        unfold Ctrl.PA.is_done_at in Hdone.
+        rewrite Hexp in Hdone.
+        repeat (rewrite let_pair_eq in Hdone).
+        destruct (Ctrl.PA.PQ (Waiting2 (a1, 1)) (snd ast0) live0 c')
+          as [state_c' live_prev] eqn:Hdestr.
+        destruct state_c' as [ph_rq alloc_c].
+        destruct ph_rq as [ph rq_c].
+        (* Hlive: the live allocator at step c' is the held-request iter trajectory. *)
+        assert (Hlive : live_prev = iter f c' live0).
+        { assert (Hsub' : S c' - 1 = c').
+          { cbn. rewrite Nat.sub_0_r. reflexivity. }
+          rewrite Hsub' in Hconn.
+          change (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) with live0 in Hconn.
+          assert (Hsnd : snd (Ctrl.PA.PQ (Waiting2 (a1, 1)) (snd ast0) live0 c') = live_prev).
+          { rewrite Hdestr. simpl. reflexivity. }
+          rewrite Hsnd in Hconn.
+          exact Hconn. }
+        (* G5 fix: the aux at PQ c' is the initial aux (no Done before c'). *)
+        assert (Hprem : forall c'', c'' < c' -> ~ Ctrl.PA.is_done_at (Waiting2 (a1, 1)) (snd ast0) live0 c'').
+        { intros c'' Hlt.
+          apply Hfirst.
+          lia. }
+        pose proof (pa_pq_no_done_before_impl_initial_aux (Waiting2 (a1, 1)) (snd ast0) live0 c' Hprem) as Haux_init.
+        assert (Hrq_c : rq_c = snd (fst (fst (Ctrl.PA.PQ (Waiting2 (a1, 1)) (snd ast0) live0 c')))).
+        { rewrite Hdestr. cbn. reflexivity. }
+        rewrite <- Hrq_c in Haux_init.
+        (* Haux_init : rq_c = Waiting2 (a1, 1). *)
+        destruct ph as [ | | | ].
+        + (* CheckReady: pstep goes to Request/CheckReady, never Done. Contradiction. *)
+          unfold Ctrl.PA.pstep in Hdone.
+          cbn in Hdone.
+          exfalso.
+          assert (Hcr : match (if (match Ctrl.PA.Rq.req rq_c with Some _ => true | None => false end && negb (Ctrl.PA.Rp.in_flight live_prev)) then Ctrl.PA.Request else Ctrl.PA.CheckReady) with Ctrl.PA.Done => True | _ => False end = False).
+          { destruct (Ctrl.PA.Rq.req rq_c).
+            - destruct (Ctrl.PA.Rp.in_flight live_prev).
+              + cbn. reflexivity.
+              + cbn. reflexivity.
+            - cbn. reflexivity. }
+          rewrite Hcr in Hdone. apply Hdone.
+        + (* Request: pstep goes to Done iff the response is available. *)
+          subst rq_c.
+          unfold Ctrl.PA.pstep in Hdone.
+          cbn in Hdone.
+          (* Hout_prev: the response is available at step c'. *)
+          assert (Hout_prev : exists r, Ctrl.PA.Rp.out live_prev (Some 1) = Some r).
+          { destruct (Ctrl.PA.Rp.out live_prev (Some 1)) as [r' | ] eqn:Hout.
+            - eexists r'. reflexivity.
+            - exfalso. cbn in Hdone. exact Hdone. }
+          destruct Hout_prev as [r_prev Hr_prev].
+          (* C: response available at step S c' (by stability from c'). *)
+          assert (Hout_c : Ctrl.PA.Rp.out (iter f (S c') live0) (Some 1) = Some r_prev).
+          { unfold Ctrl.PA.Rp.out in Hr_prev.
+            rewrite Hlive in Hr_prev.
+            change (iter f c' live0) with
+                   (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0) in Hr_prev.
+            assert (Hle : c' <= S c'). { lia. }
+            pose proof (Alloc.stable_alloc live0 (Some 1) None c' (S c') Hle) as Hstable.
+            destruct (Alloc.alloc_out (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0) (Some 1) None) as [r | ] eqn:Hout0.
+            + (* Some r: the response is available at c'; by stability it is at S c'. *)
+              cbn in Hstable.
+              unfold Ctrl.PA.Rp.out.
+              change (iter f (S c') live0) with
+                     (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) (S c') live0).
+              assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+                       iter f (S n') a = iter f n' (f a)).
+              { intros. reflexivity. }
+              rewrite (iter_S _ (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0).
+              rewrite Hstable.
+              exact Hr_prev.
+            + (* None: contradicts Hr_prev (the response is Some r_prev at c'). *)
+              exfalso.
+              discriminate Hr_prev. }
+          (* OOM GUARD: the response is AOk (not AOom). Use alloc_out_correct_on_traj
+             + idle_preserves_alloc + the CtlAlloc2 a1ok conjunct. *)
+          assert (Hoom : r_prev <> Allocator.AOom).
+          { assert (Hcorr : r_prev = snd (Alloc.alloc live0 1)).
+            { apply (Ctrl.PA.Rp.alloc_out_correct_on_traj live0 1 (S c') r_prev).
+              change (iter (fun s' : Alloc.t => Ctrl.PA.Rp.step s' (Some 1)) (S c') live0) with (iter f (S c') live0).
+              exact Hout_c. }
+            pose proof (Alloc.idle_preserves_alloc (Ctrl.cu_alloc s) 1 Hidle Hidle_free) as Hipa.
+            change (Alloc.step (Ctrl.cu_alloc s) None None) with live0 in Hipa.
+            rewrite Hipa in Hcorr.
+            intro Hoom0.
+            rewrite Hcorr in Hoom0.
+            apply Ha1ok.
+            exact Hoom0. }
+          (* F: aux ready at PQ (c+1). The aux at PQ … c is Waiting2 (a1, 1),
+             so the Done->CheckReady pstep consumes AOk and sets the aux to
+             Ready. (The OOM guard Hoom ensures the response is AOk, not AOom.) *)
+          assert (Haux_loaded : pa_is_ready (fst (Ctrl.PA.PQ (Waiting2 (a1, 1)) (snd ast0)
+                                                            live0 ((S c') + 1))) = true).
+          { unfold pa_is_ready.
+            rewrite (Nat.add_1_r (S c')).
+            pose proof (PA_PQ_S (Waiting2 (a1, 1)) (snd ast0) live0 (S c')) as Hexp2.
+            rewrite Hexp2.
+            repeat (rewrite let_pair_eq).
+            rewrite Hexp.
+            repeat (rewrite let_pair_eq).
+            unfold Ctrl.PA.pstep.
+            cbn.
+            rewrite Hr_prev.
+            cbn.
+            assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+                     iter f (S n') a = iter f n' (f a)).
+            { intros. reflexivity. }
+            assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
+                     iter h k (h a) = h (iter h k a)).
+            { intros A h k a. revert a. induction k; intros a; cbn; auto. }
+            assert (HliveS : Ctrl.PA.Rp.step live_prev (Some 1) = iter f (S c') live0).
+            { change (Ctrl.PA.Rp.step live_prev (Some 1)) with (f live_prev).
+              rewrite Hlive.
+              rewrite (iter_S _ f c' live0).
+              rewrite (iter_comm _ f c' live0).
+              reflexivity. }
+            rewrite HliveS.
+            rewrite Hout_c.
+            cbn.
+            destruct r_prev as [a2 | ].
+            - (* r_prev = AOk a2: consume = Ready (a1, 1), progress 2. *)
+              cbn. reflexivity.
+            - (* r_prev = AOom: contradicts Hoom. *)
+              exfalso.
+              apply Hoom.
+              reflexivity. }
+          (* G: P (c+2) = true. *)
+          assert (Hloaded : P ((S c') + 2) = true).
+          { unfold P.
+            assert (Hcnt : (S c') + 2 = S ((S c') + 1)). { lia. }
+            rewrite Hcnt.
+            (* Decompose ast0 into components, then rewrite phase + aux. *)
+            assert (Hdecomp : ast0 = (fst (fst ast0), snd (fst ast0), snd ast0)).
+            { destruct ast0 as [ph_rq a0].
+              destruct ph_rq as [ph rq].
+              reflexivity. }
+            rewrite Hdecomp.
+            rewrite Hphase.
+            change (snd (fst ast0)) with (pa_aux ast0).
+            rewrite Haux0.
+            pose proof (alloc_traj_from_checkready2 ((a1, 1)) (snd ast0)
+                     (Ctrl.cu_alloc s) ((S c') + 1) Hreq Hidle) as Htraj.
+            change (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) with live0 in Htraj.
+            rewrite <- Htraj in Haux_loaded.
+            exact Haux_loaded. }
+          (* Tail: first_true, alloc2_stay_when_waiting2, step_alloc2_eval, bound. *)
+          pose proof (first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst_t.
+          destruct Hfirst_t as [m [Hm [Hpm Hj]]].
+          assert (Hmneq0 : m <> 0).
+          { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
+          assert (Hmpos : 0 < m). { lia. }
+          assert (Haux_false : forall j, j <= m - 1 -> P j = false).
+          { intros j Hjle.
+            assert (Hjlt : j < m). { lia. }
+            exact (Hj j Hjlt). }
+          pose proof (alloc2_stay_when_waiting2 s ast0 (m - 1) Hctl Hproto Haux_false) as Hstay.
+          assert (Hm1le : m - 1 <= m - 1). { lia. }
+          pose proof (Hstay (m - 1) Hm1le) as Hctl_m1.
+          exists m.
+          set (CB := Ctrl.PA.Rp.cycle_bound live0 (Some 1)).
+          change (Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some 1) + 3) with (CB + 3).
+          change (Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some 1)) with CB in Hcb.
+          split.
+          { assert (Hmid : S c' + 2 <= CB + 3).
+            { lia. }
+            exact (Nat.le_trans _ _ _ Hm Hmid). }
+          (* cu_ctl (iter step m s) = CtlReduce. *)
+          assert (HmS : m = S (m - 1)). { lia. }
+          (* Bridge: proto + allocator at step m-1 match the trajectory. *)
+          pose proof (alloc2_bridge s ast0 (m - 1) Hctl Hproto Hstay) as Hbr.
+          repeat (rewrite let_pair_eq in Hbr).
+          cbn in Hbr.
+          destruct Hbr as [Hproto_m1 Halloc_m1].
+          (* cu_drive advances the proto by one pstep (CtlAlloc2 branch). *)
+          assert (Hproto_drive : Ctrl.cu_proto (Ctrl.cu_drive (iter step (m - 1) s))
+                         = Ctrl.PLAlloc (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m))).
+          { unfold Ctrl.cu_drive.
+            rewrite Hctl_m1, Hproto_m1, Halloc_m1.
+            repeat (rewrite let_pair_eq).
+            pose proof (alloc_traj_S ast0 (Ctrl.cu_alloc s) (m - 1)) as HtrajS.
+            assert (Htraj_m : alloc_traj ast0 (Ctrl.cu_alloc s) m
+                         = alloc_traj ast0 (Ctrl.cu_alloc s) (S (m - 1))).
+            { f_equal. exact HmS. }
+            rewrite Htraj_m.
+            rewrite HtrajS.
+            cbn.
+            repeat (rewrite let_pair_eq).
+            reflexivity. }
+          (* ctl_alloc2_done (cu_drive (iter step (m-1) s)) = true. *)
+          assert (Hdone_drive : Ctrl.ctl_alloc2_done (Ctrl.cu_drive (iter step (m - 1) s)) = true).
+          { unfold Ctrl.ctl_alloc2_done, Ctrl.alloc_aux.
+            rewrite Hproto_drive.
+            unfold P in Hpm.
+            destruct (pa_aux (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m))) as [n | a1_n | a1_n2] eqn:Haux_eq.
+            + (* Waiting1: progress 0, so pa_is_ready = false. Contradicts Hpm. *)
+              unfold pa_is_ready in Hpm.
+              rewrite Haux_eq in Hpm.
+              cbn in Hpm.
+              discriminate Hpm.
+            + (* Waiting2: progress 1, so pa_is_ready = false. Contradicts Hpm. *)
+              unfold pa_is_ready in Hpm.
+              rewrite Haux_eq in Hpm.
+              cbn in Hpm.
+              discriminate Hpm.
+            + (* Ready: progress 2, so pa_is_ready = true. *)
+              unfold pa_aux in Haux_eq.
+              rewrite Haux_eq.
+              cbn.
+              reflexivity. }
+          (* cu_ctl (cu_drive (iter step (m-1) s)) = CtlAlloc2. *)
+          assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step (m - 1) s)) = CtlAlloc2).
+          { unfold Ctrl.cu_drive.
+            rewrite Hctl_m1, Hproto_m1.
+            repeat (rewrite let_pair_eq).
+            cbn.
+            reflexivity. }
+          assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
+                   iter h k (h a) = h (iter h k a)).
+          { intros A h k a. revert a. induction k; intros a; cbn; auto. }
+          pose proof (step_alloc2_eval (iter step (m - 1) s) Hph) as Hsae.
+          rewrite HmS.
+          cbn.
+          rewrite (iter_comm _ step (m - 1) s).
+          rewrite Hsae.
+          rewrite Hdone_drive.
+          cbn.
+          reflexivity.
+        + (* Wait: IDENTICAL to the Request branch (same pstep shape). *)
+          subst rq_c.
+          unfold Ctrl.PA.pstep in Hdone.
+          cbn in Hdone.
+          assert (Hout_prev : exists r, Ctrl.PA.Rp.out live_prev (Some 1) = Some r).
+          { destruct (Ctrl.PA.Rp.out live_prev (Some 1)) as [r' | ] eqn:Hout.
+            - eexists r'. reflexivity.
+            - exfalso. cbn in Hdone. exact Hdone. }
+          destruct Hout_prev as [r_prev Hr_prev].
+          assert (Hout_c : Ctrl.PA.Rp.out (iter f (S c') live0) (Some 1) = Some r_prev).
+          { unfold Ctrl.PA.Rp.out in Hr_prev.
+            rewrite Hlive in Hr_prev.
+            change (iter f c' live0) with
+                   (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0) in Hr_prev.
+            assert (Hle : c' <= S c'). { lia. }
+            pose proof (Alloc.stable_alloc live0 (Some 1) None c' (S c') Hle) as Hstable.
+            destruct (Alloc.alloc_out (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0) (Some 1) None) as [r | ] eqn:Hout0.
+            + cbn in Hstable.
+              unfold Ctrl.PA.Rp.out.
+              change (iter f (S c') live0) with
+                     (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) (S c') live0).
+              assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+                       iter f (S n') a = iter f n' (f a)).
+              { intros. reflexivity. }
+              rewrite (iter_S _ (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0).
+              rewrite Hstable.
+              exact Hr_prev.
+            + exfalso.
+              discriminate Hr_prev. }
+          assert (Hoom : r_prev <> Allocator.AOom).
+          { assert (Hcorr : r_prev = snd (Alloc.alloc live0 1)).
+            { apply (Ctrl.PA.Rp.alloc_out_correct_on_traj live0 1 (S c') r_prev).
+              change (iter (fun s' : Alloc.t => Ctrl.PA.Rp.step s' (Some 1)) (S c') live0) with (iter f (S c') live0).
+              exact Hout_c. }
+            pose proof (Alloc.idle_preserves_alloc (Ctrl.cu_alloc s) 1 Hidle Hidle_free) as Hipa.
+            change (Alloc.step (Ctrl.cu_alloc s) None None) with live0 in Hipa.
+            rewrite Hipa in Hcorr.
+            intro Hoom0.
+            rewrite Hcorr in Hoom0.
+            apply Ha1ok.
+            exact Hoom0. }
+          assert (Haux_loaded : pa_is_ready (fst (Ctrl.PA.PQ (Waiting2 (a1, 1)) (snd ast0)
+                                                            live0 ((S c') + 1))) = true).
+          { unfold pa_is_ready.
+            rewrite (Nat.add_1_r (S c')).
+            pose proof (PA_PQ_S (Waiting2 (a1, 1)) (snd ast0) live0 (S c')) as Hexp2.
+            rewrite Hexp2.
+            repeat (rewrite let_pair_eq).
+            rewrite Hexp.
+            repeat (rewrite let_pair_eq).
+            unfold Ctrl.PA.pstep.
+            cbn.
+            rewrite Hr_prev.
+            cbn.
+            assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+                     iter f (S n') a = iter f n' (f a)).
+            { intros. reflexivity. }
+            assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
+                     iter h k (h a) = h (iter h k a)).
+            { intros A h k a. revert a. induction k; intros a; cbn; auto. }
+            assert (HliveS : Ctrl.PA.Rp.step live_prev (Some 1) = iter f (S c') live0).
+            { change (Ctrl.PA.Rp.step live_prev (Some 1)) with (f live_prev).
+              rewrite Hlive.
+              rewrite (iter_S _ f c' live0).
+              rewrite (iter_comm _ f c' live0).
+              reflexivity. }
+            rewrite HliveS.
+            rewrite Hout_c.
+            cbn.
+            destruct r_prev as [a2 | ].
+            - cbn. reflexivity.
+            - exfalso.
+              apply Hoom.
+              reflexivity. }
+          assert (Hloaded : P ((S c') + 2) = true).
+          { unfold P.
+            assert (Hcnt : (S c') + 2 = S ((S c') + 1)). { lia. }
+            rewrite Hcnt.
+            assert (Hdecomp : ast0 = (fst (fst ast0), snd (fst ast0), snd ast0)).
+            { destruct ast0 as [ph_rq a0].
+              destruct ph_rq as [ph rq].
+              reflexivity. }
+            rewrite Hdecomp.
+            rewrite Hphase.
+            change (snd (fst ast0)) with (pa_aux ast0).
+            rewrite Haux0.
+            pose proof (alloc_traj_from_checkready2 ((a1, 1)) (snd ast0)
+                     (Ctrl.cu_alloc s) ((S c') + 1) Hreq Hidle) as Htraj.
+            change (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) with live0 in Htraj.
+            rewrite <- Htraj in Haux_loaded.
+            exact Haux_loaded. }
+          pose proof (first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst_t.
+          destruct Hfirst_t as [m [Hm [Hpm Hj]]].
+          assert (Hmneq0 : m <> 0).
+          { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
+          assert (Hmpos : 0 < m). { lia. }
+          assert (Haux_false : forall j, j <= m - 1 -> P j = false).
+          { intros j Hjle.
+            assert (Hjlt : j < m). { lia. }
+            exact (Hj j Hjlt). }
+          pose proof (alloc2_stay_when_waiting2 s ast0 (m - 1) Hctl Hproto Haux_false) as Hstay.
+          assert (Hm1le : m - 1 <= m - 1). { lia. }
+          pose proof (Hstay (m - 1) Hm1le) as Hctl_m1.
+          exists m.
+          set (CB := Ctrl.PA.Rp.cycle_bound live0 (Some 1)).
+          change (Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some 1) + 3) with (CB + 3).
+          change (Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some 1)) with CB in Hcb.
+          split.
+          { assert (Hmid : S c' + 2 <= CB + 3).
+            { lia. }
+            exact (Nat.le_trans _ _ _ Hm Hmid). }
+          assert (HmS : m = S (m - 1)). { lia. }
+          pose proof (alloc2_bridge s ast0 (m - 1) Hctl Hproto Hstay) as Hbr.
+          repeat (rewrite let_pair_eq in Hbr).
+          cbn in Hbr.
+          destruct Hbr as [Hproto_m1 Halloc_m1].
+          assert (Hproto_drive : Ctrl.cu_proto (Ctrl.cu_drive (iter step (m - 1) s))
+                         = Ctrl.PLAlloc (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m))).
+          { unfold Ctrl.cu_drive.
+            rewrite Hctl_m1, Hproto_m1, Halloc_m1.
+            repeat (rewrite let_pair_eq).
+            pose proof (alloc_traj_S ast0 (Ctrl.cu_alloc s) (m - 1)) as HtrajS.
+            assert (Htraj_m : alloc_traj ast0 (Ctrl.cu_alloc s) m
+                         = alloc_traj ast0 (Ctrl.cu_alloc s) (S (m - 1))).
+            { f_equal. exact HmS. }
+            rewrite Htraj_m.
+            rewrite HtrajS.
+            cbn.
+            repeat (rewrite let_pair_eq).
+            reflexivity. }
+          assert (Hdone_drive : Ctrl.ctl_alloc2_done (Ctrl.cu_drive (iter step (m - 1) s)) = true).
+          { unfold Ctrl.ctl_alloc2_done, Ctrl.alloc_aux.
+            rewrite Hproto_drive.
+            unfold P in Hpm.
+            destruct (pa_aux (fst (alloc_traj ast0 (Ctrl.cu_alloc s) m))) as [n | a1_n | a1_n2] eqn:Haux_eq.
+            + unfold pa_is_ready in Hpm.
+              rewrite Haux_eq in Hpm.
+              cbn in Hpm.
+              discriminate Hpm.
+            + unfold pa_is_ready in Hpm.
+              rewrite Haux_eq in Hpm.
+              cbn in Hpm.
+              discriminate Hpm.
+            + unfold pa_aux in Haux_eq.
+              rewrite Haux_eq.
+              cbn.
+              reflexivity. }
+          assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step (m - 1) s)) = CtlAlloc2).
+          { unfold Ctrl.cu_drive.
+            rewrite Hctl_m1, Hproto_m1.
+            repeat (rewrite let_pair_eq).
+            cbn.
+            reflexivity. }
+          assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
+                   iter h k (h a) = h (iter h k a)).
+          { intros A h k a. revert a. induction k; intros a; cbn; auto. }
+          pose proof (step_alloc2_eval (iter step (m - 1) s) Hph) as Hsae.
+          rewrite HmS.
+          cbn.
+          rewrite (iter_comm _ step (m - 1) s).
+          rewrite Hsae.
+          rewrite Hdone_drive.
+          cbn.
+          reflexivity.
+        + (* Done: pstep goes to CheckReady, never Done. Contradiction. *)
+          unfold Ctrl.PA.pstep in Hdone.
+          cbn in Hdone.
+          destruct (Ctrl.PA.Rp.out live_prev (Ctrl.PA.Rq.req rq_c));
+          cbn in Hdone; exfalso; apply Hdone.
+    Qed.
+
    (** [free1_stay_when_pending]: while the free protocol's aux state stays at
        [FreePending] (progress < 1, i.e. [pf_is_pending2 = false]) along the
        [free_traj] trajectory (from the entry joint state [frst], live allocator
