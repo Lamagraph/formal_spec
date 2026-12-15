@@ -5371,6 +5371,81 @@ End MakeController.
       - cbn. reflexivity.
     Qed.
 
+    (** [pf_fp_step_neq_freed]: a [PF.pstep] from a [FreePending] aux can never
+        reach [Freed] (stated as a negation, avoiding the irreducible match).
+        The [Done] case [Rq.consume] on [FreePending t] yields [FreePending2 t]
+        on an ack or stays [FreePending t] without one; the other phases leave
+        the aux unchanged ([Rq.step] is the identity). Used to close the Freed
+        branch of the free1 endpoint (GAP F). *)
+    Lemma pf_fp_step_neq_freed (ast : Ctrl.PF.state) (live : Alloc.t) (t : nat * nat) :
+      pf_aux ast = FreePending t ->
+      pf_aux (fst (Ctrl.PF.pstep ast live)) <> Freed.
+    Proof.
+      intro Haux0.
+      destruct t as [b sz].
+      destruct ast as [[ph aux] alloc0].
+      cbn in Haux0.
+      destruct ph.
+      - (* CheckReady: aux unchanged = FreePending (b, sz), not Freed. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        rewrite Haux0. cbn.
+        intros H. discriminate H.
+      - (* Request: aux unchanged. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        rewrite Haux0. cbn.
+        intros H. discriminate H.
+      - (* Wait: aux unchanged. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        rewrite Haux0. cbn.
+        intros H. discriminate H.
+      - (* Done: aux becomes FreePending2 (b, sz) [ack] or stays FreePending (b, sz) [no ack]. *)
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        rewrite Haux0. cbn.
+        destruct (Ctrl.PF.Rp.out live (Some (b, sz))) as [resp | ].
+        + cbn. intros H. discriminate H.
+        + cbn. intros H. discriminate H.
+    Qed.
+
+    (** [pf_aux_fp_to_fp2_impl_done]: if a [PF.pstep] moves the aux from
+        [FreePending t] to [FreePending2 t'], the step was in the [Done] phase
+        (the only phase whose [Rq.consume] can advance the aux; the other
+        phases leave it unchanged). Pins the pre-step phase for the
+        [pf_phase_checkready_after_done] application (GAP F). *)
+    Lemma pf_aux_fp_to_fp2_impl_done (ast : Ctrl.PF.state) (live : Alloc.t)
+        (t t' : nat * nat) :
+      pf_aux ast = FreePending t ->
+      pf_aux (fst (Ctrl.PF.pstep ast live)) = FreePending2 t' ->
+      fst (fst ast) = Ctrl.PF.Done.
+    Proof.
+      intros Haux0 Haux1.
+      destruct ast as [[ph aux] alloc0].
+      cbn in Haux0.
+      destruct ph.
+      - (* CheckReady: aux unchanged = FreePending t, contradicts Haux1. *)
+        exfalso.
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        cbn in Haux1.
+        rewrite Haux0 in Haux1.
+        cbn in Haux1.
+        inversion Haux1.
+      - (* Request: aux unchanged. *)
+        exfalso.
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        cbn in Haux1.
+        rewrite Haux0 in Haux1.
+        cbn in Haux1.
+        inversion Haux1.
+      - (* Wait: aux unchanged. *)
+        exfalso.
+        cbn. repeat (rewrite let_pair_eq). cbn.
+        cbn in Haux1.
+        rewrite Haux0 in Haux1.
+        cbn in Haux1.
+        inversion Haux1.
+      - (* Done: the phase is Done. *)
+        reflexivity.
+    Qed.
+
     (** [pa_w1_step_not_ready]: a [PA.pstep] from a [Waiting1] aux can never
         reach [Ready] (the [Done] case [Rq.consume] on [Waiting1 n] yields
         [Waiting2 (a1, n)] on [AOk] or stays [Waiting1 n] on [AOom]/[None]; the
@@ -8888,9 +8963,13 @@ End MakeController.
      well_configured s ->
      Ctrl.cu_ctl s = CtlFree1 ->
      Ctrl.cu_proto s = Ctrl.PLFree (Ctrl.init_free_proto s) ->
-     exists n,
-       n <= Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) (Some (0, 0)) + 3
-       /\ Ctrl.cu_ctl (iter step n s) = CtlFree2.
+      exists n,
+        n <= Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) (Some (0, 0)) + 3
+        /\ Ctrl.cu_ctl (iter step n s) = CtlFree2
+        /\ exists (frst0' : Ctrl.PF.state) (t : nat * nat),
+             Ctrl.cu_proto (iter step n s) = Ctrl.PLFree frst0'
+             /\ pf_aux frst0' = FreePending2 t
+             /\ fst (fst frst0') = Ctrl.PF.CheckReady.
    Proof.
      intros Hwc Hctl Hproto.
      set (frst0 := Ctrl.init_free_proto s).
@@ -9096,14 +9175,6 @@ End MakeController.
            exact (Alloc.cycle_bound_free_uniform live0 (Ctrl.free_target s) (0, 0)). }
          change (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) with live0 in Hcb.
          set (CB0 := Ctrl.PF.Rp.cycle_bound live0 (Some (0, 0))).
-         split.
-         { assert (Hmid : S c' + 2 <= CB0 + 3).
-           { assert (Hcb0 : S c' <= CB0 + 1).
-             { change (S c' <= Ctrl.PF.Rp.cycle_bound live0 (Some (0, 0)) + 1).
-               rewrite <- Huni.
-               exact Hcb. }
-             lia. }
-           exact (Nat.le_trans _ _ _ Hm Hmid). }
          (* cu_ctl (iter step m s) = CtlFree2. *)
          assert (HmS : m = S (m - 1)). { lia. }
          (* Bridge: proto + allocator at step m-1 match the trajectory. *)
@@ -9158,13 +9229,107 @@ End MakeController.
                   iter h k (h a) = h (iter h k a)).
          { intros A h k a. revert a. induction k; intros a; cbn; auto. }
          pose proof (step_free1_eval (iter step (m - 1) s) Hph) as Hsfe.
-         rewrite HmS.
-         cbn.
-         rewrite (iter_comm _ step (m - 1) s).
-         rewrite Hsfe.
-         rewrite Hdone_drive.
-         cbn.
-         reflexivity.
+         split.
+         { assert (Hmid : S c' + 2 <= CB0 + 3).
+           { assert (Hcb0 : S c' <= CB0 + 1).
+             { change (S c' <= Ctrl.PF.Rp.cycle_bound live0 (Some (0, 0)) + 1).
+               rewrite <- Huni.
+               exact Hcb. }
+             lia. }
+           exact (Nat.le_trans _ _ _ Hm Hmid). }
+         split.
+         { (* B: cu_ctl (iter step m s) = CtlFree2. *)
+           rewrite HmS.
+           cbn.
+           rewrite (iter_comm _ step (m - 1) s).
+           rewrite Hsfe.
+           rewrite Hdone_drive.
+           cbn.
+           reflexivity. }
+         (* C: the GAP-F facts at the CtlFree2 entry. *)
+         (* Relate the m-th trajectory state to the one pstep from the m-1 state. *)
+         assert (Hastm : fst (free_traj frst0 (Ctrl.cu_alloc s) m)
+                    = fst (Ctrl.PF.pstep (fst (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))
+                                       (snd (free_traj frst0 (Ctrl.cu_alloc s) (m - 1))))).
+         { assert (Htraj_m : free_traj frst0 (Ctrl.cu_alloc s) m
+              = free_traj frst0 (Ctrl.cu_alloc s) (S (m - 1))).
+           { f_equal. exact HmS. }
+           rewrite Htraj_m.
+           rewrite (free_traj_S frst0 (Ctrl.cu_alloc s) (m - 1)).
+           repeat (rewrite let_pair_eq).
+           cbn.
+           reflexivity. }
+         (* The aux at m-1 is FreePending (P (m-1) = false). *)
+         destruct (pf_aux (fst (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))) as [t0 | t0p | ] eqn:Haux_m1_eq.
+         - (* FreePending t0: proceed. *)
+           (* The aux at m is FreePending2 t. *)
+           assert (Hauxm_fp2 : exists t, pf_aux (fst (free_traj frst0 (Ctrl.cu_alloc s) m)) = FreePending2 t).
+           { destruct (pf_aux (fst (free_traj frst0 (Ctrl.cu_alloc s) m))) as [t | t2 | ] eqn:Hauxm_eq.
+             + (* FreePending t: contradicts Hpm (pf_is_pending2 FreePending = false). *)
+               assert (Hpm_false : P m = false).
+               { unfold P. unfold pf_is_pending2.
+                 rewrite Hauxm_eq.
+                 cbn.
+                 reflexivity. }
+               rewrite Hpm_false in Hpm.
+               discriminate Hpm.
+             + (* FreePending2 t2: the eqn substitution makes the goal
+                  FreePending2 t2 = FreePending2 t2. *)
+               eexists t2.
+               reflexivity.
+             + (* Freed: contradicts pf_fp_step_neq_freed. *)
+               exfalso.
+               pose proof (pf_fp_step_neq_freed (fst (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))
+                                              (snd (free_traj frst0 (Ctrl.cu_alloc s) (m - 1))) t0 Haux_m1_eq) as Hneq.
+               apply Hneq.
+               rewrite <- Hastm.
+               exact Hauxm_eq. }
+           destruct Hauxm_fp2 as [t Hauxm_eq].
+           (* The phase at m-1 was Done (FreePending t0 -> FreePending2 t). *)
+           assert (Hph_m1_done : fst (fst (fst (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))) = Ctrl.PF.Done).
+           { apply (pf_aux_fp_to_fp2_impl_done (fst (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))
+                                               (snd (free_traj frst0 (Ctrl.cu_alloc s) (m - 1))) t0 t).
+             - rewrite Haux_m1_eq. reflexivity.
+             - rewrite <- Hastm. exact Hauxm_eq. }
+           (* The phase at m is CheckReady. *)
+           assert (Hphase_cr : fst (fst (fst (free_traj frst0 (Ctrl.cu_alloc s) m))) = Ctrl.PF.CheckReady).
+           { rewrite Hastm.
+             apply (pf_phase_checkready_after_done (fst (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))
+                                                   (snd (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))).
+             exact Hph_m1_done. }
+           eexists (fst (free_traj frst0 (Ctrl.cu_alloc s) m)).
+           eexists t.
+           split.
+           { (* cu_proto (iter step m s) = PLFree (fst (free_traj ... m)). *)
+             rewrite HmS. cbn. rewrite (iter_comm _ step (m - 1) s).
+             rewrite Hsfe. rewrite Hdone_drive. cbn.
+             rewrite Hproto_drive.
+             (* Bridge the let form back to the fixpoint form (m-1 is not a
+                literal, so the fixpoint does not iota-reduce under
+                conversion): fold the let with [<- free_traj_S], then fold
+                [S (m-1)] back to [m] with [<- HmS]. *)
+             rewrite <- (free_traj_S frst0 (Ctrl.cu_alloc s) (m - 1)).
+             rewrite <- HmS.
+             reflexivity. }
+           split.
+           { exact Hauxm_eq. }
+           { exact Hphase_cr. }
+         - (* FreePending2 t0p: contradicts P (m-1) = false. *)
+           exfalso.
+           unfold P in Haux_false.
+           specialize (Haux_false (m - 1) Hm1le).
+           unfold pf_is_pending2 in Haux_false.
+           rewrite Haux_m1_eq in Haux_false.
+           cbn in Haux_false.
+           discriminate Haux_false.
+         - (* Freed: contradicts P (m-1) = false. *)
+           exfalso.
+           unfold P in Haux_false.
+           specialize (Haux_false (m - 1) Hm1le).
+           unfold pf_is_pending2 in Haux_false.
+           rewrite Haux_m1_eq in Haux_false.
+           cbn in Haux_false.
+           discriminate Haux_false.
        + (* Wait: IDENTICAL to the Request branch (same pstep shape). *)
          subst rq_c.
          unfold Ctrl.PF.pstep in Hdone.
@@ -9263,19 +9428,14 @@ End MakeController.
            exact (Alloc.cycle_bound_free_uniform live0 (Ctrl.free_target s) (0, 0)). }
          change (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) with live0 in Hcb.
          set (CB0 := Ctrl.PF.Rp.cycle_bound live0 (Some (0, 0))).
-         split.
-         { assert (Hmid : S c' + 2 <= CB0 + 3).
-           { assert (Hcb0 : S c' <= CB0 + 1).
-             { change (S c' <= Ctrl.PF.Rp.cycle_bound live0 (Some (0, 0)) + 1).
-               rewrite <- Huni.
-               exact Hcb. }
-             lia. }
-           exact (Nat.le_trans _ _ _ Hm Hmid). }
+         (* cu_ctl (iter step m s) = CtlFree2. *)
          assert (HmS : m = S (m - 1)). { lia. }
+         (* Bridge: proto + allocator at step m-1 match the trajectory. *)
          pose proof (free1_bridge s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
          repeat (rewrite let_pair_eq in Hbr).
          cbn in Hbr.
          destruct Hbr as [Hproto_m1 Halloc_m1].
+         (* cu_drive advances the proto by one pstep (CtlFree1 branch). *)
          assert (Hproto_drive : Ctrl.cu_proto (Ctrl.cu_drive (iter step (m - 1) s))
                         = Ctrl.PLFree (fst (free_traj frst0 (Ctrl.cu_alloc s) m))).
          { unfold Ctrl.cu_drive.
@@ -9290,23 +9450,28 @@ End MakeController.
            cbn.
            repeat (rewrite let_pair_eq).
            reflexivity. }
+         (* ctl_free1_done (cu_drive (iter step (m-1) s)) = true. *)
          assert (Hdone_drive : Ctrl.ctl_free1_done (Ctrl.cu_drive (iter step (m - 1) s)) = true).
          { unfold Ctrl.ctl_free1_done, Ctrl.free_aux.
            rewrite Hproto_drive.
            unfold P in Hpm.
            destruct (pf_aux (fst (free_traj frst0 (Ctrl.cu_alloc s) m))) as [b_sz | b_sz2 | ] eqn:Haux_eq.
-           + unfold pf_is_pending2 in Hpm.
+           + (* FreePending: progress 0, so pf_is_pending2 = false. Contradicts Hpm. *)
+             unfold pf_is_pending2 in Hpm.
              rewrite Haux_eq in Hpm.
              cbn in Hpm.
              discriminate Hpm.
-           + unfold pf_aux in Haux_eq.
+           + (* FreePending2: progress 1, so pf_is_pending2 = true. *)
+             unfold pf_aux in Haux_eq.
              rewrite Haux_eq.
              cbn.
              reflexivity.
-           + unfold pf_aux in Haux_eq.
+           + (* Freed: progress 2, so pf_is_pending2 = true. *)
+             unfold pf_aux in Haux_eq.
              rewrite Haux_eq.
              cbn.
              reflexivity. }
+         (* cu_ctl (cu_drive (iter step (m-1) s)) = CtlFree1. *)
          assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step (m - 1) s)) = CtlFree1).
          { unfold Ctrl.cu_drive.
            rewrite Hctl_m1, Hproto_m1.
@@ -9317,13 +9482,107 @@ End MakeController.
                   iter h k (h a) = h (iter h k a)).
          { intros A h k a. revert a. induction k; intros a; cbn; auto. }
          pose proof (step_free1_eval (iter step (m - 1) s) Hph) as Hsfe.
-         rewrite HmS.
-         cbn.
-         rewrite (iter_comm _ step (m - 1) s).
-         rewrite Hsfe.
-         rewrite Hdone_drive.
-         cbn.
-         reflexivity.
+         split.
+         { assert (Hmid : S c' + 2 <= CB0 + 3).
+           { assert (Hcb0 : S c' <= CB0 + 1).
+             { change (S c' <= Ctrl.PF.Rp.cycle_bound live0 (Some (0, 0)) + 1).
+               rewrite <- Huni.
+               exact Hcb. }
+             lia. }
+           exact (Nat.le_trans _ _ _ Hm Hmid). }
+         split.
+         { (* B: cu_ctl (iter step m s) = CtlFree2. *)
+           rewrite HmS.
+           cbn.
+           rewrite (iter_comm _ step (m - 1) s).
+           rewrite Hsfe.
+           rewrite Hdone_drive.
+           cbn.
+           reflexivity. }
+         (* C: the GAP-F facts at the CtlFree2 entry. *)
+         (* Relate the m-th trajectory state to the one pstep from the m-1 state. *)
+         assert (Hastm : fst (free_traj frst0 (Ctrl.cu_alloc s) m)
+                    = fst (Ctrl.PF.pstep (fst (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))
+                                       (snd (free_traj frst0 (Ctrl.cu_alloc s) (m - 1))))).
+         { assert (Htraj_m : free_traj frst0 (Ctrl.cu_alloc s) m
+              = free_traj frst0 (Ctrl.cu_alloc s) (S (m - 1))).
+           { f_equal. exact HmS. }
+           rewrite Htraj_m.
+           rewrite (free_traj_S frst0 (Ctrl.cu_alloc s) (m - 1)).
+           repeat (rewrite let_pair_eq).
+           cbn.
+           reflexivity. }
+         (* The aux at m-1 is FreePending (P (m-1) = false). *)
+         destruct (pf_aux (fst (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))) as [t0 | t0p | ] eqn:Haux_m1_eq.
+         - (* FreePending t0: proceed. *)
+           (* The aux at m is FreePending2 t. *)
+           assert (Hauxm_fp2 : exists t, pf_aux (fst (free_traj frst0 (Ctrl.cu_alloc s) m)) = FreePending2 t).
+           { destruct (pf_aux (fst (free_traj frst0 (Ctrl.cu_alloc s) m))) as [t | t2 | ] eqn:Hauxm_eq.
+             + (* FreePending t: contradicts Hpm (pf_is_pending2 FreePending = false). *)
+               assert (Hpm_false : P m = false).
+               { unfold P. unfold pf_is_pending2.
+                 rewrite Hauxm_eq.
+                 cbn.
+                 reflexivity. }
+               rewrite Hpm_false in Hpm.
+               discriminate Hpm.
+             + (* FreePending2 t2: the eqn substitution makes the goal
+                  FreePending2 t2 = FreePending2 t2. *)
+               eexists t2.
+               reflexivity.
+             + (* Freed: contradicts pf_fp_step_neq_freed. *)
+               exfalso.
+               pose proof (pf_fp_step_neq_freed (fst (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))
+                                              (snd (free_traj frst0 (Ctrl.cu_alloc s) (m - 1))) t0 Haux_m1_eq) as Hneq.
+               apply Hneq.
+               rewrite <- Hastm.
+               exact Hauxm_eq. }
+           destruct Hauxm_fp2 as [t Hauxm_eq].
+           (* The phase at m-1 was Done (FreePending t0 -> FreePending2 t). *)
+           assert (Hph_m1_done : fst (fst (fst (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))) = Ctrl.PF.Done).
+           { apply (pf_aux_fp_to_fp2_impl_done (fst (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))
+                                               (snd (free_traj frst0 (Ctrl.cu_alloc s) (m - 1))) t0 t).
+             - rewrite Haux_m1_eq. reflexivity.
+             - rewrite <- Hastm. exact Hauxm_eq. }
+           (* The phase at m is CheckReady. *)
+           assert (Hphase_cr : fst (fst (fst (free_traj frst0 (Ctrl.cu_alloc s) m))) = Ctrl.PF.CheckReady).
+           { rewrite Hastm.
+             apply (pf_phase_checkready_after_done (fst (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))
+                                                   (snd (free_traj frst0 (Ctrl.cu_alloc s) (m - 1)))).
+             exact Hph_m1_done. }
+           eexists (fst (free_traj frst0 (Ctrl.cu_alloc s) m)).
+           eexists t.
+           split.
+           { (* cu_proto (iter step m s) = PLFree (fst (free_traj ... m)). *)
+             rewrite HmS. cbn. rewrite (iter_comm _ step (m - 1) s).
+             rewrite Hsfe. rewrite Hdone_drive. cbn.
+             rewrite Hproto_drive.
+             (* Bridge the let form back to the fixpoint form (m-1 is not a
+                literal, so the fixpoint does not iota-reduce under
+                conversion): fold the let with [<- free_traj_S], then fold
+                [S (m-1)] back to [m] with [<- HmS]. *)
+             rewrite <- (free_traj_S frst0 (Ctrl.cu_alloc s) (m - 1)).
+             rewrite <- HmS.
+             reflexivity. }
+           split.
+           { exact Hauxm_eq. }
+           { exact Hphase_cr. }
+         - (* FreePending2 t0p: contradicts P (m-1) = false. *)
+           exfalso.
+           unfold P in Haux_false.
+           specialize (Haux_false (m - 1) Hm1le).
+           unfold pf_is_pending2 in Haux_false.
+           rewrite Haux_m1_eq in Haux_false.
+           cbn in Haux_false.
+           discriminate Haux_false.
+         - (* Freed: contradicts P (m-1) = false. *)
+           exfalso.
+           unfold P in Haux_false.
+           specialize (Haux_false (m - 1) Hm1le).
+           unfold pf_is_pending2 in Haux_false.
+           rewrite Haux_m1_eq in Haux_false.
+           cbn in Haux_false.
+           discriminate Haux_false.
        + (* Done: pstep goes to CheckReady, never Done. Contradiction. *)
          unfold Ctrl.PF.pstep in Hdone.
          cbn in Hdone.
