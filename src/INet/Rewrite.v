@@ -7300,6 +7300,169 @@ Proof.
 Qed.
 
 
+(** No-duplicates predicate on a list of ports, built without assuming
+    decidable equality on [port_ref]. [tn_cons] requires the new head to be
+    absent from the tail, so every element of the list is pairwise distinct. *)
+Inductive t_nodup : list port_ref -> Prop :=
+| tn_nil : t_nodup nil
+| tn_cons : forall (x : port_ref) (l : list port_ref),
+    ~ In x l -> t_nodup l -> t_nodup (x :: l).
+
+(** A terminating resolution walk is deterministic. If two [t_chain] walks
+    from the same start port both end at the same terminal port [t] at which
+    the walk stops ([t_step t = None]), the walks are identical lists.
+    Induct on the first walk: the base forces the second walk to stop
+    immediately ([t_chain_stop]); the step case peels one step off both walks
+    (the second walk's head must equal the first's, by the step equation) and
+    applies the induction hypothesis to the tails. *)
+Lemma t_chain_terminating_unique (A : Type) (Ar : A -> nat) (N : Net A)
+      (a1 a2 : nat) (r : Rule A) (aa ab : nat)
+      (b : port_ref) (l1 l2 : list port_ref) (t : port_ref)
+      (Hc1 : t_chain A Ar N a1 a2 r aa ab b l1)
+      (Hlast1 : t_last l1 = Some t)
+      (Hstep : t_step A Ar N a1 a2 r aa ab t = None)
+      (Hc2 : t_chain A Ar N a1 a2 r aa ab b l2)
+      (Hlast2 : t_last l2 = Some t) :
+  l1 = l2.
+Proof.
+  generalize dependent Hlast2.
+  generalize dependent Hc2.
+  generalize dependent l2.
+  induction Hc1.
+  - (* l1 = b :: nil *)
+    intros l2 Hc2 Hlast2.
+    assert (Ht : t = b).
+    { unfold t_last in Hlast1. simpl in Hlast1.
+      destruct t as [ta tp]. destruct b as [ba bp].
+      inversion Hlast1. subst ta tp. reflexivity. }
+    subst t.
+    assert (Hl2 : l2 = b :: nil).
+    { apply (t_chain_stop A Ar N a1 a2 r aa ab b l2 Hc2). exact Hstep. }
+    subst l2.
+    reflexivity.
+  - (* l1 = b :: b' :: tl *)
+    intros l2 Hc2 Hlast2.
+    assert (Hlast' : t_last (b' :: tl) = Some t).
+    { rewrite (t_last_cons b (b' :: tl) (cons_ne_nil b' tl)) in Hlast1. exact Hlast1. }
+    destruct l2 as [|h2 tl2].
+    { exfalso. inversion Hc2. }
+    { destruct tl2 as [|b'' tl'].
+      { (* l2 = h2 :: nil *)
+        inversion Hc2.
+        subst h2.
+        assert (Ht : t = b).
+        { unfold t_last in Hlast2. simpl in Hlast2.
+          destruct t as [u v]. destruct b as [ba bp].
+          inversion Hlast2. subst u v. reflexivity. }
+        subst t.
+        rewrite H in Hstep. discriminate. }
+      { (* l2 = h2 :: b'' :: tl' *)
+        inversion Hc2.
+        subst h2.
+        subst b'0.
+        assert (Hbb : b'' = b').
+        { pose proof (eq_trans (eq_sym H2) H) as Htmp.
+          destruct b'' as [bxa bxp]. destruct b' as [bpa bpb].
+          inversion Htmp. subst bxa bxp. reflexivity. }
+        subst b''.
+        assert (Hlast2' : t_last (b' :: tl') = Some t).
+        { rewrite (t_last_cons b (b' :: tl') (cons_ne_nil b' tl')) in Hlast2.
+          exact Hlast2. }
+        apply (f_equal (fun x => b :: x)).
+        apply (IHHc1 Hlast' (b' :: tl') H4 Hlast2'). } }
+Qed.
+
+(** Suffix extraction from a terminating walk. If [x] lies anywhere on a
+    [t_chain] walk from [b1] that terminates at [t] (where the walk stops,
+    [t_step t = None]), then the walk from [x] to [t] is itself a valid
+    [t_chain] ending at [t], no longer than the original walk. Induct on the
+    walk: if [x] is the head, the suffix is the whole walk; otherwise [x] is
+    in the tail and the induction hypothesis extracts the suffix from the
+    tail walk. *)
+Lemma t_chain_suffix (A : Type) (Ar : A -> nat) (N : Net A)
+      (a1 a2 : nat) (r : Rule A) (aa ab : nat)
+      (x : port_ref) (t : port_ref) :
+  forall (b1 : port_ref) (l : list port_ref),
+  t_chain A Ar N a1 a2 r aa ab b1 l ->
+  t_last l = Some t ->
+  t_step A Ar N a1 a2 r aa ab t = None ->
+  In x l ->
+  exists l', t_chain A Ar N a1 a2 r aa ab x l' /\
+             t_last l' = Some t /\
+             length l' <= length l.
+Proof.
+  intros b1 l Hc Hlast Hstep Hx.
+  induction Hc.
+  - (* tc_base: l = b :: nil *)
+    destruct Hx as [Hxb|Hxnil].
+    { subst x.
+      exists (b :: nil).
+      split.
+      { apply tc_base. }
+      { split. { exact Hlast. } { reflexivity. } } }
+    { inversion Hxnil. }
+  - (* tc_cons: l = b :: b' :: tl *)
+    assert (Hlast' : t_last (b' :: tl) = Some t).
+    { rewrite (t_last_cons b (b' :: tl) (cons_ne_nil b' tl)) in Hlast. exact Hlast. }
+    destruct Hx as [Hxb|Hxtl].
+    { (* x = b: suffix is the whole chain *)
+      subst x.
+      exists (b :: b' :: tl).
+      split.
+      { apply tc_cons. { exact H. } { exact Hc. } }
+      { split. { exact Hlast. } { reflexivity. } } }
+    { (* x in tail: use IH on the tail chain *)
+      pose proof (IHHc Hlast' Hxtl) as Hih.
+      destruct Hih as [l' [Hc' [Hlast'2 Hlen]]].
+      exists l'.
+      split.
+      { exact Hc'. }
+      { split.
+        { exact Hlast'2. }
+        { apply (Nat.le_trans _ _ _ Hlen).
+          constructor. reflexivity. } } }
+Qed.
+
+(** A terminating resolution walk visits each port at most once. If the head
+    [b] of a step appeared again in the tail, the suffix walk from that later
+    occurrence to the terminal [t] would be a second terminating walk from
+    [b] to [t], contradicting [t_chain_terminating_unique] (the two walks
+    would be equal, but the suffix is strictly shorter). Induct on the walk,
+    peeling the head off at each step. *)
+Lemma t_chain_terminating_distinct (A : Type) (Ar : A -> nat) (N : Net A)
+      (a1 a2 : nat) (r : Rule A) (aa ab : nat)
+      (b : port_ref) (l : list port_ref) (t : port_ref)
+      (Hchain : t_chain A Ar N a1 a2 r aa ab b l)
+      (Hlast : t_last l = Some t)
+      (Hstep : t_step A Ar N a1 a2 r aa ab t = None) :
+  t_nodup l.
+Proof.
+  induction Hchain.
+  - (* l = b :: nil *)
+    apply (tn_cons b nil).
+    { intro H. inversion H. }
+    { apply tn_nil. }
+  - (* l = b :: b' :: tl *)
+    assert (Hlast' : t_last (b' :: tl) = Some t).
+    { rewrite (t_last_cons b (b' :: tl) (cons_ne_nil b' tl)) in Hlast. exact Hlast. }
+    apply (tn_cons b (b' :: tl)).
+    { (* ~ In b (b' :: tl) *)
+      intro Hin.
+      pose proof (t_chain_suffix A Ar N a1 a2 r aa ab b t b' (b' :: tl)
+                   Hchain Hlast' Hstep Hin) as Hsuf.
+      destruct Hsuf as [lsuf [Hcsuf [Hlastsuf Hlensuf]]].
+      pose proof (t_chain_terminating_unique A Ar N a1 a2 r aa ab b
+                   (b :: b' :: tl) lsuf t
+                   (tc_cons A Ar N a1 a2 r aa ab b b' tl H Hchain)
+                   Hlast Hstep Hcsuf Hlastsuf) as Heq.
+      subst lsuf.
+      simpl in Hlensuf.
+      lia. }
+    { (* t_nodup (b' :: tl) *)
+      apply (IHHchain Hlast'). }
+Qed.
+
+
 (** Two distinct wire links do not share an endpoint. If [pr] were an end of
     both, one position of each connection would resolve to [pr]; the two
     resolution walks ([t_chain]) end at the same terminal port, so one start
