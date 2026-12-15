@@ -7895,6 +7895,66 @@ Proof.
     exact (IHIH1 n0 Hlen' Hlast').
 Qed.
 
+(** If [b2] lies on a t_chain from [b1], and [b2] has a terminating t_chain
+    ending at [t2], then [b1] has a terminating t_chain ending at the same
+    [t2]: the walk from [b1] reaches [b2] and then follows the same
+    deterministic [t_step] path as the walk from [b2]. *)
+Lemma t_chain_reach_terminating (A : Type) (Ar : A -> nat) (N : Net A)
+      (a1 a2 : nat) (r : Rule A) (aa ab : nat)
+      (b1 b2 : port_ref) (l1 l2 : list port_ref) (t2 : port_ref)
+      (Hc1 : t_chain A Ar N a1 a2 r aa ab b1 l1)
+      (Hb2in : In b2 l1)
+      (Hc2 : t_chain A Ar N a1 a2 r aa ab b2 l2)
+      (Hlast2 : t_last l2 = Some t2)
+      (Hstep2 : t_step A Ar N a1 a2 r aa ab t2 = None) :
+  exists l, t_chain A Ar N a1 a2 r aa ab b1 l /\
+            t_last l = Some t2 /\
+            t_step A Ar N a1 a2 r aa ab t2 = None.
+Proof.
+  generalize dependent Hb2in.
+  induction Hc1 as [|b1' tl1 H Hc1' IHc1']; intros Hb2in.
+  - (* l1 = b1 :: nil; hence b2 = b1 *)
+    simpl in Hb2in.
+    destruct Hb2in as [Hb2b|Hb2nil].
+    { subst b2.
+      exists l2. split.
+      { exact Hc2. }
+      { split. { exact Hlast2. } { exact Hstep2. } } }
+    { exfalso. exact Hb2nil. }
+  - (* l1 = b1' :: tl1 :: H; IH is IHIHc1' (auto-named) *)
+    simpl in Hb2in.
+    destruct Hb2in as [Hb2b|Hb2rest].
+    + (* b2 = b1': use the terminating chain from b2 = b1' directly *)
+      subst b2.
+      exists l2. split.
+      { exact Hc2. }
+      { split. { exact Hlast2. } { exact Hstep2. } }
+    + (* b2 in tl1 :: H: prepend b1' to a terminating chain from tl1 *)
+      destruct Hb2rest as [Hb2tl1|Hb2H].
+      * (* b2 = tl1 *)
+        subst b2.
+        exists (b1' :: l2). split.
+        { apply (t_chain_extend_front A Ar N a1 a2 r aa ab b1' tl1 l2).
+          { exact Hc1'. }
+          { exact Hc2. } }
+        { split.
+          { rewrite (t_last_cons b1' l2 (t_chain_nonempty A Ar N a1 a2 r aa ab tl1 l2 Hc2)).
+            exact Hlast2. }
+          { exact Hstep2. } }
+      * (* b2 in H: use the IH chain from tl1 *)
+        assert (Hb2in' : In b2 (tl1 :: H)). { right. exact Hb2H. }
+        pose proof (IHIHc1' Hb2in') as Hih.
+        destruct Hih as [l' [Hcl' [Hlastl' Hstepl']]].
+        exists (b1' :: l'). split.
+        { apply (t_chain_extend_front A Ar N a1 a2 r aa ab b1' tl1 l').
+          { exact Hc1'. }
+          { exact Hcl'. } }
+        { split.
+          { rewrite (t_last_cons b1' l' (t_chain_nonempty A Ar N a1 a2 r aa ab tl1 l' Hcl')).
+            exact Hlastl'. }
+          { exact Hstep2. } }
+Qed.
+
 (** Two distinct wire links do not share an endpoint. If [pr] were an end of
     both, one position of each connection would resolve to [pr]; the two
     resolution walks ([t_chain]) end at the same terminal port, so one start
