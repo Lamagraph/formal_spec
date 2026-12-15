@@ -3039,6 +3039,129 @@ Proof.
     tauto.
 Qed.
 
+(** If the [D] output [(d, 1)] sits at position [i] of the [f]-prepared
+    context, then the [D] link [mk_link (d, 0) (nth_port ctx0 i)] is a link of
+    the [D]-net: the duplicator for slot [i] fans out the original port
+    [nth_port ctx0 i]. Requires the usual freshness of [ctx0] and that [d] is a
+    [D] id of the [D]-net. *)
+Lemma ds_D_link_pos (ctx0 : list port_ref) (idx : nat) (f0 a0 : lambda) (k0 : nat)
+    (Hfresh0 : forall pr, In pr ctx0 -> fst pr < k0)
+    (i : nat) (d : nat)
+    (Hilen : i < length ctx0)
+    (Hd : k0 <= d < ds_k (prepare_Ds_rec ctx0 idx f0 a0 k0))
+    (Hi : nth_port (ds_ctx_f (prepare_Ds_rec ctx0 idx f0 a0 k0)) i = (d, 1)) :
+  In (mk_link (d, 0) (nth_port ctx0 i))
+     (nt_links (ds_net (prepare_Ds_rec ctx0 idx f0 a0 k0))).
+Proof.
+  revert i d Hilen Hd Hi Hfresh0.
+  generalize dependent idx.
+  induction ctx0 as [|p rest IH]; intros idx i d Hilen Hd Hi Hfresh0.
+  - exfalso. simpl in Hilen. lia.
+  - set (r := prepare_Ds_rec rest (S idx) f0 a0 k0).
+    destruct i as [|i'].
+    + (* i = 0: the head slot, at index [idx] *)
+      destruct (Nat.ltb 0 (use_count f0 idx)) eqn:Hf;
+        destruct (Nat.ltb 0 (use_count a0 idx)) eqn:Ha.
+      { (* shared at head *)
+        simpl in Hi. rewrite Hf in Hi. rewrite Ha in Hi. simpl in Hi.
+        simpl. rewrite Hf. rewrite Ha. simpl.
+        (* Hi : (ds_k r, 1) = (d, 1) *)
+        pose proof (f_equal (fun pr : port_ref => fst pr) Hi) as Hfd.
+        simpl in Hfd.
+        symmetry in Hfd. subst d.
+        left. reflexivity. }
+      { (* not shared (f unused) *)
+        simpl in Hi. rewrite Hf in Hi. rewrite Ha in Hi. simpl in Hi.
+        simpl in Hd. rewrite Hf in Hd. rewrite Ha in Hd. simpl in Hd.
+        exfalso.
+        assert (Hfp : fst p < k0). { apply Hfresh0. left. reflexivity. }
+        pose proof (f_equal (fun pr : port_ref => fst pr) Hi) as Hfd.
+        simpl in Hfd.
+        rewrite Hfd in Hfp.
+        lia. }
+      { (* not shared (a unused) *)
+        simpl in Hi. rewrite Hf in Hi. rewrite Ha in Hi. simpl in Hi.
+        simpl in Hd. rewrite Hf in Hd. rewrite Ha in Hd. simpl in Hd.
+        exfalso.
+        assert (Hfp : fst p < k0). { apply Hfresh0. left. reflexivity. }
+        pose proof (f_equal (fun pr : port_ref => fst pr) Hi) as Hfd.
+        simpl in Hfd.
+        rewrite Hfd in Hfp.
+        lia. }
+      { (* not shared *)
+        simpl in Hi. rewrite Hf in Hi. rewrite Ha in Hi. simpl in Hi.
+        simpl in Hd. rewrite Hf in Hd. rewrite Ha in Hd. simpl in Hd.
+        exfalso.
+        assert (Hfp : fst p < k0). { apply Hfresh0. left. reflexivity. }
+        pose proof (f_equal (fun pr : port_ref => fst pr) Hi) as Hfd.
+        simpl in Hfd.
+        rewrite Hfd in Hfp.
+        lia. }
+    + (* i = S i': the (i'+1)-th slot, at index [idx + S i'] *)
+      assert (Hilen' : i' < length rest). { simpl in Hilen. lia. }
+      assert (Hfresh_r : forall pr, In pr rest -> fst pr < k0).
+      { intros pr Hpr. apply Hfresh0. right. exact Hpr. }
+      destruct (Nat.ltb 0 (use_count f0 idx)) eqn:Hf;
+        destruct (Nat.ltb 0 (use_count a0 idx)) eqn:Ha.
+      { (* shared at head: tail of ds_ctx_f is ds_ctx_f r *)
+        simpl in Hi. rewrite Hf in Hi. rewrite Ha in Hi. simpl in Hi.
+        simpl in Hd. rewrite Hf in Hd. rewrite Ha in Hd. simpl in Hd.
+        change (S (ds_k (prepare_Ds_rec rest (S idx) f0 a0 k0))) with (S (ds_k r)) in Hd.
+        simpl. rewrite Hf. rewrite Ha. simpl.
+        (* Hi : nth_port (ds_ctx_f r) i' = (d, 1); Hd : k0 <= d < S (ds_k r) *)
+        assert (Hd' : k0 <= d < ds_k r).
+        { split.
+          { exact (proj1 Hd). }
+          { destruct (Nat.eqb d (ds_k r)) eqn:Hdeq.
+            { (* d = ds_k r: (d,1) = (ds_k r,1) is the head, not in the tail *)
+              apply (Nat.eqb_eq d (ds_k r)) in Hdeq. subst d.
+              assert (Hin : In (nth_port (ds_ctx_f r) i') (ds_ctx_f r)).
+              { apply (nth_port_In (ds_ctx_f r) i').
+                unfold r.
+                rewrite (proj1 (prepare_Ds_len rest (S idx) f0 a0 k0)).
+                exact Hilen'. }
+              apply (ds_ctx_f_elem rest (S idx) f0 a0 k0 (nth_port (ds_ctx_f r) i')) in Hin.
+              destruct Hin as [Hc | [d'' [Hd'' Hpr]]].
+              { exfalso.
+                apply Hfresh_r in Hc.
+                unfold r in Hc.
+                pose proof (f_equal (fun pr : port_ref => fst pr) Hi) as Hfhi.
+                simpl in Hfhi.
+                rewrite Hfhi in Hc.
+                assert (Hdk : k0 <= ds_k r). { exact (ds_k_ge rest (S idx) f0 a0 k0). }
+                lia. }
+              { exfalso.
+                unfold r in Hpr.
+                rewrite Hi in Hpr.
+                pose proof (f_equal (fun pr : port_ref => fst pr) Hpr) as Hf2.
+                simpl in Hf2.
+                unfold r in Hf2.
+                rewrite Hf2 in Hd''.
+                lia. } }
+            { apply (Nat.eqb_neq d (ds_k r)) in Hdeq.
+              lia. } } }
+        specialize (IH (S idx) i' d Hilen' Hd' Hi Hfresh_r) as Hih.
+        right. exact Hih. }
+      { (* not shared at head *)
+        simpl in Hi. rewrite Hf in Hi. rewrite Ha in Hi. simpl in Hi.
+        simpl in Hd. rewrite Hf in Hd. rewrite Ha in Hd. simpl in Hd.
+        simpl. rewrite Hf. rewrite Ha. simpl.
+        specialize (IH (S idx) i' d Hilen' Hd Hi Hfresh_r) as Hih.
+        exact Hih. }
+      { (* not shared at head *)
+        simpl in Hi. rewrite Hf in Hi. rewrite Ha in Hi. simpl in Hi.
+        simpl in Hd. rewrite Hf in Hd. rewrite Ha in Hd. simpl in Hd.
+        simpl. rewrite Hf. rewrite Ha. simpl.
+        specialize (IH (S idx) i' d Hilen' Hd Hi Hfresh_r) as Hih.
+        exact Hih. }
+      { (* not shared at head *)
+        simpl in Hi. rewrite Hf in Hi. rewrite Ha in Hi. simpl in Hi.
+        simpl in Hd. rewrite Hf in Hd. rewrite Ha in Hd. simpl in Hd.
+        simpl. rewrite Hf. rewrite Ha. simpl.
+        specialize (IH (S idx) i' d Hilen' Hd Hi Hfresh_r) as Hih.
+        exact Hih. }
+Qed.
+
 (**************************************************************************)
 (** ** App locality (for the App case) *)
 
