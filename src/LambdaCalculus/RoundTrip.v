@@ -94,3 +94,346 @@ Proof.
   change (rel_wf (encode l) nil) in Hrel.
   exact (rel_wf_nil_well_formed (encode l) Hrel).
 Qed.
+
+(**************************************************************************)
+(** ** Port-use monotonicity under net assembly *)
+
+(** [port_used] is monotone under the assembly operations: a port used by a
+    fragment stays used when the fragment is extended. The reverse direction
+    (a port free in the extension is free in the fragment) is what transfers
+    freeness down to sub-nets in the free-port characterization. *)
+
+Lemma port_used_add_agent (N : Net lam_agent) (a : nat) (lbl : lam_agent) (pr : port_ref) :
+  port_used lam_agent N pr -> port_used lam_agent (add_agent N a lbl) pr.
+Proof.
+  intro H. destruct H as [l [Hl Hle]].
+  exists l. split.
+  - unfold add_agent. simpl. exact Hl.
+  - exact Hle.
+Qed.
+
+Lemma port_used_add_agent_rev (N : Net lam_agent) (a : nat) (lbl : lam_agent) (pr : port_ref) :
+  ~ port_used lam_agent (add_agent N a lbl) pr -> ~ port_used lam_agent N pr.
+Proof.
+  intros H Hused. apply H. exact (port_used_add_agent N a lbl pr Hused).
+Qed.
+
+Lemma port_used_add_link (N : Net lam_agent) (l : port_ref * port_ref) (pr : port_ref) :
+  port_used lam_agent N pr -> port_used lam_agent (add_link N l) pr.
+Proof.
+  intro H. destruct H as [l' [Hl Hle]].
+  exists l'. split.
+  - unfold add_link. simpl. right. exact Hl.
+  - exact Hle.
+Qed.
+
+Lemma port_used_add_link_rev (N : Net lam_agent) (l : port_ref * port_ref) (pr : port_ref) :
+  ~ port_used lam_agent (add_link N l) pr -> ~ port_used lam_agent N pr.
+Proof.
+  intros H Hused. apply H. exact (port_used_add_link N l pr Hused).
+Qed.
+
+(** A freshly added link uses its own ends. *)
+Lemma port_used_added_link (N : Net lam_agent) (l : port_ref * port_ref) (pr : port_ref)
+    (Hle : link_end l pr) :
+  port_used lam_agent (add_link N l) pr.
+Proof.
+  exists l. split.
+  - unfold add_link. simpl. left. reflexivity.
+  - exact Hle.
+Qed.
+
+Lemma port_used_join_left (N1 N2 : Net lam_agent) (pr : port_ref) :
+  port_used lam_agent N1 pr -> port_used lam_agent (join N1 N2) pr.
+Proof.
+  intro H. destruct H as [l [Hl Hle]].
+  exists l. split.
+  - unfold join. simpl. apply (proj2 (in_app_iff _ _ _)). left. exact Hl.
+  - exact Hle.
+Qed.
+
+Lemma port_used_join_right (N1 N2 : Net lam_agent) (pr : port_ref) :
+  port_used lam_agent N2 pr -> port_used lam_agent (join N1 N2) pr.
+Proof.
+  intro H. destruct H as [l [Hl Hle]].
+  exists l. split.
+  - unfold join. simpl. apply (proj2 (in_app_iff _ _ _)). right. exact Hl.
+  - exact Hle.
+Qed.
+
+Lemma port_used_join_rev (N1 N2 : Net lam_agent) (pr : port_ref) :
+  ~ port_used lam_agent (join N1 N2) pr -> ~ port_used lam_agent N1 pr
+  /\ ~ port_used lam_agent N2 pr.
+Proof.
+  intro H. split.
+  - intro H1. exact (H (port_used_join_left N1 N2 pr H1)).
+  - intro H2. exact (H (port_used_join_right N1 N2 pr H2)).
+Qed.
+
+(**************************************************************************)
+(** ** The encoding accounts for every used variable *)
+
+(** A shared context slot's original port is used by the [D]-net: the
+    duplicator installed for that slot has its input port [(d, 0)] linked to
+    the slot's port, so the slot's port is a link end of the [D]-net. *)
+Lemma prepare_Ds_uses_shared (ctx : list port_ref) (idx : nat) (f a : lambda) (k : nat) (n : nat)
+    (Hlen : n < length ctx)
+    (Hsh : Nat.ltb 0 (use_count f (idx + n)) = true
+           /\ Nat.ltb 0 (use_count a (idx + n)) = true) :
+  port_used lam_agent (ds_net (prepare_Ds_rec ctx idx f a k)) (nth_port ctx n).
+Proof.
+  revert idx n Hlen Hsh.
+  induction ctx as [|p rest IH]; intros idx n Hlen Hsh; simpl in *.
+  - exfalso. lia.
+  - destruct n as [|n'].
+    + (* n = 0: the head slot, at index [idx] *)
+      rewrite Nat.add_0_r in Hsh.
+      destruct (Nat.ltb 0 (use_count f idx)) eqn:Hf;
+        destruct (Nat.ltb 0 (use_count a idx)) eqn:Ha; simpl.
+      { (* both used: the head D at [dk], link [(dk, 0) - p] *)
+        exists (mk_link (ds_k (prepare_Ds_rec rest (S idx) f a k), 0) p).
+        split.
+        - simpl.
+          left. reflexivity.
+        - exact (proj2 (mk_link_ends (ds_k (prepare_Ds_rec rest (S idx) f a k), 0) p)).
+      }
+      { exfalso. discriminate (proj2 Hsh). }
+      { exfalso. discriminate (proj1 Hsh). }
+      { exfalso. discriminate (proj1 Hsh). }
+    + (* n = S n': the (n'+1)-th slot, at index [idx + S n'] *)
+      assert (Hlen' : n' < length rest). { simpl in Hlen. lia. }
+      assert (Hsh' : Nat.ltb 0 (use_count f (S idx + n')) = true
+                 /\ Nat.ltb 0 (use_count a (S idx + n')) = true).
+      { rewrite Nat.add_succ_r in Hsh.
+        change (S (idx + n')) with (S idx + n') in Hsh.
+        exact Hsh. }
+      specialize (IH (S idx) n' Hlen' Hsh') as [l [Hl Hle]].
+      destruct (Nat.ltb 0 (use_count f idx)) eqn:Hf;
+        destruct (Nat.ltb 0 (use_count a idx)) eqn:Ha; simpl.
+      { (* both used: head D, but the slot is in the tail *)
+        exists l. split.
+        - simpl.
+          right. exact Hl.
+        - exact Hle.
+      }
+      { exists l. split; [exact Hl | exact Hle]. }
+      { exists l. split; [exact Hl | exact Hle]. }
+      { exists l. split; [exact Hl | exact Hle]. }
+Qed.
+
+(** If [t] uses the variable at index [n], then the [n]-th context port is
+    either a link end of the encoded fragment or is the fragment's output
+    port. This is the port-level witness that the encoding "accounts for"
+    every use of a variable: a used variable's context port cannot be left
+    silently free. *)
+Lemma encode_aux_uses_var (t : lambda) (ctx : list port_ref) (k : nat)
+    (Hfresh : forall pr, In pr ctx -> fst pr < k)
+    (Hnodup : NoDup ctx)
+    (Hrange : in_range t (length ctx))
+    (n : nat) (Hn : n < length ctx)
+    (Huse : use_count t n > 0) :
+  port_used lam_agent (enc_net (encode_aux t ctx k)) (nth_port ctx n)
+  \/ nth_port ctx n = enc_out (encode_aux t ctx k).
+Proof.
+  revert Huse Hn Hrange Hnodup Hfresh.
+  generalize dependent n.
+  generalize dependent k.
+  generalize dependent ctx.
+  induction t as [i | body IHb | tf IHtf ta IHa];
+    intros ctx k n Huse Hn Hrange Hnodup Hfresh.
+  - (* t = Ref i: the only way to use [n] is [i = n], and then the output
+       *is* the [n]-th context port. *)
+    destruct (Nat.eqb i n) eqn:Heq.
+    { right.
+      assert (Hi : i = n). { apply (Nat.eqb_eq i n). exact Heq. }
+      subst i.
+      change (enc_out (encode_aux (Ref n) ctx k)) with (nth_port ctx n).
+      symmetry. reflexivity. }
+    { exfalso.
+      assert (Huc : use_count (Ref i) n = 0).
+      { cbn [use_count]. rewrite Heq. reflexivity. }
+      rewrite Huc in Huse.
+      lia. }
+  - (* t = Abs body: the body uses index [S n]; the [n]-th port of the outer
+       context is the [S n]-th port of the body's context. *)
+    set (rb := encode_aux body ((k, 2) :: ctx) (S k)).
+    assert (Huseb : use_count body (S n) > 0).
+    { change (use_count (Abs body) n) with (use_count body (S n)) in Huse.
+      exact Huse. }
+    assert (Hnb : S n < length ((k, 2) :: ctx)).
+    { change (length ((k, 2) :: ctx)) with (S (length ctx)). lia. }
+    assert (Hfreshb : forall pr, In pr ((k, 2) :: ctx) -> fst pr < S k).
+    { intros pr Hpr. destruct Hpr as [Hh | Hh].
+      { subst pr. simpl. lia. }
+      { apply Hfresh in Hh. lia. } }
+    assert (Hnodupb : NoDup ((k, 2) :: ctx)).
+    { apply NoDup_cons.
+      { intro H. apply (Hfresh (k, 2)) in H. simpl in H. lia. }
+      { exact Hnodup. } }
+    assert (Hrangeb : in_range body (S (length ctx))).
+    { change (in_range (Abs body) (length ctx)) in Hrange.
+      cbn in Hrange. exact Hrange. }
+    specialize (IHb ((k, 2) :: ctx) (S k) (S n) Huseb Hnb Hrangeb Hnodupb Hfreshb) as IHb'.
+    change (nth_port ((k, 2) :: ctx) (S n)) with (nth_port ctx n) in IHb'.
+    destruct (Nat.eqb (use_count body 0) 0) eqn:Huc.
+    { (* E branch: the bound variable is unused, so an [E] agent is added;
+         the net is [net4] *)
+      simpl. rewrite Huc. simpl.
+      destruct IHb' as [Hused | Hout].
+      { (* the [n]-th port is used by the body fragment, hence by the full net *)
+        left.
+        exact (port_used_add_link _ _ (nth_port ctx n)
+               (port_used_add_agent _ _ _ (nth_port ctx n)
+                (port_used_add_link _ _ (nth_port ctx n)
+                 (port_used_add_agent (enc_net rb) k A (nth_port ctx n) Hused)))).
+      }
+      { (* the [n]-th port is the body's output; the [Abs] links it to [(k, 1)] *)
+        left.
+        rewrite Hout.
+        exact (port_used_add_link _ _ (enc_out rb)
+               (port_used_add_agent _ _ _ (enc_out rb)
+                (port_used_added_link _ _ (enc_out rb)
+                 (proj2 (mk_link_ends (k, 1) (enc_out rb)))))).
+      } }
+    { (* no-E branch: the bound variable is used, so no [E] agent;
+         the net is [net2] *)
+      simpl. rewrite Huc. simpl.
+      destruct IHb' as [Hused | Hout].
+      { (* the [n]-th port is used by the body fragment, hence by the full net *)
+        left.
+        exact (port_used_add_link (add_agent (enc_net rb) k A)
+               (mk_link (k, 1) (enc_out rb)) (nth_port ctx n)
+               (port_used_add_agent (enc_net rb) k A (nth_port ctx n) Hused)).
+      }
+      { (* the [n]-th port is the body's output; the [Abs] links it to [(k, 1)] *)
+        left.
+        rewrite Hout.
+        exact (port_used_added_link _ _ (enc_out rb)
+               (proj2 (mk_link_ends (k, 1) (enc_out rb)))).
+      } }
+  - (* t = App func arg: some sub-term uses [n]; route through the
+       duplicator-prepared contexts. *)
+    set (rd := prepare_Ds_rec ctx 0 tf ta k).
+    set (rf := encode_aux tf (ds_ctx_f rd) (ds_k rd)).
+    set (ra := encode_aux ta (ds_ctx_a rd) (enc_k rf)).
+    change (use_count (App tf ta) n) with (use_count tf n + use_count ta n) in Huse.
+    destruct (use_count tf n) eqn:Huc_tf.
+    { (* func does not use [n]: the argument does *)
+      assert (Husea : use_count ta n > 0).
+      { change (0 + use_count ta n > 0) in Huse. lia. }
+      assert (Hns : ~ (Nat.ltb 0 (use_count tf (0 + n)) = true
+                      /\ Nat.ltb 0 (use_count ta (0 + n)) = true)).
+      { intro H.
+        assert (Htf : use_count tf (0 + n) = 0).
+        { change (use_count tf (0 + n)) with (use_count tf n).
+          rewrite Huc_tf. reflexivity. }
+        rewrite Htf in H. simpl in H.
+        destruct H as [Hf Ha]. discriminate Hf. }
+      assert (Hpas : nth_port (ds_ctx_a rd) n = nth_port ctx n).
+      { exact (proj2 (prepare_Ds_nonshared ctx 0 tf ta k n Hn Hns)). }
+      assert (Hna : n < length (ds_ctx_a rd)).
+      { unfold rd. rewrite (proj2 (prepare_Ds_len ctx 0 tf ta k)). exact Hn. }
+      assert (Hfresha : forall pr, In pr (ds_ctx_a rd) -> fst pr < enc_k rf).
+      { intros pr Hpr.
+        destruct (ds_ctx_a_elem ctx 0 tf ta k pr Hpr) as [Hc | Hd].
+        { apply Hfresh in Hc.
+          assert (Hdk : k <= ds_k rd). { exact (ds_k_ge ctx 0 tf ta k). }
+          assert (Hkf : ds_k rd <= enc_k rf). { exact (enc_k_ge tf (ds_ctx_f rd) (ds_k rd)). }
+          lia. }
+        { destruct Hd as [d Hc]. destruct Hc as [Hd Hpr'].
+          subst pr.
+          destruct Hd as [Hdk' Hdmk].
+          change (ds_k (prepare_Ds_rec ctx 0 tf ta k)) with (ds_k rd) in Hdmk.
+          assert (Hkf : ds_k rd <= enc_k rf). { exact (enc_k_ge tf (ds_ctx_f rd) (ds_k rd)). }
+          exact (Nat.lt_le_trans _ _ _ Hdmk Hkf). } }
+      assert (Hnodupa : NoDup (ds_ctx_a rd)).
+      { exact (ds_ctx_a_nodup ctx 0 tf ta k Hfresh Hnodup). }
+      assert (Hrangea : in_range ta (length (ds_ctx_a rd))).
+      { change (in_range (App tf ta) (length ctx)) in Hrange.
+        cbn in Hrange.
+        unfold rd.
+        rewrite (proj2 (prepare_Ds_len ctx 0 tf ta k)).
+        exact (proj2 Hrange). }
+      specialize (IHa (ds_ctx_a rd) (enc_k rf) n Husea Hna Hrangea Hnodupa Hfresha) as IHa'.
+      rewrite Hpas in IHa'.
+      destruct IHa' as [Hused | Hout].
+      { left.
+        simpl.
+        simpl in Hused.
+        change (ds_ctx_a rd) with (ds_ctx_a (prepare_Ds_rec ctx 0 tf ta k)) in Hused.
+        change (enc_k rf) with (enc_k (encode_aux tf (ds_ctx_f (prepare_Ds_rec ctx 0 tf ta k)) (ds_k (prepare_Ds_rec ctx 0 tf ta k)))) in Hused.
+        apply port_used_add_link.
+        apply port_used_add_link.
+        apply port_used_add_agent.
+        apply port_used_join_right.
+        exact Hused.
+      }
+      { left.
+        rewrite Hout.
+        simpl.
+        exact (port_used_added_link _ _ (enc_out ra)
+               (proj2 (mk_link_ends ((enc_k ra), 2) (enc_out ra)))).
+      } }
+    { (* func uses [n] *)
+      assert (Husef : use_count tf n > 0). { lia. }
+      assert (Hnf : n < length (ds_ctx_f rd)).
+      { unfold rd. rewrite (proj1 (prepare_Ds_len ctx 0 tf ta k)). exact Hn. }
+      assert (Hfreshf : forall pr, In pr (ds_ctx_f rd) -> fst pr < ds_k rd).
+      { exact (ds_ctx_f_fresh ctx 0 tf ta k Hfresh). }
+      assert (Hnodupf : NoDup (ds_ctx_f rd)).
+      { exact (ds_ctx_f_nodup ctx 0 tf ta k Hfresh Hnodup). }
+      assert (Hrangef : in_range tf (length (ds_ctx_f rd))).
+      { change (in_range (App tf ta) (length ctx)) in Hrange.
+        cbn in Hrange.
+        unfold rd.
+        rewrite (proj1 (prepare_Ds_len ctx 0 tf ta k)).
+        exact (proj1 Hrange). }
+      destruct (Nat.ltb 0 (use_count ta n)) eqn:Ha.
+      { (* [n] is shared: the [D]-net already uses the [n]-th context port *)
+        left.
+        assert (Hsh : Nat.ltb 0 (use_count tf (0 + n)) = true
+                   /\ Nat.ltb 0 (use_count ta (0 + n)) = true).
+        { split.
+          - change (Nat.ltb 0 (use_count tf n) = true).
+            apply Nat.ltb_lt. lia.
+          - change (Nat.ltb 0 (use_count ta n) = true). exact Ha. }
+        specialize (prepare_Ds_uses_shared ctx 0 tf ta k n Hn Hsh) as Hds.
+        simpl.
+        simpl in Hds.
+        apply port_used_add_link.
+        apply port_used_add_link.
+        apply port_used_add_agent.
+        exact (port_used_join_left _ _ (nth_port ctx n)
+               (port_used_join_left _ _ (nth_port ctx n) Hds)).
+      }
+      { (* [n] is not shared by the argument: passed through unchanged *)
+        assert (Hns : ~ (Nat.ltb 0 (use_count tf (0 + n)) = true
+                        /\ Nat.ltb 0 (use_count ta (0 + n)) = true)).
+        { intro H. simpl in H.
+          destruct H as [Hf Ha'].
+          rewrite Ha in Ha'. discriminate Ha'. }
+        assert (Hpf : nth_port (ds_ctx_f rd) n = nth_port ctx n).
+        { exact (proj1 (prepare_Ds_nonshared ctx 0 tf ta k n Hn Hns)). }
+        specialize (IHtf (ds_ctx_f rd) (ds_k rd) n Husef Hnf Hrangef Hnodupf Hfreshf) as IHtf'.
+        rewrite Hpf in IHtf'.
+        destruct IHtf' as [Hused | Hout].
+        { left.
+          simpl.
+          simpl in Hused.
+          change (ds_ctx_f rd) with (ds_ctx_f (prepare_Ds_rec ctx 0 tf ta k)) in Hused.
+          change (ds_k rd) with (ds_k (prepare_Ds_rec ctx 0 tf ta k)) in Hused.
+          apply port_used_add_link.
+          apply port_used_add_link.
+          apply port_used_add_agent.
+          apply port_used_join_left.
+          apply port_used_join_right.
+          exact Hused.
+        }
+        { left.
+          rewrite Hout.
+          simpl.
+          apply port_used_add_link.
+          exact (port_used_added_link _ _ (enc_out rf)
+                 (proj2 (mk_link_ends ((enc_k ra), 0) (enc_out rf)))).
+        } } }
+Qed.
