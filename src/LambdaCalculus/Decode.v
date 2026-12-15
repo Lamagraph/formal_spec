@@ -2987,6 +2987,58 @@ Qed.
 
 End AbsLocality.
 
+(** [index_of (nth_port ctx0 n) ctx0 = Some n] when [ctx0] has no duplicates
+    and [n] is in range: the [n]-th context port is found at index [n]. *)
+Lemma index_of_nth_port (ctx0 : list port_ref) (n : nat) (Hnd : NoDup ctx0) (Hn : n < length ctx0) :
+  index_of (nth_port ctx0 n) ctx0 = Some n.
+Proof.
+  revert n Hn.
+  induction ctx0 as [|p rest IH]; intros n Hn.
+  - exfalso. simpl in Hn. lia.
+  - destruct n as [|n'].
+    + (* n = 0 *)
+      simpl.
+      rewrite (port_ref_eqb_refl p).
+      simpl.
+      reflexivity.
+    + (* n = S n' *)
+      assert (Hn' : n' < length rest).
+      { simpl in Hn. lia. }
+      assert (Hnd' : NoDup rest).
+      { apply (NoDup_cons_nodup _ _ _ Hnd). }
+      assert (Hio : index_of (nth_port rest n') rest = Some n').
+      { exact (IH Hnd' n' Hn'). }
+      assert (Hneq : p <> nth_port rest n').
+      { intro Heq.
+        assert (Hin : In (nth_port rest n') rest).
+        { apply (index_of_some_In (nth_port rest n') rest n').
+          exact Hio. }
+        rewrite <- Heq in Hin.
+        apply (NoDup_cons_notin _ _ _ Hnd) in Hin.
+        exact Hin. }
+      simpl.
+      assert (Heqb : port_ref_eqb p (nth_port rest n') = false).
+      { destruct (port_ref_eqb p (nth_port rest n')) eqn:Heb.
+        { apply (port_ref_eqb_true p (nth_port rest n')) in Heb.
+          exfalso. apply Hneq. exact Heb. }
+        { reflexivity. } }
+      rewrite Heqb.
+      rewrite Hio.
+      simpl.
+      reflexivity.
+Qed.
+
+(** [In x (l1 ++ l2)] iff [x] is in [l1] or in [l2]. *)
+Lemma in_app_split (A : Type) (x : A) (l1 l2 : list A) :
+  In x (l1 ++ l2) <-> In x l1 \/ In x l2.
+Proof.
+  induction l1 as [|ah l1 IH]; intros.
+  - simpl. tauto.
+  - simpl.
+    rewrite IH.
+    tauto.
+Qed.
+
 (**************************************************************************)
 (** ** App locality (for the App case) *)
 
@@ -3178,6 +3230,136 @@ Proof.
   unfold encode_ok in Henc.
   destruct Henc as [Hnetok _].
   exact Hnetok.
+Qed.
+
+(** The label of the fresh [App] agent is [A]; every other agent keeps the
+    label it has in the join of the [D]-net, the func net and the arg net. *)
+Lemma app_agent_label (a' : nat) :
+  agent_label lam_agent Napp a' =
+    if Nat.eqb a' (enc_k ra) then Some A
+    else agent_label lam_agent (join (join (ds_net rd) Nf) Na) a'.
+Proof.
+  rewrite app_net_shape.
+  rewrite (add_link_agent_label _ _ a').
+  rewrite (add_link_agent_label _ _ a').
+  destruct (Nat.eqb a' (enc_k ra)) eqn:Hak.
+  { apply (Nat.eqb_eq a' (enc_k ra)) in Hak.
+    subst a'.
+    rewrite (add_agent_label _ (enc_k ra) A).
+    reflexivity. }
+  { exact (add_agent_other_label _ a' (enc_k ra) A Hak). }
+Qed.
+
+(** The two links added by the [App] encoding, in the order they appear in
+    [nt_links Napp] (the outer [add_link] is the head). *)
+Definition app_l2 := mk_link ((enc_k ra), 2) (enc_out ra).
+Definition app_l1 := mk_link ((enc_k ra), 0) (enc_out rf).
+
+(** [nt_links Napp] is the two [App] links (outer first) followed by the
+    concatenation of the [D]-net, the func net and the arg net links. *)
+Lemma app_nt_links :
+  nt_links Napp =
+    app_l2 :: app_l1 :: ((nt_links (ds_net rd) ++ nt_links Nf) ++ nt_links Na).
+Proof.
+  unfold Napp, Nf, Na, rd, rf, ra, app_l1, app_l2.
+  cbn.
+  reflexivity.
+Qed.
+
+(** Every link of the func sub-net is a link of the full net. *)
+Lemma app_Nf_links_in_Napp (l : port_ref * port_ref) (H : In l (nt_links Nf)) :
+  In l (nt_links Napp).
+Proof.
+  rewrite app_nt_links.
+  right. right.
+  apply (proj2 (in_app_split _ _ (nt_links (ds_net rd) ++ nt_links Nf) (nt_links Na))).
+  left.
+  apply (proj2 (in_app_split _ _ (nt_links (ds_net rd)) (nt_links Nf))).
+  right. exact H.
+Qed.
+
+(** Every link of the arg sub-net is a link of the full net. *)
+Lemma app_Na_links_in_Napp (l : port_ref * port_ref) (H : In l (nt_links Na)) :
+  In l (nt_links Napp).
+Proof.
+  rewrite app_nt_links.
+  right. right.
+  apply (proj2 (in_app_split _ _ (nt_links (ds_net rd) ++ nt_links Nf) (nt_links Na))).
+  right. exact H.
+Qed.
+
+(** A port linked in the func sub-net keeps the same partner in the full net:
+    the witnessing link is present in the full net, and port-injectivity there
+    makes the partner unique. *)
+Lemma app_func_partner_lift (pr q : port_ref)
+    (Hlp : link_partner Nf pr = Some q) :
+  link_partner Napp pr = Some q.
+Proof.
+  apply (link_partner_sound_other Nf pr q) in Hlp.
+  destruct Hlp as [l [Hlin Hpair]].
+  destruct app_func_netok as [Hrelf _ _ _ _ _ _].
+  assert (Hends : fst l <> snd l).
+  { apply (rwf_ends Nf (ds_ctx_f rd) Hrelf l). exact Hlin. }
+  assert (Hneq : q <> pr).
+  { intro Hq. subst q.
+    destruct Hpair as [Hp | Hp].
+    { destruct Hp as [Hf Hs].
+      exfalso. apply Hends.
+      rewrite Hf. symmetry. exact Hs. }
+    { destruct Hp as [Hs Hf].
+      exfalso. apply Hends.
+      rewrite Hs. exact Hf. } }
+  apply (link_partner_find Napp pr q Hneq).
+  { exists l.
+    split.
+    { apply (app_Nf_links_in_Napp l). exact Hlin. }
+    { destruct Hpair as [Hp | Hp].
+      { destruct Hp as [Hf Hs].
+        split.
+        { left. exact Hf. }
+        { right. exact Hs. } }
+      { destruct Hp as [Hs Hf].
+        split.
+        { right. exact Hs. }
+        { left. exact Hf. } } } }
+  { destruct app_full_netok as [Hrelfull _ _ _ _ _ _].
+    apply (rwf_ports_puamo Napp ctx Hrelfull pr). }
+Qed.
+
+(** A port linked in the arg sub-net keeps the same partner in the full net. *)
+Lemma app_arg_partner_lift (pr q : port_ref)
+    (Hlp : link_partner Na pr = Some q) :
+  link_partner Napp pr = Some q.
+Proof.
+  apply (link_partner_sound_other Na pr q) in Hlp.
+  destruct Hlp as [l [Hlin Hpair]].
+  destruct app_arg_netok as [Hrela _ _ _ _ _ _].
+  assert (Hends : fst l <> snd l).
+  { apply (rwf_ends Na (ds_ctx_a rd) Hrela l). exact Hlin. }
+  assert (Hneq : q <> pr).
+  { intro Hq. subst q.
+    destruct Hpair as [Hp | Hp].
+    { destruct Hp as [Hf Hs].
+      exfalso. apply Hends.
+      rewrite Hf. symmetry. exact Hs. }
+    { destruct Hp as [Hs Hf].
+      exfalso. apply Hends.
+      rewrite Hs. exact Hf. } }
+  apply (link_partner_find Napp pr q Hneq).
+  { exists l.
+    split.
+    { apply (app_Na_links_in_Napp l). exact Hlin. }
+    { destruct Hpair as [Hp | Hp].
+      { destruct Hp as [Hf Hs].
+        split.
+        { left. exact Hf. }
+        { right. exact Hs. } }
+      { destruct Hp as [Hs Hf].
+        split.
+        { right. exact Hs. }
+        { left. exact Hf. } } } }
+  { destruct app_full_netok as [Hrelfull _ _ _ _ _ _].
+    apply (rwf_ports_puamo Napp ctx Hrelfull pr). }
 Qed.
 
 End AppLocality.
