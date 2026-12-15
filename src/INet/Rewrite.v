@@ -7207,6 +7207,98 @@ Proof.
            Hcl' Hpuin Hresxp Hresyp).
 Qed.
 
+(** Monotonicity of the resolution walk in the step budget: if [bp] resolves
+    to [qp] within [n] steps, then it also resolves to [qp] within [S n]
+    steps. (Granting an extra step cannot lose a resolution.) *)
+Lemma resolve_step_mono (A : Type) (Ar : A -> nat) (N : Net A)
+      (a1 a2 : nat) (r : Rule A) (n : nat) (bp qp : port_ref)
+      (Hres : resolve_wire_endpoint A Ar N a1 a2 r n bp = Some qp) :
+  resolve_wire_endpoint A Ar N a1 a2 r (S n) bp = Some qp.
+Proof.
+  generalize dependent qp.
+  generalize dependent bp.
+  induction n as [|n IH]; intros bp qp Hres.
+  - unfold resolve_wire_endpoint in Hres. simpl in Hres. discriminate Hres.
+  - unfold resolve_wire_endpoint in Hres. simpl in Hres.
+    unfold resolve_wire_endpoint. simpl.
+    destruct (far_endpoint A N bp) as [f|] eqn:Hfe.
+    + simpl. simpl in Hres.
+      destruct (is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 f) eqn:Hib.
+      * { simpl. simpl in Hres.
+          destruct (wire_partner_of A Ar a1 a2 r f) as [f'|] eqn:Hwp.
+          { simpl. simpl in Hres. exact (IH f' qp Hres). }
+          { simpl. simpl in Hres. discriminate Hres. } }
+      * { simpl. simpl in Hres. exact Hres. }
+    + simpl in Hres. discriminate Hres.
+Qed.
+
+(** Every boundary port on the [t_chain] from [y] resolves to the same
+    endpoint as [y]: the chain follows the resolution walk, so a port reached
+    after [m] chain steps needs at most [n - m] further steps to reach the
+    same terminal that [y] reaches in [n] steps. *)
+Lemma t_chain_on_resolves (A : Type) (Ar : A -> nat) (N : Net A)
+      (a1 a2 : nat) (r : Rule A) (n : nat)
+      (y x q : port_ref) (l : list port_ref)
+      (Hchain : t_chain A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) y l)
+      (Hvin : In x l)
+      (Hres : resolve_wire_endpoint A Ar N a1 a2 r n y = Some q) :
+  resolve_wire_endpoint A Ar N a1 a2 r n x = Some q.
+Proof.
+  generalize dependent Hres.
+  generalize dependent Hvin.
+  generalize dependent Hchain.
+  generalize dependent l.
+  generalize dependent y.
+  induction n as [|k IHn]; intros y l Hchain Hvin Hres.
+  - (* n = 0: resolve 0 y = None *)
+    unfold resolve_wire_endpoint in Hres. simpl in Hres. discriminate Hres.
+  - (* n = S k: one resolution step from y, then the chain continues *)
+    unfold resolve_wire_endpoint in Hres. simpl in Hres.
+    assert (HresS : resolve_wire_endpoint A Ar N a1 a2 r (S k) y = Some q).
+    { exact Hres. }
+    unfold resolve_wire_endpoint. simpl.
+    destruct (far_endpoint A N y) as [f|] eqn:Hfe.
+    + destruct (is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 f) eqn:Hib.
+      * { (* f bound: the walk follows the wire partner *)
+          destruct (wire_partner_of A Ar a1 a2 r f) as [f'|] eqn:Hwp.
+          { (* Some f': the walk continues at f' *)
+            simpl in Hres.
+            (* Hres : resolve k f' = Some q *)
+            assert (Hstep : t_step A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) y = Some f').
+            { unfold t_step. rewrite Hfe. simpl. rewrite Hib, Hwp. reflexivity. }
+            destruct Hchain.
+            { (* tc_base: l = y :: nil *)
+              destruct Hvin as [Hxy|Hnil].
+              { subst x. exact HresS. }
+              { exfalso. inversion Hnil. } }
+            { (* tc_cons: l = y :: b' :: tl, H : t_step y = Some b',
+                 Hchain : t_chain b' (b' :: tl) *)
+              rewrite Hstep in H.
+              injection H as Hbf.
+              subst b'.
+              destruct Hvin as [Hxy|Hvtl].
+              { subst x. exact HresS. }
+              { assert (Hresx : resolve_wire_endpoint A Ar N a1 a2 r k x = Some q).
+                { apply (IHn f' (f' :: tl) Hchain Hvtl Hres). }
+                apply (resolve_step_mono A Ar N a1 a2 r k x q Hresx). } } }
+          { (* None: resolve (S k) y = None *)
+            simpl in Hres. discriminate Hres. } }
+      * { (* f unbound: y is a terminal, resolve (S k) y = Some f *)
+          simpl in Hres.
+          change (Some f = Some q) in Hres.
+          injection Hres as Hfq. subst q.
+          assert (Hstep : t_step A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) y = None).
+          { unfold t_step. rewrite Hfe. simpl. rewrite Hib. reflexivity. }
+          assert (Hl : l = y :: nil).
+          { apply (t_chain_stop A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) y l Hchain). exact Hstep. }
+          subst l.
+          destruct Hvin as [Hxy|Hnil].
+          { subst x. exact HresS. }
+          { exfalso. inversion Hnil. } }
+    + { (* far_endpoint y = None: resolve (S k) y = None *)
+        simpl in Hres. discriminate Hres. }
+Qed.
+
 
 (** Two distinct wire links do not share an endpoint. If [pr] were an end of
     both, one position of each connection would resolve to [pr]; the two
