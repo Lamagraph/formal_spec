@@ -5100,6 +5100,252 @@ End MakeController.
          exact Hdone.
    Qed.
 
+    (** [pa_aux ast] is the alloc protocol's requester auxiliary state (the 2nd
+        component of the joint state): [Waiting1 n] before the first alloc
+        ack, [Waiting2 (a1, n)] after the first ack, [Ready (a1, n)] after the
+        second ack. [pa_is_waiting2 ast] is its boolean form (progress >= 1),
+        i.e. the [CtlAlloc1 -> CtlAlloc2] completion window, and
+        [pa_is_ready ast] is (progress >= 2), i.e. the [CtlAlloc2 ->
+        CtlReduce] completion window. These are the windows the
+        Alloc1/Alloc2-phase progress arguments reason about. *)
+    Definition pa_aux (ast : Ctrl.PA.state) : Ctrl.PA.Rq.t := snd (fst ast).
+    Definition pa_is_waiting2 (ast : Ctrl.PA.state) : bool :=
+      1 <=? Ctrl.PA.Rq.progress (pa_aux ast).
+    Definition pa_is_ready (ast : Ctrl.PA.state) : bool :=
+      2 <=? Ctrl.PA.Rq.progress (pa_aux ast).
+
+    (** [pa_is_waiting2_mono]: the aux state, once past [Waiting1]
+        (progress >= 1), stays past [Waiting1] through one protocol step.
+        [Rq.step] is the identity; [Rq.consume] advances [Waiting2 -> Ready]
+        on [AOk] (holding [Waiting2] on [AOom]) and holds [Ready]. Hence the
+        aux progress is monotone along the whole [alloc_traj] trajectory. *)
+    Lemma pa_is_waiting2_mono (ast : Ctrl.PA.state) (live : Alloc.t) :
+      pa_is_waiting2 ast = true ->
+      pa_is_waiting2 (fst (Ctrl.PA.pstep ast live)) = true.
+    Proof.
+      refine (match ast with (ph, rq, alloc0) => _ end).
+      intro Hwait.
+      change (pa_is_waiting2 (ph, rq, alloc0) = true) in Hwait.
+      cbn in Hwait.
+      destruct rq as [n | a1n | a1n2].
+      - (* rq = Waiting1 _: progress 0, so Hwait : 1 <=? 0 = false. *)
+        cbn in Hwait. discriminate Hwait.
+      - (* rq = Waiting2 _: progress 1. The aux stays >= 1 after one pstep. *)
+        destruct ph as [ | | | ].
+        + (* CheckReady: rq' = step (Waiting2 _) = Waiting2 _. *)
+          cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + (* Request: rq' = step (Waiting2 _) = Waiting2 _. *)
+          cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + (* Wait: rq' = step (Waiting2 _) = Waiting2 _. *)
+          cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + (* Done: rq' = consume (Waiting2 _) _ = Ready (progress 2) on [AOk],
+             Waiting2 (progress 1) on [AOom] or with no ack; all >= 1. The
+             request reduces to [Some (snd a1n)] (req projects the size). *)
+          cbn. repeat (rewrite let_pair_eq). cbn.
+          destruct (Ctrl.PA.Rp.out live (Some (snd a1n))) as [resp |].
+          * (* Some resp: aux = Ready (AOk) or Waiting2 (AOom); both >= 1. *)
+            cbn. repeat (rewrite let_pair_eq). cbn.
+            destruct resp as [a1' |]; cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+          * (* None: aux = Waiting2 (no ack), progress 1. *)
+            cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+      - (* rq = Ready _: progress 2. Stays Ready. *)
+        destruct ph as [ | | | ].
+        + cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + cbn. repeat (rewrite let_pair_eq). cbn.
+          destruct (Ctrl.PA.Rp.out live None) as [resp |].
+          * cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+          * cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+    Qed.
+
+    (** [pa_is_ready_mono]: the aux state, once [Ready] (progress >= 2), stays
+        [Ready] through one protocol step. Clone of [pf_is_freed_mono]. *)
+    Lemma pa_is_ready_mono (ast : Ctrl.PA.state) (live : Alloc.t) :
+      pa_is_ready ast = true ->
+      pa_is_ready (fst (Ctrl.PA.pstep ast live)) = true.
+    Proof.
+      refine (match ast with (ph, rq, alloc0) => _ end).
+      intro Hready.
+      change (pa_is_ready (ph, rq, alloc0) = true) in Hready.
+      cbn in Hready.
+      destruct rq as [n | a1n | a1n2].
+      - (* rq = Waiting1 _: progress 0, so Hready : 2 <=? 0 = false. *)
+        cbn in Hready. discriminate Hready.
+      - (* rq = Waiting2 _: progress 1, so Hready : 2 <=? 1 = false. *)
+        cbn in Hready. discriminate Hready.
+      - (* rq = Ready _: progress 2. Stays Ready through one pstep. *)
+        destruct ph as [ | | | ].
+        + (* CheckReady: rq' = step Ready _ = Ready _. *)
+          cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + (* Request: rq' = step Ready _ = Ready _. *)
+          cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + (* Wait: rq' = step Ready _ = Ready _. *)
+          cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + (* Done: rq' = consume Ready _ _ = Ready _ (or Ready if no ack). *)
+          cbn. repeat (rewrite let_pair_eq). cbn.
+          destruct (Ctrl.PA.Rp.out live None) as [resp |].
+          * cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+          * cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+    Qed.
+
+    (** One-level expansions of the [alloc_traj] / [PA.PQ] fixpoints (keep the
+        recursive call intact so the induction hypothesis can [rewrite] it). *)
+    Lemma alloc_traj_S (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (n : nat) :
+      alloc_traj ast0 alloc0 (S n) =
+        let (ast, alloc) := alloc_traj ast0 alloc0 n in
+        let (ast', resp_in) := Ctrl.PA.pstep ast alloc in
+        (ast', Ctrl.PA.Rp.step alloc resp_in).
+    Proof. reflexivity. Qed.
+
+    Lemma PA_PQ_S (rq : Ctrl.PA.Rq.t) (alloc0 : Alloc.t) (live : Alloc.t)
+        (c : nat) :
+      Ctrl.PA.PQ rq alloc0 live (S c) =
+        let (st_prev, resp_prev) := Ctrl.PA.PQ rq alloc0 live c in
+        let (st, resp_in) := Ctrl.PA.pstep st_prev resp_prev in
+        (st, Ctrl.PA.Rp.step resp_prev resp_in).
+    Proof. reflexivity. Qed.
+
+    (** [alloc_traj_from_checkready]: [alloc_traj] from the [CheckReady] entry
+        phase (with a pending request and an idle allocator) is [PA.PQ] (which
+        starts in [Request]) shifted by one step, at the post-[CheckReady]
+        live allocator. This aligns the composite machine's [alloc_traj]
+        trajectory with [PA.PQ] so that [PA.pprogress] (stated for [PQ])
+        applies. *)
+    Lemma alloc_traj_from_checkready (n : nat) (alloc0 : Alloc.t)
+        (live : Alloc.t) (c : nat)
+        (Hreq : Ctrl.PA.Rq.req (Waiting1 n) = Some n)
+        (Hidle : Ctrl.PA.Rp.in_flight live = false) :
+      alloc_traj (Ctrl.PA.CheckReady, Waiting1 n, alloc0) live (S c)
+        = Ctrl.PA.PQ (Waiting1 n) alloc0 (Ctrl.PA.Rp.step live None) c.
+    Proof.
+      induction c as [| c' IH].
+      - (* c = 0: alloc_traj ... 1 = (Request, Waiting1 n, alloc0, Rp.step live None)
+           = PQ ... 0. The CheckReady->Request transition fires (ready = true). *)
+        cbn.
+        repeat (rewrite let_pair_eq).
+        rewrite Hidle.
+        cbn.
+        repeat (rewrite let_pair_eq).
+        cbn.
+        reflexivity.
+      - (* c = S c': expand both sides one level, rewrite the recursive call with IH. *)
+        rewrite (alloc_traj_S (Ctrl.PA.CheckReady, Waiting1 n, alloc0) live (S c')).
+        rewrite (PA_PQ_S (Waiting1 n) alloc0 (Ctrl.PA.Rp.step live None) c').
+        rewrite IH.
+        cbn.
+        repeat (rewrite let_pair_eq).
+        cbn.
+        reflexivity.
+    Qed.
+
+    (** [alloc_traj_from_checkready2]: the [alloc_traj] / [PA.PQ] alignment for
+        a joint state whose aux is [Waiting2 (a1, n)] (the **second** alloc
+        phase's entry aux). Clone of [alloc_traj_from_checkready] with
+        [Waiting2 (a1, n)]; the [CheckReady -> Request] transition fires
+        whenever [req rq <> None], which holds for [Waiting2 (a1, n)]. *)
+    Lemma alloc_traj_from_checkready2 (a1n : nat * nat) (alloc0 : Alloc.t)
+        (live : Alloc.t) (c : nat)
+        (Hreq : Ctrl.PA.Rq.req (Waiting2 a1n) = Some (snd a1n))
+        (Hidle : Ctrl.PA.Rp.in_flight live = false) :
+      alloc_traj (Ctrl.PA.CheckReady, Waiting2 a1n, alloc0) live (S c)
+        = Ctrl.PA.PQ (Waiting2 a1n) alloc0 (Ctrl.PA.Rp.step live None) c.
+    Proof.
+      induction c as [| c' IH].
+      - (* c = 0: alloc_traj ... 1 = (Request, Waiting2 a1n, alloc0, Rp.step live None)
+           = PQ ... 0. The CheckReady->Request transition fires (ready = true). *)
+        cbn.
+        repeat (rewrite let_pair_eq).
+        rewrite Hidle.
+        cbn.
+        repeat (rewrite let_pair_eq).
+        cbn.
+        reflexivity.
+      - (* c = S c': expand both sides one level, rewrite the recursive call with IH. *)
+        rewrite (alloc_traj_S (Ctrl.PA.CheckReady, Waiting2 a1n, alloc0) live (S c')).
+        rewrite (PA_PQ_S (Waiting2 a1n) alloc0 (Ctrl.PA.Rp.step live None) c').
+        rewrite IH.
+        cbn.
+        repeat (rewrite let_pair_eq).
+        cbn.
+        reflexivity.
+    Qed.
+
+    (** [pa_pq_no_done_before_impl_initial_aux]: in the Alloc protocol
+        trajectory [PQ], if **no** earlier cycle is [Done], then the aux at
+        cycle [c] is the **initial** aux [rq]. **Why.** The aux changes only
+        on a [Done -> CheckReady] [pstep] (via [Rq.consume]); the
+        [Request]/[Wait]/[CheckReady] [pstep]s leave the aux unchanged
+        ([Rq.step] is the identity). Hence, before the first [Done], the aux
+        is constant. (Unlike the Get protocol, where [req (Loaded _) = None]
+        traps the phase in [CheckReady] after the first [Done], the Alloc
+        protocol has [req (Waiting2 _) = Some _], so the phase can return to
+        [Request]/[Wait] with a non-initial aux **after** the first [Done] —
+        the "no earlier Done" precondition is essential.) Used by
+        [alloc1_progress] / [alloc2_progress] to pin the held aux at the
+        [pprogress] witness's predecessor (which is before the first [Done]). *)
+    Lemma pa_pq_no_done_before_impl_initial_aux
+        (rq : Ctrl.PA.Rq.t) (alloc0 : Alloc.t) (live : Alloc.t) (c : nat) :
+      (forall c', c' < c -> ~ Ctrl.PA.is_done_at rq alloc0 live c') ->
+      snd (fst (fst (Ctrl.PA.PQ rq alloc0 live c))) = rq.
+    Proof.
+      induction c as [| c' IH].
+      - (* c = 0: PQ ... 0 = ((Request, rq, alloc0), live). aux = rq. *)
+        intros Hprem.
+        cbn. reflexivity.
+      - (* c = S c'. *)
+        intros Hprem.
+        (* The aux at PQ c' is rq (no Done before c'). Asserted BEFORE destructing
+           PQ c', so the IH's conclusion (which mentions PQ ... c') is intact. *)
+        assert (Hprem' : forall c'', c'' < c' -> ~ Ctrl.PA.is_done_at rq alloc0 live c'').
+        { intros c'' Hlt. apply Hprem. lia. }
+        assert (Haux_c' : snd (fst (fst (Ctrl.PA.PQ rq alloc0 live c'))) = rq).
+        { apply IH. exact Hprem'. }
+        (* Destruct PQ c' to get the phase/aux. The destructs substitute into
+           Haux_c', reducing it to rq_c = rq. *)
+        destruct (Ctrl.PA.PQ rq alloc0 live c') as [st_c' live_c'] eqn:Hdestr.
+        destruct st_c' as [ph_rq alloc_c].
+        destruct ph_rq as [ph rq_c].
+        cbn in Haux_c'.
+        (* Now Haux_c' : rq_c = rq. The aux at PQ (S c') is the aux of one pstep
+           from the state at PQ c'. Expand the S-case of PQ, substitute
+           PQ c' = (st_c', live_c'). *)
+        change (snd (fst (fst (Ctrl.PA.PQ rq alloc0 live (S c'))))) with
+               (snd (fst (fst (let (st_prev, resp_prev) := Ctrl.PA.PQ rq alloc0 live c' in
+                               let (st, resp_in) := Ctrl.PA.pstep st_prev resp_prev in
+                               (st, Ctrl.PA.Rp.step resp_prev resp_in))))).
+        rewrite Hdestr.
+        cbn.
+        repeat (rewrite let_pair_eq).
+        cbn.
+        (* Destruct the phase at PQ c'. In every non-Done phase the pstep leaves
+           the aux unchanged (rq' = step rq_c = rq_c); the Done phase contradicts
+           Hprem (c' < S c'). *)
+        destruct ph as [ | | | ].
+        + (* CheckReady: rq' = step rq_c = rq_c. *)
+          cbn. repeat (rewrite let_pair_eq). cbn.
+          rewrite Haux_c'.
+          reflexivity.
+        + (* Request: rq' = step rq_c = rq_c. *)
+          cbn. repeat (rewrite let_pair_eq). cbn.
+          rewrite Haux_c'.
+          reflexivity.
+        + (* Wait: rq' = step rq_c = rq_c. *)
+          cbn. repeat (rewrite let_pair_eq). cbn.
+          rewrite Haux_c'.
+          reflexivity.
+        + (* Done: contradicts Hprem (c' < S c', ~ is_done_at c'). *)
+          assert (Hdone : Ctrl.PA.is_done_at rq alloc0 live c').
+          { unfold Ctrl.PA.is_done_at.
+            rewrite Hdestr.
+            cbn.
+            exact I. }
+          exfalso.
+          assert (Hlt : c' < S c'). { lia. }
+          apply (Hprem c' Hlt).
+          exact Hdone.
+    Qed.
+
 
 
 
@@ -6903,6 +7149,156 @@ End MakeController.
        cbn.
        reflexivity.
    Qed.
+
+    (** [alloc1_stay_when_waiting1]: while the alloc protocol's aux state stays
+        at [Waiting1] (progress < 1, i.e. [pa_is_waiting2 = false]) along the
+        [alloc_traj] trajectory (from the entry joint state [ast], live
+        allocator [cu_alloc s]), the composite controller stays in
+        [CtlAlloc1]. The [CtlAlloc1 -> CtlAlloc2] transition is gated on
+        [ctl_alloc1_done], which equals [pa_is_waiting2] of the driven joint
+        state; so the transition cannot fire while the aux is [Waiting1].
+        Clone of [free1_stay_when_pending] for the Alloc protocol. *)
+    Lemma alloc1_stay_when_waiting1 (s : t) (ast : Ctrl.PA.state) (k : nat) :
+      Ctrl.cu_ctl s = CtlAlloc1 ->
+      Ctrl.cu_proto s = Ctrl.PLAlloc ast ->
+      (forall j, j <= k -> pa_is_waiting2 (fst (alloc_traj ast (Ctrl.cu_alloc s) j)) = false) ->
+      (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlAlloc1).
+    Proof.
+      intros Hctl Hproto Haux.
+      induction k as [| k' IH].
+      - (* k = 0: the controller is in CtlAlloc1 at step 0. *)
+        intros j Hj.
+        assert (Hj0 : j = 0). { lia. }
+        subst j.
+        assumption.
+      - (* k = S k'. *)
+        assert (Hauxk : forall j, j <= k' ->
+                        pa_is_waiting2 (fst (alloc_traj ast (Ctrl.cu_alloc s) j)) = false).
+        { intros jj Hjj. apply Haux. lia. }
+        intros j Hj.
+        assert (Hj' : j <= k' \/ j = S k'). { lia. }
+        destruct Hj' as [Hjle | HjS].
+        + (* j <= k': use the IH. *)
+          exact (IH Hauxk j Hjle).
+        + (* j = S k': the controller is in CtlAlloc1 at step k' and does not
+             advance (the aux is Waiting1 at step S k'). *)
+          subst j.
+          assert (Hstayk : Ctrl.cu_ctl (iter step k' s) = CtlAlloc1).
+          { exact (IH Hauxk k' (le_n k')). }
+          pose proof (alloc1_bridge s ast k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
+            as Hbridge.
+          repeat (rewrite let_pair_eq in Hbridge).
+          cbn in Hbridge.
+          destruct Hbridge as [Hproto' Halloc'].
+          assert (Hpr : Ctrl.cu_proto (Ctrl.cu_drive (iter step k' s))
+                     = Ctrl.PLAlloc (fst (alloc_traj ast (Ctrl.cu_alloc s) (S k')))).
+          { unfold Ctrl.cu_drive.
+            cbn.
+            rewrite Hstayk.
+            rewrite Hproto'.
+            cbn.
+            rewrite Halloc'.
+            cbn.
+            repeat (rewrite let_pair_eq).
+            cbn.
+            reflexivity. }
+          assert (Hnotdone : Ctrl.ctl_alloc1_done (Ctrl.cu_drive (iter step k' s)) = false).
+          { unfold Ctrl.ctl_alloc1_done, Ctrl.alloc_aux.
+            rewrite Hpr.
+            cbn.
+            assert (HauxS : pa_is_waiting2 (fst (alloc_traj ast (Ctrl.cu_alloc s) (S k'))) = false).
+            { apply Haux. lia. }
+            unfold pa_is_waiting2, pa_aux in HauxS.
+            exact HauxS. }
+          assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k' s)) = CtlAlloc1).
+          { unfold Ctrl.cu_drive.
+            cbn.
+            rewrite Hstayk.
+            rewrite Hproto'.
+            cbn.
+            repeat (rewrite let_pair_eq).
+            cbn.
+            reflexivity. }
+          rewrite (iter_S _ step k' s).
+          rewrite (iter_comm _ step k' s).
+          rewrite (step_alloc1_eval (iter step k' s) Hph).
+          rewrite Hnotdone.
+          cbn.
+          exact Hph.
+    Qed.
+
+    (** [alloc2_stay_when_waiting2]: while the second alloc protocol's aux has
+        not yet reached [Ready] (progress >= 2), the controller stays in
+        [CtlAlloc2]. Clone of [free2_stay_when_pending] for the Alloc
+        protocol. *)
+    Lemma alloc2_stay_when_waiting2 (s : t) (ast : Ctrl.PA.state) (k : nat) :
+      Ctrl.cu_ctl s = CtlAlloc2 ->
+      Ctrl.cu_proto s = Ctrl.PLAlloc ast ->
+      (forall j, j <= k -> pa_is_ready (fst (alloc_traj ast (Ctrl.cu_alloc s) j)) = false) ->
+      (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlAlloc2).
+    Proof.
+      intros Hctl Hproto Haux.
+      induction k as [| k' IH].
+      - (* k = 0: the controller is in CtlAlloc2 at step 0. *)
+        intros j Hj.
+        assert (Hj0 : j = 0). { lia. }
+        subst j.
+        assumption.
+      - (* k = S k'. *)
+        assert (Hauxk : forall j, j <= k' ->
+                        pa_is_ready (fst (alloc_traj ast (Ctrl.cu_alloc s) j)) = false).
+        { intros jj Hjj. apply Haux. lia. }
+        intros j Hj.
+        assert (Hj' : j <= k' \/ j = S k'). { lia. }
+        destruct Hj' as [Hjle | HjS].
+        + (* j <= k': use the IH. *)
+          exact (IH Hauxk j Hjle).
+        + (* j = S k': the controller is in CtlAlloc2 at step k' and does not
+             advance (the aux is not Ready at step S k'). *)
+          subst j.
+          assert (Hstayk : Ctrl.cu_ctl (iter step k' s) = CtlAlloc2).
+          { exact (IH Hauxk k' (le_n k')). }
+          pose proof (alloc2_bridge s ast k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
+            as Hbridge.
+          repeat (rewrite let_pair_eq in Hbridge).
+          cbn in Hbridge.
+          destruct Hbridge as [Hproto' Halloc'].
+          assert (Hpr : Ctrl.cu_proto (Ctrl.cu_drive (iter step k' s))
+                     = Ctrl.PLAlloc (fst (alloc_traj ast (Ctrl.cu_alloc s) (S k')))).
+          { unfold Ctrl.cu_drive.
+            cbn.
+            rewrite Hstayk.
+            rewrite Hproto'.
+            cbn.
+            rewrite Halloc'.
+            cbn.
+            repeat (rewrite let_pair_eq).
+            cbn.
+            reflexivity. }
+          assert (Hnotdone : Ctrl.ctl_alloc2_done (Ctrl.cu_drive (iter step k' s)) = false).
+          { unfold Ctrl.ctl_alloc2_done, Ctrl.alloc_aux.
+            rewrite Hpr.
+            cbn.
+            assert (HauxS : pa_is_ready (fst (alloc_traj ast (Ctrl.cu_alloc s) (S k'))) = false).
+            { apply Haux. lia. }
+            unfold pa_is_ready, pa_aux in HauxS.
+            exact HauxS. }
+          assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k' s)) = CtlAlloc2).
+          { unfold Ctrl.cu_drive.
+            cbn.
+            rewrite Hstayk.
+            rewrite Hproto'.
+            cbn.
+            repeat (rewrite let_pair_eq).
+            cbn.
+            reflexivity. }
+          rewrite (iter_S _ step k' s).
+          rewrite (iter_comm _ step k' s).
+          rewrite (step_alloc2_eval (iter step k' s) Hph).
+          rewrite Hnotdone.
+          cbn.
+          exact Hph.
+    Qed.
 
    (** [free1_stay_when_pending]: while the free protocol's aux state stays at
        [FreePending] (progress < 1, i.e. [pf_is_pending2 = false]) along the
