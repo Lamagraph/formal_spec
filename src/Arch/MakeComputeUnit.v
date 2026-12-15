@@ -3332,63 +3332,92 @@ End MakeController.
        It is a **guardrail**: the composition (#57) discharges [unit_progress]
        from [well_configured] + the part contracts, so it transfers to any
        conforming part. *)
-   Definition well_configured (s : t) : Prop :=
-     let a1ok :=
-           snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom in
-     let a2ok :=
-           snd (Alloc.alloc (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) 1)
-           <> Allocator.AOom in
-     match Ctrl.cu_ctl s with
-     | CtlIdle =>
-         Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
-         Loader.out (Ctrl.cu_load s) = None /\
-         Reducer.busy (Ctrl.cu_red s) = true /\
-         Processor.done (Ctrl.cu_proc s) = false /\
-         a1ok /\ a2ok
-     | CtlGet =>
-         Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
-         Ctrl.PG.Rp.in_flight (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) = false /\
-         Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
-         Loader.out (Ctrl.cu_load s) = None /\
-         Reducer.busy (Ctrl.cu_red s) = true /\
-         Processor.done (Ctrl.cu_proc s) = false /\
-         a1ok /\ a2ok
-     | CtlPrepare =>
-         Loader.out (Ctrl.cu_load s) = None /\
-         Reducer.busy (Ctrl.cu_red s) = true /\
-         Processor.done (Ctrl.cu_proc s) = false /\
-         a1ok /\ a2ok
-     | CtlAlloc1 =>
-         Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-         Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
-         Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
-         Ctrl.alloc_size s = 1 /\
-         Reducer.busy (Ctrl.cu_red s) = true /\
-         Processor.done (Ctrl.cu_proc s) = false /\
-         a1ok /\ a2ok
-     | CtlAlloc2 =>
-         Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-         Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
-         Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
-         snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom /\
-         Reducer.busy (Ctrl.cu_red s) = true /\
-         Processor.done (Ctrl.cu_proc s) = false
-     | CtlReduce =>
-         Reducer.busy (Ctrl.cu_red s) = true /\
-         Reducer.done (Ctrl.cu_red s) = false /\
-         Processor.done (Ctrl.cu_proc s) = false
-     | CtlApply =>
-         Processor.done (Ctrl.cu_proc s) = false
-     | CtlFree1 =>
-         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-         Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
-     | CtlFree2 =>
-         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-         Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
-     | CtlSave =>
-         Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
-         Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false
-     end.
+    Definition well_configured (s : t) : Prop :=
+      let a1ok :=
+            snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom in
+      let a2ok :=
+            snd (Alloc.alloc (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) 1)
+            <> Allocator.AOom in
+      match Ctrl.cu_ctl s with
+      | CtlIdle =>
+          Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
+          Loader.out (Ctrl.cu_load s) = None /\
+          Reducer.busy (Ctrl.cu_red s) = true /\
+          Processor.done (Ctrl.cu_proc s) = false /\
+          a1ok /\ a2ok /\
+          Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
+          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
+          Reducer.done (Ctrl.cu_red s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+      | CtlGet =>
+          Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
+          Ctrl.PG.Rp.in_flight (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) = false /\
+          Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
+          Loader.out (Ctrl.cu_load s) = None /\
+          Reducer.busy (Ctrl.cu_red s) = true /\
+          Processor.done (Ctrl.cu_proc s) = false /\
+          a1ok /\ a2ok /\
+          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
+          Reducer.done (Ctrl.cu_red s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+      | CtlPrepare =>
+          Loader.out (Ctrl.cu_load s) = None /\
+          Reducer.busy (Ctrl.cu_red s) = true /\
+          Processor.done (Ctrl.cu_proc s) = false /\
+          a1ok /\ a2ok /\
+          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
+          Reducer.done (Ctrl.cu_red s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+      | CtlAlloc1 =>
+          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
+          Ctrl.alloc_size s = 1 /\
+          Reducer.busy (Ctrl.cu_red s) = true /\
+          Processor.done (Ctrl.cu_proc s) = false /\
+          a1ok /\ a2ok /\
+          Reducer.done (Ctrl.cu_red s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+      | CtlAlloc2 =>
+          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
+          snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom /\
+          Reducer.busy (Ctrl.cu_red s) = true /\
+          Processor.done (Ctrl.cu_proc s) = false /\
+          Reducer.done (Ctrl.cu_red s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+      | CtlReduce =>
+          Reducer.busy (Ctrl.cu_red s) = true /\
+          Reducer.done (Ctrl.cu_red s) = false /\
+          Processor.done (Ctrl.cu_proc s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+      | CtlApply =>
+          Processor.done (Ctrl.cu_proc s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+      | CtlFree1 =>
+          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+      | CtlFree2 =>
+          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+      | CtlSave =>
+          Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
+          Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false
+      end.
 
 
    (**************************************************************************)
@@ -6859,7 +6888,7 @@ End MakeController.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
-     destruct Hwc as [Hbusy [Hdone0 Hproc]].
+     destruct Hwc as [Hbusy [Hdone0 [Hproc _]]].
      (* Reducer.progress: done becomes true within CB_R cycles. *)
      pose proof (Reducer.progress (Ctrl.cu_red s) Hbusy) as Hprog.
      destruct Hprog as [n0 [Hn0le Hn0]].
@@ -7067,12 +7096,13 @@ End MakeController.
      rewrite Hctl in Hwc.
      cbn in Hwc.
      (* Processor.progress: done becomes true within CB_P cycles. *)
-     pose proof (Processor.progress (Ctrl.cu_proc s) Hwc) as Hprog.
+     destruct Hwc as [Hpd _].
+     pose proof (Processor.progress (Ctrl.cu_proc s) Hpd) as Hprog.
      destruct Hprog as [n0 [Hn0le Hn0]].
      (* P j = the processor's done window at processor step j. *)
      set (P := fun j : nat => Processor.done (iter Processor.step j (Ctrl.cu_proc s))).
      assert (H0 : P 0 = false).
-     { unfold P. cbn. exact Hwc. }
+     { unfold P. cbn. exact Hpd. }
      assert (Hpn0 : P n0 = true).
      { unfold P. exact Hn0. }
      (* P is monotone (done_sticky). *)
@@ -7325,7 +7355,7 @@ End MakeController.
       unfold well_configured in Hwc.
       rewrite Hctl in Hwc.
       cbn in Hwc.
-      destruct Hwc as [Hidle [Hidle2 [Hidle_free [Hsz [Hbusy [Hpd [Ha1ok Ha2ok]]]]]]].
+      destruct Hwc as [Hidle [Hidle2 [Hidle_free [Hsz [Hbusy [Hpd [Ha1ok [Ha2ok _]]]]]]]].
       (* Hsz : alloc_size s = 1. The entry aux is Waiting1 (alloc_size s) = Waiting1 1. *)
       assert (Hast0 : ast0 = (Ctrl.PA.CheckReady, Waiting1 1, Ctrl.cu_alloc s)).
       { unfold ast0, Ctrl.init_alloc_proto.
@@ -7788,7 +7818,7 @@ End MakeController.
       unfold well_configured in Hwc.
       rewrite Hctl in Hwc.
       cbn in Hwc.
-      destruct Hwc as [Hidle [Hidle2 [Hidle_free [Ha1ok [Hbusy Hpd]]]]].
+      destruct Hwc as [Hidle [Hidle2 [Hidle_free [Ha1ok [Hbusy [Hpd _]]]]]].
       (* The alloc request. *)
       assert (Hreq : Ctrl.PA.Rq.req (Waiting2 (a1, 1)) = Some 1).
       { cbn. reflexivity. }
