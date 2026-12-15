@@ -15376,8 +15376,47 @@ Section Commutation.
               exists f. split.
               { unfold comb_resolve. cbn. rewrite HfeN_destr. cbn.
                 destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hwb1.
-                { (* [f] r1-wire-bound: contradicts [Hib] — TODO *)
-                  admit. }
+                { (* [f] r1-wire-bound: contradicts [Hib] ([f] is an [a b] port,
+                     so [rw2'e f = f] and [is_bound_port r1 f = true]) *)
+                  destruct f as [fx fp].
+                  assert (Hagent : fx = a \/ fx = b).
+                  { destruct (bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (fx, fp)) as [i|] eqn:Hbp.
+                    { destruct (Nat.eqb fx a) eqn:Hfa.
+                      { apply (proj1 (Nat.eqb_eq fx a)) in Hfa. left. exact Hfa. }
+                      destruct (Nat.eqb fx b) eqn:Hfb.
+                      { apply (proj1 (Nat.eqb_eq fx b)) in Hfb. right. exact Hfb. }
+                      { exfalso.
+                        unfold bound_pos_of in Hbp.
+                        rewrite Hfa, Hfb in Hbp.
+                        simpl in Hbp.
+                        discriminate Hbp. } }
+                    { exfalso.
+                      assert (Hfalse : is_wire_bound_pos A Ar a b r1 (fx, fp) = false).
+                      { change (match bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (fx, fp) with None => false | Some i => match conn_of_bound A (ru_conn r1) i with None => false | Some c => is_wire_conn A c end end = false).
+                        rewrite Hbp.
+                        simpl.
+                        reflexivity. }
+                      rewrite Hfalse in Hwb1.
+                      discriminate Hwb1. } }
+                  destruct Hagent as [Hfa|Hfb].
+                  { subst fx.
+                    assert (Hac : Nat.eqb a c = false). { exact (proj2 (Nat.eqb_neq a c) (proj1 Hdisj)). }
+                    assert (Had : Nat.eqb a d = false). { exact (proj2 (Nat.eqb_neq a d) (proj1 (proj2 Hdisj))). }
+                    assert (Hrw : rw2'e (a, fp) = (a, fp)).
+                    { unfold rw2'e. apply (rewire_endpoint_kept A Ar N c d r2 a fp Hac Had). }
+                    rewrite Hrw in Hib.
+                    apply (wire_bound_implies_bound A Ar a b r1 (a, fp)) in Hwb1.
+                    rewrite Hwb1 in Hib.
+                    discriminate Hib. }
+                  { subst fx.
+                    assert (Hbc : Nat.eqb b c = false). { exact (proj2 (Nat.eqb_neq b c) (proj1 (proj2 (proj2 Hdisj)))). }
+                    assert (Hbd : Nat.eqb b d = false). { exact (proj2 (Nat.eqb_neq b d) (proj2 (proj2 (proj2 Hdisj)))). }
+                    assert (Hrw : rw2'e (b, fp) = (b, fp)).
+                    { unfold rw2'e. apply (rewire_endpoint_kept A Ar N c d r2 b fp Hbc Hbd). }
+                    rewrite Hrw in Hib.
+                    apply (wire_bound_implies_bound A Ar a b r1 (b, fp)) in Hwb1.
+                    rewrite Hwb1 in Hib.
+                    discriminate Hib. } }
                 { (* [f] not r1-wire-bound: the walk terminates at [f] *)
                   rewrite Hwb2. cbn. reflexivity. } }
               { reflexivity. } } } }
