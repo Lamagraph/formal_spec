@@ -3361,12 +3361,15 @@ End MakeController.
      | CtlAlloc1 =>
          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+         Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
+         Ctrl.alloc_size s = 1 /\
          Reducer.busy (Ctrl.cu_red s) = true /\
          Processor.done (Ctrl.cu_proc s) = false /\
          a1ok /\ a2ok
      | CtlAlloc2 =>
          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+         Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
          snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom /\
          Reducer.busy (Ctrl.cu_red s) = true /\
          Processor.done (Ctrl.cu_proc s) = false
