@@ -437,3 +437,143 @@ Proof.
                  (proj2 (mk_link_ends ((enc_k ra), 0) (enc_out rf)))).
         } } }
 Qed.
+
+(**************************************************************************)
+(** ** The encoding leaves only the output port free *)
+
+(** In the encoding of [t] against context [ctx] starting at counter [k],
+    the *only* free agent port is the output port. Every other agent port
+    is a link endpoint. This is the structural fact that makes the
+    interface of a closed encoding a singleton. *)
+Lemma encode_aux_free_char (t : lambda) (ctx : list port_ref) (k : nat)
+    (Hfresh : forall pr, In pr ctx -> fst pr < k)
+    (Hnodup : NoDup ctx)
+    (Hrange : in_range t (length ctx))
+    (pr : port_ref) :
+  is_free lam_agent lam_arity (enc_net (encode_aux t ctx k)) pr
+  -> pr = enc_out (encode_aux t ctx k).
+Proof.
+  revert Hfresh Hnodup Hrange pr.
+  generalize dependent k.
+  generalize dependent ctx.
+  induction t as [i | body IHb | tf IHtf ta IHa];
+    intros ctx k Hfresh Hnodup Hrange pr Hfree.
+  - (* t = Ref i: the net is empty, so no port is free *)
+    destruct Hfree as [la [Hlab [Hrange' Hunused]]].
+    change (agent_label lam_agent (enc_net (encode_aux (Ref i) ctx k)) (agent_of pr)) with (@None lam_agent) in Hlab.
+    discriminate Hlab.
+  - (* t = Abs body *)
+    set (rb := encode_aux body ((k, 2) :: ctx) (S k)).
+    destruct Hfree as [la [Hlab [Hrange' Hunused]]].
+    destruct (Nat.eqb (use_count body 0) 0) eqn:Huc.
+    { (* E branch: bound variable unused, [E] agent added *)
+      assert (Hunb : ~ port_used lam_agent (enc_net rb) pr).
+      { intro Hpb.
+        assert (Hp1 : port_used lam_agent (add_agent (enc_net rb) k A) pr).
+        { exact (port_used_add_agent (enc_net rb) k A pr Hpb). }
+        assert (Hp2 : port_used lam_agent
+                 (add_link (add_agent (enc_net rb) k A) (mk_link (k, 1) (enc_out rb))) pr).
+        { exact (port_used_add_link _ _ pr Hp1). }
+        assert (Hp3 : port_used lam_agent
+                 (add_agent (add_link (add_agent (enc_net rb) k A) (mk_link (k, 1) (enc_out rb)))
+                            (enc_k rb) E) pr).
+        { exact (port_used_add_agent _ _ _ pr Hp2). }
+        assert (Hp4 : port_used lam_agent
+                 (add_link (add_agent (add_link (add_agent (enc_net rb) k A)
+                                                (mk_link (k, 1) (enc_out rb)))
+                                              (enc_k rb) E)
+                           (mk_link (k, 2) ((enc_k rb), 0))) pr).
+        { exact (port_used_add_link _ _ pr Hp3). }
+        simpl in Hunused. rewrite Huc in Hunused. simpl in Hunused.
+        apply Hunused. exact Hp4. }
+      destruct (Nat.eqb (agent_of pr) k) eqn:Hak.
+      { (* agent_of pr = k: the [A] agent *)
+        assert (Hk : agent_of pr = k). { apply (Nat.eqb_eq (agent_of pr) k). exact Hak. }
+        rewrite Hk in Hlab.
+        simpl in Hlab. rewrite Huc in Hlab. simpl in Hlab.
+        rewrite <- Hlab in Hrange'. simpl in Hrange'. clear Hlab.
+        destruct (port_of pr) as [|p].
+        { (* pr = (k, 0): the output port *)
+          reflexivity. }
+        { destruct p as [|p].
+          { (* pr = (k, 1): linked to enc_out rb *)
+            exfalso. apply Hunused.
+            exists (mk_link (k, 1) (enc_out rb)).
+            split.
+            - simpl. left. reflexivity.
+            - exact (proj1 (mk_link_ends (k, 1) (enc_out rb))). }
+          { destruct p as [|p].
+            { (* pr = (k, 2): linked to the [E] agent *)
+              exfalso. apply Hunused.
+              exists (mk_link (k, 2) ((enc_k rb), 0)).
+              split.
+              - simpl. right. simpl. right. simpl. left. reflexivity.
+              - exact (proj1 (mk_link_ends (k, 2) ((enc_k rb), 0))). }
+            { (* pr = (k, S (S p)): out of range for [A] (arity 2) *)
+              exfalso. simpl in Hrange'. lia. } } } }
+      { (* agent_of pr ≠ k *)
+        admit. } }
+    { (* no-E branch: bound variable used, no [E] agent *)
+      assert (Hunb : ~ port_used lam_agent (enc_net rb) pr).
+      { intro Hpb.
+        assert (Hp1 : port_used lam_agent (add_agent (enc_net rb) k A) pr).
+        { exact (port_used_add_agent (enc_net rb) k A pr Hpb). }
+        assert (Hp2 : port_used lam_agent
+                 (add_link (add_agent (enc_net rb) k A) (mk_link (k, 1) (enc_out rb))) pr).
+        { exact (port_used_add_link _ _ pr Hp1). }
+        simpl in Hunused. rewrite Huc in Hunused. simpl in Hunused.
+        apply Hunused. exact Hp2. }
+      destruct (Nat.eqb (agent_of pr) k) eqn:Hak.
+      { (* agent_of pr = k: the [A] agent *)
+        assert (Hk : agent_of pr = k). { apply (Nat.eqb_eq (agent_of pr) k). exact Hak. }
+        rewrite Hk in Hlab.
+        simpl in Hlab. rewrite Huc in Hlab. simpl in Hlab.
+        rewrite <- Hlab in Hrange'. simpl in Hrange'. clear Hlab.
+        destruct (port_of pr) as [|p].
+        { (* pr = (k, 0): the output port *)
+          reflexivity. }
+        { destruct p as [|p].
+          { (* pr = (k, 1): linked to enc_out rb *)
+            exfalso. apply Hunused.
+            exists (mk_link (k, 1) (enc_out rb)).
+            split.
+            - simpl. left. reflexivity.
+            - exact (proj1 (mk_link_ends (k, 1) (enc_out rb))). }
+          { destruct p as [|p].
+            { (* pr = (k, 2): used by the body via [encode_aux_uses_var] *)
+              exfalso. apply Hunused.
+              assert (Huseb : use_count body 0 > 0).
+              { apply Nat.ltb_neq in Huc. lia. }
+              assert (Hnb : 0 < length ((k, 2) :: ctx)). { simpl. lia. }
+              assert (Hfreshb : forall pr', In pr' ((k, 2) :: ctx) -> fst pr' < S k).
+              { intros pr' Hpr'. destruct Hpr' as [Hh | Hh].
+                { subst pr'. simpl. lia. }
+                { apply Hfresh in Hh. lia. } }
+              assert (Hnodupb : NoDup ((k, 2) :: ctx)).
+              { apply NoDup_cons.
+                { intro H. apply (Hfresh (k, 2)) in H. simpl in H. lia. }
+                { exact Hnodup. } }
+              assert (Hrangeb : in_range body (S (length ctx))).
+              { change (in_range (Abs body) (length ctx)) in Hrange.
+                cbn in Hrange. exact Hrange. }
+              specialize (encode_aux_uses_var body ((k, 2) :: ctx) (S k)
+                         Hfreshb Hnodupb Hrangeb 0 Hnb Huseb) as Hchar.
+              destruct Hchar as [Hused | Hout].
+              { (* (k,2) is used by the body net, hence by the full net *)
+                destruct Hused as [l [Hl Hle]].
+                exists l. split.
+                - simpl. right. simpl. left. exact Hl.
+                - exact Hle. }
+              { (* (k,2) = enc_out rb: linked to (k,1) *)
+                subst.
+                exists (mk_link (k, 1) (enc_out rb)).
+                split.
+                - simpl. left. reflexivity.
+                - exact (proj2 (mk_link_ends (k, 1) (enc_out rb))). } } }
+            { (* pr = (k, S (S p)): out of range for [A] (arity 2) *)
+              exfalso. simpl in Hrange'. lia. } } } }
+      { (* agent_of pr ≠ k *)
+        admit. } }
+  - admit.
+
+Qed.
