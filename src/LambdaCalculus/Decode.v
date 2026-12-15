@@ -107,6 +107,20 @@ Fixpoint link_partner_rec (pr : port_ref) (ls : list (port_ref * port_ref))
 Definition link_partner (N : Net lam_agent) (pr : port_ref) : option port_ref :=
   link_partner_rec pr (nt_links N).
 
+(** [link_partner_rec] ignores a link that does not touch [pr]. *)
+Lemma link_partner_rec_cons (pr x y : port_ref) (ls : list (port_ref * port_ref))
+    (Hx : port_ref_eqb x pr = false)
+    (Hy : port_ref_eqb y pr = false) :
+  link_partner_rec pr ((x, y) :: ls) = link_partner_rec pr ls.
+Proof.
+  simpl.
+  destruct (port_ref_eqb x pr) eqn:Hx'.
+  { discriminate Hx. }
+  destruct (port_ref_eqb y pr) eqn:Hy'.
+  { discriminate Hy. }
+  reflexivity.
+Qed.
+
 (** [index_of p ctx] is the index of [p] in the context list [ctx] (index [0]
     the head), or [None] if [p] is not a context port. *)
 Fixpoint index_of (p : port_ref) (ctx : list port_ref) : option nat :=
@@ -119,6 +133,25 @@ Fixpoint index_of (p : port_ref) (ctx : list port_ref) : option nat :=
            | Some n => Some (S n)
            end
   end.
+
+(** [index_of p ctx = Some n] implies [p] is in [ctx]. *)
+Lemma index_of_some_In (p : port_ref) (ctx : list port_ref) (n : nat) :
+  index_of p ctx = Some n -> In p ctx.
+Proof.
+  revert n.
+  induction ctx as [|a ctx IHctx]; intros n H.
+  { simpl in H. discriminate H. }
+  { simpl in H.
+    destruct (port_ref_eqb a p) eqn:Hb.
+    { apply (port_ref_eqb_true a p) in Hb.
+      injection H as Hnn. subst n.
+      subst p.
+      left. reflexivity. }
+    { destruct (index_of p ctx) as [n' | ] eqn:Hio.
+      { injection H as Hnn. subst n.
+        right. apply (IHctx n'). reflexivity. }
+      { discriminate H. } } }
+Qed.
 
 (** [classify N p ctx] classifies the port [p] for reading, against the
     context [ctx]. Context membership is checked first (a bound-variable port
@@ -210,6 +243,156 @@ Fixpoint decode_port_fuel (f : nat) (N : Net lam_agent) (p : port_ref)
           end
       end
   end.
+
+(** Computation of the reading from the classification: given
+    [classify N p ctx = opc], [decode_port_fuel f N p ctx] is the corresponding
+    arm of the reading rules ([None] when [opc] is [None]). This is the
+    workhorse for unfolding the reading at a known port. *)
+Lemma decode_port_fuel_compute (f : nat) (N : Net lam_agent) (p : port_ref)
+    (ctx : list port_ref) (opc : option port_class) :
+  classify N p ctx = opc ->
+  decode_port_fuel f N p ctx =
+    match opc with
+    | None => None
+    | Some (PC_Ref n) => Some (Ref n)
+    | Some (PC_Abs a) =>
+        match f with
+        | 0 => None
+        | S f' =>
+            match link_partner N (a, 1) with
+            | None => None
+            | Some pb =>
+                match decode_port_fuel f' N pb ((a, 2) :: ctx) with
+                | None => None
+                | Some b => Some (Abs b)
+                end
+            end
+        end
+    | Some (PC_App a) =>
+        match f with
+        | 0 => None
+        | S f' =>
+            match link_partner N (a, 0) with
+            | None => None
+            | Some pf =>
+                match link_partner N (a, 2) with
+                | None => None
+                | Some pa =>
+                    match decode_port_fuel f' N pf ctx with
+                    | None => None
+                    | Some fu =>
+                        match decode_port_fuel f' N pa ctx with
+                        | None => None
+                        | Some ar => Some (App fu ar)
+                        end
+                    end
+                end
+            end
+        end
+    | Some (PC_Dup d) =>
+        match f with
+        | 0 => None
+        | S f' =>
+            match link_partner N (d, 0) with
+            | None => None
+            | Some pd => decode_port_fuel f' N pd ctx
+            end
+        end
+    end.
+Proof.
+  intro Hcl.
+  destruct f as [ | f'].
+  - (* f = 0: the reading reduces to its fuel-0 arms *)
+    cbn.
+    destruct (classify N p ctx) as [pc | ] eqn:Hcl'.
+    { (* classify = Some pc *)
+      destruct pc as [n | a | a | d].
+      { (* PC_Ref n *)
+        destruct opc as [pc' | ].
+        { destruct pc' as [n' | a' | a' | d'].
+          { injection Hcl as Hnn. subst n'.
+            reflexivity. }
+          { discriminate Hcl. }
+          { discriminate Hcl. }
+          { discriminate Hcl. } }
+        { discriminate Hcl. } }
+      { (* PC_Abs a *)
+        destruct opc as [pc' | ].
+        { destruct pc' as [n' | a' | a' | d'].
+          { discriminate Hcl. }
+          { injection Hcl as Ha. subst a'.
+            reflexivity. }
+          { discriminate Hcl. }
+          { discriminate Hcl. } }
+        { discriminate Hcl. } }
+      { (* PC_App a *)
+        destruct opc as [pc' | ].
+        { destruct pc' as [n' | a' | a' | d'].
+          { discriminate Hcl. }
+          { discriminate Hcl. }
+          { injection Hcl as Ha. subst a'.
+            reflexivity. }
+          { discriminate Hcl. } }
+        { discriminate Hcl. } }
+      { (* PC_Dup d *)
+        destruct opc as [pc' | ].
+        { destruct pc' as [n' | a' | a' | d'].
+          { discriminate Hcl. }
+          { discriminate Hcl. }
+          { discriminate Hcl. }
+          { injection Hcl as Hd. subst d'.
+            reflexivity. } }
+        { discriminate Hcl. } } }
+    { (* classify = None *)
+      destruct opc as [pc | ].
+      { discriminate Hcl. }
+      { reflexivity. } }
+  - (* f = S f': the reading reduces to its fuel-S arms *)
+    cbn.
+    destruct (classify N p ctx) as [pc | ] eqn:Hcl'.
+    { (* classify = Some pc *)
+      destruct pc as [n | a | a | d].
+      { (* PC_Ref n *)
+        destruct opc as [pc' | ].
+        { destruct pc' as [n' | a' | a' | d'].
+          { injection Hcl as Hnn. subst n'.
+            reflexivity. }
+          { discriminate Hcl. }
+          { discriminate Hcl. }
+          { discriminate Hcl. } }
+        { discriminate Hcl. } }
+      { (* PC_Abs a *)
+        destruct opc as [pc' | ].
+        { destruct pc' as [n' | a' | a' | d'].
+          { discriminate Hcl. }
+          { injection Hcl as Ha. subst a'.
+            reflexivity. }
+          { discriminate Hcl. }
+          { discriminate Hcl. } }
+        { discriminate Hcl. } }
+      { (* PC_App a *)
+        destruct opc as [pc' | ].
+        { destruct pc' as [n' | a' | a' | d'].
+          { discriminate Hcl. }
+          { discriminate Hcl. }
+          { injection Hcl as Ha. subst a'.
+            reflexivity. }
+          { discriminate Hcl. } }
+        { discriminate Hcl. } }
+      { (* PC_Dup d *)
+        destruct opc as [pc' | ].
+        { destruct pc' as [n' | a' | a' | d'].
+          { discriminate Hcl. }
+          { discriminate Hcl. }
+          { discriminate Hcl. }
+          { injection Hcl as Hd. subst d'.
+            reflexivity. } }
+        { discriminate Hcl. } } }
+    { (* classify = None *)
+      destruct opc as [pc | ].
+      { discriminate Hcl. }
+      { reflexivity. } }
+Qed.
 
 (** [decode_port N p ctx] reads the port [p] of [N] against [ctx]. It supplies
     fuel equal to the number of links of [N], which is sufficient on
@@ -341,6 +524,123 @@ Proof.
   intro H.
   unfold link_partner in H.
   exact (link_partner_rec_sound pr (nt_links N) q H).
+Qed.
+
+(** Stronger soundness: the partner [q] is the *other* end of the link
+    (not merely one of its ends). *)
+Lemma link_partner_rec_sound_other (pr : port_ref)
+    (ls : list (port_ref * port_ref)) (q : port_ref) :
+  link_partner_rec pr ls = Some q ->
+    exists l, In l ls /\
+      ((fst l = pr /\ snd l = q) \/ (snd l = pr /\ fst l = q)).
+Proof.
+  intros Hres.
+  revert q Hres.
+  induction ls as [|l rest IH]; intros q Hres.
+  - simpl in Hres. inversion Hres.
+  - destruct l as [x y].
+    change (match port_ref_eqb x pr with
+            | true => Some y
+            | false => match port_ref_eqb y pr with
+                       | true => Some x
+                       | false => link_partner_rec pr rest
+                       end
+            end = Some q) in Hres.
+    destruct (port_ref_eqb x pr) eqn:Hx.
+    { (* [x = pr]: the partner is [y] *)
+      simpl in Hres.
+      injection Hres as Heq. subst y.
+      exists (x, q).
+      split; [apply in_eq | ].
+      left. split.
+      - apply (port_ref_eqb_true x pr). exact Hx.
+      - reflexivity. }
+    destruct (port_ref_eqb y pr) eqn:Hy.
+    { (* [y = pr]: the partner is [x] *)
+      simpl in Hres.
+      injection Hres as Heq. subst x.
+      exists (q, y).
+      split; [apply in_eq | ].
+      right. split.
+      - apply (port_ref_eqb_true y pr). exact Hy.
+      - reflexivity. }
+    { (* neither end is [pr]: recurse *)
+      simpl in Hres.
+      destruct (IH q Hres) as [l' [Hlin Hpair]].
+      exists l'.
+      split; [right; exact Hlin | exact Hpair]. }
+Qed.
+
+Lemma link_partner_sound_other (N : Net lam_agent) (pr q : port_ref) :
+  link_partner N pr = Some q ->
+    exists l, In l (nt_links N) /\
+      ((fst l = pr /\ snd l = q) \/ (snd l = pr /\ fst l = q)).
+Proof.
+  intro H.
+  unfold link_partner in H.
+  exact (link_partner_rec_sound_other pr (nt_links N) q H).
+Qed.
+
+(** A port that is the end of no link has no partner. *)
+Lemma link_partner_unused_None (N : Net lam_agent) (pr : port_ref)
+    (H : ~ port_used lam_agent N pr) :
+  link_partner N pr = None.
+Proof.
+  destruct (link_partner N pr) as [q | ] eqn:Hlp.
+  { exfalso.
+    apply H.
+    apply (link_partner_sound N pr q) in Hlp.
+    destruct Hlp as [l [Hlin [Hlend _]]].
+    exists l. split.
+    - exact Hlin.
+    - exact Hlend. }
+  { reflexivity. }
+Qed.
+
+(** Converse of the scan's soundness: if some link of the list ends at [pr],
+    the scan cannot return [None] — it stops at the first such link and
+    returns its other end. *)
+Lemma link_partner_rec_not_None (pr : port_ref) (ls : list (port_ref * port_ref))
+    (H : exists l, In l ls /\ link_end l pr) :
+  link_partner_rec pr ls <> None.
+Proof.
+  intro Hnone.
+  revert Hnone.
+  induction ls as [|l rest IHls]; intros Hnone.
+  - destruct H as [l' [Hlin _]].
+    exact (in_nil Hlin).
+  - destruct l as [x y].
+    simpl in Hnone.
+    destruct (port_ref_eqb x pr) eqn:Hx.
+    { simpl in Hnone. discriminate Hnone. }
+    { destruct (port_ref_eqb y pr) eqn:Hy.
+      { simpl in Hnone. discriminate Hnone. }
+      { (* neither end is [pr]: the scan continues on [rest] *)
+        simpl in Hnone.
+        destruct H as [l' [Hlin Hlend]].
+        destruct Hlin as [Hlinl | Hlinrest].
+        { (* [l' = l]: but neither end of [l] is [pr] *)
+          subst l'.
+          destruct Hlend as [Hf | Hs].
+          { exact (port_ref_eqb_false_neq x pr Hx Hf). }
+          { exact (port_ref_eqb_false_neq y pr Hy Hs). } }
+        { (* [l'] is in [rest] *)
+          assert (Hused' : exists l0, In l0 rest /\ link_end l0 pr).
+          { exists l'. split; [exact Hlinrest | exact Hlend]. }
+          exact (IHls Hused' Hnone). } } }
+Qed.
+
+(** Converse of [link_partner_unused_None]: a [None] partner means the port
+    ends no link, hence is unused. *)
+Lemma link_partner_None_unused (N : Net lam_agent) (pr : port_ref)
+    (H : link_partner N pr = None) : ~ port_used lam_agent N pr.
+Proof.
+  intro Hused.
+  unfold port_used in Hused.
+  exfalso.
+  unfold link_partner in H.
+  apply (link_partner_rec_not_None pr (nt_links N) Hused).
+  exact H.
 Qed.
 
 (** Completeness of the partner scan: if some link of the list ends at [pr]
@@ -1059,6 +1359,217 @@ Proof.
         rewrite H0 in H. exfalso. apply H. reflexivity. } }
 Qed.
 
+(** A successful reading is independent of the exact fuel: if it succeeds
+    with [f] units, any larger budget [g] yields the same term. Together with
+    [decode_port_fuel_mono] this transfers the induction hypothesis (stated at
+    the sub-net's own fuel) to the full net's larger fuel in the totality /
+    round-trip proofs. *)
+Lemma decode_port_fuel_stable (f g : nat) (N : Net lam_agent) (p : port_ref)
+    (ctx : list port_ref)
+    (H : decode_port_fuel f N p ctx <> None) :
+  f <= g -> decode_port_fuel g N p ctx = decode_port_fuel f N p ctx.
+Proof.
+  revert p ctx g H.
+  induction f as [| f IHf]; intros p ctx g H Hle.
+  - (* f = 0 *)
+    destruct Hle as [ | g' _].
+    { (* g = 0 (substituted): trivial *)
+      reflexivity. }
+    { (* g = S g' *)
+      destruct (classify N p ctx) as [pc | ] eqn:Hcl.
+      { destruct pc as [n | a | a | d].
+        { (* PC_Ref n: fuel-independent *)
+          assert (Hlf : decode_port_fuel 0 N p ctx = Some (Ref n)).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          assert (Hlg : decode_port_fuel (S g') N p ctx = Some (Ref n)).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite Hlf. rewrite Hlg. reflexivity. }
+        { (* PC_Abs a: no fuel -> None *)
+          assert (H0 : decode_port_fuel 0 N p ctx = None).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite H0 in H. exfalso. apply H. reflexivity. }
+        { (* PC_App a *)
+          assert (H0 : decode_port_fuel 0 N p ctx = None).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite H0 in H. exfalso. apply H. reflexivity. }
+        { (* PC_Dup d *)
+          assert (H0 : decode_port_fuel 0 N p ctx = None).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite H0 in H. exfalso. apply H. reflexivity. } }
+      { (* classify = None *)
+        assert (H0 : decode_port_fuel 0 N p ctx = None).
+        { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+        rewrite H0 in H. exfalso. apply H. reflexivity. } }
+  - (* f = S f *)
+    destruct Hle as [ | g' Hle'].
+    { (* g = S f (substituted): trivial *)
+      reflexivity. }
+    { (* g = S g', Hle' : S f <= g' *)
+      destruct (classify N p ctx) as [pc | ] eqn:Hcl.
+      { destruct pc as [n | a | a | d].
+        { (* PC_Ref n: fuel-independent *)
+          assert (Hlf : decode_port_fuel (S f) N p ctx = Some (Ref n)).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          assert (Hlg : decode_port_fuel (S g') N p ctx = Some (Ref n)).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite Hlf. rewrite Hlg. reflexivity. }
+        { (* PC_Abs a *)
+          assert (Hlf : decode_port_fuel (S f) N p ctx
+                     = match link_partner N (a, 1) with
+                       | None => None
+                       | Some pb =>
+                           match decode_port_fuel f N pb ((a, 2) :: ctx)
+                           with None => None | Some b => Some (Abs b) end
+                       end).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          assert (Hlg : decode_port_fuel (S g') N p ctx
+                     = match link_partner N (a, 1) with
+                       | None => None
+                       | Some pb =>
+                           match decode_port_fuel g' N pb ((a, 2) :: ctx)
+                           with None => None | Some b => Some (Abs b) end
+                       end).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite Hlf. rewrite Hlg.
+          destruct (link_partner N (a, 1)) as [pb | ] eqn:Hlp.
+          { (* Some pb *)
+            simpl.
+            destruct (decode_port_fuel f N pb ((a, 2) :: ctx)) as [b | ] eqn:Hd.
+            { (* Some b: H consistent; use the IH *)
+              assert (Hfg' : f <= g'). { lia. }
+              assert (Hrec : decode_port_fuel g' N pb ((a, 2) :: ctx)
+                         = decode_port_fuel f N pb ((a, 2) :: ctx)).
+              { apply (IHf pb ((a, 2) :: ctx) g').
+                - rewrite Hd. intros Hc. discriminate.
+                - exact Hfg'. }
+              rewrite Hrec. rewrite Hd. reflexivity. }
+            { (* None: decode_port_fuel (S f) N p ctx = None, contra H *)
+              assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+              { firstorder. }
+              rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+          { (* link_partner = None: decode_port_fuel (S f) N p ctx = None *)
+            assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+            { firstorder. }
+            rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+        { (* PC_App a *)
+          assert (Hlf : decode_port_fuel (S f) N p ctx
+                     = match link_partner N (a, 0) with
+                       | None => None
+                       | Some pf =>
+                           match link_partner N (a, 2) with
+                             | None => None
+                             | Some pa =>
+                                 match decode_port_fuel f N pf ctx with
+                                   | None => None
+                                   | Some fu =>
+                                       match decode_port_fuel f N pa ctx with
+                                         | None => None
+                                         | Some ar => Some (App fu ar)
+                                       end
+                                 end
+                           end
+                       end).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          assert (Hlg : decode_port_fuel (S g') N p ctx
+                     = match link_partner N (a, 0) with
+                       | None => None
+                       | Some pf =>
+                           match link_partner N (a, 2) with
+                             | None => None
+                             | Some pa =>
+                                 match decode_port_fuel g' N pf ctx with
+                                   | None => None
+                                   | Some fu =>
+                                       match decode_port_fuel g' N pa ctx with
+                                         | None => None
+                                         | Some ar => Some (App fu ar)
+                                       end
+                                 end
+                           end
+                       end).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite Hlf. rewrite Hlg.
+          destruct (link_partner N (a, 0)) as [pf | ] eqn:Hlpf.
+          { (* Some pf *)
+            simpl.
+            destruct (link_partner N (a, 2)) as [pa | ] eqn:Hlpa.
+            { (* Some pa *)
+              simpl.
+              destruct (decode_port_fuel f N pf ctx) as [fu | ] eqn:Hdf.
+              { (* Some fu *)
+                simpl.
+                destruct (decode_port_fuel f N pa ctx) as [ar | ] eqn:Hda.
+                { (* Some ar: H consistent; use the IH *)
+                  assert (Hfg' : f <= g'). { lia. }
+                  assert (Hrecf : decode_port_fuel g' N pf ctx
+                             = decode_port_fuel f N pf ctx).
+                  { apply (IHf pf ctx g').
+                    - rewrite Hdf. intros Hc. discriminate.
+                    - exact Hfg'. }
+                  assert (Hreca : decode_port_fuel g' N pa ctx
+                             = decode_port_fuel f N pa ctx).
+                  { apply (IHf pa ctx g').
+                    - rewrite Hda. intros Hc. discriminate.
+                    - exact Hfg'. }
+                  rewrite Hrecf. rewrite Hdf. simpl.
+                  rewrite Hreca. rewrite Hda. simpl.
+                  reflexivity. }
+                { (* None for pa: decode_port_fuel (S f) N p ctx = None *)
+                  assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+                  { firstorder. }
+                  rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+              { (* None for pf: decode_port_fuel (S f) N p ctx = None *)
+                assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+                { firstorder. }
+                rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+            { (* link_partner (a,2) = None *)
+              assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+              { firstorder. }
+              rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+          { (* link_partner (a,0) = None *)
+            assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+            { firstorder. }
+            rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+        { (* PC_Dup d *)
+          assert (Hlf : decode_port_fuel (S f) N p ctx
+                     = match link_partner N (d, 0) with
+                       | None => None
+                       | Some pd => decode_port_fuel f N pd ctx
+                       end).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          assert (Hlg : decode_port_fuel (S g') N p ctx
+                     = match link_partner N (d, 0) with
+                       | None => None
+                       | Some pd => decode_port_fuel g' N pd ctx
+                       end).
+          { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+          rewrite Hlf. rewrite Hlg.
+          destruct (link_partner N (d, 0)) as [pd | ] eqn:Hlpd.
+          { (* Some pd *)
+            simpl.
+            destruct (decode_port_fuel f N pd ctx) as [t | ] eqn:Hd.
+            { (* Some t: H consistent; use the IH *)
+              assert (Hfg' : f <= g'). { lia. }
+              assert (Hrec : decode_port_fuel g' N pd ctx
+                         = decode_port_fuel f N pd ctx).
+              { apply (IHf pd ctx g').
+                - rewrite Hd. intros Hc. discriminate.
+                - exact Hfg'. }
+              rewrite Hrec. rewrite Hd. reflexivity. }
+            { (* None: decode_port_fuel (S f) N p ctx = None, contra H *)
+              assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+              { firstorder. }
+              rewrite Hnone in H. exfalso. apply H. reflexivity. } }
+          { (* link_partner (d,0) = None *)
+            assert (Hnone : decode_port_fuel (S f) N p ctx = None).
+            { firstorder. }
+            rewrite Hnone in H. exfalso. apply H. reflexivity. } } }
+      { (* classify = None *)
+        assert (H0 : decode_port_fuel (S f) N p ctx = None).
+        { unfold decode_port_fuel. rewrite Hcl. simpl. reflexivity. }
+        rewrite H0 in H. exfalso. apply H. reflexivity. } }
+Qed.
+
 (**************************************************************************)
 (** ** Locality: reading a sub-encoding inside the full encoding *)
 
@@ -1170,6 +1681,1308 @@ Proof.
       rewrite Hstep.
       simpl.
       reflexivity. }
+Qed.
+
+(**************************************************************************)
+(** ** Facts about the body and full encodings *)
+
+(** The body encoding satisfies [net_ok] against the body context
+    [(k, 2) :: ctx], with counter range [[S k .. enc_k rb]]. *)
+Lemma abs_body_netok :
+  net_ok Nbody ((k, 2) :: ctx) (enc_out rb) (S k) (enc_k rb).
+Proof.
+  assert (Hfresh_b : forall pr, In pr ((k, 2) :: ctx) -> fst pr < S k).
+  { intros pr Hpr.
+    destruct Hpr as [Heq | Hpr].
+    { subst pr. simpl. lia. }
+    { apply Hfresh in Hpr. lia. } }
+  assert (Hnodup_b : NoDup ((k, 2) :: ctx)).
+  { apply NoDup_cons.
+    { intros HIn. apply Hfresh in HIn. simpl in HIn. lia. }
+    { exact Hnodup. } }
+  assert (Hrange_b : in_range b (S (length ctx))).
+  { change (in_range (Abs b) (length ctx)) in Hrange.
+    simpl in Hrange. exact Hrange. }
+  pose proof (encode_ok_thm b ((k, 2) :: ctx) (S k) Hfresh_b Hnodup_b Hrange_b)
+    as Henc.
+  unfold encode_ok in Henc.
+  destruct Henc as [Hnetok _].
+  exact Hnetok.
+Qed.
+
+(** The full [Abs] encoding satisfies [net_ok] against [ctx], with output
+    [(k, 0)]. *)
+Lemma abs_full_netok :
+  net_ok Nfull ctx (k, 0) k (enc_k (encode_aux (Abs b) ctx k)).
+Proof.
+  pose proof (encode_ok_thm (Abs b) ctx k Hfresh Hnodup Hrange) as Henc.
+  unfold encode_ok in Henc.
+  destruct Henc as [Hnetok _].
+  rewrite (enc_out_Abs b ctx k) in Hnetok.
+  exact Hnetok.
+Qed.
+
+(** The body net has no agent [k] (its ids start at [S k]) and no agent
+    [enc_k rb] (its ids are strictly below [enc_k rb]). *)
+Lemma abs_no_agent_k : agent_label lam_agent Nbody k = None.
+Proof.
+  destruct (agent_label lam_agent Nbody k) as [la | ] eqn:Hlab.
+  { (* Some la: k would be a body agent, but body ids start at [S k] *)
+    assert (Hag : has_agent lam_agent Nbody k).
+    { unfold has_agent.
+      rewrite Hlab.
+      intro H. discriminate H. }
+    destruct (abs_body_netok) as [_ _ _ Hids _ _ _].
+    pose proof (Hids k Hag) as Hge.
+    lia. }
+  { reflexivity. }
+Qed.
+
+Lemma abs_no_agent_enc_k : agent_label lam_agent Nbody (enc_k rb) = None.
+Proof.
+  destruct (agent_label lam_agent Nbody (enc_k rb)) as [la | ] eqn:Hlab.
+  { (* Some la: enc_k rb would be a body agent, but body ids are < enc_k rb *)
+    assert (Hag : has_agent lam_agent Nbody (enc_k rb)).
+    { unfold has_agent.
+      rewrite Hlab.
+      intro H. discriminate H. }
+    destruct (abs_body_netok) as [_ _ _ Hids _ _ _].
+    pose proof (Hids (enc_k rb) Hag) as Hge.
+    lia. }
+  { reflexivity. }
+Qed.
+
+(** [(k, p)] with [p <> 2] occurs in no link of the body net: agent [k] is
+    not an agent of the body, and [(k, p)] is not a body context port (the
+    only body context port with agent id [k] is [(k, 2)]). *)
+Lemma abs_kp_not_linked_body (p : nat) (Hp : p <> 2) :
+  ~ port_used lam_agent Nbody (k, p).
+Proof.
+  unfold port_used.
+  intros [l [Hl Hend]].
+  destruct (abs_body_netok) as [_ _ _ Hids _ Hctxport Hctxport'].
+  assert (Hnoagent : ~ has_agent lam_agent Nbody k).
+  { intro Hag.
+    pose proof (Hids k Hag) as Hge.
+    lia. }
+  unfold link_end in Hend.
+  destruct Hend as [Hend | Hend].
+  { (* fst l = (k, p): the first endpoint is (k, p), agent k *)
+    destruct l as [x y].
+    change (x = (k, p)) in Hend.
+    subst x.
+    destruct y as [b2 q2].
+    pose proof (Hctxport k b2 p q2 Hl Hnoagent) as HIn.
+    destruct HIn as [Heq2 | HIn].
+    { (* (k, p) = (k, 2): p = 2, excluded *)
+      pose proof (f_equal (fun pr : port_ref => snd pr) Heq2) as Hp2.
+      simpl in Hp2.
+      subst p.
+      apply Hp. reflexivity. }
+    { pose proof (Hfresh (k, p) HIn) as Hlt. simpl in Hlt. lia. } }
+  { (* snd l = (k, p): the second endpoint is (k, p), agent k *)
+    destruct l as [x y].
+    change (y = (k, p)) in Hend.
+    subst y.
+    destruct x as [a2 r2].
+    pose proof (Hctxport' a2 k r2 p Hl Hnoagent) as HIn.
+    destruct HIn as [Heq2 | HIn].
+    { (* (k, p) = (k, 2): p = 2, excluded *)
+      pose proof (f_equal (fun pr : port_ref => snd pr) Heq2) as Hp2.
+      simpl in Hp2.
+      subst p.
+      apply Hp. reflexivity. }
+    { pose proof (Hfresh (k, p) HIn) as Hlt. simpl in Hlt. lia. } }
+Qed.
+
+(** The body output is free in the body net; [(k, 0)] is free in the full
+    net (it is the full encoding's output). *)
+Lemma abs_out_free_body : ~ port_used lam_agent Nbody (enc_out rb).
+Proof.
+  destruct (abs_body_netok) as [_ _ Hnpu _ _ _ _].
+  exact Hnpu.
+Qed.
+
+Lemma abs_k0_free_full : ~ port_used lam_agent Nfull (k, 0).
+Proof.
+  destruct (abs_full_netok) as [_ _ Hnpu _ _ _ _].
+  exact Hnpu.
+Qed.
+
+(**************************************************************************)
+(** ** Classification facts *)
+
+(** A [PC_Ref] classification records exactly the context index. *)
+Lemma classify_Ref_facts (N : Net lam_agent) (q : port_ref)
+    (ctx' : list port_ref) (n : nat) :
+  classify N q ctx' = Some (PC_Ref n) -> index_of q ctx' = Some n.
+Proof.
+  intros H.
+  destruct q as [d nq].
+  unfold classify in H.
+  destruct (index_of (d, nq) ctx') as [n' | ] eqn:Hio.
+  - (* Some n' branch: H : Some (PC_Ref n') = Some (PC_Ref n) *)
+    simpl in H.
+    injection H as Hnn.
+    subst n'.
+    reflexivity.
+  - (* None branch: H is the agent-label match; the goal is None = Some n *)
+    exfalso.
+    simpl in H.
+    (* Destruct to concrete values: a plain [destruct nq] keeps [S nq']
+       (dependent elimination), which leaves the match stuck. *)
+    destruct nq as [ | [ | [ | nq'']]].
+    { (* nq = 0: H = match agent_label ... with Some A => Some (PC_Abs d) | _ => None end = Some (PC_Ref n) *)
+      simpl in H.
+      destruct (agent_label lam_agent N d) as [la | ].
+      { destruct la.
+        simpl in H.
+        discriminate H.
+        discriminate H.
+        discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* nq = 1: H = match agent_label ... with Some A => Some (PC_App d) | Some D => Some (PC_Dup d) | _ => None end = Some (PC_Ref n) *)
+      simpl in H.
+      destruct (agent_label lam_agent N d) as [la | ].
+      { destruct la.
+        simpl in H.
+        discriminate H.
+        discriminate H.
+        discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* nq = 2: H = match agent_label ... with Some D => Some (PC_Dup d) | _ => None end = Some (PC_Ref n) *)
+      simpl in H.
+      destruct (agent_label lam_agent N d) as [la | ].
+      { destruct la.
+        simpl in H.
+        discriminate H.
+        discriminate H.
+        discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* nq >= 3: H = None = Some (PC_Ref n) *)
+      simpl in H.
+      discriminate H. }
+Qed.
+
+Lemma index_classify_ref (N : Net lam_agent) (q : port_ref)
+    (ctx' : list port_ref) (n : nat) :
+  index_of q ctx' = Some n -> classify N q ctx' = Some (PC_Ref n).
+Proof.
+  intros Hio.
+  unfold classify.
+  rewrite Hio. simpl. reflexivity.
+Qed.
+
+(** A [PC_Abs] classification of [q] against [Nbody] pins [q] to [(a, 0)]
+    and [a] to an [A] agent of the body. *)
+Lemma classify_Abs_facts (q : port_ref) (ctx' : list port_ref) (a : nat)
+    (H : classify Nbody q ctx' = Some (PC_Abs a)) :
+  q = (a, 0) /\ agent_label lam_agent Nbody a = Some A.
+Proof.
+  unfold classify in H.
+  destruct (index_of q ctx') as [n | ] eqn:Hio.
+  { simpl in H. discriminate H. }
+  { destruct q as [a' p'].
+    simpl in H.
+    destruct p' as [ | [ | [ | p''']]].
+    { (* p' = 0: H = match agent_label ... with Some A => Some (PC_Abs a') | _ => None end = Some (PC_Abs a) *)
+      simpl in H.
+      destruct (agent_label lam_agent Nbody a') as [la | ] eqn:Hlab.
+      { destruct la.
+        - simpl in H.
+          injection H as Hnn. subst a'.
+          split.
+          { reflexivity. }
+          { exact Hlab. }
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' = 1: arms are PC_App / PC_Dup / None, never PC_Abs *)
+      simpl in H.
+      destruct (agent_label lam_agent Nbody a') as [la | ].
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' = 2: arms are PC_Dup / None, never PC_Abs *)
+      simpl in H.
+      destruct (agent_label lam_agent Nbody a') as [la | ].
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' > 2: H = None = Some (PC_Abs a) *)
+      simpl in H. discriminate H. } }
+Qed.
+
+(** A [PC_App] classification of [q] against [Nbody] pins [q] to [(a, 1)]
+    and [a] to an [A] agent of the body. *)
+Lemma classify_App_facts (q : port_ref) (ctx' : list port_ref) (a : nat)
+    (H : classify Nbody q ctx' = Some (PC_App a)) :
+  q = (a, 1) /\ agent_label lam_agent Nbody a = Some A.
+Proof.
+  unfold classify in H.
+  destruct (index_of q ctx') as [n | ] eqn:Hio.
+  { simpl in H. discriminate H. }
+  { destruct q as [a' p'].
+    simpl in H.
+    destruct p' as [ | [ | [ | p''']]].
+    { (* p' = 0: arms are PC_Abs / None, never PC_App *)
+      simpl in H.
+      destruct (agent_label lam_agent Nbody a') as [la | ].
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' = 1: H = match agent_label ... with Some A => Some (PC_App a') | Some D => Some (PC_Dup a') | _ => None end = Some (PC_App a) *)
+      simpl in H.
+      destruct (agent_label lam_agent Nbody a') as [la | ] eqn:Hlab.
+      { destruct la.
+        - simpl in H.
+          injection H as Hnn. subst a'.
+          split.
+          { reflexivity. }
+          { exact Hlab. }
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' = 2: arms are PC_Dup / None, never PC_App *)
+      simpl in H.
+      destruct (agent_label lam_agent Nbody a') as [la | ].
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' > 2: H = None = Some (PC_App a) *)
+      simpl in H. discriminate H. } }
+Qed.
+
+(** A [PC_Dup] classification of [q] against [Nbody] pins [q] to [(d, 1)]
+    or [(d, 2)] and [d] to a [D] agent of the body. *)
+Lemma classify_Dup_facts (q : port_ref) (ctx' : list port_ref) (d : nat)
+    (H : classify Nbody q ctx' = Some (PC_Dup d)) :
+  (q = (d, 1) \/ q = (d, 2)) /\ agent_label lam_agent Nbody d = Some D.
+Proof.
+  unfold classify in H.
+  destruct (index_of q ctx') as [n | ] eqn:Hio.
+  { simpl in H. discriminate H. }
+  { destruct q as [a' p'].
+    simpl in H.
+    destruct p' as [ | [ | [ | p''']]].
+    { (* p' = 0: arms are PC_Abs / None, never PC_Dup *)
+      simpl in H.
+      destruct (agent_label lam_agent Nbody a') as [la | ].
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H.
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' = 1: H = match agent_label ... with Some A => Some (PC_App a') | Some D => Some (PC_Dup a') | _ => None end = Some (PC_Dup d) *)
+      simpl in H.
+      destruct (agent_label lam_agent Nbody a') as [la | ] eqn:Hlab.
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H.
+          injection H as Hnn. subst a'.
+          split.
+          { left. reflexivity. }
+          { exact Hlab. }
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' = 2: H = match agent_label ... with Some D => Some (PC_Dup a') | _ => None end = Some (PC_Dup d) *)
+      simpl in H.
+      destruct (agent_label lam_agent Nbody a') as [la | ] eqn:Hlab.
+      { destruct la.
+        - simpl in H. discriminate H.
+        - simpl in H.
+          injection H as Hnn. subst a'.
+          split.
+          { right. reflexivity. }
+          { exact Hlab. }
+        - simpl in H. discriminate H. }
+      { simpl in H. discriminate H. } }
+    { (* p' > 2: H = None = Some (PC_Dup d) *)
+      simpl in H. discriminate H. } }
+Qed.
+
+(**************************************************************************)
+(** ** Classification agreement *)
+
+(** For every port except the two new result ports [(k, 0)] and [(k, 1)],
+    the full [Abs] net and the body net classify the port identically: the
+    context is the same, and the only new agent labels ([A] at [k], [E] at
+    [enc_k rb]) are readable at neither port number except the excluded
+    ones. *)
+Lemma abs_classify_agrees (q : port_ref) (ctx' : list port_ref)
+    (Hq0 : q <> (k, 0)) (Hq1 : q <> (k, 1)) :
+  classify Nfull q ctx' = classify Nbody q ctx'.
+Proof.
+  unfold classify.
+  destruct (index_of q ctx') as [n | ] eqn:Hio.
+  { (* context port: net-independent *)
+    simpl. reflexivity. }
+  { (* not a context port: [classify] depends only on the agent label *)
+    destruct q as [a p].
+    simpl.
+    destruct (Nat.eqb a k) eqn:Hak.
+    { (* a = k: the [Nfull] label is [A]; the body has no agent [k] *)
+      rewrite (abs_agent_label a).
+      rewrite Hak.
+      simpl.
+      assert (Ha : a = k).
+      { apply (Nat.eqb_eq a k). exact Hak. }
+      subst a.
+      rewrite (abs_no_agent_k).
+      destruct p as [ | [ | [ | p''']]].
+      { (* p = 0: q = (k, 0), excluded *)
+        exfalso. apply Hq0. reflexivity. }
+      { (* p = 1: q = (k, 1), excluded *)
+        exfalso. apply Hq1. reflexivity. }
+      { (* p = 2: [A] is not [D], [None] is not [D] *)
+        simpl. reflexivity. }
+      { (* p > 2: neither net reads the port *)
+        simpl. reflexivity. } }
+    { (* a <> k *)
+      destruct (Nat.eqb (use_count b 0) 0) eqn:Huc.
+      { (* eraser present *)
+        destruct (Nat.eqb a (enc_k rb)) eqn:Harb.
+        { (* a = enc_k rb: the [Nfull] label is [E]; the body has no agent [enc_k rb] *)
+          assert (Ha : a = enc_k rb).
+          { apply (Nat.eqb_eq a (enc_k rb)). exact Harb. }
+          subst a.
+          rewrite (abs_agent_label (enc_k rb)).
+          rewrite Hak. rewrite Huc.
+          rewrite (Nat.eqb_refl (enc_k rb)).
+          simpl.
+          rewrite (abs_no_agent_enc_k).
+          destruct p as [ | [ | [ | p''']]].
+          { simpl. reflexivity. }
+          { simpl. reflexivity. }
+          { simpl. reflexivity. }
+          { simpl. reflexivity. } }
+        { (* a <> enc_k rb: the [Nfull] label equals the body label *)
+          rewrite (abs_agent_label a).
+          rewrite Hak. rewrite Huc. rewrite Harb.
+          simpl. reflexivity. } }
+      { (* no eraser: the [Nfull] label equals the body label *)
+        rewrite (abs_agent_label a).
+        rewrite Hak. rewrite Huc.
+        simpl. reflexivity. } } }
+Qed.
+
+(**************************************************************************)
+(** ** Locality of the reading *)
+
+(** [index_of p lst = None] when [p] is not in [lst]. *)
+Lemma index_of_not_In (p : port_ref) (lst : list port_ref)
+    (H : ~ In p lst) : index_of p lst = None.
+Proof.
+  destruct (index_of p lst) as [n | ] eqn:Hio.
+  { exfalso. apply H.
+    apply (index_of_some_In p lst n). exact Hio. }
+  { reflexivity. }
+Qed.
+
+(** Every link of the body net is a link of the full net. *)
+Lemma abs_links_incl (l : port_ref * port_ref) :
+  In l (nt_links Nbody) -> In l (nt_links Nfull).
+Proof.
+  intro H.
+  unfold Nfull. unfold Nbody.
+  rewrite abs_net_shape.
+  destruct (Nat.eqb (use_count b 0) 0) eqn:Huc.
+  { (* eraser present *)
+    simpl. right. right. exact H. }
+  { (* no eraser *)
+    simpl. right. exact H. }
+Qed.
+
+(** A port that ends a link of the full net but of no link of the body is one
+    of the four new link ends: [(k, 1)], [enc_out rb], [(k, 2)] and
+    [(enc_k rb), 0]. *)
+Lemma abs_new_link_ends (pr : port_ref) :
+  (exists l, In l (nt_links Nfull) /\ ~ In l (nt_links Nbody) /\ link_end l pr)
+    -> pr = (k, 1) \/ pr = enc_out rb \/ pr = (k, 2) \/ pr = (enc_k rb, 0).
+Proof.
+  intro H.
+  destruct H as [l [Hlin [Hnotin Hend]]].
+  unfold Nfull in Hlin.
+  rewrite abs_net_shape in Hlin.
+  destruct (Nat.eqb (use_count b 0) 0) eqn:Huc.
+  { (* eraser present: new links (k, 2) - (enc_k rb, 0) and (k, 1) - enc_out rb *)
+    simpl in Hlin.
+    destruct Hlin as [Hl | Hl].
+    { (* l = (k, 2) - (enc_k rb, 0) *)
+      subst l.
+      unfold link_end in Hend.
+      unfold mk_link in Hend.
+      destruct (PortRefOrder.leb (k, 2) ((enc_k rb), 0)) eqn:Hleb.
+      { simpl in Hend.
+        destruct Hend as [Hf | Hs].
+        { right. right. left. symmetry. exact Hf. }
+        { right. right. right. symmetry. exact Hs. } }
+      { simpl in Hend.
+        destruct Hend as [Hf | Hs].
+        { right. right. right. symmetry. exact Hf. }
+        { right. right. left. symmetry. exact Hs. } } }
+    { destruct Hl as [Hl | Hl].
+      { (* l = (k, 1) - enc_out rb *)
+        subst l.
+        unfold link_end in Hend.
+        unfold mk_link in Hend.
+        destruct (PortRefOrder.leb (k, 1) (enc_out rb)) eqn:Hleb.
+        { simpl in Hend.
+          destruct Hend as [Hf | Hs].
+          { left. symmetry. exact Hf. }
+          { right. left. symmetry. exact Hs. } }
+        { simpl in Hend.
+          destruct Hend as [Hf | Hs].
+          { right. left. symmetry. exact Hf. }
+          { left. symmetry. exact Hs. } } }
+      { (* l is a body link *)
+        exfalso. apply Hnotin.
+        simpl in Hl. exact Hl. } } }
+  { (* no eraser: new link (k, 1) - enc_out rb *)
+    simpl in Hlin.
+    destruct Hlin as [Hl | Hl].
+    { (* l = (k, 1) - enc_out rb *)
+      subst l.
+      unfold link_end in Hend.
+      unfold mk_link in Hend.
+      destruct (PortRefOrder.leb (k, 1) (enc_out rb)) eqn:Hleb.
+      { simpl in Hend.
+        destruct Hend as [Hf | Hs].
+        { left. symmetry. exact Hf. }
+        { right. left. symmetry. exact Hs. } }
+      { simpl in Hend.
+        destruct Hend as [Hf | Hs].
+        { right. left. symmetry. exact Hf. }
+        { left. symmetry. exact Hs. } } }
+    { (* l is a body link *)
+      exfalso. apply Hnotin.
+      simpl in Hl. exact Hl. } }
+Qed.
+
+(** The body output is linked to [(k, 1)] in the full net. *)
+Lemma abs_out_linked_k1 : link_partner Nfull (enc_out rb) = Some (k, 1).
+Proof.
+  apply (link_partner_find Nfull (enc_out rb) (k, 1)).
+  - (* (k, 1) <> enc_out rb *)
+    intro H.
+    apply (enc_out_body_neq_k1 b ctx k Hfresh).
+    { change (in_range b (S (length ctx))) in Hrange.
+      exact Hrange. }
+    { symmetry. exact H. }
+  - (* the link (k, 1) - enc_out rb is present in Nfull *)
+    exists (mk_link (k, 1) (enc_out rb)).
+    split.
+    { unfold Nfull.
+      rewrite abs_net_shape.
+      destruct (Nat.eqb (use_count b 0) 0) eqn:Huc.
+      { simpl. right. left. reflexivity. }
+      { simpl. left. reflexivity. } }
+    { split.
+      { (* link_end (mk_link (k, 1) (enc_out rb)) (enc_out rb) *)
+        unfold link_end. unfold mk_link.
+        destruct (PortRefOrder.leb (k, 1) (enc_out rb)) eqn:Hleb.
+        { simpl. right. reflexivity. }
+        { simpl. left. reflexivity. } }
+      { (* the other end is (k, 1) *)
+        unfold mk_link.
+        destruct (PortRefOrder.leb (k, 1) (enc_out rb)) eqn:Hleb.
+        { simpl. left. reflexivity. }
+        { simpl. right. reflexivity. } } }
+  - (* port-injectivity in Nfull *)
+    destruct (abs_full_netok) as [Hrel _ _ _ _ _ _].
+    apply (rwf_ports_puamo Nfull ctx Hrel (enc_out rb)).
+Qed.
+
+(** A port that is free in the body net and is none of the four new link ends
+    is free in the full net. *)
+Lemma abs_free_lift (pr : port_ref)
+    (Hfree : ~ port_used lam_agent Nbody pr)
+    (Hk1 : pr <> (k, 1)) (Heo : pr <> enc_out rb)
+    (Hk2 : pr <> (k, 2)) (Herb : pr <> (enc_k rb, 0)) :
+  ~ port_used lam_agent Nfull pr.
+Proof.
+  unfold port_used.
+  intros [l [Hl Hend]].
+  assert (Hcase : In l (nt_links Nbody) \/ ~ In l (nt_links Nbody)).
+  { exact (classic (In l (nt_links Nbody))). }
+  destruct Hcase as [Hin | Hnotin].
+  { (* l is a body link: contradicts freeness in the body *)
+    exfalso. apply Hfree.
+    exists l. split; [exact Hin | exact Hend]. }
+  { (* l is a new link of the full net *)
+    assert (Hnew : exists l', In l' (nt_links Nfull)
+                  /\ ~ In l' (nt_links Nbody)
+                  /\ link_end l' pr).
+    { exists l. split; [exact Hl | split; [exact Hnotin | exact Hend]]. }
+    apply (abs_new_link_ends pr) in Hnew.
+    destruct Hnew as [H | [H | [H | H]]].
+    { exfalso. apply Hk1. exact H. }
+    { exfalso. apply Heo. exact H. }
+    { exfalso. apply Hk2. exact H. }
+    { exfalso. apply Herb. exact H. } }
+Qed.
+
+(** A port that is linked in the body net and is none of the four new link
+    ends has the same partner in the full net. *)
+Lemma abs_partner_lift (pr : port_ref) (q : port_ref)
+    (Hlp : link_partner Nbody pr = Some q)
+    (Hk1 : pr <> (k, 1)) (Heo : pr <> enc_out rb)
+    (Hk2 : pr <> (k, 2)) (Herb : pr <> (enc_k rb, 0)) :
+  link_partner Nfull pr = Some q.
+Proof.
+  apply (link_partner_sound_other Nbody pr q) in Hlp.
+  destruct Hlp as [l [Hlin Hpair]].
+  destruct (abs_body_netok) as [Hrelb _ _ _ _ _ _].
+  assert (Hends : fst l <> snd l).
+  { apply (rwf_ends Nbody ((k, 2) :: ctx) Hrelb l). exact Hlin. }
+  assert (Hneq : q <> pr).
+  { intro Hq. subst q.
+    destruct Hpair as [Hp | Hp].
+    { destruct Hp as [Hf Hs].
+      exfalso. apply Hends.
+      rewrite Hf. symmetry. exact Hs. }
+    { destruct Hp as [Hs Hf].
+      exfalso. apply Hends.
+      rewrite Hs. exact Hf. } }
+  apply (link_partner_find Nfull pr q Hneq).
+  { (* the same link witnesses the partnership in Nfull *)
+    exists l.
+    split.
+    { apply (abs_links_incl l). exact Hlin. }
+    { destruct Hpair as [Hp | Hp].
+      { destruct Hp as [Hf Hs].
+        split.
+        { left. exact Hf. }
+        { right. exact Hs. } }
+      { destruct Hp as [Hs Hf].
+        split.
+        { right. exact Hs. }
+        { left. exact Hf. } } } }
+  { (* port-injectivity in Nfull *)
+    destruct (abs_full_netok) as [Hrelf _ _ _ _ _ _].
+    apply (rwf_ports_puamo Nfull ctx Hrelf pr). }
+Qed.
+
+(** Locality of the reading: apart from the two new result ports [(k, 0)] and
+    [(k, 1)], the full [Abs] net and the body net read identically, for any
+    fuel and any context that does not contain [(k, 1)]. The latter keeps the
+    [PC_App k] reading (which arises when the body output is followed through
+    the new link) dead: it dies on the free port [(k, 0)]. *)
+Lemma abs_locality (f : nat) (q : port_ref) (ctx' : list port_ref)
+    (Hq0 : q <> (k, 0)) (Hctx' : ~ In (k, 1) ctx') :
+  decode_port_fuel f Nfull q ctx' = decode_port_fuel f Nbody q ctx'.
+Proof.
+  (* The [PC_App k] reading of [(k, 1)] against [Nfull] is [None] for any fuel
+     and any context not containing [(k, 1)]: [(k, 1)] classifies as
+     [PC_App k] and [(k, 0)] is free in [Nfull]. *)
+  assert (Hk1 : forall f' ctx'', ~ In (k, 1) ctx''
+            -> decode_port_fuel f' Nfull (k, 1) ctx'' = None).
+  { intros f' ctx'' Hnotin.
+    assert (Hcl : classify Nfull (k, 1) ctx'' = Some (PC_App k)).
+    { unfold classify.
+      assert (Hio : index_of (k, 1) ctx'' = None).
+      { apply (index_of_not_In (k, 1) ctx''). exact Hnotin. }
+      rewrite Hio. simpl.
+      rewrite (abs_agent_label k).
+      rewrite (Nat.eqb_refl k). simpl. reflexivity. }
+    pose proof (decode_port_fuel_compute f' Nfull (k, 1) ctx''
+               (Some (PC_App k)) Hcl) as Hcomp.
+    destruct f' as [ | f''].
+    { simpl in Hcomp. exact Hcomp. }
+    { simpl in Hcomp.
+      assert (Hlp : link_partner Nfull (k, 0) = None).
+      { apply (link_partner_unused_None Nfull (k, 0)).
+        exact abs_k0_free_full. }
+      rewrite Hlp in Hcomp. simpl in Hcomp. exact Hcomp. } }
+  revert q ctx' Hq0 Hctx'.
+  induction f as [| f IHf]; intros q ctx' Hq0 Hctx'.
+  - (* f = 0 *)
+    destruct (port_ref_eqb q (k, 1)) eqn:Hq1.
+    { (* q = (k, 1) *)
+      apply (port_ref_eqb_true q (k, 1)) in Hq1.
+      subst q.
+      destruct (index_of (k, 1) ctx') as [n | ] eqn:Hio.
+      { (* (k, 1) in ctx': both sides read Ref n *)
+        assert (Hcl' : classify Nfull (k, 1) ctx' = Some (PC_Ref n)).
+        { apply (index_classify_ref Nfull (k, 1) ctx' n). exact Hio. }
+        assert (Hcl : classify Nbody (k, 1) ctx' = Some (PC_Ref n)).
+        { apply (index_classify_ref Nbody (k, 1) ctx' n). exact Hio. }
+        assert (Hlhs : decode_port_fuel 0 Nfull (k, 1) ctx' = Some (Ref n)).
+        { exact (decode_port_fuel_compute 0 Nfull (k, 1) ctx'
+                 (Some (PC_Ref n)) Hcl'). }
+        assert (Hrhs : decode_port_fuel 0 Nbody (k, 1) ctx' = Some (Ref n)).
+        { exact (decode_port_fuel_compute 0 Nbody (k, 1) ctx'
+                 (Some (PC_Ref n)) Hcl). }
+        rewrite Hlhs. rewrite Hrhs. reflexivity. }
+      { (* (k, 1) not in ctx' *)
+        assert (Hlhs : decode_port_fuel 0 Nfull (k, 1) ctx' = None).
+        { exact (Hk1 0 ctx' Hctx'). }
+        assert (Hrhs : decode_port_fuel 0 Nbody (k, 1) ctx' = None).
+        { assert (Hcl : classify Nbody (k, 1) ctx' = None).
+          { unfold classify. rewrite Hio. simpl.
+            rewrite (abs_no_agent_k). simpl. reflexivity. }
+          exact (decode_port_fuel_compute 0 Nbody (k, 1) ctx' None Hcl). }
+        rewrite Hlhs. rewrite Hrhs. reflexivity. } }
+    { (* q <> (k, 1): the classifications agree, and with fuel 0 the reading
+         depends on the net only through the classification *)
+      assert (Hneq : q <> (k, 1)).
+      { apply (port_ref_eqb_false_neq q (k, 1)). exact Hq1. }
+      assert (Hag : classify Nfull q ctx' = classify Nbody q ctx').
+      { apply (abs_classify_agrees q ctx' Hq0 Hneq). }
+      destruct (classify Nbody q ctx') as [pc | ] eqn:Hcl.
+      { (* classify Nbody = Some pc: both sides read the same *)
+        assert (Hlhs : decode_port_fuel 0 Nfull q ctx' =
+                     match pc with
+                     | PC_Ref n => Some (Ref n)
+                     | PC_Abs a => None
+                     | PC_App a => None
+                     | PC_Dup d => None
+                     end).
+        { exact (decode_port_fuel_compute 0 Nfull q ctx' (Some pc) Hag). }
+        assert (Hrhs : decode_port_fuel 0 Nbody q ctx' =
+                     match pc with
+                     | PC_Ref n => Some (Ref n)
+                     | PC_Abs a => None
+                     | PC_App a => None
+                     | PC_Dup d => None
+                     end).
+        { exact (decode_port_fuel_compute 0 Nbody q ctx' (Some pc) Hcl). }
+        rewrite Hlhs. rewrite Hrhs. reflexivity. }
+      { (* classify Nbody = None: both sides None *)
+        assert (Hlhs : decode_port_fuel 0 Nfull q ctx' = None).
+        { exact (decode_port_fuel_compute 0 Nfull q ctx' None Hag). }
+        assert (Hrhs : decode_port_fuel 0 Nbody q ctx' = None).
+        { exact (decode_port_fuel_compute 0 Nbody q ctx' None Hcl). }
+        rewrite Hlhs. rewrite Hrhs. reflexivity. } }
+  - (* f = S f *)
+    destruct (port_ref_eqb q (k, 1)) eqn:Hq1.
+    { (* q = (k, 1) *)
+      apply (port_ref_eqb_true q (k, 1)) in Hq1.
+      subst q.
+      destruct (index_of (k, 1) ctx') as [n | ] eqn:Hio.
+      { (* (k, 1) in ctx': both sides read Ref n *)
+        assert (Hcl' : classify Nfull (k, 1) ctx' = Some (PC_Ref n)).
+        { apply (index_classify_ref Nfull (k, 1) ctx' n). exact Hio. }
+        assert (Hcl : classify Nbody (k, 1) ctx' = Some (PC_Ref n)).
+        { apply (index_classify_ref Nbody (k, 1) ctx' n). exact Hio. }
+        assert (Hlhs : decode_port_fuel (S f) Nfull (k, 1) ctx' = Some (Ref n)).
+        { exact (decode_port_fuel_compute (S f) Nfull (k, 1) ctx'
+                 (Some (PC_Ref n)) Hcl'). }
+        assert (Hrhs : decode_port_fuel (S f) Nbody (k, 1) ctx' = Some (Ref n)).
+        { exact (decode_port_fuel_compute (S f) Nbody (k, 1) ctx'
+                 (Some (PC_Ref n)) Hcl). }
+        rewrite Hlhs. rewrite Hrhs. reflexivity. }
+      { (* (k, 1) not in ctx' *)
+        assert (Hlhs : decode_port_fuel (S f) Nfull (k, 1) ctx' = None).
+        { exact (Hk1 (S f) ctx' Hctx'). }
+        assert (Hrhs : decode_port_fuel (S f) Nbody (k, 1) ctx' = None).
+        { assert (Hcl : classify Nbody (k, 1) ctx' = None).
+          { unfold classify. rewrite Hio. simpl.
+            rewrite (abs_no_agent_k). simpl. reflexivity. }
+          exact (decode_port_fuel_compute (S f) Nbody (k, 1) ctx' None Hcl). }
+        rewrite Hlhs. rewrite Hrhs. reflexivity. } }
+    { (* q <> (k, 1) *)
+      assert (Hneq : q <> (k, 1)).
+      { apply (port_ref_eqb_false_neq q (k, 1)). exact Hq1. }
+      destruct (classify Nbody q ctx') as [pc | ] eqn:Hcl.
+      { destruct pc as [n | a | a | d].
+        { (* PC_Ref n: both sides read Ref n *)
+          assert (Hio : index_of q ctx' = Some n).
+          { apply (classify_Ref_facts Nbody q ctx' n). exact Hcl. }
+          assert (Hcl' : classify Nfull q ctx' = Some (PC_Ref n)).
+          { apply (index_classify_ref Nfull q ctx' n). exact Hio. }
+          assert (Hlhs : decode_port_fuel (S f) Nfull q ctx' = Some (Ref n)).
+          { exact (decode_port_fuel_compute (S f) Nfull q ctx'
+                   (Some (PC_Ref n)) Hcl'). }
+          assert (Hrhs : decode_port_fuel (S f) Nbody q ctx' = Some (Ref n)).
+          { exact (decode_port_fuel_compute (S f) Nbody q ctx'
+                   (Some (PC_Ref n)) Hcl). }
+          rewrite Hlhs. rewrite Hrhs. reflexivity. }
+        { (* PC_Abs a: q = (a, 0), a an A-agent of the body *)
+          destruct (classify_Abs_facts q ctx' a Hcl) as [Hq Hlab].
+          subst q.
+          assert (Hak : a <> k).
+          { intro H. subst a.
+            rewrite (abs_no_agent_k) in Hlab. discriminate Hlab. }
+          assert (Hq1' : (a, 0) <> (k, 1)).
+          { intro H.
+            pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+            simpl in Hp. discriminate Hp. }
+          assert (Hcl' : classify Nfull (a, 0) ctx' = Some (PC_Abs a)).
+          { rewrite <- Hcl.
+            apply (abs_classify_agrees (a, 0) ctx' Hq0 Hq1'). }
+          assert (Hlhs : decode_port_fuel (S f) Nfull (a, 0) ctx' =
+                       match link_partner Nfull (a, 1) with
+                       | None => None
+                       | Some pb =>
+                           match decode_port_fuel f Nfull pb ((a, 2) :: ctx')
+                           with None => None | Some b' => Some (Abs b') end
+                       end).
+          { exact (decode_port_fuel_compute (S f) Nfull (a, 0) ctx'
+                   (Some (PC_Abs a)) Hcl'). }
+          assert (Hrhs : decode_port_fuel (S f) Nbody (a, 0) ctx' =
+                       match link_partner Nbody (a, 1) with
+                       | None => None
+                       | Some pb =>
+                           match decode_port_fuel f Nbody pb ((a, 2) :: ctx')
+                           with None => None | Some b' => Some (Abs b') end
+                       end).
+          { exact (decode_port_fuel_compute (S f) Nbody (a, 0) ctx'
+                   (Some (PC_Abs a)) Hcl). }
+          rewrite Hlhs. rewrite Hrhs.
+          destruct (link_partner Nbody (a, 1)) as [pb | ] eqn:Hlp.
+          { (* (a, 1) linked in the body: the partner is the same in Nfull *)
+            assert (Hlp' : link_partner Nfull (a, 1) = Some pb).
+            { apply (abs_partner_lift (a, 1) pb Hlp).
+              { intro H. apply Hak.
+                pose proof (f_equal (fun pr : port_ref => fst pr) H) as Ha.
+                simpl in Ha. exact Ha. }
+              { intro H.
+                exfalso. apply abs_out_free_body.
+                apply (link_partner_sound Nbody (a, 1) pb) in Hlp.
+                destruct Hlp as [l [Hlin [Hlend Hother]]].
+                exists l.
+                split; [exact Hlin | ].
+                rewrite H in Hlend.
+                exact Hlend. }
+              { intro H. apply Hak.
+                pose proof (f_equal (fun pr : port_ref => fst pr) H) as Ha.
+                simpl in Ha. exact Ha. }
+              { intro H.
+                pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+                simpl in Hp. discriminate Hp. } }
+            rewrite Hlp'.
+            simpl.
+            assert (Hpbk0 : pb <> (k, 0)).
+            { intro H. subst pb.
+              apply (link_partner_sound Nbody (a, 1) (k, 0)) in Hlp.
+              destruct Hlp as [l [Hlin [Hlend Hother]]].
+              exfalso.
+              assert (Hk0free : ~ port_used lam_agent Nbody (k, 0)).
+              { apply (abs_kp_not_linked_body 0).
+                intro H. discriminate H. }
+              apply Hk0free.
+              exists l. split; [exact Hlin | exact Hother]. }
+            assert (Hpbctx : ~ In (k, 1) ((a, 2) :: ctx')).
+            { intro H.
+              destruct H as [Heq | H].
+              { apply Hak.
+                pose proof (f_equal (fun pr : port_ref => fst pr) Heq) as Ha.
+                simpl in Ha. exact Ha. }
+              { exact (Hctx' H). } }
+            rewrite (IHf pb ((a, 2) :: ctx') Hpbk0 Hpbctx).
+            reflexivity. }
+          { (* (a, 1) free in the body *)
+            destruct (link_partner Nfull (a, 1)) as [pb | ] eqn:Hlp'.
+            { (* (a, 1) gained a partner: it must be enc_out rb,
+                 partnered with (k, 1) *)
+              pose proof Hlp' as Hlp'eq.
+              apply (link_partner_sound Nfull (a, 1) pb) in Hlp'.
+              destruct Hlp' as [l [Hlin [Hlend Hother]]].
+              assert (Hnotbody : ~ In l (nt_links Nbody)).
+              { intro H.
+                exfalso.
+                destruct (abs_body_netok) as [Hrelb _ _ _ _ _ _].
+                destruct Hlend as [Hf | Hs].
+                { (* fst l = (a, 1): the partner is snd l *)
+                  assert (Hqneq : snd l <> (a, 1)).
+                  { intro Heq.
+                    assert (Hends : fst l <> snd l).
+                    { apply (rwf_ends Nbody ((k, 2) :: ctx) Hrelb l).
+                      exact H. }
+                    rewrite Hf in Hends. rewrite Heq in Hends.
+                    exact (Hends eq_refl). }
+                  assert (Hlink : exists l', In l' (nt_links Nbody)
+                                /\ link_end l' (a, 1)
+                                /\ (fst l' = snd l \/ snd l' = snd l)).
+                  { exists l.
+                    split; [exact H | split].
+                    { left. exact Hf. }
+                    { right. reflexivity. } }
+                  pose proof (link_partner_find Nbody (a, 1) (snd l) Hqneq
+                             Hlink
+                             (rwf_ports_puamo Nbody ((k, 2) :: ctx)
+                                               Hrelb (a, 1))) as Hsome.
+                  rewrite Hlp in Hsome. discriminate Hsome. }
+                { (* snd l = (a, 1): the partner is fst l *)
+                  assert (Hqneq : fst l <> (a, 1)).
+                  { intro Heq.
+                    assert (Hends : fst l <> snd l).
+                    { apply (rwf_ends Nbody ((k, 2) :: ctx) Hrelb l).
+                      exact H. }
+                    rewrite Hs in Hends. rewrite Heq in Hends.
+                    exact (Hends eq_refl). }
+                  assert (Hlink : exists l', In l' (nt_links Nbody)
+                                /\ link_end l' (a, 1)
+                                /\ (fst l' = fst l \/ snd l' = fst l)).
+                  { exists l.
+                    split; [exact H | split].
+                    { right. exact Hs. }
+                    { left. reflexivity. } }
+                  pose proof (link_partner_find Nbody (a, 1) (fst l) Hqneq
+                             Hlink
+                             (rwf_ports_puamo Nbody ((k, 2) :: ctx)
+                                               Hrelb (a, 1))) as Hsome.
+                  rewrite Hlp in Hsome. discriminate Hsome. } }
+              assert (Hnew : exists l', In l' (nt_links Nfull)
+                            /\ ~ In l' (nt_links Nbody)
+                            /\ link_end l' (a, 1)).
+              { exists l.
+                split; [exact Hlin | split; [exact Hnotbody | exact Hlend]]. }
+              apply (abs_new_link_ends (a, 1)) in Hnew.
+              destruct Hnew as [H | [H | [H | H]]].
+              { (* (a, 1) = (k, 1): a = k, excluded *)
+                exfalso. apply Hak.
+                pose proof (f_equal (fun pr : port_ref => fst pr) H) as Ha.
+                simpl in Ha. exact Ha. }
+              { (* (a, 1) = enc_out rb: the partner is (k, 1) *)
+                rewrite H in Hlp'eq.
+                rewrite abs_out_linked_k1 in Hlp'eq.
+                injection Hlp'eq as Hpb. subst pb.
+                assert (Hpbctx : ~ In (k, 1) ((a, 2) :: ctx')).
+                { intro Hin.
+                  destruct Hin as [Heq | Hin].
+                  { apply Hak.
+                    pose proof (f_equal (fun pr : port_ref => fst pr) Heq)
+                      as Ha.
+                    simpl in Ha. exact Ha. }
+                  { exact (Hctx' Hin). } }
+                assert (Hnone : decode_port_fuel f Nfull (k, 1)
+                          ((a, 2) :: ctx') = None).
+                { exact (Hk1 f ((a, 2) :: ctx') Hpbctx). }
+                rewrite Hnone. simpl. reflexivity. }
+              { (* (a, 1) = (k, 2): a = k, excluded *)
+                exfalso. apply Hak.
+                pose proof (f_equal (fun pr : port_ref => fst pr) H) as Ha.
+                simpl in Ha. exact Ha. }
+              { (* (a, 1) = (enc_k rb, 0): port 1 <> 0 *)
+                exfalso.
+                pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+                simpl in Hp. discriminate Hp. } }
+            { (* no partner in the full net either *)
+              simpl. reflexivity. } } }
+        { (* PC_App a: q = (a, 1), a an A-agent of the body *)
+          destruct (classify_App_facts q ctx' a Hcl) as [Hq Hlab].
+          subst q.
+          assert (Hak : a <> k).
+          { intro H. subst a.
+            rewrite (abs_no_agent_k) in Hlab. discriminate Hlab. }
+          assert (Hq0' : (a, 1) <> (k, 0)).
+          { intro H.
+            pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+            simpl in Hp. discriminate Hp. }
+          assert (Hq1' : (a, 1) <> (k, 1)).
+          { intro H. apply Hak.
+            pose proof (f_equal (fun pr : port_ref => fst pr) H) as Ha.
+            simpl in Ha. exact Ha. }
+          assert (Hcl' : classify Nfull (a, 1) ctx' = Some (PC_App a)).
+          { rewrite <- Hcl.
+            apply (abs_classify_agrees (a, 1) ctx' Hq0' Hq1'). }
+          assert (Hlhs : decode_port_fuel (S f) Nfull (a, 1) ctx' =
+                       match link_partner Nfull (a, 0) with
+                       | None => None
+                       | Some pf =>
+                           match link_partner Nfull (a, 2) with
+                           | None => None
+                           | Some pa =>
+                               match decode_port_fuel f Nfull pf ctx' with
+                               | None => None
+                               | Some fu =>
+                                   match decode_port_fuel f Nfull pa ctx'
+                                   with None => None
+                                       | Some ar => Some (App fu ar)
+                                   end
+                               end
+                           end
+                       end).
+          { exact (decode_port_fuel_compute (S f) Nfull (a, 1) ctx'
+                   (Some (PC_App a)) Hcl'). }
+          assert (Hrhs : decode_port_fuel (S f) Nbody (a, 1) ctx' =
+                       match link_partner Nbody (a, 0) with
+                       | None => None
+                       | Some pf =>
+                           match link_partner Nbody (a, 2) with
+                           | None => None
+                           | Some pa =>
+                               match decode_port_fuel f Nbody pf ctx' with
+                               | None => None
+                               | Some fu =>
+                                   match decode_port_fuel f Nbody pa ctx'
+                                   with None => None
+                                       | Some ar => Some (App fu ar)
+                                   end
+                               end
+                           end
+                       end).
+          { exact (decode_port_fuel_compute (S f) Nbody (a, 1) ctx'
+                   (Some (PC_App a)) Hcl). }
+          rewrite Hlhs. rewrite Hrhs.
+          destruct (link_partner Nbody (a, 0)) as [pf | ] eqn:Hlpf.
+          { (* (a, 0) linked in the body *)
+            assert (Hlpf' : link_partner Nfull (a, 0) = Some pf).
+            { apply (abs_partner_lift (a, 0) pf Hlpf).
+              { intro H.
+                pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+                simpl in Hp. discriminate Hp. }
+              { intro H.
+                exfalso. apply abs_out_free_body.
+                apply (link_partner_sound Nbody (a, 0) pf) in Hlpf.
+                destruct Hlpf as [l [Hlin [Hlend Hother]]].
+                exists l.
+                split; [exact Hlin | ].
+                rewrite H in Hlend.
+                exact Hlend. }
+              { intro H. apply Hak.
+                pose proof (f_equal (fun pr : port_ref => fst pr) H) as Ha.
+                simpl in Ha. exact Ha. }
+              { intro H.
+                pose proof (f_equal (fun pr : port_ref => fst pr) H) as Ha.
+                simpl in Ha. subst a.
+                rewrite (abs_no_agent_enc_k) in Hlab. discriminate Hlab. } }
+            rewrite Hlpf'.
+            simpl.
+            destruct (link_partner Nbody (a, 2)) as [pa | ] eqn:Hpap.
+            { (* (a, 2) linked in the body: the partner is the same in Nfull *)
+              assert (Hpap' : link_partner Nfull (a, 2) = Some pa).
+              { apply (abs_partner_lift (a, 2) pa Hpap).
+                { intro H.
+                  pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+                  simpl in Hp. discriminate Hp. }
+                { intro H.
+                  exfalso. apply abs_out_free_body.
+                  apply (link_partner_sound Nbody (a, 2) pa) in Hpap.
+                  destruct Hpap as [l [Hlin [Hlend Hother]]].
+                  exists l.
+                  split; [exact Hlin | ].
+                  rewrite H in Hlend.
+                  exact Hlend. }
+                { intro H. apply Hak.
+                  pose proof (f_equal (fun pr : port_ref => fst pr) H) as Ha.
+                  simpl in Ha. exact Ha. }
+                { intro H.
+                  pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+                  simpl in Hp. discriminate Hp. } }
+              rewrite Hpap'.
+              simpl.
+              assert (Hpfk0 : pf <> (k, 0)).
+              { intro H. subst pf.
+                apply (link_partner_sound Nbody (a, 0) (k, 0)) in Hlpf.
+                destruct Hlpf as [l [Hlin [Hlend Hother]]].
+                exfalso.
+                assert (Hk0free : ~ port_used lam_agent Nbody (k, 0)).
+                { apply (abs_kp_not_linked_body 0).
+                  intro H. discriminate H. }
+                apply Hk0free.
+                exists l. split; [exact Hlin | exact Hother]. }
+              assert (Hpak0 : pa <> (k, 0)).
+              { intro H. subst pa.
+                apply (link_partner_sound Nbody (a, 2) (k, 0)) in Hpap.
+                destruct Hpap as [l [Hlin [Hlend Hother]]].
+                exfalso.
+                assert (Hk0free : ~ port_used lam_agent Nbody (k, 0)).
+                { apply (abs_kp_not_linked_body 0).
+                  intro H. discriminate H. }
+                apply Hk0free.
+                exists l. split; [exact Hlin | exact Hother]. }
+              rewrite (IHf pf ctx' Hpfk0 Hctx').
+              rewrite (IHf pa ctx' Hpak0 Hctx').
+              reflexivity. }
+            { (* (a, 2) free in the body *)
+              destruct (port_ref_eqb (a, 2) (enc_out rb)) eqn:Ha2.
+              { (* (a, 2) = enc_out rb: in Nfull it is linked to (k, 1) *)
+                apply (port_ref_eqb_true (a, 2) (enc_out rb)) in Ha2.
+                rewrite Ha2.
+                rewrite abs_out_linked_k1. simpl.
+                assert (Hnone : decode_port_fuel f Nfull (k, 1) ctx' = None).
+                { exact (Hk1 f ctx' Hctx'). }
+                rewrite Hnone.
+                destruct (decode_port_fuel f Nfull pf ctx') as [fu | ].
+                - reflexivity.
+                - reflexivity. }
+              { (* (a, 2) <> enc_out rb: no partner in Nfull either *)
+                assert (Hfree : ~ port_used lam_agent Nfull (a, 2)).
+                { apply (abs_free_lift (a, 2)).
+                  { apply (link_partner_None_unused Nbody (a, 2)).
+                    exact Hpap. }
+                  { intro H.
+                    pose proof (f_equal (fun pr : port_ref => snd pr) H)
+                      as Hp.
+                    simpl in Hp. discriminate Hp. }
+                  { apply (port_ref_eqb_false_neq (a, 2) (enc_out rb)).
+                    exact Ha2. }
+                  { intro H. apply Hak.
+                    pose proof (f_equal (fun pr : port_ref => fst pr) H)
+                      as Ha.
+                    simpl in Ha. exact Ha. }
+                  { intro H.
+                    pose proof (f_equal (fun pr : port_ref => snd pr) H)
+                      as Hp.
+                    simpl in Hp. discriminate Hp. } }
+                assert (Hlp'' : link_partner Nfull (a, 2) = None).
+                { apply (link_partner_unused_None Nfull (a, 2)).
+                  exact Hfree. }
+                rewrite Hlp''. simpl.
+                reflexivity. } } }
+          { (* (a, 0) free in the body *)
+            destruct (port_ref_eqb (a, 0) (enc_out rb)) eqn:Ha0.
+            { (* (a, 0) = enc_out rb: in Nfull it is linked to (k, 1) *)
+              apply (port_ref_eqb_true (a, 0) (enc_out rb)) in Ha0.
+              rewrite Ha0.
+              rewrite abs_out_linked_k1. simpl.
+              assert (Hnone : decode_port_fuel f Nfull (k, 1) ctx' = None).
+              { exact (Hk1 f ctx' Hctx'). }
+              rewrite Hnone. simpl.
+              destruct (link_partner Nfull (a, 2)); reflexivity. }
+            { (* (a, 0) <> enc_out rb: no partner in Nfull either *)
+              assert (Hfree : ~ port_used lam_agent Nfull (a, 0)).
+              { apply (abs_free_lift (a, 0)).
+                { apply (link_partner_None_unused Nbody (a, 0)).
+                  exact Hlpf. }
+                { intro H.
+                  pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+                  simpl in Hp. discriminate Hp. }
+                { apply (port_ref_eqb_false_neq (a, 0) (enc_out rb)).
+                  exact Ha0. }
+                { intro H. apply Hak.
+                  pose proof (f_equal (fun pr : port_ref => fst pr) H) as Ha.
+                  simpl in Ha. exact Ha. }
+                { intro H.
+                  pose proof (f_equal (fun pr : port_ref => fst pr) H) as Ha.
+                  simpl in Ha.
+                  assert (Hag : has_agent lam_agent Nbody a).
+                  { unfold has_agent. rewrite Hlab.
+                    intro Hc. discriminate Hc. }
+                  destruct (abs_body_netok) as [_ _ _ Hids _ _ _].
+                  pose proof (Hids a Hag) as Hbounds.
+                  destruct Hbounds as [_ Hlt].
+                  rewrite Ha in Hlt.
+                  exfalso. apply (Nat.lt_irrefl (enc_k rb)). exact Hlt. } }
+              assert (Hlp'' : link_partner Nfull (a, 0) = None).
+              { apply (link_partner_unused_None Nfull (a, 0)).
+                exact Hfree. }
+              rewrite Hlp''. simpl.
+              reflexivity. } } }
+        { (* PC_Dup d: q = (d, 1) or (d, 2), d a D-agent of the body *)
+          destruct (classify_Dup_facts q ctx' d Hcl) as [Hq Hlab].
+          assert (Hdk : d <> k).
+          { intro H. subst d.
+            rewrite (abs_no_agent_k) in Hlab. discriminate Hlab. }
+          destruct Hq as [Hq | Hq].
+          { (* q = (d, 1) *)
+            subst q.
+            assert (Hq0' : (d, 1) <> (k, 0)).
+            { intro H.
+              pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+              simpl in Hp. discriminate Hp. }
+            assert (Hq1' : (d, 1) <> (k, 1)).
+            { intro H. apply Hdk.
+              pose proof (f_equal (fun pr : port_ref => fst pr) H) as Hd.
+              simpl in Hd. exact Hd. }
+            assert (Hcl' : classify Nfull (d, 1) ctx' = Some (PC_Dup d)).
+            { rewrite <- Hcl.
+              apply (abs_classify_agrees (d, 1) ctx' Hq0' Hq1'). }
+            assert (Hlhs : decode_port_fuel (S f) Nfull (d, 1) ctx' =
+                     match link_partner Nfull (d, 0) with
+                     | None => None
+                     | Some pd => decode_port_fuel f Nfull pd ctx'
+                     end).
+            { exact (decode_port_fuel_compute (S f) Nfull (d, 1) ctx'
+                     (Some (PC_Dup d)) Hcl'). }
+            assert (Hrhs : decode_port_fuel (S f) Nbody (d, 1) ctx' =
+                     match link_partner Nbody (d, 0) with
+                     | None => None
+                     | Some pd => decode_port_fuel f Nbody pd ctx'
+                     end).
+            { exact (decode_port_fuel_compute (S f) Nbody (d, 1) ctx'
+                     (Some (PC_Dup d)) Hcl). }
+            rewrite Hlhs. rewrite Hrhs.
+            destruct (link_partner Nbody (d, 0)) as [pd | ] eqn:Hlpd.
+            { (* (d, 0) linked in the body *)
+              assert (Hlpd' : link_partner Nfull (d, 0) = Some pd).
+              { apply (abs_partner_lift (d, 0) pd Hlpd).
+                { intro H.
+                  pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+                  simpl in Hp. discriminate Hp. }
+                { intro H.
+                  exfalso. apply abs_out_free_body.
+                  apply (link_partner_sound Nbody (d, 0) pd) in Hlpd.
+                  destruct Hlpd as [l [Hlin [Hlend Hother]]].
+                  exists l.
+                  split; [exact Hlin | ].
+                  rewrite H in Hlend.
+                  exact Hlend. }
+                { intro H.
+                  pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+                  simpl in Hp. discriminate Hp. }
+                { intro H.
+                  pose proof (f_equal (fun pr : port_ref => fst pr) H) as Hd.
+                  simpl in Hd. subst d.
+                  rewrite (abs_no_agent_enc_k) in Hlab. discriminate Hlab. } }
+              rewrite Hlpd'.
+              simpl.
+              assert (Hpdk0 : pd <> (k, 0)).
+              { intro H. subst pd.
+                apply (link_partner_sound Nbody (d, 0) (k, 0)) in Hlpd.
+                destruct Hlpd as [l [Hlin [Hlend Hother]]].
+                exfalso.
+                assert (Hk0free : ~ port_used lam_agent Nbody (k, 0)).
+                { apply (abs_kp_not_linked_body 0).
+                  intro H. discriminate H. }
+                apply Hk0free.
+                exists l. split; [exact Hlin | exact Hother]. }
+              rewrite (IHf pd ctx' Hpdk0 Hctx').
+              reflexivity. }
+            { (* (d, 0) free in the body *)
+              destruct (port_ref_eqb (d, 0) (enc_out rb)) eqn:Hd0.
+              { (* (d, 0) = enc_out rb: in Nfull it is linked to (k, 1) *)
+                apply (port_ref_eqb_true (d, 0) (enc_out rb)) in Hd0.
+                rewrite Hd0.
+                rewrite abs_out_linked_k1. simpl.
+                assert (Hnone : decode_port_fuel f Nfull (k, 1) ctx' = None).
+                { exact (Hk1 f ctx' Hctx'). }
+                rewrite Hnone. simpl.
+                reflexivity. }
+              { (* (d, 0) <> enc_out rb: no partner in Nfull either *)
+                assert (Hfree : ~ port_used lam_agent Nfull (d, 0)).
+                { apply (abs_free_lift (d, 0)).
+                  { apply (link_partner_None_unused Nbody (d, 0)).
+                    exact Hlpd. }
+                  { intro H.
+                    pose proof (f_equal (fun pr : port_ref => snd pr) H)
+                      as Hp.
+                    simpl in Hp. discriminate Hp. }
+                  { apply (port_ref_eqb_false_neq (d, 0) (enc_out rb)).
+                    exact Hd0. }
+                  { intro H.
+                    pose proof (f_equal (fun pr : port_ref => snd pr) H)
+                      as Hp.
+                    simpl in Hp. discriminate Hp. }
+                  { intro H.
+                    pose proof (f_equal (fun pr : port_ref => fst pr) H)
+                      as Hd.
+                    simpl in Hd. subst d.
+                    rewrite (abs_no_agent_enc_k) in Hlab. discriminate Hlab. } }
+                assert (Hlp'' : link_partner Nfull (d, 0) = None).
+                { apply (link_partner_unused_None Nfull (d, 0)).
+                  exact Hfree. }
+                rewrite Hlp''. simpl.
+                reflexivity. } } }
+          { (* q = (d, 2) *)
+            subst q.
+            assert (Hq0' : (d, 2) <> (k, 0)).
+            { intro H.
+              pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+              simpl in Hp. discriminate Hp. }
+            assert (Hq1' : (d, 2) <> (k, 1)).
+            { intro H.
+              pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+              simpl in Hp. discriminate Hp. }
+            assert (Hcl' : classify Nfull (d, 2) ctx' = Some (PC_Dup d)).
+            { rewrite <- Hcl.
+              apply (abs_classify_agrees (d, 2) ctx' Hq0' Hq1'). }
+            assert (Hlhs : decode_port_fuel (S f) Nfull (d, 2) ctx' =
+                     match link_partner Nfull (d, 0) with
+                     | None => None
+                     | Some pd => decode_port_fuel f Nfull pd ctx'
+                     end).
+            { exact (decode_port_fuel_compute (S f) Nfull (d, 2) ctx'
+                     (Some (PC_Dup d)) Hcl'). }
+            assert (Hrhs : decode_port_fuel (S f) Nbody (d, 2) ctx' =
+                     match link_partner Nbody (d, 0) with
+                     | None => None
+                     | Some pd => decode_port_fuel f Nbody pd ctx'
+                     end).
+            { exact (decode_port_fuel_compute (S f) Nbody (d, 2) ctx'
+                     (Some (PC_Dup d)) Hcl). }
+            rewrite Hlhs. rewrite Hrhs.
+            destruct (link_partner Nbody (d, 0)) as [pd | ] eqn:Hlpd.
+            { (* (d, 0) linked in the body *)
+              assert (Hlpd' : link_partner Nfull (d, 0) = Some pd).
+              { apply (abs_partner_lift (d, 0) pd Hlpd).
+                { intro H.
+                  pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+                  simpl in Hp. discriminate Hp. }
+                { intro H.
+                  exfalso. apply abs_out_free_body.
+                  apply (link_partner_sound Nbody (d, 0) pd) in Hlpd.
+                  destruct Hlpd as [l [Hlin [Hlend Hother]]].
+                  exists l.
+                  split; [exact Hlin | ].
+                  rewrite H in Hlend.
+                  exact Hlend. }
+                { intro H.
+                  pose proof (f_equal (fun pr : port_ref => snd pr) H) as Hp.
+                  simpl in Hp. discriminate Hp. }
+                { intro H.
+                  pose proof (f_equal (fun pr : port_ref => fst pr) H) as Hd.
+                  simpl in Hd. subst d.
+                  rewrite (abs_no_agent_enc_k) in Hlab. discriminate Hlab. } }
+              rewrite Hlpd'.
+              simpl.
+              assert (Hpdk0 : pd <> (k, 0)).
+              { intro H. subst pd.
+                apply (link_partner_sound Nbody (d, 0) (k, 0)) in Hlpd.
+                destruct Hlpd as [l [Hlin [Hlend Hother]]].
+                exfalso.
+                assert (Hk0free : ~ port_used lam_agent Nbody (k, 0)).
+                { apply (abs_kp_not_linked_body 0).
+                  intro H. discriminate H. }
+                apply Hk0free.
+                exists l. split; [exact Hlin | exact Hother]. }
+              rewrite (IHf pd ctx' Hpdk0 Hctx').
+              reflexivity. }
+            { (* (d, 0) free in the body *)
+              destruct (port_ref_eqb (d, 0) (enc_out rb)) eqn:Hd0.
+              { (* (d, 0) = enc_out rb: in Nfull it is linked to (k, 1) *)
+                apply (port_ref_eqb_true (d, 0) (enc_out rb)) in Hd0.
+                rewrite Hd0.
+                rewrite abs_out_linked_k1. simpl.
+                assert (Hnone : decode_port_fuel f Nfull (k, 1) ctx' = None).
+                { exact (Hk1 f ctx' Hctx'). }
+                rewrite Hnone. simpl.
+                reflexivity. }
+              { (* (d, 0) <> enc_out rb: no partner in Nfull either *)
+                assert (Hfree : ~ port_used lam_agent Nfull (d, 0)).
+                { apply (abs_free_lift (d, 0)).
+                  { apply (link_partner_None_unused Nbody (d, 0)).
+                    exact Hlpd. }
+                  { intro H.
+                    pose proof (f_equal (fun pr : port_ref => snd pr) H)
+                      as Hp.
+                    simpl in Hp. discriminate Hp. }
+                  { apply (port_ref_eqb_false_neq (d, 0) (enc_out rb)).
+                    exact Hd0. }
+                  { intro H.
+                    pose proof (f_equal (fun pr : port_ref => snd pr) H)
+                      as Hp.
+                    simpl in Hp. discriminate Hp. }
+                  { intro H.
+                    pose proof (f_equal (fun pr : port_ref => fst pr) H)
+                      as Hd.
+                    simpl in Hd. subst d.
+                    rewrite (abs_no_agent_enc_k) in Hlab. discriminate Hlab. } }
+                assert (Hlp'' : link_partner Nfull (d, 0) = None).
+                { apply (link_partner_unused_None Nfull (d, 0)).
+                  exact Hfree. }
+                rewrite Hlp''. simpl.
+                reflexivity. } } } } }
+      { (* None: both sides None *)
+        assert (Hag : classify Nfull q ctx' = classify Nbody q ctx').
+        { apply (abs_classify_agrees q ctx' Hq0 Hneq). }
+        assert (Hrhs : decode_port_fuel (S f) Nbody q ctx' = None).
+        { exact (decode_port_fuel_compute (S f) Nbody q ctx' None Hcl). }
+        assert (Hlhs : decode_port_fuel (S f) Nfull q ctx' = None).
+        { rewrite Hcl in Hag.
+          exact (decode_port_fuel_compute (S f) Nfull q ctx' None Hag). }
+        rewrite Hlhs. rewrite Hrhs. reflexivity. } }
 Qed.
 
 End AbsLocality.
