@@ -2986,3 +2986,198 @@ Proof.
 Qed.
 
 End AbsLocality.
+
+(**************************************************************************)
+(** ** App locality (for the App case) *)
+
+Section AppLocality.
+Variables (f a : lambda) (ctx : list port_ref) (k : nat).
+Hypotheses Hfresh : forall pr, In pr ctx -> fst pr < k.
+Hypotheses Hnodup : NoDup ctx.
+Hypotheses Hrange : in_range (App f a) (length ctx).
+
+Definition rd := prepare_Ds_rec ctx 0 f a k.
+Definition rf := encode_aux f (ds_ctx_f rd) (ds_k rd).
+Definition ra := encode_aux a (ds_ctx_a rd) (enc_k rf).
+Definition Nf := enc_net rf.
+Definition Na := enc_net ra.
+Definition Napp := enc_net (encode_aux (App f a) ctx k).
+
+(** Every agent of the [D]-net is a [D] whose id lies in the counter range
+    [[k .. ds_k)): the [D]-net is built solely from the duplicators that
+    [prepare_Ds_rec] installs, each stamped with the current tail counter.
+    Stated generally (over [ctx0]/[idx]) so the induction on [ctx0] can
+    advance [idx] in the step case. *)
+Lemma app_D_id_bound (ctx0 : list port_ref) (idx : nat) (f0 a0 : lambda) (k0 : nat) (a' : nat) :
+  has_agent lam_agent (ds_net (prepare_Ds_rec ctx0 idx f0 a0 k0)) a'
+    -> k0 <= a' < ds_k (prepare_Ds_rec ctx0 idx f0 a0 k0).
+Proof.
+  revert a'.
+  generalize dependent idx.
+  induction ctx0 as [|p rest IH]; intros idx a' Hag.
+  - simpl in Hag.
+    unfold has_agent in Hag.
+    simpl in Hag.
+    exfalso. apply Hag. reflexivity.
+  - set (dn := ds_net (prepare_Ds_rec rest (S idx) f0 a0 k0)).
+    set (dk := ds_k (prepare_Ds_rec rest (S idx) f0 a0 k0)).
+    set (net_d := mkNet ((dk, D) :: nil) (mk_link (dk, 0) p :: nil)).
+    simpl in Hag.
+    change (k0 <= a' < ds_k
+      (if Nat.ltb 0 (use_count f0 idx) && Nat.ltb 0 (use_count a0 idx)
+       then {| ds_net := join net_d dn;
+              ds_ctx_f := (dk, 1) :: ds_ctx_f (prepare_Ds_rec rest (S idx) f0 a0 k0);
+              ds_ctx_a := (dk, 2) :: ds_ctx_a (prepare_Ds_rec rest (S idx) f0 a0 k0);
+              ds_k := S dk |}
+       else {| ds_net := dn;
+              ds_ctx_f := p :: ds_ctx_f (prepare_Ds_rec rest (S idx) f0 a0 k0);
+              ds_ctx_a := p :: ds_ctx_a (prepare_Ds_rec rest (S idx) f0 a0 k0);
+              ds_k := dk |})).
+    destruct (Nat.ltb 0 (use_count f0 idx) && Nat.ltb 0 (use_count a0 idx)) eqn:Hboth.
+    + (* both used: ds_net = join net_d dn, ds_k = S dk *)
+      cbn.
+      change (k0 <= a' < S dk).
+      cbn in Hag.
+      unfold has_agent in Hag.
+      destruct (Nat.eqb a' dk) eqn:Hdeq.
+      { (* a' = dk: the new D agent *)
+        apply (Nat.eqb_eq a' dk) in Hdeq.
+        subst a'.
+        split.
+        { exact (ds_k_ge rest (S idx) f0 a0 k0). }
+        { lia. } }
+      { (* a' <> dk: an agent of the recursive D-net *)
+        assert (Hnotd : agent_label lam_agent net_d a' = None).
+        { unfold agent_label. simpl.
+          rewrite (Nat.eqb_sym dk a').
+          rewrite Hdeq.
+          simpl. reflexivity. }
+        assert (Hdn : has_agent lam_agent dn a').
+        { unfold has_agent.
+          rewrite <- (agent_label_join_right net_d dn a' Hnotd).
+          exact Hag. }
+        specialize (IH (S idx) a' Hdn).
+        destruct IH as [Hlo Hhi].
+        split.
+        { exact Hlo. }
+        { lia. } }
+    + (* not both: ds_net = dn, ds_k = dk *)
+      cbn.
+      change (k0 <= a' < dk).
+      cbn in Hag.
+      unfold has_agent in Hag.
+      exact (IH (S idx) a' Hag).
+Qed.
+
+Lemma app_net_shape :
+  Napp = add_link (add_link (add_agent (join (join (ds_net rd) Nf) Na) (enc_k ra) A)
+         (mk_link ((enc_k ra), 0) (enc_out rf)))
+        (mk_link ((enc_k ra), 2) (enc_out ra)).
+Proof.
+  unfold Napp, rf, ra, rd.
+  simpl.
+  reflexivity.
+Qed.
+
+Lemma app_Nf_ids (a' : nat) :
+  has_agent lam_agent Nf a' -> ds_k rd <= a' < enc_k rf.
+Proof.
+  intro Hag.
+  assert (Hlen_f : length (ds_ctx_f rd) = length ctx).
+  { exact (proj1 (prepare_Ds_len ctx 0 f a k)). }
+  assert (Hrange_f : in_range f (length (ds_ctx_f rd))).
+  { rewrite Hlen_f.
+    change (in_range (App f a) (length ctx)) in Hrange.
+    simpl in Hrange. exact (proj1 Hrange). }
+  assert (Hfresh_f : forall pr, In pr (ds_ctx_f rd) -> fst pr < ds_k rd).
+  { apply (ds_ctx_f_fresh ctx 0 f a k Hfresh). }
+  assert (Hnodup_f : NoDup (ds_ctx_f rd)).
+  { apply (ds_ctx_f_nodup ctx 0 f a k Hfresh Hnodup). }
+  pose proof (encode_ok_thm f (ds_ctx_f rd) (ds_k rd) Hfresh_f Hnodup_f Hrange_f) as Henc.
+  unfold encode_ok in Henc.
+  destruct Henc as [Hnetok _].
+  destruct Hnetok as [_ _ _ Hids _ _ _].
+  exact (Hids a' Hag).
+Qed.
+
+Lemma app_Na_ids (a' : nat) :
+  has_agent lam_agent Na a' -> enc_k rf <= a' < enc_k ra.
+Proof.
+  intro Hag.
+  assert (Hlen_a : length (ds_ctx_a rd) = length ctx).
+  { exact (proj2 (prepare_Ds_len ctx 0 f a k)). }
+  assert (Hrange_a : in_range a (length (ds_ctx_a rd))).
+  { rewrite Hlen_a.
+    change (in_range (App f a) (length ctx)) in Hrange.
+    simpl in Hrange. exact (proj2 Hrange). }
+  assert (Hfresh_a0 : forall pr, In pr (ds_ctx_a rd) -> fst pr < ds_k rd).
+  { apply (ds_ctx_a_fresh ctx 0 f a k Hfresh). }
+  assert (Hge : ds_k rd <= enc_k rf).
+  { apply (enc_k_ge f (ds_ctx_f rd) (ds_k rd)). }
+  assert (Hfresh_a : forall pr, In pr (ds_ctx_a rd) -> fst pr < enc_k rf).
+  { intros pr Hpr.
+    apply (Nat.lt_le_trans (fst pr) (ds_k rd) (enc_k rf)).
+    exact (Hfresh_a0 pr Hpr). exact Hge. }
+  assert (Hnodup_a : NoDup (ds_ctx_a rd)).
+  { apply (ds_ctx_a_nodup ctx 0 f a k Hfresh Hnodup). }
+  pose proof (encode_ok_thm a (ds_ctx_a rd) (enc_k rf) Hfresh_a Hnodup_a Hrange_a) as Henc.
+  unfold encode_ok in Henc.
+  destruct Henc as [Hnetok _].
+  destruct Hnetok as [_ _ _ Hids _ _ _].
+  exact (Hids a' Hag).
+Qed.
+
+Lemma app_func_netok :
+  net_ok Nf (ds_ctx_f rd) (enc_out rf) (ds_k rd) (enc_k rf).
+Proof.
+  assert (Hlen_f : length (ds_ctx_f rd) = length ctx).
+  { exact (proj1 (prepare_Ds_len ctx 0 f a k)). }
+  assert (Hrange_f : in_range f (length (ds_ctx_f rd))).
+  { rewrite Hlen_f.
+    change (in_range (App f a) (length ctx)) in Hrange.
+    simpl in Hrange. exact (proj1 Hrange). }
+  assert (Hfresh_f : forall pr, In pr (ds_ctx_f rd) -> fst pr < ds_k rd).
+  { apply (ds_ctx_f_fresh ctx 0 f a k Hfresh). }
+  assert (Hnodup_f : NoDup (ds_ctx_f rd)).
+  { apply (ds_ctx_f_nodup ctx 0 f a k Hfresh Hnodup). }
+  pose proof (encode_ok_thm f (ds_ctx_f rd) (ds_k rd) Hfresh_f Hnodup_f Hrange_f) as Henc.
+  unfold encode_ok in Henc.
+  destruct Henc as [Hnetok _].
+  exact Hnetok.
+Qed.
+
+Lemma app_arg_netok :
+  net_ok Na (ds_ctx_a rd) (enc_out ra) (enc_k rf) (enc_k ra).
+Proof.
+  assert (Hlen_a : length (ds_ctx_a rd) = length ctx).
+  { exact (proj2 (prepare_Ds_len ctx 0 f a k)). }
+  assert (Hrange_a : in_range a (length (ds_ctx_a rd))).
+  { rewrite Hlen_a.
+    change (in_range (App f a) (length ctx)) in Hrange.
+    simpl in Hrange. exact (proj2 Hrange). }
+  assert (Hfresh_a0 : forall pr, In pr (ds_ctx_a rd) -> fst pr < ds_k rd).
+  { apply (ds_ctx_a_fresh ctx 0 f a k Hfresh). }
+  assert (Hge : ds_k rd <= enc_k rf).
+  { apply (enc_k_ge f (ds_ctx_f rd) (ds_k rd)). }
+  assert (Hfresh_a : forall pr, In pr (ds_ctx_a rd) -> fst pr < enc_k rf).
+  { intros pr Hpr.
+    apply (Nat.lt_le_trans (fst pr) (ds_k rd) (enc_k rf)).
+    exact (Hfresh_a0 pr Hpr). exact Hge. }
+  assert (Hnodup_a : NoDup (ds_ctx_a rd)).
+  { apply (ds_ctx_a_nodup ctx 0 f a k Hfresh Hnodup). }
+  pose proof (encode_ok_thm a (ds_ctx_a rd) (enc_k rf) Hfresh_a Hnodup_a Hrange_a) as Henc.
+  unfold encode_ok in Henc.
+  destruct Henc as [Hnetok _].
+  exact Hnetok.
+Qed.
+
+Lemma app_full_netok :
+  net_ok Napp ctx (enc_out (encode_aux (App f a) ctx k)) k (enc_k (encode_aux (App f a) ctx k)).
+Proof.
+  pose proof (encode_ok_thm (App f a) ctx k Hfresh Hnodup Hrange) as Henc.
+  unfold encode_ok in Henc.
+  destruct Henc as [Hnetok _].
+  exact Hnetok.
+Qed.
+
+End AppLocality.
