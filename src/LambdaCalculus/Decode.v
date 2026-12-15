@@ -3162,6 +3162,50 @@ Proof.
         exact Hih. }
 Qed.
 
+(** [index_of] over an append: when [p] occurs in the first list, its index in
+    the append is its index in the first list (the second list is never
+    consulted, so the result is independent of [l2]). *)
+Lemma index_of_app_head (p : port_ref) (l1 l2 : list port_ref) (H : In p l1) :
+  index_of p (l1 ++ l2) = index_of p l1.
+Proof.
+  induction l1 as [|h rest IH]; intros.
+  - inversion H.
+  - simpl.
+    destruct (port_ref_eqb h p) eqn:Hb.
+    { reflexivity. }
+    { destruct H as [Hhead | Hrest].
+      { subst p.
+        rewrite (port_ref_eqb_refl h) in Hb.
+        discriminate Hb. }
+      { specialize (IH Hrest).
+        rewrite IH.
+        reflexivity. } }
+Qed.
+
+(** [index_of] over an append: when [p] is absent from the first list, its
+    index in the append is its index in the second list, shifted by the length
+    of the first list. *)
+Lemma index_of_app_tail (p : port_ref) (l1 l2 : list port_ref) (H : ~ In p l1) :
+  index_of p (l1 ++ l2) =
+    match index_of p l2 with
+    | Some n => Some (length l1 + n)
+    | None => None
+    end.
+Proof.
+  induction l1 as [|h rest IH]; intros.
+  - simpl.
+    destruct (index_of p l2) eqn:Hio; simpl; reflexivity.
+  - simpl.
+    destruct (port_ref_eqb h p) eqn:Hb.
+    { apply (port_ref_eqb_true h p) in Hb.
+      exfalso. apply H. subst p. left. reflexivity. }
+    { assert (Hnrest : ~ In p rest).
+      { intro Heq. apply H. right. exact Heq. }
+      specialize (IH Hnrest).
+      rewrite IH.
+      destruct (index_of p l2) eqn:Hio; simpl; reflexivity. }
+Qed.
+
 (**************************************************************************)
 (** ** App locality (for the App case) *)
 
