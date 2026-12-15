@@ -15343,6 +15343,157 @@ Section Commutation.
       comb_resolve (S n) p = comb_resolve n e.
   Admitted.
 
+  (* A port whose agent is neither [a] nor [b] is not an [r1] boundary port. *)
+  Local Lemma not_ab_port_not_r1bound (x : nat) (Hxa : x <> a) (Hxb : x <> b) (p : nat) :
+    is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (x, p) = false.
+  Proof.
+    unfold is_bound_port.
+    assert (Hnone : bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (x, p) = None).
+    { unfold bound_pos_of.
+      assert (Hfa : Nat.eqb x a = false). { exact (proj2 (Nat.eqb_neq x a) Hxa). }
+      assert (Hfb : Nat.eqb x b = false). { exact (proj2 (Nat.eqb_neq x b) Hxb). }
+      rewrite Hfa. simpl. rewrite Hfb. simpl. reflexivity. }
+    rewrite Hnone. simpl. reflexivity.
+  Qed.
+
+  (* A freshened RHS port is not an [r1] boundary port: its fresh agent id is
+     absent from [N], hence distinct from [a] and [b]. *)
+  Local Lemma fresh_port_not_r1bound (pr : port_ref) :
+    is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (freshen_pr A N pr) = false.
+  Proof.
+    unfold is_bound_port, freshen_pr.
+    assert (Hnone : bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b ((fresh_id A N (fst pr)), snd pr) = None).
+    { unfold bound_pos_of.
+      assert (Ha : has_agent A N a). { unfold has_agent. rewrite Hol1. intro H. discriminate H. }
+      assert (Hb : has_agent A N b). { unfold has_agent. rewrite Hol2. intro H. discriminate H. }
+      assert (Hneq_a : fresh_id A N (fst pr) <> a).
+      { intro Hc.
+        assert (Hina : In a (map fst (nt_agents N))). { exact (proj1 (has_agent_In A N a) Ha). }
+        rewrite <- Hc in Hina.
+        apply (fresh_id_notin_N A N (fst pr)) in Hina.
+        exact Hina. }
+      assert (Hneq_b : fresh_id A N (fst pr) <> b).
+      { intro Hc.
+        assert (Hinb : In b (map fst (nt_agents N))). { exact (proj1 (has_agent_In A N b) Hb). }
+        rewrite <- Hc in Hinb.
+        apply (fresh_id_notin_N A N (fst pr)) in Hinb.
+        exact Hinb. }
+      assert (Hfa : Nat.eqb (fresh_id A N (fst pr)) a = false). { exact (proj2 (Nat.eqb_neq (fresh_id A N (fst pr)) a) Hneq_a). }
+      assert (Hfb : Nat.eqb (fresh_id A N (fst pr)) b = false). { exact (proj2 (Nat.eqb_neq (fresh_id A N (fst pr)) b) Hneq_b). }
+      rewrite Hfa. simpl. rewrite Hfb. simpl. reflexivity. }
+    rewrite Hnone. simpl. reflexivity.
+  Qed.
+
+  (* Rewiring a [c] port of [N] by [r2] either keeps it or freshens it to an
+     RHS port; it never yields an [r1] boundary port. *)
+  Local Lemma rw2e_c_fp (fp : nat) :
+    rw2'e (c, fp) = (c, fp) \/ exists pr : port_ref, rw2'e (c, fp) = freshen_pr A N pr.
+  Proof.
+    unfold rw2'e, rewire_endpoint.
+    cbn.
+    assert (Heq : Nat.eqb c c = true). { apply (proj2 (Nat.eqb_eq c c)). reflexivity. }
+    rewrite Heq.
+    cbn.
+    destruct fp as [| fp'].
+    { (* fp = 0 *)
+      cbn.
+      left. reflexivity. }
+    { (* fp = S fp' *)
+      cbn.
+      destruct (Ar (fst (ru_lhs r2))) as [| m'].
+      { (* Ar = 0 *)
+        cbn.
+        left. reflexivity. }
+      { (* Ar = S m' *)
+        cbn.
+        destruct (Nat.leb fp' m') eqn:Hhi.
+        { (* in range *)
+          cbn.
+          unfold rewire_at_bound.
+          destruct (conn_of_bound A (ru_conn r2) (fp' - 0)) as [c2|].
+          { destruct (handoff_port A c2) as [pr|].
+            { right. exists pr. reflexivity. }
+            { left. reflexivity. } }
+          { left. reflexivity. } }
+        { (* out of range *)
+          left. reflexivity. } } }
+  Qed.
+
+  (* Rewiring a [d] port of [N] by [r2] either keeps it or freshens it to an
+     RHS port; it never yields an [r1] boundary port. *)
+  Local Lemma rw2e_d_fp (fp : nat) :
+    rw2'e (d, fp) = (d, fp) \/ exists pr : port_ref, rw2'e (d, fp) = freshen_pr A N pr.
+  Proof.
+    unfold rw2'e, rewire_endpoint.
+    cbn.
+    assert (Hneqc : Nat.eqb d c = false). { apply (proj2 (Nat.eqb_neq d c)). exact (fun H => proj1 Hap_cd (eq_sym H)). }
+    assert (Heq : Nat.eqb d d = true). { apply (proj2 (Nat.eqb_eq d d)). reflexivity. }
+    rewrite Hneqc.
+    cbn.
+    rewrite Heq.
+    cbn.
+    destruct fp as [| fp'].
+    { (* fp = 0 *)
+      cbn.
+      left. reflexivity. }
+    { (* fp = S fp' *)
+      cbn.
+      destruct (Ar (snd (ru_lhs r2))) as [| m'].
+      { (* Ar = 0 *)
+        cbn.
+        left. reflexivity. }
+      { (* Ar = S m' *)
+        cbn.
+        destruct (Nat.leb fp' m') eqn:Hhi.
+        { (* in range *)
+          cbn.
+          unfold rewire_at_bound.
+          destruct (conn_of_bound A (ru_conn r2) (Ar (fst (ru_lhs r2)) + (fp' - 0))) as [c2|].
+          { destruct (handoff_port A c2) as [pr|].
+            { right. exists pr. reflexivity. }
+            { left. reflexivity. } }
+          { left. reflexivity. } }
+        { (* out of range *)
+          left. reflexivity. } } }
+  Qed.
+
+  (* If [rw2'e f] is an [r1] boundary port, then [f] is fixed by [rw2'e]:
+     [rewire_endpoint] only moves [c]/[d] ports (to themselves or to a fresh
+     RHS port), so an [r1]-boundary result forces [f] to be an [a]/[b] port,
+     which [rewire_endpoint] leaves unchanged. *)
+  Local Lemma rw2e_r1bound_fixed (f : port_ref)
+        (H : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (rw2'e f) = true) :
+    f = rw2'e f.
+  Proof.
+    destruct f as [fx fp].
+    destruct (Nat.eqb fx c) eqn:Hfc.
+    { (* fx = c *)
+      apply (proj1 (Nat.eqb_eq fx c)) in Hfc. subst fx.
+      exfalso.
+      destruct (rw2e_c_fp fp) as [Hcfp | [pr Hpr]].
+      { rewrite Hcfp in H.
+        rewrite (not_ab_port_not_r1bound c (fun H => proj1 Hdisj (eq_sym H)) (fun H => proj1 (proj2 (proj2 Hdisj)) (eq_sym H)) fp) in H.
+        discriminate H. }
+      { rewrite Hpr in H.
+        rewrite (fresh_port_not_r1bound pr) in H.
+        discriminate H. } }
+    destruct (Nat.eqb fx d) eqn:Hfd.
+    { (* fx = d *)
+      apply (proj1 (Nat.eqb_eq fx d)) in Hfd. subst fx.
+      exfalso.
+      destruct (rw2e_d_fp fp) as [Hdfp | [pr Hpr]].
+      { rewrite Hdfp in H.
+        rewrite (not_ab_port_not_r1bound d (fun H => proj1 (proj2 Hdisj) (eq_sym H)) (fun H => proj2 (proj2 (proj2 Hdisj)) (eq_sym H)) fp) in H.
+        discriminate H. }
+      { rewrite Hpr in H.
+        rewrite (fresh_port_not_r1bound pr) in H.
+        discriminate H. } }
+    { (* fx <> c, fx <> d *)
+      symmetry.
+      unfold rw2'e.
+      apply (rewire_endpoint_fixed_net N c d r2 fx fp (eqb_false_is_ne fx c Hfc) (eqb_false_is_ne fx d Hfd)). }
+  Qed.
+
   Local Lemma sc_wl_char (n : nat) (p : port_ref) (t : port_ref)
         (Hp : has_agent A N (fst p)) (Hpc : fst p <> c) (Hpd : fst p <> d) :
     resolve_wire_endpoint A Ar sc_N2 a b r1 n p = Some t ->
