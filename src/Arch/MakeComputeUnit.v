@@ -10177,4 +10177,66 @@ End MakeController.
      exact Hs.
    Qed.
 
+   (**************************************************************************)
+   (** ** Get-phase entry quiescence (H8) *)
+
+   (** [cu_drive_idle_noop]: the [CtlIdle] drive is a **no-op**: when the
+       controller is in [CtlIdle], [cu_drive] leaves the state unchanged
+       (the [CtlIdle] arm of [cu_drive] returns [st] for every [cu_proto]).
+       Used to show the dispatch does not step any part. *)
+   Lemma cu_drive_idle_noop (s : t) :
+     Ctrl.cu_ctl s = CtlIdle -> Ctrl.cu_drive s = s.
+   Proof.
+     intros Hctl.
+     unfold Ctrl.cu_drive.
+     rewrite Hctl.
+     cbn.
+     destruct (Ctrl.cu_proto s); reflexivity.
+   Qed.
+
+   (** [get_entry_pg_quiescent]: at the **CtlGet entry** (after the [CtlIdle]
+       dispatch), the storage's get-port in-flight window is [false] **after
+       the [CheckReady] [None]-step** (the [well_configured] CtlGet conjunct
+       [PG.Rp.in_flight (PG.Rp.step cu_stor None) = false]). The dispatch does
+       not step the storage (the [CtlIdle] drive is a no-op), so the storage
+       state is unchanged; the CtlIdle quiescence ([in_flight_get] and
+       [in_flight_save] both [false]) carries through, and the [None]-step
+       quiescence follows from [idle_storage_preserves_in_flight]. *)
+   Lemma get_entry_pg_quiescent (s : t) :
+     well_configured s ->
+     Ctrl.cu_ctl s = CtlIdle ->
+     Ctrl.cu_ctl (step s) = CtlGet ->
+     Ctrl.PG.Rp.in_flight (Ctrl.PG.Rp.step (Ctrl.cu_stor (step s)) None) = false.
+   Proof.
+     intros Hwc Hctl Hctl2.
+     (* Extract the storage quiescence from well_configured (CtlIdle). *)
+     unfold well_configured in Hwc.
+     rewrite Hctl in Hwc.
+     cbn in Hwc.
+     destruct Hwc as [Hpg [Hload [Hbusy [Hpd [Ha1ok [Ha2ok [Hps [Hpa [Hpa2 [Hfree [Hred [Hpf Hpf2]]]]]]]]]]]].
+     (* The dispatch does not step the storage: cu_stor (step s) = cu_stor s. *)
+     assert (Hstor : Ctrl.cu_stor (step s) = Ctrl.cu_stor s).
+     { unfold step, Ctrl.cu_step.
+       assert (Hdrive : Ctrl.cu_drive s = s).
+       { exact (cu_drive_idle_noop s Hctl). }
+       rewrite Hdrive.
+       cbn.
+       rewrite Hctl.
+       cbn.
+       destruct (Ctrl.ctl_has_reducible_pair s).
+       - cbn. reflexivity.
+       - reflexivity. }
+     rewrite Hstor.
+     (* Normalize to the storage-level statement. *)
+     change (Stor.in_flight_get (Stor.step (Ctrl.cu_stor s) None None) = false).
+     pose proof (idle_storage_preserves_in_flight (Ctrl.cu_stor s)) as Hh11.
+     apply Hh11.
+     - (* in_flight_get (cu_stor s) = false. *)
+       rewrite <- (pg_rp_in_flight_is_get_in_flight (Ctrl.cu_stor s)).
+       exact Hpg.
+     - (* in_flight_save (cu_stor s) = false. *)
+       rewrite <- (ps_rp_in_flight_is_save_in_flight (Ctrl.cu_stor s)).
+       exact Hps.
+   Qed.
+
  End MakeComputeUnit.
