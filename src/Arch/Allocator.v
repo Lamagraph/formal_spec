@@ -487,6 +487,34 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
               free_out s ar fr = true ->
                 in_flight_free (step s ar fr) = false).
 
+  (** **idle_free_preserves_quiescence.** A step with the **free port idle**
+      ([fr = None]) **preserves free-quiescence**: if [in_flight_free s =
+      false] before the step, then [in_flight_free (step s ar None) = false]
+      after it, for any alloc-port input [ar]. Intuitively: a well-behaved
+      allocator does not set the free in-flight window when no free request is
+      presented. This is the port-idle complement of [in_flight_free_consistent]
+      (which covers the port-active case, [fr <> None]). Needed by the
+      composite [unit_progress] proof: the free port is idle throughout the
+      alloc phases, so [in_flight_free] must stay [false] across those steps
+      for the [well_configured] carry-through. *)
+  Parameter idle_free_preserves_quiescence :
+    forall (s : t) (ar : option nat),
+      in_flight_free s = false -> in_flight_free (step s ar None) = false.
+
+  (** **idle_alloc_preserves_quiescence.** A step with the **alloc port idle**
+      ([ar = None]) **preserves alloc-quiescence**: if [in_flight_alloc s =
+      false] before the step, then [in_flight_alloc (step s None fr) = false]
+      after it, for any free-port input [fr]. Intuitively: a well-behaved
+      allocator does not set the alloc in-flight window when no alloc request
+      is presented. This is the port-idle complement of
+      [in_flight_alloc_consistent] (which covers the port-active case, [ar <>
+      None]). Needed by the composite [unit_progress] proof: the alloc port is
+      idle throughout the free phases, so [in_flight_alloc] must stay [false]
+      across those steps for the [well_configured] carry-through. *)
+  Parameter idle_alloc_preserves_quiescence :
+    forall (s : t) (fr : option (nat * nat)),
+      in_flight_alloc s = false -> in_flight_alloc (step s None fr) = false.
+
   (** **idle_preserves_alloc.** An **idle cycle** from a **quiescent** state
       **preserves the pure-core alloc result**: if no alloc or free request
       is in flight and both ports are idle, then [snd (alloc (step s None
