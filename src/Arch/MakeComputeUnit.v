@@ -11501,4 +11501,133 @@ End MakeController.
        discriminate Halloc1.
    Qed.
 
+   (**************************************************************************)
+   (** ** Alloc2-phase entry quiescence (H2, H3) *)
+
+   (** [alloc2_entry_pa_quiescent]: at the **CtlAlloc2 entry** (the [k < n]
+       premise pins [n] to that first [CtlAlloc2] cycle), the alloc-port
+       in-flight window is [false]. The crux [alloc1_endpoint_alloc_state]
+       pins the entry allocator to [A1 = fst (Alloc.alloc (cu_alloc s) 1)],
+       and [alloc_result_quiescent] says [A1] is quiescent (both windows
+       [false]); this is the 1st conjunct. *)
+   Lemma alloc2_entry_pa_quiescent (s : t) (n : nat) (ast0' : Ctrl.PA.state) (a1 : nat) :
+     well_configured s ->
+     Ctrl.cu_ctl s = CtlAlloc1 ->
+     Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) ->
+     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc1 \/
+                         Ctrl.cu_ctl (iter step k s) = CtlAlloc2) ->
+     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc1) ->
+     Ctrl.cu_ctl (iter step n s) = CtlAlloc2 ->
+     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
+     pa_aux ast0' = Waiting2 (a1, 1) ->
+     fst (fst ast0') = Ctrl.PA.CheckReady ->
+     Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc (iter step n s)) = false.
+   Proof.
+     intros Hwc Hctl Hproto Hrange Hentry Hctl2 Hproto2 Haux Hphase.
+     set (A0 := Ctrl.cu_alloc s).
+     set (A1 := fst (Alloc.alloc A0 1)).
+     (* The crux pins the CtlAlloc2 entry allocator to A1. *)
+     assert (Halloc_eq : Ctrl.cu_alloc (iter step n s) = A1).
+     {
+       pose proof (alloc1_endpoint_alloc_state s n a1 ast0'
+                  Hwc Hctl Hproto Hrange Hentry Hctl2 Hproto2 Haux Hphase) as Hcrux.
+       exact Hcrux.
+     }
+     rewrite Halloc_eq.
+     (* Normalize to the allocator-level statement. *)
+     change (Alloc.in_flight_alloc (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) = false).
+     exact (proj1 (Alloc.alloc_result_quiescent (Ctrl.cu_alloc s) 1)).
+   Qed.
+
+   (** [alloc2_entry_pf_quiescent]: at the **CtlAlloc2 entry**, the free-port
+       in-flight window is [false]. Same argument as [alloc2_entry_pa_quiescent]
+       but for the free port (2nd conjunct of [alloc_result_quiescent]). *)
+   Lemma alloc2_entry_pf_quiescent (s : t) (n : nat) (ast0' : Ctrl.PA.state) (a1 : nat) :
+     well_configured s ->
+     Ctrl.cu_ctl s = CtlAlloc1 ->
+     Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) ->
+     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc1 \/
+                         Ctrl.cu_ctl (iter step k s) = CtlAlloc2) ->
+     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc1) ->
+     Ctrl.cu_ctl (iter step n s) = CtlAlloc2 ->
+     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
+     pa_aux ast0' = Waiting2 (a1, 1) ->
+     fst (fst ast0') = Ctrl.PA.CheckReady ->
+     Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc (iter step n s)) = false.
+   Proof.
+     intros Hwc Hctl Hproto Hrange Hentry Hctl2 Hproto2 Haux Hphase.
+     set (A0 := Ctrl.cu_alloc s).
+     set (A1 := fst (Alloc.alloc A0 1)).
+     (* The crux pins the CtlAlloc2 entry allocator to A1. *)
+     assert (Halloc_eq : Ctrl.cu_alloc (iter step n s) = A1).
+     {
+       pose proof (alloc1_endpoint_alloc_state s n a1 ast0'
+                  Hwc Hctl Hproto Hrange Hentry Hctl2 Hproto2 Haux Hphase) as Hcrux.
+       exact Hcrux.
+     }
+     rewrite Halloc_eq.
+     (* Normalize to the allocator-level statement. *)
+     change (Alloc.in_flight_free (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) = false).
+     exact (proj2 (Alloc.alloc_result_quiescent (Ctrl.cu_alloc s) 1)).
+   Qed.
+
+   (**************************************************************************)
+   (** ** Reduce / Free2 / Save-phase entry quiescence (H5, H6, H7) *)
+
+   (** [reduce_entry_pf_quiescent]: at the **CtlReduce entry** (after the
+       CtlAlloc2 phase completes), the free-port in-flight window is [false].
+       This is the [well_configured] CtlReduce conjunct
+       [Ctrl.PF.Rp.in_flight (cu_alloc s) = false] (the free port is idle
+       throughout the alloc phases, so the free window — false at the
+       CtlAlloc2 entry by [alloc2_entry_pf_quiescent] — stays closed). *)
+   Lemma reduce_entry_pf_quiescent (s : t) :
+     well_configured s ->
+     Ctrl.cu_ctl s = CtlReduce ->
+     Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false.
+   Proof.
+     intros Hwc Hctl.
+     unfold well_configured in Hwc.
+     cbn in Hwc.
+     rewrite Hctl in Hwc.
+     cbn in Hwc.
+     destruct Hwc as [Hbusy [Hred [Hpd [Hpf Hpf2]]]].
+     exact Hpf.
+   Qed.
+
+   (** [free2_entry_pf_quiescent]: at the **CtlFree2 entry** (after the
+       CtlFree1 phase), the free-port in-flight window is [false]. This is
+       the [well_configured] CtlFree2 conjunct
+       [Ctrl.PF.Rp.in_flight (cu_alloc s) = false]. *)
+   Lemma free2_entry_pf_quiescent (s : t) :
+     well_configured s ->
+     Ctrl.cu_ctl s = CtlFree2 ->
+     Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false.
+   Proof.
+     intros Hwc Hctl.
+     unfold well_configured in Hwc.
+     cbn in Hwc.
+     rewrite Hctl in Hwc.
+     cbn in Hwc.
+     destruct Hwc as [Hpf Hpf2].
+     exact Hpf.
+   Qed.
+
+   (** [save_entry_ps_quiescent]: at the **CtlSave entry** (after the
+       CtlFree2 phase), the save-port in-flight window is [false]. This is
+       the [well_configured] CtlSave conjunct
+       [Ctrl.PS.Rp.in_flight (cu_stor s) = false]. *)
+   Lemma save_entry_ps_quiescent (s : t) :
+     well_configured s ->
+     Ctrl.cu_ctl s = CtlSave ->
+     Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false.
+   Proof.
+     intros Hwc Hctl.
+     unfold well_configured in Hwc.
+     cbn in Hwc.
+     rewrite Hctl in Hwc.
+     cbn in Hwc.
+     destruct Hwc as [Hps Hps2].
+     exact Hps.
+   Qed.
+
  End MakeComputeUnit.
