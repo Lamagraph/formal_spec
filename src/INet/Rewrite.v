@@ -15495,6 +15495,130 @@ Section Commutation.
     { simpl in H. discriminate H. }
   Qed.
 
+  (* [comb_resolve] is monotone in its step budget: extending the budget by
+     one step preserves a [Some] result. [comb_resolve n p = Some e] means the
+     deterministic walk from [p] reaches a non-wire-bound port [e] within
+     [<= n] steps (each far-endpoint hop or wire jump consumes one step), so
+     the extra step is simply unused. Base case: a 1-step walk terminates
+     immediately at a non-wire-bound endpoint, hence so does the 2-step walk. *)
+  Local Lemma comb_resolve_mono (n : nat) (wlp e : port_ref) :
+    comb_resolve (S n) wlp = Some e -> comb_resolve (S (S n)) wlp = Some e.
+  Proof.
+    revert wlp e.
+    induction n as [|n' IHn']; intros wlp e H.
+    { (* [n = 0]: one-level [change] on both sides, then case-split the walk *)
+      change (match far_endpoint A N wlp with
+        | None => None
+        | Some e0 =>
+            if is_wire_bound_pos A Ar a b r1 e0 then
+              match wire_partner_of A Ar a b r1 e0 with
+              | None => None
+              | Some e' => comb_resolve 0 e'
+              end
+            else if is_wire_bound_pos A Ar c d r2 e0 then
+              match wire_partner_of A Ar c d r2 e0 with
+              | None => None
+              | Some e' => comb_resolve 0 e'
+              end
+            else Some e0
+        end = Some e) in H.
+      change (match far_endpoint A N wlp with
+        | None => None
+        | Some e0 =>
+            if is_wire_bound_pos A Ar a b r1 e0 then
+              match wire_partner_of A Ar a b r1 e0 with
+              | None => None
+              | Some e' => comb_resolve 1 e'
+              end
+            else if is_wire_bound_pos A Ar c d r2 e0 then
+              match wire_partner_of A Ar c d r2 e0 with
+              | None => None
+              | Some e' => comb_resolve 1 e'
+              end
+            else Some e0
+        end = Some e).
+      destruct (far_endpoint A N wlp) as [f|] eqn:Hfe.
+      { (* [Some f] *)
+        destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hib1.
+        { (* [f] r1-wire-bound: the 1-step walk is [None] *)
+          destruct (wire_partner_of A Ar a b r1 f) as [fp|] eqn:Hwp1.
+          { simpl in H. discriminate H. }
+          { discriminate H. } }
+        { (* [f] not r1-wire-bound *)
+          destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hib2.
+          { (* [f] r2-wire-bound: the 1-step walk is [None] *)
+            destruct (wire_partner_of A Ar c d r2 f) as [fp|] eqn:Hwp2.
+            { simpl in H. discriminate H. }
+            { discriminate H. } }
+          { (* [f] not wire-bound: both walks terminate at [f] *)
+            exact H. } } }
+      { (* [None] *)
+        discriminate H. } }
+    { (* [n = S n']: the wire-bound branches consume one step, so the IH
+          lands on the partner; the non-wire-bound branch terminates at [f]. *)
+      change (match far_endpoint A N wlp with
+        | None => None
+        | Some e0 =>
+            if is_wire_bound_pos A Ar a b r1 e0 then
+              match wire_partner_of A Ar a b r1 e0 with
+              | None => None
+              | Some e' => comb_resolve (S n') e'
+              end
+            else if is_wire_bound_pos A Ar c d r2 e0 then
+              match wire_partner_of A Ar c d r2 e0 with
+              | None => None
+              | Some e' => comb_resolve (S n') e'
+              end
+            else Some e0
+        end = Some e) in H.
+      change (match far_endpoint A N wlp with
+        | None => None
+        | Some e0 =>
+            if is_wire_bound_pos A Ar a b r1 e0 then
+              match wire_partner_of A Ar a b r1 e0 with
+              | None => None
+              | Some e' => comb_resolve (S (S n')) e'
+              end
+            else if is_wire_bound_pos A Ar c d r2 e0 then
+              match wire_partner_of A Ar c d r2 e0 with
+              | None => None
+              | Some e' => comb_resolve (S (S n')) e'
+              end
+            else Some e0
+        end = Some e).
+      destruct (far_endpoint A N wlp) as [f|] eqn:Hfe.
+      { (* [Some f] *)
+        destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hib1.
+        { (* [f] r1-wire-bound: continuation from the partner [fp] *)
+          destruct (wire_partner_of A Ar a b r1 f) as [fp|] eqn:Hwp1.
+          { apply (IHn' fp e). exact H. }
+          { discriminate H. } }
+        { (* [f] not r1-wire-bound *)
+          destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hib2.
+          { (* [f] r2-wire-bound: continuation from the partner [fp] *)
+            destruct (wire_partner_of A Ar c d r2 f) as [fp|] eqn:Hwp2.
+            { apply (IHn' fp e). exact H. }
+            { discriminate H. } }
+          { (* [f] not wire-bound: both walks terminate at [f] *)
+            exact H. } } }
+      { (* [None] *)
+        discriminate H. } }
+  Qed.
+
+  (* Multi-step monotonicity: extending the budget by any amount preserves
+     a [Some] result. Follows by iterating [comb_resolve_mono]. *)
+  Local Lemma comb_resolve_mono_multi (n m : nat) (wlp e : port_ref) :
+    comb_resolve (S n) wlp = Some e -> comb_resolve (S (n + m)) wlp = Some e.
+  Proof.
+    induction m as [|m' IHm']; intro H.
+    { rewrite Nat.add_0_r. exact H. }
+    { rewrite Nat.add_succ_r.
+      apply (comb_resolve_mono (n + m') wlp e).
+      apply IHm'. exact H. }
+  Qed.
+
+
+
   Local Lemma sc_wl_char (n : nat) (p : port_ref) (t : port_ref)
         (Hp : has_agent A N (fst p)) (Hpc : fst p <> c) (Hpd : fst p <> d) :
     resolve_wire_endpoint A Ar sc_N2 a b r1 n p = Some t ->
