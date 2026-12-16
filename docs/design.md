@@ -214,6 +214,35 @@ subtask, and at review — live in the design-principles family:
   missing components were added to the top-level compute unit design. User
   guidance (2026-12-07, verbatim): *"So, we just need more components in
   top-level compute unit design."*
+- **Component-law-first representation (task #65, S6).** Representation-related
+  properties (how the concrete state relates to the abstract net) are expressed
+  as **laws of the respective components**, not as a monolithic
+  `concrete_net` / `mem_represents` decoder in the compute unit. The net-level
+  soundness **composes** the component laws (the `corr_*` correspondence laws,
+  the reducer's local-refinement laws, the processor's write laws). Only where a
+  concrete-implementation fact is genuinely required and not derivable
+  abstractly is it **pinned as a compute-unit law** (a `ComputeUnitSig`
+  `Parameter` each implementation must prove) — a developer guardrail, never the
+  main path. *Why:* keeps the spec abstract (guardrails, not an implementation
+  proposal), reuses the component contracts, and confines concreteness to the
+  minimal set of facts that cannot be proved abstractly. User guidance
+  (2026-12-16, verbatim): *"Can we wxpress representation-related properties via
+  laws of respective components? E.g. reducer core step perform exactly
+  reduction rule application and so on. This way we monolithic representation
+  properties. It we strongly needed concrete implementation to prove some
+  high-level property, let pin this property as a law for compute unit: each
+  implementation must prove it. It is a good guardrail for developers. But it
+  must not be a main way. If we can prove something in abstract way, we must do
+  it."*
+- **Processor drives the clocked Mem (task #65, S6).** The reduction-result
+  processor's writes go through the **clocked `MemSig`** (`cu_mem`, driven in
+  `CtlApply` via the `MakeWriteResponder` adapter), not the pure writer seam
+  `Wr` carried inside `cu_proc`. *Why:* all memory operations go through the
+  `Mem` signature (read/write), and `Mem.ryw` (read-your-writes) then applies to
+  the processor's writes across the transaction trajectory. This changes the
+  processor component contract (it presents writes to a `Mem` rather than
+  driving an internal `Wr`). User decision (2026-12-16): re-wire the processor
+  to the clocked `Mem`.
 
 ## Open questions
 
