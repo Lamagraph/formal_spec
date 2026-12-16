@@ -7132,6 +7132,51 @@ End MakeController.
        exfalso. apply Hresp. reflexivity.
    Qed.
 
+   (** [alloc2_entry_oom_guard]: after the controller reaches [CtlAlloc2] (the
+       [k < n] premise pins [n] to that first [CtlAlloc2] cycle), the OOM guard
+       [snd (Alloc.alloc (cu_alloc s') 1) <> AOom] holds at the CtlAlloc2 entry
+       state [s' = iter step n s]. This is the carry-through obligation for the
+       [well_configured] CtlAlloc2 OOM-guard conjunct.
+       **Why it holds.** The crux [alloc1_endpoint_alloc_state] pins the
+       CtlAlloc2 entry allocator to [A1 = fst (Alloc.alloc (cu_alloc s) 1)];
+       the [Ha2ok] conjunct of [well_configured] (at the CtlAlloc1 entry) is
+       exactly [snd (Alloc.alloc A1 1) <> AOom]. *)
+   Lemma alloc2_entry_oom_guard (s : t) (n : nat) (ast0' : Ctrl.PA.state) (a1 : nat) :
+     well_configured s ->
+     Ctrl.cu_ctl s = CtlAlloc1 ->
+     Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) ->
+     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc1 \/
+                         Ctrl.cu_ctl (iter step k s) = CtlAlloc2) ->
+     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc1) ->
+     Ctrl.cu_ctl (iter step n s) = CtlAlloc2 ->
+     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
+     pa_aux ast0' = Waiting2 (a1, 1) ->
+     fst (fst ast0') = Ctrl.PA.CheckReady ->
+     snd (Alloc.alloc (Ctrl.cu_alloc (iter step n s)) 1) <> Allocator.AOom.
+   Proof.
+     intros Hwc Hctl Hproto Hrange Hentry Hctl2 Hproto2 Haux Hphase.
+     set (A0 := Ctrl.cu_alloc s).
+     set (A1 := fst (Alloc.alloc A0 1)).
+     (* Save a copy of well_configured for the crux (destruct consumes Hwc). *)
+     assert (Hwc_copy : well_configured s). { exact Hwc. }
+     (* Destruct well_configured (CtlAlloc1) to get Ha2ok. *)
+     unfold well_configured in Hwc.
+     cbn in Hwc.
+     rewrite Hctl in Hwc.
+     cbn in Hwc.
+     destruct Hwc as [Hidle [Hidle2 [Hidle_free [Hsz [Hbusy [Hpd [Ha1ok [Ha2ok [Hred [Hpf1 Hpf2]]]]]]]]]].
+     (* The crux pins the CtlAlloc2 entry allocator to A1. *)
+     assert (Halloc_eq : Ctrl.cu_alloc (iter step n s) = A1).
+     {
+       pose proof (alloc1_endpoint_alloc_state s n a1 ast0'
+                  Hwc_copy Hctl Hproto Hrange Hentry Hctl2 Hproto2 Haux Hphase) as Hcrux.
+       exact Hcrux.
+     }
+     rewrite Halloc_eq.
+     change (snd (Alloc.alloc (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) 1) <> Allocator.AOom).
+     exact Ha2ok.
+   Qed.
+
    (** [alloc2_bridge]: the **Alloc2-phase bridge**. While the controller
        stays in [CtlAlloc2] (the [k <= n] premise), the composite machine's
        protocol joint state + allocator after [n] [step]s equal the
