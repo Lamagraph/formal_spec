@@ -580,15 +580,14 @@ once `nt_wires` is gone?
 
 ### S3 block: `step_commuting` is false for interacting wires (model defect)
 
-**Status (2026-12-07):** Blocked. The parent theorem `step_commuting`
-(`src/INet/Rewrite.v`, the one-step diamond for two disjoint active pairs) is
-**false** for the current `raw_splice`/`wire_link` definitions when the two
-rules' wires interact. A concrete counterexample is constructed and verified
-computationally: every section hypothesis holds, yet the two double-splices
-produce nets with **different link counts** (2 vs 3), so they are not
-isomorphic. S3's block lemmas (`map_cm_wl1s`/`map_cm_wl2p` as strict
-equalities) are therefore unprovable, and the build cannot be made green
-without a model change or a domain restriction.
+**Status (updated 2026-12-16):** Resolved. The defect was **fixed** by
+implementing option (a) in `a5aca99` (S3 canonicalization): wire
+materialization now resolves the wire graph **transitively**
+(`resolve_wire_endpoint`), and the old `wire_link` guard (which returned
+`None` when a far endpoint was itself a boundary port of the same rule) was
+removed. The counterexample recorded below was constructed against the
+pre-`ru_conn` `raw_splice`/`wire_link` definitions and **no longer applies**
+to the current model.
 
 **The counterexample (verified by `Eval compute`).**
 - `A := nat`; `Ar 3 = 4`, `Ar 4|7|8|9|10 = 0`, `Ar _ = 1`.
@@ -639,20 +638,18 @@ wire-no-op in `rewire_at_bound` (255–263).
   block statement `Permutation (map cm_pair_link wl1s ++ map cm_pair_link wl2p)
   (wl1p ++ wl2s)` also fails on the counterexample ([] vs one link).
 
-**Remaining work (decision needed — task owner).** Three options:
-- **(a) Fix wire materialization to resolve the wire graph transitively**
-  (connected components of the wire-identification relation across both
-  rules' connections), in `raw_splice`/`wire_link`. A model change; the
-  commutation proof would then carry the transitive closure.
+**Decision (resolved; implemented in `a5aca99`).** Option (a) was chosen and
+implemented: wire materialization resolves the wire graph **transitively**
+(connected components of the wire-identification relation across both
+rules' connections), via `resolve_wire_endpoint` in `wire_link`; the old
+same-rule boundary-port guard was removed. Rejected alternatives:
 - **(b) Domain restriction:** forbid links between wire-bound ports of
-  different rules (restrict the class of well-formed nets / active-pair
-  configurations so two disjoint active pairs' wire graphs cannot interact).
-  Preserves the current `raw_splice` but weakens the model's generality and
-  must be reflected in `well_formed` or the splice preconditions.
-- **(c) Descope:** record the limitation and defer wire-carrying confluence to
-  a later task; S3 lands the `ru_conn` interface **without** the
-  `step_commuting` re-proof (S4 descoped accordingly).
+  different rules — rejected: weakens the model's generality.
+- **(c) Descope:** defer wire-carrying confluence to a later task — rejected:
+  the model fix (a) was feasible and landed in S3.
 
-**Admitted goals:** none. (No `Admitted`/`Admit`/`Axiom` introduced; the build
-is red only at the unprovable `sc_ni_links`, a component of the false
-`step_commuting`.)
+**Admitted goals:** three admits, all in-flight under S4 (the
+`step_commuting` re-proof on the fixed model): a temporary `admit.` at
+`src/INet/Rewrite.v:16149` (the "refined budget", step 3, inside
+`sc_wl_char`), and `Admitted.` at `:16289` (`sc_wl_char`) and `:16609`
+(`sc_wl_block`).
