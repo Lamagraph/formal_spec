@@ -243,6 +243,26 @@ subtask, and at review — live in the design-principles family:
   processor component contract (it presents writes to a `Mem` rather than
   driving an internal `Wr`). User decision (2026-12-16): re-wire the processor
   to the clocked `Mem`.
+- **Guardrails reference swappable decodes, never concrete encodings (task #65,
+  S6).** A compute-unit guardrail `Parameter` (a law each implementation must
+  prove) must be stated as a **round-trip over swappable decode `Parameter`s**,
+  never in terms of concrete encoding `Definition`s. Concretely, the
+  encoding-faithfulness guardrail (`encode_faithful`) has two conjuncts, both of
+  the shape "the word the processor emits, read back by the reader's decode,
+  gives the right content": the **node** conjunct round-trips over the reader's
+  whole-agent decode (`MemoryReaderSig.decode`, a `Parameter`), and the **rewire**
+  conjunct round-trips over a **new port-field decode `Parameter`**
+  (`PfDecode.decode : D -> option (port_field P)`, added to the reader seam,
+  mirroring `decode`). *Why:* the concrete bit-layout (`pack_pf_main` /
+  `pack_pf_aux`, `Definition`s in `Agent.v`) is an implementation detail that may
+  change; a guardrail that names it would have to be re-stated on every
+  re-encoding. Stating the guardrail over the swappable decode keeps the
+  *statement* stable under re-encoding (only the implementation re-proves it),
+  and asks for exactly the property soundness needs — written words decode to the
+  reduced net's contents — without pinning *how* the bits are laid out. User
+  guidance (2026-12-16, verbatim): *"We must not pin concrete encoding-decoding.
+  It may be changed. But we can request particular properties that are necessary
+  to prove declared compute unit properties."*
 
 ## Open questions
 
