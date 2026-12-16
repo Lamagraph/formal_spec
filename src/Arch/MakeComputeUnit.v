@@ -10239,4 +10239,84 @@ End MakeController.
        exact Hps.
    Qed.
 
+   (**************************************************************************)
+   (** ** Alloc1-phase entry: alloc_size (H4) *)
+
+   (** [alloc1_entry_alloc_size]: at the **CtlAlloc1 entry** (the step that
+       transitions from [CtlPrepare] to [CtlAlloc1]), [alloc_size = 1]. The
+       transition fires exactly when [ctl_prepare_done] is [true] (the loader's
+       [out] window is populated, [Some _]), and the CtlAlloc1 entry carries the
+       driven loader state; hence [Loader.out (cu_load) = Some _] at the entry,
+       so [alloc_size] (which is [1] iff [Loader.out = Some _]) is [1]. This is
+       the [well_configured] CtlAlloc1 conjunct [Ctrl.alloc_size s = 1]. *)
+   Lemma alloc1_entry_alloc_size (s : t) (n : nat) :
+     n > 0 ->
+     Ctrl.cu_ctl (iter step (n - 1) s) = CtlPrepare ->
+     Ctrl.cu_ctl (iter step n s) = CtlAlloc1 ->
+     Ctrl.alloc_size (iter step n s) = 1.
+   Proof.
+     intros Hnpos Hprep Halloc1.
+     assert (HnS : n = S (n - 1)). { lia. }
+     rewrite HnS in Halloc1.
+     rewrite HnS.
+     (* [iter] recursion laws (top-level, matching the [get_traj] pattern). *)
+     assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+              iter f (S n') a = iter f n' (f a)).
+     { intros. reflexivity. }
+     assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+              iter g k (g a) = g (iter g k a)).
+     { intros A g k a. revert a. induction k; intros a; cbn; auto. }
+     (* iter step (S (n-1)) s = step (iter step (n-1) s). *)
+     assert (Hiter : iter step (S (n - 1)) s = step (iter step (n - 1) s)).
+     { rewrite (iter_S _ step (n - 1) s).
+       rewrite (iter_comm _ step (n - 1) s).
+       reflexivity. }
+     rewrite Hiter in Halloc1.
+     rewrite Hiter.
+     (* Now: Halloc1 : cu_ctl (step (iter step (n - 1) s)) = CtlAlloc1.
+        Goal: alloc_size (step (iter step (n - 1) s)) = 1. *)
+     (* The driven state stays in CtlPrepare (the CtlPrepare drive keeps the
+        phase; the catch-all also keeps it). *)
+     assert (Hdrive_prep : Ctrl.cu_ctl (Ctrl.cu_drive (iter step (n - 1) s)) = CtlPrepare).
+     { unfold Ctrl.cu_drive.
+       cbn.
+       rewrite Hprep.
+       cbn.
+       (* [proto_local] has 5 constructors; the [CtlPrepare, PLNone] arm keeps
+          the phase, and every other proto falls to the catch-all [_, _ => st]
+          (so [cu_drive st = st] and the phase is [cu_ctl st = CtlPrepare]). *)
+       destruct (Ctrl.cu_proto (iter step (n - 1) s)).
+       - cbn. reflexivity.
+       - cbn. rewrite Hprep. reflexivity.
+       - cbn. rewrite Hprep. reflexivity.
+       - cbn. rewrite Hprep. reflexivity.
+       - cbn. rewrite Hprep. reflexivity. }
+     pose proof (step_prepare_eval (iter step (n - 1) s) Hdrive_prep) as Hstep.
+     (* Hstep : step (iter step (n - 1) s) = if ctl_prepare_done (cu_drive (iter step (n - 1) s))
+                 then mkCuState CtlAlloc1 ... (cu_load (cu_drive (iter step (n - 1) s))) ...
+                 else cu_drive (iter step (n - 1) s). *)
+     destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive (iter step (n - 1) s))) eqn:Hdone.
+     - (* then branch: the entry carries cu_load (cu_drive (iter step (n - 1) s)), and
+          ctl_prepare_done = true means Loader.out (cu_load (cu_drive (iter step (n - 1) s)))
+          = Some _. *)
+       rewrite Hstep.
+       cbn.
+       unfold Ctrl.alloc_size.
+       cbn.
+       unfold Ctrl.ctl_prepare_done in Hdone.
+       cbn in Hdone.
+       destruct (Loader.out (Ctrl.cu_load (Ctrl.cu_drive (iter step (n - 1) s)))) eqn:Hout.
+       + cbn. reflexivity.
+       + cbn in Hdone. discriminate Hdone.
+     - (* else branch: step (iter step (n - 1) s) = cu_drive (iter step (n - 1) s), so cu_ctl (step (iter step (n - 1) s))
+          = CtlPrepare, contradicting Halloc1. *)
+       exfalso.
+       (* [Hstep] gives [step ... = cu_drive ...] (the [if] reduces to the [else]
+          arm since [ctl_prepare_done ... = false]); [Hdrive_prep] then gives
+          [CtlPrepare], contradicting [Halloc1]'s [CtlAlloc1]. *)
+       rewrite Hstep in Halloc1.
+       rewrite Hdrive_prep in Halloc1.
+       discriminate Halloc1.
+   Qed.
+
  End MakeComputeUnit.
