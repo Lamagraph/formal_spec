@@ -462,6 +462,28 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
               alloc_out s ar fr <> None ->
                 in_flight_alloc (step s ar fr) = false).
 
+  (** **in_flight_alloc_held.** On a **held-request** step (the alloc request
+      [n] held on the alloc port, the free port idle), the alloc in-flight
+      window, **once opened**, stays open **until the response is produced**:
+      if [in_flight_alloc s = true] and the response is not yet observable at
+      [s] ([alloc_out s (Some n) None = None]), then
+      [in_flight_alloc (step s (Some n) None) = true]. This is the
+      "window stays open" companion to [in_flight_alloc_consistent] (which
+      covers the opening, 2nd conjunct, and the clearing, 3rd conjunct):
+      together the three laws fully characterize the in-flight window on a
+      held-request trajectory — it opens on the first request, stays open
+      while the response is not yet produced, and clears one step after the
+      response is produced. Needed by the composite [unit_progress] proof: the
+      alloc in-flight window is opened at the first request step and must stay
+      open through the handling cycle, so that the state one step after the
+      handling cycle is quiescent and the final [Done] None-step collapses via
+      [idle_preserves_alloc_state]. *)
+  Parameter in_flight_alloc_held :
+    forall (s : t) (n : nat),
+      in_flight_alloc s = true ->
+      alloc_out s (Some n) None = None ->
+        in_flight_alloc (step s (Some n) None) = true.
+
   (** [in_flight_free s] is [true] iff a **free request** is **in flight** in
       the state [s] (presented on the free port and not yet handled). It is the
       A10 quiescence predicate for the **free port**: the protocol's
