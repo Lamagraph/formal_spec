@@ -79,9 +79,9 @@ and reports back.
 ## Dependency on hub #59
 
 `net_NF` (the IN normal form) is **unique** only once #59's S4 confluence is proved.
-Therefore **S1–S4 are independent** of #59 confluence; **S5 (semantic preservation)
-and S6 (examples)** require `net_NF` uniqueness and are **blocked until #59 S4 is
-committed**.
+Therefore **S1–S4 and S5a (λ-side normalization theory) are independent** of #59
+confluence; **S5b (λ↔IN correspondence + `sem_pres`) and S6 (examples)** require
+`net_NF` uniqueness and are **blocked until #59 S4 is committed**.
 
 ## Execution order & subtask mapping
 
@@ -90,9 +90,10 @@ committed**.
 | S1 | Vendor Huet `rocq-archive/lambda` (untyped) | — | — |
 | S2 | Instantiate the IN model with `(a,d,e)` agents + 6 rules | S1 | — |
 | S3 | Untyped `encode` + `decode` (Huet) | S1,S2 | [wip] encode `6941b0f`; decode def+link lemmas `5aa649f`; totality pending |
-| S4 | Untyped round trip | S3 | — |
-| S5 | Semantic preservation (untyped) | S4 + **#59 S4** | — |
-| S6 | Examples + verification | S5 | `Closes #67` |
+| S4 | Untyped round trip | S3 | [done] `aa8a232` |
+| S5a | λ-side normalization theory | S1 | [done] `1874e9e` |
+| S5b | λ↔IN correspondence + `sem_pres` | S5a, S4 + **#59 S4** | — |
+| S6 | Examples + verification | S5b | `Closes #67` |
 
 ---
 
@@ -166,7 +167,7 @@ term structure) and the invariant (well-formedness).
 - Prove `encode_wf`.
 - Reuse `LamaGraph.INet.Net` (`Net`, `well_formed`, `mkNet`).
 
-### S4: Untyped round trip
+### S4: Untyped round trip [done] `aa8a232`
 
 **Code:** New `src/LambdaCalculus/RoundTrip.v`.
 **Tests:** `Theorem roundtrip : forall l, decode (encode l) = l` (de Bruijn equality —
@@ -180,9 +181,28 @@ right notion (no α-renaming to quotient by).
   decode.
 - This is the M1 equivalence lemma.
 
-### S5: Semantic preservation (untyped)  **[blocked on #59 S4]**
+### S5a: λ-side normalization theory [done] `1874e9e`
 
 **Code:** New `src/LambdaCalculus/SemPres.v`.
+**Tests:**
+- `red_from_nf : is_normal_form m -> red m n -> m = n`
+- `nf_unique : forall l nf1 nf2, red l nf1 -> red l nf2 -> is_normal_form nf1 -> is_normal_form nf2 -> nf1 = nf2`
+- `normalizes_of_nf : is_normal_form l -> normalizes l`
+- `lambda_nf_red : forall l H, red l (lambda_nf l H)`
+- `lambda_nf_nf : forall l H, is_normal_form (lambda_nf l H)`
+**Docs:** rocqdoc on each definition and lemma.
+
+**Spec:**
+- Define `is_normal_form l` (no β-redex: `~ exists l', red1 l l'`) and
+  `normalizes l` (∃ nf, `red l nf` ∧ `is_normal_form nf`); `lambda_nf l` for
+  normalizing `l` is the unique NF (by Huet confluence).
+- Prove the λ-side normalization metatheory: NFs are unique (via
+  `confluence_beta_reduction`), `lambda_nf` reduces to an NF, etc.
+- Purely λ-side: depends only on the Huet library (S1), not on the IN model.
+
+### S5b: λ↔IN correspondence + `sem_pres`  **[blocked on #59 S4]**
+
+**Code:** Extend `src/LambdaCalculus/SemPres.v`.
 **Tests:**
 - `Theorem sem_pres : forall l, normalizes l -> lambda_nf l = decode (net_NF (encode l))`
   (untyped is not strongly normalizing; stated for normalizing `l`; Huet's
@@ -192,9 +212,6 @@ right notion (no α-renaming to quotient by).
 
 **Spec:**
 - Requires #59 S4 (confluence ⇒ `net_NF` unique) to be committed.
-- Define `is_normal_form l` (no β-redex) and `normalizes l` (∃ nf, `red l nf` ∧
-  `is_normal_form nf`); `lambda_nf l` for normalizing `l` is the unique NF (by Huet
-  confluence).
 - Relate the λ β-normalization (Huet `red`) to the IN `step_star` reduction to
   `net_NF`. The key lemma: one λ β-step corresponds to a bounded number of IN `step`s
   (and vice versa), so the normal forms agree under decode.
@@ -304,5 +321,16 @@ provisioned (working opam repo or prebuilt `.vo`s for Rocq 9.3). When resumed:
     `classify` and `link_partner` agree between the total net and the sub-net
     for the sub-term output port and all ports reachable from it.
   - Then prove the totality lemma and `RoundTrip.v`.
+- **S5a: `normalizes` is a sigma type, not a `Prop` (S5a, commit `1874e9e`).**
+  The task specified `normalizes l : Prop := exists nf, red l nf /\
+  is_normal_form nf` and `lambda_nf` extracting the NF by matching on the
+  existential. But CIC forbids eliminating a `Prop`-valued proof to produce a
+  `Set`-valued term (`lambda` is in `Set`), so `lambda_nf : (normalizes l) ->
+  lambda` cannot be defined by matching on a `Prop` existential. The standard
+  Coq idiom — and the one the INet layer already uses (`Rewrite.is_normalizable`
+  is a `Type`-sorted sig carrying the witnessing normal form) — is to make
+  `normalizes l` the sigma type `{nf : lambda | red l nf /\ is_normal_form nf}`
+  and project the NF with `proj1_sig`. NF uniqueness (`nf_unique`, via
+  `confluence_beta_reduction`) is what makes `lambda_nf` well-defined.
 - _(more to be populated as the subtasks run — confluence interactions, encoding
   subtleties)_
