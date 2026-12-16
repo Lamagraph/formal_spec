@@ -5995,6 +5995,156 @@ End MakeController.
            reflexivity.
    Qed.
 
+   (** [alloc_bridge_alloc12]: the **unified Alloc1/Alloc2-phase bridge**.
+       While the controller stays in [CtlAlloc1] **or** [CtlAlloc2] (the
+       [k <= n] premise), the composite machine's protocol joint state +
+       allocator after [n] [step]s equal the [alloc_traj] trajectory from the
+       entry joint state [ast0] and entry allocator [cu_alloc s].
+       **Why it holds.** In **both** [CtlAlloc1] and [CtlAlloc2], [cu_drive]
+       applies exactly one [PA.pstep] (to the joint state) + one
+       [Alloc.step _ _ None] (= [PA.Rp.step]) to the allocator — the same
+       recurrence [alloc_traj] iterates. The [k <= n] premise ensures
+       [cu_step] never advances out of {[CtlAlloc1, CtlAlloc2]}: the
+       [CtlAlloc1 -> CtlAlloc2] advancement carries the driven proto +
+       allocator unchanged, and the [CtlAlloc2 -> CtlReduce] advancement is
+       excluded by the premise. This unifies [alloc1_bridge] and
+       [alloc2_bridge] and is the bridge the [alloc1_endpoint_alloc_state]
+       crux applies at the [CtlAlloc2] entry (where a single-phase stay
+       premise is unavailable). *)
+   Lemma alloc_bridge_alloc12 (s : t) (ast0 : Ctrl.PA.state) (n : nat) :
+     Ctrl.cu_ctl s = CtlAlloc1 ->
+     Ctrl.cu_proto s = Ctrl.PLAlloc ast0 ->
+     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc1 \/
+                         Ctrl.cu_ctl (iter step k s) = CtlAlloc2) ->
+     let (ast, alloc) := alloc_traj ast0 (Ctrl.cu_alloc s) n in
+     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast /\
+     Ctrl.cu_alloc (iter step n s) = alloc.
+   Proof.
+     intros Hctl Hproto Hrange.
+     induction n as [| n' IH].
+     - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
+       cbn. split.
+       + exact Hproto.
+       + reflexivity.
+     - (* n = S n': step the IH state. *)
+       assert (Hle : n' <= S n'). { lia. }
+       assert (Hrange' : forall k, k <= n' ->
+                  Ctrl.cu_ctl (iter step k s) = CtlAlloc1 \/
+                  Ctrl.cu_ctl (iter step k s) = CtlAlloc2).
+       { intros k Hk.
+         pose proof (Hrange k) as Hk'.
+         refine (Hk' _).
+         lia. }
+       pose proof (IH Hrange') as HIH.
+       repeat (rewrite let_pair_eq in HIH).
+       cbn in HIH.
+       destruct HIH as [Hproto' Halloc'].
+       assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlAlloc1 \/
+                      Ctrl.cu_ctl (iter step n' s) = CtlAlloc2).
+       { cbn in Hrange. exact (Hrange n' Hle). }
+       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+                iter f (S n') a = iter f n' (f a)).
+       { intros. reflexivity. }
+       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+                iter g k (g a) = g (iter g k a)).
+       { intros A g k a. revert a. induction k; intros a; cbn; auto. }
+       destruct Hctl' as [Hctl1 | Hctl2].
+       + (* ---- CtlAlloc1 ---- *)
+         assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlAlloc1).
+         { unfold Ctrl.cu_drive.
+           cbn.
+           rewrite Hctl1.
+           rewrite Hproto'.
+           cbn.
+           repeat (rewrite let_pair_eq).
+           cbn.
+           reflexivity. }
+         rewrite (iter_S _ step n' s).
+         rewrite (iter_comm _ step n' s).
+         repeat (rewrite let_pair_eq).
+         rewrite (step_alloc1_eval (iter step n' s) Hph).
+         destruct (Ctrl.ctl_alloc1_done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
+         * (* done = true: advance to CtlAlloc2; proto + alloc carried. *)
+           cbn.
+           unfold Ctrl.cu_drive.
+           cbn.
+           rewrite Hctl1.
+           rewrite Hproto'.
+           cbn.
+           rewrite Halloc'.
+           cbn.
+           repeat (rewrite let_pair_eq).
+           cbn.
+           split.
+           reflexivity.
+           unfold Ctrl.PA.Rp.step.
+           cbn.
+           reflexivity.
+         * (* done = false: cu_step _ = cu_drive _. *)
+           cbn.
+           unfold Ctrl.cu_drive.
+           cbn.
+           rewrite Hctl1.
+           rewrite Hproto'.
+           cbn.
+           rewrite Halloc'.
+           cbn.
+           repeat (rewrite let_pair_eq).
+           cbn.
+           split.
+           reflexivity.
+           unfold Ctrl.PA.Rp.step.
+           cbn.
+           reflexivity.
+       + (* ---- CtlAlloc2 ---- *)
+         assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlAlloc2).
+         { unfold Ctrl.cu_drive.
+           cbn.
+           rewrite Hctl2.
+           rewrite Hproto'.
+           cbn.
+           repeat (rewrite let_pair_eq).
+           cbn.
+           reflexivity. }
+         rewrite (iter_S _ step n' s).
+         rewrite (iter_comm _ step n' s).
+         repeat (rewrite let_pair_eq).
+         rewrite (step_alloc2_eval (iter step n' s) Hph).
+         destruct (Ctrl.ctl_alloc2_done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
+         * (* done = true: advance to CtlReduce, contradicting the premise
+              at S n'. *)
+           exfalso.
+           assert (HleS : S n' <= S n'). { lia. }
+           pose proof (Hrange (S n') HleS) as HrangeS.
+           rewrite (iter_S _ step n' s) in HrangeS.
+           rewrite (iter_comm _ step n' s) in HrangeS.
+           assert (Hnext : Ctrl.cu_ctl (step (iter step n' s)) = CtlReduce).
+           { rewrite (step_alloc2_eval (iter step n' s) Hph).
+             rewrite Hdone.
+             cbn.
+             reflexivity. }
+           rewrite Hnext in HrangeS.
+           destruct HrangeS as [Hr1 | Hr2].
+           discriminate Hr1.
+           discriminate Hr2.
+         * (* done = false: cu_step _ = cu_drive _. *)
+           cbn.
+           unfold Ctrl.cu_drive.
+           cbn.
+           rewrite Hctl2.
+           rewrite Hproto'.
+           cbn.
+           rewrite Halloc'.
+           cbn.
+           repeat (rewrite let_pair_eq).
+           cbn.
+           split.
+           reflexivity.
+           unfold Ctrl.PA.Rp.step.
+           cbn.
+           reflexivity.
+   Qed.
+
    (** [alloc2_bridge]: the **Alloc2-phase bridge**. While the controller
        stays in [CtlAlloc2] (the [k <= n] premise), the composite machine's
        protocol joint state + allocator after [n] [step]s equal the
