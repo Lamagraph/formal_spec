@@ -500,6 +500,20 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     in_flight_alloc s = false -> in_flight_free s = false ->
       snd (alloc (step s None None) n) = snd (alloc s n).
 
+  (** **idle_preserves_alloc_state.** A **None-step** from a **quiescent**
+      state **preserves the state** (stronger than [idle_preserves_alloc],
+      which preserves only the alloc result). Intuitively: if no request is
+      in flight on either port and both ports are idle, the allocator does
+      nothing — the state is unchanged. This is the state-tracking form the
+      composite [unit_progress] proof uses: the [CheckReady] phase performs a
+      None-step on the allocator to check quiescence, and for the composite
+      machine's allocator to track the pure core's allocator, this None-step
+      must be the identity on a quiescent state. It implies
+      [idle_preserves_alloc] (apply [snd (alloc _ n)] to both sides). *)
+  Parameter idle_preserves_alloc_state : forall (s : t),
+    in_flight_alloc s = false -> in_flight_free s = false ->
+      step s None None = s.
+
   (**************************************************************************)
   (** ** The joint-port laws (F) *)
 
@@ -545,6 +559,28 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     forall (n m : nat), n <= m ->
     match alloc_out (iter (fun s' => step s' ar fr) n s) ar fr with
     | Some r => alloc_out (iter (fun s' => step s' ar fr) m s) ar fr = Some r
+    | None => True
+    end.
+
+  (** **alloc_state_stable_after_handling.** On a **held-request** trajectory
+      (the alloc request [n] held on the alloc port, the free port idle, across
+      [k] then [m] cycles, [k <= m]), the allocator **state**, **once the
+      response is produced**, is **stable** — the same state at every later
+      cycle: if the response is [Some _] at cycle [k], the state at cycle [m]
+      equals the state at cycle [k]. This is the state-tracking companion to
+      [stable_alloc] (which stabilizes the response). Combined with
+      [corr_alloc] (which pins the state to [fst (alloc s n)] at the
+      **handling** cycle [k]), this ensures the state is correct at **every**
+      cycle where the response is available, not just at [k]. Needed by the
+      composite [unit_progress] proof: the CtlAlloc2 entry state is at a
+      **later** cycle than the handling cycle, and the proof needs the state at
+      the entry to equal the pure-core result state [fst (alloc s n)]. *)
+  Parameter alloc_state_stable_after_handling :
+    forall (s : t) (n : nat),
+    forall (k m : nat), k <= m ->
+    match alloc_out (iter (fun s' => step s' (Some n) None) k s) (Some n) None with
+    | Some _ => iter (fun s' => step s' (Some n) None) m s =
+                iter (fun s' => step s' (Some n) None) k s
     | None => True
     end.
 
