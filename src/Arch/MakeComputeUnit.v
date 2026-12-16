@@ -10093,4 +10093,88 @@ End MakeController.
          cbn in Hdone; exfalso; apply Hdone.
    Qed.
 
+   (**************************************************************************)
+   (** ** The [well_configured] carry-through helpers (S5d) *)
+
+   (** These helpers establish the in-flight / quiescence conjuncts of
+       [well_configured] at each **phase-entry** state, carrying them through
+       from the prior phase's exit. As the composite machine advances
+       [CtlIdle -> CtlGet -> CtlPrepare -> CtlAlloc1 -> CtlAlloc2 -> CtlReduce
+       -> CtlApply -> CtlFree1 -> CtlFree2 -> CtlSave -> CtlIdle], each phase
+       drives exactly **one** part (loader / reducer / processor / storage /
+       allocator) and leaves the others untouched; the helpers show that the
+       quiescence of the **undriven** parts is preserved, and that the
+       **driven** part's in-flight window is handled by a one-step or
+       trajectory law. They are the building blocks the [unit_progress]
+       proof uses to thread [well_configured] through the transaction. *)
+
+   (**************************************************************************)
+   (** ** Definitional bridges: responder [in_flight] = part [in_flight] *)
+
+   (** [pa_rp_in_flight_is_alloc_in_flight]: the [PA] (alloc) responder's
+       [in_flight] window is **definitionally** the allocator's
+       [in_flight_alloc] window (the [MakeAllocResponder] adapter defines
+       [in_flight] as [Alloc.in_flight_alloc]). Connects the responder-level
+       quiescence conjuncts of [well_configured] to the allocator-level
+       [in_flight_alloc] / [in_flight_free] windows. *)
+   Lemma pa_rp_in_flight_is_alloc_in_flight (s : Alloc.t) :
+     Ctrl.PA.Rp.in_flight s = Alloc.in_flight_alloc s.
+   Proof. reflexivity. Qed.
+
+   (** [pf_rp_in_flight_is_free_in_flight]: the [PF] (free) responder's
+       [in_flight] window is **definitionally** the allocator's
+       [in_flight_free] window (the [MakeFreeResponder] adapter defines
+       [in_flight] as [Alloc.in_flight_free]). *)
+   Lemma pf_rp_in_flight_is_free_in_flight (s : Alloc.t) :
+     Ctrl.PF.Rp.in_flight s = Alloc.in_flight_free s.
+   Proof. reflexivity. Qed.
+
+   (** [pg_rp_in_flight_is_get_in_flight]: the [PG] (get) responder's
+       [in_flight] window is **definitionally** the storage's [in_flight_get]
+       window (the [MakeGetResponder] adapter). *)
+   Lemma pg_rp_in_flight_is_get_in_flight (s : Stor.t) :
+     Ctrl.PG.Rp.in_flight s = Stor.in_flight_get s.
+   Proof. reflexivity. Qed.
+
+   (** [ps_rp_in_flight_is_save_in_flight]: the [PS] (save) responder's
+       [in_flight] window is **definitionally** the storage's
+       [in_flight_save] window (the [MakeSaveResponder] adapter). *)
+   Lemma ps_rp_in_flight_is_save_in_flight (s : Stor.t) :
+     Ctrl.PS.Rp.in_flight s = Stor.in_flight_save s.
+   Proof. reflexivity. Qed.
+
+   (**************************************************************************)
+   (** ** Storage idle-step quiescence (H11) *)
+
+   (** [idle_storage_preserves_in_flight]: a storage [None]-step from a
+       **quiescent** state (both ports' [in_flight] windows [false]) preserves
+       [in_flight_get = false]. Follows from the storage's [idle_noop] law
+       (the [None]-step is the identity on a quiescent state). Used for the
+       [well_configured] carry-through at the CtlGet / CtlSave entries (the
+       get-port quiescence after the [CheckReady] [None]-step). *)
+   Lemma idle_storage_preserves_in_flight (s : Stor.t) :
+     Stor.in_flight_get s = false ->
+     Stor.in_flight_save s = false ->
+     Stor.in_flight_get (Stor.step s None None) = false.
+   Proof.
+     intros Hg Hs.
+     pose proof (Stor.idle_noop s Hg Hs) as Hnoop.
+     rewrite Hnoop.
+     exact Hg.
+   Qed.
+
+   (** [idle_storage_preserves_in_flight_save]: the save-port analogue of
+       [idle_storage_preserves_in_flight]: a storage [None]-step from a
+       quiescent state preserves [in_flight_save = false]. *)
+   Lemma idle_storage_preserves_in_flight_save (s : Stor.t) :
+     Stor.in_flight_get s = false ->
+     Stor.in_flight_save s = false ->
+     Stor.in_flight_save (Stor.step s None None) = false.
+   Proof.
+     intros Hg Hs.
+     pose proof (Stor.idle_noop s Hg Hs) as Hnoop.
+     rewrite Hnoop.
+     exact Hs.
+   Qed.
+
  End MakeComputeUnit.
