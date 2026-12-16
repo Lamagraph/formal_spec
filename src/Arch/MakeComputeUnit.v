@@ -5446,6 +5446,50 @@ End MakeController.
         reflexivity.
     Qed.
 
+    (** [in_flight_free_idle_alloc_traj]: the free-port in-flight window stays
+        [false] over the [alloc_traj] trajectory (the free port is idle
+        throughout, so [Alloc.idle_free_preserves_quiescence] applies at each
+        step). Used for the [well_configured] carry-through at the CtlAlloc2 /
+        CtlReduce entries (the free port is idle during the alloc phases). *)
+    Lemma in_flight_free_idle_alloc_traj (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t)
+        (n : nat) :
+      Alloc.in_flight_free alloc0 = false ->
+      Alloc.in_flight_free (snd (alloc_traj ast0 alloc0 n)) = false.
+    Proof.
+      induction n as [| n' IHn]; intros Hq.
+      - cbn. exact Hq.
+      - rewrite (alloc_traj_S ast0 alloc0 n').
+        cbn.
+        destruct (alloc_traj ast0 alloc0 n') as [ast alloc].
+        cbn.
+        destruct (Ctrl.PA.pstep ast alloc) as [ast' resp_in].
+        cbn.
+        apply (Alloc.idle_free_preserves_quiescence _ resp_in).
+        apply IHn. exact Hq.
+    Qed.
+
+    (** [in_flight_alloc_idle_free_traj]: the alloc-port in-flight window stays
+        [false] over the [free_traj] trajectory (the alloc port is idle
+        throughout, so [Alloc.idle_alloc_preserves_quiescence] applies at each
+        step). Used for the [well_configured] carry-through at the CtlFree2
+        entry (the alloc port is idle during the free phases). *)
+    Lemma in_flight_alloc_idle_free_traj (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
+        (n : nat) :
+      Alloc.in_flight_alloc alloc0 = false ->
+      Alloc.in_flight_alloc (snd (free_traj frst0 alloc0 n)) = false.
+    Proof.
+      induction n as [| n' IHn]; intros Hq.
+      - cbn. exact Hq.
+      - rewrite (free_traj_S frst0 alloc0 n').
+        cbn.
+        destruct (free_traj frst0 alloc0 n') as [frst alloc].
+        cbn.
+        destruct (Ctrl.PF.pstep frst alloc) as [frst' resp_in].
+        cbn.
+        apply (Alloc.idle_alloc_preserves_quiescence _ resp_in).
+        apply IHn. exact Hq.
+    Qed.
+
     (** [pa_w1_step_not_ready]: a [PA.pstep] from a [Waiting1] aux can never
         reach [Ready] (the [Done] case [Rq.consume] on [Waiting1 n] yields
         [Waiting2 (a1, n)] on [AOk] or stays [Waiting1 n] on [AOom]/[None]; the
