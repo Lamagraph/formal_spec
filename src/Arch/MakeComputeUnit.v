@@ -8890,6 +8890,7 @@ End MakeController.
       exists n,
         n <= Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some 1) + 3
         /\ Ctrl.cu_ctl (iter step n s) = CtlAlloc2
+        /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc1)
         /\ exists (ast0' : Ctrl.PA.state) (a1 : nat),
              Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0'
              /\ pa_aux ast0' = Waiting2 (a1, 1)
@@ -9178,6 +9179,9 @@ End MakeController.
             rewrite Hdone_drive.
             cbn.
             reflexivity. }
+          split.
+          { (* B': ENTRY fact (n is the first step reaching CtlAlloc2). *)
+            intros k Hk. apply Hstay. lia. }
           (* C: the GAP-F facts at the CtlAlloc2 entry. *)
           (* Relate the m-th trajectory state to the one pstep from the m-1 state. *)
           assert (Hastm : fst (alloc_traj ast0 (Ctrl.cu_alloc s) m)
@@ -9447,6 +9451,9 @@ End MakeController.
             rewrite Hdone_drive.
             cbn.
             reflexivity. }
+          split.
+          { (* B': ENTRY fact (n is the first step reaching CtlAlloc2). *)
+            intros k Hk. apply Hstay. lia. }
           (* C: the GAP-F facts at the CtlAlloc2 entry. *)
           (* Relate the m-th trajectory state to the one pstep from the m-1 state. *)
           assert (Hastm : fst (alloc_traj ast0 (Ctrl.cu_alloc s) m)
@@ -11629,5 +11636,239 @@ End MakeController.
      destruct Hwc as [Hps Hps2].
      exact Hps.
    Qed.
+
+  (**************************************************************************)
+  (** ** Controller phase forward-only property (S5d) *)
+
+  (** [phase_next p] is the **successor** of phase [p] in the cyclic
+      controller order [CtlIdle -> CtlGet -> CtlPrepare -> CtlAlloc1 ->
+      CtlAlloc2 -> CtlReduce -> CtlApply -> CtlFree1 -> CtlFree2 ->
+      CtlSave -> CtlIdle]. *)
+  Definition phase_next (p : ctl_phase) : ctl_phase :=
+    match p with
+    | CtlIdle => CtlGet
+    | CtlGet => CtlPrepare
+    | CtlPrepare => CtlAlloc1
+    | CtlAlloc1 => CtlAlloc2
+    | CtlAlloc2 => CtlReduce
+    | CtlReduce => CtlApply
+    | CtlApply => CtlFree1
+    | CtlFree1 => CtlFree2
+    | CtlFree2 => CtlSave
+    | CtlSave => CtlIdle
+    end.
+
+  (** [cu_drive_preserves_ctl]: driving one cycle ([Ctrl.cu_drive]) keeps the
+      controller phase unchanged: every branch of [cu_drive] reconstructs the
+      state with the **same** [cu_ctl]. *)
+  Lemma cu_drive_preserves_ctl (st : t) :
+    Ctrl.cu_ctl (Ctrl.cu_drive st) = Ctrl.cu_ctl st.
+  Proof.
+    destruct st as [p pr al sto lo rd prc mem].
+    unfold Ctrl.cu_drive.
+    destruct p; destruct pr; cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+  Qed.
+
+  (** [ctl_forward]: one [step] advances the controller phase to the **same**
+      or the **next** phase in the cyclic order. The controller FSM is
+      forward-only: [ctl_next_phase] maps each phase to itself (the
+      completion condition is not met) or to its successor (the completion
+      condition is met), and [cu_drive] preserves the phase. *)
+  Lemma ctl_forward (s : t) :
+    Ctrl.cu_ctl (step s) = Ctrl.cu_ctl s \/
+    Ctrl.cu_ctl (step s) = phase_next (Ctrl.cu_ctl s).
+  Proof.
+    rewrite (step_ctl s).
+    unfold Ctrl.ctl_next_phase.
+    destruct (Ctrl.cu_ctl (Ctrl.cu_drive s)) eqn:Hctl.
+    - destruct (Ctrl.ctl_has_reducible_pair (Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlIdle).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlIdle).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Ctrl.ctl_get_done (Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlGet).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlGet).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlPrepare).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlPrepare).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Ctrl.ctl_alloc1_done (Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlAlloc1).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlAlloc1).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Ctrl.ctl_alloc2_done (Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlAlloc2).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlAlloc2).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlReduce).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlReduce).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlApply).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlApply).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Ctrl.ctl_free1_done (Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlFree1).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlFree1).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Ctrl.ctl_free2_done (Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlFree2).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Ctrl.cu_ctl s = CtlFree2).
+        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - right. cbn.
+      assert (Hs : Ctrl.cu_ctl s = CtlSave).
+      { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+      rewrite Hs. cbn. reflexivity.
+  Qed.
+
+  (** [ctl_alloc12_range]: the **range fact** for the alloc1->alloc2 window.
+      If the controller starts in [CtlAlloc1] and **never** reaches [CtlReduce]
+      within [n] steps, then every state [iter step k s] for [k <= n] is in
+      [CtlAlloc1] or [CtlAlloc2].
+      **Why.** The controller is forward-only ([ctl_forward]): from [CtlAlloc1]
+      it can only move to [CtlAlloc2], and from [CtlAlloc2] only to [CtlReduce].
+      Since [CtlReduce] is never reached in the window, the controller is
+      trapped in {[CtlAlloc1, CtlAlloc2]} throughout. This is the RANGE premise
+      of the crux [alloc1_endpoint_alloc_state]. *)
+  Lemma ctl_alloc12_range (s : t) (n : nat) :
+    Ctrl.cu_ctl s = CtlAlloc1 ->
+    (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) <> CtlReduce) ->
+    forall k, k <= n ->
+      Ctrl.cu_ctl (iter step k s) = CtlAlloc1 \/
+      Ctrl.cu_ctl (iter step k s) = CtlAlloc2.
+  Proof.
+    induction n as [| n IH].
+    - (* n = 0: k = 0, so cu_ctl (iter step 0 s) = cu_ctl s = CtlAlloc1. *)
+      intros H1 H2 k Hk.
+      assert (Heq : k = 0). { lia. }
+      subst k.
+      cbn.
+      left. exact H1.
+    - (* n = S n *)
+      intros H1 H2 k Hk.
+      (* Hk : k <= S n *)
+      (* H2 restricted to the window [j <= n]. *)
+      assert (H2n : forall j, j <= n -> Ctrl.cu_ctl (iter step j s) <> CtlReduce).
+      { intros j Hj. apply H2. lia. }
+      assert (Hnn : n <= n). { lia. }
+      assert (Hcase : k <= n \/ k = S n). { lia. }
+      destruct Hcase as [Hkn|Hkeq].
+      + (* k <= n: apply IH *)
+        exact (IH H1 H2n k Hkn).
+      + (* k = S n *)
+        subst k.
+        rewrite (iter_S _ step n s).
+        rewrite (iter_comm _ step n s).
+        (* goal: cu_ctl (step (iter step n s)) = CtlAlloc1 \/ CtlAlloc2 *)
+        destruct (ctl_forward (iter step n s)) as [Hstay|Hadv].
+        * (* stay: cu_ctl (step (iter step n s)) = cu_ctl (iter step n s) *)
+          rewrite Hstay.
+          exact (IH H1 H2n n Hnn).
+        * (* advance: = phase_next (cu_ctl (iter step n s)) *)
+          rewrite Hadv.
+          destruct (IH H1 H2n n Hnn) as [Ha|Hb];
+            [ (* cu_ctl (iter step n s) = CtlAlloc1: next is CtlAlloc2 *)
+              rewrite Ha; cbn; right; reflexivity
+            | (* = CtlAlloc2: next is CtlReduce, contradicting H2 *)
+              exfalso;
+              apply (H2 (S n));
+              [ lia
+              | rewrite (iter_S _ step n s);
+                rewrite (iter_comm _ step n s);
+                rewrite Hadv;
+                rewrite Hb;
+                cbn;
+                reflexivity ] ].
+  Qed.
+
+  (**************************************************************************)
+  (** ** [unit_progress] (S5d final piece) *)
+
+  (** Per-phase progress-to-idle helpers: from a well-configured state in
+      phase [P] (with a reducible pair), the composite machine reaches
+      [CtlIdle] (one completed reduction) within [global_cycle_bound s]
+      cycles. Each helper chains the per-phase progress lemmas from [P] to
+      [CtlIdle], carrying [well_configured] at each intermediate state, and
+      sums the per-phase bounds (a suffix of the [global_cycle_bound] sum,
+      hence [<= global_cycle_bound s]). *)
+
+  (** [unit_progress_CtlSave]: from [CtlSave], one [step] reaches [CtlIdle]
+      ([save_progress]); the state changes (the phase moves [CtlSave ->
+      CtlIdle]). The bound [1] is trivially [<= global_cycle_bound s]. *)
+  Lemma unit_progress_CtlSave (s : t) :
+    well_configured s ->
+    has_reducible_pair s ->
+    Ctrl.cu_ctl s = CtlSave ->
+    exists n, n <= global_cycle_bound s /\
+              completed_reduction s (iter step n s).
+  Proof.
+    intros Hwc Hred Hctl.
+    exists 1.
+    split.
+    - (* 1 <= global_cycle_bound s (the bound is >= 19). *)
+      unfold global_cycle_bound.
+      lia.
+    - (* completed_reduction s (iter step 1 s). *)
+      unfold completed_reduction.
+      split.
+      + (* cu_ctl (iter step 1 s) = CtlIdle. *)
+        cbn.
+        exact (save_progress s Hctl).
+      + (* s <> iter step 1 s. *)
+        intro Heq.
+        cbn in Heq.
+        assert (Hctl_s : Ctrl.cu_ctl s = Ctrl.cu_ctl (step s)).
+        { f_equal. exact Heq. }
+        rewrite Hctl in Hctl_s.
+        rewrite (save_progress s Hctl) in Hctl_s.
+        discriminate Hctl_s.
+  Qed.
 
  End MakeComputeUnit.
