@@ -15619,6 +15619,100 @@ Section Commutation.
 
 
 
+  (* [comb_resolve] simulates the [r2] wire resolution: if the [r2] resolution
+     of [q] (bounded by [n]) reaches [e] and [e] is not [r1]-wire-bound, then
+     the combined walk from [q] (with the same budget) also reaches [e]. The
+     [r2] chain is followed because every [r2]-wire-bound port is not
+     [r1]-wire-bound ([sc_f_not_r1wb]). *)
+  Local Lemma comb_resolve_sim_r2 (n : nat) (q : port_ref) :
+    forall e, resolve_wire_endpoint A Ar N c d r2 n q = Some e ->
+    is_wire_bound_pos A Ar a b r1 e = false ->
+    comb_resolve n q = Some e.
+  Proof.
+    revert q.
+    induction n as [|n' IHn']; intros q e Hres Hnb1.
+    { simpl in Hres. discriminate Hres. }
+    { cbn in Hres.
+      destruct (far_endpoint A N q) as [g|] eqn:Hfe.
+      { destruct (is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d g) eqn:Hbg.
+        { destruct (wire_partner_of A Ar c d r2 g) as [gp|] eqn:Hwp.
+          { change (resolve_wire_endpoint A Ar N c d r2 n' gp = Some e) in Hres.
+            assert (Hgwb : is_wire_bound_pos A Ar c d r2 g = true).
+            { exact (wire_partner_Some_is_wire_bound A Ar c d r2 g gp Hwp). }
+            assert (Hgnb1 : is_wire_bound_pos A Ar a b r1 g = false).
+            { exact (sc_f_not_r1wb g Hgwb). }
+            pose proof (IHn' gp e Hres Hnb1) as HIH.
+            unfold comb_resolve. cbn. rewrite Hfe. cbn.
+            destruct (is_wire_bound_pos A Ar a b r1 g) eqn:Hwb1.
+            { discriminate Hgnb1. }
+            destruct (is_wire_bound_pos A Ar c d r2 g) eqn:Hwb2.
+            { rewrite Hwp. change (comb_resolve n' gp = Some e). exact HIH. }
+            { discriminate Hgwb. } }
+          { change (None = Some e) in Hres. discriminate Hres. } }
+        { change (Some g = Some e) in Hres. injection Hres as He. subst e.
+          assert (Hgnb2 : is_wire_bound_pos A Ar c d r2 g = false).
+          { destruct (is_wire_bound_pos A Ar c d r2 g) eqn:Hb.
+            { assert (Hbound : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d g = true).
+              { apply (wire_bound_implies_bound A Ar c d r2 g). exact Hb. }
+              rewrite Hbg in Hbound. discriminate Hbound. }
+            { reflexivity. } }
+          unfold comb_resolve. cbn. rewrite Hfe. cbn.
+          destruct (is_wire_bound_pos A Ar a b r1 g) eqn:Hwb1.
+          { discriminate Hnb1. }
+          destruct (is_wire_bound_pos A Ar c d r2 g) eqn:Hwb2.
+          { discriminate Hgnb2. }
+          { reflexivity. } } }
+      { cbn in Hres. discriminate Hres. } }
+  Qed.
+
+  (* Extending the [comb_resolve] budget preserves a [Some] result: a walk that
+     terminates within [n] steps also terminates within [n + m] steps. *)
+  Local Lemma comb_resolve_ext (n m : nat) (wlp e : port_ref) :
+    comb_resolve n wlp = Some e -> comb_resolve (n + m) wlp = Some e.
+  Proof.
+    intro H.
+    destruct n as [|n0].
+    { simpl in H. discriminate H. }
+    { rewrite Nat.add_succ_l.
+      exact (comb_resolve_mono_multi n0 m wlp e H). }
+  Qed.
+
+  (* [rewire_endpoint] is the identity on a port that is not a boundary port
+     of the rule: the rewire only touches the two boundary positions. *)
+  Local Lemma rewire_endpoint_not_bound (e : port_ref) :
+    is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = false ->
+    rewire_endpoint A Ar N c d r2 e = e.
+  Proof.
+    intro Hnb.
+    unfold is_bound_port, bound_pos_of in Hnb.
+    unfold rewire_endpoint.
+    destruct e as [x p].
+    destruct p as [|p0].
+    { destruct (Nat.eqb x c); [reflexivity | destruct (Nat.eqb x d); [reflexivity | reflexivity]]. }
+    { simpl.
+      destruct (Nat.eqb x c) eqn:Hx1.
+      { apply (proj1 (Nat.eqb_eq x c)) in Hx1. subst x.
+        destruct (Nat.leb (S p0) (Ar (fst (ru_lhs r2)))) eqn:Hhi.
+        { simpl in Hnb. discriminate Hnb. }
+        { destruct (Ar (fst (ru_lhs r2))) as [|m'].
+          { simpl. reflexivity. }
+          { simpl in Hhi.
+            destruct (p0 <=? m') eqn:Hpm.
+            { discriminate Hhi. }
+            { simpl. reflexivity. } } } }
+      { destruct (Nat.eqb x d) eqn:Hx2.
+        { apply (proj1 (Nat.eqb_eq x d)) in Hx2. subst x.
+          destruct (Nat.leb (S p0) (Ar (snd (ru_lhs r2)))) eqn:Hhi.
+          { simpl in Hnb. discriminate Hnb. }
+          { destruct (Ar (snd (ru_lhs r2))) as [|m'].
+            { simpl. reflexivity. }
+            { simpl in Hhi.
+              destruct (p0 <=? m') eqn:Hpm.
+              { discriminate Hhi. }
+              { simpl. reflexivity. } } } }
+        { simpl. reflexivity. } } }
+  Qed.
+
   Local Lemma sc_wl_char (n : nat) (p : port_ref) (t : port_ref)
         (Hp : has_agent A N (fst p)) (Hpc : fst p <> c) (Hpd : fst p <> d) :
     resolve_wire_endpoint A Ar sc_N2 a b r1 n p = Some t ->
@@ -15640,7 +15734,84 @@ Section Commutation.
           cbn in HfeN_eq.
           destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hwb2.
           { (* [f] r2-wire-bound: [Some e = r2_jump f] (r2 wire absorbed) — HARD *)
-            admit. }
+            cbn in HfeN_eq.
+            symmetry in HfeN_eq.
+            pose proof (r2_jump_Some_char f e HfeN_eq) as Hchar.
+            destruct Hchar as [f' [Hwpf Hresf']].
+            (* [Hwpf : wire_partner_of r2 f = Some f']; [Hresf' : r2res f' = Some e].
+               The combined walk from [p] takes one step [p -> f -> f'], then
+               follows the r2 chain [f' -> ... -> e] (bounded by [sc_bb2] steps),
+               then the r1 walk from [e]. The sc_N2 walk from [p] takes one step
+               [p -> e], then the r1 walk from [e]. The r2 chain is absorbed by
+               the [sc_bb2] budget. Case-split on whether [e] is r1-bound. *)
+            destruct (is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e) eqn:Hib_e.
+            { (* [e] r1-bound in sc_N2 *)
+              cbn in H.
+              destruct (wire_partner_of A Ar a b r1 e) as [esc|] eqn:Hwp_e.
+              { (* [wire_partner = Some esc]: [H = resolve ... n' esc = Some t] *)
+                cbn in H.
+                (* [esc] is the r1 partner of [e]; it is an [a b] port. *)
+                assert (Hwbe : is_wire_bound_pos A Ar a b r1 esc = true).
+                { exact (wire_partner_preserves_wire_bound A Ar a b r1 (proj1 Hap_ab) Hc1
+                           e esc
+                           (wire_partner_Some_is_wire_bound A Ar a b r1 e esc Hwp_e) Hwp_e). }
+                assert (Hibe : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b esc = true).
+                { exact (wire_bound_implies_bound A Ar a b r1 esc Hwbe). }
+                assert (Heab : fst esc = a \/ fst esc = b). { exact (r1bound_ab_port esc Hibe). }
+                assert (Hage : has_agent A N (fst esc)).
+                { unfold has_agent.
+                  destruct Heab as [Hea|Heb].
+                  { rewrite Hea. rewrite Hol1. intro Hc. discriminate Hc. }
+                  { rewrite Heb. rewrite Hol2. intro Hc. discriminate Hc. } }
+                assert (Hec : fst esc <> c).
+                { destruct Heab as [Hea|Heb].
+                  { rewrite Hea. exact (proj1 Hdisj). }
+                  { rewrite Heb. exact (proj1 (proj2 (proj2 Hdisj))). } }
+                assert (Hed : fst esc <> d).
+                { destruct Heab as [Hea|Heb].
+                  { rewrite Hea. exact (proj1 (proj2 Hdisj)). }
+                  { rewrite Heb. exact (proj2 (proj2 (proj2 Hdisj))). } }
+                pose proof (IHn' esc t Hage Hec Hed H) as HIH.
+                destruct HIH as [t'' [Hcomb Ht]].
+                exists t''. split.
+                { (* [comb_resolve (S n' + sc_bb2) p = Some t'']: the combined
+                     walk from [p] jumps to [f'] (r2 partner), follows the r2
+                     chain to [e], then to [esc] (r1 partner), and continues. *)
+                  admit. }
+                { exact Ht. } }
+              { (* [wire_partner None]: contradicts [H] ([H : None = Some t]) *)
+                discriminate H. } }
+            { (* [e] not r1-bound in sc_N2: [t = e] *)
+              change (Some e = Some t) in H. injection H as Ht. subst t.
+              exists e. split.
+              { (* [comb_resolve (S n' + sc_bb2) p = Some e]: the combined
+                   walk from [p] jumps to [f'] (the r2 partner of [f]), then
+                   follows the r2 chain [f' -> ... -> e], which the [sc_bb2]
+                   budget absorbs. [e] is not r1-wire-bound, so the walk
+                   terminates at [e]. *)
+                assert (Hnb1e : is_wire_bound_pos A Ar a b r1 e = false).
+                { destruct (is_wire_bound_pos A Ar a b r1 e) eqn:Hwb1e.
+                  { apply (wire_bound_implies_bound A Ar a b r1 e) in Hwb1e.
+                    rewrite Hib_e in Hwb1e. discriminate Hwb1e. }
+                  { reflexivity. } }
+                assert (Hcomb_f' : comb_resolve sc_bb2 f' = Some e).
+                { exact (comb_resolve_sim_r2 sc_bb2 f' e Hresf' Hnb1e). }
+                assert (Hcomb_f'2 : comb_resolve (sc_bb2 + n') f' = Some e).
+                { exact (comb_resolve_ext sc_bb2 n' f' e Hcomb_f'). }
+                unfold comb_resolve. cbn. rewrite HfeN_destr. cbn.
+                destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hwb1f.
+                { rewrite (sc_f_not_r1wb f Hwb2) in Hwb1f. discriminate Hwb1f. }
+                destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hwb2f.
+                { rewrite Hwpf. change (comb_resolve (n' + sc_bb2) f' = Some e).
+                  rewrite <- Nat.add_comm. exact Hcomb_f'2. }
+                { discriminate Hwb2. } }
+              { (* [e = rw2'e e]: a [Some] result of [resolve_wire_endpoint]
+                   is never a boundary port, so the rewire is the identity on
+                   [e]. *)
+                assert (Hnb2e : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = false).
+                { exact (resolve_wire_endpoint_Some_not_bound A Ar N c d r2 sc_bb2 f' e Hresf'). }
+                symmetry.
+                exact (rewire_endpoint_not_bound e Hnb2e). } } }
           { (* [f] not r2-wire-bound: [Some e = Some (rw2'e f)] (link kept, rewired) *)
             cbn in HfeN_eq.
             injection HfeN_eq as He. subst e.
