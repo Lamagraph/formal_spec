@@ -15324,25 +15324,6 @@ Section Commutation.
       discriminate H.
   Qed.
 
-  (* [BLOCKED — statement false as written.] The intended "r2-jump collapse"
-     ([comb_resolve (S n) p = comb_resolve n (r2_jump f)]) is FALSE:
-     [comb_resolve] is a *bidirectional* walk along the link/wire graph, so
-     "jump to the r2-terminal [e] and continue from [e]" is not well-defined —
-     continuing from [e] walks *back* toward [p]. Counterexample: [p~f], [f]
-     an r2-bound c-port, [f]'s r2-partner [f'] (d-port), [f'~e] with [e]
-     external. Then [r2_jump f = Some e] and [comb_resolve (S n) p = Some e],
-     but [comb_resolve n e = Some p] (far_endpoint e = f', f' r2-wired -> f,
-     far_endpoint f = p), so the conclusion would need [e = p]. The helper must
-     be restated (or [sc_wl_char] proved directly) — see task #59. *)
-  Local Lemma sc_r2jump_char (n : nat) (p f : port_ref)
-        (Hfe : far_endpoint A N p = Some f)
-        (Hwb : is_wire_bound_pos A Ar c d r2 f = true)
-        (Hterm : r2_jump f <> None)
-        (Hsuf : comb_resolve (S n) p <> None) :
-    exists e, r2_jump f = Some e /\
-      comb_resolve (S n) p = comb_resolve n e.
-  Admitted.
-
   (* A port whose agent is neither [a] nor [b] is not an [r1] boundary port. *)
   Local Lemma not_ab_port_not_r1bound (x : nat) (Hxa : x <> a) (Hxb : x <> b) (p : nat) :
     is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (x, p) = false.
