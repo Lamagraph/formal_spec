@@ -564,6 +564,30 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     in_flight_alloc s = false -> in_flight_free s = false ->
       step s None None = s.
 
+  (** **alloc_result_quiescent.** The **pure-core result state** of an
+      allocation is **quiescent**: after [alloc s n] completes, no request is
+      in flight on either port ([in_flight_alloc] and [in_flight_free] are both
+      [false] in [fst (alloc s n)]). This pins [corr_alloc]'s handling cycle to
+      a **quiescent** cycle (one step after the response first becomes
+      observable), which the composite endpoint proofs rely on to distinguish
+      the handling cycle from the first-observable cycle. *)
+  Parameter alloc_result_quiescent : forall (s : t) (n : nat),
+    in_flight_alloc (fst (alloc s n)) = false /\
+    in_flight_free (fst (alloc s n)) = false.
+
+  (** **quiescent_no_response.** A **quiescent** allocator (no request in
+      flight on either port) does not produce an alloc response to a newly
+      presented request: [alloc_out s (Some n) None = None] at the quiescent
+      state [s]. Intuitively, a response is only produced for a request that is
+      already in flight, and a quiescent state has no request in flight — the
+      request takes at least one cycle to be handled. This pins the first
+      observable cycle of a held-request trajectory to be at least 1 (the
+      response is not observable at the quiescent entry), which the composite
+      endpoint proofs rely on. *)
+  Parameter quiescent_no_response : forall (s : t) (n : nat),
+    in_flight_alloc s = false -> in_flight_free s = false ->
+      alloc_out s (Some n) None = None.
+
   (**************************************************************************)
   (** ** The joint-port laws (F) *)
 
@@ -614,23 +638,29 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
 
   (** **alloc_state_stable_after_handling.** On a **held-request** trajectory
       (the alloc request [n] held on the alloc port, the free port idle, across
-      [k] then [m] cycles, [k <= m]), the allocator **state**, **once the
+      [k] then [m] cycles, [S k <= m]), the allocator **state**, **once the
       response is produced**, is **stable** — the same state at every later
       cycle: if the response is [Some _] at cycle [k], the state at cycle [m]
-      equals the state at cycle [k]. This is the state-tracking companion to
-      [stable_alloc] (which stabilizes the response). Combined with
-      [corr_alloc] (which pins the state to [fst (alloc s n)] at the
-      **handling** cycle [k]), this ensures the state is correct at **every**
-      cycle where the response is available, not just at [k]. Needed by the
-      composite [unit_progress] proof: the CtlAlloc2 entry state is at a
-      **later** cycle than the handling cycle, and the proof needs the state at
-      the entry to equal the pure-core result state [fst (alloc s n)]. *)
+      equals the state at cycle [S k], the **quiescent post-handling** state.
+      The stabilization starts one step *after* [k], not at [k]: the in-flight
+      window is still open at [k] (it stays open through the handling cycle,
+      per [in_flight_alloc_held]) and clears on the step [k -> S k] (per the
+      3rd conjunct of [in_flight_alloc_consistent]), so [s k] and [s (S k)]
+      differ exactly in the in-flight flag and the state is stable from [S k]
+      onward. This is the state-tracking companion to [stable_alloc] (which
+      stabilizes the response). Combined with [corr_alloc] (which pins the
+      state to [fst (alloc s n)] at the **handling** cycle), this ensures the
+      state is correct at **every** cycle from the post-handling cycle
+      onward. Needed by the composite [unit_progress] proof: the CtlAlloc2
+      entry state is at a **later** cycle than the post-handling cycle, and
+      the proof needs the state at the entry to equal the pure-core result
+      state [fst (alloc s n)]. *)
   Parameter alloc_state_stable_after_handling :
     forall (s : t) (n : nat),
-    forall (k m : nat), k <= m ->
+    forall (k m : nat), S k <= m ->
     match alloc_out (iter (fun s' => step s' (Some n) None) k s) (Some n) None with
     | Some _ => iter (fun s' => step s' (Some n) None) m s =
-                iter (fun s' => step s' (Some n) None) k s
+                iter (fun s' => step s' (Some n) None) (S k) s
     | None => True
     end.
 
