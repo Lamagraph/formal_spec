@@ -9031,8 +9031,146 @@ End MakeController.
         Ctrl.cu_proto (iter step n s) =
           Ctrl.PLFree (Ctrl.init_free_proto (iter step n s)).
     Proof.
-      admit.
-    Admitted.
+      intros Hctl Hproto Hpd.
+      (* Processor.progress: done becomes true within CB_P cycles. *)
+      pose proof (Processor.progress (Ctrl.cu_proc s) Hpd) as Hprog.
+      destruct Hprog as [n0 [Hn0le Hn0]].
+      (* P j = the processor's done window at processor step j. *)
+      set (P := fun j : nat => Processor.done (iter Processor.step j (Ctrl.cu_proc s))).
+      assert (H0 : P 0 = false).
+      { unfold P. cbn. exact Hpd. }
+      assert (Hpn0 : P n0 = true).
+      { unfold P. exact Hn0. }
+      (* P is monotone (done_sticky). *)
+      assert (Hmono : forall k, P k = true -> P (S k) = true).
+      { intros k Hpk.
+        pose proof (Processor.done_sticky (iter Processor.step k (Ctrl.cu_proc s)) Hpk) as Hst.
+        unfold P.
+        assert (Hiter : Processor.done (iter Processor.step (S k) (Ctrl.cu_proc s))
+                     = Processor.done (Processor.step (iter Processor.step k (Ctrl.cu_proc s)))).
+        { assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+            iter f (S n') a = iter f n' (f a)).
+          { intros. reflexivity. }
+          assert (iter_comm : forall (A : Type) (g : A -> A) (kk : nat) (a : A),
+            iter g kk (g a) = g (iter g kk a)).
+          { intros A g kk a.
+            revert a. induction kk; intros a; cbn; auto. }
+          rewrite (iter_S _ Processor.step k (Ctrl.cu_proc s)).
+          rewrite (iter_comm _ Processor.step k (Ctrl.cu_proc s)).
+          reflexivity. }
+        rewrite Hiter.
+        exact Hst. }
+      pose proof (first_true P n0 Hmono H0 Hpn0) as Hfirst.
+      destruct Hfirst as [m [Hm [Hpm Hj]]].
+      (* m > 0: P m = true and P 0 = false. *)
+      assert (Hmneq0 : m <> 0).
+      { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
+      assert (Hmpos : 0 < m). { lia. }
+      (* Stay: controller in CtlApply for all steps <= m - 1. *)
+      assert (Hdone_false : forall j, j <= m - 1 -> Processor.done (iter Processor.step j (Ctrl.cu_proc s)) = false).
+      { intros j Hjle.
+        assert (Hjlt : j < m). { lia. }
+        pose proof (Hj j Hjlt) as HjP.
+        unfold P in HjP.
+        exact HjP. }
+      pose proof (apply_stay_when_notdone s (m - 1) Hctl Hproto Hdone_false) as Hstay.
+      (* Stay property: forall k, k < m -> cu_ctl (iter step k s) = CtlApply. *)
+      assert (Hstay_lt : forall k, k < m -> Ctrl.cu_ctl (iter step k s) = CtlApply).
+      { intros k Hk.
+        assert (Hkle : k <= m - 1). { lia. }
+        pose proof (Hstay k Hkle) as Hsk.
+        exact (proj1 Hsk). }
+      (* At step m - 1: the controller is CtlApply and proto is PLNone. *)
+      assert (Hm1le : m - 1 <= m - 1). { lia. }
+      pose proof (Hstay (m - 1) Hm1le) as Hstay_m1.
+      destruct Hstay_m1 as [Hctl_m1 Hproto_m1].
+      (* st = the state just before the transition. *)
+      set (st := iter step (m - 1) s).
+      (* cu_drive st is still in CtlApply. *)
+      assert (Hdrive : Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlApply).
+      { change (Ctrl.cu_ctl (Ctrl.cu_drive st))
+        with (Ctrl.cu_ctl (Ctrl.cu_drive (iter step (m - 1) s))).
+        unfold Ctrl.cu_drive.
+        rewrite Hctl_m1, Hproto_m1.
+        cbn. reflexivity. }
+      (* The processor is done at the driven state. *)
+      assert (Hdone_true : Ctrl.ctl_apply_done (Ctrl.cu_drive st) = true).
+      { unfold Ctrl.ctl_apply_done.
+        assert (Hred_drive : Ctrl.cu_proc (Ctrl.cu_drive st)
+                           = Processor.step (Ctrl.cu_proc st)).
+        { change (Ctrl.cu_proc (Ctrl.cu_drive st))
+          with (Ctrl.cu_proc (Ctrl.cu_drive (iter step (m - 1) s))).
+          change (Processor.step (Ctrl.cu_proc st))
+          with (Processor.step (Ctrl.cu_proc (iter step (m - 1) s))).
+          unfold Ctrl.cu_drive.
+          rewrite Hctl_m1, Hproto_m1.
+          cbn. reflexivity. }
+        rewrite Hred_drive.
+        pose proof (apply_bridge s (m - 1) Hctl Hproto
+                   (fun j Hj => proj1 (Hstay j Hj))) as Hbr.
+        change (Processor.done (Processor.step (Ctrl.cu_proc st)))
+        with (Processor.done (Processor.step (Ctrl.cu_proc (iter step (m - 1) s)))).
+        rewrite Hbr.
+        assert (HstepS : Processor.step (iter Processor.step (m - 1) (Ctrl.cu_proc s))
+                      = iter Processor.step m (Ctrl.cu_proc s)).
+        { assert (HmS : m = S (m - 1)). { lia. }
+          assert (Hrhs : iter Processor.step m (Ctrl.cu_proc s)
+                       = iter Processor.step (S (m - 1)) (Ctrl.cu_proc s)).
+          { rewrite HmS at 1. reflexivity. }
+          rewrite Hrhs.
+          cbn.
+          assert (iter_comm : forall (A : Type) (g : A -> A) (kk : nat) (a : A),
+            iter g kk (g a) = g (iter g kk a)).
+          { intros A g kk a.
+            revert a. induction kk; intros a; cbn; auto. }
+          rewrite (iter_comm _ Processor.step (m - 1) (Ctrl.cu_proc s)).
+          reflexivity. }
+        rewrite HstepS.
+        unfold P in Hpm.
+        exact Hpm. }
+      (* iter step m s = step st (m = S (m-1), by iter_S + iter_comm). *)
+      assert (Hmstep : iter step m s = step st).
+      { assert (HmS : m = S (m - 1)). { lia. }
+        rewrite HmS.
+        assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+          iter f (S n') a = iter f n' (f a)).
+        { intros. reflexivity. }
+        assert (iter_comm : forall (A : Type) (g : A -> A) (kk : nat) (a : A),
+          iter g kk (g a) = g (iter g kk a)).
+        { intros A g kk a.
+          revert a. induction kk; intros a; cbn; auto. }
+        rewrite (iter_S _ step (m - 1) s).
+        rewrite (iter_comm _ step (m - 1) s).
+        reflexivity. }
+      exists m.
+      (* 0 < m. *)
+      constructor.
+      exact Hmpos.
+      (* Stay property. *)
+      constructor.
+      exact Hstay_lt.
+      (* cu_ctl (iter step m s) = CtlFree1. *)
+      constructor.
+      rewrite Hmstep.
+      rewrite (step_ctl st).
+      unfold Ctrl.ctl_next_phase.
+      rewrite Hdrive.
+      cbn.
+      rewrite Hdone_true.
+      cbn.
+      reflexivity.
+      (* cu_proto (iter step m s) = PLFree (init_free_proto (iter step m s)). *)
+      rewrite Hmstep.
+      rewrite (step_apply_eval st Hdrive).
+      rewrite Hdone_true.
+      cbn.
+      (* LHS = PLFree (init_free_proto (cu_drive st)).
+         RHS = PLFree (init_free_proto (step st)).
+         Unfold step st to mkCuState ... and reduce. *)
+      unfold step.
+      cbn.
+      reflexivity.
+    Qed.
 
     (** [alloc1_stay_when_waiting1]: while the alloc protocol's aux state stays
         at [Waiting1] (progress < 1, i.e. [pa_is_waiting2 = false]) along the
