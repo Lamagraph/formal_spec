@@ -17833,7 +17833,10 @@ Section Commutation.
 
   (* Splicing [r1] then [r2] is isomorphic to splicing [r2] then [r1]: the
      witnessing renaming is [comm_map] on the surviving ids, and the link
-     correspondence is [canon_rename] (the [ni_links] field). *)
+     correspondence is [canon_rename] (the [ni_links] field). Note: this is
+     currently established modulo the admitted [sc_wl_block] (the wire-link
+     permutation), whose admit is being discharged in S4 (see
+     tasks/detailed_plan.md). *)
   Definition step_commuting : net_iso A Ar sc_N12 sc_N21 :=
     mkNetIso (comm_map sc_M sc_M1 sc_M2) sc_ni_agents sc_ni_inj sc_ni_links.
 
@@ -20127,7 +20130,7 @@ Proof.
 Qed.
 
 (**************************************************************************)
-(** ** Confluence (descoped — S4) *)
+(** ** Confluence (in progress — S4) *)
 
 (** The confluence development — the one-step diamond ([step_commuting]) and
     its consequences ([diamond], [confluence], [nf_unique]) together with their
@@ -20135,10 +20138,13 @@ Qed.
     [raw_splice_pres_agent], [active_pairs_trichotomy], [step_star_pres_wf],
     [star_iso_source], [step_star_iso_trans], [atmost1_to_star_iso],
     [star_to_star_iso], [iso_to_star_iso], [step_star_peak],
-    [star_from_nf_is_refl]) — is descoped. The one-step commutation is FALSE
-    when the two rules' wires interact: per-connection wire materialization does
-    not resolve the wire graph transitively, so the two double-splices can have
-    different link counts and are not isomorphic. See the "S3 block" in
-    tasks/detailed_plan.md for the verified counterexample and the options
-    (fix the model / restrict the domain / descope). Confluence is
-    re-established in S4 once the model is fixed or the domain restricted. *)
+    [star_from_nf_is_refl]) — is being re-established in S4 on the fixed
+    model. The model defect that previously made the one-step commutation
+    FALSE — per-connection wire materialization did not resolve the wire graph
+    transitively, so the two double-splices could have different link counts
+    and were not isomorphic — was fixed in S3: wire materialization now
+    resolves the wire graph transitively (connected components across both
+    rules' connections) via [resolve_wire_endpoint] in [wire_link], so the
+    one-step commutation now holds. See the "S3 block" in
+    tasks/detailed_plan.md for the verified counterexample and the resolved
+    decision (option (a): fix the model, implemented in S3). *)
