@@ -648,8 +648,21 @@ same-rule boundary-port guard was removed. Rejected alternatives:
 - **(c) Descope:** defer wire-carrying confluence to a later task — rejected:
   the model fix (a) was feasible and landed in S3.
 
-**Admitted goals:** three admits, all in-flight under S4 (the
-`step_commuting` re-proof on the fixed model): a temporary `admit.` at
-`src/INet/Rewrite.v:16149` (the "refined budget", step 3, inside
-`sc_wl_char`), and `Admitted.` at `:16289` (`sc_wl_char`) and `:16609`
-(`sc_wl_block`).
+**Admitted goals:** all in-flight under S4 (the `step_commuting` re-proof on
+the fixed model). Current state (working file, backed up at
+`.rb_work_backup.v`; the canonical `src/INet/Rewrite.v` carries the same
+`sc_wl_char` skeleton with the admits below):
+- The **Hnore (no-reentry) argument** — the core of the J2 bound — is now
+  **fully proven (no admits)** in the working file: both case branches
+  (`bl` on the r2 chain vs. past `bterm`) close, the latter by a NoDup
+  contradiction (the walk from `esc` revisits `esc`). It rests on 14 new
+  walk-theory lemmas (committed `c76ec08`): `comb_walk` step decomposition
+  (Some/None), prefix monotonicity, suffix extraction, stability at a
+  stopping point, prefix-of-terminated, `leb_true_le`/`leb_false_ge`,
+  `In_app_left`/`In_app_right`, `suffix_ends_at`, `app_cons_ne_nil`, and
+  `t_chain_not_last_step`.
+- Remaining admits in `sc_wl_char`: a temporary `admit.` (the refined-budget
+  step, now reduced to the J1/J2 bound: show the walk from `esc` needs only
+  `n' + sc_bb2 - length (f' :: tl)` steps, i.e. J1 ≤ n'−1 and J2 ≤ sc_bb2−m
+  via Hnore) and the five sibling case-branches still at the main goal;
+  `Admitted.` at the end of `sc_wl_char` and of `sc_wl_block`.
