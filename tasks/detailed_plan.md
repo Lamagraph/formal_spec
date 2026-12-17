@@ -677,17 +677,22 @@ the fixed model). Current state (working file, backed up at
   is the remaining crux: the combined walk's r1 transitions must be bounded by
   the pure-r1 walk's, which needs a coupled argument (the r1 wires are
   unchanged by the r2 splice, but the combined walk may take r2 detours).
-- **Ltac2 composite tactics:** built (`/tmp/opencode/ltac2_tactics.v`, 12
-  tactics) and documented (`docs/ltac2.md`). The `lia`/plugin unbinding is
-  **root-caused and solved** (investigation subagent): after
-  `From Ltac2 Require Import Ltac2`, the proof-mode parser resolves bare
-  identifiers through the Ltac2 table and does NOT fall back to Ltac1 `Tactic
-  Notation`s, so `lia`/`tauto`/`contradiction`/`pose proof … as …`/`replace …
-  with …` break. The verified recipe wraps each in `ltac1:(…)` and re-exposes
-  it under the SAME name (zero call-site changes); it is now baked into
-  `ltac2_tactics.v` §0 and `docs/ltac2.md` §12. **Remaining blocker:** the
-  Ltac2 import also pulls `Datatypes.id` into scope, which shadows local
-  variables named `id` (e.g. `Rewrite.v:557` `induction … as [|(id, lbl) …]`
-  → `Nat.eqb id a` resolves `id` to `Datatypes.id`). Fix = rename the colliding
-  locals (or `Unset`/hide the import); a subagent is handling it. Until then
-  `rb_work.v` uses a pure-Ltac1 fallback so the proof work is not blocked.
+- **Ltac2 composite tactics — FINAL decision: not usable in `Rewrite.v`.**
+  Built (`/tmp/opencode/ltac2_tactics.v`, 12 tactics) and documented
+  (`docs/ltac2.md`). The `lia`/plugin unbinding was root-caused + solved
+  (wrap each in `ltac1:(…)` and re-expose under the same name — `ltac2_tactics.v`
+  §0, `docs/ltac2.md` §12). But a **deeper, non-fixable** blocker remains:
+  Ltac2 proof mode (mandatory for the composite Notations) makes `unfold`
+  unable to resolve **local `set` definitions**, which `Rewrite.v` uses 528×
+  (incl. 54 multi-ref forms). This is a Rocq 9.3 Ltac2-mode limitation, not a
+  name collision. **Decision:** keep `Rewrite.v`/`rb_work.v` in Classic mode
+  with the pure-Ltac1 composites (zero parser side-effects); the Ltac2
+  artifacts stay documented for future files that don't rely on
+  `unfold <local set def>`. See `docs/ltac2.md` §12–13 and
+  `/tmp/opencode/ltac2_investigation.md`.
+- **Helper lemmas in `rb_work.v` (compiling, EXIT=0):** `nodup_to_tnodup`,
+  `tnodup_to_nodup` (uses `NoDup_nil`/`NoDup_cons`, capital N — the Stdlib
+  constructor names), and `r2wb_nodup_len_bound`. These make the J2 bound
+  (≤ sc_bb2 − m) directly provable. The file ends with `Show.` and the 7 open
+  goals of `sc_wl_char` (goal 1 = the refined budget `comb_resolve
+  (n' + sc_bb2 - m) esc = Some t''`).
