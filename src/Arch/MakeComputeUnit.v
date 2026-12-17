@@ -12354,9 +12354,29 @@ End MakeController.
     set (s2 := iter step n2 s1).
     assert (Hctl_s2 : Ctrl.cu_ctl s2 = CtlFree2).
     { exact Hctl2. }
-    (* ADMIT 2: well_configured carry-through to the CtlFree2 entry. *)
+    (* Carry-through: well_configured s2 (at the CtlFree2 entry). *)
     assert (Hwc_s2 : well_configured s2).
-    { admit. }
+    {
+      unfold well_configured.
+      rewrite Hctl_s2.
+      simpl.
+      repeat split.
+      - (* PF.Rp.in_flight (cu_alloc s2) = false. *)
+        admit.
+      - (* PF.Rp.in_flight (PF.Rp.step (cu_alloc s2) None) = false. *)
+        admit.
+      - (* exists conjunct. *)
+        exists frst0'.
+        exists t.
+        change (Ctrl.cu_proto s2) with (Ctrl.cu_proto (iter step n2 s1)).
+        assert (Hc1 : Ctrl.cu_proto (iter step n2 s1) = Ctrl.PLFree frst0').
+        { exact Hproto2. }
+        assert (Hc2 : pf_aux frst0' = FreePending2 t).
+        { exact Haux2. }
+        assert (Hc3 : fst (fst frst0') = Ctrl.PF.CheckReady).
+        { exact Hphase2. }
+        exact (conj Hc1 (conj Hc2 Hc3)).
+    }
     (* free2_progress: CtlFree2 -> CtlSave. *)
     pose proof (free2_progress s2 frst0' t Hwc_s2 Hctl_s2 Hproto2 Haux2 Hphase2) as Hf2.
     destruct Hf2 as [n3 [Hn3 Hctl3]].
