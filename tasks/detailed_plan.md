@@ -671,12 +671,21 @@ the fixed model). Current state (working file, backed up at
   `nodup_to_tnodup` / `tnodup_to_nodup` (bridges between Stdlib `NoDup` and the
   inductive `t_nodup`) and `r2wb_nodup_len_bound` (a `NoDup` list of
   r2-wire-bound `c d` ports has length ≤ `sc_bb2`, by the distinct-position
-  argument of `t_chain_terminating_len_bound`). This makes the **J2 bound**
-  (J2 ≤ sc_bb2−m, via Hnore + `r2wb_nodup_len_bound`) directly provable. The
-  **J1 bound** (J1 ≤ n'−1, from the IH `resolve … sc_N2 a b r1 n' esc = Some t`)
-  is the remaining crux: the combined walk's r1 transitions must be bounded by
-  the pure-r1 walk's, which needs a coupled argument (the r1 wires are
-  unchanged by the r2 splice, but the combined walk may take r2 detours).
+   argument of `t_chain_terminating_len_bound`).
+   - **J2 bound — NOW PROVEN (working file, no admit):** with
+     `cdW := filter (r2-wire-bound) W` (the r2-step landings in the esc-walk),
+     `NoDup_filter` + `Hnore` (disjoint from `f' :: tl`) + `NoDup_app` +
+     `r2wb_nodup_len_bound` on `cdW ++ (f' :: tl`) give `length cdW + m ≤ sc_bb2`,
+     i.e. **`HcdW_len : length cdW ≤ sc_bb2 - m`** (= J2 ≤ sc_bb2−m), closed by `lia`.
+   - **J1 bound — THE REMAINING CRUX (open):** need `length abW ≤ n' + 1` where
+     `abW := filter (r1-wire-bound) W` (esc + r1-step landings; `length abW = 1 + J1`),
+     i.e. J1 ≤ n'. The naive "J1 = pure-r1 steps" argument FAILS: the esc-walk may
+     take r2 detours landing on NEW a/b ports, giving r1 steps beyond the pure-r1
+     walk from `esc` (the IH `resolve … r1 n' esc = Some t` bounds only the FIRST
+     r1-run, up to the first r2-bound far endpoint). A coupled bound is needed.
+     Open structural question: can the esc-walk have multiple r1-runs separated by
+     r2-runs? If so, the refined budget `n' + sc_bb2 - m` may be too small and the
+     budget in `comb_resolve_r2chain_step` needs revisiting.
 - **Ltac2 composite tactics — FINAL decision: not usable in `Rewrite.v`.**
   Built (`/tmp/opencode/ltac2_tactics.v`, 12 tactics) and documented
   (`docs/ltac2.md`). The `lia`/plugin unbinding was root-caused + solved
