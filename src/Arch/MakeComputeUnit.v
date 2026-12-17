@@ -9014,6 +9014,26 @@ End MakeController.
        reflexivity.
    Qed.
 
+    (** [apply_to_free1]: from [CtlApply] (with the processor not done), the
+        machine reaches [CtlFree1] at some step n > 0. Provides the **stay
+        property** (controller in [CtlApply] for all k < n), the **controller
+        transition** (to [CtlFree1] at step n), and the **proto transition**
+        (to [PLFree (init_free_proto ...)] at step n). This is the reusable
+        core of the CtlApply -> CtlFree1 transition, extracted from
+        [apply_progress]. *)
+    Lemma apply_to_free1 (s : t) :
+      Ctrl.cu_ctl s = CtlApply ->
+      Ctrl.cu_proto s = Ctrl.PLNone ->
+      Processor.done (Ctrl.cu_proc s) = false ->
+      exists n, 0 < n /\
+        (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlApply) /\
+        Ctrl.cu_ctl (iter step n s) = CtlFree1 /\
+        Ctrl.cu_proto (iter step n s) =
+          Ctrl.PLFree (Ctrl.init_free_proto (iter step n s)).
+    Proof.
+      admit.
+    Admitted.
+
     (** [alloc1_stay_when_waiting1]: while the alloc protocol's aux state stays
         at [Waiting1] (progress < 1, i.e. [pa_is_waiting2 = false]) along the
         [alloc_traj] trajectory (from the entry joint state [ast], live
