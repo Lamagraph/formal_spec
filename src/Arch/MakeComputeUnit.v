@@ -12443,9 +12443,19 @@ End MakeController.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hpa [Hproc [Hpf [Hpf2 Hproto]]]].
-    (* apply_progress: CtlApply -> CtlFree1. *)
+    (* apply_progress: CtlApply -> CtlFree1 (with bound). *)
     pose proof (apply_progress s Hwc_orig Hctl Hproto) as Hap.
     destruct Hap as [n1 [Hn1 Hctl1]].
+    (* apply_to_free1: CtlApply -> CtlFree1 (with stay property + proto transition). *)
+    pose proof (apply_to_free1 s Hctl Hproto Hproc) as Hatf.
+    destruct Hatf as [n1' Hrest_atf].
+    destruct Hrest_atf as [Hn1pos Hrest_atf2].
+    destruct Hrest_atf2 as [Hstay Hrest_atf3].
+    destruct Hrest_atf3 as [Hctl1' Hproto_atf].
+    (* n1 = n1' (both are the first step at which the controller becomes CtlFree1). *)
+    assert (Hn1eq : n1 = n1').
+    { admit. }
+    subst n1'.
     (* s1 = iter step n1 s is the CtlFree1 entry. *)
     set (s1 := iter step n1 s).
     assert (Hctl_s1 : Ctrl.cu_ctl s1 = CtlFree1).
@@ -12459,7 +12469,7 @@ End MakeController.
       (* The allocator is not driven during CtlApply (cu_drive only steps
           the processor). So cu_alloc s1 = cu_alloc s. *)
       assert (Halloc_unchanged : Ctrl.cu_alloc s1 = Ctrl.cu_alloc s).
-      { admit. }
+      { exact (apply_alloc_invariant_lt s n1 Hctl Hstay). }
       repeat split.
       - (* PA.Rp.in_flight (cu_alloc s1) = false. *)
         rewrite Halloc_unchanged.
@@ -12471,7 +12481,7 @@ End MakeController.
         rewrite Halloc_unchanged.
         exact Hpf2.
       - (* cu_proto s1 = PLFree (init_free_proto s1). *)
-        admit.
+        exact Hproto_atf.
     }
     (* Keep a copy of Hwc_s1 for free1_progress. *)
     assert (Hwc_s1_orig : well_configured s1).
