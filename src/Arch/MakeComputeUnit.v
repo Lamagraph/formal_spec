@@ -12310,9 +12310,29 @@ End MakeController.
     set (s1 := iter step n1 s).
     assert (Hctl_s1 : Ctrl.cu_ctl s1 = CtlFree1).
     { exact Hctl1. }
-    (* ADMIT 1: well_configured carry-through to the CtlFree1 entry. *)
+    (* Carry-through: well_configured s1 (at the CtlFree1 entry). *)
     assert (Hwc_s1 : well_configured s1).
-    { admit. }
+    {
+      unfold well_configured.
+      rewrite Hctl_s1.
+      simpl.
+      (* The allocator is not driven during CtlApply (cu_drive only steps
+          the processor). So cu_alloc s1 = cu_alloc s. *)
+      assert (Halloc_unchanged : Ctrl.cu_alloc s1 = Ctrl.cu_alloc s).
+      { admit. }
+      repeat split.
+      - (* PA.Rp.in_flight (cu_alloc s1) = false. *)
+        rewrite Halloc_unchanged.
+        exact Hpa.
+      - (* PF.Rp.in_flight (cu_alloc s1) = false. *)
+        rewrite Halloc_unchanged.
+        exact Hpf.
+      - (* PF.Rp.in_flight (PF.Rp.step (cu_alloc s1) None) = false. *)
+        rewrite Halloc_unchanged.
+        exact Hpf2.
+      - (* cu_proto s1 = PLFree (init_free_proto s1). *)
+        admit.
+    }
     (* Keep a copy of Hwc_s1 for free1_progress. *)
     assert (Hwc_s1_orig : well_configured s1).
     { exact Hwc_s1. }
