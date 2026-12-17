@@ -13465,9 +13465,88 @@ End MakeController.
     set (s1 := iter step n1 s).
     assert (Hctl_s1 : Ctrl.cu_ctl s1 = CtlFree2).
     { exact Hctl1. }
+    (* Machine-level stay: the machine stays in CtlFree1 for every step k < n1.
+       From the "first pending2" fact (Hfirst_pend2) + free1_stay_when_pending. *)
+    assert (Hstay_s : forall k, k < n1 -> Ctrl.cu_ctl (iter step k s) = CtlFree1).
+    {
+      assert (Haux_false : forall j, j <= n1 - 1 ->
+                 pf_is_pending2 (fst (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) j)) = false).
+      { intros j Hjle.
+        assert (Hjlt : j < n1). { lia. }
+        exact (Hfirst_pend2 j Hjlt). }
+      pose proof (free1_stay_when_pending s (Ctrl.init_free_proto s) (n1 - 1)
+                 Hctl Hproto Haux_false) as Hstay_le.
+      intros k Hk.
+      assert (Hkle : k <= n1 - 1). { lia. }
+      exact (Hstay_le k Hkle).
+    }
+    (* cu_alloc s1 = snd (free_traj (init_free_proto s) (cu_alloc s) n1).
+       Bridges the machine allocator at the CtlFree2 entry to the trajectory. *)
+    assert (Halloc_s1_traj :
+      Ctrl.cu_alloc s1 = snd (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) n1)).
+    {
+      pose proof (free1_exit_alloc_eq_traj s (Ctrl.init_free_proto s) n1
+                 Hctl Hproto Hstay_s Hn1pos) as Hexit.
+      exact Hexit.
+    }
+    (* Request-held: the free request (free_target s) is held along the
+       trajectory for every step k <= n1 (req_held_along_free_traj). *)
+    pose proof (req_held_along_free_traj s n1 Hfirst_pend2) as Hreq_held.
+    (* in_flight_free (cu_alloc s1) = false: the free port is quiescent at the
+       CtlFree2 entry. Bridges cu_alloc s1 to the trajectory (Halloc_s1_traj),
+       then free_traj_phase_inflight (phase@n1 = CheckReady, so the free port
+       is closed, not in the Wait window). *)
+    assert (Hinflight_s1 : Alloc.in_flight_free (Ctrl.cu_alloc s1) = false).
+    {
+      rewrite Halloc_s1_traj.
+      set (frst0_s := Ctrl.init_free_proto s).
+      set (A0_s := Ctrl.cu_alloc s).
+      change (Alloc.in_flight_free (snd (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) n1)))
+        with (Alloc.in_flight_free (snd (free_traj frst0_s A0_s n1))).
+      (* phase@0 = CheckReady (init_free_proto enters at CheckReady). *)
+      assert (Hph0 : fst (fst frst0_s) = Ctrl.PF.CheckReady).
+      { change (frst0_s) with (Ctrl.init_free_proto s).
+        cbn.
+        reflexivity. }
+      (* phase@n1 = CheckReady (the CtlFree2 entry phase, via Hfrst0_eq + Hphase1). *)
+      assert (Hph_n1 : fst (fst (fst (free_traj frst0_s A0_s n1))) = Ctrl.PF.CheckReady).
+      { change (fst (fst (fst (free_traj frst0_s A0_s n1))))
+          with (fst (fst (fst (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) n1)))).
+        rewrite <- Hfrst0_eq.
+        exact Hphase1. }
+      pose proof (free_traj_phase_inflight (Ctrl.free_target s) frst0_s A0_s n1
+                 Hph0 Hpa_q Hpf_q Hreq_held) as Hip.
+      destruct Hip as [_ Hfree_end].
+      rewrite Hph_n1 in Hfree_end.
+      cbn in Hfree_end.
+      exact Hfree_end.
+    }
     (* ADMIT 1: well_configured carry-through to the CtlFree2 entry. *)
     assert (Hwc_s1 : well_configured s1).
-    { admit. }
+    {
+      unfold well_configured.
+      rewrite Hctl_s1.
+      simpl.
+      repeat split.
+      - (* PF.Rp.in_flight (cu_alloc s1) = false. *)
+        change (Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s1)) with (Alloc.in_flight_free (Ctrl.cu_alloc s1)).
+        exact Hinflight_s1.
+      - (* PF.Rp.in_flight (PF.Rp.step (cu_alloc s1) None) = false. *)
+        change (Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s1) None))
+          with (Alloc.in_flight_free (Alloc.step (Ctrl.cu_alloc s1) None None)).
+        exact (Alloc.idle_free_preserves_quiescence (Ctrl.cu_alloc s1) None Hinflight_s1).
+      - (* exists conjunct. *)
+        exists frst0'.
+        exists t.
+        change (Ctrl.cu_proto s1) with (Ctrl.cu_proto (iter step n1 s)).
+        assert (Hc1 : Ctrl.cu_proto (iter step n1 s) = Ctrl.PLFree frst0').
+        { exact Hproto1. }
+        assert (Hc2 : pf_aux frst0' = FreePending2 t).
+        { exact Haux1. }
+        assert (Hc3 : fst (fst frst0') = Ctrl.PF.CheckReady).
+        { exact Hphase1. }
+        exact (conj Hc1 (conj Hc2 Hc3)).
+    }
     (* free2_progress: CtlFree2 -> CtlSave. *)
     pose proof (free2_progress s1 frst0' t Hwc_s1 Hctl_s1 Hproto1 Haux1 Hphase1) as Hf2.
     destruct Hf2 as [n2 [Hn2 Hctl2]].
@@ -13519,9 +13598,24 @@ End MakeController.
         Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s1) None) (Some (0, 0))
         <= Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s1) (Some (0, 0))).
       { exact (Alloc.cycle_bound_step_mono (Ctrl.cu_alloc s1) None None None (Some (0, 0))). }
-      (* T1 <= X: requires free1_bridge stay property (separate sub-proof). *)
+      (* cu_alloc s1 = snd (free_traj (init_free_proto s) (cu_alloc s) n1)
+         (Halloc_s1_traj); the trajectory's cycle_bound decreases to cu_alloc s
+         (= A0), then the alloc chain A0 <= A1 <= A2 = X. *)
+      assert (Hcb_dec :
+        Ctrl.PF.Rp.cycle_bound (snd (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) n1)) (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s) (Some (0, 0))).
+      { exact (free_traj_cb_decreasing (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) n1 (Some (0, 0))). }
       assert (HT1 : T1 <= X).
-      { admit. }
+      { unfold T1.
+        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s1) (Some (0, 0))).
+        - exact Hstep_mono1.
+        - rewrite Halloc_s1_traj.
+          apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s) (Some (0, 0))).
+          + exact Hcb_dec.
+          + change (Ctrl.cu_alloc s) with A0.
+            apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+            * exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)).
+            * exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
       (* n1 + n2 + 1 <= T0 + T1 + 7, from Hn1 (n1 <= T0 + 3) and Hn2 (n2 <= T1 + 3). *)
       change (Ctrl.cu_alloc s) with A0 in Hn1.
       assert (Hbound : n1 + n2 + 1 <= T0 + T1 + 7).
@@ -13586,6 +13680,6 @@ End MakeController.
         rewrite Hstep_s2 in Hctl_eq.
         rewrite Hsave in Hctl_eq.
         discriminate Hctl_eq.
-  Admitted.
+  Qed.
 
 End MakeComputeUnit.
