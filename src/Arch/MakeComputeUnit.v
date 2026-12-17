@@ -12459,6 +12459,21 @@ End MakeController.
       exact Halloc'.
   Qed.
 
+  (** [free1_exit_alloc_eq_traj]: the allocator at the [n]-th step from a
+      [CtlFree1] entry (where the controller stays in [CtlFree1] for steps
+      [0..n-1]) equals the allocator in the [free_traj] trajectory at step [n].
+      Bridges the [cu_step] trajectory to the [free_traj] trajectory at the
+      exit point (the [CtlFree2] entry). *)
+  Lemma free1_exit_alloc_eq_traj (s : t) (frst0 : Ctrl.PF.state) (n : nat) :
+    Ctrl.cu_ctl s = CtlFree1 ->
+    Ctrl.cu_proto s = Ctrl.PLFree frst0 ->
+    (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlFree1) ->
+    0 < n ->
+    Ctrl.cu_alloc (iter step n s) = snd (free_traj frst0 (Ctrl.cu_alloc s) n).
+  Proof.
+    admit.
+  Admitted.
+
   (** [unit_progress_CtlApply]: from [CtlApply], the machine reaches [CtlIdle]
       (one completed reduction) within [global_cycle_bound s] cycles. Chains
       [apply_to_free1] (to [CtlFree1]) + [free1_progress] (to [CtlFree2]) +
