@@ -12471,8 +12471,67 @@ End MakeController.
     0 < n ->
     Ctrl.cu_alloc (iter step n s) = snd (free_traj frst0 (Ctrl.cu_alloc s) n).
   Proof.
-    admit.
-  Admitted.
+    intros Hctl Hproto Hstay Hnpos.
+    assert (Hstay_le : forall k, k <= n - 1 -> Ctrl.cu_ctl (iter step k s) = CtlFree1).
+    { intros k Hk.
+      assert (Hklt : k < n). { lia. }
+      exact (Hstay k Hklt). }
+    pose proof (free1_bridge s frst0 (n - 1) Hctl Hproto Hstay_le) as Hbridge.
+    repeat (rewrite let_pair_eq in Hbridge).
+    cbn in Hbridge.
+    destruct Hbridge as [Hproto_mid Halloc_mid].
+    assert (Hadd : S (n - 1) = n). { lia. }
+    assert (Hsn_step : iter step n s = step (iter step (n - 1) s)).
+    { assert (Hlhs : iter step n s = iter step (S (n - 1)) s).
+      { f_equal. symmetry. exact Hadd. }
+      rewrite Hlhs.
+      rewrite (iter_S _ step (n - 1) s).
+      rewrite (iter_comm _ step (n - 1) s).
+      reflexivity. }
+    rewrite Hsn_step.
+    assert (Hctl_sm : Ctrl.cu_ctl (iter step (n - 1) s) = CtlFree1).
+    { exact (Hstay_le (n - 1) (le_n (n - 1))). }
+    (* [cu_alloc (step st)] = [cu_alloc (cu_drive st)]: in every branch of
+       [cu_step] the [cu_alloc] field is [cu_alloc (cu_drive st)]. Evaluated
+       via [step_free1_eval] (robust: avoids the fragile [step]/[cu_step]
+       unfold + let-zeta in this goal). *)
+    assert (Halloc_step : Ctrl.cu_alloc (step (iter step (n - 1) s)) =
+                         Ctrl.cu_alloc (Ctrl.cu_drive (iter step (n - 1) s))).
+    { assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step (n - 1) s)) = CtlFree1).
+      { unfold Ctrl.cu_drive.
+        rewrite Hctl_sm.
+        rewrite Hproto_mid.
+        cbn.
+        repeat (rewrite let_pair_eq).
+        cbn.
+        reflexivity. }
+      rewrite (step_free1_eval (iter step (n - 1) s) Hph).
+      destruct (Ctrl.ctl_free1_done (Ctrl.cu_drive (iter step (n - 1) s))).
+      - simpl. reflexivity.
+      - reflexivity. }
+    rewrite Halloc_step.
+    unfold Ctrl.cu_drive.
+    rewrite Hctl_sm.
+    rewrite Hproto_mid.
+    cbn.
+    repeat (rewrite let_pair_eq).
+    cbn.
+    rewrite Halloc_mid.
+    (* Bridge via [snd (F (S (n-1)))], where [F k := free_traj frst0 (cu_alloc s) k]:
+       LHS = snd (F (S (n-1))) by [free_traj_S] + [PF.Rp.step]; and
+       snd (F (S (n-1))) = snd (F n) by [Hadd : S (n-1) = n]. *)
+    transitivity (snd (free_traj frst0 (Ctrl.cu_alloc s) (S (n - 1)))).
+    - (* LHS = snd (F (S (n-1))): expand the RHS via [free_traj_S]. *)
+      rewrite (free_traj_S frst0 (Ctrl.cu_alloc s) (n - 1)).
+      cbn.
+      repeat (rewrite let_pair_eq).
+      cbn.
+      unfold Ctrl.PF.Rp.step.
+      reflexivity.
+    - (* snd (F (S (n-1))) = snd (F n): by [Hadd]. *)
+      rewrite Hadd.
+      reflexivity.
+  Qed.
 
   (** [unit_progress_CtlApply]: from [CtlApply], the machine reaches [CtlIdle]
       (one completed reduction) within [global_cycle_bound s] cycles. Chains
