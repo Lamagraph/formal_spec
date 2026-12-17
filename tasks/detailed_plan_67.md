@@ -83,12 +83,14 @@ Therefore **S1–S4 and S5a (λ-side normalization theory) are independent** of 
 confluence; **S5b (λ↔IN correspondence + `sem_pres`) and S6 (examples)** require
 `net_NF` uniqueness and are **blocked until #59 S4 is committed**.
 
-**#59 S4 progress (unblocking):** the Hnore (no-reentry) argument — the core of
-the J2 bound in the refined-budget confluence proof — is now fully proven (no
-admits), resting on 14 new walk-theory lemmas (committed `c76ec08`). Remaining:
-the J1/J2 budget bound (show the walk from `esc` needs only
-`n' + sc_bb2 - length (f' :: tl)` steps) plus five sibling case-branches in
-`sc_wl_char`, then `sc_wl_block` and the confluence/unique-NF theorems.
+**#59 S4 progress (unblocking):** in progress — see #59's plan
+(`tasks/detailed_plan.md`, S4 "Admitted goals") for the full detail. Current
+state: the Hnore (no-reentry) argument and the **J2 bound** (`length cdW ≤
+sc_bb2 - m`) are proven (no admits); the **J1 bound is the open crux**, and this
+session found an **off-by-one** in the refined budget (the J1+J2 bounds sum to
+one more than the budget `comb_walk (n' + sc_bb2 - m) esc = W` allows; closing it
+needs a strict inequality, either `|abW| ≤ n'` or `|cdW| ≤ sc_bb2 - m - 1`).
+S5b/S6 remain blocked until S4 is committed.
 
 ## Execution order & subtask mapping
 
