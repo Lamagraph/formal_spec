@@ -263,6 +263,23 @@ subtask, and at review — live in the design-principles family:
   guidance (2026-12-16, verbatim): *"We must not pin concrete encoding-decoding.
   It may be changed. But we can request particular properties that are necessary
   to prove declared compute unit properties."*
+- **Agent size is a placeholder (size 1) for now; real size via `AgentSizeSig`
+  (task #65, follow-up #70).** The number of memory cells to allocate for an agent
+  (`alloc_size`) and to free (`free_target`) is currently a **placeholder** that
+  returns `1` whenever the loader has produced output. In the real hardware the size
+  depends on the agent. The real size is to be supplied by a new abstract component
+  `AgentSizeSig` (a pure tag → size oracle) that the compute unit queries before
+  allocating; the input is the agent's **type tag**, and the tag alone must determine
+  the size. Tracked in #70. *Why (placeholder now):* the size-1 placeholder is
+  *sound* for the S5d-4 guardrail proofs — a well-configured `CtlAlloc2` is only
+  reachable from a well-configured `CtlAlloc1`, whose `well_configured` case forces
+  `alloc_size = 1` — so the current proofs are valid under it, and parameterizing the
+  real size end-to-end (alloc + free, the `ComputeUnitSig` signature,
+  `well_configured`, and the progress/bound lemmas) is a substantial, self-contained
+  design change that deserves its own deliberate subtask rather than a side-effect of
+  unblocking S5d-4. User guidance (2026-12-17, verbatim): *"agent description is just
+  type tag. It muat be anuogh to compute size of agent. Well, let option B for now.
+  Create separated linked issue on AgentSizeSig and move forward with placeholder."*
 
 ## Open questions
 

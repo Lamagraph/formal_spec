@@ -3405,6 +3405,7 @@ End MakeController.
           (exists (ast0 : Ctrl.PA.state) (p : nat * nat),
             Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
             snd (fst ast0) = Waiting2 p /\
+            snd p = 1 /\
             fst (fst ast0) = Ctrl.PA.CheckReady)
       | CtlReduce =>
           Reducer.busy (Ctrl.cu_red s) = true /\
