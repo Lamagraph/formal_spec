@@ -8901,131 +8901,24 @@ End MakeController.
            cbn. reflexivity. }
    Qed.
 
-   (** [reduce_progress]: from a [well_configured] state in [CtlApply]
-       (protocol-local state [PLNone]), the controller reaches [CtlFree1]
-       within [Processor.cycle_bound (cu_proc s)] global cycles. The reducer's
-       [progress] law bounds the [Processor.step] trajectory at which [done]
-       becomes true; [done_sticky] makes that predicate monotone, so
-       [first_true] finds the first such step [m]; the stay lemma keeps the
-       controller in [CtlApply] for all steps < m; at step m the
-       [CtlApply -> CtlFree1] transition fires. Mirrors
-       [reduce_progress]. *)
-   Lemma apply_progress (s : t) :
-     well_configured s ->
-     Ctrl.cu_ctl s = CtlApply ->
-     Ctrl.cu_proto s = Ctrl.PLNone ->
-     exists n,
-       n <= Processor.cycle_bound (Ctrl.cu_proc s)
-       /\ Ctrl.cu_ctl (iter step n s) = CtlFree1.
-   Proof.
-     intros Hwc Hctl Hproto.
-     (* Extract the CtlApply precondition from well_configured:
-        Processor.done (cu_proc s) = false (Hwc itself). *)
-     unfold well_configured in Hwc.
-     cbn in Hwc.
-     rewrite Hctl in Hwc.
-     cbn in Hwc.
-     (* Processor.progress: done becomes true within CB_P cycles. *)
-     destruct Hwc as [Hpa Hrest].
-     destruct Hrest as [Hpd _].
-     pose proof (Processor.progress (Ctrl.cu_proc s) Hpd) as Hprog.
-     destruct Hprog as [n0 [Hn0le Hn0]].
-     (* P j = the processor's done window at processor step j. *)
-     set (P := fun j : nat => Processor.done (iter Processor.step j (Ctrl.cu_proc s))).
-     assert (H0 : P 0 = false).
-     { unfold P. cbn. exact Hpd. }
-     assert (Hpn0 : P n0 = true).
-     { unfold P. exact Hn0. }
-     (* P is monotone (done_sticky). *)
-     assert (Hmono : forall k, P k = true -> P (S k) = true).
-     { intros k Hpk.
-       pose proof (Processor.done_sticky (iter Processor.step k (Ctrl.cu_proc s)) Hpk) as Hst.
-       unfold P.
-       (* Bridge Hst's form to P (S k)'s form (iter_S + iter_comm). *)
-       assert (Hiter : Processor.done (iter Processor.step (S k) (Ctrl.cu_proc s))
-                    = Processor.done (Processor.step (iter Processor.step k (Ctrl.cu_proc s)))).
-       { rewrite (iter_S _ Processor.step k (Ctrl.cu_proc s)).
-         rewrite (iter_comm _ Processor.step k (Ctrl.cu_proc s)).
-         reflexivity. }
-       rewrite Hiter.
-       exact Hst. }
-     pose proof (first_true P n0 Hmono H0 Hpn0) as Hfirst.
-     destruct Hfirst as [m [Hm [Hpm Hj]]].
-     (* m > 0: P m = true and P 0 = false. *)
-     assert (Hmneq0 : m <> 0).
-     { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
-     assert (Hmpos : 0 < m). { lia. }
-     (* Stay: controller in CtlApply for all steps <= m - 1. *)
-     assert (Hdone_false : forall j, j <= m - 1 -> Processor.done (iter Processor.step j (Ctrl.cu_proc s)) = false).
-     { intros j Hjle.
-       assert (Hjlt : j < m). { lia. }
-       pose proof (Hj j Hjlt) as HjP.
-       unfold P in HjP.
-       exact HjP. }
-     pose proof (apply_stay_when_notdone s (m - 1) Hctl Hproto Hdone_false) as Hstay.
-     assert (Hm1le : m - 1 <= m - 1). { lia. }
-     pose proof (Hstay (m - 1) Hm1le) as Hstay_m1.
-     destruct Hstay_m1 as [Hctl_m1 Hproto_m1].
-     (* At step m - 1: the transition fires (P m = true). *)
-     exists m.
-     split.
-     - (* m <= CB_P *)
-       lia.
-     - (* cu_ctl (iter step m s) = CtlFree1 *)
-       assert (Hdrive : Ctrl.cu_ctl (Ctrl.cu_drive (iter step (m - 1) s)) = CtlApply).
-       { unfold Ctrl.cu_drive.
-         rewrite Hctl_m1, Hproto_m1.
-         cbn. reflexivity. }
-       assert (Hdone_true : Ctrl.ctl_apply_done (Ctrl.cu_drive (iter step (m - 1) s)) = true).
-       { unfold Ctrl.ctl_apply_done.
-         assert (Hred_drive : Ctrl.cu_proc (Ctrl.cu_drive (iter step (m - 1) s))
-                            = Processor.step (Ctrl.cu_proc (iter step (m - 1) s))).
-         { unfold Ctrl.cu_drive.
-           rewrite Hctl_m1, Hproto_m1.
-           cbn. reflexivity. }
-         rewrite Hred_drive.
-         pose proof (apply_bridge s (m - 1) Hctl Hproto
-                    (fun j Hj => proj1 (Hstay j Hj))) as Hbr.
-         rewrite Hbr.
-         assert (HstepS : Processor.step (iter Processor.step (m - 1) (Ctrl.cu_proc s))
-                       = iter Processor.step m (Ctrl.cu_proc s)).
-         { assert (HmS : m = S (m - 1)). { lia. }
-           assert (Hrhs : iter Processor.step m (Ctrl.cu_proc s)
-                        = iter Processor.step (S (m - 1)) (Ctrl.cu_proc s)).
-           { rewrite HmS at 1. reflexivity. }
-           rewrite Hrhs.
-           cbn.
-           rewrite (iter_comm _ Processor.step (m - 1) (Ctrl.cu_proc s)).
-           reflexivity. }
-         rewrite HstepS.
-         unfold P in Hpm.
-         exact Hpm. }
-       (* Normalize iter step m s to step (iter step (m-1) s) (m = S (m-1)). *)
-       assert (HmS2 : m = S (m - 1)). { lia. }
-       rewrite HmS2 at 1.
-       rewrite (iter_S _ step (m - 1) s).
-       rewrite (iter_comm _ step (m - 1) s).
-       rewrite (step_ctl (iter step (m - 1) s)).
-       unfold Ctrl.ctl_next_phase.
-       rewrite Hdrive.
-       cbn.
-       rewrite Hdone_true.
-       cbn.
-       reflexivity.
-   Qed.
-
     (** [apply_to_free1]: from [CtlApply] (with the processor not done), the
-        machine reaches [CtlFree1] at some step n > 0. Provides the **stay
-        property** (controller in [CtlApply] for all k < n), the **controller
-        transition** (to [CtlFree1] at step n), and the **proto transition**
-        (to [PLFree (init_free_proto ...)] at step n). This is the reusable
-        core of the CtlApply -> CtlFree1 transition, extracted from
-        [apply_progress]. *)
+        machine reaches [CtlFree1] at some step n > 0, within
+        [Processor.cycle_bound (cu_proc s)] cycles. Provides the **bound**
+        (n <= cycle_bound), the **stay property** (controller in [CtlApply]
+        for all k < n), the **controller transition** (to [CtlFree1] at step
+        n), and the **proto transition** (to [PLFree (init_free_proto ...)]
+        at step n). This is the reusable core of the CtlApply -> CtlFree1
+        transition: the reducer's [progress] law bounds the [Processor.step]
+        trajectory at which [done] becomes true; [done_sticky] makes that
+        predicate monotone, so [first_true] finds the first such step [m];
+        the stay lemma keeps the controller in [CtlApply] for all steps < m;
+        at step m the [CtlApply -> CtlFree1] transition fires. *)
     Lemma apply_to_free1 (s : t) :
       Ctrl.cu_ctl s = CtlApply ->
       Ctrl.cu_proto s = Ctrl.PLNone ->
       Processor.done (Ctrl.cu_proc s) = false ->
       exists n, 0 < n /\
+        n <= Processor.cycle_bound (Ctrl.cu_proc s) /\
         (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlApply) /\
         Ctrl.cu_ctl (iter step n s) = CtlFree1 /\
         Ctrl.cu_proto (iter step n s) =
@@ -9146,6 +9039,11 @@ End MakeController.
       (* 0 < m. *)
       constructor.
       exact Hmpos.
+      (* m <= Processor.cycle_bound (cu_proc s). *)
+      constructor.
+      apply Nat.le_trans with n0.
+      exact Hm.
+      exact Hn0le.
       (* Stay property. *)
       constructor.
       exact Hstay_lt.
@@ -12563,7 +12461,7 @@ End MakeController.
 
   (** [unit_progress_CtlApply]: from [CtlApply], the machine reaches [CtlIdle]
       (one completed reduction) within [global_cycle_bound s] cycles. Chains
-      [apply_progress] (to [CtlFree1]) + [free1_progress] (to [CtlFree2]) +
+      [apply_to_free1] (to [CtlFree1]) + [free1_progress] (to [CtlFree2]) +
       [free2_progress] (to [CtlSave]) + [save_progress] (to [CtlIdle]). *)
   Lemma unit_progress_CtlApply (s : t) :
     well_configured s ->
@@ -12573,27 +12471,18 @@ End MakeController.
               completed_reduction s (iter step n s).
   Proof.
     intros Hwc Hred Hctl.
-    (* Keep a copy of Hwc for apply_progress (which expects well_configured s). *)
-    assert (Hwc_orig : well_configured s).
-    { exact Hwc. }
     (* Extract the conjuncts from well_configured (CtlApply case: 5 conjuncts). *)
     unfold well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hpa [Hproc [Hpf [Hpf2 Hproto]]]].
-    (* apply_progress: CtlApply -> CtlFree1 (with bound). *)
-    pose proof (apply_progress s Hwc_orig Hctl Hproto) as Hap.
-    destruct Hap as [n1 [Hn1 Hctl1]].
-    (* apply_to_free1: CtlApply -> CtlFree1 (with stay property + proto transition). *)
+    (* apply_to_free1: CtlApply -> CtlFree1 (with bound + stay + proto transition). *)
     pose proof (apply_to_free1 s Hctl Hproto Hproc) as Hatf.
-    destruct Hatf as [n1' Hrest_atf].
+    destruct Hatf as [n1 Hrest_atf].
     destruct Hrest_atf as [Hn1pos Hrest_atf2].
-    destruct Hrest_atf2 as [Hstay Hrest_atf3].
-    destruct Hrest_atf3 as [Hctl1' Hproto_atf].
-    (* n1 = n1' (both are the first step at which the controller becomes CtlFree1). *)
-    assert (Hn1eq : n1 = n1').
-    { admit. }
-    subst n1'.
+    destruct Hrest_atf2 as [Hn1 Hrest_atf3].
+    destruct Hrest_atf3 as [Hstay Hrest_atf4].
+    destruct Hrest_atf4 as [Hctl1 Hproto_atf].
     (* s1 = iter step n1 s is the CtlFree1 entry. *)
     set (s1 := iter step n1 s).
     assert (Hctl_s1 : Ctrl.cu_ctl s1 = CtlFree1).
