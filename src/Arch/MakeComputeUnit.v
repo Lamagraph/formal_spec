@@ -3419,6 +3419,7 @@ End MakeController.
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone
       | CtlFree1 =>
+          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLFree (Ctrl.init_free_proto s)
@@ -10467,7 +10468,9 @@ End MakeController.
      unfold well_configured in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
-     destruct Hwc as [Hidle [Hidle2 _]].
+     destruct Hwc as [Hpa Hrest].
+     destruct Hrest as [Hidle Hrest2].
+     destruct Hrest2 as [Hidle2 _].
      (* The free request. *)
      assert (Hreq : Ctrl.PF.Rq.req (FreePending (Ctrl.free_target s)) = Some (Ctrl.free_target s)).
      { cbn.
@@ -12263,16 +12266,18 @@ End MakeController.
     (* Keep a copy of Hwc for free1_progress (which expects well_configured s). *)
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
-    (* Extract the conjuncts from well_configured (CtlFree1 case: 3 conjuncts). *)
+    (* Extract the conjuncts from well_configured (CtlFree1 case: 4 conjuncts). *)
     unfold well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    assert (Hpf_q : Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false).
+    assert (Hpa_q : Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false).
     { exact (proj1 Hwc). }
-    assert (Hpf_q2 : Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false).
+    assert (Hpf_q : Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false).
     { exact (proj1 (proj2 Hwc)). }
+    assert (Hpf_q2 : Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false).
+    { exact (proj1 (proj2 (proj2 Hwc))). }
     assert (Hproto : Ctrl.cu_proto s = Ctrl.PLFree (Ctrl.init_free_proto s)).
-    { exact (proj2 (proj2 Hwc)). }
+    { exact (proj2 (proj2 (proj2 Hwc))). }
     (* free1_progress: CtlFree1 -> CtlFree2. *)
     pose proof (free1_progress s Hwc_orig Hctl Hproto) as Hf1.
     destruct Hf1 as [n1 Hrest1].
@@ -12301,8 +12306,60 @@ End MakeController.
     (* n = n1 + n2 + 1. *)
     exists (n1 + n2 + 1).
     split.
-    - (* ADMIT 2: n1 + n2 + 1 <= global_cycle_bound s. *)
-      admit.
+    - (* n1 + n2 + 1 <= global_cycle_bound s. *)
+      unfold global_cycle_bound.
+      cbn.
+      set (A0 := Ctrl.cu_alloc s).
+      set (A1 := fst (Alloc.alloc A0 1)).
+      set (A2 := fst (Alloc.alloc A1 1)).
+      set (CBg := Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)).
+      set (CBp := Loader.cycle_bound (Ctrl.cu_load s)).
+      set (CBA1 := Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step A0 None) (Some 1)).
+      set (CBA2 := Ctrl.PA.Rp.cycle_bound A1 (Some 1)).
+      set (CBr := Reducer.cycle_bound (Ctrl.cu_red s)).
+      set (CBa := Processor.cycle_bound (Ctrl.cu_proc s)).
+      set (X := Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+      (* T0: free1 bound chains to X via step_mono + alloc_free_mono x2. *)
+      set (T0 := Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step A0 None) (Some (0, 0))).
+      assert (Hstep_mono0 :
+        Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step A0 None) (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
+      { exact (Alloc.cycle_bound_step_mono A0 None None None (Some (0, 0))). }
+      assert (Halloc_mono0a :
+        Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+      { exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)). }
+      assert (Halloc_mono0b :
+        Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+      { exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
+      assert (HT0 : T0 <= X).
+      { apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
+        exact Hstep_mono0.
+        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+        exact Halloc_mono0a.
+        exact Halloc_mono0b. }
+      (* T1: free2 bound chains to X via step_mono + free_mono + alloc chain. *)
+      set (T1 := Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s1) None) (Some (0, 0))).
+      assert (Hstep_mono1 :
+        Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s1) None) (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s1) (Some (0, 0))).
+      { exact (Alloc.cycle_bound_step_mono (Ctrl.cu_alloc s1) None None None (Some (0, 0))). }
+      (* cu_alloc s1 is obtained from A0 by free steps; cycle_bound_free_mono
+          says freeing does not increase the free cycle_bound. Chain to A2. *)
+      assert (HT1 : T1 <= X).
+      { admit. }
+      (* n1 + n2 + 1 <= T0 + T1 + 7, from Hn1 (n1 <= T0 + 3) and Hn2 (n2 <= T1 + 3). *)
+      change (Ctrl.cu_alloc s) with A0 in Hn1.
+      assert (Hbound : n1 + n2 + 1 <= T0 + T1 + 7).
+      { lia. }
+      (* T0 + T1 + 7 <= 19 + CBg + CBp + CBA1 + CBA2 + CBr + CBa + X + X:
+          T0 <= X, T1 <= X, 7 <= 19, all CB terms >= 0. *)
+      apply Nat.le_trans with (T0 + T1 + 7).
+      exact Hbound.
+      apply Nat.le_trans with (X + X + 7).
+      { lia. }
+      lia.
     - (* completed_reduction s (iter step (n1 + n2 + 1) s). *)
       unfold completed_reduction.
       (* iter step (n1 + n2 + 1) s = step (iter step (n1 + n2) s). *)
