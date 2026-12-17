@@ -12560,7 +12560,7 @@ End MakeController.
       { exact (Alloc.cycle_bound_step_mono (Ctrl.cu_alloc s1) None None None (Some (0, 0))). }
       (* cu_alloc s1 = A0 (the allocator is not driven during CtlApply). *)
       assert (Halloc_s1 : Ctrl.cu_alloc s1 = A0).
-      { admit. }
+      { exact (apply_alloc_invariant_lt s n1 Hctl Hstay). }
       rewrite Halloc_s1 in Hstep_mono0.
       (* cycle_bound A0 <= cycle_bound A1 <= cycle_bound A2 = X. *)
       assert (Halloc_mono0a :
