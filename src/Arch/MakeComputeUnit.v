@@ -10923,10 +10923,14 @@ End MakeController.
       exists n,
         n <= Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) (Some (0, 0)) + 3
         /\ Ctrl.cu_ctl (iter step n s) = CtlFree2
+        /\ 0 < n
         /\ exists (frst0' : Ctrl.PF.state) (t : nat * nat),
              Ctrl.cu_proto (iter step n s) = Ctrl.PLFree frst0'
              /\ pf_aux frst0' = FreePending2 t
-             /\ fst (fst frst0') = Ctrl.PF.CheckReady.
+             /\ fst (fst frst0') = Ctrl.PF.CheckReady
+             /\ frst0' = fst (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) n)
+             /\ (forall k, k < n ->
+                  pf_is_pending2 (fst (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) k)) = false).
    Proof.
      intros Hwc Hctl Hproto.
      set (frst0 := Ctrl.init_free_proto s).
@@ -11205,6 +11209,8 @@ End MakeController.
            rewrite Hdone_drive.
            cbn.
            reflexivity. }
+         split.
+         { (* 0 < n *) exact Hmpos. }
          (* C: the GAP-F facts at the CtlFree2 entry. *)
          (* Relate the m-th trajectory state to the one pstep from the m-1 state. *)
          assert (Hastm : fst (free_traj frst0 (Ctrl.cu_alloc s) m)
@@ -11272,7 +11278,19 @@ End MakeController.
              reflexivity. }
            split.
            { exact Hauxm_eq. }
+           split.
            { exact Hphase_cr. }
+           split.
+           { (* frst0' = fst (free_traj (init_free_proto s) (cu_alloc s) n). *)
+             change (free_traj frst0 (Ctrl.cu_alloc s) m)
+               with (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) m).
+             reflexivity. }
+           (* forall k, k < n -> pf_is_pending2 ... = false. *)
+           intros k Hk.
+           assert (Hklt : k < m). { lia. }
+           change (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) k)
+             with (free_traj frst0 (Ctrl.cu_alloc s) k).
+           exact (Hj k Hklt).
          - (* FreePending2 t0p: contradicts P (m-1) = false. *)
            exfalso.
            unfold P in Haux_false.
@@ -11458,6 +11476,8 @@ End MakeController.
            rewrite Hdone_drive.
            cbn.
            reflexivity. }
+         split.
+         { (* 0 < n *) exact Hmpos. }
          (* C: the GAP-F facts at the CtlFree2 entry. *)
          (* Relate the m-th trajectory state to the one pstep from the m-1 state. *)
          assert (Hastm : fst (free_traj frst0 (Ctrl.cu_alloc s) m)
@@ -11525,7 +11545,19 @@ End MakeController.
              reflexivity. }
            split.
            { exact Hauxm_eq. }
+           split.
            { exact Hphase_cr. }
+           split.
+           { (* frst0' = fst (free_traj (init_free_proto s) (cu_alloc s) n). *)
+             change (free_traj frst0 (Ctrl.cu_alloc s) m)
+               with (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) m).
+             reflexivity. }
+           (* forall k, k < n -> pf_is_pending2 ... = false. *)
+           intros k Hk.
+           assert (Hklt : k < m). { lia. }
+           change (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) k)
+             with (free_traj frst0 (Ctrl.cu_alloc s) k).
+           exact (Hj k Hklt).
          - (* FreePending2 t0p: contradicts P (m-1) = false. *)
            exfalso.
            unfold P in Haux_false.
@@ -12968,6 +13000,132 @@ End MakeController.
     lia.
   Qed.
 
+  (** [pstep_req_held_freepending]: one [PF.pstep] from a state whose aux is
+      [FreePending FT] keeps the free request [FT] held: the resulting aux is
+      either [FreePending FT] (CheckReady/Request/Wait, or Done without the ack)
+      or [FreePending2 FT] (Done with the ack), both of which carry [Some FT]. *)
+  Lemma pstep_req_held_freepending (frst : Ctrl.PF.state) (alloc : Alloc.t)
+      (FT : nat * nat) :
+    pf_aux frst = FreePending FT ->
+      Ctrl.PF.Rq.req (pf_aux (fst (Ctrl.PF.pstep frst alloc))) = Some FT.
+  Proof.
+    intros Haux.
+    destruct frst as [[ph aux] alloc0].
+    cbn in Haux.
+    subst aux.
+    destruct FT as [b0 sz0].
+    destruct ph.
+    - (* CheckReady: aux_next = Rq.step (FreePending (b0, sz0)) = FreePending (b0, sz0). *)
+      cbn.
+      repeat (rewrite let_pair_eq).
+      cbn.
+      reflexivity.
+    - (* Request: aux_next = Rq.step (FreePending (b0, sz0)) = FreePending (b0, sz0). *)
+      cbn.
+      repeat (rewrite let_pair_eq).
+      cbn.
+      reflexivity.
+    - (* Wait: aux_next = Rq.step (FreePending (b0, sz0)) = FreePending (b0, sz0). *)
+      cbn.
+      repeat (rewrite let_pair_eq).
+      cbn.
+      reflexivity.
+    - (* Done: aux_next = Rq.consume (FreePending (b0, sz0)) s (if ack) or FreePending (b0, sz0). *)
+      cbn.
+      repeat (rewrite let_pair_eq).
+      cbn.
+      destruct (Ctrl.PF.Rp.out alloc (Some (b0, sz0))) as [s |].
+      + (* ack: aux_next = FreePending2 (b0, sz0). *)
+        cbn.
+        reflexivity.
+      + (* no ack: aux_next = FreePending (b0, sz0). *)
+        cbn.
+        reflexivity.
+  Qed.
+
+  (** [req_held_along_free_traj]: along the free trajectory starting from
+      [init_free_proto s1], the free request ([free_target s1]) is held for
+      every step [k <= n2]. The aux is monotone (FreePending -> FreePending2
+      -> Freed) and the target is preserved; the "first pending2" fact ensures
+      the aux is [FreePending] for [k < n2], hence never [Freed] for
+      [k <= n2] (at [k = n2] it is at most [FreePending2]). *)
+  Lemma req_held_along_free_traj (s1 : t) (n2 : nat)
+      (Hfirst_pend2 : forall k, k < n2 ->
+         pf_is_pending2 (fst (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) k)) = false) :
+    forall k, k <= n2 ->
+      Ctrl.PF.Rq.req (pf_aux (fst (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) k)))
+      = Some (Ctrl.free_target s1).
+  Proof.
+    set (FT := Ctrl.free_target s1).
+    change (forall k, k <= n2 ->
+             Ctrl.PF.Rq.req (pf_aux (fst (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) k)))
+             = Some FT).
+    induction n2 as [| n2' IH].
+    - (* n2 = 0: k = 0; aux_0 = FreePending FT. *)
+      intros k Hk.
+      assert (Hk0 : k = 0). { lia. }
+      subst k.
+      change (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) 0)
+        with ((Ctrl.init_free_proto s1), (Ctrl.cu_alloc s1)).
+      change (Ctrl.init_free_proto s1)
+        with (Ctrl.PF.CheckReady, FreePending FT, Ctrl.cu_alloc s1).
+      destruct FT as [b0 sz0].
+      cbn.
+      reflexivity.
+    - (* n2 = S n2': k <= S n2' splits into k <= n2' or k = S n2'. *)
+      intros k Hk.
+      assert (Hprem : forall j, j < n2' ->
+               pf_is_pending2 (fst (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) j)) = false).
+      { intros j Hj. apply Hfirst_pend2. lia. }
+      assert (Hk_split : k <= n2' \/ k = S n2'). { lia. }
+      destruct Hk_split as [Hkle | Hkeq].
+      + (* k <= n2': by IH. *)
+        exact (IH Hprem k Hkle).
+      + (* k = S n2': one pstep from n2'. *)
+        subst k.
+        rewrite (free_traj_S (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) n2').
+        repeat (rewrite let_pair_eq).
+        cbn.
+        (* Goal: Rq.req (pf_aux (fst (PF.pstep (fst (free_traj ... n2'))
+             (snd (free_traj ... n2'))))) = Some FT. *)
+        assert (Haux_n2' : pf_aux (fst (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) n2'))
+                           = FreePending FT).
+        {
+          destruct (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) n2')
+            as [[[ph1 aux1] A1pf] A1] eqn:HT1.
+          assert (Hreq_n2' : Ctrl.PF.Rq.req (pf_aux (fst (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) n2'))) = Some FT).
+          { exact (IH Hprem n2' (le_n n2')). }
+          rewrite HT1 in Hreq_n2'.
+          cbn in Hreq_n2'.
+          assert (Hnot_pend2 : pf_is_pending2 (fst (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) n2')) = false).
+          { apply Hfirst_pend2. lia. }
+          rewrite HT1 in Hnot_pend2.
+          cbn in Hnot_pend2.
+          cbn.
+          (* Goal: aux1 = FreePending FT.
+             Hreq_n2' : Rq.req aux1 = Some FT.
+             Hnot_pend2 : pf_is_pending2 ((ph1, aux1), A1pf) = false. *)
+          destruct aux1 as [b_sz | b_sz2 |].
+          + (* FreePending b_sz: show b_sz = FT. *)
+            destruct b_sz as [b1 sz1].
+            cbn in Hreq_n2'.
+            injection Hreq_n2'.
+            intros Hpair.
+            rewrite Hpair.
+            reflexivity.
+          + (* FreePending2 b_sz2: contradicts Hnot_pend2. *)
+            cbn in Hnot_pend2.
+            discriminate Hnot_pend2.
+          + (* Freed: contradicts Hreq_n2'. *)
+            cbn in Hreq_n2'.
+            discriminate Hreq_n2'.
+        }
+        exact (pstep_req_held_freepending
+               (fst (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) n2'))
+               (snd (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) n2'))
+               FT Haux_n2').
+  Qed.
+
   (** [unit_progress_CtlApply]: from [CtlApply], the machine reaches [CtlIdle]
       (one completed reduction) within [global_cycle_bound s] cycles. Chains
       [apply_to_free1] (to [CtlFree1]) + [free1_progress] (to [CtlFree2]) +
@@ -13031,15 +13189,74 @@ End MakeController.
     pose proof (free1_progress s1 Hwc_s1_orig Hctl_s1 Hproto1) as Hf1.
     destruct Hf1 as [n2 Hrest1].
     destruct Hrest1 as [Hn2 Hrest2].
-    destruct Hrest2 as [Hctl2 Hs2_proto].
-    destruct Hs2_proto as [frst0' Hrest3].
-    destruct Hrest3 as [t Hrest4].
-    destruct Hrest4 as [Hproto2 Hrest5].
-    destruct Hrest5 as [Haux2 Hphase2].
+    destruct Hrest2 as [Hctl2 Hrest3].
+    destruct Hrest3 as [Hn2pos Hs2_proto].
+    destruct Hs2_proto as [frst0' Hrest4].
+    destruct Hrest4 as [t Hrest5].
+    destruct Hrest5 as [Hproto2 Hrest6].
+    destruct Hrest6 as [Haux2 Hrest7].
+    destruct Hrest7 as [Hphase2 Hrest8].
+    destruct Hrest8 as [Hfrst0_eq Hfirst_pend2].
     (* s2 = iter step n2 s1 is the CtlFree2 entry. *)
     set (s2 := iter step n2 s1).
     assert (Hctl_s2 : Ctrl.cu_ctl s2 = CtlFree2).
     { exact Hctl2. }
+    (* Machine-level stay: the machine stays in CtlFree1 for every step k < n2.
+       From the "first pending2" fact (Hfirst_pend2) + free1_stay_when_pending. *)
+    assert (Hstay_s1 : forall k, k < n2 -> Ctrl.cu_ctl (iter step k s1) = CtlFree1).
+    {
+      assert (Haux_false : forall j, j <= n2 - 1 ->
+                 pf_is_pending2 (fst (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) j)) = false).
+      { intros j Hjle.
+        assert (Hjlt : j < n2). { lia. }
+        exact (Hfirst_pend2 j Hjlt). }
+      pose proof (free1_stay_when_pending s1 (Ctrl.init_free_proto s1) (n2 - 1)
+                 Hctl_s1 Hproto1 Haux_false) as Hstay_le.
+      intros k Hk.
+      assert (Hkle : k <= n2 - 1). { lia. }
+      exact (Hstay_le k Hkle).
+    }
+    (* cu_alloc s2 = snd (free_traj (init_free_proto s1) (cu_alloc s1) n2).
+       Bridges the machine allocator at the CtlFree2 entry to the trajectory. *)
+    assert (Halloc_s2_traj :
+      Ctrl.cu_alloc s2 = snd (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) n2)).
+    {
+      pose proof (free1_exit_alloc_eq_traj s1 (Ctrl.init_free_proto s1) n2
+                 Hctl_s1 Hproto1 Hstay_s1 Hn2pos) as Hexit.
+      exact Hexit.
+    }
+    (* Request-held: the free request (free_target s1) is held along the
+       trajectory for every step k <= n2 (req_held_along_free_traj). *)
+    pose proof (req_held_along_free_traj s1 n2 Hfirst_pend2) as Hreq_held.
+    (* in_flight_free (cu_alloc s2) = false: the free port is quiescent at the
+       CtlFree2 entry. Bridges cu_alloc s2 to the trajectory (Halloc_s2_traj),
+       then free_traj_phase_inflight (phase@n2 = CheckReady, so the free port
+       is closed, not in the Wait window). *)
+    assert (Hinflight_s2 : Alloc.in_flight_free (Ctrl.cu_alloc s2) = false).
+    {
+      rewrite Halloc_s2_traj.
+      set (frst0_s1 := Ctrl.init_free_proto s1).
+      set (A0_s1 := Ctrl.cu_alloc s1).
+      change (Alloc.in_flight_free (snd (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) n2)))
+        with (Alloc.in_flight_free (snd (free_traj frst0_s1 A0_s1 n2))).
+      (* phase@0 = CheckReady (init_free_proto enters at CheckReady). *)
+      assert (Hph0 : fst (fst frst0_s1) = Ctrl.PF.CheckReady).
+      { change (frst0_s1) with (Ctrl.init_free_proto s1).
+        cbn.
+        reflexivity. }
+      (* phase@n2 = CheckReady (the CtlFree2 entry phase, via Hfrst0_eq + Hphase2). *)
+      assert (Hph_n2 : fst (fst (fst (free_traj frst0_s1 A0_s1 n2))) = Ctrl.PF.CheckReady).
+      { change (fst (fst (fst (free_traj frst0_s1 A0_s1 n2))))
+          with (fst (fst (fst (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) n2)))).
+        rewrite <- Hfrst0_eq.
+        exact Hphase2. }
+      pose proof (free_traj_phase_inflight (Ctrl.free_target s1) frst0_s1 A0_s1 n2
+                 Hph0 Hpa1 Hpf1 Hreq_held) as Hip.
+      destruct Hip as [_ Hfree_end].
+      rewrite Hph_n2 in Hfree_end.
+      cbn in Hfree_end.
+      exact Hfree_end.
+    }
     (* Carry-through: well_configured s2 (at the CtlFree2 entry). *)
     assert (Hwc_s2 : well_configured s2).
     {
@@ -13048,9 +13265,12 @@ End MakeController.
       simpl.
       repeat split.
       - (* PF.Rp.in_flight (cu_alloc s2) = false. *)
-        admit.
+        change (Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s2)) with (Alloc.in_flight_free (Ctrl.cu_alloc s2)).
+        exact Hinflight_s2.
       - (* PF.Rp.in_flight (PF.Rp.step (cu_alloc s2) None) = false. *)
-        admit.
+        change (Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s2) None))
+          with (Alloc.in_flight_free (Alloc.step (Ctrl.cu_alloc s2) None None)).
+        exact (Alloc.idle_free_preserves_quiescence (Ctrl.cu_alloc s2) None Hinflight_s2).
       - (* exists conjunct. *)
         exists frst0'.
         exists t.
@@ -13121,18 +13341,24 @@ End MakeController.
         Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s2) None) (Some (0, 0))
         <= Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s2) (Some (0, 0))).
       { exact (Alloc.cycle_bound_step_mono (Ctrl.cu_alloc s2) None None None (Some (0, 0))). }
-      (* cu_alloc s2 = A0 (the allocator is not driven during CtlFree1/Free2). *)
-      assert (Halloc_s2 : Ctrl.cu_alloc s2 = A0).
-      { admit. }
-      rewrite Halloc_s2 in Hstep_mono1.
+      (* cu_alloc s2 = snd (free_traj (init_free_proto s1) (cu_alloc s1) n2)
+         (Halloc_s2_traj); the trajectory's cycle_bound decreases to cu_alloc s1,
+         which equals A0 (Halloc_s1: the allocator is not driven during CtlApply). *)
+      assert (Hcb_dec :
+        Ctrl.PF.Rp.cycle_bound (snd (free_traj (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) n2)) (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s1) (Some (0, 0))).
+      { exact (free_traj_cb_decreasing (Ctrl.init_free_proto s1) (Ctrl.cu_alloc s1) n2 (Some (0, 0))). }
       assert (HT1 : T1 <= X).
       { unfold T1.
-        rewrite Halloc_s2.
-        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
-        exact Hstep_mono1.
-        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
-        exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)).
-        exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
+        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s2) (Some (0, 0))).
+        - exact Hstep_mono1.
+        - rewrite Halloc_s2_traj.
+          apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s1) (Some (0, 0))).
+          + exact Hcb_dec.
+          + rewrite Halloc_s1.
+            apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+            * exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)).
+            * exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
       (* n1 + n2 + n3 + 1 <= CBa + T0 + T1 + 7. *)
       assert (Hbound : n1 + n2 + n3 + 1 <= CBa + T0 + T1 + 7).
       { lia. }
@@ -13194,7 +13420,7 @@ End MakeController.
         rewrite Hiter2 in Hctl_eq.
         rewrite Hsave in Hctl_eq.
         discriminate Hctl_eq.
-  Admitted.
+  Qed.
 
   (** [unit_progress_CtlFree1]: from [CtlFree1], the machine reaches [CtlIdle]
       (one completed reduction) within [global_cycle_bound s] cycles. Chains
@@ -13227,11 +13453,14 @@ End MakeController.
     pose proof (free1_progress s Hwc_orig Hctl Hproto) as Hf1.
     destruct Hf1 as [n1 Hrest1].
     destruct Hrest1 as [Hn1 Hrest2].
-    destruct Hrest2 as [Hctl1 Hs1_proto].
-    destruct Hs1_proto as [frst0' Hrest3].
-    destruct Hrest3 as [t Hrest4].
-    destruct Hrest4 as [Hproto1 Hrest5].
-    destruct Hrest5 as [Haux1 Hphase1].
+    destruct Hrest2 as [Hctl1 Hrest3].
+    destruct Hrest3 as [Hn1pos Hs1_proto].
+    destruct Hs1_proto as [frst0' Hrest4].
+    destruct Hrest4 as [t Hrest5].
+    destruct Hrest5 as [Hproto1 Hrest6].
+    destruct Hrest6 as [Haux1 Hrest7].
+    destruct Hrest7 as [Hphase1 Hrest8].
+    destruct Hrest8 as [Hfrst0_eq Hfirst_pend2].
     (* s1 = iter step n1 s is the CtlFree2 entry. *)
     set (s1 := iter step n1 s).
     assert (Hctl_s1 : Ctrl.cu_ctl s1 = CtlFree2).
