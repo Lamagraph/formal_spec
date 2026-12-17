@@ -709,6 +709,33 @@ the fixed model). Current state (working file, backed up at
       `Hfe`/`Hwb`/`Hwp`/`Hbudget`) before the induction — a significant restructure
       not yet attempted. `rb_work.v` is restored to green (EXIT=0, 0 admits) with
       the lemma removed.
+    - **MECHANICAL PARTS — DONE this session (working file, green, 0 admits):**
+      the case-split strategy is now half-built. Two new Local Lemmas before
+      `sc_wl_char` + the facts they yield in the proof:
+      - `comb_walk_wb_ports` (coverage): every port of a combined walk whose
+        start is wire-bound (r1 or r2) is itself wire-bound — the start is wb and
+        each successor is the wire partner of a wb far endpoint. Applied with
+        `esc` (r1-wb, `Hwbe`) gives `Hcov : forall x, In x W -> r1wb x \/ r2wb x`.
+      - `filter_cover_len` (counting): if every element of `W` satisfies `P \/ Q`,
+        then `length W <= length (filter P W) + length (filter Q W)`. Yields
+        **`HW_len : length W <= length abW + length cdW`** (the F12 *inequality*;
+        the full equality is not needed for the upper bound).
+      - **FA1 / option (b) — NOW PROVEN:** `Hfa1 : ~ In f W -> length cdW <=
+        sc_bb2 - m - 1`. In Case A (`f` not in the walk), `f` (r2-wb, `Hwb2`) is a
+        further distinct r2-wb port beyond `cdW ++ (f' :: tl)`, so the enlarged
+        union `(cdW ++ (f' :: tl)) ++ [f]` is NoDup + all-r2-wb and fits the
+        `sc_bb2` r2 budget via `r2wb_nodup_len_bound`, sharpening J2 by one.
+        (Uses `Hf_not_chain`, `HcdW_disj`, `Hunion_nd`/`Hunion_wb`.)
+      - **Remaining for Case A: F11 / option (a) — THE CRUX (open):**
+        `length abW <= n' + 1` (i.e. J1 ≤ n'). Confirmed NON-mechanical: the
+        esc-walk's r1-steps are NOT simply bounded by the pure-r1 budget, because
+        r2-detours can land on new a/b ports (multiple r1-runs). The simple
+        budget argument (`r1_steps + r2_steps <= n' + sc_bb2 - 1`) only yields
+        `r1_steps <= n'` when `r2_steps >= sc_bb2 - 1`, which fails in general.
+        Needs a structural argument coupling the r1-runs to the r2-detours.
+      - **Case A is thus one lemma (F11) from closing:** with `HW_len` + `Hfa1`
+        (Case A) + F11, `length W <= (n' + 1) + (sc_bb2 - m - 1) = n' + sc_bb2 - m`,
+        closing goal 1 for Case A. Case B (`f in W`) remains FB1.
 - **Ltac2 composite tactics — FINAL decision: not usable in `Rewrite.v`.**
   Built (`/tmp/opencode/ltac2_tactics.v`, 12 tactics) and documented
   (`docs/ltac2.md`). The `lia`/plugin unbinding was root-caused + solved
