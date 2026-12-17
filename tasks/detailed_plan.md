@@ -686,6 +686,29 @@ the fixed model). Current state (working file, backed up at
      Open structural question: can the esc-walk have multiple r1-runs separated by
      r2-runs? If so, the refined budget `n' + sc_bb2 - m` may be too small and the
      budget in `comb_resolve_r2chain_step` needs revisiting.
+    - **⚠️ OFF-BY-ONE (found this session) — the crux sharpened:** the two bounds
+      above sum to `|abW| + |cdW| ≤ (n' + 1) + (sc_bb2 - m) = n' + sc_bb2 - m + 1`,
+      ONE MORE than the `≤ n' + sc_bb2 - m` needed for
+      `comb_walk (n' + sc_bb2 - m) esc = W` (since `|W| = |abW| + |cdW|` and
+      `comb_walk B esc` has ≤ B elements). The naive `J1 ≤ n'` (i.e.
+      `|abW| ≤ n' + 1`) is therefore **NOT sufficient on its own**. Closing it
+      requires a STRICT inequality, either:
+      (a) `|abW| ≤ n'` (i.e. `J1 ≤ n' - 1`): `abW` a *strict* prefix of the pure-r1
+          walk on `sc_N2` from `esc`; or
+      (b) `|cdW| ≤ sc_bb2 - m - 1`: an r2-wire-bound position NOT in
+          `cdW ++ (f' :: tl)` (candidate `f = far_endpoint N p`; needs
+          `f ∉ f' :: tl`, currently UNPROVEN).
+      Neither is established yet.
+    - **`sc_wl_r2seg` building block — FUNDAMENTALLY FLAWED (removed; saved to
+      `/tmp/opencode/sc_wl_r2seg_draft.v`):** attempted to establish option (a) via
+      a segment-correspondence lemma (the combined walk from `x` follows the r2
+      chain `l2` then one r1 step). The induction on `l2` does NOT support the
+      recursive call, which changes BOTH the budget (`B → B - 1`) and the position
+      (`x → u0`); the induction hypothesis `IHl2` is for the *fixed* `B` and `x`.
+      Fixing it requires `generalize dependent B, x` (and the associated
+      `Hfe`/`Hwb`/`Hwp`/`Hbudget`) before the induction — a significant restructure
+      not yet attempted. `rb_work.v` is restored to green (EXIT=0, 0 admits) with
+      the lemma removed.
 - **Ltac2 composite tactics — FINAL decision: not usable in `Rewrite.v`.**
   Built (`/tmp/opencode/ltac2_tactics.v`, 12 tactics) and documented
   (`docs/ltac2.md`). The `lia`/plugin unbinding was root-caused + solved
