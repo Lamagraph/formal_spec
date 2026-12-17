@@ -5243,6 +5243,35 @@ End MakeController.
        simpl.
        exact Hstep.
    Qed.
+
+    (** [free_traj_cb_decreasing]: the free [cycle_bound] along a [free_traj]
+        trajectory is monotonically non-increasing. Each step of [free_traj]
+        applies [Alloc.step _ None (Some t)] (a free step), and
+        [cycle_bound_free_mono] says freeing does not increase the free
+        [cycle_bound]. By transitivity, the [cycle_bound] at step [n] is
+        <= the [cycle_bound] at the entry [A0]. *)
+   Lemma free_traj_cb_decreasing (frst0 : Ctrl.PF.state) (A0 : Alloc.t)
+       (n : nat) (r : option (nat * nat)) :
+     Ctrl.PF.Rp.cycle_bound (snd (free_traj frst0 A0 n)) r
+     <= Ctrl.PF.Rp.cycle_bound A0 r.
+   Proof.
+     induction n as [| n' IH].
+     - cbn. lia.
+     - rewrite (free_traj_S frst0 A0 n').
+       repeat (rewrite let_pair_eq).
+       cbn.
+       apply Nat.le_trans with
+         (Ctrl.PF.Rp.cycle_bound (snd (free_traj frst0 A0 n')) r).
+       + unfold Ctrl.PF.Rp.cycle_bound.
+         cbn.
+         set (resp_in := snd (Ctrl.PF.pstep (fst (free_traj frst0 A0 n'))
+                                   (snd (free_traj frst0 A0 n')))).
+         change (Ctrl.PF.Rp.step (snd (free_traj frst0 A0 n')) resp_in)
+           with (Alloc.step (snd (free_traj frst0 A0 n')) None resp_in).
+         exact (Alloc.cycle_bound_step_mono
+           (snd (free_traj frst0 A0 n')) None resp_in None r).
+       + exact IH.
+   Qed.
    Lemma PF_PQ_S (rq : Ctrl.PF.Rq.t) (alloc0 : Alloc.t) (live : Alloc.t)
        (c : nat) :
      Ctrl.PF.PQ rq alloc0 live (S c) =
@@ -12345,8 +12374,7 @@ End MakeController.
         Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s1) None) (Some (0, 0))
         <= Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s1) (Some (0, 0))).
       { exact (Alloc.cycle_bound_step_mono (Ctrl.cu_alloc s1) None None None (Some (0, 0))). }
-      (* cu_alloc s1 is obtained from A0 by free steps; cycle_bound_free_mono
-          says freeing does not increase the free cycle_bound. Chain to A2. *)
+      (* T1 <= X: requires free1_bridge stay property (separate sub-proof). *)
       assert (HT1 : T1 <= X).
       { admit. }
       (* n1 + n2 + 1 <= T0 + T1 + 7, from Hn1 (n1 <= T0 + 3) and Hn2 (n2 <= T1 + 3). *)
