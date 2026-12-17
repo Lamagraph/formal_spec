@@ -3351,7 +3351,8 @@ End MakeController.
           Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
           Reducer.done (Ctrl.cu_red s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          Ctrl.cu_proto s = Ctrl.PLNone
       | CtlGet =>
           Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
           Ctrl.PG.Rp.in_flight (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) = false /\
@@ -3365,7 +3366,8 @@ End MakeController.
           Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
           Reducer.done (Ctrl.cu_red s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          (exists (gst : Ctrl.PG.state), Ctrl.cu_proto s = Ctrl.PLGet gst)
       | CtlPrepare =>
           Loader.out (Ctrl.cu_load s) = None /\
           Reducer.busy (Ctrl.cu_red s) = true /\
@@ -3376,7 +3378,8 @@ End MakeController.
           Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
           Reducer.done (Ctrl.cu_red s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          Ctrl.cu_proto s = Ctrl.PLNone
       | CtlAlloc1 =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -3387,7 +3390,8 @@ End MakeController.
           a1ok /\ a2ok /\
           Reducer.done (Ctrl.cu_red s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          (exists (ast : Ctrl.PA.state), Ctrl.cu_proto s = Ctrl.PLAlloc ast)
       | CtlAlloc2 =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -3397,23 +3401,34 @@ End MakeController.
           Processor.done (Ctrl.cu_proc s) = false /\
           Reducer.done (Ctrl.cu_red s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          (exists (ast0 : Ctrl.PA.state) (p : nat * nat),
+            Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
+            snd (fst ast0) = Waiting2 p /\
+            fst (fst ast0) = Ctrl.PA.CheckReady)
       | CtlReduce =>
           Reducer.busy (Ctrl.cu_red s) = true /\
           Reducer.done (Ctrl.cu_red s) = false /\
           Processor.done (Ctrl.cu_proc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          Ctrl.cu_proto s = Ctrl.PLNone
       | CtlApply =>
           Processor.done (Ctrl.cu_proc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          Ctrl.cu_proto s = Ctrl.PLNone
       | CtlFree1 =>
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          (exists (frst : Ctrl.PF.state), Ctrl.cu_proto s = Ctrl.PLFree frst)
       | CtlFree2 =>
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false
+          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+          (exists (frst0 : Ctrl.PF.state) (p : nat * nat),
+            Ctrl.cu_proto s = Ctrl.PLFree frst0 /\
+            snd (fst frst0) = FreePending2 p /\
+            fst (fst frst0) = Ctrl.PF.CheckReady)
       | CtlSave =>
           Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
           Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false
@@ -6830,7 +6845,7 @@ End MakeController.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
-     destruct Hwc as [Hidle [Hidle2 [Hidle_free [Hsz [Hbusy [Hpd [Ha1ok [Ha2ok [Hred [Hpf1 Hpf2]]]]]]]]]].
+     destruct Hwc as [Hidle [Hidle2 [Hidle_free [Hsz [Hbusy [Hpd [Ha1ok [Ha2ok [Hred [Hpf1 [Hpf2 _]]]]]]]]]]].
      (* ast0 = (CheckReady, Waiting1 1, A0). *)
      assert (Hast0 : ast0 = (Ctrl.PA.CheckReady, Waiting1 1, A0)).
      { unfold ast0, Ctrl.init_alloc_proto. cbn. rewrite Hsz. reflexivity. }
@@ -7164,7 +7179,7 @@ End MakeController.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
-     destruct Hwc as [Hidle [Hidle2 [Hidle_free [Hsz [Hbusy [Hpd [Ha1ok [Ha2ok [Hred [Hpf1 Hpf2]]]]]]]]]].
+     destruct Hwc as [Hidle [Hidle2 [Hidle_free [Hsz [Hbusy [Hpd [Ha1ok [Ha2ok [Hred [Hpf1 [Hpf2 _]]]]]]]]]]].
      (* The crux pins the CtlAlloc2 entry allocator to A1. *)
      assert (Halloc_eq : Ctrl.cu_alloc (iter step n s) = A1).
      {
@@ -10211,7 +10226,7 @@ End MakeController.
      unfold well_configured in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
-     destruct Hwc as [Hidle Hidle2].
+     destruct Hwc as [Hidle [Hidle2 _]].
      (* The free request. *)
      assert (Hreq : Ctrl.PF.Rq.req (FreePending (Ctrl.free_target s)) = Some (Ctrl.free_target s)).
      { cbn.
@@ -10838,7 +10853,7 @@ End MakeController.
      unfold well_configured in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
-     destruct Hwc as [Hidle Hidle2].
+     destruct Hwc as [Hidle [Hidle2 _]].
      (* The free request. *)
      assert (Hreq : Ctrl.PF.Rq.req (FreePending2 t) = Some t).
      { cbn.
@@ -11402,7 +11417,7 @@ End MakeController.
      unfold well_configured in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
-     destruct Hwc as [Hpg [Hload [Hbusy [Hpd [Ha1ok [Ha2ok [Hps [Hpa [Hpa2 [Hfree [Hred [Hpf Hpf2]]]]]]]]]]]].
+     destruct Hwc as [Hpg [Hload [Hbusy [Hpd [Ha1ok [Ha2ok [Hps [Hpa [Hpa2 [Hfree [Hred [Hpf [Hpf2 _]]]]]]]]]]]]].
      (* The dispatch does not step the storage: cu_stor (step s) = cu_stor s. *)
      assert (Hstor : Ctrl.cu_stor (step s) = Ctrl.cu_stor s).
      { unfold step, Ctrl.cu_step.
