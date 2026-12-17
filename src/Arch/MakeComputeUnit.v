@@ -12280,6 +12280,79 @@ End MakeController.
   Qed.
 
  
+
+  (** [unit_progress_CtlApply]: from [CtlApply], the machine reaches [CtlIdle]
+      (one completed reduction) within [global_cycle_bound s] cycles. Chains
+      [apply_progress] (to [CtlFree1]) + [free1_progress] (to [CtlFree2]) +
+      [free2_progress] (to [CtlSave]) + [save_progress] (to [CtlIdle]). *)
+  Lemma unit_progress_CtlApply (s : t) :
+    well_configured s ->
+    has_reducible_pair s ->
+    Ctrl.cu_ctl s = CtlApply ->
+    exists n, n <= global_cycle_bound s /\
+              completed_reduction s (iter step n s).
+  Proof.
+    intros Hwc Hred Hctl.
+    (* Keep a copy of Hwc for apply_progress (which expects well_configured s). *)
+    assert (Hwc_orig : well_configured s).
+    { exact Hwc. }
+    (* Extract the conjuncts from well_configured (CtlApply case: 4 conjuncts). *)
+    unfold well_configured in Hwc.
+    rewrite Hctl in Hwc.
+    cbn in Hwc.
+    destruct Hwc as [Hproc [Hpf [Hpf2 Hproto]]].
+    (* apply_progress: CtlApply -> CtlFree1. *)
+    pose proof (apply_progress s Hwc_orig Hctl Hproto) as Hap.
+    destruct Hap as [n1 [Hn1 Hctl1]].
+    (* s1 = iter step n1 s is the CtlFree1 entry. *)
+    set (s1 := iter step n1 s).
+    assert (Hctl_s1 : Ctrl.cu_ctl s1 = CtlFree1).
+    { exact Hctl1. }
+    (* ADMIT 1: well_configured carry-through to the CtlFree1 entry. *)
+    assert (Hwc_s1 : well_configured s1).
+    { admit. }
+    (* Keep a copy of Hwc_s1 for free1_progress. *)
+    assert (Hwc_s1_orig : well_configured s1).
+    { exact Hwc_s1. }
+    (* Extract the CtlFree1 conjuncts (proto = PLFree (init_free_proto s1)). *)
+    unfold well_configured in Hwc_s1.
+    rewrite Hctl_s1 in Hwc_s1.
+    cbn in Hwc_s1.
+    destruct Hwc_s1 as [Hpa [Hpf1 [Hpf2_1 Hproto1]]].
+    (* free1_progress: CtlFree1 -> CtlFree2. *)
+    pose proof (free1_progress s1 Hwc_s1_orig Hctl_s1 Hproto1) as Hf1.
+    destruct Hf1 as [n2 Hrest1].
+    destruct Hrest1 as [Hn2 Hrest2].
+    destruct Hrest2 as [Hctl2 Hs2_proto].
+    destruct Hs2_proto as [frst0' Hrest3].
+    destruct Hrest3 as [t Hrest4].
+    destruct Hrest4 as [Hproto2 Hrest5].
+    destruct Hrest5 as [Haux2 Hphase2].
+    (* s2 = iter step n2 s1 is the CtlFree2 entry. *)
+    set (s2 := iter step n2 s1).
+    assert (Hctl_s2 : Ctrl.cu_ctl s2 = CtlFree2).
+    { exact Hctl2. }
+    (* ADMIT 2: well_configured carry-through to the CtlFree2 entry. *)
+    assert (Hwc_s2 : well_configured s2).
+    { admit. }
+    (* free2_progress: CtlFree2 -> CtlSave. *)
+    pose proof (free2_progress s2 frst0' t Hwc_s2 Hctl_s2 Hproto2 Haux2 Hphase2) as Hf2.
+    destruct Hf2 as [n3 [Hn3 Hctl3]].
+    (* save_progress: CtlSave -> CtlIdle. *)
+    set (s3 := iter step n3 s2).
+    assert (Hctl_s3 : Ctrl.cu_ctl s3 = CtlSave).
+    { exact Hctl3. }
+    assert (Hsave : Ctrl.cu_ctl (step s3) = CtlIdle).
+    { exact (save_progress s3 Hctl_s3). }
+    (* n = n1 + n2 + n3 + 1. *)
+    exists (n1 + n2 + n3 + 1).
+    split.
+    - (* ADMIT 3: n1 + n2 + n3 + 1 <= global_cycle_bound s. *)
+      admit.
+    - (* ADMIT 4: completed_reduction s (iter step (n1 + n2 + n3 + 1) s). *)
+      admit.
+  Admitted.
+
   (** [unit_progress_CtlFree1]: from [CtlFree1], the machine reaches [CtlIdle]
       (one completed reduction) within [global_cycle_bound s] cycles. Chains
       [free1_progress] (to [CtlFree2]) + [free2_progress] (to [CtlSave]) +
