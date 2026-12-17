@@ -5005,6 +5005,58 @@ End MakeController.
        (frst', Ctrl.PF.Rp.step alloc resp_in).
    Proof. reflexivity. Qed.
 
+   (** [pf_is_pending2_backward]: the [pf_is_pending2] predicate is
+       **backward-closed** along the [free_traj] trajectory: if the aux state
+       has not yet reached [FreePending2] (progress >= 1) at step [n], then it
+       had not reached it at any earlier step [j <= n]. This is the
+       contrapositive of [pf_is_pending2_mono] (once pending2, stays pending2)
+       applied step-by-step via [free_traj_S]. Together with
+       [free1_stay_when_pending] it yields the machine-level stay property for
+       the [CtlFree1] phase (see [free1_stay_until_exit]). *)
+   Lemma pf_is_pending2_backward (frst0 : Ctrl.PF.state) (A0 : Alloc.t) (n : nat) :
+     pf_is_pending2 (fst (free_traj frst0 A0 n)) = false ->
+     forall j, j <= n -> pf_is_pending2 (fst (free_traj frst0 A0 j)) = false.
+   Proof.
+     induction n as [| n IH].
+     - (* n = 0: j <= 0 forces j = 0. *)
+       intros Hn j Hj.
+       assert (Hj0 : j = 0). { lia. }
+       subst j.
+       exact Hn.
+     - (* n = S n: j <= S n splits into j <= n or j = S n. *)
+       intros Hn j Hj.
+       (* Backward step: [pf_is_pending2] at step [n] is [false] (contrapositive
+          of [pf_is_pending2_mono] via [free_traj_S]). Note: [destruct] on the
+          stuck bool reverses the goal order (true-branch first). *)
+       assert (Hn_pred : pf_is_pending2 (fst (free_traj frst0 A0 n)) = false).
+       {
+         destruct (pf_is_pending2 (fst (free_traj frst0 A0 n))) eqn:Hb.
+         - (* true branch: goal is [true = false]. [mono] advances it to step
+              [S n], contradicting [Hn]. *)
+           pose proof (pf_is_pending2_mono (fst (free_traj frst0 A0 n))
+                      (snd (free_traj frst0 A0 n)) Hb) as Hmono.
+           assert (Htraj : fst (free_traj frst0 A0 (S n)) =
+                        fst (Ctrl.PF.pstep (fst (free_traj frst0 A0 n))
+                                          (snd (free_traj frst0 A0 n)))).
+           { rewrite (free_traj_S frst0 A0 n).
+             repeat (rewrite let_pair_eq).
+             cbn.
+             reflexivity. }
+           rewrite <- Htraj in Hmono.
+           rewrite Hmono in Hn.
+           exact Hn.
+         - (* false branch: goal is [false = false]. *)
+           reflexivity.
+       }
+       assert (Hj' : j <= n \/ j = S n). { lia. }
+       destruct Hj' as [Hjle | HjS].
+       + (* j <= n: use the IH. *)
+         exact (IH Hn_pred j Hjle).
+       + (* j = S n: exactly Hn. *)
+         subst j.
+         exact Hn.
+   Qed.
+
 
    (** [free_traj_step_inflight]: the free in-flight window invariant is
         **preserved by one step** of the [free_traj] recurrence. If the current
@@ -12859,6 +12911,61 @@ End MakeController.
     - (* snd (F (S (n-1))) = snd (F n): by [Hadd]. *)
       rewrite Hadd.
       reflexivity.
+  Qed.
+
+  (** [free1_stay_until_exit]: from a quiescent [CtlFree1] entry (proto
+      [PLFree frst0], [frst0] at [CheckReady]/[FreePending t], the free port
+      idle, the request [t] held along the [free_traj] trajectory), if the
+      [free_traj] trajectory reaches [CheckReady]/[FreePending2 t] at step [n]
+      (the first free ack consumed at the transition [n-1 -> n]), then the
+      machine stays in [CtlFree1] for every step [k < n]. This is the
+      machine-level stay property that [free1_exit_alloc_eq_traj] needs as a
+      hypothesis. Derived from [free_traj_fp2_checkready_first_ack] (the aux is
+      [FreePending] at step [n-1]) + [pf_is_pending2_backward] (the aux is
+      [FreePending] for all [j <= n-1]) + [free1_stay_when_pending] (the
+      machine stays in [CtlFree1] while the aux is [FreePending]). *)
+  Lemma free1_stay_until_exit (s : t) (frst0 : Ctrl.PF.state) (t : nat * nat) (n : nat) :
+    Ctrl.cu_ctl s = CtlFree1 ->
+    Ctrl.cu_proto s = Ctrl.PLFree frst0 ->
+    fst (fst frst0) = Ctrl.PF.CheckReady ->
+    pf_aux frst0 = FreePending t ->
+    Alloc.in_flight_alloc (Ctrl.cu_alloc s) = false ->
+    Alloc.in_flight_free (Ctrl.cu_alloc s) = false ->
+    (forall k, k <= n ->
+       Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 (Ctrl.cu_alloc s) k))) = Some t) ->
+    0 < n ->
+    fst (fst (fst (free_traj frst0 (Ctrl.cu_alloc s) n))) = Ctrl.PF.CheckReady ->
+    pf_aux (fst (free_traj frst0 (Ctrl.cu_alloc s) n)) = FreePending2 t ->
+    (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlFree1).
+  Proof.
+    intros Hctl Hproto Hph0 Haux0 Halloc0 Hfree0 Hreq Hpos Hphn Hauxn.
+    (* Step 1: the aux is [FreePending] at step [n-1] (the first free ack is
+       consumed at the transition [n-1 -> n]). *)
+    pose proof (free_traj_fp2_checkready_first_ack t frst0 (Ctrl.cu_alloc s) n
+               Hph0 Haux0 Halloc0 Hfree0 Hreq Hpos Hphn Hauxn) as Hfp.
+    (* Hfp : pf_aux (fst (free_traj frst0 (cu_alloc s) (n - 1))) = FreePending t.
+       [FreePending] has progress 0, hence [pf_is_pending2] is [false]. *)
+    assert (Hpend_false :
+           pf_is_pending2 (fst (free_traj frst0 (Ctrl.cu_alloc s) (n - 1))) = false).
+    {
+      unfold pf_is_pending2.
+      rewrite Hfp.
+      cbn.
+      reflexivity.
+    }
+    (* Step 2: the aux is [FreePending] for every step [j <= n-1] (backward
+       propagation along the trajectory). *)
+    pose proof (pf_is_pending2_backward frst0 (Ctrl.cu_alloc s) (n - 1) Hpend_false)
+      as Hback.
+    (* Hback : forall j, j <= n - 1 ->
+                pf_is_pending2 (fst (free_traj frst0 (cu_alloc s) j)) = false. *)
+    (* Step 3: the machine stays in [CtlFree1] while the aux is [FreePending]. *)
+    pose proof (free1_stay_when_pending s frst0 (n - 1) Hctl Hproto Hback) as Hstay.
+    (* Hstay : forall j, j <= n - 1 -> cu_ctl (iter step j s) = CtlFree1.
+       [j <= n - 1] is [j < n] (with [0 < n]). *)
+    intros k Hk.
+    apply Hstay.
+    lia.
   Qed.
 
   (** [unit_progress_CtlApply]: from [CtlApply], the machine reaches [CtlIdle]
