@@ -12283,6 +12283,85 @@ End MakeController.
 
  
 
+  (** [step_preserves_alloc_in_apply]: one [step] in [CtlApply] preserves
+      [cu_alloc] (the allocator is not driven; only the processor is stepped).
+      Holds regardless of whether the phase transitions to [CtlFree1]. *)
+  Lemma step_preserves_alloc_in_apply (s : t) :
+    Ctrl.cu_ctl s = CtlApply ->
+    Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s.
+  Proof.
+    intro Hctl.
+    unfold step. unfold Ctrl.cu_step.
+    (* cu_step s = let st' := cu_drive s in match cu_ctl st' with ... *)
+    (* cu_ctl (cu_drive s) = CtlApply (by cu_drive_preserves_ctl + Hctl). *)
+    assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlApply).
+    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
+    (* cu_alloc (cu_drive s) = cu_alloc s (cu_drive preserves cu_alloc in CtlApply). *)
+    assert (Halloc_drive : Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s) eqn:Hpr.
+      - (* PLNone: the CtlApply branch of cu_drive. *)
+        cbn. rewrite Hctl. cbn. reflexivity.
+      - (* PLGet: fallback (returns s unchanged). *)
+        cbn. rewrite Hctl. cbn. reflexivity.
+      - (* PLAlloc: fallback (returns s unchanged). *)
+        cbn. rewrite Hctl. cbn. reflexivity.
+      - (* PLFree: fallback (returns s unchanged). *)
+        cbn. rewrite Hctl. cbn. reflexivity.
+      - (* PLSave: fallback (returns s unchanged). *)
+        cbn. rewrite Hctl. cbn. reflexivity. }
+    (* Expand the let-binding. *)
+    simpl.
+    (* Now the match is on cu_ctl (cu_drive s). *)
+    (* Rewrite it to CtlApply using Hctl_drive. *)
+    rewrite Hctl_drive.
+    cbn.
+    (* CtlApply branch: if ctl_apply_done then ... else st'. *)
+    (* In both sub-cases, cu_alloc is cu_alloc (cu_drive s). *)
+    destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive s)) eqn:Hd.
+    + cbn. rewrite <- Halloc_drive. reflexivity.
+    + cbn. rewrite <- Halloc_drive. reflexivity.
+  Qed.
+
+  (** [apply_alloc_invariant]: [cu_alloc] is preserved by [iter step n]
+      throughout the [CtlApply] phase (including the transition step to
+      [CtlFree1]). Requires the stay property: the controller is [CtlApply]
+      for all k < n. *)
+  Lemma apply_alloc_invariant (s : t) (n : nat) :
+    Ctrl.cu_ctl s = CtlApply ->
+    (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlApply) ->
+    Ctrl.cu_alloc (iter step n s) = Ctrl.cu_alloc s.
+  Proof.
+    generalize s as s0.
+    induction n as [| n' IH].
+    - intros s0 Hctl Hstay. cbn. reflexivity.
+    - intros s0 Hctl Hstay.
+      (* n = S n'. *)
+      simpl.
+      (* Goal: cu_alloc (iter step n' (step s0)) = cu_alloc s0 *)
+      (* Apply IH to step s0. *)
+      assert (Hctl_step : Ctrl.cu_ctl (step s0) = CtlApply).
+      { cbn in Hstay.
+        assert (H1 : 1 <= S n'). { lia. }
+        exact (Hstay 1 H1). }
+      assert (Hstay_step : forall k, k <= n' ->
+        Ctrl.cu_ctl (iter step k (step s0)) = CtlApply).
+      { intros k Hk.
+        assert (Hk' : k + 1 <= S n'). { lia. }
+        pose proof (Hstay (k + 1) Hk') as Hk''.
+        assert (Hadd : k + 1 = S k). { lia. }
+        rewrite Hadd in Hk''.
+        cbn in Hk''.
+        exact Hk''. }
+      pose proof (IH (step s0) Hctl_step Hstay_step) as Halloc_step.
+      (* Halloc_step : cu_alloc (iter step n' (step s0)) = cu_alloc (step s0). *)
+      assert (Halloc_one : Ctrl.cu_alloc (step s0) = Ctrl.cu_alloc s0).
+      { exact (step_preserves_alloc_in_apply s0 Hctl). }
+      rewrite Halloc_step.
+      rewrite Halloc_one.
+      reflexivity.
+  Qed.
+
   (** [unit_progress_CtlApply]: from [CtlApply], the machine reaches [CtlIdle]
       (one completed reduction) within [global_cycle_bound s] cycles. Chains
       [apply_progress] (to [CtlFree1]) + [free1_progress] (to [CtlFree2]) +
