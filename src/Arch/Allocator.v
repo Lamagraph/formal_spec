@@ -521,6 +521,28 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
               free_out s ar fr = true ->
                 in_flight_free (step s ar fr) = false).
 
+  (** **in_flight_free_held.** On a **held-request** step (the free request
+      [t] held on the free port, the alloc port idle), the free in-flight
+      window, **once opened**, stays open **until the ack is given**: if
+      [in_flight_free s = true] and the ack is not yet observable at [s]
+      ([free_out s None (Some t) = false]), then
+      [in_flight_free (step s None (Some t)) = true]. This is the free-port
+      companion to [in_flight_alloc_held]: together with
+      [in_flight_free_consistent] (which covers the opening, 2nd conjunct, and
+      the clearing, 3rd conjunct) the three laws fully characterize the
+      free in-flight window on a held-request trajectory — it opens on the
+      first request, stays open while the ack is not yet given, and clears on
+      the step the ack is given. Needed by the composite [unit_progress]
+      proof: the free in-flight window is opened at the first request step and
+      must stay open through the handling cycle, so that the state one step
+      after the handling cycle (the [Done] None-step into the next phase) is
+      quiescent for the [well_configured] carry-through. *)
+  Parameter in_flight_free_held :
+    forall (s : t) (t : nat * nat),
+      in_flight_free s = true ->
+      free_out s None (Some t) = false ->
+        in_flight_free (step s None (Some t)) = true.
+
   (** **idle_free_preserves_quiescence.** A step with the **free port idle**
       ([fr = None]) **preserves free-quiescence**: if [in_flight_free s =
       false] before the step, then [in_flight_free (step s ar None) = false]
@@ -599,6 +621,22 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
   Parameter quiescent_no_response : forall (s : t) (n : nat),
     in_flight_alloc s = false -> in_flight_free s = false ->
       alloc_out s (Some n) None = None.
+
+  (** **quiescent_no_free_response.** The free-port companion to
+      [quiescent_no_response]: a **quiescent** allocator (no request in flight
+      on either port) does not produce a free ack to a newly presented free
+      request: [free_out s None (Some t) = false] at the quiescent state [s].
+      Intuitively, an ack is only produced for a free request that is already
+      in flight, and a quiescent state has no request in flight — the request
+      takes at least one cycle to be handled. This rules out the
+      **immediate-handling** case (a free acked on the very first request
+      step), which the composite [unit_progress] carry-through relies on: the
+      free in-flight window opens on the first request step and clears one
+      step after the ack, so the [Done] None-step into the next phase is
+      quiescent. *)
+  Parameter quiescent_no_free_response : forall (s : t) (t : nat * nat),
+    in_flight_alloc s = false -> in_flight_free s = false ->
+      free_out s None (Some t) = false.
 
   (**************************************************************************)
   (** ** The joint-port laws (F) *)

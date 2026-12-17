@@ -4992,7 +4992,8 @@ End MakeController.
          * cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
          * cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
    Qed.
-   (** One-level expansions of the [free_traj] / [PF.PQ] fixpoints (keep the
+
+    (** One-level expansions of the [free_traj] / [PF.PQ] fixpoints (keep the
        recursive call intact so the induction hypothesis can [rewrite] it). *)
    Lemma free_traj_S (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat) :
      free_traj frst0 alloc0 (S n) =
@@ -5001,6 +5002,246 @@ End MakeController.
        (frst', Ctrl.PF.Rp.step alloc resp_in).
    Proof. reflexivity. Qed.
 
+
+   (** [free_traj_step_inflight]: the free in-flight window invariant is
+        **preserved by one step** of the [free_traj] recurrence. If the current
+        joint state [frst] + allocator [alloc] satisfy the invariant
+        ([in_flight_alloc = false] and [in_flight_free = true] exactly in the
+        [Wait] phase), and the free request [t] is held ([Rq.req = Some t]),
+        then the next state ([pstep frst alloc] + [Rp.step alloc resp_in])
+        also satisfies it. The alloc port is idle throughout ([Rp.step] steps
+        the allocator with [None] on the alloc port), so [in_flight_alloc]
+        stays [false] (by [idle_alloc_preserves_quiescence]). The
+        [in_flight_free] window follows the phase: it opens on the [Request]
+        step (by [in_flight_free_consistent]), stays open through [Wait]
+        (by [in_flight_free_held]), clears on [Wait -> Done] (by
+        [in_flight_free_consistent]), and stays closed through [Done]
+        (by [idle_free_preserves_quiescence]). The [Request -> Done]
+        immediate-handling case is excluded by [quiescent_no_free_response]. *)
+   Lemma free_traj_step_inflight (t : nat * nat) (frst : Ctrl.PF.state)
+       (alloc : Alloc.t)
+       (Halloc_q : Alloc.in_flight_alloc alloc = false)
+       (Hfree_inv : (match fst (fst frst) with
+                     | Ctrl.PF.Wait => Alloc.in_flight_free alloc = true
+                     | _ => Alloc.in_flight_free alloc = false end))
+       (Hreq : Ctrl.PF.Rq.req (pf_aux frst) = Some t) :
+     Alloc.in_flight_alloc
+       (Ctrl.PF.Rp.step alloc (snd (Ctrl.PF.pstep frst alloc))) = false /\
+     (match fst (fst (fst (Ctrl.PF.pstep frst alloc))) with
+      | Ctrl.PF.Wait =>
+          Alloc.in_flight_free
+            (Ctrl.PF.Rp.step alloc (snd (Ctrl.PF.pstep frst alloc))) = true
+      | _ =>
+          Alloc.in_flight_free
+            (Ctrl.PF.Rp.step alloc (snd (Ctrl.PF.pstep frst alloc))) = false end).
+   Proof.
+     destruct frst as [[ph rq] alloc0].
+     unfold pf_aux in Hreq.
+     cbn in Hreq.
+     destruct ph as [ | | | ].
+     + (* CheckReady: presents None, next phase Request. *)
+       cbn in Hfree_inv.
+       assert (Hstep :
+         Ctrl.PF.pstep (Ctrl.PF.CheckReady, rq, alloc0) alloc
+         = ((Ctrl.PF.Request, rq, alloc0), None)).
+       { unfold Ctrl.PF.pstep.
+         cbn.
+         rewrite Hreq.
+         cbn.
+         change (Ctrl.PF.Rp.in_flight alloc) with (Alloc.in_flight_free alloc).
+         rewrite Hfree_inv.
+         cbn.
+         reflexivity. }
+       rewrite Hstep.
+       cbn.
+       split.
+       * unfold Ctrl.PF.Rp.step.
+         cbn.
+         exact (Alloc.idle_alloc_preserves_quiescence alloc None Halloc_q).
+       * unfold Ctrl.PF.Rp.step.
+         cbn.
+         exact (Alloc.idle_free_preserves_quiescence alloc None Hfree_inv).
+     + (* Request: presents Some t, next phase Wait. *)
+       cbn in Hfree_inv.
+       assert (Hout : Alloc.free_out alloc None (Some t) = false).
+       { exact (Alloc.quiescent_no_free_response alloc t Halloc_q Hfree_inv). }
+       assert (Hstep :
+         Ctrl.PF.pstep (Ctrl.PF.Request, rq, alloc0) alloc
+         = ((Ctrl.PF.Wait, rq, alloc0), Some t)).
+       { unfold Ctrl.PF.pstep.
+         cbn.
+         rewrite Hreq.
+         cbn.
+         change (Ctrl.PF.Rq.step rq) with rq.
+         unfold Ctrl.PF.Rp.out.
+         cbn.
+         rewrite Hout.
+         cbn.
+         reflexivity. }
+       rewrite Hstep.
+       cbn.
+       split.
+       * unfold Ctrl.PF.Rp.step.
+         cbn.
+         exact (Alloc.idle_alloc_preserves_quiescence alloc (Some t) Halloc_q).
+       * unfold Ctrl.PF.Rp.step.
+         cbn.
+         pose proof (Alloc.in_flight_free_consistent) as Hcons.
+         destruct Hcons as [_ Hforall].
+         pose proof (Hforall alloc None (Some t)) as Hbc.
+         destruct Hbc as [HB _].
+         assert (Hfr : (Some t : option (nat * nat)) <> None).
+         { intro H. discriminate H. }
+         exact (HB Hfree_inv Hfr).
+     + (* Wait: presents Some t, next phase Wait or Done. *)
+       cbn in Hfree_inv.
+       destruct (Alloc.free_out alloc None (Some t)) eqn:Hout.
+       - (* out = true: next phase Done, in_flight_free clears. *)
+         assert (Hstep :
+           Ctrl.PF.pstep (Ctrl.PF.Wait, rq, alloc0) alloc
+           = ((Ctrl.PF.Done, rq, alloc0), Some t)).
+         { unfold Ctrl.PF.pstep.
+           cbn.
+           rewrite Hreq.
+           cbn.
+           change (Ctrl.PF.Rq.step rq) with rq.
+           unfold Ctrl.PF.Rp.out.
+           cbn.
+           rewrite Hout.
+           cbn.
+           reflexivity. }
+         rewrite Hstep.
+         cbn.
+         split.
+         * unfold Ctrl.PF.Rp.step.
+           cbn.
+           exact (Alloc.idle_alloc_preserves_quiescence alloc (Some t) Halloc_q).
+         * unfold Ctrl.PF.Rp.step.
+           cbn.
+           pose proof (Alloc.in_flight_free_consistent) as Hcons.
+           destruct Hcons as [_ Hforall].
+           pose proof (Hforall alloc None (Some t)) as Hbc.
+           destruct Hbc as [_ HC].
+           exact (HC Hfree_inv Hout).
+     - (* out = false: next phase Wait, in_flight_free stays true. *)
+         assert (Hstep :
+           Ctrl.PF.pstep (Ctrl.PF.Wait, rq, alloc0) alloc
+           = ((Ctrl.PF.Wait, rq, alloc0), Some t)).
+         { unfold Ctrl.PF.pstep.
+           cbn.
+           rewrite Hreq.
+           cbn.
+           change (Ctrl.PF.Rq.step rq) with rq.
+           unfold Ctrl.PF.Rp.out.
+           cbn.
+           rewrite Hout.
+           cbn.
+           reflexivity. }
+         rewrite Hstep.
+         cbn.
+         split.
+         * unfold Ctrl.PF.Rp.step.
+           cbn.
+           exact (Alloc.idle_alloc_preserves_quiescence alloc (Some t) Halloc_q).
+         * unfold Ctrl.PF.Rp.step.
+           cbn.
+           exact (Alloc.in_flight_free_held alloc t Hfree_inv Hout).
+       + (* Done: presents None, next phase CheckReady. *)
+       cbn in Hfree_inv.
+       destruct (Alloc.free_out alloc None (Some t)) eqn:Hout.
+       - (* out = true: consume, next state (CheckReady, consume rq tt, alloc0). *)
+         assert (Hstep :
+           Ctrl.PF.pstep (Ctrl.PF.Done, rq, alloc0) alloc
+           = ((Ctrl.PF.CheckReady, Ctrl.PF.Rq.consume rq tt, alloc0), None)).
+         { unfold Ctrl.PF.pstep.
+           cbn.
+           rewrite Hreq.
+           cbn.
+           change (Ctrl.PF.Rq.step rq) with rq.
+           unfold Ctrl.PF.Rp.out.
+           cbn.
+           rewrite Hout.
+           cbn.
+           reflexivity. }
+         rewrite Hstep.
+         cbn.
+         split.
+         * unfold Ctrl.PF.Rp.step.
+           cbn.
+           exact (Alloc.idle_alloc_preserves_quiescence alloc None Halloc_q).
+         * unfold Ctrl.PF.Rp.step.
+           cbn.
+           exact (Alloc.idle_free_preserves_quiescence alloc None Hfree_inv).
+       - (* out = false: no consume, next state (CheckReady, rq, alloc0). *)
+         assert (Hstep :
+           Ctrl.PF.pstep (Ctrl.PF.Done, rq, alloc0) alloc
+           = ((Ctrl.PF.CheckReady, rq, alloc0), None)).
+         { unfold Ctrl.PF.pstep.
+           cbn.
+           rewrite Hreq.
+           cbn.
+           change (Ctrl.PF.Rq.step rq) with rq.
+           unfold Ctrl.PF.Rp.out.
+           cbn.
+           rewrite Hout.
+           cbn.
+           reflexivity. }
+         rewrite Hstep.
+         cbn.
+         split.
+         * unfold Ctrl.PF.Rp.step.
+           cbn.
+           exact (Alloc.idle_alloc_preserves_quiescence alloc None Halloc_q).
+         * unfold Ctrl.PF.Rp.step.
+           cbn.
+           exact (Alloc.idle_free_preserves_quiescence alloc None Hfree_inv).
+   Qed.
+
+    (** [free_traj_phase_inflight]: the free in-flight window along a
+        [free_traj] trajectory from a **quiescent** [CheckReady] entry is
+        determined by the phase: [in_flight_free = true] exactly in the [Wait]
+        phase, [false] otherwise. The alloc port is idle throughout, so
+        [in_flight_alloc] stays [false]. The premise [Hreq_held] ensures the
+        free request [t] is held at every step up to [n]. Iterates
+        [free_traj_step_inflight] from the quiescent entry. *)
+   Lemma free_traj_phase_inflight (t : nat * nat) (frst0 : Ctrl.PF.state)
+       (A0 : Alloc.t) (n : nat)
+       (Hph0 : fst (fst frst0) = Ctrl.PF.CheckReady)
+       (Hq0 : Alloc.in_flight_alloc A0 = false)
+       (Hq0f : Alloc.in_flight_free A0 = false)
+       (Hreq_held : forall k, k <= n ->
+                      Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 A0 k))) = Some t) :
+     Alloc.in_flight_alloc (snd (free_traj frst0 A0 n)) = false /\
+     (match fst (fst (fst (free_traj frst0 A0 n))) with
+      | Ctrl.PF.Wait => Alloc.in_flight_free (snd (free_traj frst0 A0 n)) = true
+      | _ => Alloc.in_flight_free (snd (free_traj frst0 A0 n)) = false end).
+   Proof.
+     induction n as [| n' IH].
+     - (* n = 0: the entry state. *)
+       cbn.
+       split.
+       + exact Hq0.
+       + rewrite Hph0.
+         cbn.
+         exact Hq0f.
+     - (* n = S n': apply the step lemma to the IH state. *)
+       assert (Hreq_held' : forall k, k <= n' ->
+                          Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 A0 k))) = Some t).
+       { intros k Hk. apply Hreq_held. lia. }
+       pose proof (IH Hreq_held') as HIH.
+       destruct HIH as [Halloc_q Hfree_inv].
+       assert (Hle : n' <= S n'). { lia. }
+       assert (Hreq : Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 A0 n'))) = Some t).
+       { exact (Hreq_held n' Hle). }
+       pose proof (free_traj_step_inflight t (fst (free_traj frst0 A0 n'))
+                (snd (free_traj frst0 A0 n')) Halloc_q Hfree_inv Hreq) as Hstep.
+       simpl in Hstep.
+       rewrite (free_traj_S frst0 A0 n').
+       repeat cbn.
+       repeat (rewrite let_pair_eq).
+       simpl.
+       exact Hstep.
+   Qed.
    Lemma PF_PQ_S (rq : Ctrl.PF.Rq.t) (alloc0 : Alloc.t) (live : Alloc.t)
        (c : nat) :
      Ctrl.PF.PQ rq alloc0 live (S c) =
