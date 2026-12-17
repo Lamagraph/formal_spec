@@ -3414,6 +3414,7 @@ End MakeController.
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone
       | CtlApply =>
+          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Processor.done (Ctrl.cu_proc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -8925,7 +8926,8 @@ End MakeController.
      rewrite Hctl in Hwc.
      cbn in Hwc.
      (* Processor.progress: done becomes true within CB_P cycles. *)
-     destruct Hwc as [Hpd _].
+     destruct Hwc as [Hpa Hrest].
+     destruct Hrest as [Hpd _].
      pose proof (Processor.progress (Ctrl.cu_proc s) Hpd) as Hprog.
      destruct Hprog as [n0 [Hn0le Hn0]].
      (* P j = the processor's done window at processor step j. *)
@@ -12296,11 +12298,11 @@ End MakeController.
     (* Keep a copy of Hwc for apply_progress (which expects well_configured s). *)
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
-    (* Extract the conjuncts from well_configured (CtlApply case: 4 conjuncts). *)
+    (* Extract the conjuncts from well_configured (CtlApply case: 5 conjuncts). *)
     unfold well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hproc [Hpf [Hpf2 Hproto]]].
+    destruct Hwc as [Hpa [Hproc [Hpf [Hpf2 Hproto]]]].
     (* apply_progress: CtlApply -> CtlFree1. *)
     pose proof (apply_progress s Hwc_orig Hctl Hproto) as Hap.
     destruct Hap as [n1 [Hn1 Hctl1]].
@@ -12318,7 +12320,7 @@ End MakeController.
     unfold well_configured in Hwc_s1.
     rewrite Hctl_s1 in Hwc_s1.
     cbn in Hwc_s1.
-    destruct Hwc_s1 as [Hpa [Hpf1 [Hpf2_1 Hproto1]]].
+    destruct Hwc_s1 as [Hpa1 [Hpf1 [Hpf2_1 Hproto1]]].
     (* free1_progress: CtlFree1 -> CtlFree2. *)
     pose proof (free1_progress s1 Hwc_s1_orig Hctl_s1 Hproto1) as Hf1.
     destruct Hf1 as [n2 Hrest1].
