@@ -666,3 +666,20 @@ the fixed model). Current state (working file, backed up at
   `n' + sc_bb2 - length (f' :: tl)` steps, i.e. J1 ≤ n'−1 and J2 ≤ sc_bb2−m
   via Hnore) and the five sibling case-branches still at the main goal;
   `Admitted.` at the end of `sc_wl_char` and of `sc_wl_block`.
+- **Refined-budget progress (working file, uncommitted):** three Local
+  Lemmas added before `sc_wl_char` and compiling clean:
+  `nodup_to_tnodup` / `tnodup_to_nodup` (bridges between Stdlib `NoDup` and the
+  inductive `t_nodup`) and `r2wb_nodup_len_bound` (a `NoDup` list of
+  r2-wire-bound `c d` ports has length ≤ `sc_bb2`, by the distinct-position
+  argument of `t_chain_terminating_len_bound`). This makes the **J2 bound**
+  (J2 ≤ sc_bb2−m, via Hnore + `r2wb_nodup_len_bound`) directly provable. The
+  **J1 bound** (J1 ≤ n'−1, from the IH `resolve … sc_N2 a b r1 n' esc = Some t`)
+  is the remaining crux: the combined walk's r1 transitions must be bounded by
+  the pure-r1 walk's, which needs a coupled argument (the r1 wires are
+  unchanged by the r2 splice, but the combined walk may take r2 detours).
+- **Ltac2 composite tactics:** built (`/tmp/opencode/ltac2_tactics.v`, 12
+  tactics) and documented (`docs/ltac2.md`). Integration into `rb_work.v` is
+  **blocked**: importing the `Ltac2` module unbinds the `lia`/`xlia` plugin
+  tactic (a Ltac2/plugin interference; root cause under investigation by a
+  subagent). `rb_work.v` currently uses a pure-Ltac1 fallback (zero parser
+  side-effects) so the proof work is not blocked.
