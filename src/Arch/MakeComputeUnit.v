@@ -11886,4 +11886,124 @@ End MakeController.
         discriminate Hctl_s.
   Qed.
 
+  (** [unit_progress_CtlFree2]: from [CtlFree2], the machine reaches [CtlIdle]
+      (one completed reduction) within [global_cycle_bound s] cycles. Chains
+      [free2_progress] (to [CtlSave]) + [save_progress] (to [CtlIdle]). *)
+  Lemma unit_progress_CtlFree2 (s : t) :
+    well_configured s ->
+    has_reducible_pair s ->
+    Ctrl.cu_ctl s = CtlFree2 ->
+    exists n, n <= global_cycle_bound s /\
+              completed_reduction s (iter step n s).
+  Proof.
+    intros Hwc Hred Hctl.
+    (* Keep a copy of Hwc for free2_progress (which expects well_configured s). *)
+    assert (Hwc_orig : well_configured s).
+    { exact Hwc. }
+    (* Extract the existential from well_configured (CtlFree2 case: 3 conjuncts). *)
+    unfold well_configured in Hwc.
+    rewrite Hctl in Hwc.
+    cbn in Hwc.
+    assert (Hexist : exists (frst0 : Ctrl.PF.state) (p : nat * nat),
+      Ctrl.cu_proto s = Ctrl.PLFree frst0 /\
+      snd (fst frst0) = FreePending2 p /\
+      fst (fst frst0) = Ctrl.PF.CheckReady).
+    { destruct Hwc as [_ [_ H3]]. exact H3. }
+    destruct Hexist as [frst0 [p [Hproto [Haux Hphase]]]].
+    (* free2_progress: CtlFree2 -> CtlSave. *)
+    pose proof (free2_progress s frst0 p Hwc_orig Hctl Hproto Haux Hphase) as Hf2.
+    destruct Hf2 as [n1 [Hn1 Hctl1]].
+    (* save_progress: CtlSave -> CtlIdle. *)
+    set (s1 := iter step n1 s).
+    assert (Hctl_s1 : Ctrl.cu_ctl s1 = CtlSave).
+    { exact Hctl1. }
+    assert (Hsave : Ctrl.cu_ctl (step s1) = CtlIdle).
+    { exact (save_progress s1 Hctl_s1). }
+    (* n = n1 + 1. *)
+    exists (n1 + 1).
+    split.
+    - (* n1 + 1 <= global_cycle_bound s. *)
+      unfold global_cycle_bound.
+      cbn.
+      set (A0 := Ctrl.cu_alloc s).
+      set (A1 := fst (Alloc.alloc A0 1)).
+      set (A2 := fst (Alloc.alloc A1 1)).
+      (* Shrink the goal: bind each CB term to a short name so the
+          arithmetic solver constructs a small witness. *)
+      set (CBg := Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)).
+      set (CBp := Loader.cycle_bound (Ctrl.cu_load s)).
+      set (CBA1 := Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step A0 None) (Some 1)).
+      set (CBA2 := Ctrl.PA.Rp.cycle_bound A1 (Some 1)).
+      set (CBr := Reducer.cycle_bound (Ctrl.cu_red s)).
+      set (CBa := Processor.cycle_bound (Ctrl.cu_proc s)).
+      set (X := Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+      (* Goal is now: n1 + 1 <= 19 + CBg + CBp + CBA1 + CBA2 + CBr + CBa + X + X. *)
+      (* cycle_bound_step_mono: stepping does not increase the free cycle_bound. *)
+      assert (Hstep_mono :
+        Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step A0 None) (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
+      { exact (Alloc.cycle_bound_step_mono A0 None None None (Some (0, 0))). }
+      (* cycle_bound_alloc_free_mono (twice): allocating does not decrease
+          the free cycle_bound. *)
+      assert (Halloc_mono1 :
+        Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+      { exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)). }
+      assert (Halloc_mono2 :
+        Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+      { exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
+      (* Chain: step_mono + alloc_mono1 + alloc_mono2. *)
+      assert (Hchain :
+        Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step A0 None) (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+      { apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
+        exact Hstep_mono.
+        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+        exact Halloc_mono1.
+        exact Halloc_mono2. }
+      (* Rewrite Hn1 to use A0 (so lia can connect it to Hchain). *)
+      change (Ctrl.cu_alloc s) with A0 in Hn1.
+      (* n1 + 1 <= X + 4, from Hn1 (n1 <= T + 3) and Hchain (T <= X). *)
+      assert (Hn1b : n1 + 1 <= X + 4).
+      { lia. }
+      (* X + 4 <= 19 + CBg + CBp + CBA1 + CBA2 + CBr + CBa + X + X:
+          all CB terms and X are nat (>= 0) and 4 <= 19. *)
+      apply Nat.le_trans with (X + 4).
+      exact Hn1b.
+      lia.
+    - (* completed_reduction s (iter step (n1 + 1) s). *)
+      unfold completed_reduction.
+      (* iter step (n1 + 1) s = step (iter step n1 s) = step s1.
+          (Cannot [revert s]: s is used in Hwc. Use iter_S + iter_comm.) *)
+      assert (Hiter : iter step (n1 + 1) s = step (iter step n1 s)).
+      { assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+          iter f (S n') a = iter f n' (f a)).
+        { intros. reflexivity. }
+        assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+          iter g k (g a) = g (iter g k a)).
+        { intros A g k a.
+          revert a. induction k; intros a; cbn; auto. }
+        assert (Hadd : n1 + 1 = S n1).
+        { lia. }
+        rewrite Hadd.
+        rewrite (iter_S _ step n1 s).
+        rewrite (iter_comm _ step n1 s).
+        reflexivity. }
+      split.
+      + (* cu_ctl (iter step (n1 + 1) s) = CtlIdle. *)
+        rewrite Hiter.
+        exact Hsave.
+      + (* s <> iter step (n1 + 1) s. *)
+        intro Heq.
+        assert (Hctl_eq : Ctrl.cu_ctl s = Ctrl.cu_ctl (iter step (n1 + 1) s)).
+        { f_equal. exact Heq. }
+        rewrite Hctl in Hctl_eq.
+        rewrite Hiter in Hctl_eq.
+        (* Bridge the [set] variable: step (iter step n1 s) = step s1. *)
+        change (step (iter step n1 s)) with (step s1) in Hctl_eq.
+        rewrite Hsave in Hctl_eq.
+        discriminate Hctl_eq.
+  Qed.
+
  End MakeComputeUnit.
