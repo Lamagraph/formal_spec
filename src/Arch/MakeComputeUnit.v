@@ -12347,10 +12347,125 @@ End MakeController.
     (* n = n1 + n2 + n3 + 1. *)
     exists (n1 + n2 + n3 + 1).
     split.
-    - (* ADMIT 3: n1 + n2 + n3 + 1 <= global_cycle_bound s. *)
-      admit.
-    - (* ADMIT 4: completed_reduction s (iter step (n1 + n2 + n3 + 1) s). *)
-      admit.
+    - (* n1 + n2 + n3 + 1 <= global_cycle_bound s. *)
+      unfold global_cycle_bound.
+      cbn.
+      set (A0 := Ctrl.cu_alloc s).
+      set (A1 := fst (Alloc.alloc A0 1)).
+      set (A2 := fst (Alloc.alloc A1 1)).
+      set (CBg := Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)).
+      set (CBp := Loader.cycle_bound (Ctrl.cu_load s)).
+      set (CBA1 := Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step A0 None) (Some 1)).
+      set (CBA2 := Ctrl.PA.Rp.cycle_bound A1 (Some 1)).
+      set (CBr := Reducer.cycle_bound (Ctrl.cu_red s)).
+      set (CBa := Processor.cycle_bound (Ctrl.cu_proc s)).
+      set (X := Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+      (* T0: free1 bound (at CtlFree1 entry) chains to X. *)
+      set (T0 := Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s1) None) (Some (0, 0))).
+      assert (Hstep_mono0 :
+        Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s1) None) (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s1) (Some (0, 0))).
+      { exact (Alloc.cycle_bound_step_mono (Ctrl.cu_alloc s1) None None None (Some (0, 0))). }
+      (* cu_alloc s1 = A0 (the allocator is not driven during CtlApply). *)
+      assert (Halloc_s1 : Ctrl.cu_alloc s1 = A0).
+      { admit. }
+      rewrite Halloc_s1 in Hstep_mono0.
+      (* cycle_bound A0 <= cycle_bound A1 <= cycle_bound A2 = X. *)
+      assert (Halloc_mono0a :
+        Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+      { exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)). }
+      assert (Halloc_mono0b :
+        Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+      { exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
+      assert (HT0 : T0 <= X).
+      { unfold T0.
+        rewrite Halloc_s1.
+        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
+        exact Hstep_mono0.
+        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+        exact Halloc_mono0a.
+        exact Halloc_mono0b. }
+      (* T1: free2 bound (at CtlFree2 entry) chains to X. *)
+      set (T1 := Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s2) None) (Some (0, 0))).
+      assert (Hstep_mono1 :
+        Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s2) None) (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s2) (Some (0, 0))).
+      { exact (Alloc.cycle_bound_step_mono (Ctrl.cu_alloc s2) None None None (Some (0, 0))). }
+      (* cu_alloc s2 = A0 (the allocator is not driven during CtlFree1/Free2). *)
+      assert (Halloc_s2 : Ctrl.cu_alloc s2 = A0).
+      { admit. }
+      rewrite Halloc_s2 in Hstep_mono1.
+      assert (HT1 : T1 <= X).
+      { unfold T1.
+        rewrite Halloc_s2.
+        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
+        exact Hstep_mono1.
+        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+        exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)).
+        exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
+      (* n1 + n2 + n3 + 1 <= CBa + T0 + T1 + 7. *)
+      assert (Hbound : n1 + n2 + n3 + 1 <= CBa + T0 + T1 + 7).
+      { lia. }
+      (* CBa + T0 + T1 + 7 <= 19 + CBg + CBp + CBA1 + CBA2 + CBr + CBa + X + X. *)
+      apply Nat.le_trans with (CBa + T0 + T1 + 7).
+      exact Hbound.
+      apply Nat.le_trans with (CBa + X + X + 7).
+      { lia. }
+      lia.
+    - (* completed_reduction s (iter step (n1 + n2 + n3 + 1) s). *)
+      unfold completed_reduction.
+      (* iter step (n1 + n2 + n3 + 1) s = step (iter step (n1 + n2 + n3) s). *)
+      assert (Hiter : iter step (n1 + n2 + n3 + 1) s = step (iter step (n1 + n2 + n3) s)).
+      { assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+          iter f (S n') a = iter f n' (f a)).
+        { intros. reflexivity. }
+        assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+          iter g k (g a) = g (iter g k a)).
+        { intros A g k a.
+          revert a. induction k; intros a; cbn; auto. }
+        assert (Hadd : n1 + n2 + n3 + 1 = S (n1 + n2 + n3)).
+        { lia. }
+        rewrite Hadd.
+        rewrite (iter_S _ step (n1 + n2 + n3) s).
+        rewrite (iter_comm _ step (n1 + n2 + n3) s).
+        reflexivity. }
+      split.
+      + (* cu_ctl (iter step (n1 + n2 + n3 + 1) s) = CtlIdle. *)
+        rewrite Hiter.
+        (* iter step (n1 + n2 + n3) s = iter step n3 (iter step (n1 + n2) s) = iter step n3 s2 = s3. *)
+        assert (Hiter2 : iter step (n1 + n2 + n3) s = s3).
+        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
+            iter f (m + n') a = iter f n' (iter f m a)).
+          { intros A f m n' a.
+            revert a. induction m; intros a; cbn; auto. }
+          rewrite (iter_add _ step (n1 + n2) n3 s).
+          rewrite (iter_add _ step n1 n2 s).
+          change (iter step n3 (iter step n2 (iter step n1 s))) with (iter step n3 s2).
+          change (iter step n3 s2) with s3.
+          reflexivity. }
+        rewrite Hiter2.
+        exact Hsave.
+      + (* s <> iter step (n1 + n2 + n3 + 1) s. *)
+        intro Heq.
+        assert (Hctl_eq : Ctrl.cu_ctl s = Ctrl.cu_ctl (iter step (n1 + n2 + n3 + 1) s)).
+        { f_equal. exact Heq. }
+        rewrite Hctl in Hctl_eq.
+        rewrite Hiter in Hctl_eq.
+        assert (Hiter2 : iter step (n1 + n2 + n3) s = s3).
+        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
+            iter f (m + n') a = iter f n' (iter f m a)).
+          { intros A f m n' a.
+            revert a. induction m; intros a; cbn; auto. }
+          rewrite (iter_add _ step (n1 + n2) n3 s).
+          rewrite (iter_add _ step n1 n2 s).
+          change (iter step n3 (iter step n2 (iter step n1 s))) with (iter step n3 s2).
+          change (iter step n3 s2) with s3.
+          reflexivity. }
+        rewrite Hiter2 in Hctl_eq.
+        rewrite Hsave in Hctl_eq.
+        discriminate Hctl_eq.
   Admitted.
 
   (** [unit_progress_CtlFree1]: from [CtlFree1], the machine reaches [CtlIdle]
