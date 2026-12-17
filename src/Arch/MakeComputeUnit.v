@@ -12362,6 +12362,47 @@ End MakeController.
       reflexivity.
   Qed.
 
+  (** [apply_alloc_invariant_lt]: [cu_alloc] is preserved by [iter step n]
+      when the controller is [CtlApply] for all k < n (strict). This is the
+      variant needed when the phase transitions at step n (e.g. CtlApply ->
+      CtlFree1). *)
+  Lemma apply_alloc_invariant_lt (s : t) (n : nat) :
+    Ctrl.cu_ctl s = CtlApply ->
+    (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlApply) ->
+    Ctrl.cu_alloc (iter step n s) = Ctrl.cu_alloc s.
+  Proof.
+    intros Hctl Hstay.
+    induction n as [| n' IH].
+    - cbn. reflexivity.
+    - (* n = S n'. *)
+      assert (Hstay' : forall k, k < n' ->
+        Ctrl.cu_ctl (iter step k s) = CtlApply).
+      { intros k Hk.
+        apply Hstay. lia. }
+      pose proof (IH Hstay') as Halloc'.
+      (* Halloc' : cu_alloc (iter step n' s) = cu_alloc s. *)
+      assert (Hctl_n' : Ctrl.cu_ctl (iter step n' s) = CtlApply).
+      { apply Hstay. lia. }
+      assert (Hone : Ctrl.cu_alloc (step (iter step n' s)) =
+                   Ctrl.cu_alloc (iter step n' s)).
+      { exact (step_preserves_alloc_in_apply (iter step n' s) Hctl_n'). }
+      (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
+      assert (Hiter_S : iter step (S n') s = step (iter step n' s)).
+      { assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+          iter f (S n') a = iter f n' (f a)).
+        { intros. reflexivity. }
+        assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+          iter g k (g a) = g (iter g k a)).
+        { intros A g k a.
+          revert a. induction k; intros a; cbn; auto. }
+        rewrite (iter_S _ step n' s).
+        rewrite (iter_comm _ step n' s).
+        reflexivity. }
+      rewrite Hiter_S.
+      rewrite Hone.
+      exact Halloc'.
+  Qed.
+
   (** [unit_progress_CtlApply]: from [CtlApply], the machine reaches [CtlIdle]
       (one completed reduction) within [global_cycle_bound s] cycles. Chains
       [apply_progress] (to [CtlFree1]) + [free1_progress] (to [CtlFree2]) +
