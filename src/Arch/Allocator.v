@@ -379,6 +379,18 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
   Parameter cycle_bound_free_mono : forall (s : t) (b sz : nat) (t : nat * nat),
     cycle_bound (free s b sz) None (Some t) <= cycle_bound s None (Some t).
 
+  (** [cycle_bound_alloc_free_mono] is the **alloc-operation monotonicity** of
+      the free [cycle_bound]: performing a pure-core [alloc] operation does not
+      decrease the [cycle_bound] for a subsequent free request (evaluated with
+      any free request). Intuitively, allocating more memory cannot make a
+      subsequent free cheaper. Combined with [cycle_bound_step_mono] and
+      [cycle_bound_free_mono], this lets the composite [global_cycle_bound]
+      bound the free [cycle_bound] at an intermediate phase entry (e.g. the
+      free2 entry, after the free1 operation) by the [cycle_bound] at a later
+      pure-core proxy state (two allocations further along). *)
+  Parameter cycle_bound_alloc_free_mono : forall (s : t) (n : nat) (t : nat * nat),
+    cycle_bound s None (Some t) <= cycle_bound (fst (alloc s n)) None (Some t).
+
   (**************************************************************************)
   (** ** The progress laws (DECIDE-18) *)
 
