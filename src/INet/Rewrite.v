@@ -9694,6 +9694,244 @@ Proof.
 Qed.
 
 (**************************************************************************)
+(** ** Confluence support lemmas *)
+
+(** Support lemmas for the confluence development ([diamond], [confluence],
+    [nf_unique]): step/iso compatibility, splice-preservation facts, the
+    active-pair trichotomy, and the [step_star_iso] closure properties. *)
+
+(* Helper: filtering a list by a predicate that keeps every occurrence of
+   [p] does not change the lookup of [p]. Used by [raw_splice_pres_label]. *)
+Lemma filter_lookup_kept (A : Type) (p : nat) (l : list (nat * A)) (P : (nat * A) -> bool)
+      (Hkeep : forall la, P (p, la) = true) :
+  agent_label_lookup A p (filter P l) = agent_label_lookup A p l.
+Proof.
+  induction l as [| (id, la) rest IH].
+  - reflexivity.
+  - destruct (Nat.eqb id p) eqn:Hb.
+    + (* id = p: both lookups return Some la. *)
+      apply (Nat.eqb_eq id p) in Hb. subst id.
+      assert (Hfilt : filter P ((p, la) :: rest) = (p, la) :: filter P rest).
+      { change ((if P (p, la) then (p, la) :: filter P rest else filter P rest)
+                = (p, la) :: filter P rest).
+        rewrite (Hkeep la).
+        simpl.
+        reflexivity. }
+      rewrite Hfilt.
+      assert (HL : agent_label_lookup A p ((p, la) :: filter P rest) = Some la).
+      { change ((if Nat.eqb p p then Some la else agent_label_lookup A p (filter P rest))
+                = Some la).
+        assert (Htt : Nat.eqb p p = true). { apply (proj2 (Nat.eqb_eq p p)). reflexivity. }
+        rewrite Htt. simpl. reflexivity. }
+      assert (HR : agent_label_lookup A p ((p, la) :: rest) = Some la).
+      { change ((if Nat.eqb p p then Some la else agent_label_lookup A p rest)
+                = Some la).
+        assert (Htt : Nat.eqb p p = true). { apply (proj2 (Nat.eqb_eq p p)). reflexivity. }
+        rewrite Htt. simpl. reflexivity. }
+      rewrite HL, HR.
+      reflexivity.
+    + (* id <> p: both lookups skip the head. Hb : (id =? p) = false. *)
+      destruct (P (id, la)) eqn:HP.
+      * (* P (id, la) = true: filter keeps (id, la); the lookup of p skips it. *)
+        assert (Hfilt : filter P ((id, la) :: rest) = (id, la) :: filter P rest).
+        { change ((if P (id, la) then (id, la) :: filter P rest else filter P rest)
+                  = (id, la) :: filter P rest).
+          rewrite HP. simpl. reflexivity. }
+        rewrite Hfilt.
+        assert (HL : agent_label_lookup A p ((id, la) :: filter P rest)
+                   = agent_label_lookup A p (filter P rest)).
+        { change ((if Nat.eqb id p then Some la else agent_label_lookup A p (filter P rest))
+                  = agent_label_lookup A p (filter P rest)).
+          rewrite Hb. simpl. reflexivity. }
+        assert (HR : agent_label_lookup A p ((id, la) :: rest)
+                   = agent_label_lookup A p rest).
+        { change ((if Nat.eqb id p then Some la else agent_label_lookup A p rest)
+                  = agent_label_lookup A p rest).
+          rewrite Hb. simpl. reflexivity. }
+        rewrite HL, HR.
+        exact IH.
+      * (* P (id, la) = false: filter drops (id, la). *)
+        assert (Hfilt : filter P ((id, la) :: rest) = filter P rest).
+        { change ((if P (id, la) then (id, la) :: filter P rest else filter P rest)
+                  = filter P rest).
+          rewrite HP. simpl. reflexivity. }
+        rewrite Hfilt.
+        assert (HR : agent_label_lookup A p ((id, la) :: rest)
+                   = agent_label_lookup A p rest).
+        { change ((if Nat.eqb id p then Some la else agent_label_lookup A p rest)
+                  = agent_label_lookup A p rest).
+          rewrite Hb. simpl. reflexivity. }
+        rewrite HR.
+        exact IH.
+Qed.
+
+(** [raw_splice] preserves the label of any agent other than the fired pair:
+    if [p] is an agent of [N] with [p <> a] and [p <> b], its label in
+    [raw_splice N a b r] is the same as in [N] (the surviving agent is kept
+    verbatim, and the freshened RHS ids are disjoint from [N]'s). *)
+Lemma raw_splice_pres_label (A : Type) (Ar : A -> nat) (N : Net A) (a b : nat) (r : Rule A) (p : nat)
+      (Hpna : p <> a) (Hpnb : p <> b) (Hp : has_agent A N p) :
+  agent_label A (raw_splice A Ar N a b r) p = agent_label A N p.
+Proof.
+  unfold agent_label, raw_splice, splice_agents.
+  set (P := fun q : nat * A => negb (Nat.eqb (fst q) a) && negb (Nat.eqb (fst q) b)).
+  set (fresh := fun q : nat * A => (fresh_id A N (fst q), snd q)).
+  change (agent_label_lookup A p (filter P (nt_agents N) ++ map fresh (nt_agents (ru_rhs r)))
+          = agent_label_lookup A p (nt_agents N)).
+  rewrite (agent_label_lookup_app A p (filter P (nt_agents N)) (map fresh (nt_agents (ru_rhs r)))).
+  (* The filtered lookup equals the N lookup (P keeps every occurrence of p). *)
+  assert (Hkeep : forall la, P (p, la) = true).
+  { intros la.
+    change (negb (Nat.eqb p a) && negb (Nat.eqb p b) = true).
+    apply (proj2 (andb_true_iff _ _)); split.
+    - apply (proj2 (negb_true_iff _)).
+      destruct (Nat.eqb p a) eqn:Hb.
+      + apply (proj1 (Nat.eqb_eq p a)) in Hb.
+        exfalso. apply Hpna. exact Hb.
+      + reflexivity.
+    - apply (proj2 (negb_true_iff _)).
+      destruct (Nat.eqb p b) eqn:Hb.
+      + apply (proj1 (Nat.eqb_eq p b)) in Hb.
+        exfalso. apply Hpnb. exact Hb.
+      + reflexivity. }
+  assert (Hfilt : agent_label_lookup A p (filter P (nt_agents N)) = agent_label_lookup A p (nt_agents N)).
+  { exact (filter_lookup_kept A p (nt_agents N) P Hkeep). }
+  (* The N lookup is Some (p is an agent of N), so the match takes the Some
+     branch and the result is the N lookup itself. *)
+  destruct (agent_label_lookup A p (nt_agents N)) as [la|] eqn:Hn.
+  - rewrite Hfilt.
+    simpl.
+    reflexivity.
+  - exfalso.
+    apply (proj1 (has_agent_In A N p)) in Hp.
+    apply (agent_label_In_map A p (nt_agents N)) in Hp.
+    change (agent_label_lookup A p (nt_agents N) <> None) in Hp.
+    apply Hp.
+    exact Hn.
+Qed.
+
+(** The agent population of [raw_splice N a b r] is, up to permutation, the
+    agents of [N] other than [a] and [b] followed by the freshened agents of
+    the RHS of [r]: the fired pair's agents are removed and replaced by the
+    (freshened) RHS agents, every other agent is preserved. *)
+Lemma raw_splice_pres_agent (A : Type) (Ar : A -> nat) (N : Net A) (a b : nat) (r : Rule A) :
+  Permutation (filter (fun p : nat * A => negb (Nat.eqb (fst p) a) && negb (Nat.eqb (fst p) b)) (nt_agents N)
+                ++ map (fun p : nat * A => (fresh_id A N (fst p), snd p)) (nt_agents (ru_rhs r)))
+          (nt_agents (raw_splice A Ar N a b r)).
+Proof.
+  unfold raw_splice, splice_agents.
+  apply Permutation_refl.
+Qed.
+
+(** Two active pairs in a well-formed net are either the same pair (in either
+    orientation) or fully disjoint (sharing no agent). This trichotomy is the
+    case split used by the confluence proof. *)
+Lemma active_pairs_trichotomy (A : Type) (Ar : A -> nat) (N : Net A) (H : well_formed A Ar N)
+      (a b c d : nat)
+      (Hab : is_active_pair A Ar N a b)
+      (Hcd : is_active_pair A Ar N c d) :
+  (a = c /\ b = d) \/ (a = d /\ b = c) \/ (a <> c /\ a <> d /\ b <> c /\ b <> d).
+Proof.
+  destruct (classic (a = c)) as [Hac|Hac].
+  - (* a = c: then b = d by pair_disjoint. *)
+    left. split; [exact Hac | ].
+    apply (pair_disjoint A Ar N H a b c d Hab Hcd). exact Hac.
+  - (* a <> c *)
+    destruct (classic (a = d)) as [Had|Had].
+    + (* a = d: then b = c by pair_disjoint (second pair swapped). *)
+      right. left. split; [exact Had | ].
+      apply (pair_disjoint A Ar N H a b d c Hab (is_active_pair_sym A Ar N c d Hcd)). exact Had.
+    + (* a <> c and a <> d: the pairs are distinct in both orientations, hence
+         fully disjoint. *)
+      right. right.
+      apply (pair_disjoint_full A Ar N H a b c d Hab Hcd).
+      { intro Hsame.
+        destruct Hsame as [H1|H1].
+        - destruct H1 as [Hac' Hbd]. apply Hac. exact Hac'.
+        - destruct H1 as [Had' Hbc]. apply Had. exact Had'. }
+Qed.
+
+(** [step_star] preserves well-formedness forward: a star sequence from a
+    well-formed net ends in a well-formed net. *)
+Lemma step_star_pres_wf (A : Type) (S : System A) (N M : Net A)
+      (Hstar : step_star A S N M) (Hwf : well_formed A (sys_arity S) N) :
+  well_formed A (sys_arity S) M.
+Proof.
+  set (Ar := sys_arity S).
+  induction Hstar as [N | N N' M Hstep Hstar IH].
+  - exact Hwf.
+  - exact (IH (step_pres_wf A S N N' Hstep)).
+Qed.
+
+(** [step_star_iso] carries well-formedness from source to target: if [N2] is
+    reachable from [N1] up to renaming and [N1] is well-formed, so is [N2]. *)
+Lemma star_iso_source (A : Type) (S : System A) (N1 N2 : Net A)
+      (H : step_star_iso A S N1 N2) (Hwf : well_formed A (sys_arity S) N1) :
+  well_formed A (sys_arity S) N2.
+Proof.
+  set (Ar := sys_arity S).
+  destruct H as [M [Hstar Hiso]].
+  assert (HwfM : well_formed A Ar M).
+  { exact (step_star_pres_wf A S N1 M Hstar Hwf). }
+  exact (net_iso_pres_wf A Ar M N2 Hiso HwfM).
+Qed.
+
+(** A single step is a [step_star_iso] (witness the target, reflexive iso). *)
+Lemma atmost1_to_star_iso (A : Type) (S : System A) (N M : Net A)
+      (H : step A S N M) :
+  step_star_iso A S N M.
+Proof.
+  set (Ar := sys_arity S).
+  refine (existT _ M _).
+  constructor.
+  - exact (step_star_step A S N M H).
+  - exact (net_iso_reflexive A Ar M (step_pres_wf A S N M H)).
+Qed.
+
+(** A [step_star] sequence is a [step_star_iso] (witness the target, reflexive
+    iso). The source must be well-formed so the target is, for the reflexive
+    iso. *)
+Lemma star_to_star_iso (A : Type) (S : System A) (N M : Net A)
+      (Hstar : step_star A S N M) (Hwf : well_formed A (sys_arity S) N) :
+  step_star_iso A S N M.
+Proof.
+  set (Ar := sys_arity S).
+  refine (existT _ M _).
+  constructor.
+  - exact Hstar.
+  - exact (net_iso_reflexive A Ar M (step_star_pres_wf A S N M Hstar Hwf)).
+Qed.
+
+(** A [net_iso] is a [step_star_iso] (witness the source, reflexive star). *)
+Lemma iso_to_star_iso (A : Type) (S : System A) (N M : Net A)
+      (Hiso : net_iso A (sys_arity S) N M) :
+  step_star_iso A S N M.
+Proof.
+  set (Ar := sys_arity S).
+  refine (existT _ N _).
+  constructor.
+  - exact (step_star_refl A S N).
+  - exact Hiso.
+Qed.
+
+(** A star sequence starting from a normal form is trivial: its endpoint is
+    isomorphic to the start. The [step_star_cons] case contradicts the
+    normal-form hypothesis via [nf_no_step]. The source must be well-formed for
+    the reflexive iso in the base case. *)
+Lemma star_from_nf_is_refl (A : Type) (S : System A) (N M : Net A)
+      (Hnf : is_normal_form A (sys_arity S) N)
+      (Hstar : step_star A S N M)
+      (Hwf : well_formed A (sys_arity S) N) :
+  net_iso A (sys_arity S) N M.
+Proof.
+  set (Ar := sys_arity S).
+  induction Hstar as [N | N N' M Hstep Hstar IH].
+  - exact (net_iso_reflexive A Ar N Hwf).
+  - exfalso.
+    exact (nf_no_step A S N N' Hnf Hstep).
+Qed.
+
+(**************************************************************************)
 (** ** Disjoint-pair commutation: the isomorphism witness *)
 
 (** Reducing two DISJOINT active pairs commutes up to renaming: the two
@@ -15713,6 +15951,1282 @@ Section Commutation.
         { simpl. reflexivity. } } }
   Qed.
 
+  (* bound_pos_of Some -> the port's agent is one of the two rule agents. *)
+  Local Lemma bound_pos_agent (aa ab a1 a2 : nat) (e : port_ref) (i : nat) :
+    bound_pos_of aa ab a1 a2 e = Some i -> fst e = a1 \/ fst e = a2.
+  Proof.
+    intro H.
+    destruct e as [x p].
+    unfold bound_pos_of in H.
+    destruct (Nat.eqb x a1) eqn:Hx1.
+    { left. apply (proj1 (Nat.eqb_eq x a1)) in Hx1. exact Hx1. }
+    destruct (Nat.eqb x a2) eqn:Hx2.
+    { right. apply (proj1 (Nat.eqb_eq x a2)) in Hx2. exact Hx2. }
+    change (None = Some i) in H. discriminate H.
+  Qed.
+  
+  (* If e is r2-boundary (is_bound_port c d), then e is not r1-wire-bound. *)
+  Local Lemma sc_bound_r2_not_r1wb (e : port_ref)
+      (Hbp : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = true) :
+    is_wire_bound_pos A Ar a b r1 e = false.
+  Proof.
+    unfold is_bound_port in Hbp.
+    destruct (bound_pos_of (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e) as [i'|] eqn:Hbp2.
+    { unfold is_wire_bound_pos.
+      destruct (bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e) as [i|] eqn:Hbp1.
+      { pose proof (bound_pos_agent (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e i Hbp1) as Hag1.
+        pose proof (bound_pos_agent (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e i' Hbp2) as Hag2.
+        destruct Hag1 as [Hfa|Hfb].
+        { destruct Hag2 as [Hfc|Hfd].
+          { exfalso. apply (proj1 Hdisj). rewrite <- Hfa. exact Hfc. }
+          { exfalso. apply (proj1 (proj2 Hdisj)). rewrite <- Hfa. exact Hfd. } }
+        { destruct Hag2 as [Hfc|Hfd].
+          { exfalso. apply (proj1 (proj2 (proj2 Hdisj))). rewrite <- Hfb. exact Hfc. }
+          { exfalso. apply (proj2 (proj2 (proj2 Hdisj))). rewrite <- Hfb. exact Hfd. } } }
+      { simpl. reflexivity. } }
+    { simpl in Hbp. discriminate Hbp. }
+  Qed.
+  
+  (* The combined walk from [q] follows the r2 t_chain [l] to its terminal [t],
+     whose far endpoint [e] is r1-wire-bound with partner [esc]; the walk then
+     jumps to [esc]. Total [length l] steps. *)
+  Local Lemma comb_resolve_r2chain_step (n : nat) (q : port_ref) (l : list port_ref)
+        (t e esc : port_ref)
+        (Hchain : t_chain A Ar N c d r2 (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) q l)
+        (Hlast : t_last l = Some t)
+        (Hstep : t_step A Ar N c d r2 (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) t = None)
+        (Hfe_t : far_endpoint A N t = Some e)
+        (Hwbe : is_wire_bound_pos A Ar a b r1 e = true)
+        (Hwpe : wire_partner_of A Ar a b r1 e = Some esc) :
+    comb_resolve (n + length l) q = comb_resolve n esc.
+  Proof.
+    induction Hchain as [Hbase | pb ptl Hrest Hch Hch2 IH].
+    { (* base: l = q :: nil, t = q (q is now Hbase) *)
+      injection Hlast as Htq. subst t.
+      simpl.
+      assert (Hb : n + 1 = S n). { lia. }
+      rewrite Hb.
+      unfold comb_resolve. cbn.
+      rewrite Hfe_t. cbn.
+      destruct (is_wire_bound_pos A Ar a b r1 e) eqn:Hwb1.
+      { destruct (wire_partner_of A Ar a b r1 e) eqn:Hwp1.
+        { injection Hwpe as Hesc. subst esc.
+          reflexivity. }
+        { discriminate Hwpe. } }
+      { discriminate Hwbe. } }
+    { (* inductive: l = pb :: ptl :: Hrest *)
+      simpl.
+      rewrite Nat.add_succ_r.
+      unfold comb_resolve. cbn.
+      destruct (far_endpoint A N pb) as [e0|] eqn:Hfe_q.
+      { (* Some e0 *)
+        unfold t_step in Hch. rewrite Hfe_q in Hch. simpl in Hch.
+        destruct (is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e0) eqn:Hbp.
+        { (* true: Hch : wire_partner_of ... r2 e0 = Some ptl *)
+          destruct (is_wire_bound_pos A Ar a b r1 e0) eqn:Hwb1.
+          { (* e0 r1-wire-bound: contradicts e0 r2-boundary *)
+            pose proof (sc_bound_r2_not_r1wb e0 Hbp) as Hcontra.
+            change (is_wire_bound_pos A Ar a b r1 e0 = false) in Hcontra.
+            rewrite Hcontra in Hwb1. discriminate Hwb1. }
+          destruct (is_wire_bound_pos A Ar c d r2 e0) eqn:Hwb2.
+          { (* e0 r2-wire-bound *)
+            destruct (wire_partner_of A Ar c d r2 e0) eqn:Hwp2.
+            { (* Some p: walk takes comb_resolve (n + length (ptl :: Hrest)) p *)
+              injection Hch as Hpp. subst p.
+              assert (Hlast' : t_last (ptl :: Hrest) = Some t).
+              { rewrite (t_last_cons pb (ptl :: Hrest) (cons_ne_nil ptl Hrest)) in Hlast.
+                exact Hlast. }
+              exact (IH Hlast'). }
+            { (* None: contradicts Hch *)
+              change (None = Some ptl) in Hch. discriminate Hch. } }
+          { (* e0 not r2-wire-bound *)
+            pose proof (wire_partner_Some_is_wire_bound A Ar c d r2 e0 ptl Hch) as Hwb2t.
+            change (is_wire_bound_pos A Ar c d r2 e0 = true) in Hwb2t.
+            rewrite Hwb2t in Hwb2. discriminate Hwb2. } }
+        { (* false: t_step pb = None, contradicts Hch *)
+          change (None = Some ptl) in Hch. discriminate Hch. } }
+      { (* None: t_step pb = None *)
+        unfold t_step in Hch. rewrite Hfe_q in Hch. simpl in Hch.
+        change (None = Some ptl) in Hch. discriminate Hch. } }
+  Qed.
+
+
+  (* The combined walk from [q] (head of an r2 t_chain [lq] ending at [bterm],
+     whose far endpoint [e] is r1-wire-bound with partner [esc]) follows the
+     chain to [bterm] then jumps to [esc]; hence [esc] is visited after
+     [length lq + 1] steps. *)
+  Local Lemma comb_walk_r2chain_reaches_esc (q bterm e esc : port_ref) (lq : list port_ref)
+      (Hclq : t_chain A Ar N c d r2 (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) q lq)
+      (Hlastq : t_last lq = Some bterm)
+      (Hfe_t : far_endpoint A N bterm = Some e)
+      (Hwbe_e : is_wire_bound_pos A Ar a b r1 e = true)
+      (Hwp_e : wire_partner_of A Ar a b r1 e = Some esc) :
+    In esc (comb_walk (length lq + 1) q).
+  Proof.
+    induction Hclq.
+    - (* base: lq = b0 :: nil, bterm = b0 *)
+      injection Hlastq as Hb0b. subst bterm.
+      assert (Hb : length (b0 :: nil) + 1 = 2). { simpl. reflexivity. }
+      rewrite Hb.
+      (* [comb_walk 2 b0 = b0 :: comb_walk 1 esc]: b0's far endpoint [e] is
+         r1-wire-bound with partner [esc] *)
+      assert (Hw2 : comb_walk 2 b0 = b0 :: comb_walk 1 esc).
+      { unfold comb_walk. cbn.
+        rewrite Hfe_t. cbn.
+        destruct (is_wire_bound_pos A Ar a b r1 e) eqn:Hwb1.
+        { destruct (wire_partner_of A Ar a b r1 e) eqn:Hwp1.
+          { injection Hwp_e as Hesc. subst esc. simpl. reflexivity. }
+          { discriminate Hwp_e. } }
+        { discriminate Hwbe_e. } }
+      rewrite Hw2.
+      right.
+      (* [comb_walk 1 esc = esc :: nil] (one step always records the start) *)
+      assert (Hw1 : comb_walk 1 esc = esc :: nil).
+      { unfold comb_walk. cbn.
+        destruct (far_endpoint A N esc) as [f|] eqn:Hfe2.
+        { destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hib1.
+          { destruct (wire_partner_of A Ar a b r1 f) as [fp|] eqn:Hwp2.
+            { simpl. reflexivity. } { simpl. reflexivity. } }
+          { destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hib2.
+            { destruct (wire_partner_of A Ar c d r2 f) as [fp|] eqn:Hwp3.
+              { simpl. reflexivity. } { simpl. reflexivity. } }
+            { simpl. reflexivity. } } }
+        { simpl. reflexivity. } }
+      rewrite Hw1. left. reflexivity.
+    - (* inductive: lq = b0 :: b' :: tl *)
+      assert (Hb : length (b0 :: b' :: tl) + 1 = S (S (length (b' :: tl)))).
+      { simpl. lia. }
+      rewrite Hb.
+      pose proof (t_step_Some_char A Ar N c d r2
+                (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) b0 b' H) as Hstc.
+      destruct Hstc as [f [Hfe0 [Hbp0 Hwp0]]].
+      (* [f] is r2-boundary, hence not r1-wire-bound *)
+      assert (Hf_not_r1wb : is_wire_bound_pos A Ar a b r1 f = false).
+      { exact (sc_bound_r2_not_r1wb f Hbp0). }
+      (* [f] is r2-wire-bound (it has wire partner [b']) *)
+      assert (Hf_r2wb : is_wire_bound_pos A Ar c d r2 f = true).
+      { exact (wire_partner_Some_is_wire_bound A Ar c d r2 f b' Hwp0). }
+      (* the walk from [b0] takes the r2 branch to [b'] *)
+      assert (Hw : comb_walk (S (S (length (b' :: tl)))) b0
+                   = b0 :: comb_walk (S (length (b' :: tl))) b').
+      { unfold comb_walk. cbn.
+        rewrite Hfe0. cbn.
+        rewrite Hf_not_r1wb. cbn.
+        rewrite Hf_r2wb. cbn.
+        destruct (wire_partner_of A Ar c d r2 f) eqn:Hwp2.
+        { injection Hwp0 as Hbb. subst b'. simpl. reflexivity. }
+        { discriminate Hwp0. } }
+      rewrite Hw.
+      right.
+      (* goal: [In esc (comb_walk (S (length (b' :: tl))) b')] = IH *)
+      assert (Hb2 : S (length (b' :: tl)) = length (b' :: tl) + 1). { lia. }
+      rewrite Hb2.
+      assert (Hlast' : t_last (b' :: tl) = Some bterm).
+      { rewrite (t_last_cons b0 (b' :: tl) (cons_ne_nil b' tl)) in Hlastq.
+        exact Hlastq. }
+      exact (IHHclq Hlast').
+  Qed.
+
+  (* The next port of the combined walk from [bs]: [Some e'] when the walk
+     jumps from [bs] to [e'] (the far endpoint of [bs] is a wire-bound port of
+     [r1] or [r2] with partner [e']), and [None] when the walk stops at [bs]. *)
+  Local Definition comb_next (bs : port_ref) : option port_ref :=
+    match far_endpoint A N bs with
+    | None => None
+    | Some e =>
+        if is_wire_bound_pos A Ar a b r1 e then
+          match wire_partner_of A Ar a b r1 e with
+          | None => None
+          | Some e' => Some e'
+          end
+        else if is_wire_bound_pos A Ar c d r2 e then
+          match wire_partner_of A Ar c d r2 e with
+          | None => None
+          | Some e' => Some e'
+          end
+        else None
+    end.
+
+  (* One step of [comb_walk]: peel off the start port and continue from the
+     next port (or stop). *)
+  Local Lemma comb_walk_step (n : nat) (bs : port_ref) :
+    comb_walk (S n) bs =
+      match comb_next bs with
+      | Some e' => bs :: comb_walk n e'
+      | None => bs :: nil
+      end.
+  Proof.
+    unfold comb_next.
+    destruct (far_endpoint A N bs) as [f|] eqn:Hfe.
+    - (* far endpoint [f] present *)
+      assert (Hlhs : comb_walk (S n) bs =
+            match far_endpoint A N bs with
+            | None => bs :: nil
+            | Some e =>
+                if is_wire_bound_pos A Ar a b r1 e then
+                  match wire_partner_of A Ar a b r1 e with
+                  | None => bs :: nil
+                  | Some e' => bs :: comb_walk n e'
+                  end
+                else if is_wire_bound_pos A Ar c d r2 e then
+                  match wire_partner_of A Ar c d r2 e with
+                  | None => bs :: nil
+                  | Some e' => bs :: comb_walk n e'
+                  end
+                else bs :: nil
+            end).
+      { reflexivity. }
+      rewrite Hlhs.
+      rewrite Hfe.
+      cbn.
+      destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hib1.
+      + destruct (wire_partner_of A Ar a b r1 f) as [fp|] eqn:Hwp1.
+        * cbn. reflexivity.
+        * cbn. reflexivity.
+      + destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hib2.
+        * destruct (wire_partner_of A Ar c d r2 f) as [fp|] eqn:Hwp2.
+          { cbn. reflexivity. }
+          { cbn. reflexivity. }
+        * cbn. reflexivity.
+    - (* far endpoint absent *)
+      simpl. rewrite Hfe. simpl. reflexivity.
+  Qed.
+
+  (* A terminating combined walk is stable under one extra step: once the walk
+     reaches its terminal (a port whose far endpoint is non-wire-bound), a
+     further step adds nothing. Induct on [n]; in the step case the first jump
+     of both walks is the same, so the induction hypothesis applies to the
+     continuation. *)
+  Local Lemma comb_walk_stable_one (n : nat) (p e : port_ref) :
+    comb_resolve n p = Some e -> comb_walk (S n) p = comb_walk n p.
+  Proof.
+    revert p e.
+    induction n as [|n' IHn']; intros p e H.
+    - (* [n = 0]: [comb_resolve 0 p = None] *)
+      simpl in H. inversion H.
+    - (* [n = S n'] *)
+      destruct (far_endpoint A N p) as [f|] eqn:Hfe.
+      + (* far endpoint [f] present *)
+        destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hib1.
+        * (* [f] r1-wire-bound *)
+          destruct (wire_partner_of A Ar a b r1 f) as [fp|] eqn:Hwp1.
+          { (* partner [fp]: both walks jump to [fp] *)
+            simpl in H. rewrite Hfe in H. simpl in H.
+            rewrite Hib1 in H. simpl in H. rewrite Hwp1 in H. simpl in H.
+            apply IHn' in H.
+            rewrite (comb_walk_step (S n') p), (comb_walk_step n' p).
+            assert (Hnext : comb_next p = Some fp).
+            { unfold comb_next. rewrite Hfe. cbn.
+              rewrite Hib1. cbn. rewrite Hwp1. cbn. reflexivity. }
+            rewrite Hnext.
+            change (match Some fp with Some e' => p :: comb_walk (S n') e'
+                     | None => p :: nil end)
+              with (p :: comb_walk (S n') fp).
+            change (match Some fp with Some e' => p :: comb_walk n' e'
+                     | None => p :: nil end)
+              with (p :: comb_walk n' fp).
+            rewrite H. reflexivity. }
+          { (* no partner: [comb_resolve (S n') p = None] *)
+            simpl in H. rewrite Hfe in H. simpl in H.
+            rewrite Hib1 in H. simpl in H. rewrite Hwp1 in H. simpl in H.
+            inversion H. }
+        * (* [f] not r1-wire-bound *)
+          destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hib2.
+          { (* [f] r2-wire-bound *)
+            destruct (wire_partner_of A Ar c d r2 f) as [fp|] eqn:Hwp2.
+            { (* partner [fp]: both walks jump to [fp] *)
+              simpl in H. rewrite Hfe in H. simpl in H.
+              rewrite Hib1 in H. simpl in H. rewrite Hib2 in H. simpl in H.
+              rewrite Hwp2 in H. simpl in H.
+              apply IHn' in H.
+              rewrite (comb_walk_step (S n') p), (comb_walk_step n' p).
+              assert (Hnext : comb_next p = Some fp).
+              { unfold comb_next. rewrite Hfe. cbn. rewrite Hib1. cbn.
+                rewrite Hib2. cbn. rewrite Hwp2. cbn. reflexivity. }
+              rewrite Hnext.
+              change (match Some fp with Some e' => p :: comb_walk (S n') e'
+                       | None => p :: nil end)
+                with (p :: comb_walk (S n') fp).
+              change (match Some fp with Some e' => p :: comb_walk n' e'
+                       | None => p :: nil end)
+                with (p :: comb_walk n' fp).
+              rewrite H. reflexivity. }
+            { (* no partner: [comb_resolve (S n') p = None] *)
+              simpl in H. rewrite Hfe in H. simpl in H.
+              rewrite Hib1 in H. simpl in H. rewrite Hib2 in H. simpl in H.
+              rewrite Hwp2 in H. simpl in H.
+              inversion H. } }
+          { (* [f] non-wire-bound: the walk stops at [p] *)
+            simpl in H. rewrite Hfe in H. simpl in H.
+            rewrite Hib1 in H. simpl in H. rewrite Hib2 in H. simpl in H.
+            (* [H : Some f = Some e]; the goal does not depend on [e] *)
+            rewrite (comb_walk_step (S n') p), (comb_walk_step n' p).
+            assert (Hnext : comb_next p = None).
+            { unfold comb_next. rewrite Hfe. cbn. rewrite Hib1. cbn.
+              rewrite Hib2. cbn. reflexivity. }
+            rewrite Hnext.
+            (* both sides reduce to [p :: nil]; the recursive call sits in the
+               discarded [Some] branch, so no over-unfolding *)
+            reflexivity. }
+      + (* far endpoint absent: [comb_resolve (S n') p = None] *)
+        simpl in H. rewrite Hfe in H. simpl in H. inversion H.
+  Qed.
+
+  (* A terminating combined walk is stable under any number of extra steps:
+     once the walk reaches its terminal, further steps add nothing. Iterates
+     [comb_walk_stable_one] along [comb_resolve_ext]. *)
+  Local Lemma comb_walk_stable (n : nat) (p e : port_ref) :
+    comb_resolve n p = Some e -> forall k, comb_walk (n + k) p = comb_walk n p.
+  Proof.
+    intros Hterm k.
+    induction k as [|k' IHk'].
+    - rewrite Nat.add_0_r. reflexivity.
+    - (* [k = S k']: [comb_walk (n + S k') p = comb_walk n p] *)
+      rewrite Nat.add_succ_r.
+      assert (Hst : comb_walk (S (n + k')) p = comb_walk (n + k') p).
+      { apply (comb_walk_stable_one (n + k') p e).
+        apply (comb_resolve_ext n k' p e). exact Hterm. }
+      rewrite Hst.
+      apply IHk'.
+  Qed.
+
+  (* Successor characterization: in a terminating combined walk, the port
+     immediately after [q] is [comb_next q]. Stated as: if the walk from [p]
+     is [pre ++ q :: r :: rest], then [comb_next q = Some r]. Induct on the
+     budget [B], peeling off the head port at each step. *)
+  Local Lemma comb_walk_succ (B : nat) :
+    forall (p t : port_ref),
+      comb_resolve B p = Some t ->
+      forall (pre : list port_ref) (q r : port_ref) (rest : list port_ref),
+        comb_walk B p = pre ++ q :: r :: rest -> comb_next q = Some r.
+  Proof.
+    induction B as [|B' IH].
+    - intros p t Hterm pre q r rest Hwalk. simpl in Hterm. inversion Hterm.
+    - intros p t Hterm pre q r rest Hwalk.
+      destruct (far_endpoint A N p) as [f|] eqn:Hfe.
+      + (* far endpoint [f] present *)
+        destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hib1.
+        * (* [f] r1-wire-bound *)
+          destruct (wire_partner_of A Ar a b r1 f) as [fp|] eqn:Hwp1.
+          { (* partner [fp]: [comb_walk (S B') p = p :: comb_walk B' fp] *)
+            simpl in Hwalk.
+            rewrite Hfe in Hwalk. simpl in Hwalk.
+            rewrite Hib1 in Hwalk. simpl in Hwalk.
+            rewrite Hwp1 in Hwalk. simpl in Hwalk.
+            destruct pre as [ | x pre'].
+            { (* [pre = nil]: [q = p], [comb_walk B' fp = r :: rest] *)
+              injection Hwalk as Hpq Htail. subst q.
+              (* [Htail : comb_walk B' fp = r :: rest] *)
+              assert (Hwalk2 : comb_walk (S B') p = p :: r :: rest).
+              { simpl. rewrite Hfe. simpl. rewrite Hib1. simpl.
+                rewrite Hwp1. simpl. rewrite Htail. reflexivity. }
+              assert (Hstep : comb_walk (S B') p =
+                    match comb_next p with
+                    | Some e' => p :: comb_walk B' e'
+                    | None => p :: nil
+                    end).
+              { exact (comb_walk_step B' p). }
+              rewrite Hstep in Hwalk2.
+              destruct (comb_next p) as [e'|].
+              { (* [comb_next p = Some e']: [comb_walk B' e' = r :: rest] *)
+                simpl in Hwalk2. injection Hwalk2 as Hc.
+                assert (Hnl : comb_walk B' e' <> nil).
+                { intro Hnil. rewrite Hc in Hnil. inversion Hnil. }
+                pose proof (comb_walk_head B' e' (comb_walk B' e') eq_refl
+                                 Hnl r rest Hc) as He.
+                rewrite He. reflexivity. }
+              { (* [comb_next p = None] *)
+                simpl in Hwalk2. inversion Hwalk2. } }
+            { (* [pre = x :: pre']: [p = x], [comb_walk B' fp = pre' ++ q :: r :: rest] *)
+              injection Hwalk as Hpx Htail. subst x.
+              simpl in Hterm. rewrite Hfe in Hterm. simpl in Hterm.
+              rewrite Hib1 in Hterm. simpl in Hterm.
+              rewrite Hwp1 in Hterm. simpl in Hterm.
+              apply (IH fp t Hterm) in Htail.
+              exact Htail. } }
+          { (* no partner: [comb_walk (S B') p = p :: nil], too short *)
+            simpl in Hwalk.
+            rewrite Hfe in Hwalk. simpl in Hwalk.
+            rewrite Hib1 in Hwalk. simpl in Hwalk.
+            rewrite Hwp1 in Hwalk. simpl in Hwalk.
+            assert (Hlen : length (p :: nil) = length (pre ++ q :: r :: rest)).
+            { rewrite Hwalk. reflexivity. } simpl in Hlen.
+            rewrite (length_app pre (q :: r :: rest)) in Hlen.
+            simpl in Hlen. lia. }
+        * (* [f] not r1-wire-bound *)
+          destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hib2.
+          { (* [f] r2-wire-bound *)
+            destruct (wire_partner_of A Ar c d r2 f) as [fp|] eqn:Hwp2.
+            { (* partner [fp]: [comb_walk (S B') p = p :: comb_walk B' fp] *)
+              simpl in Hwalk.
+              rewrite Hfe in Hwalk. simpl in Hwalk.
+              rewrite Hib1 in Hwalk. simpl in Hwalk.
+              rewrite Hib2 in Hwalk. simpl in Hwalk.
+              rewrite Hwp2 in Hwalk. simpl in Hwalk.
+              destruct pre as [ | x pre'].
+              { (* [pre = nil]: [q = p], [comb_walk B' fp = r :: rest] *)
+                injection Hwalk as Hpq Htail. subst q.
+                (* [Htail : comb_walk B' fp = r :: rest] *)
+                assert (Hwalk2 : comb_walk (S B') p = p :: r :: rest).
+                { simpl. rewrite Hfe. simpl. rewrite Hib1. simpl.
+                  rewrite Hib2. simpl. rewrite Hwp2. simpl.
+                  rewrite Htail. reflexivity. }
+                assert (Hstep : comb_walk (S B') p =
+                      match comb_next p with
+                      | Some e' => p :: comb_walk B' e'
+                      | None => p :: nil
+                      end).
+                { exact (comb_walk_step B' p). }
+                rewrite Hstep in Hwalk2.
+                destruct (comb_next p) as [e'|].
+                { (* [comb_next p = Some e'] *)
+                  simpl in Hwalk2. injection Hwalk2 as Hc.
+                  assert (Hnl : comb_walk B' e' <> nil).
+                  { intro Hnil. rewrite Hc in Hnil. inversion Hnil. }
+                  pose proof (comb_walk_head B' e' (comb_walk B' e') eq_refl
+                                   Hnl r rest Hc) as He.
+                  rewrite He. reflexivity. }
+                { (* [comb_next p = None] *)
+                  simpl in Hwalk2. inversion Hwalk2. } }
+              { (* [pre = x :: pre'] *)
+                injection Hwalk as Hpx Htail. subst x.
+                simpl in Hterm. rewrite Hfe in Hterm. simpl in Hterm.
+                rewrite Hib1 in Hterm. simpl in Hterm.
+                rewrite Hib2 in Hterm. simpl in Hterm.
+                rewrite Hwp2 in Hterm. simpl in Hterm.
+                apply (IH fp t Hterm) in Htail.
+                exact Htail. } }
+            { (* no partner: [comb_walk (S B') p = p :: nil] *)
+              simpl in Hwalk.
+              rewrite Hfe in Hwalk. simpl in Hwalk.
+              rewrite Hib1 in Hwalk. simpl in Hwalk.
+              rewrite Hib2 in Hwalk. simpl in Hwalk.
+              rewrite Hwp2 in Hwalk. simpl in Hwalk.
+              assert (Hlen : length (p :: nil) = length (pre ++ q :: r :: rest)).
+            { rewrite Hwalk. reflexivity. } simpl in Hlen.
+              rewrite (length_app pre (q :: r :: rest)) in Hlen.
+              simpl in Hlen. lia. } }
+          { (* [f] non-wire-bound: [comb_walk (S B') p = p :: nil] *)
+            simpl in Hwalk.
+            rewrite Hfe in Hwalk. simpl in Hwalk.
+            rewrite Hib1 in Hwalk. simpl in Hwalk.
+            rewrite Hib2 in Hwalk. simpl in Hwalk.
+            assert (Hlen : length (p :: nil) = length (pre ++ q :: r :: rest)).
+            { rewrite Hwalk. reflexivity. } simpl in Hlen.
+            rewrite (length_app pre (q :: r :: rest)) in Hlen.
+            simpl in Hlen. lia. }
+      + (* no far endpoint: [comb_walk (S B') p = p :: nil], too short *)
+        simpl in Hwalk. rewrite Hfe in Hwalk. simpl in Hwalk.
+        (* [Hwalk : p :: nil = pre ++ q :: r :: rest]; lengths disagree *)
+        assert (Hlen : length (p :: nil) = length (pre ++ q :: r :: rest)).
+            { rewrite Hwalk. reflexivity. } simpl in Hlen.
+        rewrite (length_app pre (q :: r :: rest)) in Hlen. simpl in Hlen. lia.
+  Qed.
+
+  (* [In x (l ++ a :: nil)] means [x] is in [l] or [x = a]. Used to peel the
+     trailing element off an [In] hypothesis. *)
+  Local Lemma in_app_singleton (T : Type) (x : T) (l : list T) (z : T) :
+    In x (l ++ z :: nil) -> In x l \/ x = z.
+  Proof.
+    intro H. induction l as [ | y l' IH].
+    - cbn in H. destruct H as [Hheq | H1].
+      { right. symmetry. exact Hheq. }
+      { exfalso. cbn in H1. inversion H1. }
+    - cbn in H. destruct H as [Hheq | H1].
+      { left. cbn. left. exact Hheq. }
+      { destruct (IH H1) as [Hl | Heq].
+        { left. cbn. right. exact Hl. }
+        { right. exact Heq. } }
+  Qed.
+
+  (* [NoDup (x :: x :: l)] is impossible: [x] appears twice. *)
+  Local Lemma nodup_no_double_head (T : Type) (x : T) (l : list T) :
+    NoDup (x :: x :: l) -> False.
+  Proof.
+    intros Hnodup.
+    inversion Hnodup.
+    apply H1.
+    simpl. left. reflexivity.
+  Qed.
+
+  (* [NoDup (x :: l)] and [In x l] are contradictory. *)
+  Local Lemma nodup_cons_contra (T : Type) (x : T) (l : list T) :
+    NoDup (x :: l) -> In x l -> False.
+  Proof.
+    intros Hnodup Hin.
+    inversion Hnodup.
+    exact (H1 Hin).
+  Qed.
+
+  (* [In p l] decomposes [l] as [pre_a ++ p :: pre_b]. *)
+  Local Lemma in_split_at' (T : Type) (p : T) (l : list T) :
+    In p l -> exists pre_a pre_b, l = pre_a ++ p :: pre_b.
+  Proof.
+    induction l as [ | z l0 IHl].
+    - intros H. inversion H.
+    - intros H. cbn in H. destruct H as [Hheq | H2].
+      { subst z. exists nil, l0. simpl. reflexivity. }
+      { destruct (IHl H2) as [pre_a [pre_b Heq]].
+        exists (z :: pre_a), pre_b.
+        rewrite Heq. simpl. reflexivity. }
+  Qed.
+
+  (* Left-associated append associativity: [(l ++ l1) ++ l2 = l ++ (l1 ++ l2)]. *)
+  Local Lemma app_assoc' (T : Type) (l l1 l2 : list T) :
+    (l ++ l1) ++ l2 = l ++ (l1 ++ l2).
+  Proof.
+    induction l as [ | x l0 IHl].
+    - simpl. reflexivity.
+    - simpl. f_equal. apply IHl.
+  Qed.
+
+  (* [In x l'] implies [In x (l ++ l')]. *)
+  Local Lemma in_app_r' (T : Type) (x : T) (l l' : list T) :
+    In x l' -> In x (l ++ l').
+  Proof.
+    intros H.
+    induction l as [ | y l0 IHl].
+    - simpl. exact H.
+    - simpl. right. exact IHl.
+  Qed.
+
+  (* If [p] is in [pre''], the walk from [fp] is [fp :: pre'' ++ bl :: nil],
+     and [comb_next p = Some fp], then [fp] appears in the tail
+     [pre'' ++ bl :: nil]: the deterministic walk steps from [p] back to [fp],
+     so [fp] is visited twice. *)
+  Local Lemma fp_in_tail (B' : nat) (fp p bl t : port_ref)
+      (pre'' : list port_ref)
+      (Hres_fp : comb_resolve B' fp = Some t)
+      (Hc : comb_walk B' fp = fp :: pre'' ++ bl :: nil)
+      (Hnext : comb_next p = Some fp)
+      (Hhin : In p pre'') :
+    In fp (pre'' ++ bl :: nil).
+  Proof.
+    destruct (in_split_at' _ p pre'' Hhin) as [pre_a [pre_b Heq_split]].
+    rewrite Heq_split in Hc.
+    rewrite Heq_split.
+    (* Hc : comb_walk B' fp = fp :: (pre_a ++ p :: pre_b) ++ bl :: nil *)
+    (* Goal: In fp ((pre_a ++ p :: pre_b) ++ bl :: nil) *)
+    destruct pre_b as [ | r0 rest0].
+    { (* pre_b = nil: the element after [p] is [bl]; hence [bl = fp]. *)
+      assert (Happ : (pre_a ++ p :: nil) ++ bl :: nil = pre_a ++ p :: bl :: nil).
+      { rewrite app_assoc'. simpl. reflexivity. }
+      rewrite Happ in Hc.
+      assert (Hwalk : comb_walk B' fp = (fp :: pre_a) ++ p :: bl :: nil).
+      { rewrite Hc. simpl. reflexivity. }
+      pose proof (comb_walk_succ B' fp t Hres_fp (fp :: pre_a) p bl nil Hwalk)
+        as Hsucc.
+      assert (Heq : Some fp = Some bl).
+      { rewrite <- Hsucc. symmetry. exact Hnext. }
+      injection Heq as Hbl. subst bl.
+      assert (Happ2 : (pre_a ++ p :: nil) ++ fp :: nil = pre_a ++ p :: fp :: nil).
+      { rewrite app_assoc'. simpl. reflexivity. }
+      rewrite Happ2.
+      apply in_app_r'.
+      simpl. right. simpl. left. reflexivity. }
+    { (* pre_b = r0 :: rest0: the element after [p] is [r0]; hence [r0 = fp]. *)
+      assert (Happ : (pre_a ++ p :: r0 :: rest0) ++ bl :: nil
+                    = pre_a ++ p :: r0 :: rest0 ++ bl :: nil).
+      { rewrite app_assoc'. simpl. reflexivity. }
+      rewrite Happ in Hc.
+      assert (Hwalk : comb_walk B' fp =
+            (fp :: pre_a) ++ p :: r0 :: rest0 ++ bl :: nil).
+      { rewrite Hc. simpl. reflexivity. }
+      pose proof (comb_walk_succ B' fp t Hres_fp (fp :: pre_a) p r0
+            (rest0 ++ bl :: nil) Hwalk) as Hsucc.
+      assert (Heq : Some fp = Some r0).
+      { rewrite <- Hsucc. symmetry. exact Hnext. }
+      injection Heq as Hr0. subst r0.
+      assert (Happ2 : (pre_a ++ p :: fp :: rest0) ++ bl :: nil
+                    = pre_a ++ p :: fp :: rest0 ++ bl :: nil).
+      { rewrite app_assoc'. simpl. reflexivity. }
+      rewrite Happ2.
+      apply in_app_r'.
+      simpl. right. simpl. left. reflexivity. }
+  Qed.
+
+  (* A terminating combined walk is a simple path: no port repeats. The walk is
+     deterministic (each step is [comb_next]) and reaches a natural stop; a
+     revisit would loop and never reach the terminal. Induct on the budget. *)
+  Local Lemma comb_walk_nodup_term (B : nat) :
+    forall (p t : port_ref),
+      comb_resolve B p = Some t -> NoDup (comb_walk B p).
+  Proof.
+    induction B as [|B' IH].
+    - intros p t Hterm. simpl in Hterm. inversion Hterm.
+    - intros p t Hterm.
+      destruct (far_endpoint A N p) as [f|] eqn:Hfe.
+      + (* far endpoint [f] present *)
+        destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hib1.
+        * (* r1-wire-bound *)
+          destruct (wire_partner_of A Ar a b r1 f) as [fp|] eqn:Hwp1.
+          { (* partner [fp]: [comb_walk (S B') p = p :: comb_walk B' fp] *)
+            assert (Hstep : comb_walk (S B') p =
+                  match comb_next p with
+                  | Some e' => p :: comb_walk B' e'
+                  | None => p :: nil
+                  end).
+            { exact (comb_walk_step B' p). }
+            rewrite Hstep.
+            assert (Hnext : comb_next p = Some fp).
+            { unfold comb_next. rewrite Hfe. cbn. rewrite Hib1. cbn.
+              rewrite Hwp1. cbn. reflexivity. }
+            rewrite Hnext.
+            change (match Some fp with Some e' => p :: comb_walk B' e'
+                          | None => p :: nil end) with (p :: comb_walk B' fp).
+            apply NoDup_cons.
+            { (* ~ In p (comb_walk B' fp): the acyclicity step.
+                The walk from [p] terminates at a natural stop [bl]. If [p]
+                appears in the continuation, the walk revisits [p]; by
+                determinism the suffix from the second [p] equals the whole
+                walk, a length impossibility. *)
+              intro Hret.
+              pose proof (comb_walk_reaches_last (S B') p t Hterm) as Hrl.
+              destruct Hrl as [bl [pre [Hwalk_rl [Hfe_bl [Hnb1 Hnb2]]]]].
+              assert (Hwalk2 : p :: comb_walk B' fp = pre ++ bl :: nil).
+              { rewrite <- Hwalk_rl.
+                rewrite Hstep. rewrite Hnext.
+                change (match Some fp with Some e' => p :: comb_walk B' e'
+                          | None => p :: nil end) with (p :: comb_walk B' fp).
+                reflexivity. }
+              destruct pre as [ | x pre'].
+              { (* pre = nil: [p :: comb_walk B' fp = bl :: nil] *)
+                injection Hwalk2 as Hpb Hc. subst bl.
+                (* [comb_walk B' fp = nil], but [Hret : In p nil] *)
+                rewrite Hc in Hret. inversion Hret. }
+              { (* pre = x :: pre' *)
+                injection Hwalk2 as Hpx Hc. subst x.
+                (* [comb_walk B' fp = pre' ++ bl :: nil] *)
+                rewrite Hc in Hret.
+                (* [Hret : In p (pre' ++ bl :: nil)] *)
+                (* [p <> bl]: [bl] is a natural stop, but [p] has a
+                   wire-bound far endpoint. *)
+                assert (Hneq : p <> bl).
+                { intro Heq. subst p.
+                  rewrite Hfe in Hfe_bl.
+                  injection Hfe_bl as Htf. subst t.
+                  rewrite Hnb1 in Hib1. discriminate. }
+                (* [In p (pre' ++ bl :: nil)] and [p <> bl] imply
+                   [In p pre']. *)
+                assert (Hin : In p pre').
+                { destruct (in_app_singleton _ p pre' bl Hret) as [Hinpre | Heq].
+                  { exact Hinpre. }
+                  { contradiction. } }
+                (* [fp] appears twice in [comb_walk B' fp]: once as the start,
+                   once after [p] (the walk jumps from [p] to [fp]). Contradicts
+                   the IH (NoDup). *)
+                assert (Hres_fp : comb_resolve B' fp = Some t).
+                { apply (proj2 (comb_resolve_from_walk B' fp t)).
+                  exists bl, pre'.
+                  split; [exact Hc | split; [exact Hfe_bl | split; [exact Hnb1 | exact Hnb2]]]. }
+                pose proof (IH fp t Hres_fp) as Hnodup.
+                (* [pre'] is non-empty (contains [p]) *)
+                assert (Hpre_ne : pre' <> nil).
+                { intro Hnil. rewrite Hnil in Hin. inversion Hin. }
+                (* The head of [comb_walk B' fp] is [fp] (by [comb_walk_head]);
+                   since [comb_walk B' fp = pre' ++ bl :: nil] and [pre' <> nil],
+                   the head of [pre'] is [fp]. *)
+                destruct pre' as [ | y pre''].
+                { apply Hpre_ne. reflexivity. }
+                { (* pre' = y :: pre'' *)
+                  assert (Hl : comb_walk B' fp = y :: pre'' ++ bl :: nil).
+                  { rewrite Hc. simpl. reflexivity. }
+                  assert (Hnl : y :: pre'' ++ bl :: nil <> nil).
+                  { intro Hnil. simpl in Hnil. inversion Hnil. }
+                  assert (Hy : y = fp).
+                  { apply (comb_walk_head B' fp (y :: pre'' ++ bl :: nil)
+                        Hl Hnl y (pre'' ++ bl :: nil)).
+                    reflexivity. }
+                  subst y.
+                  (* pre' = fp :: pre''; walk = fp :: pre'' ++ bl :: nil *)
+                  (* Hnodup : NoDup (comb_walk B' fp) = NoDup (fp :: pre'' ++ bl :: nil) *)
+                  (* Hnotin : ~ In fp (pre'' ++ bl :: nil) *)
+                  (* Hin : In p (fp :: pre'') *)
+                  cbn in Hin. destruct Hin as [Hpeq | Hin1].
+                  { (* p = fp: the walk from fp steps to fp; fp is in the tail *)
+                    subst p.
+                    (* Hnext : comb_next fp = Some fp *)
+                    destruct pre'' as [ | z pre2b].
+                    { (* pre'' = nil: walk = fp :: bl :: nil *)
+                      assert (Hwalk : comb_walk B' fp =
+                            nil ++ fp :: bl :: nil).
+                      { rewrite Hc. simpl. reflexivity. }
+                      pose proof (comb_walk_succ B' fp t Hres_fp
+                            nil fp bl nil Hwalk) as Hsucc.
+                      assert (Heq : Some fp = Some bl).
+                      { rewrite <- Hsucc. symmetry. exact Hnext. }
+                      injection Heq as Hbl. subst bl.
+                      rewrite Hc in Hnodup. simpl in Hnodup.
+                      exact (nodup_no_double_head _ fp nil Hnodup). }
+                    { (* pre'' = z :: pre2b *)
+                      assert (Hwalk : comb_walk B' fp =
+                            nil ++ fp :: z :: pre2b ++ bl :: nil).
+                      { rewrite Hc. simpl. reflexivity. }
+                      pose proof (comb_walk_succ B' fp t Hres_fp
+                            nil fp z (pre2b ++ bl :: nil) Hwalk) as Hsucc.
+                      assert (Heq : Some fp = Some z).
+                      { rewrite <- Hsucc. symmetry. exact Hnext. }
+                      injection Heq as Hz. subst z.
+                      rewrite Hc in Hnodup. simpl in Hnodup.
+                      exact (nodup_no_double_head _ fp (pre2b ++ bl :: nil) Hnodup). } }
+                  { (* In p pre'': the next step from p is fp; fp is in the tail.
+                      p appears in pre''; the walk from fp visits p then steps
+                      back to fp; so fp appears twice in the walk. Contradicts
+                      NoDup. (Proof by induction on pre'' to locate p.) *)
+                    pose proof (fp_in_tail B' fp p bl t pre'' Hres_fp Hc Hnext
+                          Hin1) as Hfp_tail.
+                    (* Hfp_tail : In fp (pre'' ++ bl :: nil) *)
+                    rewrite Hc in Hnodup.
+                    exact (nodup_cons_contra _ fp (pre'' ++ bl :: nil)
+                          Hnodup Hfp_tail). } } } }
+            { (* NoDup (comb_walk B' fp): the continuation resolves to [t] *)
+              apply (IH fp t).
+              { (* prove comb_resolve B' fp = Some t *)
+                pose proof (comb_walk_reaches_last (S B') p t Hterm) as Hrl.
+                destruct Hrl as [bl [pre [Hwalk [Hfe_bl [Hnb1 Hnb2]]]]].
+                assert (Hwalk2 : p :: comb_walk B' fp = pre ++ bl :: nil).
+                { assert (Hs : comb_walk (S B') p = p :: comb_walk B' fp).
+                  { pose proof (comb_walk_step B' p) as Hstep0.
+                    rewrite Hstep0.
+                    assert (Hn : comb_next p = Some fp).
+                    { unfold comb_next. rewrite Hfe. cbn. rewrite Hib1. cbn.
+                      rewrite Hwp1. cbn. reflexivity. }
+                    rewrite Hn.
+                    change (match Some fp with Some e' => p :: comb_walk B' e'
+                                  | None => p :: nil end) with (p :: comb_walk B' fp).
+                    reflexivity. }
+                  rewrite <- Hs. exact Hwalk. }
+                destruct pre as [ | x pre'].
+                { injection Hwalk2 as Hpb Hc. subst bl.
+                  rewrite Hfe in Hfe_bl. injection Hfe_bl as Htf. subst t.
+                  rewrite Hnb1 in Hib1. discriminate. }
+                { injection Hwalk2 as Hpx Hc. subst x.
+                  apply (proj2 (comb_resolve_from_walk B' fp t)).
+                  exists bl, pre'.
+                  split. { exact Hc. }
+                  { exact (conj Hfe_bl (conj Hnb1 Hnb2)). } } }
+              }
+            }
+          { (* no partner: [comb_walk (S B') p = p :: nil] *)
+            assert (Hstep : comb_walk (S B') p =
+                  match comb_next p with
+                  | Some e' => p :: comb_walk B' e'
+                  | None => p :: nil
+                  end).
+            { exact (comb_walk_step B' p). }
+            rewrite Hstep.
+            assert (Hnext : comb_next p = None).
+            { unfold comb_next. rewrite Hfe. cbn. rewrite Hib1. cbn.
+              rewrite Hwp1. cbn. reflexivity. }
+            rewrite Hnext.
+            change (match None with Some e' => p :: comb_walk B' e'
+                          | None => p :: nil end) with (p :: nil).
+            apply NoDup_cons.
+              { intro H. inversion H. }
+              apply NoDup_nil. }
+        * (* not r1-wire-bound *)
+          destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hib2.
+          { (* r2-wire-bound *)
+            destruct (wire_partner_of A Ar c d r2 f) as [fp|] eqn:Hwp2.
+            { (* partner [fp]: [comb_walk (S B') p = p :: comb_walk B' fp] *)
+              assert (Hstep : comb_walk (S B') p =
+                    match comb_next p with
+                    | Some e' => p :: comb_walk B' e'
+                    | None => p :: nil
+                    end).
+              { exact (comb_walk_step B' p). }
+              rewrite Hstep.
+              assert (Hnext : comb_next p = Some fp).
+              { unfold comb_next. rewrite Hfe. cbn. rewrite Hib1. cbn.
+                rewrite Hib2. cbn. rewrite Hwp2. cbn. reflexivity. }
+              rewrite Hnext.
+              change (match Some fp with Some e' => p :: comb_walk B' e'
+                            | None => p :: nil end) with (p :: comb_walk B' fp).
+              apply NoDup_cons.
+              { intro Hret.
+                (* Acyclicity (r2 partner): same argument as the r1 branch.
+                   The walk from [p] terminates at a natural stop [bl]; if [p]
+                   appears in the continuation, the deterministic walk revisits
+                   [fp], contradicting the IH (NoDup). *)
+                pose proof (comb_walk_reaches_last (S B') p t Hterm) as Hrl.
+                destruct Hrl as [bl [pre [Hwalk_rl [Hfe_bl [Hnb1 Hnb2]]]]].
+                assert (Hwalk2 : p :: comb_walk B' fp = pre ++ bl :: nil).
+                { rewrite <- Hwalk_rl.
+                  rewrite Hstep. rewrite Hnext.
+                  change (match Some fp with Some e' => p :: comb_walk B' e'
+                            | None => p :: nil end) with (p :: comb_walk B' fp).
+                  reflexivity. }
+                destruct pre as [ | x pre'].
+                { (* pre = nil: [p :: comb_walk B' fp = bl :: nil] *)
+                  injection Hwalk2 as Hpb Hc. subst bl.
+                  rewrite Hc in Hret. inversion Hret. }
+                { (* pre = x :: pre' *)
+                  injection Hwalk2 as Hpx Hc. subst x.
+                  (* [comb_walk B' fp = pre' ++ bl :: nil] *)
+                  rewrite Hc in Hret.
+                  (* [p <> bl]: [bl] is a natural stop, but [p]'s far endpoint
+                     [f] is r2-wire-bound. *)
+                  assert (Hneq : p <> bl).
+                  { intro Heq. subst p.
+                    rewrite Hfe in Hfe_bl.
+                    injection Hfe_bl as Htf. subst t.
+                    rewrite Hnb2 in Hib2. discriminate. }
+                  assert (Hin : In p pre').
+                  { destruct (in_app_singleton _ p pre' bl Hret) as [Hinpre | Heq].
+                    { exact Hinpre. }
+                    { contradiction. } }
+                  assert (Hres_fp : comb_resolve B' fp = Some t).
+                  { apply (proj2 (comb_resolve_from_walk B' fp t)).
+                    exists bl, pre'.
+                    split; [exact Hc | split; [exact Hfe_bl | split; [exact Hnb1 | exact Hnb2]]]. }
+                  pose proof (IH fp t Hres_fp) as Hnodup.
+                  assert (Hpre_ne : pre' <> nil).
+                  { intro Hnil. rewrite Hnil in Hin. inversion Hin. }
+                  destruct pre' as [ | y pre''].
+                  { apply Hpre_ne. reflexivity. }
+                  { (* pre' = y :: pre'' *)
+                    assert (Hl : comb_walk B' fp = y :: pre'' ++ bl :: nil).
+                    { rewrite Hc. simpl. reflexivity. }
+                    assert (Hnl : y :: pre'' ++ bl :: nil <> nil).
+                    { intro Hnil. simpl in Hnil. inversion Hnil. }
+                    assert (Hy : y = fp).
+                    { apply (comb_walk_head B' fp (y :: pre'' ++ bl :: nil)
+                          Hl Hnl y (pre'' ++ bl :: nil)).
+                      reflexivity. }
+                    subst y.
+                    cbn in Hin. destruct Hin as [Hpeq | Hin1].
+                    { (* p = fp: the walk from fp steps to fp; fp is in the tail *)
+                      subst p.
+                      destruct pre'' as [ | z pre2b].
+                      { (* pre'' = nil: walk = fp :: bl :: nil *)
+                        assert (Hwalk : comb_walk B' fp =
+                              nil ++ fp :: bl :: nil).
+                        { rewrite Hc. simpl. reflexivity. }
+                        pose proof (comb_walk_succ B' fp t Hres_fp
+                              nil fp bl nil Hwalk) as Hsucc.
+                        assert (Heq : Some fp = Some bl).
+                        { rewrite <- Hsucc. symmetry. exact Hnext. }
+                        injection Heq as Hbl. subst bl.
+                        rewrite Hc in Hnodup. simpl in Hnodup.
+                        exact (nodup_no_double_head _ fp nil Hnodup). }
+                      { (* pre'' = z :: pre2b *)
+                        assert (Hwalk : comb_walk B' fp =
+                              nil ++ fp :: z :: pre2b ++ bl :: nil).
+                        { rewrite Hc. simpl. reflexivity. }
+                        pose proof (comb_walk_succ B' fp t Hres_fp
+                              nil fp z (pre2b ++ bl :: nil) Hwalk) as Hsucc.
+                        assert (Heq : Some fp = Some z).
+                        { rewrite <- Hsucc. symmetry. exact Hnext. }
+                        injection Heq as Hz. subst z.
+                        rewrite Hc in Hnodup. simpl in Hnodup.
+                        exact (nodup_no_double_head _ fp (pre2b ++ bl :: nil) Hnodup). } }
+                    { (* In p pre'': the next step from p is fp; fp is in the tail. *)
+                      pose proof (fp_in_tail B' fp p bl t pre'' Hres_fp Hc Hnext
+                            Hin1) as Hfp_tail.
+                      rewrite Hc in Hnodup.
+                      exact (nodup_cons_contra _ fp (pre'' ++ bl :: nil)
+                            Hnodup Hfp_tail). } } } }
+              { (* NoDup (comb_walk B' fp): the continuation resolves to [t] *)
+                apply (IH fp t).
+                { (* prove comb_resolve B' fp = Some t *)
+                  pose proof (comb_walk_reaches_last (S B') p t Hterm) as Hrl.
+                  destruct Hrl as [bl [pre [Hwalk [Hfe_bl [Hnb1 Hnb2]]]]].
+                  assert (Hwalk2 : p :: comb_walk B' fp = pre ++ bl :: nil).
+                  { assert (Hs : comb_walk (S B') p = p :: comb_walk B' fp).
+                    { pose proof (comb_walk_step B' p) as Hstep0.
+                      rewrite Hstep0.
+                      assert (Hn : comb_next p = Some fp).
+                      { unfold comb_next. rewrite Hfe. cbn. rewrite Hib1. cbn.
+                        rewrite Hib2. cbn. rewrite Hwp2. cbn. reflexivity. }
+                      rewrite Hn.
+                      change (match Some fp with Some e' => p :: comb_walk B' e'
+                                    | None => p :: nil end) with (p :: comb_walk B' fp).
+                      reflexivity. }
+                    rewrite <- Hs. exact Hwalk. }
+                  destruct pre as [ | x pre'].
+                  { injection Hwalk2 as Hpb Hc. subst bl.
+                    rewrite Hfe in Hfe_bl. injection Hfe_bl as Htf. subst t.
+                    rewrite Hnb2 in Hib2. discriminate. }
+                  { injection Hwalk2 as Hpx Hc. subst x.
+                    apply (proj2 (comb_resolve_from_walk B' fp t)).
+                    exists bl, pre'.
+                    split. { exact Hc. }
+                    { exact (conj Hfe_bl (conj Hnb1 Hnb2)). } } }
+                }
+              }
+            { (* no partner: [comb_walk (S B') p = p :: nil] *)
+              assert (Hstep : comb_walk (S B') p =
+                    match comb_next p with
+                    | Some e' => p :: comb_walk B' e'
+                    | None => p :: nil
+                    end).
+              { exact (comb_walk_step B' p). }
+              rewrite Hstep.
+              assert (Hnext : comb_next p = None).
+              { unfold comb_next. rewrite Hfe. cbn. rewrite Hib1. cbn.
+                rewrite Hib2. cbn. rewrite Hwp2. cbn. reflexivity. }
+              rewrite Hnext.
+              change (match None with Some e' => p :: comb_walk B' e'
+                            | None => p :: nil end) with (p :: nil).
+              apply NoDup_cons.
+                { intro H. inversion H. }
+                apply NoDup_nil. }
+          }
+          { (* non-wire-bound: [comb_walk (S B') p = p :: nil] *)
+            assert (Hstep : comb_walk (S B') p =
+                  match comb_next p with
+                  | Some e' => p :: comb_walk B' e'
+                  | None => p :: nil
+                  end).
+            { exact (comb_walk_step B' p). }
+            rewrite Hstep.
+            assert (Hnext : comb_next p = None).
+            { unfold comb_next. rewrite Hfe. cbn. rewrite Hib1. cbn.
+              rewrite Hib2. cbn. reflexivity. }
+            rewrite Hnext.
+            change (match None with Some e' => p :: comb_walk B' e'
+                          | None => p :: nil end) with (p :: nil).
+            apply NoDup_cons.
+              { intro H. inversion H. }
+              apply NoDup_nil. }
+      + (* no far endpoint: [comb_walk (S B') p = p :: nil] *)
+        assert (Hstep : comb_walk (S B') p =
+              match comb_next p with
+              | Some e' => p :: comb_walk B' e'
+              | None => p :: nil
+              end).
+        { exact (comb_walk_step B' p). }
+        rewrite Hstep.
+        assert (Hnext : comb_next p = None).
+        { unfold comb_next. rewrite Hfe. cbn. reflexivity. }
+        rewrite Hnext.
+        change (match None with Some e' => p :: comb_walk B' e'
+                      | None => p :: nil end) with (p :: nil).
+        apply NoDup_cons.
+          { intro H. inversion H. }
+          apply NoDup_nil.
+    Qed.
+
+  (* [comb_walk (S n) p] in the [Some]/[None] cases of [comb_next p]. *)
+  Local Lemma comb_walk_step_Some (n : nat) (p e' : port_ref) :
+    comb_next p = Some e' -> comb_walk (S n) p = p :: comb_walk n e'.
+  Proof.
+    intro H.
+    rewrite (comb_walk_step n p).
+    rewrite H.
+    simpl. reflexivity.
+  Qed.
+
+  Local Lemma comb_walk_step_None (n : nat) (p : port_ref) :
+    comb_next p = None -> comb_walk (S n) p = p :: nil.
+  Proof.
+    intro H.
+    rewrite (comb_walk_step n p).
+    rewrite H.
+    simpl. reflexivity.
+  Qed.
+
+  (* A shorter combined walk from the same start port is a prefix of a longer
+     one: increasing the budget only extends the walk (the first step is the
+     same, so the induction hypothesis applies to the shared continuation). *)
+  Local Lemma comb_walk_prefix_mono (n1 n2 : nat) (p : port_ref) (Hle : n1 <= n2) :
+    exists K, comb_walk n2 p = comb_walk n1 p ++ K.
+  Proof.
+    generalize dependent p.
+    generalize dependent n1.
+    induction n2 as [|n2' IHN2']; intros n1 Hle p.
+    - (* [n2 = 0]: [n1 = 0] *)
+      assert (Hn1 : n1 = 0). { lia. }
+      subst n1.
+      exists nil. simpl. reflexivity.
+    - (* [n2 = S n2'] *)
+      destruct n1 as [|n1'].
+      + (* [n1 = 0]: [comb_walk 0 p = nil] is a prefix of anything *)
+        exists (comb_walk (S n2') p). simpl. reflexivity.
+      + (* [n1 = S n1']: both walks take the same first step *)
+        assert (Hle' : n1' <= n2'). { lia. }
+        destruct (comb_next p) eqn:Hnext.
+        * (* [comb_next p = Some p0]: both continue to [p0] *)
+          rewrite (comb_walk_step_Some n2' p p0 Hnext),
+                  (comb_walk_step_Some n1' p p0 Hnext).
+          pose proof (IHN2' n1' Hle' p0) as HK.
+          destruct HK as [K Hk].
+          exists K.
+          rewrite Hk.
+          simpl. reflexivity.
+        * (* [comb_next p = None]: both stop at [p] *)
+          rewrite (comb_walk_step_None n2' p Hnext),
+                  (comb_walk_step_None n1' p Hnext).
+          exists nil. simpl. reflexivity.
+  Qed.
+
+  (* [pre' ++ q :: rest] is never empty (it contains [q]). *)
+  Local Lemma app_cons_ne_nil (pre' rest : list port_ref) (q : port_ref) :
+    pre' ++ q :: rest <> nil.
+  Proof.
+    induction pre' as [|y pre'' _]; intro H.
+    - simpl in H. inversion H.
+    - simpl in H. inversion H.
+  Qed.
+
+  (* The suffix of a combined walk starting at [q] is the walk from [q] with the
+     remaining budget: if [q] occurs at position [length pre] in [comb_walk N esc],
+     then the continuation of the walk from [q] is exactly [comb_walk (N - length pre) q].
+     This holds because the walk is deterministic (each step is fixed by
+     [comb_next]), so the continuation from [q] does not depend on how [q] was reached. *)
+  Local Lemma comb_walk_suffix (B : nat) (esc q : port_ref) (pre rest : list port_ref) :
+    comb_walk B esc = pre ++ q :: rest ->
+    comb_walk (B - length pre) q = q :: rest.
+  Proof.
+    revert esc q pre rest.
+    induction B as [|n' IHB]; intros esc q pre rest H.
+    - (* [B = 0]: [comb_walk 0 esc = nil] but [pre ++ q :: rest] is a cons *)
+      simpl in H.
+      exfalso.
+      apply (app_cons_ne_nil pre rest q).
+      exact (eq_sym H).
+    - (* [B = S n'] *)
+      assert (Hstep : comb_walk (S n') esc =
+            match comb_next esc with
+            | Some e' => esc :: comb_walk n' e'
+            | None => esc :: nil
+            end).
+      { exact (comb_walk_step n' esc). }
+      rewrite Hstep in H.
+      destruct pre as [|x pre'].
+      + (* [pre = nil]: [comb_walk (S n') esc = q :: rest], so [q = esc] *)
+        destruct (comb_next esc) eqn:Hnext.
+        * (* [Some p]: [esc :: comb_walk n' p = q :: rest] *)
+          injection H as Heq Hq. subst q.
+          assert (Hsub : S n' - length (@nil port_ref) = S n'). { simpl. reflexivity. }
+          rewrite Hsub.
+          rewrite (comb_walk_step_Some n' esc p Hnext).
+          rewrite Hq. reflexivity.
+        * (* [None]: [esc :: nil = q :: rest] *)
+          injection H as Heq Hq. subst q.
+          assert (Hsub : S n' - length (@nil port_ref) = S n'). { simpl. reflexivity. }
+          rewrite Hsub.
+          rewrite (comb_walk_step_None n' esc Hnext).
+          rewrite Hq. reflexivity.
+      + (* [pre = x :: pre']: [comb_walk (S n') esc = x :: (pre' ++ q :: rest)] *)
+        destruct (comb_next esc) eqn:Hnext.
+        * (* [Some p]: [esc :: comb_walk n' p = x :: (pre' ++ q :: rest)] *)
+          injection H as Hx Hpre. subst x.
+          simpl.
+          exact (IHB p q pre' rest Hpre).
+        * (* [None]: [esc :: nil = x :: (pre' ++ q :: rest)] -- impossible *)
+          injection H as Hx Hnil. subst x.
+          exfalso.
+          apply (app_cons_ne_nil pre' rest q).
+          exact (eq_sym Hnil).
+  Qed.
+
+  (* Membership is preserved when appending to the right. *)
+  Local Lemma In_app_left (x : port_ref) (l K : list port_ref) :
+    In x l -> In x (l ++ K).
+  Proof.
+    induction l as [|y l' IHL]; intro H.
+    - simpl in H. exfalso. exact H.
+    - cbn.
+      cbn in H.
+      destruct H as [Hy | Hl'].
+      + left. exact Hy.
+      + right. apply IHL. exact Hl'.
+  Qed.
+
+  (* Membership is preserved when appending to the left. *)
+  Local Lemma In_app_right (x : port_ref) (l K : list port_ref) :
+    In x K -> In x (l ++ K).
+  Proof.
+    induction l as [|y l' IHL]; intro H.
+    - simpl. exact H.
+    - cbn.
+      right.
+      apply IHL. exact H.
+  Qed.
+
+  (* If [la ++ lb] ends at [bl] and [lb] is non-empty, then [lb] itself ends at [bl]. *)
+  Local Lemma suffix_ends_at (la lb lc : list port_ref) (bl : port_ref) :
+    la ++ lb = lc ++ bl :: nil ->
+    lb <> nil ->
+    exists lb', lb = lb' ++ bl :: nil.
+  Proof.
+    revert bl lc lb.
+    induction la as [|y la' IHla]; intros bl lc lb H Hne.
+    - (* [la = nil]: [lb = lc ++ bl :: nil] *)
+      simpl in H.
+      exists lc. exact H.
+    - (* [la = y :: la'] *)
+      simpl in H.
+      destruct lc as [|z lc'].
+      + (* [lc = nil]: [y :: (la' ++ lb) = bl :: nil] *)
+        simpl in H.
+        injection H as Hy Hrest. subst y.
+        destruct la' as [|y' la''].
+        * simpl in Hrest. exfalso. apply Hne. exact Hrest.
+        * simpl in Hrest. inversion Hrest.
+      + (* [lc = z :: lc'] *)
+        simpl in H.
+        injection H as Hy Hrest. subst y.
+        apply (IHla bl lc' lb Hrest Hne).
+  Qed.
+
+  (* Increasing the budget by one does not extend a walk that already ends at a
+     stopping point (a port whose [comb_next] is [None]). *)
+  Local Lemma comb_walk_stable_step (B : nat) (q bl : port_ref) (pre : list port_ref) :
+    comb_walk B q = pre ++ bl :: nil ->
+    comb_next bl = None ->
+    comb_walk (S B) q = pre ++ bl :: nil.
+  Proof.
+    generalize dependent pre.
+    generalize dependent bl.
+    generalize dependent q.
+    induction B as [|B' IHB]; intros q bl pre H Hstop.
+    - (* [B = 0]: [comb_walk 0 q = nil] but [pre ++ bl :: nil] is a cons *)
+      simpl in H.
+      exfalso.
+      apply (app_cons_ne_nil pre nil bl).
+      exact (eq_sym H).
+    - (* [B = S B'] *)
+      destruct (comb_next q) eqn:Hnext.
+      + (* [comb_next q = Some p] *)
+        assert (Hstep : comb_walk (S B') q = q :: comb_walk B' p).
+        { exact (comb_walk_step_Some B' q p Hnext). }
+        rewrite Hstep in H.
+        destruct pre as [|p0 pre'].
+        * (* [pre = nil]: [q :: comb_walk B' p = bl :: nil], so [q = bl]; but
+             [comb_next q = Some p] and [comb_next bl = None] -- contradiction *)
+          simpl in H.
+          injection H as Hq Hrest. subst q.
+          rewrite Hnext in Hstop.
+          inversion Hstop.
+        * (* [pre = p0 :: pre']: [q :: comb_walk B' p = p0 :: (pre' ++ bl :: nil)] *)
+          simpl in H.
+          injection H as Hp0 Hrest. subst p0.
+          assert (Hstep2 : comb_walk (S (S B')) q = q :: comb_walk (S B') p).
+          { exact (comb_walk_step_Some (S B') q p Hnext). }
+          rewrite Hstep2.
+          assert (HIH : comb_walk (S B') p = pre' ++ bl :: nil).
+          { exact (IHB p bl pre' Hrest Hstop). }
+          rewrite HIH.
+          simpl.
+          reflexivity.
+      + (* [comb_next q = None]: both [comb_walk (S B') q] and [comb_walk (S (S B')) q] are [q :: nil] *)
+        assert (Hstep : comb_walk (S B') q = q :: nil).
+        { exact (comb_walk_step_None B' q Hnext). }
+        rewrite Hstep in H.
+        assert (Hstep2 : comb_walk (S (S B')) q = q :: nil).
+        { exact (comb_walk_step_None (S B') q Hnext). }
+        rewrite Hstep2.
+        exact H.
+  Qed.
+
+  (* A walk that ends at a stopping point is unchanged by any budget increase. *)
+  Local Lemma comb_walk_stable_at_stop (B m : nat) (q bl : port_ref) (pre : list port_ref) :
+    comb_walk B q = pre ++ bl :: nil ->
+    comb_next bl = None ->
+    comb_walk (B + m) q = pre ++ bl :: nil.
+  Proof.
+    generalize dependent pre.
+    generalize dependent bl.
+    generalize dependent q.
+    generalize dependent B.
+    induction m as [|m' IHM]; intros B q bl pre H Hstop.
+    - (* [m = 0] *)
+      rewrite Nat.add_0_r. exact H.
+    - (* [m = S m'] *)
+      assert (HH : comb_walk (B + m') q = pre ++ bl :: nil).
+      { exact (IHM B q bl pre H Hstop). }
+      assert (Hstep : comb_walk (S (B + m')) q = pre ++ bl :: nil).
+      { exact (comb_walk_stable_step (B + m') q bl pre HH Hstop). }
+      rewrite Nat.add_succ_r.
+      exact Hstep.
+  Qed.
+
+  (* [n <=? m = true] implies [n <= m]. *)
+  Local Lemma leb_true_le (n m : nat) :
+    (n <=? m) = true -> n <= m.
+  Proof.
+    generalize dependent m.
+    induction n as [|n' IHN]; intros m H.
+    - lia.
+    - destruct m as [|m'].
+      + simpl in H. discriminate H.
+      + simpl in H.
+        assert (Hnm : n' <= m'). { apply IHN. exact H. }
+        lia.
+  Qed.
+
+  (* [n <=? m = false] implies [m <= n]. *)
+  Local Lemma leb_false_ge (n m : nat) :
+    (n <=? m) = false -> m <= n.
+  Proof.
+    generalize dependent m.
+    induction n as [|n' IHN]; intros m H.
+    - simpl in H. discriminate H.
+    - destruct m as [|m'].
+      + simpl in H. lia.
+      + simpl in H.
+        assert (Hnm : m' <= n'). { apply IHN. exact H. }
+        lia.
+  Qed.
+
+  (* A walk that ends at a stopping point is a prefix of the walk from the same
+     start with any other budget: the shorter walk is a prefix of the longer, and
+     the longer cannot extend past the stopping point. *)
+  Local Lemma comb_walk_prefix_of_terminated (B B' : nat) (q bl : port_ref) (pre : list port_ref) :
+    comb_walk B q = pre ++ bl :: nil ->
+    comb_next bl = None ->
+    exists K, (pre ++ bl :: nil) = comb_walk B' q ++ K.
+  Proof.
+    intros H Hstop.
+    destruct (Nat.leb B' B) eqn:Hle.
+    - (* [B' <= B]: the shorter walk is a prefix of the longer *)
+      pose proof (comb_walk_prefix_mono B' B q (leb_true_le B' B Hle)) as HK.
+      destruct HK as [K Hk].
+      exists K.
+      rewrite <- H.
+      exact Hk.
+    - (* [B < B']: the longer walk cannot extend past the stopping point *)
+      exists nil.
+      assert (Hle_nat : B <= B'). { apply leb_false_ge. exact Hle. }
+      assert (Hdiff : B' = B + (B' - B)). { lia. }
+      rewrite Hdiff.
+      simpl.
+      assert (Hstable : comb_walk (B + (B' - B)) q = pre ++ bl :: nil).
+      { exact (comb_walk_stable_at_stop B (B' - B) q bl pre H Hstop). }
+      rewrite Hstable.
+      now rewrite app_nil_r.
+  Qed.
+
+  (* A port in a [t_chain] that is not the last element has a [t_step]: every
+     non-terminal element of the chain is the source of a step. *)
+  Local Lemma t_chain_not_last_step (b0 blast : port_ref) (l : list port_ref) (bl : port_ref)
+      (Hchain : t_chain A Ar N c d r2 (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) b0 l)
+      (Hlast : t_last l = Some blast)
+      (Hbl_in : In bl l) (Hbl_ne : bl <> blast) :
+    exists b', t_step A Ar N c d r2 (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) bl = Some b'.
+  Proof.
+    revert bl Hlast Hbl_in Hbl_ne.
+    induction Hchain as [| hd nxt rest Hstep Htail]; intros bl Hlast Hbl_in Hbl_ne.
+    - (* tc_base: l = hd :: nil, so blast = hd and bl = hd, contradicting bl <> blast *)
+      simpl in Hlast.
+      injection Hlast as Hblast. subst blast.
+      destruct Hbl_in as [Hbl | HBl].
+      + subst bl. exfalso. apply Hbl_ne. reflexivity.
+      + inversion HBl.
+    - (* tc_cons: l = hd :: nxt :: rest *)
+      assert (Hlast_tail : t_last (nxt :: rest) = Some blast).
+      { rewrite (t_last_cons hd (nxt :: rest) (cons_ne_nil nxt rest)) in Hlast.
+        exact Hlast. }
+      destruct Hbl_in as [Hbl | HBl].
+      + (* bl = hd: the step from hd is Hstep *)
+        subst bl.
+        exists nxt. exact Hstep.
+      + (* bl in (nxt :: rest): apply IH to the tail chain *)
+        apply (IHHtail bl Hlast_tail HBl Hbl_ne).
+  Qed.
+
   Local Lemma sc_wl_char (n : nat) (p : port_ref) (t : port_ref)
         (Hp : has_agent A N (fst p)) (Hpc : fst p <> c) (Hpd : fst p <> d) :
     resolve_wire_endpoint A Ar sc_N2 a b r1 n p = Some t ->
@@ -15777,7 +17291,40 @@ Section Commutation.
                 { (* [comb_resolve (S n' + sc_bb2) p = Some t'']: the combined
                      walk from [p] jumps to [f'] (r2 partner), follows the r2
                      chain to [e], then to [esc] (r1 partner), and continues. *)
-                  admit. }
+                  (* Step 1: one step [p -> f -> f'] (f r2-wire-bound, not r1) *)
+                  unfold comb_resolve. cbn. rewrite HfeN_destr. cbn.
+                  destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hwb1f.
+                  { (* f r1-wire-bound: contradicts [Hwb2] *)
+                    pose proof (sc_f_not_r1wb f Hwb2) as Hcontra.
+                    change (is_wire_bound_pos A Ar a b r1 f = false) in Hcontra.
+                    rewrite Hcontra in Hwb1f. discriminate Hwb1f. }
+                   { (* f not r1-wire-bound; f is r2-wire-bound (Hwb2): jump to [f'] *)
+                     rewrite Hwb2. cbn.
+                     rewrite Hwpf. cbn.
+                     change (comb_resolve (n' + sc_bb2) f' = Some t'').
+                     (* Step 2: the r2 chain from [f'] to [e] *)
+                     pose proof (resolve_gives_t_chain A Ar N c d r2 sc_bb2 f' e Hresf') as Hchain_data.
+                     destruct Hchain_data as [tl [bterm [Hchain [Hlast [Hfe_t Hnb]]]]].
+                     assert (Hstep : t_step A Ar N c d r2 (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) bterm = None).
+                     { unfold t_step. rewrite Hfe_t. simpl. rewrite Hnb. reflexivity. }
+                     assert (Hwbe_e : is_wire_bound_pos A Ar a b r1 e = true).
+                     { exact (wire_partner_Some_is_wire_bound A Ar a b r1 e esc Hwp_e). }
+                     assert (Hwb_f' : is_wire_bound_pos A Ar c d r2 f' = true).
+                     { exact (wire_partner_preserves_wire_bound A Ar c d r2 Hcd Hc2 f f' Hwb2 Hwpf). }
+                     assert (Hlen : length (f' :: tl) <= sc_bb2).
+                     { exact (t_chain_terminating_len_bound A Ar N c d r2
+                                (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2)))
+                                Hcd Hc2 f' (f' :: tl) bterm Hchain Hlast Hstep Hwb_f'). }
+                     (* Step 3: comb_resolve_r2chain_step *)
+                     pose proof (comb_resolve_r2chain_step (n' + sc_bb2 - length (f' :: tl)) f' (f' :: tl)
+                                bterm e esc Hchain Hlast Hstep Hfe_t Hwbe_e Hwp_e) as Hr2c.
+                     assert (Hbudget : (n' + sc_bb2 - length (f' :: tl)) + length (f' :: tl) = n' + sc_bb2).
+                     { apply Nat.sub_add. lia. }
+                     rewrite <- Hbudget.
+                     rewrite Hr2c.
+                     (* Refined budget: the walk from [esc] with the remaining budget *)
+                     admit. }
+                 }
                 { exact Ht. } }
               { (* [wire_partner None]: contradicts [H] ([H : None = Some t]) *)
                 discriminate H. } }
@@ -18471,6 +20018,113 @@ Section RawSpliceIso.
   Qed.
 
   End RawSpliceIso.
+
+(**************************************************************************)
+(** ** Step/iso compatibility and star-iso transitivity *)
+
+(** The remaining confluence support lemmas that build on
+    [raw_splice_iso_compat]: the source-iso compatibility of [step] and the
+    transitivity of [step_star_iso]. *)
+
+(** [step] is compatible with isomorphism of the source: if [N1] steps to
+    [M] and [N2] is isomorphic to [N1], then [N2] steps to the same [M]
+    (the fired pair is carried across the iso, and the two raw splices are
+    isomorphic, so the step on [N2] lands on [M] itself). Source-iso analogue
+    of [step_iso_compat_r]. *)
+Lemma step_iso_compat_l (A : Type) (S : System A) (N1 N2 M : Net A)
+      (Hiso : net_iso A (sys_arity S) N1 N2)
+      (H : step A S N1 M) :
+  step A S N2 M.
+Proof.
+  set (Ar := sys_arity S).
+  destruct H as [N1 M a1 b1 α β r Hwf Hap Hla Hlb Hr Hlhs Hiso0].
+  set (a2 := ni_map Hiso a1).
+  set (b2 := ni_map Hiso b1).
+  assert (Haa : has_agent A N1 a1).
+  { exact (proj1 (proj2 Hap)). }
+  assert (Hba : has_agent A N1 b1).
+  { exact (proj1 (proj2 (proj2 Hap))). }
+  assert (Hhelper : net_iso A Ar (raw_splice A Ar N1 a1 b1 r)
+                            (raw_splice A Ar N2 a2 b2 r)).
+  { exact (raw_splice_iso_compat A Ar N1 N2 Hiso a1 b1 r Haa Hba Hwf). }
+  assert (Hrhs : well_formed A Ar (ru_rhs r)).
+  { exact (sys_valid_wf A S α β r Hr). }
+  assert (Hconn : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r)).
+  { exact (sys_valid_conn A S α β r Hr). }
+  assert (Hsp : well_formed A Ar (raw_splice A Ar N1 a1 b1 r)).
+  { exact (raw_splice_wf A Ar N1 a1 b1 r α β Hla Hlb Hlhs Hwf Hap Hrhs Hconn). }
+  refine (step_intro A S N2 M a2 b2 α β r _ _ _ _ Hr Hlhs _).
+  - (* well_formed N2: carried from N1 across the iso. *)
+    exact (net_iso_pres_wf A Ar N1 N2 Hiso Hwf).
+  - (* the fired pair is carried across the iso. *)
+    exact (net_iso_pres_active_pair A Ar N1 N2 Hiso a1 b1 Hap).
+  - (* label of a2 in N2 equals label of a1 in N1 = Some α. *)
+    rewrite <- Hla.
+    exact (net_iso_label A Ar N1 N2 Hiso Hwf a1 Haa).
+  - (* label of b2 in N2 equals label of b1 in N1 = Some β. *)
+    rewrite <- Hlb.
+    exact (net_iso_label A Ar N1 N2 Hiso Hwf b1 Hba).
+  - (* raw_splice N2 a2 b2 r ~ M: reverse the splice iso, then the step iso. *)
+    exact (net_iso_transitive A Ar (raw_splice A Ar N2 a2 b2 r)
+                             (raw_splice A Ar N1 a1 b1 r) M
+           (net_iso_symmetric A Ar (raw_splice A Ar N1 a1 b1 r)
+                               (raw_splice A Ar N2 a2 b2 r) Hhelper Hsp)
+           Hiso0).
+Qed.
+
+(* Auxiliary: a star sequence starting from [N2], viewed from an
+   isomorphic source [M1] (~ [N2]), reaches [M2] up to renaming.
+   The base case (empty star) witnesses [M1] itself with the iso;
+   the cons case transfers the first step to [M1] via
+   [step_iso_compat_l] and witnesses [M2] with a reflexive iso.
+   [well_formed M1] is needed to flip the source iso in the cons case. *)
+Lemma step_star_iso_tail (A : Type) (S : System A) (M1 N2 M2 : Net A)
+      (HwfM1 : well_formed A (sys_arity S) M1)
+      (Hiso : net_iso A (sys_arity S) M1 N2)
+      (Hstar : step_star A S N2 M2) :
+  step_star_iso A S M1 M2.
+Proof.
+  set (Ar := sys_arity S).
+  destruct Hstar as [N2 | N2 N' M2 Hstep Hstar'].
+  - (* base: M2 = N2; witness M1 with the reflexive star and the iso. *)
+    refine (existT _ M1 _).
+    constructor.
+    + exact (step_star_refl A S M1).
+    + exact Hiso.
+  - (* cons: M1 ~ N2, N2 -> N', N' ->* M2. Transfer the step to M1. *)
+    assert (Hsym : net_iso A Ar N2 M1).
+    { exact (net_iso_symmetric A Ar M1 N2 Hiso HwfM1). }
+    assert (Hstep' : step A S M1 N').
+    { exact (step_iso_compat_l A S N2 M1 N' Hsym Hstep). }
+    assert (HwfN' : well_formed A Ar N').
+    { exact (step_pres_wf A S M1 N' Hstep'). }
+    refine (existT _ M2 _).
+    constructor.
+    + exact (step_star_cons A S M1 N' M2 Hstep' Hstar').
+    + exact (net_iso_reflexive A Ar M2 (step_star_pres_wf A S N' M2 Hstar' HwfN')).
+Qed.
+
+(** [step_star_iso] is transitive: if [N2] is reachable from [N1] up to
+    renaming and [N3] is reachable from [N2] up to renaming, then [N3] is
+    reachable from [N1] up to renaming. The source must be well-formed so the
+    intermediate witness is, for flipping the source iso in the cons case. *)
+Lemma step_star_iso_trans (A : Type) (S : System A) (N1 N2 N3 : Net A)
+      (Hwf : well_formed A (sys_arity S) N1)
+      (H1 : step_star_iso A S N1 N2)
+      (H2 : step_star_iso A S N2 N3) :
+  step_star_iso A S N1 N3.
+Proof.
+  set (Ar := sys_arity S).
+  destruct H1 as [M1 [Hstar1 Hiso1]].
+  destruct H2 as [M2 [Hstar2 Hiso2]].
+  assert (HwfM1 : well_formed A Ar M1).
+  { exact (step_star_pres_wf A S N1 M1 Hstar1 Hwf). }
+  destruct (step_star_iso_tail A S M1 N2 M2 HwfM1 Hiso1 Hstar2) as [M' [Hstar' Hiso']].
+  refine (existT _ M' _).
+  constructor.
+  - exact (step_star_trans A S N1 M1 M' Hstar1 Hstar').
+  - exact (net_iso_transitive A Ar M' M2 N3 Hiso' Hiso2).
+Qed.
 
 (**************************************************************************)
 (** ** Confluence (descoped — S4) *)
