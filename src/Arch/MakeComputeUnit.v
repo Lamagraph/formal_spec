@@ -3367,7 +3367,7 @@ End MakeController.
           Reducer.done (Ctrl.cu_red s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          (exists (gst : Ctrl.PG.state), Ctrl.cu_proto s = Ctrl.PLGet gst)
+          Ctrl.cu_proto s = Ctrl.PLGet (Ctrl.init_get_proto s)
       | CtlPrepare =>
           Loader.out (Ctrl.cu_load s) = None /\
           Reducer.busy (Ctrl.cu_red s) = true /\
@@ -3391,7 +3391,7 @@ End MakeController.
           Reducer.done (Ctrl.cu_red s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          (exists (ast : Ctrl.PA.state), Ctrl.cu_proto s = Ctrl.PLAlloc ast)
+          Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s)
       | CtlAlloc2 =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -3421,7 +3421,7 @@ End MakeController.
       | CtlFree1 =>
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          (exists (frst : Ctrl.PF.state), Ctrl.cu_proto s = Ctrl.PLFree frst)
+          Ctrl.cu_proto s = Ctrl.PLFree (Ctrl.init_free_proto s)
       | CtlFree2 =>
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
