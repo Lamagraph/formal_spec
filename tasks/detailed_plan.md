@@ -678,8 +678,16 @@ the fixed model). Current state (working file, backed up at
   the pure-r1 walk's, which needs a coupled argument (the r1 wires are
   unchanged by the r2 splice, but the combined walk may take r2 detours).
 - **Ltac2 composite tactics:** built (`/tmp/opencode/ltac2_tactics.v`, 12
-  tactics) and documented (`docs/ltac2.md`). Integration into `rb_work.v` is
-  **blocked**: importing the `Ltac2` module unbinds the `lia`/`xlia` plugin
-  tactic (a Ltac2/plugin interference; root cause under investigation by a
-  subagent). `rb_work.v` currently uses a pure-Ltac1 fallback (zero parser
-  side-effects) so the proof work is not blocked.
+  tactics) and documented (`docs/ltac2.md`). The `lia`/plugin unbinding is
+  **root-caused and solved** (investigation subagent): after
+  `From Ltac2 Require Import Ltac2`, the proof-mode parser resolves bare
+  identifiers through the Ltac2 table and does NOT fall back to Ltac1 `Tactic
+  Notation`s, so `lia`/`tauto`/`contradiction`/`pose proof … as …`/`replace …
+  with …` break. The verified recipe wraps each in `ltac1:(…)` and re-exposes
+  it under the SAME name (zero call-site changes); it is now baked into
+  `ltac2_tactics.v` §0 and `docs/ltac2.md` §12. **Remaining blocker:** the
+  Ltac2 import also pulls `Datatypes.id` into scope, which shadows local
+  variables named `id` (e.g. `Rewrite.v:557` `induction … as [|(id, lbl) …]`
+  → `Nat.eqb id a` resolves `id` to `Datatypes.id`). Fix = rename the colliding
+  locals (or `Unset`/hide the import); a subagent is handling it. Until then
+  `rb_work.v` uses a pure-Ltac1 fallback so the proof work is not blocked.
