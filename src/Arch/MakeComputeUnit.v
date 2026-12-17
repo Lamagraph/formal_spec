@@ -12247,4 +12247,115 @@ End MakeController.
         discriminate Hctl_eq.
   Qed.
 
- End MakeComputeUnit.
+ 
+  (** [unit_progress_CtlFree1]: from [CtlFree1], the machine reaches [CtlIdle]
+      (one completed reduction) within [global_cycle_bound s] cycles. Chains
+      [free1_progress] (to [CtlFree2]) + [free2_progress] (to [CtlSave]) +
+      [save_progress] (to [CtlIdle]). *)
+  Lemma unit_progress_CtlFree1 (s : t) :
+    well_configured s ->
+    has_reducible_pair s ->
+    Ctrl.cu_ctl s = CtlFree1 ->
+    exists n, n <= global_cycle_bound s /\
+              completed_reduction s (iter step n s).
+  Proof.
+    intros Hwc Hred Hctl.
+    (* Keep a copy of Hwc for free1_progress (which expects well_configured s). *)
+    assert (Hwc_orig : well_configured s).
+    { exact Hwc. }
+    (* Extract the conjuncts from well_configured (CtlFree1 case: 3 conjuncts). *)
+    unfold well_configured in Hwc.
+    rewrite Hctl in Hwc.
+    cbn in Hwc.
+    assert (Hpf_q : Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false).
+    { exact (proj1 Hwc). }
+    assert (Hpf_q2 : Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false).
+    { exact (proj1 (proj2 Hwc)). }
+    assert (Hproto : Ctrl.cu_proto s = Ctrl.PLFree (Ctrl.init_free_proto s)).
+    { exact (proj2 (proj2 Hwc)). }
+    (* free1_progress: CtlFree1 -> CtlFree2. *)
+    pose proof (free1_progress s Hwc_orig Hctl Hproto) as Hf1.
+    destruct Hf1 as [n1 Hrest1].
+    destruct Hrest1 as [Hn1 Hrest2].
+    destruct Hrest2 as [Hctl1 Hs1_proto].
+    destruct Hs1_proto as [frst0' Hrest3].
+    destruct Hrest3 as [t Hrest4].
+    destruct Hrest4 as [Hproto1 Hrest5].
+    destruct Hrest5 as [Haux1 Hphase1].
+    (* s1 = iter step n1 s is the CtlFree2 entry. *)
+    set (s1 := iter step n1 s).
+    assert (Hctl_s1 : Ctrl.cu_ctl s1 = CtlFree2).
+    { exact Hctl1. }
+    (* ADMIT 1: well_configured carry-through to the CtlFree2 entry. *)
+    assert (Hwc_s1 : well_configured s1).
+    { admit. }
+    (* free2_progress: CtlFree2 -> CtlSave. *)
+    pose proof (free2_progress s1 frst0' t Hwc_s1 Hctl_s1 Hproto1 Haux1 Hphase1) as Hf2.
+    destruct Hf2 as [n2 [Hn2 Hctl2]].
+    (* save_progress: CtlSave -> CtlIdle. *)
+    set (s2 := iter step n2 s1).
+    assert (Hctl_s2 : Ctrl.cu_ctl s2 = CtlSave).
+    { exact Hctl2. }
+    assert (Hsave : Ctrl.cu_ctl (step s2) = CtlIdle).
+    { exact (save_progress s2 Hctl_s2). }
+    (* n = n1 + n2 + 1. *)
+    exists (n1 + n2 + 1).
+    split.
+    - (* ADMIT 2: n1 + n2 + 1 <= global_cycle_bound s. *)
+      admit.
+    - (* completed_reduction s (iter step (n1 + n2 + 1) s). *)
+      unfold completed_reduction.
+      (* iter step (n1 + n2 + 1) s = step (iter step (n1 + n2) s). *)
+      assert (Hiter : iter step (n1 + n2 + 1) s = step (iter step (n1 + n2) s)).
+      { assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+          iter f (S n') a = iter f n' (f a)).
+        { intros. reflexivity. }
+        assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+          iter g k (g a) = g (iter g k a)).
+        { intros A g k a.
+          revert a. induction k; intros a; cbn; auto. }
+        assert (Hadd : n1 + n2 + 1 = S (n1 + n2)).
+        { lia. }
+        rewrite Hadd.
+        rewrite (iter_S _ step (n1 + n2) s).
+        rewrite (iter_comm _ step (n1 + n2) s).
+        reflexivity. }
+      split.
+      + (* cu_ctl (iter step (n1 + n2 + 1) s) = CtlIdle. *)
+        rewrite Hiter.
+        assert (Hiter2 : iter step (n1 + n2) s = iter step n2 (iter step n1 s)).
+        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
+            iter f (m + n') a = iter f n' (iter f m a)).
+          { intros A f m n' a.
+            revert a. induction m; intros a; cbn; auto. }
+          rewrite (iter_add _ step n1 n2 s).
+          reflexivity. }
+        rewrite Hiter2.
+        change (iter step n2 (iter step n1 s)) with (iter step n2 s1).
+        assert (Hstep_s2 : step (iter step n2 s1) = step s2).
+        { change (iter step n2 s1) with s2. reflexivity. }
+        rewrite Hstep_s2.
+        exact Hsave.
+      + (* s <> iter step (n1 + n2 + 1) s. *)
+        intro Heq.
+        assert (Hctl_eq : Ctrl.cu_ctl s = Ctrl.cu_ctl (iter step (n1 + n2 + 1) s)).
+        { f_equal. exact Heq. }
+        rewrite Hctl in Hctl_eq.
+        rewrite Hiter in Hctl_eq.
+        assert (Hiter2 : iter step (n1 + n2) s = iter step n2 (iter step n1 s)).
+        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
+            iter f (m + n') a = iter f n' (iter f m a)).
+          { intros A f m n' a.
+            revert a. induction m; intros a; cbn; auto. }
+          rewrite (iter_add _ step n1 n2 s).
+          reflexivity. }
+        rewrite Hiter2 in Hctl_eq.
+        change (iter step n2 (iter step n1 s)) with (iter step n2 s1) in Hctl_eq.
+        assert (Hstep_s2 : step (iter step n2 s1) = step s2).
+        { change (iter step n2 s1) with s2. reflexivity. }
+        rewrite Hstep_s2 in Hctl_eq.
+        rewrite Hsave in Hctl_eq.
+        discriminate Hctl_eq.
+  Admitted.
+
+End MakeComputeUnit.
