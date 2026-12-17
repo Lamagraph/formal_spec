@@ -5246,6 +5246,333 @@ End MakeController.
        exact Hstep.
    Qed.
 
+   (** [pstep_into_checkready]: the only way one [pstep] lands in [CheckReady]
+       with the free request held ([Rq.req = Some t]) and the free port idle
+       ([in_flight_free = false]) is from [Done]. A [CheckReady] input with the
+       request held and the free port idle has [ready = true] and advances to
+       [Request]; [Request]/[Wait] advance to [Wait]/[Done]. Used by
+       [free_traj_fp2_checkready_first_ack] to pin the predecessor phase of a
+       [CheckReady] re-entry. *)
+   Lemma pstep_into_checkready (st : Ctrl.PF.state) (live : Alloc.t) (t : nat * nat) :
+     Ctrl.PF.Rq.req (pf_aux st) = Some t ->
+     Alloc.in_flight_free live = false ->
+     fst (fst (fst (Ctrl.PF.pstep st live))) = Ctrl.PF.CheckReady ->
+     fst (fst st) = Ctrl.PF.Done.
+   Proof.
+     intros H H0 H1.
+     destruct st as [[ph aux] alloc].
+     destruct ph.
+     - (* CheckReady: ready = true (request held, free port idle) -> Request. *)
+       cbn in H1.
+       cbn in H.
+       rewrite H in H1.
+       cbn in H1.
+       destruct (Ctrl.PF.Rp.in_flight live) eqn:Hinf.
+       + (* in_flight = true: contradicts the idle-port premise. *)
+         change (Ctrl.PF.Rp.in_flight live) with (Alloc.in_flight_free live) in Hinf.
+         rewrite Hinf in H0.
+         cbn in H0.
+         discriminate H0.
+       + (* in_flight = false: ready = true, so Request = CheckReady. *)
+         cbn in H1.
+         discriminate H1.
+     - (* Request: lands in Wait/Done, never CheckReady. *)
+       cbn in H1.
+       destruct (Ctrl.PF.Rp.out live (Ctrl.PF.Rq.req aux)) eqn:Hout.
+       + cbn in H1. discriminate H1.
+       + cbn in H1. discriminate H1.
+     - (* Wait: lands in Wait/Done, never CheckReady. *)
+       cbn in H1.
+       destruct (Ctrl.PF.Rp.out live (Ctrl.PF.Rq.req aux)) eqn:Hout.
+       + cbn in H1. discriminate H1.
+       + cbn in H1. discriminate H1.
+     - (* Done: lands in CheckReady. *)
+       reflexivity.
+   Qed.
+
+   (** [pstep_into_done]: the only way one [pstep] lands in [Done] is from
+       [Request] or [Wait], and then the free ack is present on the live port
+       ([free_out = true] for the held request [Some t]). Used by
+       [free_traj_fp2_checkready_first_ack] to recover the free ack at step
+       [n - 2] from the fact that step [n - 1] is in [Done]. *)
+   Lemma pstep_into_done (st : Ctrl.PF.state) (live : Alloc.t) (t : nat * nat) :
+     Ctrl.PF.Rq.req (pf_aux st) = Some t ->
+     fst (fst (fst (Ctrl.PF.pstep st live))) = Ctrl.PF.Done ->
+     (fst (fst st) = Ctrl.PF.Request \/ fst (fst st) = Ctrl.PF.Wait)
+      /\ Alloc.free_out live None (Some t) = true.
+   Proof.
+     intros H H1.
+     destruct st as [[ph aux] alloc].
+     destruct ph.
+     - (* CheckReady: lands in Request/CheckReady, never Done. *)
+       cbn in H1.
+       cbn in H.
+       rewrite H in H1.
+       cbn in H1.
+       destruct (Ctrl.PF.Rp.in_flight live) eqn:Hinf.
+       + cbn in H1. discriminate H1.
+       + cbn in H1. discriminate H1.
+     - (* Request: lands in Done iff the free ack is present. *)
+       cbn in H1.
+       destruct (Ctrl.PF.Rp.out live (Ctrl.PF.Rq.req aux)) as [s |] eqn:Hout.
+       + (* Some s: phase = Done; extract free_out = true. *)
+         cbn in H1.
+         split.
+         * left. reflexivity.
+         * cbn in H.
+           rewrite H in Hout.
+           unfold Ctrl.PF.Rp.out in Hout.
+           cbn in Hout.
+           destruct (Alloc.free_out live None (Some t)) eqn:Hfo.
+           ** cbn in Hout. reflexivity.
+           ** cbn in Hout. discriminate Hout.
+       + (* None: phase = Wait. *)
+         cbn in H1. discriminate H1.
+     - (* Wait: symmetric to Request. *)
+       cbn in H1.
+       destruct (Ctrl.PF.Rp.out live (Ctrl.PF.Rq.req aux)) as [s |] eqn:Hout.
+       + (* Some s: phase = Done; extract free_out = true. *)
+         cbn in H1.
+         split.
+         * right. reflexivity.
+         * cbn in H.
+           rewrite H in Hout.
+           unfold Ctrl.PF.Rp.out in Hout.
+           cbn in Hout.
+           destruct (Alloc.free_out live None (Some t)) eqn:Hfo.
+           ** cbn in Hout. reflexivity.
+           ** cbn in Hout. discriminate Hout.
+       + (* None: phase = Wait. *)
+         cbn in H1. discriminate H1.
+     - (* Done: lands in CheckReady, never Done. *)
+       cbn in H1.
+       destruct (Ctrl.PF.Rp.out live (Ctrl.PF.Rq.req aux)) as [s |] eqn:Hout.
+       + cbn in H1. discriminate H1.
+       + cbn in H1. discriminate H1.
+   Qed.
+
+   (** [pstep_resp_in_req]: in the [Request]/[Wait] phases, the response input
+       of [pstep] (the second component of the result) is exactly the held
+       request [Rq.req]. Used by [free_traj_fp2_checkready_first_ack] to show
+       the allocator step between steps [n - 2] and [n - 1] is a free step
+       [Alloc.step _ None (Some t)]. *)
+   Lemma pstep_resp_in_req (st : Ctrl.PF.state) (live : Alloc.t) :
+     fst (fst st) = Ctrl.PF.Request \/ fst (fst st) = Ctrl.PF.Wait ->
+     snd (Ctrl.PF.pstep st live) = Ctrl.PF.Rq.req (pf_aux st).
+   Proof.
+     destruct st as [[ph aux] alloc].
+     destruct ph.
+     - (* CheckReady: premise impossible. *)
+       intros H. destruct H as [H | H]. discriminate H. discriminate H.
+     - (* Request: resp_in = Rq.req. *)
+       intros _. cbn. reflexivity.
+     - (* Wait: resp_in = Rq.req. *)
+       intros _. cbn. reflexivity.
+     - (* Done: premise impossible. *)
+       intros H. destruct H as [H | H]. discriminate H. discriminate H.
+   Qed.
+
+   (** [free_traj_fp2_checkready_first_ack]: the **first-ack** characterization
+       for the [free_traj] trajectory. If the trajectory enters in [CheckReady]
+       with the aux state [FreePending t] (the free request [t] held throughout,
+       the allocator quiescent), and at step [n] (> 0) the trajectory is back in
+       [CheckReady] with the aux state [FreePending2 t] (the first ack consumed),
+       then at step [n - 1] the aux state was [FreePending t] (the first ack had
+       **not** yet been consumed). Equivalently: the [FreePending -> FreePending2]
+       transition (the first ack) happens exactly on the step [n - 1 -> n].
+
+       **Why.** The aux state changes only via [Rq.consume], which fires only in
+       the [Done] phase (and only when the free ack is present). [CheckReady] is
+       reached only from [Done] (a [CheckReady] entry always advances to
+       [Request], since the free port is idle there and the request is held), so
+       [phase (n - 1) = Done]. Entering [Done] requires the free ack at step
+       [n - 2] ([free_out = true]), and the ack is **stable** under a held free
+       request ([Alloc.stable_free]), so the ack is still present at step
+       [n - 1] ([free_out A_(n-1) = true]). Hence the [Done] step [n - 1 -> n]
+       consumes, and [aux_n = FreePending2 t] forces [aux_(n-1) = FreePending t]
+       (a [FreePending2] would consume to [Freed], and [Freed] cannot hold the
+       request). *)
+   Lemma free_traj_fp2_checkready_first_ack (t : nat * nat) (frst0 : Ctrl.PF.state)
+       (A0 : Alloc.t) (n : nat) :
+     fst (fst frst0) = Ctrl.PF.CheckReady ->
+     pf_aux frst0 = FreePending t ->
+     Alloc.in_flight_alloc A0 = false ->
+     Alloc.in_flight_free A0 = false ->
+     (forall k, k <= n ->
+        Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 A0 k))) = Some t) ->
+     0 < n ->
+     fst (fst (fst (free_traj frst0 A0 n))) = Ctrl.PF.CheckReady ->
+     pf_aux (fst (free_traj frst0 A0 n)) = FreePending2 t ->
+     pf_aux (fst (free_traj frst0 A0 (n - 1))) = FreePending t.
+   Proof.
+     intros Hph0 Haux0 Halloc0 Hfree0 Hreq Hpos Hphn Hauxn.
+     destruct n as [| n1].
+     - (* n = 0: contradicts 0 < n. *)
+       exfalso. lia.
+     - (* n = S n1. *)
+       destruct n1 as [| n2].
+       + (* n = 1: ph_1 = Request (CheckReady entry with ready), contradicts Hphn. *)
+         destruct frst0 as [[ph0 aux0] alloc0].
+         cbn in Hph0.
+         cbn in Haux0.
+         subst ph0 aux0.
+         cbn in Hphn.
+         repeat (rewrite let_pair_eq in Hphn).
+         cbn in Hphn.
+         change (Ctrl.PF.Rp.in_flight A0) with (Alloc.in_flight_free A0) in Hphn.
+         rewrite Hfree0 in Hphn.
+         cbn in Hphn.
+         discriminate Hphn.
+        + (* n = S (S n2): main case. *)
+          (* Phase/inflight invariant at step S n2. *)
+          assert (Hreq_held : forall k, k <= S n2 ->
+                     Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 A0 k))) = Some t).
+          { intros k Hk. apply Hreq. lia. }
+          pose proof (free_traj_phase_inflight t frst0 A0 (S n2) Hph0 Halloc0
+                     Hfree0 Hreq_held) as Hip.
+          destruct Hip as [Halloc1 Hfree1].
+          (* Decompose the trajectory at step S n2. *)
+          destruct (free_traj frst0 A0 (S n2)) as [[[ph1 aux1] A1pf] A1] eqn:HT1.
+          (* The free request is held at step S n2. *)
+          assert (Hreq1 : Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 A0 (S n2))))
+                     = Some t).
+          { apply Hreq. lia. }
+          rewrite HT1 in Hreq1.
+          cbn in Hreq1.
+          (* Bridge the endpoint facts through one free_traj_S step, then HT1. *)
+          rewrite (free_traj_S frst0 A0 (S n2)) in Hphn.
+          repeat (rewrite let_pair_eq in Hphn).
+          rewrite HT1 in Hphn.
+          cbn in Hphn.
+          rewrite (free_traj_S frst0 A0 (S n2)) in Hauxn.
+          repeat (rewrite let_pair_eq in Hauxn).
+          rewrite HT1 in Hauxn.
+          cbn in Hauxn.
+          cbn in Hfree1.
+          (* Now: Hphn : fst (fst (fst (pstep ((ph1, aux1), A1pf) A1))) = CheckReady;
+             Hauxn : snd (fst (fst (pstep ((ph1, aux1), A1pf) A1))) = FreePending2 t;
+             Hreq1 : Rq.req aux1 = Some t;
+             Hfree1 : match ph1 with Wait => in_flight_free A1 = true
+                      | _ => in_flight_free A1 = false end. *)
+          destruct ph1.
+          ** (* ph1 = CheckReady: with the request held and the free port idle,
+                a CheckReady step advances to Request, never back to CheckReady. *)
+            cbn in Hfree1.
+            pose proof (pstep_into_checkready ((Ctrl.PF.CheckReady, aux1), A1pf) A1 t
+                       Hreq1 Hfree1 Hphn) as Hc.
+            discriminate Hc.
+          ** (* ph1 = Request: a Request step lands in Wait/Done, never CheckReady. *)
+            cbn in Hfree1.
+            pose proof (pstep_into_checkready ((Ctrl.PF.Request, aux1), A1pf) A1 t
+                       Hreq1 Hfree1 Hphn) as Hc.
+            discriminate Hc.
+          ** (* ph1 = Wait: a Wait step lands in Wait/Done, never CheckReady. *)
+            unfold Ctrl.PF.pstep in Hphn.
+            cbn in Hphn.
+            change (match (Ctrl.PF.Rp.out A1 (Ctrl.PF.Rq.req aux1)) with
+                    None => Ctrl.PF.Wait | Some _ => Ctrl.PF.Done end
+                   = Ctrl.PF.CheckReady) in Hphn.
+            destruct (Ctrl.PF.Rp.out A1 (Ctrl.PF.Rq.req aux1)) eqn:Hout;
+              cbn in Hphn; discriminate Hphn.
+          ** (* ph1 = Done: the step S n2 -> n is the consuming Done step. *)
+            (* fst (free_traj frst0 A0 (S n2)) = ((Done, aux1), A1pf). *)
+            assert (HT1f : fst (free_traj frst0 A0 (S n2)) =
+                        ((Ctrl.PF.Done, aux1), A1pf)).
+            { rewrite HT1.
+              cbn.
+              reflexivity. }
+            (* The step n2 -> S n2 lands in Done (the phase of step S n2). *)
+            assert (Hst1 : fst (free_traj frst0 A0 (S n2)) =
+                        fst (Ctrl.PF.pstep (fst (free_traj frst0 A0 n2))
+                                          (snd (free_traj frst0 A0 n2)))).
+            { rewrite (free_traj_S frst0 A0 n2).
+              repeat (rewrite let_pair_eq).
+              cbn.
+              reflexivity. }
+            assert (Hres2 :
+                   fst (fst (fst (Ctrl.PF.pstep (fst (free_traj frst0 A0 n2))
+                                                 (snd (free_traj frst0 A0 n2))))) =
+                   Ctrl.PF.Done).
+            { rewrite Hst1 in HT1f.
+              rewrite HT1f.
+              cbn.
+              reflexivity. }
+            (* Entering Done requires the free ack at step n2, and the phase of
+                 step n2 is Request or Wait. *)
+            assert (Hph2free :
+                   (fst (fst (fst (free_traj frst0 A0 n2))) = Ctrl.PF.Request \/
+                    fst (fst (fst (free_traj frst0 A0 n2))) = Ctrl.PF.Wait) /\
+                   Alloc.free_out (snd (free_traj frst0 A0 n2)) None (Some t) = true).
+            { apply (pstep_into_done (fst (free_traj frst0 A0 n2))
+                                     (snd (free_traj frst0 A0 n2)) t).
+              - apply Hreq. lia.
+              - exact Hres2. }
+            destruct Hph2free as [Hph2 Hfree2].
+            (* The allocator step n2 -> S n2 is a free step with request Some t. *)
+            assert (Hst1s : snd (free_traj frst0 A0 (S n2)) =
+                           Ctrl.PF.Rp.step (snd (free_traj frst0 A0 n2))
+                             (snd (Ctrl.PF.pstep (fst (free_traj frst0 A0 n2))
+                                                  (snd (free_traj frst0 A0 n2))))).
+            { rewrite (free_traj_S frst0 A0 n2).
+              repeat (rewrite let_pair_eq).
+              cbn.
+              reflexivity. }
+            assert (Hresp : snd (Ctrl.PF.pstep (fst (free_traj frst0 A0 n2))
+                                               (snd (free_traj frst0 A0 n2))) =
+                            Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 A0 n2)))).
+            { apply (pstep_resp_in_req (fst (free_traj frst0 A0 n2))
+                                       (snd (free_traj frst0 A0 n2))).
+              exact Hph2. }
+            rewrite Hresp in Hst1s.
+            assert (Hreq2 : Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 A0 n2)))
+                       = Some t).
+            { apply Hreq. lia. }
+            rewrite Hreq2 in Hst1s.
+            change (Ctrl.PF.Rp.step (snd (free_traj frst0 A0 n2)) (Some t)) with
+                   (Alloc.step (snd (free_traj frst0 A0 n2)) None (Some t)) in Hst1s.
+            rewrite HT1 in Hst1s.
+            cbn in Hst1s.
+            (* Hst1s : A1 = Alloc.step (snd (free_traj frst0 A0 n2)) None (Some t). *)
+            (* The ack is stable under the free step: present at n2, hence at S n2. *)
+            assert (Hfo1 : Alloc.free_out A1 None (Some t) = true).
+            { rewrite Hst1s.
+              pose proof (Alloc.stable_free (snd (free_traj frst0 A0 n2))
+                         None (Some t) 0 1 (Nat.le_0_l 1)) as Hsf.
+              simpl in Hsf.
+              rewrite Hfree2 in Hsf.
+              cbn in Hsf.
+              exact Hsf. }
+            (* The Done step S n2 -> n consumes: aux_e = Rq.consume aux1 tt. *)
+            unfold Ctrl.PF.pstep in Hauxn.
+            cbn in Hauxn.
+            rewrite Hreq1 in Hauxn.
+            unfold Ctrl.PF.Rp.out in Hauxn.
+            rewrite Hfo1 in Hauxn.
+            cbn in Hauxn.
+            (* Hauxn : Rq.consume aux1 tt = FreePending2 t. *)
+            (* The goal is pf_aux (fst (free_traj frst0 A0 (S n2))) = FreePending t;
+                 by HT1 (ph1 = Done) this is aux1 = FreePending t. *)
+            change (pf_aux (fst (free_traj frst0 A0 (S n2))) = FreePending t).
+            rewrite HT1.
+            cbn.
+            destruct aux1 as [t' | t' | ];
+              [ (* aux1 = FreePending t': consumes to FreePending2 t'. *)
+                cbn in Hauxn;
+                rewrite let_pair_eq in Hauxn;
+                injection Hauxn as Ht;
+                destruct t' as [b sz];
+                cbn in Ht;
+                rewrite Ht;
+                reflexivity
+              | (* aux1 = FreePending2 t': consumes to Freed. *)
+                cbn in Hauxn;
+                rewrite let_pair_eq in Hauxn;
+                cbn in Hauxn;
+                discriminate Hauxn
+              | (* aux1 = Freed: consumes to Freed. *)
+                cbn in Hauxn; discriminate Hauxn ].
+    Qed.
+
     (** [free_traj_cb_decreasing]: the free [cycle_bound] along a [free_traj]
         trajectory is monotonically non-increasing. Each step of [free_traj]
         applies [Alloc.step _ None (Some t)] (a free step), and
