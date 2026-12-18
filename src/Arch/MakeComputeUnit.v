@@ -15267,6 +15267,26 @@ End MakeController.
       discriminate Hctl1.
   Qed.
 
+  (** [alloc2_endpoint_alloc_state]: at the [CtlAlloc2 -> CtlReduce] exit, the
+      allocator is exactly one alloc (of size 1) ahead of the entry allocator.
+      The [CtlAlloc2] phase performs exactly one size-1 alloc (the aux goes
+      [Waiting2 (a1, 1)] -> [Ready]). This is the [CtlAlloc2] analogue of
+      [alloc1_endpoint_alloc_state] and yields the free-budget monotonicity
+      ([X' <= X]) needed for the [CtlAlloc2] cycle bound. *)
+  Lemma alloc2_endpoint_alloc_state (s : t) (n : nat) (ast0 : Ctrl.PA.state) (a1 : nat) :
+    well_configured s ->
+    Ctrl.cu_ctl s = CtlAlloc2 ->
+    Ctrl.cu_proto s = Ctrl.PLAlloc ast0 ->
+    pa_aux ast0 = Waiting2 (a1, 1) ->
+    fst (fst ast0) = Ctrl.PA.CheckReady ->
+    (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc2) ->
+    Ctrl.cu_ctl (iter step n s) = CtlReduce ->
+    Ctrl.cu_alloc (iter step n s) = fst (Alloc.alloc (Ctrl.cu_alloc s) 1).
+  Proof.
+    admit.
+  Admitted. (* TODO(S5d-4): prove via alloc2_exit_alloc_eq_traj + the
+                alloc_traj endpoint-allocator fact (Waiting2 -> Ready = one alloc). *)
+
   (** [unit_progress_CtlAlloc2]: from a [well_configured] [CtlAlloc2] state with
       a reducible pair, the machine completes a reduction within the global
       cycle bound. Structure: the [alloc2_progress] prefix drives the second
