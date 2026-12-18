@@ -5790,7 +5790,8 @@ Open Scope bool_scope.
      Ctrl.cu_proto s = Ctrl.PLNone ->
      exists n,
        n <= Loader.cycle_bound (Ctrl.cu_load s)
-       /\ Ctrl.cu_ctl (iter step n s) = CtlAlloc1.
+       /\ Ctrl.cu_ctl (iter step n s) = CtlAlloc1
+       /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlPrepare).
    Proof.
      intros Hwc Hctl Hproto.
      (* Extract Loader.out (cu_load s) = None from well_configured. *)
@@ -5859,12 +5860,18 @@ Open Scope bool_scope.
      assert (Hm1le : m - 1 <= m - 1). { lia. }
      pose proof (Hstay (m - 1) Hm1le) as Hstay_m1.
      destruct Hstay_m1 as [Hctl_m1 Hproto_m1].
+     (* Stay: controller in CtlPrepare for all steps < m. *)
+     assert (Hstay_lt : forall k, k < m -> Ctrl.cu_ctl (iter step k s) = CtlPrepare).
+     { intros k Hk.
+       assert (Hkle : k <= m - 1). { lia. }
+       exact (proj1 (Hstay k Hkle)). }
      (* At step m - 1: the transition fires (P m = true). *)
      exists m.
      split.
      - (* m <= CB_L *)
        lia.
-     - (* cu_ctl (iter step m s) = CtlAlloc1 *)
+      - split.
+        + (* cu_ctl (iter step m s) = CtlAlloc1 *)
        assert (Hdrive : Ctrl.cu_ctl (Ctrl.cu_drive (iter step (m - 1) s)) = CtlPrepare).
        { unfold Ctrl.cu_drive.
          rewrite Hctl_m1, Hproto_m1.
@@ -5894,18 +5901,20 @@ Open Scope bool_scope.
          unfold P in Hpm.
          cbn in Hpm.
          exact Hpm. }
-      (* Normalize iter step m s to step (iter step (m-1) s) (m = S (m-1)). *)
-      assert (HmS2 : m = S (m - 1)). { lia. }
-      rewrite HmS2 at 1.
-      rewrite (iter_S _ step (m - 1) s).
-      rewrite (iter_comm _ step (m - 1) s).
-      rewrite (step_ctl (iter step (m - 1) s)).
-      unfold Ctrl.ctl_next_phase.
-      rewrite Hdrive.
-      cbn.
-      rewrite Hdone_true.
-      cbn.
-      reflexivity.
+       (* Normalize iter step m s to step (iter step (m-1) s) (m = S (m-1)). *)
+       assert (HmS2 : m = S (m - 1)). { lia. }
+       rewrite HmS2 at 1.
+       rewrite (iter_S _ step (m - 1) s).
+       rewrite (iter_comm _ step (m - 1) s).
+       rewrite (step_ctl (iter step (m - 1) s)).
+       unfold Ctrl.ctl_next_phase.
+       rewrite Hdrive.
+       cbn.
+       rewrite Hdone_true.
+       cbn.
+       reflexivity.
+     + (* stay: controller in CtlPrepare for all steps < m *)
+       exact Hstay_lt.
    Qed.
 
 
@@ -13362,6 +13371,133 @@ Open Scope bool_scope.
         * rewrite Hiter_S. rewrite Hproc_one. exact Hproc'.
         * rewrite Hiter_S. rewrite Hstor_one. exact Hstor'.
   Qed.
+
+
+  (** [step_preserves_alloc_red_proc_stor_in_prepare]: in the [CtlPrepare]
+      phase, [step] drives only the loader; the allocator, reducer, processor,
+      and storage part-states are carried unchanged. Mirrors
+      [step_preserves_red_proc_stor_in_alloc1] (which additionally preserves
+      [cu_alloc], since the prepare phase does not drive the allocator). *)
+  Lemma step_preserves_alloc_red_proc_stor_in_prepare (s : t) :
+    Ctrl.cu_ctl s = CtlPrepare ->
+    Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s /\
+    Ctrl.cu_red (step s) = Ctrl.cu_red s /\
+    Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
+    Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
+  Proof.
+    intro Hctl.
+    (* cu_ctl (cu_drive s) = CtlPrepare (by cu_drive_preserves_ctl + Hctl). *)
+    assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlPrepare).
+    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
+    (* cu_drive in CtlPrepare preserves alloc/red/proc/stor (only the loader
+       is stepped). The CtlPrepare branch has no let-pair, so [cbn] reduces
+       the projections directly. *)
+    assert (Halloc_drive : Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s).
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    assert (Hred_drive : Ctrl.cu_red (Ctrl.cu_drive s) = Ctrl.cu_red s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s).
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    assert (Hproc_drive : Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s).
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    assert (Hstor_drive : Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s).
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    (* step s via step_prepare_eval (requires cu_ctl (cu_drive s) = CtlPrepare). *)
+    pose proof (step_prepare_eval s Hctl_drive) as Hsae.
+    rewrite Hsae.
+    destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive s)) eqn:Hd.
+    - (* done = true: step s = mkCuState CtlAlloc1 ... (parts from cu_drive s). *)
+      cbn. repeat split.
+      + rewrite Halloc_drive. reflexivity.
+      + rewrite Hred_drive. reflexivity.
+      + rewrite Hproc_drive. reflexivity.
+      + rewrite Hstor_drive. reflexivity.
+    - (* done = false: step s = cu_drive s. *)
+      cbn. repeat split.
+      + rewrite Halloc_drive. reflexivity.
+      + rewrite Hred_drive. reflexivity.
+      + rewrite Hproc_drive. reflexivity.
+      + rewrite Hstor_drive. reflexivity.
+  Qed.
+
+  (** [prepare_red_proc_stor_alloc_invariant_lt]: while the controller stays in
+      [CtlPrepare] for [k < n] steps, the undriven part-states (allocator,
+      reducer, processor, storage) are preserved after [n] [step]s. Mirrors
+      [alloc1_red_proc_stor_invariant_lt] (which additionally preserves
+      [cu_alloc], since the prepare phase does not drive the allocator). *)
+  Lemma prepare_red_proc_stor_alloc_invariant_lt (s : t) (n : nat) :
+    Ctrl.cu_ctl s = CtlPrepare ->
+    (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlPrepare) ->
+    Ctrl.cu_alloc (iter step n s) = Ctrl.cu_alloc s /\
+    Ctrl.cu_red (iter step n s) = Ctrl.cu_red s /\
+    Ctrl.cu_proc (iter step n s) = Ctrl.cu_proc s /\
+    Ctrl.cu_stor (iter step n s) = Ctrl.cu_stor s.
+  Proof.
+    intros Hctl Hstay.
+    induction n as [| n' IH].
+    - cbn. repeat split; reflexivity.
+    - (* n = S n'. *)
+      assert (Hstay' : forall k, k < n' ->
+        Ctrl.cu_ctl (iter step k s) = CtlPrepare).
+      { intros k Hk.
+        apply Hstay. lia. }
+      pose proof (IH Hstay') as Hrp'.
+      destruct Hrp' as [Halloc' [Hred' [Hproc' Hstor']]].
+      assert (Hctln' : Ctrl.cu_ctl (iter step n' s) = CtlPrepare).
+      { apply Hstay. lia. }
+      pose proof (step_preserves_alloc_red_proc_stor_in_prepare (iter step n' s) Hctln') as Hone.
+      destruct Hone as [Halloc_one [Hred_one [Hproc_one Hstor_one]]].
+      (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
+      assert (Hiter_S : iter step (S n') s = step (iter step n' s)).
+      { rewrite (iter_S _ step n' s).
+        rewrite (iter_comm _ step n' s).
+        reflexivity. }
+      rewrite Hiter_S.
+      rewrite Halloc_one.
+      rewrite Hred_one.
+      rewrite Hproc_one.
+      rewrite Hstor_one.
+      repeat (split || assumption).
+  Qed.
+
+  (** [unit_progress_CtlPrepare]: from a [well_configured] [CtlPrepare] state with
+      a reducible pair, the machine completes a reduction within the global
+      cycle bound. Structure: the [prepare_progress] prefix drives the prepare
+      phase to the [CtlAlloc1] entry, then the [unit_progress_CtlAlloc1_tight]
+      suffix completes the reduction with the tight bound. The carry-through to
+      the [CtlAlloc1] entry establishes [well_configured] (12 conjuncts). *)
+  Lemma unit_progress_CtlPrepare (s : t) :
+    well_configured s ->
+    has_reducible_pair s ->
+    Ctrl.cu_ctl s = CtlPrepare ->
+    exists n, n <= global_cycle_bound s /\
+              completed_reduction s (iter step n s).
+  Proof.
+    intros Hwc Hred Hctl.
+    admit.
+  Admitted.
 
 
   (** [unit_progress_CtlAlloc1]: from a [well_configured] [CtlAlloc1] state with
