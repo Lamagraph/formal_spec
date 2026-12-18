@@ -13482,6 +13482,92 @@ Open Scope bool_scope.
       repeat (split || assumption).
   Qed.
 
+  (** [prepare_exit_proto]: at the [CtlAlloc1] entry reached from [CtlPrepare]
+      (the transition fires at step [n]), the protocol state is
+      [PLAlloc (init_alloc_proto s1)] where [s1 = iter step n s]. The transition
+      sets the proto to [PLAlloc (init_alloc_proto (cu_drive sm1))] (the driven
+      predecessor); since the transition preserves [cu_alloc] and [cu_load] from
+      the driven state, [init_alloc_proto (cu_drive sm1) = init_alloc_proto s1].
+      This is the [well_configured] CtlAlloc1 conjunct [cu_proto s1 =
+      PLAlloc (init_alloc_proto s1)]. Mirrors [alloc1_entry_alloc_size]. *)
+  Lemma prepare_exit_proto (s : t) (n : nat) :
+    n > 0 ->
+    Ctrl.cu_ctl (iter step (n - 1) s) = CtlPrepare ->
+    Ctrl.cu_ctl (iter step n s) = CtlAlloc1 ->
+    Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc (Ctrl.init_alloc_proto (iter step n s)).
+  Proof.
+    intros Hnpos Hprep Halloc1.
+    set (sm1 := iter step (n - 1) s).
+    set (s1 := iter step n s).
+    (* s1 = step sm1 (iter regrouping: n = S (n-1)). *)
+    assert (Hs1 : s1 = step sm1).
+    { change (s1) with (iter step n s).
+      change (sm1) with (iter step (n - 1) s).
+      assert (Hadd : S (n - 1) = n). { lia. }
+      assert (Hlhs : iter step n s = iter step (S (n - 1)) s).
+      { f_equal. symmetry. exact Hadd. }
+      rewrite Hlhs.
+      assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
+               iter f (S n') a = iter f n' (f a)).
+      { intros. reflexivity. }
+      assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
+               iter g k (g a) = g (iter g k a)).
+      { intros A g k a. revert a. induction k; intros a; cbn; auto. }
+      rewrite (iter_S _ step (n - 1) s).
+      rewrite (iter_comm _ step (n - 1) s).
+      reflexivity. }
+    (* cu_ctl (cu_drive sm1) = CtlPrepare. *)
+    assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive sm1) = CtlPrepare).
+    { rewrite (cu_drive_preserves_ctl sm1). exact Hprep. }
+    (* The transition fired: ctl_prepare_done (cu_drive sm1) = true. If it were
+       false, step sm1 = cu_drive sm1 (still CtlPrepare), contradicting
+       cu_ctl s1 = CtlAlloc1. *)
+    assert (Hdone_true : Ctrl.ctl_prepare_done (Ctrl.cu_drive sm1) = true).
+    { destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive sm1)) eqn:Hd.
+      - reflexivity.
+      - exfalso.
+        assert (Hstep_sm1 : step sm1 = Ctrl.cu_drive sm1).
+        { pose proof (step_prepare_eval sm1 Hctl_drive) as Hsae.
+          rewrite Hsae. rewrite Hd. cbn. reflexivity. }
+        assert (Hs1_drive : s1 = Ctrl.cu_drive sm1).
+        { rewrite Hs1. exact Hstep_sm1. }
+        assert (Hctl_s1_prep : Ctrl.cu_ctl s1 = CtlPrepare).
+        { rewrite Hs1_drive. exact Hctl_drive. }
+        change (Ctrl.cu_ctl (iter step n s)) with (Ctrl.cu_ctl s1) in Halloc1.
+        rewrite Hctl_s1_prep in Halloc1.
+        discriminate Halloc1. }
+    (* cu_proto s1 = PLAlloc (init_alloc_proto (cu_drive sm1)) (the transition). *)
+    assert (Hproto_raw : Ctrl.cu_proto s1 = Ctrl.PLAlloc (Ctrl.init_alloc_proto (Ctrl.cu_drive sm1))).
+    { rewrite Hs1.
+      pose proof (step_prepare_eval sm1 Hctl_drive) as Hsae.
+      rewrite Hsae. rewrite Hdone_true. cbn.
+      reflexivity. }
+    (* init_alloc_proto (cu_drive sm1) = init_alloc_proto s1 (the transition
+       preserves cu_alloc and cu_load from the driven state). *)
+    assert (Hinit_eq : Ctrl.init_alloc_proto (Ctrl.cu_drive sm1) = Ctrl.init_alloc_proto s1).
+    { unfold Ctrl.init_alloc_proto.
+      assert (Halloc_eq : Ctrl.cu_alloc (Ctrl.cu_drive sm1) = Ctrl.cu_alloc s1).
+      { rewrite Hs1.
+        pose proof (step_prepare_eval sm1 Hctl_drive) as Hsae.
+        rewrite Hsae. rewrite Hdone_true. cbn.
+        reflexivity. }
+      assert (Haload_eq : Ctrl.alloc_size (Ctrl.cu_drive sm1) = Ctrl.alloc_size s1).
+      { unfold Ctrl.alloc_size.
+        assert (Hload_eq : Ctrl.cu_load (Ctrl.cu_drive sm1) = Ctrl.cu_load s1).
+        { rewrite Hs1.
+          pose proof (step_prepare_eval sm1 Hctl_drive) as Hsae.
+          rewrite Hsae. rewrite Hdone_true. cbn.
+          reflexivity. }
+        rewrite Hload_eq.
+        reflexivity. }
+      rewrite Haload_eq.
+      rewrite Halloc_eq.
+      reflexivity. }
+    rewrite Hproto_raw.
+    rewrite Hinit_eq.
+    reflexivity.
+  Qed.
+
   (** [unit_progress_CtlPrepare]: from a [well_configured] [CtlPrepare] state with
       a reducible pair, the machine completes a reduction within the global
       cycle bound. Structure: the [prepare_progress] prefix drives the prepare
