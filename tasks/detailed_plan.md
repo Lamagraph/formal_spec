@@ -699,6 +699,42 @@ the fixed model). Current state (working file, backed up at
           `cdW ++ (f' :: tl)` (candidate `f = far_endpoint N p`; needs
           `f ∉ f' :: tl`, currently UNPROVEN).
       Neither is established yet.
+    - **KEY INSIGHT (supersedes the case-split above) - NO CASE SPLIT NEEDED:**
+      the crux `comb_resolve (B - m) esc = Some t''` (with `B = n' + sc_bb2`)
+      requires the walk `W` to complete within `B - m` **steps**, i.e.
+      `|W| - 1 <= B - m`, i.e. `|W| <= B - m + 1`. The `-1` (a walk of `|W|`
+      ports takes `|W| - 1` steps) absorbs the off-by-one that motivated the
+      case split. So the crux follows from THREE unconditional facts + a
+      walk-stability lemma:
+        - `HW_len : |W| <= |abW| + |cdW|` (DONE, `filter_cover_len`),
+        - **F11 : `|abW| <= n' + 1`** (THE remaining crux - see below),
+        - `HcdW_len : |cdW| <= sc_bb2 - m` (DONE, unconditional J2),
+        - a walk-stability lemma (`comb_walk_stable` / `comb_walk_stable_at_stop`
+          / `comb_walk_prefix_mono`): `|W| - 1 <= B - m` implies
+          `comb_walk (B - m) esc = W` implies `comb_resolve (B - m) esc = Some t''`.
+      Summing: `|W| <= (n' + 1) + (sc_bb2 - m) = B - m + 1`. **The case split
+      (FA1/FB1) and the strict-inequality options (a)/(b) are therefore NO
+      LONGER NEEDED; FB1 is dropped.** Only F11 remains.
+    - **F11 = `|abW| <= n' + 1` (NON-strict) - THE single remaining crux.**
+      Core = **correspondence**: the r1-wb ports of `W` (in order) form a
+      `t_chain` from `esc` on `sc_N2`. Why it holds: `rewire_endpoint` is the
+      identity off its two agents (c,d) (`rewire_endpoint_fixed_net`), and
+      r1-chain ports have agent a/b, so `rw2'e` is the identity on them. At an
+      r1-wb port, the combined walk's r1 step and the pure-r1 walk's r1 step
+      agree; r2 diversions are collapsed by `r2_jump` (`sc_far_endpoint`).
+      Plan: (1) correspondence - `abW` is a `t_chain` from `esc` on `sc_N2`
+      [HARD; lemma `comb_walk_r1_tchain` in progress in `rb_work.v`];
+      (2) `abW` is a prefix of the terminating `t_chain` `esc :: tl2`
+      (`Hsc2chain`, via `t_chain` uniqueness/prefix);
+      (3) `|esc :: tl2| <= n' + 1` (budget: the pure-r1 resolution
+      `resolve ... r1 n' esc = Some t` took <= n' steps = `|esc :: tl2| - 1`);
+      (4) conclude `|abW| <= n' + 1`.
+      The HARD subcase is the **r2 diversion** (p r1-wb, `far_endpoint N p`
+      r2-wb): need `t_step sc_N2 p = Some h` where `h` is the first r1-wb port
+      after the r2 chain; this reduces to `r2res f'` (the full r2 resolution)
+      landing where the combined walk's r2 segment lands - structurally
+      supported by `comb_walk_r2chain_reaches_esc` (r2-wb ports of the walk
+      form an r2 `t_chain`).
     - **`sc_wl_r2seg` building block — FUNDAMENTALLY FLAWED (removed; saved to
       `/tmp/opencode/sc_wl_r2seg_draft.v`):** attempted to establish option (a) via
       a segment-correspondence lemma (the combined walk from `x` follows the r2
@@ -755,3 +791,19 @@ the fixed model). Current state (working file, backed up at
   (≤ sc_bb2 − m) directly provable. The file ends with `Show.` and the 7 open
   goals of `sc_wl_char` (goal 1 = the refined budget `comb_resolve
   (n' + sc_bb2 - m) esc = Some t''`).
+- **✅ `sc_wl_char` FULLY PROVEN + INTEGRATED (this session).** The refined-budget
+  crux `comb_resolve (n' + sc_bb2 - m) esc = Some t''` is discharged (0 admits) via
+  F11 (`|abW| ≤ n'`, strengthened) + `HcdW_len` + `HW_len` + the walk-stability
+  lemma `comb_walk_stable_reduce` (no case split, per the KEY INSIGHT above). The
+  five sibling case-branches close by the base proof's arguments (the `e`-not-r1-bound
+  branch via `comb_resolve_sim_r2` + `comb_resolve_ext`; the `f`-not-r2-wire-bound
+  branch by the IH + `rw2e_r1bound_fixed`/`rewire_endpoint_kept`; the two `None`
+  branches by `discriminate`). All helper lemmas (`r2seg`, `r1wb_not_r2wb`,
+  `r2seg_tc_cons`, `r2seg_terminating`, `filter_comb_walk_head_is_start`,
+  `sc_bound_r1_not_r2bound`, `resolve_tchain_len`, `t_chain_prefix_bound`,
+  `comb_walk_S_nonnil`, `comb_walk_short_terminates`, `comb_walk_stable_reduce`,
+  `r2seg_terminating_r1`, `comb_walk_r1_tchain`, plus `nodup_to_tnodup` /
+  `tnodup_to_nodup` / `r2wb_nodup_len_bound`) are now in `src/INet/Rewrite.v` before
+  `sc_wl_char`. `dune build` GREEN (exit 0). **Remaining for S4:** `sc_wl_block`
+  (the wire-link permutation, still `Admitted.`) and the confluence/unique-NF
+  theorems that consume `step_commuting`.
