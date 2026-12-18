@@ -1003,6 +1003,7 @@ Open Scope bool_scope.
       has_reducible_pair s ->
       exists n,
         n <= Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt) + 5
+        /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlGet)
         /\ Ctrl.cu_ctl (iter step n s) = CtlPrepare.
     Proof.
       intros Hwc Hctl Hproto Hred.
@@ -1232,9 +1233,10 @@ Open Scope bool_scope.
             set (CB := Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)).
             change (Ctrl.PG.Rp.cycle_bound live0 (Some tt) + 5) with (CB + 5).
             change (Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)) with CB in Hcb.
-            split.
+            repeat split.
             { assert (Hmid : S c' + 2 <= CB + 5). { lia. }
               exact (Nat.le_trans _ _ _ Hm Hmid). }
+            { intros k Hk. apply (Hstay k). lia. }
             (* cu_ctl (iter step m s) = CtlPrepare. *)
             assert (HmS : m = S (m - 1)). { lia. }
               (* Bridge: proto + storage at step m-1 match the trajectory. *)
@@ -1418,9 +1420,10 @@ Open Scope bool_scope.
             set (CB := Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)).
             change (Ctrl.PG.Rp.cycle_bound live0 (Some tt) + 5) with (CB + 5).
             change (Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)) with CB in Hcb.
-            split.
+            repeat split.
             { assert (Hmid : S c' + 2 <= CB + 5). { lia. }
               exact (Nat.le_trans _ _ _ Hm Hmid). }
+            { intros k Hk. apply (Hstay k). lia. }
             assert (HmS : m = S (m - 1)). { lia. }
               pose proof (get_bridge s gst (m - 1) Hctl Hproto Hstay) as Hbr.
               repeat (rewrite let_pair_eq in Hbr).
