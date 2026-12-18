@@ -326,12 +326,11 @@ Open Scope bool_scope.
 
   Lemma unit_progress_CtlSave (s : t) :
     well_configured s ->
-    has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlSave ->
     exists n, n <= global_cycle_bound s /\
               completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl.
+    intros Hwc Hctl.
     exists 1.
     split.
     - (* 1 <= global_cycle_bound s (the bound is >= 19). *)
@@ -358,12 +357,11 @@ Open Scope bool_scope.
       [free2_progress] (to [CtlSave]) + [save_progress] (to [CtlIdle]). *)
   Lemma unit_progress_CtlFree2 (s : t) :
     well_configured s ->
-    has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlFree2 ->
     exists n, n <= global_cycle_bound s /\
               completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl.
+    intros Hwc Hctl.
     (* Keep a copy of Hwc for free2_progress (which expects well_configured s). *)
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
@@ -856,12 +854,11 @@ Open Scope bool_scope.
       [free2_progress] (to [CtlSave]) + [save_progress] (to [CtlIdle]). *)
   Lemma unit_progress_CtlApply (s : t) :
     well_configured s ->
-    has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlApply ->
     exists n, n <= global_cycle_bound s /\
               completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl.
+    intros Hwc Hctl.
     (* Extract the conjuncts from well_configured (CtlApply case: 5 conjuncts). *)
     unfold well_configured, Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
@@ -1152,12 +1149,11 @@ Open Scope bool_scope.
       [save_progress] (to [CtlIdle]). *)
   Lemma unit_progress_CtlFree1 (s : t) :
     well_configured s ->
-    has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlFree1 ->
     exists n, n <= global_cycle_bound s /\
               completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl.
+    intros Hwc Hctl.
     (* Keep a copy of Hwc for free1_progress (which expects well_configured s). *)
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
@@ -2408,12 +2404,11 @@ Open Scope bool_scope.
 
   Lemma unit_progress_CtlReduce (s : t) :
     well_configured s ->
-    has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlReduce ->
     exists n, n <= global_cycle_bound s /\
               completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl.
+    intros Hwc Hctl.
     (* Keep a copy of Hwc for reduce_progress_stay. *)
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
@@ -3800,12 +3795,11 @@ Open Scope bool_scope.
       [has_reducible_pair]. *)
   Lemma unit_progress_CtlAlloc2 (s : t) :
     well_configured s ->
-    has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlAlloc2 ->
     exists n, n <= global_cycle_bound s /\
               completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl.
+    intros Hwc Hctl.
     (* Keep a copy of Hwc for alloc2_progress. *)
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
@@ -3845,15 +3839,6 @@ Open Scope bool_scope.
     (* Carry-through: cu_red/cu_proc/cu_stor preserved during CtlAlloc2. *)
     pose proof (alloc2_red_proc_stor_invariant_lt s n Hctl Hstay) as Hrp.
     destruct Hrp as [Hred_s1 [Hproc_s1 Hstor_s1]].
-    (* Carry-through: has_reducible_pair s1 (storage undriven in CtlAlloc2). *)
-    assert (Hred_s1' : has_reducible_pair s1).
-    { unfold has_reducible_pair, Inf.Core.has_reducible_pair, Inf.Ctrl.ctl_has_reducible_pair.
-      change (Inf.Ctrl.cu_stor s1) with (Inf.Ctrl.cu_stor (iter Inf.step n s)).
-      rewrite Hstor_s1.
-      cbn.
-      unfold has_reducible_pair, Inf.Core.has_reducible_pair, Inf.Ctrl.ctl_has_reducible_pair in Hred.
-      cbn in Hred.
-      exact Hred. }
     (* Carry-through: well_configured s1 (at the CtlReduce entry, 7 conjuncts). *)
     assert (Hwc_s1 : well_configured s1).
     {
@@ -4341,7 +4326,6 @@ Open Scope bool_scope.
       ** so it can be chained under an earlier phase without double-counting. *)
   Lemma unit_progress_CtlAlloc1_tight (s : t) :
     well_configured s ->
-    has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlAlloc1 ->
     exists n, n <= (Inf.Ctrl.PA.Rp.cycle_bound (Inf.Ctrl.PA.Rp.step (Inf.Ctrl.cu_alloc s) None) (Some 1)
                    + Inf.Ctrl.PA.Rp.cycle_bound (fst (Alloc.alloc (Inf.Ctrl.cu_alloc s) 1)) (Some 1)
@@ -4353,7 +4337,7 @@ Open Scope bool_scope.
                    + 13) /\
               completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl.
+    intros Hwc Hctl.
     (* Keep a copy of Hwc for alloc1_progress. *)
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
@@ -4467,14 +4451,6 @@ Open Scope bool_scope.
       change (Inf.Ctrl.cu_stor s1) with (Inf.Ctrl.cu_stor (iter Inf.step n s)).
       rewrite Hstor_s1.
       reflexivity. }
-    (* Carry-through: has_reducible_pair s2 (storage undriven). *)
-    assert (Hred_s2' : has_reducible_pair s2).
-    { unfold has_reducible_pair, Inf.Core.has_reducible_pair, Inf.Ctrl.ctl_has_reducible_pair.
-      rewrite Hstor_s2_s.
-      cbn.
-      unfold has_reducible_pair, Inf.Core.has_reducible_pair, Inf.Ctrl.ctl_has_reducible_pair in Hred.
-      cbn in Hred.
-      exact Hred. }
     (* Chained red/proc equalities: cu_red s2 = cu_red s, cu_proc s2 = cu_proc s. *)
     assert (Hred_s2_s : Inf.Ctrl.cu_red s2 = Inf.Ctrl.cu_red s).
     { change (Inf.Ctrl.cu_red s2) with (Inf.Ctrl.cu_red (iter Inf.step n2 s1)).
@@ -4641,7 +4617,6 @@ Open Scope bool_scope.
       the [CtlAlloc1] entry establishes [well_configured] (12 conjuncts). *)
   Lemma unit_progress_CtlPrepare_tight (s : t) :
     well_configured s ->
-    has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlPrepare ->
     exists n, n <= (Loader.cycle_bound (Inf.Ctrl.cu_load s)
                    + Inf.Ctrl.PA.Rp.cycle_bound (Inf.Ctrl.PA.Rp.step (Inf.Ctrl.cu_alloc s) None) (Some 1)
@@ -4654,7 +4629,7 @@ Open Scope bool_scope.
                    + 13) /\
               completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl.
+    intros Hwc Hctl.
     assert (Hwc_orig : well_configured s). { exact Hwc. }
     unfold well_configured, Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
@@ -4675,14 +4650,6 @@ Open Scope bool_scope.
     pose proof (prepare_exit_proto s n Hnpos Hprep Hctl1a) as Hproto_s1.
     pose proof (prepare_red_proc_stor_alloc_invariant_lt s n Hctl Hstay1) as Hrp.
     destruct Hrp as [Halloc_s1 [Hred_s1 [Hproc_s1 Hstor_s1]]].
-    assert (Hred_s1' : has_reducible_pair s1).
-    { change (has_reducible_pair s1) with (has_reducible_pair (iter Inf.step n s)).
-      unfold has_reducible_pair, Inf.Core.has_reducible_pair, Inf.Ctrl.ctl_has_reducible_pair.
-      rewrite Hstor_s1.
-      cbn.
-      unfold has_reducible_pair, Inf.Core.has_reducible_pair, Inf.Ctrl.ctl_has_reducible_pair in Hred.
-      cbn in Hred.
-      exact Hred. }
     assert (Hwc_s1 : well_configured s1).
     { unfold well_configured, Inf.Core.well_configured.
       rewrite Hctl_s1.
@@ -4710,7 +4677,7 @@ Open Scope bool_scope.
       - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
         rewrite Halloc_s1. exact Hpf2_2.
       - exact Hproto_s1. }
-    pose proof (unit_progress_CtlAlloc1_tight s1 Hwc_s1 Hred_s1' Hctl_s1) as Hpipe.
+    pose proof (unit_progress_CtlAlloc1_tight s1 Hwc_s1 Hctl_s1) as Hpipe.
     destruct Hpipe as [n2 Hrest_pipe].
     destruct Hrest_pipe as [Hn2 Hcomp].
     assert (Hs1_eq : s1 = iter Inf.step n s). { reflexivity. }
@@ -4752,12 +4719,11 @@ Open Scope bool_scope.
       the [CtlAlloc1] entry establishes [well_configured] (12 conjuncts). *)
   Lemma unit_progress_CtlPrepare (s : t) :
     well_configured s ->
-    has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlPrepare ->
     exists n, n <= global_cycle_bound s /\
               completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl.
+    intros Hwc Hctl.
     assert (Hwc_orig : well_configured s). { exact Hwc. }
     unfold well_configured, Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
@@ -4778,14 +4744,6 @@ Open Scope bool_scope.
     pose proof (prepare_exit_proto s n Hnpos Hprep Hctl1a) as Hproto_s1.
     pose proof (prepare_red_proc_stor_alloc_invariant_lt s n Hctl Hstay1) as Hrp.
     destruct Hrp as [Halloc_s1 [Hred_s1 [Hproc_s1 Hstor_s1]]].
-    assert (Hred_s1' : has_reducible_pair s1).
-    { change (has_reducible_pair s1) with (has_reducible_pair (iter Inf.step n s)).
-      unfold has_reducible_pair, Inf.Core.has_reducible_pair, Inf.Ctrl.ctl_has_reducible_pair.
-      rewrite Hstor_s1.
-      cbn.
-      unfold has_reducible_pair, Inf.Core.has_reducible_pair, Inf.Ctrl.ctl_has_reducible_pair in Hred.
-      cbn in Hred.
-      exact Hred. }
     assert (Hwc_s1 : well_configured s1).
     { unfold well_configured, Inf.Core.well_configured.
       rewrite Hctl_s1.
@@ -4813,7 +4771,7 @@ Open Scope bool_scope.
       - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
         rewrite Halloc_s1. exact Hpf2_2.
       - exact Hproto_s1. }
-    pose proof (unit_progress_CtlAlloc1_tight s1 Hwc_s1 Hred_s1' Hctl_s1) as Hpipe.
+    pose proof (unit_progress_CtlAlloc1_tight s1 Hwc_s1 Hctl_s1) as Hpipe.
     destruct Hpipe as [n2 Hrest_pipe].
     destruct Hrest_pipe as [Hn2 Hcomp].
     assert (Hs1_eq : s1 = iter Inf.step n s). { reflexivity. }
@@ -4851,12 +4809,11 @@ Open Scope bool_scope.
 
   Lemma unit_progress_CtlAlloc1 (s : t) :
     well_configured s ->
-    has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlAlloc1 ->
     exists n, n <= global_cycle_bound s /\
               completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl.
+    intros Hwc Hctl.
     (* Keep a copy of Hwc for alloc1_progress. *)
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
@@ -4970,14 +4927,6 @@ Open Scope bool_scope.
       change (Inf.Ctrl.cu_stor s1) with (Inf.Ctrl.cu_stor (iter Inf.step n s)).
       rewrite Hstor_s1.
       reflexivity. }
-    (* Carry-through: has_reducible_pair s2 (storage undriven). *)
-    assert (Hred_s2' : has_reducible_pair s2).
-    { unfold has_reducible_pair, Inf.Core.has_reducible_pair, Inf.Ctrl.ctl_has_reducible_pair.
-      rewrite Hstor_s2_s.
-      cbn.
-      unfold has_reducible_pair, Inf.Core.has_reducible_pair, Inf.Ctrl.ctl_has_reducible_pair in Hred.
-      cbn in Hred.
-      exact Hred. }
     (* Chained red/proc equalities: cu_red s2 = cu_red s, cu_proc s2 = cu_proc s. *)
     assert (Hred_s2_s : Inf.Ctrl.cu_red s2 = Inf.Ctrl.cu_red s).
     { change (Inf.Ctrl.cu_red s2) with (Inf.Ctrl.cu_red (iter Inf.step n2 s1)).
