@@ -1,5 +1,5 @@
 (**
- * AgentSize — the abstract agent-size oracle.
+ * AgentSizeSig — the abstract agent-size oracle.
  *
  * This module is the **abstract agent-size oracle** (issue #70): a pure
  * tag→size mapping that tells the rest of the architecture how many memory
@@ -18,7 +18,7 @@
  *   oracle with tag-indexed sizes, checked against the signature so the
  *   build verifies the contract.
  *
- * **Layering.** [AgentSize] is a **leaf** in [Arch]: it requires only
+ * **Layering.** [AgentSizeSig] is a **leaf** in [Arch]: it requires only
  * Stdlib. It sits at the **same layer** as [LamaGraph.Arch.Allocator]
  * ([AllocatorSig]) and [LamaGraph.Arch.Mem] ([MemSig]) — an abstract
  * signature with a concrete instance, no dependency on the compute unit.
