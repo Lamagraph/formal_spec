@@ -325,6 +325,57 @@ wires (as interface connections) and that the proof carries them.
 - If a proof gets stuck, record a Design Note (per the `planning` skill) rather
   than weakening the statement.
 
+#### Proof Plan (synthesized from 4-lens analysis, `tasks/proof_notes/59/S4/analysis-{1..4}.md`)
+
+**Target:** `sc_wl_block : Permutation (map canon_rename (cwl1s ++ wl2p)) (cwl2s ++ wl1p)` (line 19364).
+**Verdict (all 4 lenses):** statement CORRECT. The in-source plan's "both sides permute to `cwl_comb`" is the right global shape but was **false as written** — `cwl_comb` double-counted crossing-component links (worked counterexample in `analysis-4.md`). Fixed by I1 below.
+
+**Lemma decomposition (final, ordered):**
+
+| # | Lemma | Statement (shape) | Status |
+|---|-------|-------------------|--------|
+| I1 | `cwl_comb` cross-dedup fix | def `:= remove_dup_links (cwl1_comb ++ cwl2_comb)` | **APPLIED** (def change, no statement change) |
+| I2 | `comb_resolve_sim_r1` | `resolve_wire_endpoint N a b r1 n q = Some e -> is_wire_bound_pos c d r2 e = false -> comb_resolve n q = Some e` | NEW (easy; mirror of `comb_resolve_sim_r2` 15865) |
+| I3 | `sc_far_endpoint_sym` + `sc_wl_char_sym` | sc_N1 bridge: `resolve_wire_endpoint sc_N1 c d r2 n p = Some t -> ∃ t', comb_resolve (n+sc_bb1) p = Some t' /\ t = rw1e t'` | NEW (HARD, critical path; mirror of `sc_wl_char` 18427 / `sc_far_endpoint` 14612) |
+| M2 | half (2) | `Permutation (cwl2s ++ wl1p) cwl_comb` | NEW (uses existing `sc_wl_char` + `comb_resolve_sim_r2`) |
+| M1 | half (1) | `Permutation (map canon_rename (cwl1s ++ wl2p)) cwl_comb` | NEW (uses I2 + I3; the crossing/conservation case) |
+| M3 | `sc_wl_block` | the target | `Permutation_trans M1 (Permutation_sym M2)` |
+
+**Dependency graph:**
+```
+I1 (def fix) ─┬──────────────► M2 ─┬─► M3 (sc_wl_block)
+              │                    │
+I2 (sim_r1) ──┼──────────────► M1 ─┘
+              │
+I3 (sym bridge)┴─────────────► M1
+(exists: comb_resolve_sim_r2, sc_wl_char) ─► M2
+```
+
+**Independent groups (for parallel workers):**
+- **Group A** (worker): I2 + M2. Needs only I1 + existing lemmas. Lower-risk (no new hard crux; M2 reuses the proven `sc_wl_char`).
+- **Group B** (parent, via MCP): I3 (`sc_far_endpoint_sym` + `sc_wl_char_sym`). The hard crux — driven directly (subagents fail on hard interactive cruxes; ~800-line mirror).
+- **Then** (parent): M1 (needs I2 + I3), then M3 (trivial `Permutation_trans`).
+
+**Per-lemma strategy + proof aids:**
+- **I2** `comb_resolve_sim_r1`: short induction on `n`; mirror of `comb_resolve_sim_r2` (15865). The r1-chain is followed identically by both resolvers; no r2-wire-bound port is met (the r1 resolution terminated at non-r2-wire-bound `e`). Tactics: `induction`, `destruct (far_endpoint …)`, `cbn`, `rewrite`.
+- **I3** `sc_wl_char_sym`: near-literal mirror of `sc_wl_char` (18427) — swap r1↔r2, sc_N2↔sc_N1, sc_bb2↔sc_bb1, rw2'e↔rw1e, r2_jump↔r1_jump, Hpc/Hpd↔Hpa/Hpb. First prove `sc_far_endpoint_sym` (mirror of `sc_far_endpoint` 14612). Reuse the shared helpers (`comb_resolve_ext`, `comb_resolve_r2chain_step` + r1 analogues, `comb_walk_stable_reduce`, `r2seg_*` family). Budget: `n + sc_bb1`.
+- **M2** half (2): `cwl2s` via `comb_resolve_sim_r2` (exists) + `rw1'e`/`comm_map` fix external; `wl1p` via `sc_wl_char` (exists) + `rw2'e` fixes external. Multiset close via `In_In_remove_dup_links` (3364) + length/NoDup.
+- **M1** half (1): `cwl1s` via `comb_resolve_sim_r1` (I2) + `rw2e`/`comm_map` fix external; `wl2p` via `sc_wl_char_sym` (I3) + `rw1e`/`comm_map` fix external. Crossing components: r1-link dropped from `cwl1s`, component link supplied by `wl2p`; `cwl_comb` (I1) dedups to one copy.
+- **M3**: `apply (Permutation_trans M1 (Permutation_sym M2)).`
+
+**Rejected alternatives (and why):**
+- Direct LHS↔RHS bijection: the two sides entangle r1/r2 connections differently; no reuse of `sc_wl_char`/`cwl_comb`.
+- `perm_interleave`-only top-level: shuffles passenger blocks but does not relate the wire blocks to `cwl_comb`; kept only *inside* the assembly.
+- NoDup/multiset-count route: loses the constructive link correspondence; still needs the same chain accounting.
+- Per-link-bijection reformulation: would NOT avoid the hard crossing case (the r2-in-sc_N1 resolution is intrinsically different and requires the symmetric bridge regardless).
+
+**Key risks (from the analyses):**
+1. **Conservation law (M1/M2, highest):** whether the re-materialization is per-connection or only multiset-level after `remove_dup_links`. Validate with a `Compute`/QuickChick probe on a concrete interleaved net (r1 chain hitting an r2 chain) before committing to M1.
+2. **`sc_wl_char_sym` cost (~800 lines):** near-literal mirror; reuse `sc_wl_char`'s case skeleton + shared helpers.
+3. **Multiset bookkeeping with `remove_dup_links`:** closing `Permutation L (remove_dup_links L')` from per-connection `In` facts needs `In_In_remove_dup_links` + a length/NoDup argument; confirm `cwl1s++wl2p` (post-`canon_rename`) is NoDup.
+4. **`comb_resolve` is an interleaved walk** (not `resolve_r2 ∘ resolve_r1`): the surviving-case lemmas rely only on the terminal not being wire-bound for the other rule; M1/M2 must handle the general interleaved case. Confirm `sc_cb ≥` the needed bound.
+5. **MCP `\/` gotcha:** avoid explicit type annotations containing `\/`; use `or` or `pose proof (lemma …) as H`.
+
 ---
 
 ### S5: Result agent (reserved label, exactly one, main port free)

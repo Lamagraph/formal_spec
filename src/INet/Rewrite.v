@@ -18,7 +18,7 @@ Require Import Stdlib.Logic.Classical.
 Require Import Stdlib.Sorting.Permutation.
 Require Import Stdlib.micromega.Lia.
 Require Import Net.
-Require Import Agent.
+Require Import LamaGraph.INet.Agent.
 
 (* [Net] opens [type_scope] globally, and that opens transitively here. In
    Rocq 9.3 the notation [/\] is declared only in [type_scope], so it must
@@ -19317,9 +19317,15 @@ Section Commutation.
     end.
 
   (* The combined wire links of [N], one per wire connection of [r1] (resp.
-     [r2]), deduplicated within each rule. [cwl_comb] is their concatenation:
-     the order-independent wire-link multiset that both [sc_N12] and [sc_N21]
-     carry (up to the [canon_rename] renaming). *)
+     [r2]), deduplicated within each rule. [cwl_comb] is their concatenation,
+     deduplicated ACROSS the two halves: a crossing component (an r1 wire
+     connection and an r2 wire connection merged by an (a/b)-(c/d) link in [N])
+     contributes the SAME combined link to both [cwl1_comb] and [cwl2_comb], so
+     the cross-dedup yields exactly one copy per component — the
+     order-independent wire-link multiset that both [sc_N12] and [sc_N21] carry
+     (up to the [canon_rename] renaming). Without the cross-dedup, [cwl_comb]
+     would double-count crossing links and the "both sides permute to
+     [cwl_comb]" argument would fail on multiplicity. *)
   Local Definition cwl1_comb :=
     remove_dup_links (flat_map (fun cc : connection A =>
       match comb_wire_link a b r1 cc with
@@ -19332,7 +19338,7 @@ Section Commutation.
       | None => nil
       | Some l => l :: nil
       end) (ru_conn r2)).
-  Local Definition cwl_comb := cwl1_comb ++ cwl2_comb.
+  Local Definition cwl_comb := remove_dup_links (cwl1_comb ++ cwl2_comb).
 
   (* The wire-link block: [canon_rename] carries the [r1] wire links that survive
      the [c d] splice (plus the [r2] wire links materialized in [sc_N1]) to the
