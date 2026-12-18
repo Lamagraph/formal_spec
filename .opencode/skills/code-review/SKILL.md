@@ -31,7 +31,10 @@ the entire repo's diff for the task and iterate until there are zero findings.
       (References): flag ad-hoc tactic sequences a standard tactic discharges
       (`tauto`, `firstorder`, `ring`, `omega`, `decide equality`, …),
       non-idiomatic tactic usage, and lemmas duplicating standard-library
-      results.
+      results. Verify a suspected simplification **mechanically** before
+      flagging it: `rocq_start` at the lemma + `rocq_step_multi` with the
+      candidate standard tactic (the `proving` skill) — a finding must
+      actually close the goal.
 - [ ] **Docs** — rocqdoc comments updated per the `documentation` skill; each
       public item states its contract.
 - [ ] **Duplication** — no copy-pasted or near-identical lemmas/encodings (see

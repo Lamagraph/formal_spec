@@ -56,6 +56,14 @@ checklist: search existing documentation and code for definitions, lemmas, and
 doc sections that can be reused or generalized. Record what is reused in each
 subtask's **Code** section.
 
+For proof-bearing subtasks, **ground the plan in the live codebase** (the
+`proving` skill): `rocq_toc` of each target file, `rocq_query` the exact
+signatures of the lemmas the subtask will build on, and check the planned
+statements against the actual definitions (`Check` / `Print`). Record the
+grounded signatures in the subtask's **Code** section — a planned statement
+that does not match the actual definitions is caught here, before any proof
+effort is spent.
+
 Check the task's design against the design-principles family
 (`docs/principles-project.md`, `docs/principles-arch.md`,
 `docs/principles-math.md`): a hit on a smell is a blocking finding to resolve

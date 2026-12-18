@@ -132,8 +132,28 @@ files, never commit on the feature branch).
    parent's squash commit carries the canonical message per
    `git-workflow`).
 5. Report: status, lemmas proved, worktree commit hash, proof techniques
-   that worked, pitfalls/dead ends. If stuck: **Blocked** with the exact
-   `Goal` state and the approaches tried.
+   that worked, pitfalls/dead ends. If stuck: **Blocked** with the handoff
+   evidence below.
+
+**Cycle discipline.** Each proving cycle is: explore (`rocq_check` /
+`rocq_step_multi`) → write the winner to the file → checkpoint
+(`rocq_compile_file` + `dune build` + worktree commit). At every
+checkpoint, a 3-line **drift check** against the Proof Plan: still the
+assigned lemma? still the planned strategy? any statement drift? Two
+consecutive drifted checkpoints → stop and report **Blocked** with the
+drift analysis.
+
+- **Header fence.** The declaration header (statement) is immutable. If
+  the statement looks wrong, stop and report **Blocked** — a statement
+  revision is a design decision the parent escalates; never edit the
+  statement to make a proof go through.
+- **Stuck criteria (soft).** Stop and report **Blocked** when any of:
+  the same failure pattern 2–3 times, the same build error twice, or no
+  progress across 3 cycles. There is no hard cycle budget — the parent
+  decides what happens next.
+- **Handoff evidence.** A Blocked report must carry: the exact `Goal`
+  state, the search queries attempted, the candidates tried with their
+  `rocq_step_multi` outcomes, and the errors encountered.
 
 Notes:
 

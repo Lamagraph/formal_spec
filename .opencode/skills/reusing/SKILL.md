@@ -46,7 +46,10 @@ material, prefer an existing Rocq/Coq library over a local re-implementation
   3.24 — check the library's opam bounds and CI); maintenance status; license
   compatibility (the project is MIT); fit (does it provide the
   statements/abstractions the development needs?); weight (dependency size,
-  CI build time — Mathlib-class dependencies are heavy).
+  CI build time — Mathlib-class dependencies are heavy). Fit is checked
+  **live** once the library is installed: `rocq_query(preamble="Require
+  Import <lib>.", command="Check <lemma>.")` (the `proving` skill) verifies
+  the candidate lemma's exact statement before it is relied on in a plan.
 - **Adopt:** add it as an opam dependency (bounds are floors — the
   manual-opam decision in `docs/developer.md`); `Require Import` it in the
   consuming module. External libraries sit below all project layers (like
