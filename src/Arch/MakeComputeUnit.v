@@ -2111,7 +2111,6 @@ Open Scope bool_scope.
       CtlGet) to sum a tight alloc-prefix bound with the reduce-suffix bound. *)
   Lemma reduce_suffix_tight (s : t) :
     well_configured s ->
-    has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlReduce ->
     exists n, n <= (Reducer.cycle_bound (Inf.Ctrl.cu_red s)
                    + Processor.cycle_bound (Inf.Ctrl.cu_proc s)
@@ -2119,7 +2118,7 @@ Open Scope bool_scope.
                    + 7) /\
               completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl.
+    intros Hwc Hctl.
     (* Keep a copy of Hwc for reduce_progress_stay. *)
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
@@ -3945,7 +3944,7 @@ Open Scope bool_scope.
           exact Hfirst_ready.
     }
     (* reduce_suffix_tight: CtlReduce -> completed reduction (tight bound). *)
-    pose proof (reduce_suffix_tight s1 Hwc_s1 Hred_s1' Hctl_s1) as Hsuf.
+    pose proof (reduce_suffix_tight s1 Hwc_s1 Hctl_s1) as Hsuf.
     destruct Hsuf as [n2 Hrest_suf].
     destruct Hrest_suf as [Hn2 Hcomp].
     (* n = n + n2. *)
@@ -4579,7 +4578,7 @@ Open Scope bool_scope.
         + exact Hfirst_ready2.
     }
     (* reduce_suffix_tight: CtlReduce -> completed reduction (tight bound). *)
-    pose proof (reduce_suffix_tight s2 Hwc_s2 Hred_s2' Hctl_s2) as Hsuf.
+    pose proof (reduce_suffix_tight s2 Hwc_s2 Hctl_s2) as Hsuf.
     destruct Hsuf as [n3 Hrest_suf].
     destruct Hrest_suf as [Hn3 Hcomp].
     (* Endpoint allocator facts (full-expression form for lia). *)
@@ -5082,7 +5081,7 @@ Open Scope bool_scope.
         + exact Hfirst_ready2.
     }
     (* reduce_suffix_tight: CtlReduce -> completed reduction (tight bound). *)
-    pose proof (reduce_suffix_tight s2 Hwc_s2 Hred_s2' Hctl_s2) as Hsuf.
+    pose proof (reduce_suffix_tight s2 Hwc_s2 Hctl_s2) as Hsuf.
     destruct Hsuf as [n3 Hrest_suf].
     destruct Hrest_suf as [Hn3 Hcomp].
     (* Endpoint allocator facts (full-expression form for lia). *)
