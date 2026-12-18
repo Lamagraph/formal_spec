@@ -112,6 +112,24 @@ stable):
   addressed by explicit `from_state` and LRU-protected, so parallel use is
   safe (cost: latency). `rocq_diag` shows live states, memory, and recent
   errors — call it between subagent dispatches to spot contention.
+- **Worktree setup (rocq-mcp in a worktree).** A worktree's `rocq_start`
+  works only when **both** hold: (a) the worktree is **built** (`dune build`
+  green — a fresh worktree has no `_build`, so this is a full build), and
+  (b) the source has **unambiguous imports**. rocq-mcp resolves imports via
+  the `_RocqProject` `-R` prefixes, which do **not** replicate dune's
+  library-relative resolution: a bare `Require Import X.` whose short name
+  `X` exists in more than one theory (e.g. `Agent` in both `Arch` and
+  `INet`) is **ambiguous** and `rocq_start` fails with "Required library X
+  matches several files". Qualify such imports (`Require Import
+  LamaGraph.Arch.Agent.`) — consistent with the codebase's existing
+  qualified imports, works under both dune and rocq-mcp. A stale pyrocq
+  cache can mask this (a session started before the ambiguity appears keeps
+  working until a `force_restart`); do not rely on it.
+- **Verify before proving (workers).** Before any proof work, confirm
+  `rocq_start` on a known-good theorem in the target file returns a
+  `state_id` (not a `rocq_error`). If it fails, report **Blocked** with the
+  exact error — never silently fall back to writing unverified proofs or
+  `dune build`-debugging.
 
 ## Fallback: coqtop REPL
 

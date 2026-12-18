@@ -121,17 +121,23 @@ files, never commit on the feature branch).
 1. Work only inside the assigned worktree — its own branch cut from the
    feature branch HEAD (harness worktree tool, or
    `git worktree add <dir> -b <branch> <feature-HEAD>`).
-2. Prove the assigned lemmas in a rocq-mcp session (`rocq_start` on the
+2. **Verify the worktree's rocq-mcp before proving** (the `proving` skill,
+   "Worktree setup"): `dune build` green in the worktree, then
+   `rocq_start` on a known-good theorem in the target `.v` returns a
+   `state_id` (not a `rocq_error`). If it fails (e.g. an ambiguous bare
+   import), report **Blocked** with the exact error — do not write
+   unverified proofs or fall back to `dune build`-debugging.
+3. Prove the assigned lemmas in a rocq-mcp session (`rocq_start` on the
    `.v` file **in the worktree**, `rocq_check` / `rocq_step_multi` to
    explore); write the working proofs into the file, then verify with
    `rocq_compile_file` (the session is stale after the file edit — do not
    continue it).
-3. Gate: `dune build` green **in the worktree** (per the `build` skill). No
+4. Gate: `dune build` green **in the worktree** (per the `build` skill). No
    `Admitted`/`Admit`/`Abort`.
-4. Commit in the worktree (checkpoint; the message is transient — the
+5. Commit in the worktree (checkpoint; the message is transient — the
    parent's squash commit carries the canonical message per
    `git-workflow`).
-5. Report: status, lemmas proved, worktree commit hash, proof techniques
+6. Report: status, lemmas proved, worktree commit hash, proof techniques
    that worked, pitfalls/dead ends. If stuck: **Blocked** with the handoff
    evidence below.
 
@@ -172,7 +178,12 @@ LRU-protected; the cost is latency, not correctness. Rules:
 - A child must **never** call `rocq_start(..., force_restart=True)` — it
   kills pyrocq under every peer. If a `state_id` is lost, re-`rocq_start`.
 - Each worktree auto-resolves its own workspace (the `dune-project`
-  marker), so load paths never bleed across worktrees.
+  marker), so workspaces do not bleed across worktrees. But a worktree's
+  `rocq_start` still requires the worktree to be **built** and the source to
+  have **unambiguous imports** (a bare `Require Import X.` whose short name
+  exists in >1 theory is ambiguous under rocq-mcp's `-R` load paths) — see
+  the `proving` skill, "Worktree setup". The parent prepares each worktree
+  (build + verify `rocq_start`) before dispatch.
 - The parent may call `rocq_diag` between dispatches to spot contention
   (live states, memory, recent errors).
 
