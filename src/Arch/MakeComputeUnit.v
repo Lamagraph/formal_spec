@@ -14401,6 +14401,327 @@ End MakeController.
       throughout [CtlReduce] and [CtlApply], so their quiescence facts (PA / PF
       in-flight windows, processor [done]) carry through unchanged to the
       [CtlFree1] entry, where [well_configured] is re-established. *)
+  (** [reduce_suffix_tight]: from a [well_configured] [CtlReduce] entry, the
+      machine completes a reduction within the **tight** reduce-suffix bound
+      [CBr + CBa + 2*X + 7] where [CBr] / [CBa] are the reducer / processor cycle
+      bounds and [X] is the free-port cycle bound two allocs ahead of the entry
+      allocator. This is the tight analogue of [unit_progress_CtlReduce] (whose
+      conclusion is the loose [global_cycle_bound s]); it is the reusable suffix
+      needed by the early-phase lemmas (CtlAlloc2 / CtlAlloc1 / CtlPrepare /
+      CtlGet) to sum a tight alloc-prefix bound with the reduce-suffix bound. *)
+  Lemma reduce_suffix_tight (s : t) :
+    well_configured s ->
+    has_reducible_pair s ->
+    Ctrl.cu_ctl s = CtlReduce ->
+    exists n, n <= (Reducer.cycle_bound (Ctrl.cu_red s)
+                   + Processor.cycle_bound (Ctrl.cu_proc s)
+                   + 2 * Ctrl.PF.Rp.cycle_bound
+                       (fst (Alloc.alloc (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) 1))
+                       (Some (0, 0))
+                   + 7) /\
+              completed_reduction s (iter step n s).
+  Proof.
+    intros Hwc Hred Hctl.
+    (* Keep a copy of Hwc for reduce_progress_stay. *)
+    assert (Hwc_orig : well_configured s).
+    { exact Hwc. }
+    (* Extract the conjuncts from well_configured (CtlReduce case: 7 conjuncts). *)
+    unfold well_configured in Hwc.
+    rewrite Hctl in Hwc.
+    cbn in Hwc.
+    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto Hpa]]]]]].
+    (* reduce_progress_stay: CtlReduce -> CtlApply (with bound + stay). *)
+    pose proof (reduce_progress_stay s Hwc_orig Hctl Hproto) as Hr.
+    destruct Hr as [n1 Hrest_r].
+    destruct Hrest_r as [Hn1 Hrest_r2].
+    destruct Hrest_r2 as [Hstay Hctl1].
+    (* s1 = iter step n1 s is the CtlApply entry. *)
+    set (s1 := iter step n1 s).
+    assert (Hctl_s1 : Ctrl.cu_ctl s1 = CtlApply).
+    { exact Hctl1. }
+    (* Carry-through facts at the CtlApply entry. *)
+    (* Proto: PLNone at the CtlApply entry. *)
+    assert (Hproto_s1 : Ctrl.cu_proto s1 = Ctrl.PLNone).
+    { exact (reduce_exit_proto_none s n1 Hctl Hproto Hstay Hctl1). }
+    (* Alloc + Proc: preserved during CtlReduce. *)
+    pose proof (reduce_alloc_proc_invariant_lt s n1 Hctl Hstay) as Halloc_proc.
+    destruct Halloc_proc as [Halloc_s1 Hproc_s1].
+    (* Processor.done at the CtlApply entry. *)
+    assert (Hproc_done_s1 : Processor.done (Ctrl.cu_proc s1) = false).
+    { change (Processor.done (Ctrl.cu_proc (iter step n1 s)) = false).
+      rewrite Hproc_s1. exact Hproc. }
+    (* apply_to_free1: CtlApply -> CtlFree1 (with bound + stay + proto transition). *)
+    pose proof (apply_to_free1 s1 Hctl_s1 Hproto_s1 Hproc_done_s1) as Hatf.
+    destruct Hatf as [n2 Hrest_atf].
+    destruct Hrest_atf as [Hn2pos Hrest_atf2].
+    destruct Hrest_atf2 as [Hn2 Hrest_atf3].
+    destruct Hrest_atf3 as [Hstay2 Hrest_atf4].
+    destruct Hrest_atf4 as [Hctl2 Hproto_atf].
+    (* s2 = iter step n2 s1 is the CtlFree1 entry. *)
+    set (s2 := iter step n2 s1).
+    assert (Hctl_s2 : Ctrl.cu_ctl s2 = CtlFree1).
+    { exact Hctl2. }
+    (* The allocator is not driven during CtlApply (cu_drive only steps the processor). *)
+    assert (Halloc_unchanged : Ctrl.cu_alloc s2 = Ctrl.cu_alloc s1).
+    { exact (apply_alloc_invariant_lt s1 n2 Hctl_s1 Hstay2). }
+    (* cu_alloc s1 = cu_alloc s (the allocator is not driven during CtlReduce). *)
+    assert (Halloc_s1_eq : Ctrl.cu_alloc s1 = Ctrl.cu_alloc s).
+    { exact Halloc_s1. }
+    (* Carry-through: well_configured s2 (at the CtlFree1 entry). *)
+    assert (Hwc_s2 : well_configured s2).
+    {
+      unfold well_configured.
+      rewrite Hctl_s2.
+      simpl.
+      repeat split.
+      - (* PA.Rp.in_flight (cu_alloc s2) = false. *)
+        rewrite Halloc_unchanged.
+        rewrite Halloc_s1_eq.
+        exact Hpa.
+      - (* PF.Rp.in_flight (cu_alloc s2) = false. *)
+        rewrite Halloc_unchanged.
+        rewrite Halloc_s1_eq.
+        exact Hpf.
+      - (* PF.Rp.in_flight (PF.Rp.step (cu_alloc s2) None) = false. *)
+        rewrite Halloc_unchanged.
+        rewrite Halloc_s1_eq.
+        exact Hpf2.
+      - (* cu_proto s2 = PLFree (init_free_proto s2). *)
+        exact Hproto_atf.
+    }
+    (* Keep a copy of Hwc_s2 for free1_progress. *)
+    assert (Hwc_s2_orig : well_configured s2).
+    { exact Hwc_s2. }
+    (* Extract the CtlFree1 conjuncts (proto = PLFree (init_free_proto s2)). *)
+    unfold well_configured in Hwc_s2.
+    rewrite Hctl_s2 in Hwc_s2.
+    cbn in Hwc_s2.
+    destruct Hwc_s2 as [Hpa2 [Hpf2_2 [Hpf2_2_2 Hproto2]]].
+    (* free1_progress: CtlFree1 -> CtlFree2. *)
+    pose proof (free1_progress s2 Hwc_s2_orig Hctl_s2 Hproto2) as Hf1.
+    destruct Hf1 as [n3 Hrest1].
+    destruct Hrest1 as [Hn3 Hrest2].
+    destruct Hrest2 as [Hctl3 Hrest3].
+    destruct Hrest3 as [Hn3pos Hs3_proto].
+    destruct Hs3_proto as [frst0' Hrest4].
+    destruct Hrest4 as [t Hrest5].
+    destruct Hrest5 as [Hproto3 Hrest6].
+    destruct Hrest6 as [Haux3 Hrest7].
+    destruct Hrest7 as [Hphase3 Hrest8].
+    destruct Hrest8 as [Hfrst0_eq Hfirst_pend2].
+    (* s3 = iter step n3 s2 is the CtlFree2 entry. *)
+    set (s3 := iter step n3 s2).
+    assert (Hctl_s3 : Ctrl.cu_ctl s3 = CtlFree2).
+    { exact Hctl3. }
+    (* Machine-level stay: the machine stays in CtlFree1 for every step k < n3. *)
+    assert (Hstay_s2 : forall k, k < n3 -> Ctrl.cu_ctl (iter step k s2) = CtlFree1).
+    {
+      assert (Haux_false : forall j, j <= n3 - 1 ->
+                 pf_is_pending2 (fst (free_traj (Ctrl.init_free_proto s2) (Ctrl.cu_alloc s2) j)) = false).
+      { intros j Hjle.
+        assert (Hjlt : j < n3). { lia. }
+        exact (Hfirst_pend2 j Hjlt). }
+      pose proof (free1_stay_when_pending s2 (Ctrl.init_free_proto s2) (n3 - 1)
+                 Hctl_s2 Hproto2 Haux_false) as Hstay_le.
+      intros k Hk.
+      assert (Hkle : k <= n3 - 1). { lia. }
+      exact (Hstay_le k Hkle).
+    }
+    (* cu_alloc s3 = snd (free_traj (init_free_proto s2) (cu_alloc s2) n3). *)
+    assert (Halloc_s3_traj :
+      Ctrl.cu_alloc s3 = snd (free_traj (Ctrl.init_free_proto s2) (Ctrl.cu_alloc s2) n3)).
+    {
+      pose proof (free1_exit_alloc_eq_traj s2 (Ctrl.init_free_proto s2) n3
+                 Hctl_s2 Hproto2 Hstay_s2 Hn3pos) as Hexit.
+      exact Hexit.
+    }
+    (* Request-held: the free request (free_target s2) is held along the trajectory. *)
+    pose proof (req_held_along_free_traj s2 n3 Hfirst_pend2) as Hreq_held.
+    (* in_flight_free (cu_alloc s3) = false: the free port is quiescent at the CtlFree2 entry. *)
+    assert (Hinflight_s3 : Alloc.in_flight_free (Ctrl.cu_alloc s3) = false).
+    {
+      rewrite Halloc_s3_traj.
+      set (frst0_s2 := Ctrl.init_free_proto s2).
+      set (A0_s2 := Ctrl.cu_alloc s2).
+      change (Alloc.in_flight_free (snd (free_traj (Ctrl.init_free_proto s2) (Ctrl.cu_alloc s2) n3)))
+        with (Alloc.in_flight_free (snd (free_traj frst0_s2 A0_s2 n3))).
+      (* phase@0 = CheckReady (init_free_proto enters at CheckReady). *)
+      assert (Hph0 : fst (fst frst0_s2) = Ctrl.PF.CheckReady).
+      { change (frst0_s2) with (Ctrl.init_free_proto s2).
+        cbn.
+        reflexivity. }
+      (* phase@n3 = CheckReady (the CtlFree2 entry phase, via Hfrst0_eq + Hphase3). *)
+      assert (Hph_n3 : fst (fst (fst (free_traj frst0_s2 A0_s2 n3))) = Ctrl.PF.CheckReady).
+      { change (fst (fst (fst (free_traj frst0_s2 A0_s2 n3))))
+          with (fst (fst (fst (free_traj (Ctrl.init_free_proto s2) (Ctrl.cu_alloc s2) n3)))).
+        rewrite <- Hfrst0_eq.
+        exact Hphase3. }
+      pose proof (free_traj_phase_inflight (Ctrl.free_target s2) frst0_s2 A0_s2 n3
+                 Hph0 Hpa2 Hpf2_2 Hreq_held) as Hip.
+      destruct Hip as [_ Hfree_end].
+      rewrite Hph_n3 in Hfree_end.
+      cbn in Hfree_end.
+      exact Hfree_end.
+    }
+    (* Carry-through: well_configured s3 (at the CtlFree2 entry). *)
+    assert (Hwc_s3 : well_configured s3).
+    {
+      unfold well_configured.
+      rewrite Hctl_s3.
+      simpl.
+      repeat split.
+      - (* PF.Rp.in_flight (cu_alloc s3) = false. *)
+        change (Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s3)) with (Alloc.in_flight_free (Ctrl.cu_alloc s3)).
+        exact Hinflight_s3.
+      - (* PF.Rp.in_flight (PF.Rp.step (cu_alloc s3) None) = false. *)
+        change (Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s3) None))
+          with (Alloc.in_flight_free (Alloc.step (Ctrl.cu_alloc s3) None None)).
+        exact (Alloc.idle_free_preserves_quiescence (Ctrl.cu_alloc s3) None Hinflight_s3).
+      - (* exists conjunct. *)
+        exists frst0'.
+        exists t.
+        change (Ctrl.cu_proto s3) with (Ctrl.cu_proto (iter step n3 s2)).
+        assert (Hc1 : Ctrl.cu_proto (iter step n3 s2) = Ctrl.PLFree frst0').
+        { exact Hproto3. }
+        assert (Hc2 : pf_aux frst0' = FreePending2 t).
+        { exact Haux3. }
+        assert (Hc3 : fst (fst frst0') = Ctrl.PF.CheckReady).
+        { exact Hphase3. }
+        exact (conj Hc1 (conj Hc2 Hc3)).
+    }
+    (* free2_progress: CtlFree2 -> CtlSave. *)
+    pose proof (free2_progress s3 frst0' t Hwc_s3 Hctl_s3 Hproto3 Haux3 Hphase3) as Hf2.
+    destruct Hf2 as [n4 [Hn4 Hctl4]].
+    (* save_progress: CtlSave -> CtlIdle. *)
+    set (s4 := iter step n4 s3).
+    assert (Hctl_s4 : Ctrl.cu_ctl s4 = CtlSave).
+    { exact Hctl4. }
+    assert (Hsave : Ctrl.cu_ctl (step s4) = CtlIdle).
+    { exact (save_progress s4 Hctl_s4). }
+    (* n = n1 + n2 + n3 + n4 + 1. *)
+    exists (n1 + n2 + n3 + n4 + 1).
+    split.
+    - (* n1 + n2 + n3 + n4 + 1 <= global_cycle_bound s. *)
+      cbn.
+      set (A0 := Ctrl.cu_alloc s).
+      set (A1 := fst (Alloc.alloc A0 1)).
+      set (A2 := fst (Alloc.alloc A1 1)).
+      set (CBg := Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)).
+      set (CBp := Loader.cycle_bound (Ctrl.cu_load s)).
+      set (CBA1 := Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step A0 None) (Some 1)).
+      set (CBA2 := Ctrl.PA.Rp.cycle_bound A1 (Some 1)).
+      set (CBr := Reducer.cycle_bound (Ctrl.cu_red s)).
+      set (CBa := Processor.cycle_bound (Ctrl.cu_proc s)).
+      set (X := Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+      (* T0: free1 bound (at CtlFree1 entry) chains to X. *)
+      set (T0 := Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s2) None) (Some (0, 0))).
+      assert (Hstep_mono0 :
+        Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s2) None) (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s2) (Some (0, 0))).
+      { exact (Alloc.cycle_bound_step_mono (Ctrl.cu_alloc s2) None None None (Some (0, 0))). }
+      (* cu_alloc s2 = A0 (the allocator is not driven during CtlReduce/CtlApply). *)
+      assert (Halloc_s2_A0 : Ctrl.cu_alloc s2 = A0).
+      { rewrite Halloc_unchanged. rewrite Halloc_s1_eq. reflexivity. }
+      rewrite Halloc_s2_A0 in Hstep_mono0.
+      (* cycle_bound A0 <= cycle_bound A1 <= cycle_bound A2 = X. *)
+      assert (Halloc_mono0a :
+        Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+      { exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)). }
+      assert (Halloc_mono0b :
+        Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+      { exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
+      assert (HT0 : T0 <= X).
+      { unfold T0.
+        rewrite Halloc_s2_A0.
+        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
+        exact Hstep_mono0.
+        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+        exact Halloc_mono0a.
+        exact Halloc_mono0b. }
+      (* T1: free2 bound (at CtlFree2 entry) chains to X. *)
+      set (T1 := Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s3) None) (Some (0, 0))).
+      assert (Hstep_mono1 :
+        Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s3) None) (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s3) (Some (0, 0))).
+      { exact (Alloc.cycle_bound_step_mono (Ctrl.cu_alloc s3) None None None (Some (0, 0))). }
+      (* cu_alloc s3 = snd (free_traj (init_free_proto s2) (cu_alloc s2) n3) (Halloc_s3_traj);
+         the trajectory's cycle_bound decreases to cu_alloc s2, which equals A0. *)
+      assert (Hcb_dec :
+        Ctrl.PF.Rp.cycle_bound (snd (free_traj (Ctrl.init_free_proto s2) (Ctrl.cu_alloc s2) n3)) (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s2) (Some (0, 0))).
+      { exact (free_traj_cb_decreasing (Ctrl.init_free_proto s2) (Ctrl.cu_alloc s2) n3 (Some (0, 0))). }
+      assert (HT1 : T1 <= X).
+      { unfold T1.
+        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s3) (Some (0, 0))).
+        - exact Hstep_mono1.
+        - rewrite Halloc_s3_traj.
+          apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s2) (Some (0, 0))).
+          + exact Hcb_dec.
+          + rewrite Halloc_s2_A0.
+            apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+            * exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)).
+            * exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
+      (* Bridge Hn2 to CBa: cu_proc s1 = cu_proc s (processor undriven in CtlReduce). *)
+      change (n2 <= Processor.cycle_bound (Ctrl.cu_proc (iter step n1 s))) in Hn2.
+      rewrite Hproc_s1 in Hn2.
+      (* n1 + n2 + n3 + n4 + 1 <= CBr + CBa + T0 + T1 + 7. *)
+      assert (Hbound : n1 + n2 + n3 + n4 + 1 <= CBr + CBa + T0 + T1 + 7).
+      { lia. }
+      (* CBr + CBa + T0 + T1 + 7 <= CBr + CBa + 2*X + 7 (since T0 <= X, T1 <= X). *)
+      apply Nat.le_trans with (CBr + CBa + T0 + T1 + 7).
+      exact Hbound.
+      lia.
+    - (* completed_reduction s (iter step (n1 + n2 + n3 + n4 + 1) s). *)
+      unfold completed_reduction.
+      (* iter step (n1 + n2 + n3 + n4 + 1) s = step (iter step (n1 + n2 + n3 + n4) s). *)
+      assert (Hiter : iter step (n1 + n2 + n3 + n4 + 1) s = step (iter step (n1 + n2 + n3 + n4) s)).
+      { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
+        { lia. }
+        rewrite Hadd.
+        rewrite (iter_S _ step (n1 + n2 + n3 + n4) s).
+        rewrite (iter_comm _ step (n1 + n2 + n3 + n4) s).
+        reflexivity. }
+      split.
+      + (* cu_ctl (iter step (n1 + n2 + n3 + n4 + 1) s) = CtlIdle. *)
+        rewrite Hiter.
+        (* iter step (n1 + n2 + n3 + n4) s = iter step n4 (iter step (n1 + n2 + n3) s) = iter step n4 s3 = s4. *)
+        assert (Hiter2 : iter step (n1 + n2 + n3 + n4) s = s4).
+        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
+            iter f (m + n') a = iter f n' (iter f m a)).
+          { intros A f m n' a.
+            revert a. induction m; intros a; cbn; auto. }
+          rewrite (iter_add _ step (n1 + n2 + n3) n4 s).
+          rewrite (iter_add _ step (n1 + n2) n3 s).
+          rewrite (iter_add _ step n1 n2 s).
+          change (iter step n4 (iter step n3 (iter step n2 (iter step n1 s)))) with (iter step n4 s3).
+          change (iter step n4 s3) with s4.
+          reflexivity. }
+        rewrite Hiter2.
+        exact Hsave.
+      + (* s <> iter step (n1 + n2 + n3 + n4 + 1) s. *)
+        intro Heq.
+        assert (Hctl_eq : Ctrl.cu_ctl s = Ctrl.cu_ctl (iter step (n1 + n2 + n3 + n4 + 1) s)).
+        { f_equal. exact Heq. }
+        rewrite Hctl in Hctl_eq.
+        rewrite Hiter in Hctl_eq.
+        assert (Hiter2 : iter step (n1 + n2 + n3 + n4) s = s4).
+        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
+            iter f (m + n') a = iter f n' (iter f m a)).
+          { intros A f m n' a.
+            revert a. induction m; intros a; cbn; auto. }
+          rewrite (iter_add _ step (n1 + n2 + n3) n4 s).
+          rewrite (iter_add _ step (n1 + n2) n3 s).
+          rewrite (iter_add _ step n1 n2 s).
+          change (iter step n4 (iter step n3 (iter step n2 (iter step n1 s)))) with (iter step n4 s3).
+          change (iter step n4 s3) with s4.
+          reflexivity. }
+        rewrite Hiter2 in Hctl_eq.
+        rewrite Hsave in Hctl_eq.
+        discriminate Hctl_eq.
+  Qed.
+
   Lemma unit_progress_CtlReduce (s : t) :
     well_configured s ->
     has_reducible_pair s ->
