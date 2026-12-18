@@ -46,6 +46,33 @@ resolved `rocq c` / `pyrocq-server` binaries and versions. If it fails
    captures the proof state at the first error. When green: `dune build`
    (the gate — the `build` skill).
 
+## Large files (context economy)
+
+A subagent's context is finite (the local model caps at 262k tokens). A large
+`.v` file (e.g. a 15k-line module) **blows that budget if read whole** — the
+failure mode is a silent no-work or an explicit context-exceeded error, not a
+useful error message. The fix is to keep the file **out of the subagent's
+context** and let pyrocq hold it:
+
+- **`rocq_start` loads the file into pyrocq (the MCP server), not into the
+  subagent's context.** The subagent only ever sees the small goals/states that
+  come back. So the file's size is *not* a constraint on the subagent — only
+  what the subagent *reads* is.
+- **Never `read` the whole file.** Locate work with targeted `grep -n`
+  (line numbers of the lemma, its helpers, the section banners) and small
+  `read` windows (~40 lines) around each hit. Read a helper's *statement*
+  (a few lines), not its proof body, unless you must.
+- **`rocq_toc(file)`** gives a hierarchical outline (definitions/lemmas/sections)
+  without loading bodies — use it to orient, then `grep`/`read` the specific
+  region.
+- **Budget rule of thumb:** keep cumulative `read` output well under a few
+  thousand lines per subagent. If a task needs to touch many scattered regions,
+  it is too big for one subagent — split it, or do it inline (the parent is
+  more context-economical via targeted reads).
+
+This is what makes a large module tractable for subagents *without* splitting
+the file: the file lives in pyrocq, the subagent works on small windows.
+
 ## Scratch work
 
 - **Preamble mode (preferred).** No file at all:

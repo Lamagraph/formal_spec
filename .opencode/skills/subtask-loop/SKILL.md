@@ -64,7 +64,13 @@ the full gate (rocqchk + `@doc`) remains task-level (parent).
      target file and `rocq_query` signatures of the key lemmas the child
      will build on — so the child starts warm;
    - the instruction to load this skill, follow the cycle, and end with the
-     structured report.
+     structured report;
+   - **for large `.v` files** (roughly >3k lines), the explicit
+     context-economy instruction (the `proving` skill, "Large files"): the
+     child must `rocq_start` (the file loads into pyrocq, *not* the child's
+     context) and work via targeted `grep -n` + ~40-line `read` windows — it
+     must **never read the whole file**. Without this, the child silently
+     blows its context budget on a big file and no-works.
 3. Spawn the fresh subagent and wait for it to finish.
 4. **Verify the report against reality**: the commit exists with the
    expected message, `dune build` is green, the plan is marked done, and the

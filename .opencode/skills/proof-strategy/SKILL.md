@@ -131,7 +131,11 @@ files, never commit on the feature branch).
    `.v` file **in the worktree**, `rocq_check` / `rocq_step_multi` to
    explore); write the working proofs into the file, then verify with
    `rocq_compile_file` (the session is stale after the file edit — do not
-   continue it).
+   continue it). **Large files:** follow the `proving` skill "Large files" —
+   `rocq_start` loads the file into pyrocq, not the worker's context; work via
+   targeted `grep -n` + ~40-line `read` windows and **never read the whole
+   file** (a big file read whole silently blows the worker's context budget
+   and it no-works).
 4. Gate: `dune build` green **in the worktree** (per the `build` skill). No
    `Admitted`/`Admit`/`Abort`.
 5. Commit in the worktree (checkpoint; the message is transient — the
