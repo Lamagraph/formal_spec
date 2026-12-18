@@ -11345,9 +11345,7 @@ Open Scope bool_scope.
     Ctrl.cu_ctl s = CtlReduce ->
     exists n, n <= (Reducer.cycle_bound (Ctrl.cu_red s)
                    + Processor.cycle_bound (Ctrl.cu_proc s)
-                   + 2 * Ctrl.PF.Rp.cycle_bound
-                       (fst (Alloc.alloc (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) 1))
-                       (Some (0, 0))
+                   + 2 * Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s) (Some (0, 0))
                    + 7) /\
               completed_reduction s (iter step n s).
   Proof.
@@ -11542,7 +11540,7 @@ Open Scope bool_scope.
       set (CBA2 := Ctrl.PA.Rp.cycle_bound A1 (Some 1)).
       set (CBr := Reducer.cycle_bound (Ctrl.cu_red s)).
       set (CBa := Processor.cycle_bound (Ctrl.cu_proc s)).
-      set (X := Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+      set (X := Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
       (* T0: free1 bound (at CtlFree1 entry) chains to X. *)
       set (T0 := Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s2) None) (Some (0, 0))).
       assert (Hstep_mono0 :
@@ -11553,23 +11551,12 @@ Open Scope bool_scope.
       assert (Halloc_s2_A0 : Ctrl.cu_alloc s2 = A0).
       { rewrite Halloc_unchanged. rewrite Halloc_s1_eq. reflexivity. }
       rewrite Halloc_s2_A0 in Hstep_mono0.
-      (* cycle_bound A0 <= cycle_bound A1 <= cycle_bound A2 = X. *)
-      assert (Halloc_mono0a :
-        Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))
-        <= Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
-      { exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)). }
-      assert (Halloc_mono0b :
-        Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))
-        <= Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
-      { exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
+      (* cycle_bound (PF.Rp.step A0 None) <= cycle_bound A0 = X (the allocator is
+         preserved through CtlReduce/CtlApply, so the free phase is at A0). *)
       assert (HT0 : T0 <= X).
-      { unfold T0.
+      { unfold T0, X.
         rewrite Halloc_s2_A0.
-        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
-        exact Hstep_mono0.
-        apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
-        exact Halloc_mono0a.
-        exact Halloc_mono0b. }
+        exact Hstep_mono0. }
       (* T1: free2 bound (at CtlFree2 entry) chains to X. *)
       set (T1 := Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s3) None) (Some (0, 0))).
       assert (Hstep_mono1 :
@@ -11583,16 +11570,14 @@ Open Scope bool_scope.
         <= Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s2) (Some (0, 0))).
       { exact (free_traj_cb_decreasing (Ctrl.init_free_proto s2) (Ctrl.cu_alloc s2) n3 (Some (0, 0))). }
       assert (HT1 : T1 <= X).
-      { unfold T1.
+      { unfold T1, X.
         apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s3) (Some (0, 0))).
         - exact Hstep_mono1.
         - rewrite Halloc_s3_traj.
           apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound (Ctrl.cu_alloc s2) (Some (0, 0))).
           + exact Hcb_dec.
           + rewrite Halloc_s2_A0.
-            apply Nat.le_trans with (Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
-            * exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)).
-            * exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
+            reflexivity. }
       (* Bridge Hn2 to CBa: cu_proc s1 = cu_proc s (processor undriven in CtlReduce). *)
       change (n2 <= Processor.cycle_bound (Ctrl.cu_proc (iter step n1 s))) in Hn2.
       rewrite Hproc_s1 in Hn2.
