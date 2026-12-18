@@ -48,7 +48,7 @@ Require Import Stdlib.Logic.Classical_Prop.
 Require Import LamaGraph.Basics.
 Require Import ClockDomain.
 Require Import Util.
-Require Import Agent.
+Require Import LamaGraph.Arch.Agent.
 Require Import Allocator.
 Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
