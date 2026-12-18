@@ -114,6 +114,9 @@ Open Scope bool_scope.
 
    (** [t] is the **opaque composite state** of the whole unit: the controller
        phase + the six part states (the [MakeController] composite state). *)
+ (**************************************************************************)
+ (** ** Core definitions (composite state, step, status, bounds) *)
+
    Definition t : Type := Ctrl.cu_state.
 
    (** [init] is the **initial state** of the unit. **Placeholder:** the
@@ -587,6 +590,9 @@ Open Scope bool_scope.
        The [k <= n] premise ensures [cu_step] never advances out of [CtlGet]
        (so [cu_step s' = cu_drive s'], the driven state, at every step).
        This is the model for the other protocol-phase bridges (S5b). *)
+ (**************************************************************************)
+ (** ** Bridges (machine state <-> protocol trajectory) *)
+
    Lemma get_bridge (s : t) (gst0 : Ctrl.PG.state) (n : nat) :
      Ctrl.cu_ctl s = CtlGet ->
      Ctrl.cu_proto s = Ctrl.PLGet gst0 ->
@@ -1787,6 +1793,9 @@ Open Scope bool_scope.
        (= [Alloc.step _ _ None], the alloc port driven, the free port held
        idle), the same step the composite drive applies to the allocator in
        [CtlAlloc1] / [CtlAlloc2]. *)
+ (**************************************************************************)
+ (** ** Trajectories (alloc_traj / free_traj + their laws) *)
+
    Fixpoint alloc_traj (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (n : nat)
      : Ctrl.PA.state * Alloc.t :=
      match n with
@@ -4387,6 +4396,9 @@ Open Scope bool_scope.
        [alloc_state_stable_after_handling] (G2) gives [iter f m A0 = A1]; the
        state at [m] is quiescent, so the final [None]-step collapses via
        [idle_preserves_alloc_state] (G1). *)
+ (**************************************************************************)
+ (** ** Endpoint / bridge facts (allocator state at phase exits) *)
+
    Lemma alloc1_endpoint_alloc_state (s : t) (n : nat) (a1 : nat)
        (ast0' : Ctrl.PA.state) :
      well_configured s ->
@@ -5621,6 +5633,9 @@ Open Scope bool_scope.
    (** [save_progress]: from [CtlSave], one [step] reaches [CtlIdle]
        (the save transaction completes unconditionally — no completion
        predicate). *)
+ (**************************************************************************)
+ (** ** Per-phase progress lemmas (drive one phase to completion) *)
+
    Lemma save_progress (s : t) :
      Ctrl.cu_ctl s = CtlSave ->
      Ctrl.cu_ctl (step s) = CtlIdle.
@@ -9536,6 +9551,9 @@ Open Scope bool_scope.
   (** [unit_progress_CtlSave]: from [CtlSave], one [step] reaches [CtlIdle]
       ([save_progress]); the state changes (the phase moves [CtlSave ->
       CtlIdle]). The bound [1] is trivially [<= global_cycle_bound s]. *)
+ (**************************************************************************)
+ (** ** Per-phase unit_progress lemmas (complete a reduction within the bound) *)
+
   Lemma unit_progress_CtlSave (s : t) :
     well_configured s ->
     has_reducible_pair s ->
