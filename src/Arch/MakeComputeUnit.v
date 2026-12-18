@@ -13174,15 +13174,40 @@ Open Scope bool_scope.
         + (* forall k < n, pa_is_ready ... = false. *)
           exact Hfirst_ready.
     }
-    (* unit_progress_CtlReduce: CtlReduce -> completed reduction. *)
-    pose proof (unit_progress_CtlReduce s1 Hwc_s1 Hred_s1' Hctl_s1) as Hsuf.
+    (* reduce_suffix_tight: CtlReduce -> completed reduction (tight bound). *)
+    pose proof (reduce_suffix_tight s1 Hwc_s1 Hred_s1' Hctl_s1) as Hsuf.
     destruct Hsuf as [n2 Hrest_suf].
     destruct Hrest_suf as [Hn2 Hcomp].
     (* n = n + n2. *)
     exists (n + n2).
     split.
     - (* n + n2 <= global_cycle_bound s. *)
-      admit.
+      unfold global_cycle_bound.
+      cbn.
+      (* Crux: cu_alloc s1 = fst (alloc (cu_alloc s) 1) (one alloc ahead at the
+         CtlReduce entry). *)
+      assert (Halloc_s1 : Ctrl.cu_alloc s1 = fst (Alloc.alloc (Ctrl.cu_alloc s) 1)).
+      { pose proof (alloc2_endpoint_alloc_state s n ast0 a1 Hwc_orig Hctl Hproto_eq Haux0' Hphase Hstay Hctl1) as Hcrux.
+        change (Ctrl.cu_alloc (iter step n s)) with (Ctrl.cu_alloc s1) in Hcrux.
+        exact Hcrux. }
+      (* Free-budget monotone: the one-alloc-ahead free budget is <= the
+         two-alloc-ahead free budget (the A2 proxy in global_cycle_bound). *)
+      assert (HXmono :
+        Ctrl.PF.Rp.cycle_bound (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) (Some (0, 0))
+        <= Ctrl.PF.Rp.cycle_bound (fst (Alloc.alloc (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) 1)) (Some (0, 0))).
+      { exact (Alloc.cycle_bound_alloc_free_mono (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) 1 (0, 0)). }
+      (* Expose the s1 red/proc projections as iter step n s so the carry-through
+         rewrites match (the alloc projection stays as s1 for Halloc_s1). *)
+      change (Ctrl.cu_red s1) with (Ctrl.cu_red (iter step n s)) in Hn2.
+      change (Ctrl.cu_proc s1) with (Ctrl.cu_proc (iter step n s)) in Hn2.
+      (* Rewrite the suffix bound to the entry-state parts and the one-alloc-ahead
+         proxy. *)
+      rewrite Hred_s1 in Hn2.
+      rewrite Hproc_s1 in Hn2.
+      rewrite Halloc_s1 in Hn2.
+      (* n + n2 <= global_cycle_bound s (unfolded): the prefix (Hn) + suffix (Hn2)
+         fit, with the free budget bounded by the two-alloc-ahead proxy via HXmono. *)
+      lia.
     - (* completed_reduction s (iter step (n + n2) s). *)
       unfold completed_reduction.
       split.
@@ -13213,8 +13238,7 @@ Open Scope bool_scope.
         { rewrite Heq. rewrite Hiter. exact Hidle. }
         rewrite Hctl in Hctl_s_idle.
         discriminate Hctl_s_idle.
-  Admitted. (* TODO(S5d-4 bound): n + n2 <= global_cycle_bound s — needs a tight
-               reduce-suffix bound or budget-decrease lemmas. *)
+  Qed.
 
   (** [step_preserves_red_proc_stor_in_alloc1]: in [CtlAlloc1], [step s] drives
       only the allocator (the alloc port); the reducer, processor and storage
