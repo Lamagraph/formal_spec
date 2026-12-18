@@ -10314,7 +10314,10 @@ End MakeController.
       fst (fst ast0) = Ctrl.PA.CheckReady ->
       exists n,
         n <= Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some 1) + 3
-        /\ Ctrl.cu_ctl (iter step n s) = CtlReduce.
+        /\ Ctrl.cu_ctl (iter step n s) = CtlReduce
+        /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc2)
+        /\ (forall k, k < n ->
+             pa_is_ready (fst (alloc_traj ast0 (Ctrl.cu_alloc s) k)) = false).
     Proof.
       intros Hwc Hctl Hproto Haux0 Hphase.
       (* Extract the quiescence facts from well_configured (CtlAlloc2 case: 6 conjuncts). *)
@@ -10528,6 +10531,7 @@ End MakeController.
           { assert (Hmid : S c' + 2 <= CB + 3).
             { lia. }
             exact (Nat.le_trans _ _ _ Hm Hmid). }
+          split.
           (* cu_ctl (iter step m s) = CtlReduce. *)
           assert (HmS : m = S (m - 1)). { lia. }
           (* Bridge: proto + allocator at step m-1 match the trajectory. *)
@@ -10589,6 +10593,15 @@ End MakeController.
           rewrite Hdone_drive.
           cbn.
           reflexivity.
+          split.
+          (* stay: forall k, k < m -> cu_ctl (iter step k s) = CtlAlloc2. *)
+          intros k Hk.
+          assert (Hkle : k <= m - 1). { lia. }
+          exact (Hstay k Hkle).
+          (* first-ready: forall k, k < m -> pa_is_ready (fst (alloc_traj ast0 A0 k)) = false. *)
+          intros k Hk.
+          assert (Hkle : k <= m - 1). { lia. }
+          exact (Haux_false k Hkle).
         + (* Wait: IDENTICAL to the Request branch (same pstep shape). *)
           subst rq_c.
           unfold Ctrl.PA.pstep in Hdone.
@@ -10700,6 +10713,7 @@ End MakeController.
           { assert (Hmid : S c' + 2 <= CB + 3).
             { lia. }
             exact (Nat.le_trans _ _ _ Hm Hmid). }
+          split.
           assert (HmS : m = S (m - 1)). { lia. }
           pose proof (alloc2_bridge s ast0 (m - 1) Hctl Hproto Hstay) as Hbr.
           repeat (rewrite let_pair_eq in Hbr).
@@ -10753,6 +10767,15 @@ End MakeController.
           rewrite Hdone_drive.
           cbn.
           reflexivity.
+          split.
+          (* stay: forall k, k < m -> cu_ctl (iter step k s) = CtlAlloc2. *)
+          intros k Hk.
+          assert (Hkle : k <= m - 1). { lia. }
+          exact (Hstay k Hkle).
+          (* first-ready: forall k, k < m -> pa_is_ready (fst (alloc_traj ast0 A0 k)) = false. *)
+          intros k Hk.
+          assert (Hkle : k <= m - 1). { lia. }
+          exact (Haux_false k Hkle).
         + (* Done: pstep goes to CheckReady, never Done. Contradiction. *)
           unfold Ctrl.PA.pstep in Hdone.
           cbn in Hdone.
