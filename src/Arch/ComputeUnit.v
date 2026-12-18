@@ -50,6 +50,7 @@
 Require Import Stdlib.Arith.PeanoNat.
 Require Import ClockDomain.
 Require Import Util.
+Require Import AgentSizeSig.
 Require Import Allocator.
 Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
@@ -92,7 +93,7 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
      the whole unit composed from the part signatures. It is parameterized by
      the **six part signatures** + the **two seams** + the **two active-pairs
      components** (the active-pairs allocator + memory), all clock-pinned via
-     [ClockCfg] (18 module-type parameters; the config module types are declared
+     [ClockCfg] (19 module-type parameters; the config module types are declared
      as separate parameters because Rocq module-type parameters must be module
      types):
      * [clk] — the shared clock domain, threaded through every part.
@@ -111,6 +112,12 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
      * [processor] / [proc_cfg] / [wr] — the reduction-result processor + its
        memory writer seam.
      * [mem] / [mem_cfg] — the memory.
+     * [agent_size] — the **agent-size oracle** (issue #70): the pure tag→size
+       mapping the composition uses to derive the per-transaction alloc/free
+       sizes. Like [clk], it is **pinned** on the interface (unused in the
+       signature body): the composition instantiates a concrete oracle
+       (currently the size-1 oracle [AgentSizeOne], issue #70 phase 2 PART 1;
+       the tag-indexed [AgentSizeImpl] is PART 2).
      The two active-pairs components ([ap_alloc] + [ap_mem]) are the **backing**
      of the active-pairs storage: the storage has **no state of its own** — its
      state is the combined state of the backing components ([ap_alloc.t *
@@ -140,7 +147,8 @@ Module Type ComputeUnitSig
     (proc_cfg : ProcessorParams) (wr : MemoryWriterSig proc_cfg)
     (processor : ReductionResultProcessorSig clk proc_cfg wr
                  ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem storage)
-    (mem_cfg : MemCfg) (mem : MemSig clk mem_cfg).
+    (mem_cfg : MemCfg) (mem : MemSig clk mem_cfg)
+    (agent_size : AgentSizeSig).
 
   (**************************************************************************)
   (** ** The composite machine *)

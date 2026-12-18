@@ -106,7 +106,12 @@ Open Scope bool_scope.
    (** [Ctrl] is the controller FSM (S5) over the six parts: it provides the
        composite state [cu_state], the initial-state factory [cu_init], the
        per-cycle step [cu_step], the controller phase projection [cu_ctl], and
-       the reducible-pair predicate [ctl_has_reducible_pair]. *)
+       the reducible-pair predicate [ctl_has_reducible_pair]. The controller
+       instantiates the **size-1 agent-size oracle** ([AgentSizeOne], issue
+       #70 phase 2 PART 1) for the per-transaction alloc/free size derivations
+       ([Ctrl.alloc_size] / [Ctrl.free_target]); switching the instantiation
+       to the tag-indexed [AgentSizeImpl] (and re-proving for an arbitrary
+       [n]) is PART 2. *)
    Module Ctrl := MakeController clk alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor

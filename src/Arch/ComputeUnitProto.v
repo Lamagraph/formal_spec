@@ -19,6 +19,7 @@ Require Import LamaGraph.Basics.
 Require Import LamaGraph.Arch.ClockDomain.
 Require Import LamaGraph.Arch.Util.
 Require Import LamaGraph.Arch.Agent.
+Require Import LamaGraph.Arch.AgentSizeSig.
 Require Import LamaGraph.Arch.Allocator.
 Require Import LamaGraph.Arch.ActivePairsStorage.
 Require Import LamaGraph.Arch.ActivePairsLoader.
@@ -2875,24 +2876,28 @@ Module MakeController (clk : ClockCfg)
 
   (** [alloc_size st] is the requested size [n] for the alloc protocol,
       derived from the loader's [out] window (the previous phase's result,
-      [CtlPrepare]). If the loader has produced a handled response ([Some _],
-      either [PPair] or [PFail]), the size is [1] (a placeholder for the number
-      of agents to allocate); otherwise, the size is [0]. *)
+      [CtlPrepare]) and the **agent-size oracle** (issue #70): if the loader
+      has produced a handled response ([Some _], either [PPair] or [PFail]),
+      the size is the oracle's size of the agent to allocate
+      ([AgentSizeOne.size tt] — [1] for the size-1 oracle the controller
+      instantiates in phase 2 PART 1); otherwise, the size is [0]. *)
   Definition alloc_size (st : cu_state) : nat :=
     match Loader.out (cu_load st) with
-    | Some _ => 1
+    | Some _ => AgentSizeOne.size tt
     | None => 0
     end.
 
   (** [free_target st] is the [(base, size)] for the free protocol, derived
       from the reducer's [result] window (the previous phase's result,
-      [CtlApply]). If the reducer has produced a result with at least one
-      node, the base is the first node's address and the size is [1] (a
-      placeholder); otherwise, the target is [(0, 0)]. *)
+      [CtlApply]) and the **agent-size oracle** (issue #70): if the reducer
+      has produced a result with at least one node, the base is the first
+      node's address and the size is the oracle's size of the agent to free
+      ([AgentSizeOne.size tt] — [1] for the size-1 oracle the controller
+      instantiates in phase 2 PART 1); otherwise, the target is [(0, 0)]. *)
   Definition free_target (st : cu_state) : nat * nat :=
     match Reducer.result (cu_red st) with
     | Some rr => match rr_nodes rr with
-                 | (base, _) :: _ => (base, 1)
+                 | (base, _) :: _ => (base, AgentSizeOne.size tt)
                  | nil => (0, 0)
                  end
     | None => (0, 0)

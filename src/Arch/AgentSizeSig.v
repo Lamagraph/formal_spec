@@ -7,7 +7,7 @@
  * carries **no shared storage** and no mutable state; the size is a function
  * of the agent's type tag alone.
  *
- * The module delivers two things:
+ * The module delivers three things:
  * * the **abstract signature** ([AgentSizeSig]) — the contract that any
  *   concrete agent-size oracle must satisfy: a type tag [agent_type], a size
  *   function [size : agent_type -> nat], a uniform bound [size_bound], and
@@ -17,14 +17,20 @@
  * * a **concrete implementation** ([AgentSizeImpl]) — a minimal two-tag
  *   oracle with tag-indexed sizes, checked against the signature so the
  *   build verifies the contract.
+ * * the **size-1 oracle** ([AgentSizeOne]) — the degenerate oracle in which
+ *   every agent occupies [1] cell; the oracle the compute unit instantiates
+ *   in issue #70 phase 2 (PART 1).
  *
  * **Layering.** [AgentSizeSig] is a **leaf** in [Arch]: it requires only
  * Stdlib. It sits at the **same layer** as [LamaGraph.Arch.Allocator]
  * ([AllocatorSig]) and [LamaGraph.Arch.Mem] ([MemSig]) — an abstract
- * signature with a concrete instance, no dependency on the compute unit.
- * It is **not yet wired into** [LamaGraph.Arch.ComputeUnit]
- * ([ComputeUnitSig]); that integration is a later step (issue #70, phase 2),
- * kept separate to avoid conflicts with concurrent work.
+ * signature with concrete instances, no dependency on the compute unit.
+ * It is **wired into** [LamaGraph.Arch.ComputeUnit] ([ComputeUnitSig] takes
+ * an [AgentSizeSig] instance as a parameter) and instantiated by the
+ * controller ([LamaGraph.Arch.ComputeUnitProto]) with the size-1 oracle
+ * [AgentSizeOne] (issue #70, phase 2, PART 1); switching the instantiation
+ * to the tag-indexed [AgentSizeImpl] (and re-proving for an arbitrary [n])
+ * is PART 2.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -81,3 +87,49 @@ Module AgentSizeImpl : AgentSizeSig.
     intros t. destruct t; cbn; unfold size_bound; lia.
   Qed.
 End AgentSizeImpl.
+
+(**************************************************************************)
+(** ** The size-1 oracle *)
+
+(** [AgentSizeOne] is the **size-1 oracle**: every agent occupies [1] cell.
+    The tag type is [unit] — all agents share the unique tag [tt], since the
+    size does not depend on the tag. It is the oracle the compute unit
+    instantiates in issue #70 phase 2 (PART 1): wiring the oracle into the
+    controller with the size-1 behavior keeps the existing size-1 per-phase
+    proofs valid (the per-transaction size derivations reduce to the former
+    placeholder [1] on reachable states). Switching the instantiation to the
+    tag-indexed [AgentSizeImpl] (and re-proving for an arbitrary [n]) is
+    PART 2.
+    **Two modules.** The implementation ([AgentSizeOne]) is an **unconstrained**
+    module so its definitions stay **transparent** (a module constrained by a
+    module type exposes its definitions as opaque constants, which would stop
+    [size tt] from reducing to [1] and break the size-1 per-phase proofs). The
+    instance ([AgentSizeOneInst]) is a thin constrained alias that the build
+    checks against the abstract signature [AgentSizeSig]. *)
+Module AgentSizeOne.
+  Definition agent_type := unit.
+  (** The size of the agent of type [t], in memory cells: [1] for all [t]. *)
+  Definition size (t : agent_type) : nat := 1.
+  (** A uniform bound on all agent sizes. *)
+  Definition size_bound : nat := 1.
+  Lemma size_positive : forall (t : agent_type), 0 < size t.
+  Proof.
+    intros t. unfold size. lia.
+  Qed.
+  Lemma size_bounded : forall (t : agent_type), size t <= size_bound.
+  Proof.
+    intros t. unfold size, size_bound. lia.
+  Qed.
+End AgentSizeOne.
+
+(** [AgentSizeOneInst] is [AgentSizeOne] **checked against the abstract
+    signature** [AgentSizeSig] (the build verifies the contract). It is the
+    [AgentSizeSig] instance the compute unit's signature parameter is
+    instantiated with (issue #70 phase 2, PART 1). *)
+Module AgentSizeOneInst : AgentSizeSig.
+  Definition agent_type := AgentSizeOne.agent_type.
+  Definition size := AgentSizeOne.size.
+  Definition size_bound := AgentSizeOne.size_bound.
+  Definition size_positive := AgentSizeOne.size_positive.
+  Definition size_bounded := AgentSizeOne.size_bounded.
+End AgentSizeOneInst.
