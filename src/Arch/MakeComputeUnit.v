@@ -60,6 +60,7 @@ Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import ComputeUnitProto.
+Require Import Core.
 
 Open Scope nat_scope.
 Open Scope bool_scope.
@@ -103,260 +104,31 @@ Open Scope bool_scope.
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
 
-   (** [Ctrl] is the controller FSM (S5) over the six parts: it provides the
-       composite state [cu_state], the initial-state factory [cu_init], the
-       per-cycle step [cu_step], the controller phase projection [cu_ctl], and
-       the reducible-pair predicate [ctl_has_reducible_pair]. The controller
-       instantiates the **size-1 agent-size oracle** ([AgentSizeOne], issue
-       #70 phase 2 PART 1) for the per-transaction alloc/free size derivations
-       ([Ctrl.alloc_size] / [Ctrl.free_target]); switching the instantiation
-       to the tag-indexed [AgentSizeImpl] (and re-proving for an arbitrary
-       [n]) is PART 2. *)
-   Module Ctrl := MakeController clk alloc_cfg Alloc ap_alloc_cfg ApAlloc
+   (** [Core] is the shared core (issue #71): the controller FSM alias
+       ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
+       the per-cycle transition ([step]), the status window ([status]), the
+       auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
+       global bound ([global_cycle_bound]), the representation invariant
+       ([rep_inv]), and the phase-aware entry condition ([well_configured]).
+       It is factored into [Core] so the per-phase [unit_progress]
+       modules can share it without duplication; the local aliases below keep
+       the phase lemmas' references unchanged. *)
+   Module Core := Core.MakeCore clk alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
      mem_cfg Mem.
 
-   (** [t] is the **opaque composite state** of the whole unit: the controller
-       phase + the six part states (the [MakeController] composite state). *)
- (**************************************************************************)
- (** ** Core definitions (composite state, step, status, bounds) *)
+   Module Ctrl := Core.Ctrl.
 
-   Definition t : Type := Ctrl.cu_state.
-
-   (** [init] is the **initial state** of the unit. **Placeholder:** the
-       per-transaction values the concrete initialization needs (the reader
-       state [Rd.t], the writer state [Wr.t], the prepared agents) are
-       **opaque** (from the seam / part Sigs) and cannot be constructed in the
-       functor, so [init] is an abstract declaration. The concrete
-       initialization is [Ctrl.cu_init rs0 wr0 pa1 pa2]; it is made concrete in
-       the follow-up task (the [ComputeUnitSig] implementation, which threads
-       the per-transaction values as packaging modules). *)
-   Parameter init : t.
-
-   (** [step s] advances the unit by **one cycle**: the next state after [s].
-       It is the scheduler-driven per-cycle transition (the [MakeController]
-       step, S5). *)
-   Definition step (s : t) : t := Ctrl.cu_step s.
-
-   (** [status s] is the **status window**: derived from the controller phase.
-       [CtlIdle] → [CuIdle]; any active phase → [CuReducing]. (The terminal
-       statuses [CuSucceeded] / [CuOom] / [CuNoRule] are deferred — the
-       concrete status refinement is worked out in the follow-up task.) *)
-   Definition status (s : t) : cu_status :=
-     match Ctrl.cu_ctl s with
-     | CtlIdle => CuIdle
-     | _ => CuReducing
-     end.
-
-   (** [has_reducible_pair s] holds iff the **storage** in [s] contains a
-       reducible pair (the [MakeController] predicate, S5). *)
-   Definition has_reducible_pair (s : t) : Prop :=
-     Ctrl.ctl_has_reducible_pair s = true.
-
-   (** [completed_reduction s s'] holds iff [s'] is reached from [s] by one
-       **completed reduction**: the controller has run the current transaction
-       to completion, i.e. [s'] is in [CtlIdle] (the transaction
-       [… → CtlSave → CtlIdle] has finished) and the state actually changed
-       ([s <> s']). The start state [s] is **not** required to be in
-       [CtlIdle]: a transaction may be entered mid-sequence (the
-       [well_configured] entry condition is phase-aware), so only the
-       **terminal** phase is pinned. This is the relation the [unit_progress]
-       and [one_step_soundness] laws state. *)
-   Definition completed_reduction (s s' : t) : Prop :=
-     Ctrl.cu_ctl s' = CtlIdle /\ s <> s'.
-
-   (** [global_cycle_bound s] is the **global bound** on the number of global
-       cycles for one completed reduction from [s]: the **sum** of the
-       per-transaction part bounds (get + prepare + alloc1 + alloc2 + reduce +
-       apply + free1 + free2) plus a fixed phase-transition overhead. Each
-       protocol phase contributes its responder's [cycle_bound] (the +1 for
-       the [CheckReady → Request] handshaking is folded into the fixed
-       overhead); each direct-drive phase contributes its part's
-       [cycle_bound]; the overhead covers the [CtlIdle] dispatch and the
-       [CtlSave → CtlIdle] close-out.
-
-       The get / prepare / reduce / apply / save bounds are evaluated at
-       [s]'s part states (the entry states for those phases, by the
-       carry-through the [unit_progress] proof uses). The alloc and free
-       bounds are evaluated at **pure-core proxy states**, because the
-       allocator is driven between the two phases of each protocol (so the
-       responder's [cycle_bound] at the second phase's entry state is not the
-       same as at the first). The proxies are:
-       * [A0 = cu_alloc s] — the alloc1 entry state.
-       * [A1 = fst (Alloc.alloc A0 1)] — the pure-core result after alloc1.
-       * [A2 = fst (Alloc.alloc A1 1)] — the pure-core result after alloc2.
-       The alloc2 bound uses [A1] and the free1 / free2 bounds use [A2]; the
-       [cycle_bound_step_mono] / [cycle_bound_free_mono] /
-       [cycle_bound_free_uniform] laws of [AllocatorSig] ensure each proxy
-       upper-bounds the actual phase-entry [cycle_bound]. It replaces the
-       placeholder constant; the [unit_progress] law discharges it. *)
-   Definition global_cycle_bound (s : t) : nat :=
-     let A0 := Ctrl.cu_alloc s in
-     let A1 := fst (Alloc.alloc A0 1) in
-     let A2 := fst (Alloc.alloc A1 1) in
-     19
-     + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
-     + Loader.cycle_bound (Ctrl.cu_load s)
-     + Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step A0 None) (Some 1)
-     + Ctrl.PA.Rp.cycle_bound A1 (Some 1)
-     + Reducer.cycle_bound (Ctrl.cu_red s)
-     + Processor.cycle_bound (Ctrl.cu_proc s)
-     + Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))
-     + Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0)).
-
-   (** [rep_inv s N] is the **representation invariant** (D3): the composite
-       state [s] represents the abstract net [N]. Formally, the net [N] is
-       well-formed under the system's arity ([sys_arity (reducer_cfg.S)]).
-       The full D3 formalization (the memory contents represent a well-formed
-       net under the encoding, the allocator state is consistent with the live
-       agents of [N], and the storage holds exactly the active pairs of [N]) is
-       refined as the composition matures; for now, the well-formedness
-       condition is the load-bearing part (the guardrail proofs in the
-       follow-up task rely on it). *)
-   Definition rep_inv (s : t) (N : Net reducer_cfg.A) : Prop :=
-     well_formed reducer_cfg.A (sys_arity (reducer_cfg.S)) N.
-
-   (**************************************************************************)
-   (** ** The well-configured predicate (S5) *)
-
-   (** [well_configured s] is the **phase-aware entry condition** for a
-       transaction. For a state [s] in controller phase [P], it asserts the
-       part preconditions that the [progress] law of [P] **and of every later
-       phase of the transaction** needs, each stated in terms of [s]'s part
-       states. The later-phase preconditions are stated in terms of [s]'s part
-       states because those parts are not driven between [P] and the later
-       phase, so [s]'s part state is the later phase's entry state (the
-       carry-through the [unit_progress] proof relies on). Concretely:
-       * **quiescence** — the responder of the **current** protocol phase has
-         [in_flight = false] at the phase entry and after the [CheckReady]
-         [None]-step (so the phase's [pprogress] applies); for [CtlIdle], the
-         storage's get port is quiescent (so the get protocol can start).
-       * **loader** — [Loader.out = None] (so [Loader.progress] applies at
-         [CtlPrepare]); asserted while the loader has not yet been driven.
-       * **reducer** — [Reducer.busy = true] and [Reducer.done = false] (so
-         [Reducer.progress] applies at [CtlReduce] and the [done] predicate
-         starts false, letting the first-true argument bound the
-         [CtlReduce -> CtlApply] transition); asserted while the reducer has
-         not yet been driven.
-       * **processor** — [Processor.done = false] (so [Processor.progress]
-         applies at [CtlApply]); asserted while the processor has not yet been
-         driven.
-       * **allocator (OOM guard)** — the requested allocations succeed in the
-         pure core ([snd (Alloc.alloc …) <> AOom]), so the alloc protocols do
-         not retry on [AOom]; asserted while the corresponding allocation has
-         not yet been performed.
-       It is the **entry** condition — it need not be preserved by a single
-       [step] (stepping changes the phase and the parts' states); the
-       [unit_progress] proof tracks progress with per-phase helpers instead.
-       It is a **guardrail**: the composition (#57) discharges [unit_progress]
-       from [well_configured] + the part contracts, so it transfers to any
-       conforming part. *)
-    Definition well_configured (s : t) : Prop :=
-      let a1ok :=
-            snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom in
-      let a2ok :=
-            snd (Alloc.alloc (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) 1)
-            <> Allocator.AOom in
-      match Ctrl.cu_ctl s with
-      | CtlIdle =>
-          Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
-          Loader.out (Ctrl.cu_load s) = None /\
-          Reducer.busy (Ctrl.cu_red s) = true /\
-          Processor.done (Ctrl.cu_proc s) = false /\
-          a1ok /\ a2ok /\
-          Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
-          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
-          Reducer.done (Ctrl.cu_red s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLNone
-      | CtlGet =>
-          Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
-          Ctrl.PG.Rp.in_flight (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) = false /\
-          Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
-          Loader.out (Ctrl.cu_load s) = None /\
-          Reducer.busy (Ctrl.cu_red s) = true /\
-          Processor.done (Ctrl.cu_proc s) = false /\
-          a1ok /\ a2ok /\
-          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
-          Reducer.done (Ctrl.cu_red s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLGet (Ctrl.init_get_proto s)
-      | CtlPrepare =>
-          Loader.out (Ctrl.cu_load s) = None /\
-          Reducer.busy (Ctrl.cu_red s) = true /\
-          Processor.done (Ctrl.cu_proc s) = false /\
-          a1ok /\ a2ok /\
-          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
-          Reducer.done (Ctrl.cu_red s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLNone
-      | CtlAlloc1 =>
-          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
-          Ctrl.alloc_size s = 1 /\
-          Reducer.busy (Ctrl.cu_red s) = true /\
-          Processor.done (Ctrl.cu_proc s) = false /\
-          a1ok /\ a2ok /\
-          Reducer.done (Ctrl.cu_red s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s)
-      | CtlAlloc2 =>
-          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
-          snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom /\
-          Reducer.busy (Ctrl.cu_red s) = true /\
-          Processor.done (Ctrl.cu_proc s) = false /\
-          Reducer.done (Ctrl.cu_red s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          (exists (ast0 : Ctrl.PA.state) (p : nat * nat),
-            Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
-            snd (fst ast0) = Waiting2 p /\
-            snd p = 1 /\
-            fst (fst ast0) = Ctrl.PA.CheckReady)
-      | CtlReduce =>
-          Reducer.busy (Ctrl.cu_red s) = true /\
-          Reducer.done (Ctrl.cu_red s) = false /\
-          Processor.done (Ctrl.cu_proc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLNone /\
-          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false
-      | CtlApply =>
-          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Processor.done (Ctrl.cu_proc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLNone
-      | CtlFree1 =>
-          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLFree (Ctrl.init_free_proto s)
-      | CtlFree2 =>
-          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          (exists (frst0 : Ctrl.PF.state) (p : nat * nat),
-            Ctrl.cu_proto s = Ctrl.PLFree frst0 /\
-            snd (fst frst0) = FreePending2 p /\
-            fst (fst frst0) = Ctrl.PF.CheckReady)
-      | CtlSave =>
-          Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
-          Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false
-      end.
+   Definition t := Core.t.
+   Definition init : t := Core.init.
+   Definition step (s : t) : t := Core.step s.
+   Definition status (s : t) : cu_status := Core.status s.
+   Definition has_reducible_pair (s : t) : Prop := Core.has_reducible_pair s.
+   Definition completed_reduction (s s' : t) : Prop := Core.completed_reduction s s'.
+   Definition global_cycle_bound (s : t) : nat := Core.global_cycle_bound s.
+   Definition rep_inv (s : t) (N : Net reducer_cfg.A) : Prop := Core.rep_inv s N.
+   Definition well_configured (s : t) : Prop := Core.well_configured s.
 
 
    (**************************************************************************)
@@ -369,7 +141,7 @@ Open Scope bool_scope.
    Lemma step_ctl (s : t) :
      Ctrl.cu_ctl (step s) = Ctrl.ctl_next_phase (Ctrl.cu_drive s).
    Proof.
-     unfold step, Ctrl.cu_step, Ctrl.ctl_next_phase.
+     unfold step, Core.step, Ctrl.cu_step, Ctrl.ctl_next_phase.
      destruct (Ctrl.cu_ctl (Ctrl.cu_drive s)) eqn:Hph.
      - destruct (Ctrl.ctl_has_reducible_pair (Ctrl.cu_drive s)) eqn:Hh.
        + cbn. reflexivity.
@@ -455,7 +227,7 @@ Open Scope bool_scope.
      Ctrl.proto_consistent s -> Ctrl.proto_consistent (step s).
    Proof.
      intro H.
-     unfold step, Ctrl.cu_step.
+     unfold step, Core.step, Ctrl.cu_step.
      destruct (Ctrl.cu_ctl (Ctrl.cu_drive s)) eqn:Hph.
      - (* CtlIdle *)
        destruct (Ctrl.ctl_has_reducible_pair (Ctrl.cu_drive s)) eqn:Hh.
@@ -577,7 +349,7 @@ Open Scope bool_scope.
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold step.
+     unfold step, Core.step.
      unfold Ctrl.cu_step.
      cbv zeta.
      rewrite Hph.
@@ -968,7 +740,7 @@ Open Scope bool_scope.
                      = Stor.stored (Ctrl.cu_stor s)).
       { exact (Stor.idle_preserves_stored (Ctrl.cu_stor s) Hidle Hsave_idle). }
       (* has_reducible_pair: the snapshot has a pair. *)
-      unfold has_reducible_pair in Hred.
+      unfold has_reducible_pair, Core.has_reducible_pair in Hred.
       unfold Ctrl.ctl_has_reducible_pair in Hred.
       assert (Hne : Stor.stored (Ctrl.cu_stor s) <> nil).
       { intro Hnil.
@@ -1289,7 +1061,7 @@ Open Scope bool_scope.
       set (gst := Ctrl.init_get_proto s).
       change (Ctrl.PLGet (Ctrl.init_get_proto s)) with (Ctrl.PLGet gst) in Hproto.
       (* Extract the quiescence facts from well_configured (CtlGet case). *)
-      unfold well_configured in Hwc.
+      unfold well_configured, Core.well_configured in Hwc.
       rewrite Hctl in Hwc.
       cbn in Hwc.
       destruct Hwc as [Hidle [Hidle2 [Hsave_idle _]]].
@@ -1775,13 +1547,13 @@ Open Scope bool_scope.
           phase is CtlIdle. Case-split on the phase; the CtlIdle branch leaves
           the goal CtlIdle = CtlIdle (reflexive), the others give
           CuReducing = CuIdle (discriminated). *)
-       intro H. unfold status in H.
+       intro H. unfold status, Core.status in H.
        destruct (Ctrl.cu_ctl s).
        all: simpl in H.
        all: try discriminate H.
        all: reflexivity.
      - (* the phase is CtlIdle: the match returns CuIdle. *)
-       intro H. unfold status. rewrite H. simpl. reflexivity.
+       intro H. unfold status, Core.status. rewrite H. simpl. reflexivity.
    Qed.
 
    (**************************************************************************)
@@ -3374,7 +3146,7 @@ Open Scope bool_scope.
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold step.
+     unfold step, Core.step.
      unfold Ctrl.cu_step.
      cbv zeta.
      rewrite Hph.
@@ -3399,7 +3171,7 @@ Open Scope bool_scope.
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold step.
+     unfold step, Core.step.
      unfold Ctrl.cu_step.
      cbv zeta.
      rewrite Hph.
@@ -3424,7 +3196,7 @@ Open Scope bool_scope.
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold step.
+     unfold step, Core.step.
      unfold Ctrl.cu_step.
      cbv zeta.
      rewrite Hph.
@@ -3450,7 +3222,7 @@ Open Scope bool_scope.
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold step.
+     unfold step, Core.step.
      unfold Ctrl.cu_step.
      cbv zeta.
      rewrite Hph.
@@ -3474,7 +3246,7 @@ Open Scope bool_scope.
          (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st)).
    Proof.
      intro Hph.
-     unfold step.
+     unfold step, Core.step.
      unfold Ctrl.cu_step.
      cbv zeta.
      rewrite Hph.
@@ -4423,7 +4195,7 @@ Open Scope bool_scope.
      set (f := fun s' : Alloc.t => Alloc.step s' (Some 1) None).
      set (ast0 := Ctrl.init_alloc_proto s).
      intros Hwc Hctl Hproto Hrange Hentry Hctln Hproto_n Hauxn Hphn.
-     unfold well_configured in Hwc.
+     unfold well_configured, Core.well_configured in Hwc.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
@@ -4757,7 +4529,7 @@ Open Scope bool_scope.
      (* Save a copy of well_configured for the crux (destruct consumes Hwc). *)
      assert (Hwc_copy : well_configured s). { exact Hwc. }
      (* Destruct well_configured (CtlAlloc1) to get Ha2ok. *)
-     unfold well_configured in Hwc.
+     unfold well_configured, Core.well_configured in Hwc.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
@@ -5213,7 +4985,7 @@ Open Scope bool_scope.
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold step.
+     unfold step, Core.step.
      unfold Ctrl.cu_step.
      cbv zeta.
      rewrite Hph.
@@ -5360,7 +5132,7 @@ Open Scope bool_scope.
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold step.
+     unfold step, Core.step.
      unfold Ctrl.cu_step.
      cbv zeta.
      rewrite Hph.
@@ -5503,7 +5275,7 @@ Open Scope bool_scope.
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold step.
+     unfold step, Core.step.
      unfold Ctrl.cu_step.
      cbv zeta.
      rewrite Hph.
@@ -5800,7 +5572,7 @@ Open Scope bool_scope.
    Proof.
      intros Hwc Hctl Hproto.
      (* Extract Loader.out (cu_load s) = None from well_configured. *)
-     unfold well_configured in Hwc.
+     unfold well_configured, Core.well_configured in Hwc.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
@@ -6036,7 +5808,7 @@ Open Scope bool_scope.
    Proof.
      intros Hwc Hctl Hproto.
      (* Extract the CtlReduce preconditions from well_configured. *)
-     unfold well_configured in Hwc.
+     unfold well_configured, Core.well_configured in Hwc.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
@@ -6387,7 +6159,7 @@ Open Scope bool_scope.
       (* LHS = PLFree (init_free_proto (cu_drive st)).
          RHS = PLFree (init_free_proto (step st)).
          Unfold step st to mkCuState ... and reduce. *)
-      unfold step.
+      unfold step, Core.step.
       cbn.
       reflexivity.
     Qed.
@@ -6566,7 +6338,7 @@ Open Scope bool_scope.
       set (ast0 := Ctrl.init_alloc_proto s).
       change (Ctrl.PLAlloc (Ctrl.init_alloc_proto s)) with (Ctrl.PLAlloc ast0) in Hproto.
       (* Extract the quiescence facts from well_configured (CtlAlloc1 case: 8 conjuncts). *)
-      unfold well_configured in Hwc.
+      unfold well_configured, Core.well_configured in Hwc.
       rewrite Hctl in Hwc.
       cbn in Hwc.
       destruct Hwc as [Hidle [Hidle2 [Hidle_free [Hsz [Hbusy [Hpd [Ha1ok [Ha2ok _]]]]]]]].
@@ -7262,7 +7034,7 @@ Open Scope bool_scope.
     Proof.
       intros Hwc Hctl Hproto Haux0 Hphase.
       (* Extract the quiescence facts from well_configured (CtlAlloc2 case: 6 conjuncts). *)
-      unfold well_configured in Hwc.
+      unfold well_configured, Core.well_configured in Hwc.
       rewrite Hctl in Hwc.
       cbn in Hwc.
       destruct Hwc as [Hidle [Hidle2 [Hidle_free [Ha1ok [Hbusy [Hpd _]]]]]].
@@ -7901,7 +7673,7 @@ Open Scope bool_scope.
      set (frst0 := Ctrl.init_free_proto s).
      change (Ctrl.PLFree (Ctrl.init_free_proto s)) with (Ctrl.PLFree frst0) in Hproto.
      (* Extract the quiescence facts from well_configured (CtlFree1 case: 2 conjuncts). *)
-     unfold well_configured in Hwc.
+     unfold well_configured, Core.well_configured in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
      destruct Hwc as [Hpa Hrest].
@@ -8558,7 +8330,7 @@ Open Scope bool_scope.
    Proof.
      intros Hwc Hctl Hproto Haux0 Hphase.
      (* Extract the quiescence facts from well_configured (CtlFree2 case: 2 conjuncts). *)
-     unfold well_configured in Hwc.
+     unfold well_configured, Core.well_configured in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
      destruct Hwc as [Hidle [Hidle2 _]].
@@ -9122,13 +8894,13 @@ Open Scope bool_scope.
    Proof.
      intros Hwc Hctl Hctl2.
      (* Extract the storage quiescence from well_configured (CtlIdle). *)
-     unfold well_configured in Hwc.
+     unfold well_configured, Core.well_configured in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
      destruct Hwc as [Hpg [Hload [Hbusy [Hpd [Ha1ok [Ha2ok [Hps [Hpa [Hpa2 [Hfree [Hred [Hpf [Hpf2 _]]]]]]]]]]]]].
      (* The dispatch does not step the storage: cu_stor (step s) = cu_stor s. *)
      assert (Hstor : Ctrl.cu_stor (step s) = Ctrl.cu_stor s).
-     { unfold step, Ctrl.cu_step.
+     { unfold step, Core.step, Ctrl.cu_step.
        assert (Hdrive : Ctrl.cu_drive s = s).
        { exact (cu_drive_idle_noop s Hctl). }
        rewrite Hdrive.
@@ -9316,7 +9088,7 @@ Open Scope bool_scope.
      Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false.
    Proof.
      intros Hwc Hctl.
-     unfold well_configured in Hwc.
+     unfold well_configured, Core.well_configured in Hwc.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
@@ -9334,7 +9106,7 @@ Open Scope bool_scope.
      Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false.
    Proof.
      intros Hwc Hctl.
-     unfold well_configured in Hwc.
+     unfold well_configured, Core.well_configured in Hwc.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
@@ -9352,7 +9124,7 @@ Open Scope bool_scope.
      Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false.
    Proof.
      intros Hwc Hctl.
-     unfold well_configured in Hwc.
+     unfold well_configured, Core.well_configured in Hwc.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
@@ -9579,10 +9351,10 @@ Open Scope bool_scope.
     exists 1.
     split.
     - (* 1 <= global_cycle_bound s (the bound is >= 19). *)
-      unfold global_cycle_bound.
+      unfold global_cycle_bound, Core.global_cycle_bound.
       lia.
     - (* completed_reduction s (iter step 1 s). *)
-      unfold completed_reduction.
+      unfold completed_reduction, Core.completed_reduction.
       split.
       + (* cu_ctl (iter step 1 s) = CtlIdle. *)
         cbn.
@@ -9612,7 +9384,7 @@ Open Scope bool_scope.
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
     (* Extract the existential from well_configured (CtlFree2 case: 3 conjuncts). *)
-    unfold well_configured in Hwc.
+    unfold well_configured, Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     assert (Hexist : exists (frst0 : Ctrl.PF.state) (p : nat * nat),
@@ -9634,7 +9406,7 @@ Open Scope bool_scope.
     exists (n1 + 1).
     split.
     - (* n1 + 1 <= global_cycle_bound s. *)
-      unfold global_cycle_bound.
+      unfold global_cycle_bound, Core.global_cycle_bound.
       cbn.
       set (A0 := Ctrl.cu_alloc s).
       set (A1 := fst (Alloc.alloc A0 1)).
@@ -9684,7 +9456,7 @@ Open Scope bool_scope.
       exact Hn1b.
       lia.
     - (* completed_reduction s (iter step (n1 + 1) s). *)
-      unfold completed_reduction.
+      unfold completed_reduction, Core.completed_reduction.
       (* iter step (n1 + 1) s = step (iter step n1 s) = step s1.
           (Cannot [revert s]: s is used in Hwc. Use iter_S + iter_comm.) *)
       assert (Hiter : iter step (n1 + 1) s = step (iter step n1 s)).
@@ -9727,7 +9499,7 @@ Open Scope bool_scope.
     Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s.
   Proof.
     intro Hctl.
-    unfold step. unfold Ctrl.cu_step.
+    unfold step, Core.step. unfold Ctrl.cu_step.
     (* cu_step s = let st' := cu_drive s in match cu_ctl st' with ... *)
     (* cu_ctl (cu_drive s) = CtlApply (by cu_drive_preserves_ctl + Hctl). *)
     assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlApply).
@@ -10107,7 +9879,7 @@ Open Scope bool_scope.
   Proof.
     intros Hwc Hred Hctl.
     (* Extract the conjuncts from well_configured (CtlApply case: 5 conjuncts). *)
-    unfold well_configured in Hwc.
+    unfold well_configured, Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hpa [Hproc [Hpf [Hpf2 Hproto]]]].
@@ -10125,7 +9897,7 @@ Open Scope bool_scope.
     (* Carry-through: well_configured s1 (at the CtlFree1 entry). *)
     assert (Hwc_s1 : well_configured s1).
     {
-      unfold well_configured.
+      unfold well_configured, Core.well_configured.
       rewrite Hctl_s1.
       simpl.
       (* The allocator is not driven during CtlApply (cu_drive only steps
@@ -10149,7 +9921,7 @@ Open Scope bool_scope.
     assert (Hwc_s1_orig : well_configured s1).
     { exact Hwc_s1. }
     (* Extract the CtlFree1 conjuncts (proto = PLFree (init_free_proto s1)). *)
-    unfold well_configured in Hwc_s1.
+    unfold well_configured, Core.well_configured in Hwc_s1.
     rewrite Hctl_s1 in Hwc_s1.
     cbn in Hwc_s1.
     destruct Hwc_s1 as [Hpa1 [Hpf1 [Hpf2_1 Hproto1]]].
@@ -10228,7 +10000,7 @@ Open Scope bool_scope.
     (* Carry-through: well_configured s2 (at the CtlFree2 entry). *)
     assert (Hwc_s2 : well_configured s2).
     {
-      unfold well_configured.
+      unfold well_configured, Core.well_configured.
       rewrite Hctl_s2.
       simpl.
       repeat split.
@@ -10264,7 +10036,7 @@ Open Scope bool_scope.
     exists (n1 + n2 + n3 + 1).
     split.
     - (* n1 + n2 + n3 + 1 <= global_cycle_bound s. *)
-      unfold global_cycle_bound.
+      unfold global_cycle_bound, Core.global_cycle_bound.
       cbn.
       set (A0 := Ctrl.cu_alloc s).
       set (A1 := fst (Alloc.alloc A0 1)).
@@ -10337,7 +10109,7 @@ Open Scope bool_scope.
       { lia. }
       lia.
     - (* completed_reduction s (iter step (n1 + n2 + n3 + 1) s). *)
-      unfold completed_reduction.
+      unfold completed_reduction, Core.completed_reduction.
       (* iter step (n1 + n2 + n3 + 1) s = step (iter step (n1 + n2 + n3) s). *)
       assert (Hiter : iter step (n1 + n2 + n3 + 1) s = step (iter step (n1 + n2 + n3) s)).
       { assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
@@ -10406,7 +10178,7 @@ Open Scope bool_scope.
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
     (* Extract the conjuncts from well_configured (CtlFree1 case: 4 conjuncts). *)
-    unfold well_configured in Hwc.
+    unfold well_configured, Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     assert (Hpa_q : Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false).
@@ -10492,7 +10264,7 @@ Open Scope bool_scope.
     (* ADMIT 1: well_configured carry-through to the CtlFree2 entry. *)
     assert (Hwc_s1 : well_configured s1).
     {
-      unfold well_configured.
+      unfold well_configured, Core.well_configured.
       rewrite Hctl_s1.
       simpl.
       repeat split.
@@ -10528,7 +10300,7 @@ Open Scope bool_scope.
     exists (n1 + n2 + 1).
     split.
     - (* n1 + n2 + 1 <= global_cycle_bound s. *)
-      unfold global_cycle_bound.
+      unfold global_cycle_bound, Core.global_cycle_bound.
       cbn.
       set (A0 := Ctrl.cu_alloc s).
       set (A1 := fst (Alloc.alloc A0 1)).
@@ -10596,7 +10368,7 @@ Open Scope bool_scope.
       { lia. }
       lia.
     - (* completed_reduction s (iter step (n1 + n2 + 1) s). *)
-      unfold completed_reduction.
+      unfold completed_reduction, Core.completed_reduction.
       (* iter step (n1 + n2 + 1) s = step (iter step (n1 + n2) s). *)
       assert (Hiter : iter step (n1 + n2 + 1) s = step (iter step (n1 + n2) s)).
       { assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
@@ -11094,7 +10866,7 @@ Open Scope bool_scope.
   Proof.
     intros Hwc Hctl Hproto.
     (* Extract the CtlReduce preconditions from well_configured. *)
-    unfold well_configured in Hwc.
+    unfold well_configured, Core.well_configured in Hwc.
     cbn in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
@@ -11200,7 +10972,7 @@ Open Scope bool_scope.
     Ctrl.cu_proc (step s) = Ctrl.cu_proc s.
   Proof.
     intro Hctl.
-    unfold step. unfold Ctrl.cu_step.
+    unfold step, Core.step. unfold Ctrl.cu_step.
     (* cu_ctl (cu_drive s) = CtlReduce (by cu_drive_preserves_ctl + Hctl). *)
     assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlReduce).
     { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
@@ -11368,7 +11140,7 @@ Open Scope bool_scope.
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
     (* Extract the conjuncts from well_configured (CtlReduce case: 7 conjuncts). *)
-    unfold well_configured in Hwc.
+    unfold well_configured, Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto Hpa]]]]]].
@@ -11412,7 +11184,7 @@ Open Scope bool_scope.
     (* Carry-through: well_configured s2 (at the CtlFree1 entry). *)
     assert (Hwc_s2 : well_configured s2).
     {
-      unfold well_configured.
+      unfold well_configured, Core.well_configured.
       rewrite Hctl_s2.
       simpl.
       repeat split.
@@ -11435,7 +11207,7 @@ Open Scope bool_scope.
     assert (Hwc_s2_orig : well_configured s2).
     { exact Hwc_s2. }
     (* Extract the CtlFree1 conjuncts (proto = PLFree (init_free_proto s2)). *)
-    unfold well_configured in Hwc_s2.
+    unfold well_configured, Core.well_configured in Hwc_s2.
     rewrite Hctl_s2 in Hwc_s2.
     cbn in Hwc_s2.
     destruct Hwc_s2 as [Hpa2 [Hpf2_2 [Hpf2_2_2 Hproto2]]].
@@ -11508,7 +11280,7 @@ Open Scope bool_scope.
     (* Carry-through: well_configured s3 (at the CtlFree2 entry). *)
     assert (Hwc_s3 : well_configured s3).
     {
-      unfold well_configured.
+      unfold well_configured, Core.well_configured.
       rewrite Hctl_s3.
       simpl.
       repeat split.
@@ -11603,7 +11375,7 @@ Open Scope bool_scope.
       exact Hbound.
       lia.
     - (* completed_reduction s (iter step (n1 + n2 + n3 + n4 + 1) s). *)
-      unfold completed_reduction.
+      unfold completed_reduction, Core.completed_reduction.
       (* iter step (n1 + n2 + n3 + n4 + 1) s = step (iter step (n1 + n2 + n3 + n4) s). *)
       assert (Hiter : iter step (n1 + n2 + n3 + n4 + 1) s = step (iter step (n1 + n2 + n3 + n4) s)).
       { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
@@ -11663,7 +11435,7 @@ Open Scope bool_scope.
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
     (* Extract the conjuncts from well_configured (CtlReduce case: 7 conjuncts). *)
-    unfold well_configured in Hwc.
+    unfold well_configured, Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto Hpa]]]]]].
@@ -11707,7 +11479,7 @@ Open Scope bool_scope.
     (* Carry-through: well_configured s2 (at the CtlFree1 entry). *)
     assert (Hwc_s2 : well_configured s2).
     {
-      unfold well_configured.
+      unfold well_configured, Core.well_configured.
       rewrite Hctl_s2.
       simpl.
       repeat split.
@@ -11730,7 +11502,7 @@ Open Scope bool_scope.
     assert (Hwc_s2_orig : well_configured s2).
     { exact Hwc_s2. }
     (* Extract the CtlFree1 conjuncts (proto = PLFree (init_free_proto s2)). *)
-    unfold well_configured in Hwc_s2.
+    unfold well_configured, Core.well_configured in Hwc_s2.
     rewrite Hctl_s2 in Hwc_s2.
     cbn in Hwc_s2.
     destruct Hwc_s2 as [Hpa2 [Hpf2_2 [Hpf2_2_2 Hproto2]]].
@@ -11803,7 +11575,7 @@ Open Scope bool_scope.
     (* Carry-through: well_configured s3 (at the CtlFree2 entry). *)
     assert (Hwc_s3 : well_configured s3).
     {
-      unfold well_configured.
+      unfold well_configured, Core.well_configured.
       rewrite Hctl_s3.
       simpl.
       repeat split.
@@ -11839,7 +11611,7 @@ Open Scope bool_scope.
     exists (n1 + n2 + n3 + n4 + 1).
     split.
     - (* n1 + n2 + n3 + n4 + 1 <= global_cycle_bound s. *)
-      unfold global_cycle_bound.
+      unfold global_cycle_bound, Core.global_cycle_bound.
       cbn.
       set (A0 := Ctrl.cu_alloc s).
       set (A1 := fst (Alloc.alloc A0 1)).
@@ -11914,7 +11686,7 @@ Open Scope bool_scope.
       { lia. }
       lia.
     - (* completed_reduction s (iter step (n1 + n2 + n3 + n4 + 1) s). *)
-      unfold completed_reduction.
+      unfold completed_reduction, Core.completed_reduction.
       (* iter step (n1 + n2 + n3 + n4 + 1) s = step (iter step (n1 + n2 + n3 + n4) s). *)
       assert (Hiter : iter step (n1 + n2 + n3 + n4 + 1) s = step (iter step (n1 + n2 + n3 + n4) s)).
       { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
@@ -11974,7 +11746,7 @@ Open Scope bool_scope.
     Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
   Proof.
     intro Hctl.
-    unfold step. unfold Ctrl.cu_step.
+    unfold step, Core.step. unfold Ctrl.cu_step.
     (* cu_ctl (cu_drive s) = CtlAlloc2 (by cu_drive_preserves_ctl + Hctl). *)
     assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlAlloc2).
     { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
@@ -12799,7 +12571,7 @@ Open Scope bool_scope.
     set (A0 := Ctrl.cu_alloc s).
     set (A1 := fst (Alloc.alloc A0 1)).
     set (f := fun s' => Alloc.step s' (Some 1) None).
-    unfold well_configured in Hwc.
+    unfold well_configured, Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hidle Hrest].
@@ -13055,7 +12827,7 @@ Open Scope bool_scope.
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
     (* Extract the conjuncts from well_configured (CtlAlloc2 case: 10 conjuncts). *)
-    unfold well_configured in Hwc.
+    unfold well_configured, Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hpa [Hpa2 [Hpf [Ha1ok [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 Hexist]]]]]]]]].
@@ -13092,17 +12864,17 @@ Open Scope bool_scope.
     destruct Hrp as [Hred_s1 [Hproc_s1 Hstor_s1]].
     (* Carry-through: has_reducible_pair s1 (storage undriven in CtlAlloc2). *)
     assert (Hred_s1' : has_reducible_pair s1).
-    { unfold has_reducible_pair, Ctrl.ctl_has_reducible_pair.
+    { unfold has_reducible_pair, Core.has_reducible_pair, Ctrl.ctl_has_reducible_pair.
       change (Ctrl.cu_stor s1) with (Ctrl.cu_stor (iter step n s)).
       rewrite Hstor_s1.
       cbn.
-      unfold has_reducible_pair, Ctrl.ctl_has_reducible_pair in Hred.
+      unfold has_reducible_pair, Core.has_reducible_pair, Ctrl.ctl_has_reducible_pair in Hred.
       cbn in Hred.
       exact Hred. }
     (* Carry-through: well_configured s1 (at the CtlReduce entry, 7 conjuncts). *)
     assert (Hwc_s1 : well_configured s1).
     {
-      unfold well_configured.
+      unfold well_configured, Core.well_configured.
       rewrite Hctl_s1.
       simpl.
       repeat split.
@@ -13196,7 +12968,7 @@ Open Scope bool_scope.
     exists (n + n2).
     split.
     - (* n + n2 <= global_cycle_bound s. *)
-      unfold global_cycle_bound.
+      unfold global_cycle_bound, Core.global_cycle_bound.
       cbn.
       (* Crux: cu_alloc s1 = fst (alloc (cu_alloc s) 1) (one alloc ahead at the
          CtlReduce entry). *)
@@ -13223,10 +12995,10 @@ Open Scope bool_scope.
          fit, with the free budget bounded by the two-alloc-ahead proxy via HXmono. *)
       lia.
     - (* completed_reduction s (iter step (n + n2) s). *)
-      unfold completed_reduction.
+      unfold completed_reduction, Core.completed_reduction.
       split.
       + (* cu_ctl (iter step (n + n2) s) = CtlIdle. *)
-        unfold completed_reduction in Hcomp.
+        unfold completed_reduction, Core.completed_reduction in Hcomp.
         destruct Hcomp as [Hidle _].
         assert (Hiter : iter step (n + n2) s = iter step n2 s1).
         { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
@@ -13239,7 +13011,7 @@ Open Scope bool_scope.
         exact Hidle.
       + (* s <> iter step (n + n2) s. *)
         intro Heq.
-        unfold completed_reduction in Hcomp.
+        unfold completed_reduction, Core.completed_reduction in Hcomp.
         destruct Hcomp as [Hidle _].
         assert (Hiter : iter step (n + n2) s = iter step n2 s1).
         { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
@@ -13265,7 +13037,7 @@ Open Scope bool_scope.
     Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
   Proof.
     intro Hctl.
-    unfold step. unfold Ctrl.cu_step.
+    unfold step, Core.step. unfold Ctrl.cu_step.
     (* cu_ctl (cu_drive s) = CtlAlloc1 (by cu_drive_preserves_ctl + Hctl). *)
     assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlAlloc1).
     { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
@@ -13603,7 +13375,7 @@ Open Scope bool_scope.
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
     (* Extract the conjuncts from well_configured (CtlAlloc1 case: 12 conjuncts). *)
-    unfold well_configured in Hwc.
+    unfold well_configured, Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hpa [Hpa2 [Hpf [Hsz [Hbusy [Hproc [Ha1ok [Ha2ok [Hdone [Hpf2 [Hpf2_2 Hproto]]]]]]]]]]].
@@ -13635,7 +13407,7 @@ Open Scope bool_scope.
     (* Carry-through: well_configured s1 (at the CtlAlloc2 entry, 10 conjuncts). *)
     assert (Hwc_s1 : well_configured s1).
     {
-      unfold well_configured.
+      unfold well_configured, Core.well_configured.
       rewrite Hctl_s1.
       simpl.
       (* Preservation of red/proc/stor along the CtlAlloc1 trajectory
@@ -13714,10 +13486,10 @@ Open Scope bool_scope.
       reflexivity. }
     (* Carry-through: has_reducible_pair s2 (storage undriven). *)
     assert (Hred_s2' : has_reducible_pair s2).
-    { unfold has_reducible_pair, Ctrl.ctl_has_reducible_pair.
+    { unfold has_reducible_pair, Core.has_reducible_pair, Ctrl.ctl_has_reducible_pair.
       rewrite Hstor_s2_s.
       cbn.
-      unfold has_reducible_pair, Ctrl.ctl_has_reducible_pair in Hred.
+      unfold has_reducible_pair, Core.has_reducible_pair, Ctrl.ctl_has_reducible_pair in Hred.
       cbn in Hred.
       exact Hred. }
     (* Chained red/proc equalities: cu_red s2 = cu_red s, cu_proc s2 = cu_proc s. *)
@@ -13735,7 +13507,7 @@ Open Scope bool_scope.
       reflexivity. }
     (* Extract the quiescence facts from well_configured s1 (CtlAlloc2 entry). *)
     assert (Hwc_s1_copy : well_configured s1). { exact Hwc_s1. }
-    unfold well_configured in Hwc_s1_copy.
+    unfold well_configured, Core.well_configured in Hwc_s1_copy.
     rewrite Hctl_s1 in Hwc_s1_copy.
     cbn in Hwc_s1_copy.
     destruct Hwc_s1_copy as [Hpa_s1 [Hpa2_s1 [Hpf_s1 [Ha1ok_s1 [Hbusy_s1 [Hproc_s1b [Hdone_s1 [Hpf2_s1 [Hpf2_2_s1 Hexist_s1]]]]]]]]].
@@ -13747,7 +13519,7 @@ Open Scope bool_scope.
     (* Carry-through: well_configured s2 (at the CtlReduce entry, 7 conjuncts). *)
     assert (Hwc_s2 : well_configured s2).
     {
-      unfold well_configured.
+      unfold well_configured, Core.well_configured.
       rewrite Hctl_s2.
       simpl.
       repeat split.
@@ -13859,14 +13631,14 @@ Open Scope bool_scope.
         change (iter step n s) with s1.
         change (iter step n2 s1) with s2.
         reflexivity. }
-      unfold completed_reduction.
+      unfold completed_reduction, Core.completed_reduction.
       split.
       + rewrite Hiter.
-        unfold completed_reduction in Hcomp.
+        unfold completed_reduction, Core.completed_reduction in Hcomp.
         exact (proj1 Hcomp).
       + intro Heq.
         rewrite Hiter in Heq.
-        unfold completed_reduction in Hcomp.
+        unfold completed_reduction, Core.completed_reduction in Hcomp.
         assert (Hctl_end : Ctrl.cu_ctl (iter step n3 s2) = CtlIdle).
         { exact (proj1 Hcomp). }
         rewrite <- Heq in Hctl_end.
@@ -13901,7 +13673,7 @@ Open Scope bool_scope.
   Proof.
     intros Hwc Hred Hctl.
     assert (Hwc_orig : well_configured s). { exact Hwc. }
-    unfold well_configured in Hwc.
+    unfold well_configured, Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hpa [Hpa2 [Hpf [Hdone [Hpf2 [Hpf2_2 Hproto]]]]]]]]]]].
@@ -13922,14 +13694,14 @@ Open Scope bool_scope.
     destruct Hrp as [Halloc_s1 [Hred_s1 [Hproc_s1 Hstor_s1]]].
     assert (Hred_s1' : has_reducible_pair s1).
     { change (has_reducible_pair s1) with (has_reducible_pair (iter step n s)).
-      unfold has_reducible_pair, Ctrl.ctl_has_reducible_pair.
+      unfold has_reducible_pair, Core.has_reducible_pair, Ctrl.ctl_has_reducible_pair.
       rewrite Hstor_s1.
       cbn.
-      unfold has_reducible_pair, Ctrl.ctl_has_reducible_pair in Hred.
+      unfold has_reducible_pair, Core.has_reducible_pair, Ctrl.ctl_has_reducible_pair in Hred.
       cbn in Hred.
       exact Hred. }
     assert (Hwc_s1 : well_configured s1).
-    { unfold well_configured.
+    { unfold well_configured, Core.well_configured.
       rewrite Hctl_s1.
       cbn.
       repeat split.
@@ -13974,14 +13746,14 @@ Open Scope bool_scope.
         rewrite (iter_add _ step n n2 s).
         change (iter step n s) with s1.
         reflexivity. }
-      unfold completed_reduction.
+      unfold completed_reduction, Core.completed_reduction.
       split.
       + rewrite Hiter.
-        unfold completed_reduction in Hcomp.
+        unfold completed_reduction, Core.completed_reduction in Hcomp.
         exact (proj1 Hcomp).
       + intro Heq.
         rewrite Hiter in Heq.
-        unfold completed_reduction in Hcomp.
+        unfold completed_reduction, Core.completed_reduction in Hcomp.
         assert (Hctl_end : Ctrl.cu_ctl (iter step n2 s1) = CtlIdle).
         { exact (proj1 Hcomp). }
         rewrite <- Heq in Hctl_end.
@@ -14004,7 +13776,7 @@ Open Scope bool_scope.
   Proof.
     intros Hwc Hred Hctl.
     assert (Hwc_orig : well_configured s). { exact Hwc. }
-    unfold well_configured in Hwc.
+    unfold well_configured, Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hpa [Hpa2 [Hpf [Hdone [Hpf2 [Hpf2_2 Hproto]]]]]]]]]]].
@@ -14025,14 +13797,14 @@ Open Scope bool_scope.
     destruct Hrp as [Halloc_s1 [Hred_s1 [Hproc_s1 Hstor_s1]]].
     assert (Hred_s1' : has_reducible_pair s1).
     { change (has_reducible_pair s1) with (has_reducible_pair (iter step n s)).
-      unfold has_reducible_pair, Ctrl.ctl_has_reducible_pair.
+      unfold has_reducible_pair, Core.has_reducible_pair, Ctrl.ctl_has_reducible_pair.
       rewrite Hstor_s1.
       cbn.
-      unfold has_reducible_pair, Ctrl.ctl_has_reducible_pair in Hred.
+      unfold has_reducible_pair, Core.has_reducible_pair, Ctrl.ctl_has_reducible_pair in Hred.
       cbn in Hred.
       exact Hred. }
     assert (Hwc_s1 : well_configured s1).
-    { unfold well_configured.
+    { unfold well_configured, Core.well_configured.
       rewrite Hctl_s1.
       cbn.
       repeat split.
@@ -14069,7 +13841,7 @@ Open Scope bool_scope.
     exists (n + n2).
     split.
     - (* n + n2 <= global_cycle_bound s *)
-      unfold global_cycle_bound.
+      unfold global_cycle_bound, Core.global_cycle_bound.
       cbn.
       lia.
     - (* completed_reduction s (iter step (n + n2) s) *)
@@ -14079,14 +13851,14 @@ Open Scope bool_scope.
         rewrite (iter_add _ step n n2 s).
         change (iter step n s) with s1.
         reflexivity. }
-      unfold completed_reduction.
+      unfold completed_reduction, Core.completed_reduction.
       split.
       + rewrite Hiter.
-        unfold completed_reduction in Hcomp.
+        unfold completed_reduction, Core.completed_reduction in Hcomp.
         exact (proj1 Hcomp).
       + intro Heq.
         rewrite Hiter in Heq.
-        unfold completed_reduction in Hcomp.
+        unfold completed_reduction, Core.completed_reduction in Hcomp.
         assert (Hctl_end : Ctrl.cu_ctl (iter step n2 s1) = CtlIdle).
         { exact (proj1 Hcomp). }
         rewrite <- Heq in Hctl_end.
@@ -14106,7 +13878,7 @@ Open Scope bool_scope.
     assert (Hwc_orig : well_configured s).
     { exact Hwc. }
     (* Extract the conjuncts from well_configured (CtlAlloc1 case: 12 conjuncts). *)
-    unfold well_configured in Hwc.
+    unfold well_configured, Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hpa [Hpa2 [Hpf [Hsz [Hbusy [Hproc [Ha1ok [Ha2ok [Hdone [Hpf2 [Hpf2_2 Hproto]]]]]]]]]]].
@@ -14138,7 +13910,7 @@ Open Scope bool_scope.
     (* Carry-through: well_configured s1 (at the CtlAlloc2 entry, 10 conjuncts). *)
     assert (Hwc_s1 : well_configured s1).
     {
-      unfold well_configured.
+      unfold well_configured, Core.well_configured.
       rewrite Hctl_s1.
       simpl.
       (* Preservation of red/proc/stor along the CtlAlloc1 trajectory
@@ -14217,10 +13989,10 @@ Open Scope bool_scope.
       reflexivity. }
     (* Carry-through: has_reducible_pair s2 (storage undriven). *)
     assert (Hred_s2' : has_reducible_pair s2).
-    { unfold has_reducible_pair, Ctrl.ctl_has_reducible_pair.
+    { unfold has_reducible_pair, Core.has_reducible_pair, Ctrl.ctl_has_reducible_pair.
       rewrite Hstor_s2_s.
       cbn.
-      unfold has_reducible_pair, Ctrl.ctl_has_reducible_pair in Hred.
+      unfold has_reducible_pair, Core.has_reducible_pair, Ctrl.ctl_has_reducible_pair in Hred.
       cbn in Hred.
       exact Hred. }
     (* Chained red/proc equalities: cu_red s2 = cu_red s, cu_proc s2 = cu_proc s. *)
@@ -14238,7 +14010,7 @@ Open Scope bool_scope.
       reflexivity. }
     (* Extract the quiescence facts from well_configured s1 (CtlAlloc2 entry). *)
     assert (Hwc_s1_copy : well_configured s1). { exact Hwc_s1. }
-    unfold well_configured in Hwc_s1_copy.
+    unfold well_configured, Core.well_configured in Hwc_s1_copy.
     rewrite Hctl_s1 in Hwc_s1_copy.
     cbn in Hwc_s1_copy.
     destruct Hwc_s1_copy as [Hpa_s1 [Hpa2_s1 [Hpf_s1 [Ha1ok_s1 [Hbusy_s1 [Hproc_s1b [Hdone_s1 [Hpf2_s1 [Hpf2_2_s1 Hexist_s1]]]]]]]]].
@@ -14250,7 +14022,7 @@ Open Scope bool_scope.
     (* Carry-through: well_configured s2 (at the CtlReduce entry, 7 conjuncts). *)
     assert (Hwc_s2 : well_configured s2).
     {
-      unfold well_configured.
+      unfold well_configured, Core.well_configured.
       rewrite Hctl_s2.
       simpl.
       repeat split.
@@ -14346,7 +14118,7 @@ Open Scope bool_scope.
     exists (n + n2 + n3).
     split.
     - (* n + n2 + n3 <= global_cycle_bound s. *)
-      unfold global_cycle_bound.
+      unfold global_cycle_bound, Core.global_cycle_bound.
       cbn.
       rewrite Halloc_s1 in Hn2.
       rewrite Hred_s2_s in Hn3.
@@ -14364,14 +14136,14 @@ Open Scope bool_scope.
         change (iter step n s) with s1.
         change (iter step n2 s1) with s2.
         reflexivity. }
-      unfold completed_reduction.
+      unfold completed_reduction, Core.completed_reduction.
       split.
       + rewrite Hiter.
-        unfold completed_reduction in Hcomp.
+        unfold completed_reduction, Core.completed_reduction in Hcomp.
         exact (proj1 Hcomp).
       + intro Heq.
         rewrite Hiter in Heq.
-        unfold completed_reduction in Hcomp.
+        unfold completed_reduction, Core.completed_reduction in Hcomp.
         assert (Hctl_end : Ctrl.cu_ctl (iter step n3 s2) = CtlIdle).
         { exact (proj1 Hcomp). }
         rewrite <- Heq in Hctl_end.
