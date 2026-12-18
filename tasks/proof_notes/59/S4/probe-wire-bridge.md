@@ -49,3 +49,16 @@ case. So:
 
 The wire-link bridge lemmas (per-connection) are proved from `bridge_ep` + the
 I3 mirrors (`sc_far_endpoint_sym`, `sc_wl_char_sym`).
+
+## Second probe: non-crossing r1 wire (rewire no-op)
+
+Setup: r1 wire `(1,1)-(2,1)` resolving to non-bound ports `(5,1)`,`(6,1)`; r2
+hand-offs only (no r2 wires). Results:
+- `resolve_wire_endpoint … r1q … (1,1)` = `Some (5,1)`; `(2,1)` = `Some (6,1)`.
+- `wire_link … r1q (EpBound 0, EpBound 1)` = `Some ((5,1),(6,1))`.
+- `rewire_endpoint … r2q (5,1)` = `(5,1)`; `(6,1)` = `(6,1)` (no-op).
+
+So for a **non-crossing** r1 wire whose terminals are non-bound ports, the r2
+rewire is a no-op and the bridge is immediate. The **crossing** case (terminal
+is a c/d wire- or hand-off-bound port, rewire non-trivial) is the crux, handled
+by `bridge_ep`.
