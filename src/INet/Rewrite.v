@@ -21213,7 +21213,25 @@ Section Commutation.
      the [c d] splice (plus the [r2] wire links materialized in [sc_N1]) to the
      [r2] wire links that survive the [a b] splice (plus the [r1] wire links
      materialized in [sc_N2]). *)
-  (* [PROOF PLAN for [sc_wl_block] — the live gap of #59 S4.]
+   (* [PROOF PLAN for [sc_wl_block] — the live gap of #59 S4.]
+      REFINED (2026-12-18, after the hand-off probe — see
+      tasks/proof_notes/59/S4/probe-wire-bridge.md): the original plan routed both
+      sides through [cwl_comb]; the probe shows a single-splice resolution terminal
+      can be a *hand-off*-bound port of the other rule, where the rewire freshens
+      it but [comb_resolve] stops at it, so [cwl2s] (rewire-based) != [cwl2_comb]
+      (combined-resolution-based) on such terminals. The DIRECT relation between
+      the two splice orders still holds (both sides use *materialized* wire links,
+      which account for freshening); the key tool is [bridge_ep] (above):
+      [canon_rename] commutes with the rewire, undoing the freshening-base shift.
+      Strategy:
+        (A) map canon_rename cwl1s ~ (non-crossing part of wl1p)   [r1 wires]
+        (B) map canon_rename wl2p  ~ cwl2s ++ (crossing part of wl1p) [r2 wires]
+      then [sc_wl_block] by [Permutation_app] / [Permutation_app_comm], since
+      [wl1p = (non-crossing wl1p) ++ (crossing wl1p)]. The per-connection
+      wire-link bridge lemmas are proved from [bridge_ep] + the I3 mirrors
+      ([sc_far_endpoint_sym], [sc_wl_char_sym]). [cwl_comb] / [cwl*_comb] /
+      [comb_wire_link] above are superseded by this plan (kept for reference).
+      --- Original plan (superseded) ---
      Both sides permute to [cwl_comb] (the order-independent combined wire links
      of [N], banked above):
        (1) map canon_rename (cwl1s ++ wl2p) ~ cwl_comb
