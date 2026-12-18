@@ -80,23 +80,22 @@ the full gate (rocqchk + `@doc`) remains task-level (parent).
 
 ### Child duties
 
-**LOOP PREVENTION (hard rules — you are on a finite budget; spinning wastes it):**
+**LOOP PREVENTION (hard rules — spinning wastes your context, the real finite
+resource; tool calls are cheap, so there is NO tool-call cap):**
 
 1. **Act, don't deliberate.** Every turn must end with a concrete tool call
    (shell / edit / `rocq_*` / the final report). Never end a turn with only
    reasoning. If you catch yourself writing more analysis without acting, stop
    and make the next tool call.
-2. **Step budget.** ~40 tool calls max. Count them. At the budget, STOP and
-   report (Resolved or Blocked) with your current state. Do not exceed it.
-3. **No retries.** Keep a "tried" list. A failed tactic / command / approach is
+2. **No retries.** Keep a "tried" list. A failed tactic / command / approach is
    never retried (not even a trivial variation) — change strategy or report
    Blocked.
-4. **Escalate on grind.** Stuck on the same subgoal 2 attempts in a row → stop
+3. **Escalate on grind.** Stuck on the same subgoal 2 attempts in a row → stop
    grinding; change the decomposition or report Blocked with the exact stuck
    `Goal` + what you tried.
-5. **Checkpoint early.** As soon as anything compiles (even partial), commit it
+4. **Checkpoint early.** As soon as anything compiles (even partial), commit it
    (or write to a scratch file) so progress survives.
-6. **Pick and commit.** At a decision, choose the simplest viable option and
+5. **Pick and commit.** At a decision, choose the simplest viable option and
    commit; do not weigh all options at length.
 
 Run the cycle below (steps 1–8) exactly, then end with the structured report

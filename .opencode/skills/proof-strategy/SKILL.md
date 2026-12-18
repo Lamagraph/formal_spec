@@ -118,12 +118,13 @@ files, never commit on the feature branch).
 
 **Worker protocol:**
 
-**Loop prevention (mandatory):** the worker is on a finite budget and must not
-spin — every turn ends in a concrete tool call (no reasoning-only turns), ~40
-tool-call step budget (then report), no retrying a failed approach (change
-strategy or report Blocked), and escalate on grind (stuck on the same subgoal
-2× → report the exact stuck `Goal` + what was tried). See the `subtask-loop`
-skill "Child duties" for the full block.
+**Loop prevention (mandatory):** the worker must not spin — every turn ends in
+a concrete tool call (no reasoning-only turns), no retrying a failed approach
+(change strategy or report Blocked), and escalate on grind (stuck on the same
+subgoal 2× → report the exact stuck `Goal` + what was tried). There is NO
+tool-call cap (tool calls are cheap; hard lemmas need many iterations) — the
+constraint is on *spinning*, not on volume. See the `subtask-loop` skill
+"Child duties" for the full block.
 
 1. Work only inside the assigned worktree — its own branch cut from the
    feature branch HEAD (harness worktree tool, or
