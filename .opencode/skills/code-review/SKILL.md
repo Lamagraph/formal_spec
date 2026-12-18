@@ -24,7 +24,9 @@ the entire repo's diff for the task and iterate until there are zero findings.
 - [ ] **Statements** — theorem/definition statements are as general as the task
       requires and no weaker than needed; no accidentally-overstrong hypotheses.
 - [ ] **Proofs** — proofs are complete and not weakened; no goal discharged by
-      `admit`/`exact I` on a wrong term.
+      `admit`/`exact I` on a wrong term. Axiom audit: `rocq_assumptions` on
+      each new theorem (the `proving` skill) — any `untrusted` entry is a
+      finding.
 - [ ] **Proof best practices** — against the references in `AGENTS.md`
       (References): flag ad-hoc tactic sequences a standard tactic discharges
       (`tauto`, `firstorder`, `ring`, `omega`, `decide equality`, …),
@@ -34,9 +36,10 @@ the entire repo's diff for the task and iterate until there are zero findings.
       public item states its contract.
 - [ ] **Duplication** — no copy-pasted or near-identical lemmas/encodings (see
       `reusing`). Beyond visual scanning of the diff, run the mechanical check
-      per the `coqtop` skill: `Search` each new lemma's statement against the
-      project + Stdlib; same- or similar-shaped hits are candidates for
-      detailed analysis (consolidate, or justify the difference).
+      per the `proving` skill: `rocq_query` a `Search` of each new lemma's
+      statement against the project + Stdlib; same- or similar-shaped hits
+      are candidates for detailed analysis (consolidate, or justify the
+      difference).
 - [ ] **Layering** — dependency direction in `docs/design.md` respected
       (`INet` never depends on `Arch`; `Basics` depends on neither).
 - [ ] **Design guardrails** — the changes satisfy the design-principles family

@@ -5,8 +5,9 @@ description: Use when a subtask introduces a proof (any theorem or lemma to be p
 
 # Proof Strategy (multi-agent proof protocol)
 
-The outer orchestration for proofs. **coqtop** is the inner loop its
-analysts and workers use (recipes and pitfalls: the `coqtop` skill);
+The outer orchestration for proofs. The **`proving` loop** (rocq-mcp
+interactive tools; coqtop REPL fallback) is the inner loop its analysts and
+workers use (recipes and pitfalls: the `proving` skill);
 **subtask-loop** is the execution model (fresh subagents, parent as sole
 interface to the user, report discipline, Blocked protocol). This skill
 defines only the proof-specific deltas: the roles, the phases, the report
@@ -28,10 +29,12 @@ Prove step.
 ## Roles
 
 - **Analyst** (Phases 1 and 3): fresh subagent, **read-only**. May read
-  code/docs, run `dune build` (to resolve compiled `.vo` files for coqtop),
-  and use coqtop (`Search`, `Compute`, `Print`, scripted tactic trials). Must
-  NOT edit `.v` files, commit, or modify plan files. Writes exactly one `.md`
-  report at the path the parent specifies.
+  code/docs, run `dune build` (to resolve compiled `.vo` files), and use
+  rocq-mcp read-only (`rocq_query` for `Search`/`Check`/`Print`/`Locate` and
+  `Compute` counterexample probes, `rocq_toc`, `rocq_assumptions`; coqtop
+  REPL if MCP is unavailable — the `proving` skill). Must NOT edit `.v`
+  files, commit, or modify plan files. Writes exactly one `.md` report at
+  the path the parent specifies.
 - **Worker** (Phase 2): fresh subagent working in **its own git worktree**.
   Proves its assigned lemmas, builds, and commits inside the worktree. Never
   touches the feature branch, plan files, or the user.
@@ -118,8 +121,11 @@ files, never commit on the feature branch).
 1. Work only inside the assigned worktree — its own branch cut from the
    feature branch HEAD (harness worktree tool, or
    `git worktree add <dir> -b <branch> <feature-HEAD>`).
-2. Prove the assigned lemmas in coqtop; port the working proofs into the
-   `.v` file **in the worktree**.
+2. Prove the assigned lemmas in a rocq-mcp session (`rocq_start` on the
+   `.v` file **in the worktree**, `rocq_check` / `rocq_step_multi` to
+   explore); write the working proofs into the file, then verify with
+   `rocq_compile_file` (the session is stale after the file edit — do not
+   continue it).
 3. Gate: `dune build` green **in the worktree** (per the `build` skill). No
    `Admitted`/`Admit`/`Abort`.
 4. Commit in the worktree (checkpoint; the message is transient — the
@@ -137,6 +143,18 @@ Notes:
   regions if sharing a file) so the parent's merges are clean.
 - If the proof does not split, a single worker (or the parent directly)
   follows the Proof Plan.
+
+**Shared MCP backend.** All analysts and workers share the parent's single
+rocq-mcp connection (one server process, one pyrocq). Parallel use is safe
+by design — states are addressed by explicit `from_state` and
+LRU-protected; the cost is latency, not correctness. Rules:
+
+- A child must **never** call `rocq_start(..., force_restart=True)` — it
+  kills pyrocq under every peer. If a `state_id` is lost, re-`rocq_start`.
+- Each worktree auto-resolves its own workspace (the `dune-project`
+  marker), so load paths never bleed across worktrees.
+- The parent may call `rocq_diag` between dispatches to spot contention
+  (live states, memory, recent errors).
 
 **Parent integration:**
 
@@ -196,7 +214,8 @@ protocol. This skill defines no new persistence format.
 
 ## Boundaries
 
-- coqtop is the inner loop for analysts and workers (the `coqtop` skill).
+- The `proving` loop is the inner loop for analysts and workers (the
+  `proving` skill).
 - Execution model, report discipline, Blocked protocol, and "done" criteria:
   the `subtask-loop` skill.
 - Commit format and merge procedure: the `git-workflow` skill.

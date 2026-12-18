@@ -59,7 +59,10 @@ the full gate (rocqchk + `@doc`) remains task-level (parent).
      report), consult the references in `AGENTS.md` (References) and distill
      concrete hints into the prompt: applicable tactics, standard-library
      lemmas, known patterns. The child must never have to rediscover what the
-     references already state;
+     references already state. For proof-heavy subtasks, also pre-collect
+     MCP context into the prompt (the `proving` skill): `rocq_toc` of the
+     target file and `rocq_query` signatures of the key lemmas the child
+     will build on — so the child starts warm;
    - the instruction to load this skill, follow the cycle, and end with the
      structured report.
 3. Spawn the fresh subagent and wait for it to finish.
@@ -126,19 +129,22 @@ subtask's **Tests** section.
 (Execution Model, proof-phase exception). Load the `proof-strategy` skill. A
 child that finds itself executing a proof-bearing subtask does **not** attempt
 the protocol (Depth 1 forbids it from spawning subagents) — it stops and
-reports to the parent, which takes over. coqtop remains the inner loop for
-analysts and workers.
+reports to the parent, which takes over. The `proving` loop (rocq-mcp
+interactive tools; coqtop REPL fallback) remains the inner loop for analysts
+and workers.
 
-**Working method — the coqtop loop, not the build loop.** Load the `coqtop`
-skill. Develop proofs in coqtop (lemma statement in the file, proof open,
-`coqtop -l <file>`); edit the file only with tactics you have seen close the
-goal there. Never debug a proof error by re-reading the build log — the
-moment `dune build` reports one, the next action is `coqtop -l <file>`.
+**Working method — the interactive loop, not the build loop.** Load the
+`proving` skill. Develop proofs in a rocq-mcp session (`rocq_start` at the
+lemma, `rocq_check` / `rocq_step_multi` to explore); edit the file only with
+tactics you have seen close the goal there. Never debug a proof error by
+re-reading the build log — the moment `dune build` reports one, the next
+action is `rocq_start(file=<file>, line=<L>, character=<C>)` at the error
+position.
 
 **Gate.** `dune build` succeeding — every proof in the touched modules
 checks, and any `QuickCheck` runs pass. See the `build` skill. Run it when
-the proof is closed in coqtop. No `Admitted`, `Admit`, or `Abort` may
-remain.
+the proof is closed in the interactive session. No `Admitted`, `Admit`, or
+`Abort` may remain.
 
 ### 3. Update Documentation
 

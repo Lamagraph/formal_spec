@@ -57,8 +57,9 @@ or debugging proofs, and when reviewing proof quality:
   separate "test run" for a theorem. QuickChick and extraction tests apply to
   *definitions* where empirical checking adds value.
 * **The build is the gate, not the debugger.** Proofs are developed in the
-  coqtop loop, not the build loop (working method: `subtask-loop` Prove /
-  Test step; tool and recipes: `coqtop` skill).
+  interactive loop (rocq-mcp; coqtop REPL fallback), not the build loop
+  (working method: `subtask-loop` Prove / Test step; tool and recipes:
+  `proving` skill).
 * **The RTL-like model is cycle-accurate and cycle-precise — and these
   properties are proved, not assumed.** The concrete co-processor model
   (`Arch`) is an RTL-like model of the hardware; the spec proves its
@@ -103,7 +104,8 @@ Dependency direction is acyclic and points downward; `INet` never depends on
 | `.opencode/skills/add-theory` | Adding a new `.v` module to the specification |
 | `.opencode/skills/build-docs` | Rendering the rocqdoc documentation |
 | `.opencode/skills/code-style` | Rocq conventions before commit |
-| `.opencode/skills/coqtop` | Debugging stuck proofs, experimenting with tactics, and investigating definitions (signatures, bodies, computed behavior, dependencies) |
+| `.opencode/skills/proving` | The inner loop for proofs: developing/debugging proofs, experimenting with tactics, and investigating definitions (signatures, bodies, computed behavior, dependencies) — rocq-mcp tools, coqtop REPL fallback |
+| `.opencode/skills/golf` | Improving an existing proof (directness, clarity, check time, brevity) after it goes through |
 | `.opencode/skills/proof-strategy` | Multi-agent proof protocol: 4-analyst structure phase, parallel worktree-isolated workers, global analysis on systematic struggle |
 
 ### Workflow / process

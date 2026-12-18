@@ -54,4 +54,8 @@ QuickChick properties and extraction tests run *inside* the build (a
   references in `AGENTS.md` (References) — the project cheatsheet's
   symptom → fix entries first, then the Rocq reference manual for
   authoritative semantics — before guessing. To debug interactively (inspect
-  goal state, experiment with tactics), use the `coqtop` skill.
+  goal state, experiment with tactics), use the `proving` skill.
+
+- **Fast pre-pass on long files.** During iteration, `rocq_compile_file(file,
+  mode="check")` (the `proving` skill) rechecks only from the first changed
+  sentence — use it to converge before paying for a full `dune build`.
