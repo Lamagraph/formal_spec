@@ -1429,6 +1429,49 @@ Open Scope bool_scope.
     reflexivity.
   Qed.
 
+  (** [alloc2_exit_proto_none]: at the CtlAlloc2 -> CtlReduce transition, the
+      controller sets [cu_proto := PLNone]. Captures the ~30-line sub-proof
+      repeated in the CtlReduce-entry [well_configured] re-establishments
+      (task #78). *)
+  Lemma alloc2_exit_proto_none (s : t) (n : nat) :
+    Inf.Ctrl.cu_ctl s = CtlAlloc2 ->
+    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc2) ->
+    Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlReduce ->
+    Inf.Ctrl.cu_proto (iter Inf.step n s) = Inf.Ctrl.PLNone.
+  Proof.
+    intros Hctl Hstay Hctl1.
+    assert (Hnnz : n <> 0).
+    { intro Hnz. subst n. cbn in Hctl1. rewrite Hctl in Hctl1. discriminate Hctl1. }
+    assert (Hs1 : iter Inf.step n s = Inf.step (iter Inf.step (n - 1) s)).
+    { assert (Hadd : S (n - 1) = n). { lia. }
+      assert (Hlhs : iter Inf.step n s = iter Inf.step (S (n - 1)) s).
+      { f_equal. symmetry. exact Hadd. }
+      rewrite Hlhs.
+      assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A), iter f (S n') a = iter f n' (f a)).
+      { intros. reflexivity. }
+      assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A), iter g k (g a) = g (iter g k a)).
+      { intros A g k a. revert a. induction k; intros a; cbn; auto. }
+      rewrite (iter_S _ Inf.step (n - 1) s).
+      rewrite (iter_comm _ Inf.step (n - 1) s).
+      reflexivity. }
+    rewrite Hs1.
+    assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlAlloc2).
+    { apply Hstay. lia. }
+    assert (Hprev_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)) = CtlAlloc2).
+    { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n - 1) s)). exact Hprev. }
+    pose proof (Inf.step_alloc2_eval (iter Inf.step (n - 1) s) Hprev_drive) as Hsae.
+    rewrite Hsae.
+    destruct (Inf.Ctrl.ctl_alloc2_done (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))) eqn:Hd.
+    + cbn. reflexivity.
+    + exfalso.
+      assert (Hs1d : iter Inf.step n s = Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)).
+      { rewrite Hs1. exact Hsae. }
+      assert (Hctl_s1_alloc2 : Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlAlloc2).
+      { rewrite Hs1d. exact Hprev_drive. }
+      rewrite Hctl_s1_alloc2 in Hctl1.
+      discriminate Hctl1.
+  Qed.
+
   (** [alloc_traj_ready_quiescent]: the **first** time the [alloc_traj]
       trajectory becomes [pa_is_ready] (i.e. the allocation has been fully
       handled and the protocol is back to a quiescent, ready-to-accept state),
@@ -3685,39 +3728,8 @@ Open Scope bool_scope.
         assert (Hqf : Alloc.in_flight_free (snd (Inf.alloc_traj ast0 (Inf.Ctrl.cu_alloc s) n)) = false).
         { exact (Inf.in_flight_free_idle_alloc_traj ast0 (Inf.Ctrl.cu_alloc s) n Hpf). }
         exact (Alloc.idle_free_preserves_quiescence (snd (Inf.alloc_traj ast0 (Inf.Ctrl.cu_alloc s) n)) None Hqf).
-      - (* cu_proto s1 = PLNone. The step from (iter step (n-1) s) [in CtlAlloc2]
-          to s1 = iter step n s is the CtlAlloc2 -> CtlReduce transition, which
-          sets cu_proto := PLNone. *)
-        assert (Hs1 : s1 = Inf.step (iter Inf.step (n - 1) s)).
-        { change (s1) with (iter Inf.step n s).
-          assert (Hadd : S (n - 1) = n). { lia. }
-          assert (Hlhs : iter Inf.step n s = iter Inf.step (S (n - 1)) s).
-          { f_equal. symmetry. exact Hadd. }
-          rewrite Hlhs.
-          assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A), iter f (S n') a = iter f n' (f a)).
-          { intros. reflexivity. }
-          assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A), iter g k (g a) = g (iter g k a)).
-          { intros A g k a. revert a. induction k; intros a; cbn; auto. }
-          rewrite (iter_S _ Inf.step (n - 1) s).
-          rewrite (iter_comm _ Inf.step (n - 1) s).
-          reflexivity. }
-        rewrite Hs1.
-        assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlAlloc2).
-        { apply Hstay. lia. }
-        assert (Hprev_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)) = CtlAlloc2).
-        { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n - 1) s)). exact Hprev. }
-        pose proof (Inf.step_alloc2_eval (iter Inf.step (n - 1) s) Hprev_drive) as Hsae.
-        rewrite Hsae.
-        destruct (Inf.Ctrl.ctl_alloc2_done (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))) eqn:Hd.
-        + cbn. reflexivity.
-        + exfalso.
-          assert (Hs1d : s1 = Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)).
-          { rewrite Hs1. exact Hsae. }
-          assert (Hctl_s1_alloc2 : Inf.Ctrl.cu_ctl s1 = CtlAlloc2).
-          { rewrite Hs1d. exact Hprev_drive. }
-          change (Inf.Ctrl.cu_ctl (iter Inf.step n s)) with (Inf.Ctrl.cu_ctl s1) in Hctl1.
-          rewrite Hctl_s1_alloc2 in Hctl1.
-          discriminate Hctl1.
+      - (* cu_proto s1 = PLNone (the CtlAlloc2 -> CtlReduce transition). *)
+        exact (alloc2_exit_proto_none s n Hctl Hstay Hctl1).
       - (* PA.Rp.in_flight (cu_alloc s1) = false. The alloc protocol has just
           completed (reached Ready) at the CtlReduce entry, so the PA port is
           quiescent. The first-ready is at step n: not ready before (Hfirst_ready),
@@ -4175,35 +4187,8 @@ Open Scope bool_scope.
         assert (Hqf : Alloc.in_flight_free (snd (Inf.alloc_traj ast0' (Inf.Ctrl.cu_alloc s1) n2)) = false).
         { exact (Inf.in_flight_free_idle_alloc_traj ast0' (Inf.Ctrl.cu_alloc s1) n2 Hpf_s1). }
         exact (Alloc.idle_free_preserves_quiescence (snd (Inf.alloc_traj ast0' (Inf.Ctrl.cu_alloc s1) n2)) None Hqf).
-      - assert (Hs2 : s2 = Inf.step (iter Inf.step (n2 - 1) s1)).
-        { change (s2) with (iter Inf.step n2 s1).
-          assert (Hadd : S (n2 - 1) = n2). { lia. }
-          assert (Hlhs : iter Inf.step n2 s1 = iter Inf.step (S (n2 - 1)) s1).
-          { f_equal. symmetry. exact Hadd. }
-          rewrite Hlhs.
-          assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A), iter f (S n') a = iter f n' (f a)).
-          { intros. reflexivity. }
-          assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A), iter g k (g a) = g (iter g k a)).
-          { intros A g k a. revert a. induction k; intros a; cbn; auto. }
-          rewrite (iter_S _ Inf.step (n2 - 1) s1).
-          rewrite (iter_comm _ Inf.step (n2 - 1) s1).
-          reflexivity. }
-        rewrite Hs2.
-        assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n2 - 1) s1) = CtlAlloc2).
-        { apply Hstay2. lia. }
-        assert (Hprev_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n2 - 1) s1)) = CtlAlloc2).
-        { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n2 - 1) s1)). exact Hprev. }
-        pose proof (Inf.step_alloc2_eval (iter Inf.step (n2 - 1) s1) Hprev_drive) as Hsae.
-        rewrite Hsae.
-        destruct (Inf.Ctrl.ctl_alloc2_done (Inf.Ctrl.cu_drive (iter Inf.step (n2 - 1) s1))) eqn:Hd.
-        + cbn. reflexivity.
-        + exfalso.
-          assert (Hs2d : s2 = Inf.Ctrl.cu_drive (iter Inf.step (n2 - 1) s1)).
-          { rewrite Hs2. exact Hsae. }
-          assert (Hctl_s2_alloc2 : Inf.Ctrl.cu_ctl s2 = CtlAlloc2).
-          { rewrite Hs2d. exact Hprev_drive. }
-          rewrite Hctl_s2_alloc2 in Hctl_s2.
-          discriminate Hctl_s2.
+      - (* cu_proto s2 = PLNone (the CtlAlloc2 -> CtlReduce transition). *)
+        exact (alloc2_exit_proto_none s1 n2 Hctl_s1 Hstay2 Hctl_s2).
       - change (Inf.Ctrl.PA.Rp.in_flight (Inf.Ctrl.cu_alloc s2)) with (Alloc.in_flight_alloc (Inf.Ctrl.cu_alloc s2)).
         change (Inf.Ctrl.cu_alloc s2) with (Inf.Ctrl.cu_alloc (iter Inf.step n2 s1)).
         pose proof (alloc2_exit_alloc_eq_traj s1 ast0' n2 Hctl_s1 Hproto_eq Hstay2 Hctl2) as Hexit.
@@ -4651,35 +4636,8 @@ Open Scope bool_scope.
         assert (Hqf : Alloc.in_flight_free (snd (Inf.alloc_traj ast0' (Inf.Ctrl.cu_alloc s1) n2)) = false).
         { exact (Inf.in_flight_free_idle_alloc_traj ast0' (Inf.Ctrl.cu_alloc s1) n2 Hpf_s1). }
         exact (Alloc.idle_free_preserves_quiescence (snd (Inf.alloc_traj ast0' (Inf.Ctrl.cu_alloc s1) n2)) None Hqf).
-      - assert (Hs2 : s2 = Inf.step (iter Inf.step (n2 - 1) s1)).
-        { change (s2) with (iter Inf.step n2 s1).
-          assert (Hadd : S (n2 - 1) = n2). { lia. }
-          assert (Hlhs : iter Inf.step n2 s1 = iter Inf.step (S (n2 - 1)) s1).
-          { f_equal. symmetry. exact Hadd. }
-          rewrite Hlhs.
-          assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A), iter f (S n') a = iter f n' (f a)).
-          { intros. reflexivity. }
-          assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A), iter g k (g a) = g (iter g k a)).
-          { intros A g k a. revert a. induction k; intros a; cbn; auto. }
-          rewrite (iter_S _ Inf.step (n2 - 1) s1).
-          rewrite (iter_comm _ Inf.step (n2 - 1) s1).
-          reflexivity. }
-        rewrite Hs2.
-        assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n2 - 1) s1) = CtlAlloc2).
-        { apply Hstay2. lia. }
-        assert (Hprev_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n2 - 1) s1)) = CtlAlloc2).
-        { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n2 - 1) s1)). exact Hprev. }
-        pose proof (Inf.step_alloc2_eval (iter Inf.step (n2 - 1) s1) Hprev_drive) as Hsae.
-        rewrite Hsae.
-        destruct (Inf.Ctrl.ctl_alloc2_done (Inf.Ctrl.cu_drive (iter Inf.step (n2 - 1) s1))) eqn:Hd.
-        + cbn. reflexivity.
-        + exfalso.
-          assert (Hs2d : s2 = Inf.Ctrl.cu_drive (iter Inf.step (n2 - 1) s1)).
-          { rewrite Hs2. exact Hsae. }
-          assert (Hctl_s2_alloc2 : Inf.Ctrl.cu_ctl s2 = CtlAlloc2).
-          { rewrite Hs2d. exact Hprev_drive. }
-          rewrite Hctl_s2_alloc2 in Hctl_s2.
-          discriminate Hctl_s2.
+      - (* cu_proto s2 = PLNone (the CtlAlloc2 -> CtlReduce transition). *)
+        exact (alloc2_exit_proto_none s1 n2 Hctl_s1 Hstay2 Hctl_s2).
       - change (Inf.Ctrl.PA.Rp.in_flight (Inf.Ctrl.cu_alloc s2)) with (Alloc.in_flight_alloc (Inf.Ctrl.cu_alloc s2)).
         change (Inf.Ctrl.cu_alloc s2) with (Inf.Ctrl.cu_alloc (iter Inf.step n2 s1)).
         pose proof (alloc2_exit_alloc_eq_traj s1 ast0' n2 Hctl_s1 Hproto_eq Hstay2 Hctl2) as Hexit.
