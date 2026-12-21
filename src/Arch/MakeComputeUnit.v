@@ -102,9 +102,8 @@ Open Scope bool_scope.
      (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
      (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
      (Processor : ReductionResultProcessorSig clk proc_cfg Wr
-                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
-     (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
-   Module Inf := Infra.MakeInfra clk alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor mem_cfg Mem.
+                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor).
+   Module Inf := Infra.MakeInfra clk alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor.
 
 
    (** Local aliases for the core type/predicate names + generic iteration helpers (issue #71). **)
@@ -2072,7 +2071,6 @@ Open Scope bool_scope.
              (Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
              (Inf.Ctrl.cu_red (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
              (Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
-             (Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
         else Inf.Ctrl.cu_drive (iter Inf.step n' s)).
       { exact (Inf.step_reduce_eval (iter Inf.step n' s) Hctl_drive). }
       rewrite Hstep_eq.
@@ -5085,8 +5083,8 @@ Open Scope bool_scope.
 
 
   (** [step_preserves_load_alloc_red_proc_mem_in_get]: one [step] in the
-      [CtlGet] phase preserves [cu_load] / [cu_alloc] / [cu_red] / [cu_proc] /
-      [cu_mem]. The get phase only drives the get protocol + storage; the
+      [CtlGet] phase preserves [cu_load] / [cu_alloc] / [cu_red] / [cu_proc].
+      The get phase only drives the get protocol + storage; the
       loader is stepped only in [CtlPrepare]. Holds in both the done and
       not-done branches of [step_get_eval] (the parts are carried from
       [cu_drive], whose [CtlGet] branch preserves them). *)
@@ -5095,8 +5093,7 @@ Open Scope bool_scope.
     Inf.Ctrl.cu_load (Inf.step s) = Inf.Ctrl.cu_load s /\
     Inf.Ctrl.cu_alloc (Inf.step s) = Inf.Ctrl.cu_alloc s /\
     Inf.Ctrl.cu_red (Inf.step s) = Inf.Ctrl.cu_red s /\
-    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s /\
-    Inf.Ctrl.cu_mem (Inf.step s) = Inf.Ctrl.cu_mem s.
+    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s.
   Proof.
     intro Hctl.
     assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = CtlGet).
@@ -5139,14 +5136,6 @@ Open Scope bool_scope.
           - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
           - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
         exact Hpc.
-      + assert (Hme : Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_mem s).
-        { unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hme.
     - cbn.
       repeat split.
       + assert (Hld : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_load s).
@@ -5181,19 +5170,11 @@ Open Scope bool_scope.
           - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
           - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
         exact Hpc.
-      + assert (Hme : Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_mem s).
-        { unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hme.
   Qed.
 
   (** [get_preserves_parts]: over [n] [step]s that stay in [CtlGet] (the
       [k < n] premise), the get phase preserves [cu_load] / [cu_alloc] /
-      [cu_red] / [cu_proc] / [cu_mem]. This is what the [unit_progress_CtlGet]
+      [cu_red] / [cu_proc]. This is what the [unit_progress_CtlGet]
       bound argument needs: the loader is unchanged at the [CtlPrepare] entry
       reached from [CtlGet], so [Loader.cycle_bound] matches the
       [global_cycle_bound] term exactly. *)
@@ -5203,8 +5184,7 @@ Open Scope bool_scope.
     Inf.Ctrl.cu_load (iter Inf.step n s) = Inf.Ctrl.cu_load s /\
     Inf.Ctrl.cu_alloc (iter Inf.step n s) = Inf.Ctrl.cu_alloc s /\
     Inf.Ctrl.cu_red (iter Inf.step n s) = Inf.Ctrl.cu_red s /\
-    Inf.Ctrl.cu_proc (iter Inf.step n s) = Inf.Ctrl.cu_proc s /\
-    Inf.Ctrl.cu_mem (iter Inf.step n s) = Inf.Ctrl.cu_mem s.
+    Inf.Ctrl.cu_proc (iter Inf.step n s) = Inf.Ctrl.cu_proc s.
   Proof.
     intros Hctl Hstay.
     induction n as [| n' IH].
@@ -5214,7 +5194,7 @@ Open Scope bool_scope.
       pose proof (IH Hstay') as Hrp'.
       repeat (rewrite let_pair_eq in Hrp').
       cbn in Hrp'.
-      destruct Hrp' as [Hload' [Halloc' [Hred' [Hproc' Hmem']]]].
+      destruct Hrp' as [Hload' [Halloc' [Hred' Hproc']]].
       assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlGet).
       { apply Hstay. lia. }
       set (s' := iter Inf.step n' s).
@@ -5231,13 +5211,12 @@ Open Scope bool_scope.
       pose proof (step_preserves_load_alloc_red_proc_mem_in_get s' Hctln') as Hone.
       repeat (rewrite let_pair_eq in Hone).
       cbn in Hone.
-      destruct Hone as [Hload1 [Halloc1 [Hred1 [Hproc1 Hmem1]]]].
+      destruct Hone as [Hload1 [Halloc1 [Hred1 Hproc1]]].
       repeat split.
       + rewrite Hload1. exact Hload'.
       + rewrite Halloc1. exact Halloc'.
       + rewrite Hred1. exact Hred'.
       + rewrite Hproc1. exact Hproc'.
-      + rewrite Hmem1. exact Hmem'.
   Qed.
 
 
@@ -5274,7 +5253,7 @@ Open Scope bool_scope.
     pose proof (get_preserves_parts s n Hctl Hstay) as Hrp.
     repeat (rewrite let_pair_eq in Hrp).
     cbn in Hrp.
-    destruct Hrp as [Hload_s1 [Halloc_s1 [Hred_s1 [Hproc_s1 Hmem_s1]]]].
+    destruct Hrp as [Hload_s1 [Halloc_s1 [Hred_s1 Hproc_s1]]].
     (* cu_proto s1 = PLNone: the nth step transitions CtlGet -> CtlPrepare,
        which sets cu_proto = PLNone (step_get_eval done branch). *)
     assert (Hproto_s1 : Inf.Ctrl.cu_proto s1 = Inf.Ctrl.PLNone).
@@ -5408,8 +5387,7 @@ Open Scope bool_scope.
     Inf.Ctrl.cu_load (Inf.step s) = Inf.Ctrl.cu_load s /\
     Inf.Ctrl.cu_alloc (Inf.step s) = Inf.Ctrl.cu_alloc s /\
     Inf.Ctrl.cu_red (Inf.step s) = Inf.Ctrl.cu_red s /\
-    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s /\
-    Inf.Ctrl.cu_mem (Inf.step s) = Inf.Ctrl.cu_mem s.
+    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s.
   Proof.
     intros Hctl Hred.
     unfold has_reducible_pair, Inf.Core.has_reducible_pair in Hred.
@@ -6090,7 +6068,7 @@ Open Scope bool_scope.
     pose proof (step_idle_to_get s Hctl Hred) as Htrans.
     repeat (rewrite let_pair_eq in Htrans).
     cbn in Htrans.
-    destruct Htrans as [Hctl_s1 [Hproto_s1 [Hstor_s1 [Hload_s1 [Halloc_s1 [Hred_s1 [Hproc_s1 Hmem_s1]]]]]]].
+    destruct Htrans as [Hctl_s1 [Hproto_s1 [Hstor_s1 [Hload_s1 [Halloc_s1 [Hred_s1 Hproc_s1]]]]]].
     (* init_get_proto is preserved by the CtlIdle->CtlGet step. *)
     assert (Hinit_eq : Inf.Ctrl.init_get_proto (Inf.step s) = Inf.Ctrl.init_get_proto s).
     { unfold Inf.Ctrl.init_get_proto.

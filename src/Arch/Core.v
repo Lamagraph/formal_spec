@@ -55,8 +55,7 @@ Open Scope bool_scope.
      (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
      (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
      (Processor : ReductionResultProcessorSig clk proc_cfg Wr
-                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
-     (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
+                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor).
 
    (** [Ctrl] is the controller FSM (S5) over the six parts: it provides the
        composite state [cu_state], the initial-state factory [cu_init], the
@@ -69,8 +68,7 @@ Open Scope bool_scope.
        [n]) is PART 2. *)
    Module Ctrl := MakeController clk alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     mem_cfg Mem.
+     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor.
 
    (** [t] is the **opaque composite state** of the whole unit: the controller
        phase + the six part states (the [MakeController] composite state). *)

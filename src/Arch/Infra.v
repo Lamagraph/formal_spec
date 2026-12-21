@@ -47,8 +47,7 @@ Open Scope bool_scope.
      (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
      (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
      (Processor : ReductionResultProcessorSig clk proc_cfg Wr
-                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
-     (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
+                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor).
 
 
 
@@ -63,8 +62,7 @@ Open Scope bool_scope.
        the phase lemmas' references unchanged. *)
    Module Core := Core.MakeCore clk alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     mem_cfg Mem.
+     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor.
 
    Module Ctrl := Core.Ctrl.
 
@@ -293,7 +291,7 @@ Open Scope bool_scope.
        then Ctrl.mkCuState CtlPrepare Ctrl.PLNone
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
@@ -3093,7 +3091,7 @@ Open Scope bool_scope.
        then Ctrl.mkCuState CtlAlloc2 (Ctrl.cu_proto (Ctrl.cu_drive st))
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
@@ -3118,7 +3116,7 @@ Open Scope bool_scope.
        then Ctrl.mkCuState CtlReduce Ctrl.PLNone
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
@@ -3143,7 +3141,7 @@ Open Scope bool_scope.
        then Ctrl.mkCuState CtlFree2 (Ctrl.cu_proto (Ctrl.cu_drive st))
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
@@ -3169,7 +3167,7 @@ Open Scope bool_scope.
             (Ctrl.PLSave (Ctrl.init_save_proto (Ctrl.cu_drive st)))
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
@@ -3194,7 +3192,7 @@ Open Scope bool_scope.
        Ctrl.mkCuState CtlIdle Ctrl.PLNone
          (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
          (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-         (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st)).
+         (Ctrl.cu_proc (Ctrl.cu_drive st)).
    Proof.
      intro Hph.
      unfold step, Core.step.
@@ -4932,7 +4930,7 @@ Open Scope bool_scope.
        then Ctrl.mkCuState CtlAlloc1 (Ctrl.PLAlloc (Ctrl.init_alloc_proto (Ctrl.cu_drive st)))
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
@@ -5079,7 +5077,7 @@ Open Scope bool_scope.
        then Ctrl.mkCuState CtlApply Ctrl.PLNone
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
@@ -5222,7 +5220,7 @@ Open Scope bool_scope.
        then Ctrl.mkCuState CtlFree1 (Ctrl.PLFree (Ctrl.init_free_proto (Ctrl.cu_drive st)))
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
