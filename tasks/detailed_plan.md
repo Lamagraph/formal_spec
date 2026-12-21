@@ -107,8 +107,8 @@ depends on `Arch`.
 | ~~A1.2b~~ | A1 | ~~Move the walk machinery~~ — superseded by A1.2-merge | — |
 | ~~A1.2c~~ | A1 | ~~Move the interleaved rewire lemmas~~ — superseded by A1.2-merge | — |
 | ~~A1.3~~ | A1 | ~~Group the Splice block~~ — superseded by A1.2-merge | — |
-| A1.4 | A1 | Group the SpliceProps block (wf/pres laws) | build green |
-| A1.5 | A1 | Group the Step block (step/step_star/NF/trichotomy) | build green |
+| ~~A1.4~~ | A1 | ~~Group the SpliceProps block~~ — skipped (intertwined + banner-crossing) | — |
+| ~~A1.5~~ | A1 | ~~Group the Step block~~ — skipped (intertwined + banner-crossing) | — |
 | A2.1 | A2 | Split `Net.v` → `Net` + `NetIso` | build green |
 | A2.2 | A2 | Extract `Freshen.v` | build green |
 | A2.3 | A2 | Extract the merged `Splice.v` (Rewire mechanism + Splice construction) | build green |
@@ -341,7 +341,27 @@ Rewire):
 - The `raw_splice` def itself (522) moves here from its current position inside
   the Rewire range.
 
-### A1.4: Group the SpliceProps block
+> **DESIGN NOTE — A1.4/A1.5 skipped (user-approved, 2026-12-21).** Investigating
+> the 9372–11054 region (the SpliceProps + Step + Commutation-helper items)
+> showed the clean in-file reorg is **not worth the risk**:
+> - **Lemma-level intertwining:** `raw_splice_pres_label`/`raw_splice_pres_agent`
+>   (SpliceProps) depend on the `filter_lookup_kept` helper; the Step items
+>   depend on `raw_splice_wf` (SpliceProps) + `is_active_pair_sym` (a helper).
+>   The three groups are not cleanly separable.
+> - **Banner-crossing:** six grouping banners ("The step relation", "The star
+>   closure", "Normal forms and normalizability", "Pair preservation and
+>   commutation", "Disjoint-pair commutation", "Confluence support lemmas")
+>   each span multiple items and **cross the SpliceProps/Step boundary** (e.g.
+>   "Pair preservation and commutation" covers both `pair_disjoint_full` [Step]
+>   and `raw_splice_link_kept`/`raw_splice_pres_pair`/`step_preserves_pair`
+>   [SpliceProps]). A section split would require re-cutting all six banners.
+>
+> **Decision: skip A1.4/A1.5.** The A2 split is **scatter-gather** (extracts
+> items by name in dependency order; no contiguity required), so it does not
+> need this reorg. Same end state, less risk. Consistent with the A1.2-merge
+> decision (intertwined concerns are not force-separated).
+
+### A1.4: Group the SpliceProps block [superseded — skipped, see design note]
 
 **Code:** `src/INet/Rewrite.v` — collect the splice preservation **laws** into
 one contiguous `Section SpliceProps.` block, placed after the Splice block:
@@ -363,7 +383,7 @@ one contiguous `Section SpliceProps.` block, placed after the Splice block:
   *splice* law (it characterizes what a step does to the other pair); the `step`
   *relation* and its closure are the Step block (A1.5).
 
-### A1.5: Group the Step block
+### A1.5: Group the Step block [superseded — skipped, see design note]
 
 **Code:** `src/INet/Rewrite.v` — collect the Step concern into one contiguous
 `Section Step.` block, placed after SpliceProps: `step` (inductive, 10242),
@@ -486,11 +506,21 @@ subtask.
 
 ### A2.5: Extract `SpliceProps.v`
 
-**Code:** create `src/INet/SpliceProps.v` from the A1.4 `Section SpliceProps`
-block (`raw_splice_wf`, `raw_splice_link_kept`, `raw_splice_pres_pair`,
-`raw_splice_pres_label`, `raw_splice_pres_agent`, `step_preserves_pair`).
+**Code:** create `src/INet/SpliceProps.v` by **scatter-gather** (A1.4 was
+skipped, so the items are NOT a contiguous section): extract the 6 SpliceProps
+laws by name from the interleaved 9372–11036 region — `raw_splice_wf` (9372),
+`raw_splice_link_kept` (10468), `raw_splice_pres_pair` (10574),
+`step_preserves_pair` (10706), `raw_splice_pres_label` (10875),
+`raw_splice_pres_agent` (10920) — in that (dependency) order.
 `Require Import Net. Agent. Freshen. Splice. NetIso.`. Dependents
 `Require Import SpliceProps.`.
+
+> **`filter_lookup_kept` placement.** `raw_splice_pres_label`/`_agent` use the
+> `filter_lookup_kept` helper (10808). To avoid a SpliceProps↔Commutation
+> cycle, `filter_lookup_kept` must live in a module SpliceProps depends on —
+> put it in **SpliceProps.v** (it is a splice-support lemma), NOT Commutation.v.
+> Verify no Commutation item needs it before finalizing (if one does, hoist it
+> to `Splice.v` instead).
 
 **Tests:** none — pure refactoring. Gate is `dune build` green.
 
@@ -504,10 +534,11 @@ construction) + `NetIso`.
 ### A2.6: Extract `Commutation.v`
 
 **Code:** create `src/INet/Commutation.v` from the `Section Commutation` block
-(11047–22103): `shift` (10720), `comm_map` (10735), `fresh_id_above_all`
-(10742), `splice_keep_keeps_fresh` (10754), `filter_lookup_kept` (10800), and
-the `step_commuting` / `comb_resolve` / `raw_splice_iso_compat` machinery.
-`Require Import Net. Agent. Freshen. Splice. SpliceProps. NetIso.`.
+(11055–22103) **plus** the scattered Commutation helpers: `shift` (10728),
+`comm_map` (10743), `fresh_id_above_all` (10750), `splice_keep_keeps_fresh`
+(10762), and the `step_commuting` / `comb_resolve` / `raw_splice_iso_compat`
+machinery. (`filter_lookup_kept` is NOT here — it goes to SpliceProps.v, see
+A2.5.) `Require Import Net. Agent. Freshen. Splice. SpliceProps. NetIso.`.
 Dependents `Require Import Commutation.`.
 
 **Tests:** none — pure refactoring. Gate is `dune build` green.
@@ -523,10 +554,19 @@ machinery, not the splice).
 
 ### A2.7: Extract `Step.v` + collapse `Rewrite.v`
 
-**Code:** create `src/INet/Step.v` from the A1.5 `Section Step` block (`step`,
-`step_star`, `step_star_iso`, normal forms, `step_pres_wf`,
-`active_pairs_trichotomy`, the `star_*`/`iso_*` bridges). `Require Import Net.
-Agent. Splice. SpliceProps. NetIso.`. Then **collapse `Rewrite.v`**: after all
+**Code:** create `src/INet/Step.v` by **scatter-gather** (A1.5 was skipped, so
+the items are NOT a contiguous section): extract the Step items by name from
+their two clusters — cluster 1 (10250–10431): `step`, `step_pres_wf`,
+`step_pres_wf_source`, `step_iso_compat_r`, `step_star`, `step_star_trans`,
+`step_star_step_iso`, `step_star_iso`, `is_normal_form`, `normalizes_to`,
+`is_normalizable`, `is_strongly_normalizable`, `nf_no_step`, `step_star_step`,
+`normalizes_to_of_nf`, `is_normalizable_of_nf`, `pair_disjoint_full`; cluster 2
+(10932–11024): `active_pairs_trichotomy`, `step_star_pres_wf`, `star_iso_source`,
+`atmost1_to_star_iso`, `star_to_star_iso`, `iso_to_star_iso`,
+`star_from_nf_is_refl` — in dependency order. Also extract `is_active_pair_sym`
+(10213, used by `active_pairs_trichotomy`) into `Step.v` (or a lower module if
+other dependents need it). `Require Import Net. Agent. Splice. SpliceProps.
+NetIso.`. Then **collapse `Rewrite.v`**: after all
 blocks are extracted, `Rewrite.v` should hold only the `Section RawSpliceIso`
 block (the WIP model-fix: `sc_wl_char`, `sc_wl_block`, `wire_block_iso`,
 `r2_partner_resolves`, `resolve_ho_Some_has_agent`, the hand-off admits) +
