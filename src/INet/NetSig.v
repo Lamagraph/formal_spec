@@ -43,6 +43,7 @@
  * - [net_iso_refl]        <- LamaGraph.INet.NetIso.net_iso_reflexive
  * - [net_iso_sym]         <- LamaGraph.INet.NetIso.net_iso_symmetric
  * - [net_iso_trans]       <- LamaGraph.INet.NetIso.net_iso_transitive
+ * - [net_iso_pres_wf]     <- LamaGraph.INet.NetIso.net_iso_pres_wf
  * - [fires_deterministic] <- the system's rule table is a function of the
  *                           pair's labels and is symmetric in the pair
  *                           ([sys_rules] + [sys_sym] in
@@ -244,6 +245,13 @@ Module Type NetSig.
     forall (N1 N2 : Net), net_iso N1 N2 -> well_formed N1 -> net_iso N2 N1.
   Axiom net_iso_trans :
     forall (N1 N2 N3 : Net), net_iso N1 N2 -> net_iso N2 N3 -> net_iso N1 N3.
+  (* [net_iso] preserves well-formedness: the isomorphic image of a
+     well-formed net is well-formed. Lifted from
+     [LamaGraph.INet.NetIso.net_iso_pres_wf]. Needed by the confluence and
+     nf_unique proofs to establish the well-formedness of the nets they
+     build isomorphisms on. *)
+  Axiom net_iso_pres_wf :
+    forall (N1 N2 : Net), net_iso N1 N2 -> well_formed N1 -> well_formed N2.
 
   (* Determinism: the rule fired at a physical pair (in either orientation) is
      unique. If two rules fire at ([a],[b]) and ([c],[d]) and the two pairs are

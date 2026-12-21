@@ -22,11 +22,17 @@
  * - [diamond] — PROVED over the interface: the one-step diamond (two steps
  *   from [N] land on nets with a common reduct up to isomorphism). Case-splits
  *   on the [Type]-sorted [M.pair_case_exists] (same / swapped / disjoint pair).
- * - [confluence] / [nf_unique] — STATED and [Admitted]: the full confluence
- *   (Church-Rosser) and unique-normal-form theorems. Their proofs are the
- *   user-approved #59 S4 deferral (blocked on the [sc_wl_block] hand-off-
- *   terminal wire defect). They are stated over the interface so that filling
- *   them in later (#59 S4) is a single, representation-independent effort.
+ * - [nf_unique] — PROVED over the interface (from [confluence] + the normal-
+ *   form property): two normal forms reachable from [N] are isomorphic.
+ * - [confluence] — STATED and [Admitted]: the full confluence (Church-Rosser).
+ *   The proof is a mutual/double induction on the two derivations (the standard
+ *   Church-Rosser argument from [diamond]), adapted to the "up to
+ *   isomorphism" setting. The helper lemmas are in place; the remaining work
+ *   is the peak-lemma / double-induction core. Stated over the interface so
+ *   the fill-in is a single, representation-independent effort.
+ * - Helper lemmas for the confluence proofs: [step_star_pres_wf],
+ *   [star_iso_source], [step_star_iso_compat_source], [step_star_trans],
+ *   [step_star_iso_trans], [nf_no_step], [nf_reachable_is_self].
  *
  * Dependency: [NetSig] only (plus [Stdlib.Logic.Classical] for [classic]).
  *)
@@ -142,6 +148,123 @@ Module MakeMath (M : NetSig).
           destruct Hsame as [H1|H1].
           - destruct H1 as [Hac' Hbd]. apply Hac. exact Hac'.
           - destruct H1 as [Had' Hbc]. apply Had. exact Had'. }
+  Qed.
+
+  (**************************************************************************)
+  (** ** Helper lemmas for the confluence theorems *)
+
+  (** [step_star] preserves well-formedness: a net reachable from a
+      well-formed net is well-formed. Derived from [M.step_pres_wf]. *)
+  Lemma step_star_pres_wf (N P : M.Net) (Hwf : M.well_formed N)
+        (Hss : step_star N P) : M.well_formed P.
+  Proof.
+    induction Hss as [N0 | N0 N' P0 Hstep Hss2 IH].
+    - exact Hwf.
+    - exact (IH (M.step_pres_wf N0 N' Hstep)).
+  Qed.
+
+  (** [step_star_iso] carries well-formedness from source to target: if [N2]
+      is reachable from [N1] up to renaming and [N1] is well-formed, so is
+      [N2]. Derived from [step_star_pres_wf] + [M.net_iso_pres_wf]. *)
+  Lemma star_iso_source (N1 N2 : M.Net) (H : step_star_iso N1 N2)
+        (Hwf : M.well_formed N1) : M.well_formed N2.
+  Proof.
+    simpl in H.
+    destruct H as [P Hrest].
+    destruct Hrest as [Hss Hiso].
+    exact (M.net_iso_pres_wf P N2 Hiso (step_star_pres_wf N1 P Hwf Hss)).
+  Qed.
+
+  (** [step_star] is compatible with isomorphism of the SOURCE, up to
+      renaming: if [N] is isomorphic to [N1] and [N] reaches [P], then [N1]
+      reaches [P] up to renaming. The zero-step case lands on [N1] itself
+      (isomorphic to [P = N]); the positive case transfers the first step by
+      [M.step_iso_compat_l] and appends the rest. The source [N] must be
+      well-formed. *)
+  Lemma step_star_iso_compat_source (N N1 P : M.Net)
+        (HwfN : M.well_formed N)
+        (Hiso : M.net_iso N N1) (Hss : step_star N P) : step_star_iso N1 P.
+  Proof.
+    induction Hss as [N0 | N0 N' P0 Hstep Hss2 _].
+    - (* zero steps: P = N0; land on N1 itself (iso to P). *)
+      refine (existT _ N1 _).
+      refine (_, _).
+      { exact (step_star_refl N1). }
+      { exact (M.net_iso_sym N0 N1 Hiso HwfN). }
+    - (* positive: transfer first step, append the rest; land on P0. *)
+      assert (Hstep' : M.step N1 N').
+      { exact (M.step_iso_compat_l N0 N1 N' Hiso Hstep). }
+      assert (Hss' : step_star N1 P0).
+      { exact (step_star_cons N1 N' P0 Hstep' Hss2). }
+      refine (existT _ P0 _).
+      refine (_, _).
+      { exact Hss'. }
+      { exact (M.net_iso_refl P0 (step_star_pres_wf N' P0 (M.step_pres_wf N0 N' Hstep) Hss2)). }
+  Qed.
+
+  (** [step_star] is transitive: if [N1] reaches [N2] and [N2] reaches [N3],
+      then [N1] reaches [N3]. *)
+  Lemma step_star_trans (N1 N2 N3 : M.Net)
+        (H12 : step_star N1 N2) (H23 : step_star N2 N3) : step_star N1 N3.
+  Proof.
+    induction H12 as [N0 | N0 N' P0 Hstep Hss2 IH].
+    - subst. exact H23.
+    - exact (step_star_cons N0 N' N3 Hstep (IH H23)).
+  Qed.
+
+  (** [step_star_iso] is transitive: if [N1] reaches [N2] up to renaming and
+      [N2] reaches [N3] up to renaming, then [N1] reaches [N3] up to renaming.
+      The source [N1] must be well-formed (to propagate well-formedness to the
+      middle net [N2] and invert the first iso). *)
+  Lemma step_star_iso_trans (N1 N2 N3 : M.Net)
+        (Hwf1 : M.well_formed N1)
+        (H12 : step_star_iso N1 N2) (H23 : step_star_iso N2 N3) :
+    step_star_iso N1 N3.
+  Proof.
+    simpl in H12, H23.
+    destruct H12 as [P Hrest12].
+    destruct Hrest12 as [Hss12 Hiso12].
+    destruct H23 as [Q Hrest23].
+    destruct Hrest23 as [Hss23 Hiso23].
+    assert (HwfP : M.well_formed P).
+    { exact (step_star_pres_wf N1 P Hwf1 Hss12). }
+    assert (HwfN2 : M.well_formed N2).
+    { exact (M.net_iso_pres_wf P N2 Hiso12 HwfP). }
+    assert (HisoNP : M.net_iso N2 P).
+    { exact (M.net_iso_sym P N2 Hiso12 HwfP). }
+    assert (HPQ : step_star_iso P Q).
+    { exact (step_star_iso_compat_source N2 P Q HwfN2 HisoNP Hss23). }
+    simpl in HPQ.
+    destruct HPQ as [R' HrestPQ].
+    destruct HrestPQ as [HssPR' HisoR'Q].
+    assert (HssNR' : step_star N1 R').
+    { exact (step_star_trans N1 P R' Hss12 HssPR'). }
+    assert (HisoR'N3 : M.net_iso R' N3).
+    { exact (M.net_iso_trans R' Q N3 HisoR'Q Hiso23). }
+    refine (existT _ R' _).
+    refine (_, _).
+    { exact HssNR'. }
+    { exact HisoR'N3. }
+  Qed.
+
+  (** A normal form has no outgoing step: if [Nf] is a normal form, no rule
+      can fire on it, so no step leaves it. Derived from [M.step_decomp]. *)
+  Lemma nf_no_step (Nf N' : M.Net) (Hnf : is_normal_form Nf)
+        (Hstep : M.step Nf N') : False.
+  Proof.
+    destruct (M.step_decomp Nf N' Hstep) as [r [a [b [Hiso [Hwf [Hab Hf]]]]]].
+    exact (Hnf a b Hab).
+  Qed.
+
+  (** The only net reachable from a normal form is itself: if [Nf] is a normal
+      form and [Nf] reaches [Q], then [Q = Nf] (the derivation must be the
+      zero-step one). Derived from [nf_no_step]. *)
+  Lemma nf_reachable_is_self (Nf Q : M.Net) (Hnf : is_normal_form Nf)
+        (Hss : step_star Nf Q) : Q = Nf.
+  Proof.
+    induction Hss as [Nf0 | Nf0 N' Q0 Hstep Hss2 IH].
+    - reflexivity.
+    - exfalso. exact (nf_no_step Nf0 N' Hnf Hstep).
   Qed.
 
   (**************************************************************************)
@@ -262,25 +385,43 @@ Module MakeMath (M : NetSig).
 
   (** [confluence] — the full confluence (Church-Rosser): two nets reachable
       from [N] (up to isomorphism) have a common reduct (up to isomorphism).
-      DEFERRED (#59 S4): the proof is blocked on the [sc_wl_block] hand-off-
-      terminal wire defect. Stated over the interface so the fill-in is a
-      single representation-independent effort. *)
-  Theorem confluence (N N1 N2 : M.Net)
+      DEFERRED: the proof is a mutual/double induction on the two derivations
+      (the standard Church-Rosser argument from [diamond]), adapted to the
+      "up to isomorphism" setting. The helper lemmas ([step_star_iso_compat_
+      source], [step_star_iso_trans], [step_star_pres_wf], [star_iso_source])
+      are in place; the remaining work is the peak-lemma / double-induction
+      core. Stated over the interface so the fill-in is a single
+      representation-independent effort. *)
+  Theorem confluence (N N1 N2 : M.Net) (Hwf : M.well_formed N)
       (H1 : step_star_iso N N1) (H2 : step_star_iso N N2) :
     { P : M.Net & step_star_iso N1 P * step_star_iso N2 P }.
   Proof.
   Admitted.
 
   (** [nf_unique] — unique normal forms up to isomorphism: two normal forms
-      reachable from [N] (up to isomorphism) are isomorphic.
-      DEFERRED (#59 S4): the proof is blocked on the [sc_wl_block] hand-off-
-      terminal wire defect. Stated over the interface so the fill-in is a
-      single representation-independent effort. *)
-  Theorem nf_unique (N Nf1 Nf2 : M.Net)
+      reachable from [N] (up to isomorphism) are isomorphic. PROVED from
+      [confluence] + [nf_reachable_is_self]: the common reduct of the two
+      normal forms must be each normal form itself (a normal form has no
+      outgoing step), so the two normal forms are isomorphic. *)
+  Theorem nf_unique (N Nf1 Nf2 : M.Net) (Hwf : M.well_formed N)
       (Hnf1 : is_normal_form Nf1) (Hnf2 : is_normal_form Nf2)
       (H1 : step_star_iso N Nf1) (H2 : step_star_iso N Nf2) :
     M.net_iso Nf1 Nf2.
   Proof.
-  Admitted.
+    destruct (confluence N Nf1 Nf2 Hwf H1 H2) as [P Hrest].
+    simpl in Hrest.
+    destruct Hrest as [HssP1 HssP2].
+    simpl in HssP1, HssP2.
+    destruct HssP1 as [Q1 Hrest1].
+    destruct Hrest1 as [HssQ1 HisoQ1].
+    destruct HssP2 as [Q2 Hrest2].
+    destruct Hrest2 as [HssQ2 HisoQ2].
+    assert (HQ1 : Q1 = Nf1). { exact (nf_reachable_is_self Nf1 Q1 Hnf1 HssQ1). }
+    assert (HQ2 : Q2 = Nf2). { exact (nf_reachable_is_self Nf2 Q2 Hnf2 HssQ2). }
+    subst.
+    assert (HwfNf2 : M.well_formed Nf2).
+    { exact (star_iso_source N Nf2 H2 Hwf). }
+    exact (M.net_iso_trans Nf1 P Nf2 HisoQ1 (M.net_iso_sym Nf2 P HisoQ2 HwfNf2)).
+  Qed.
 
 End MakeMath.
