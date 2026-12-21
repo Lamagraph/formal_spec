@@ -19,11 +19,14 @@
  * - [active_pairs_trichotomy] — PROVED over the interface (the one real proof
  *   of this module): two active pairs in a well-formed net are either the same
  *   pair (in either orientation) or fully disjoint.
- * - [diamond] / [confluence] / [nf_unique] — STATED and [Admitted]: the
- *   confluence theorems. Their proofs are the user-approved #59 S4 deferral
- *   (blocked on the [sc_wl_block] hand-off-terminal wire defect). They are
- *   stated over the interface so that filling them in later (#59 S4) is a
- *   single, representation-independent effort.
+ * - [diamond] — PROVED over the interface: the one-step diamond (two steps
+ *   from [N] land on nets with a common reduct up to isomorphism). Case-splits
+ *   on the [Type]-sorted [M.pair_case_exists] (same / swapped / disjoint pair).
+ * - [confluence] / [nf_unique] — STATED and [Admitted]: the full confluence
+ *   (Church-Rosser) and unique-normal-form theorems. Their proofs are the
+ *   user-approved #59 S4 deferral (blocked on the [sc_wl_block] hand-off-
+ *   terminal wire defect). They are stated over the interface so that filling
+ *   them in later (#59 S4) is a single, representation-independent effort.
  *
  * Dependency: [NetSig] only (plus [Stdlib.Logic.Classical] for [classic]).
  *)
@@ -142,18 +145,120 @@ Module MakeMath (M : NetSig).
   Qed.
 
   (**************************************************************************)
-  (** ** The confluence theorems (STATED, Admitted — #59 S4 deferral) *)
+  (** ** The confluence theorems *)
 
   (** [diamond] — the one-step diamond: two steps from [N] land on nets that
-      have a common reduct up to isomorphism.
-      DEFERRED (#59 S4): the proof is blocked on the [sc_wl_block] hand-off-
-      terminal wire defect. Stated over the interface so the fill-in is a
-      single representation-independent effort. *)
+      have a common reduct up to isomorphism. PROVED over the interface:
+      decompose both steps ([M.step_decomp]), case-split on the [Type]-sorted
+      [M.pair_case_exists] (same / swapped / disjoint pair), and build the
+      common reduct in each case. *)
   Theorem diamond (N N1 N2 : M.Net)
       (H1 : M.step N N1) (H2 : M.step N N2) :
     { P : M.Net & step_star_iso N1 P * step_star_iso N2 P }.
   Proof.
-  Admitted.
+    Open Scope type_scope.
+    destruct (M.step_decomp N N1 H1) as [r1 [a [b [Hiso1 [Hwf1 [Hab1 Hf1]]]]]].
+    destruct (M.step_decomp N N2 H2) as [r2 [c [d [Hiso2 [Hwf2 [Hcd2 Hf2]]]]]].
+    destruct (M.pair_case_exists N Hwf1 a b c d Hab1 Hcd2) as [Hac Hbd | Had Hbc | Hac' Had' Hbc' Hbd'].
+    - (* same pair: a = c, b = d *)
+      assert (Hr : r1 = r2).
+      { apply (M.fires_deterministic N a b c d r1 r2). left. split; [exact Hac | exact Hbd]. exact Hf1. exact Hf2. }
+      subst.
+      refine (existT (fun P => step_star_iso N1 P * step_star_iso N2 P) N1 _).
+      refine (_, _).
+      { refine (existT (fun Q => step_star N1 Q * M.net_iso Q N1) N1 _).
+        refine (_, _).
+        { exact (step_star_refl N1). }
+        { exact (M.net_iso_refl N1 (M.step_pres_wf N N1 H1)). } }
+      { refine (existT (fun Q => step_star N2 Q * M.net_iso Q N1) N2 _).
+        refine (_, _).
+        { exact (step_star_refl N2). }
+        { exact (M.net_iso_trans N2 (M.splice N c d r2) N1
+                   (M.net_iso_sym (M.splice N c d r2) N2 Hiso2 (M.splice_wf N c d r2 Hwf1 Hab1 Hf1))
+                   Hiso1). } }
+    - (* swapped pair: a = d, b = c *)
+      assert (Hr : r1 = r2).
+      { apply (M.fires_deterministic N a b c d r1 r2). right. split; [exact Had | exact Hbc]. exact Hf1. exact Hf2. }
+      assert (Hos : M.orientation_symmetric r1).
+      { apply (M.fires_swapped_symmetric N a b r1). exact Hf1.
+        rewrite <- Hbc, <- Had, <- Hr in Hf2. exact Hf2. }
+      assert (Hswap_iso : M.net_iso (M.splice N a b r1) (M.splice N b a r1)).
+      { exact (M.orientation_symmetric_swap N a b r1 Hos). }
+      assert (Hiso2' : M.net_iso (M.splice N b a r1) N2).
+      { rewrite <- Hbc, <- Had, <- Hr in Hiso2. exact Hiso2. }
+      assert (HN1N2 : M.net_iso N1 N2).
+      { exact (M.net_iso_trans N1 (M.splice N b a r1) N2
+                 (M.net_iso_trans N1 (M.splice N a b r1) (M.splice N b a r1)
+                   (M.net_iso_sym (M.splice N a b r1) N1 Hiso1 (M.splice_wf N a b r1 Hwf1 Hab1 Hf1))
+                   Hswap_iso)
+                 Hiso2'). }
+      refine (existT (fun P => step_star_iso N1 P * step_star_iso N2 P) N1 _).
+      refine (_, _).
+      { refine (existT (fun Q => step_star N1 Q * M.net_iso Q N1) N1 _).
+        refine (_, _).
+        { exact (step_star_refl N1). }
+        { exact (M.net_iso_refl N1 (M.step_pres_wf N N1 H1)). } }
+      { refine (existT (fun Q => step_star N2 Q * M.net_iso Q N1) N2 _).
+        refine (_, _).
+        { exact (step_star_refl N2). }
+        { exact (M.net_iso_sym N1 N2 HN1N2 (M.step_pres_wf N N1 H1)). } }
+    - (* disjoint: a<>c, a<>d, b<>c, b<>d *)
+      assert (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d).
+      { split; [ | split; [ | split; [ | ]]]. exact Hac'. exact Had'. exact Hbc'. exact Hbd'. }
+      assert (Hdisj2 : c <> a /\ c <> b /\ d <> a /\ d <> b).
+      { split; [ | split; [ | split; [ | ]]].
+        - intros Hca. apply Hac'. exact (eq_sym Hca).
+        - intros Hcb. apply Hbc'. exact (eq_sym Hcb).
+        - intros Hda. apply Had'. exact (eq_sym Hda).
+        - intros Hdb. apply Hbd'. exact (eq_sym Hdb). }
+      assert (HwfS1 : M.well_formed (M.splice N a b r1)).
+      { exact (M.splice_wf N a b r1 Hwf1 Hab1 Hf1). }
+      assert (HwfS2 : M.well_formed (M.splice N c d r2)).
+      { exact (M.splice_wf N c d r2 Hwf2 Hcd2 Hf2). }
+      assert (HapS1 : M.is_active_pair (M.splice N a b r1) c d).
+      { exact (M.splice_pres_pair N a b c d r1 Hwf1 Hab1 Hcd2 Hdisj). }
+      assert (HapS2 : M.is_active_pair (M.splice N c d r2) a b).
+      { exact (M.splice_pres_pair N c d a b r2 Hwf2 Hcd2 Hab1 Hdisj2). }
+      assert (HfS1 : M.fires (M.splice N a b r1) c d r2).
+      { exact (M.splice_pres_fires N a b c d r1 r2 Hwf1 Hab1 Hcd2 Hdisj Hf1 Hf2). }
+      assert (HfS2 : M.fires (M.splice N c d r2) a b r1).
+      { exact (M.splice_pres_fires N c d a b r2 r1 Hwf2 Hcd2 Hab1 Hdisj2 Hf2 Hf1). }
+      assert (HwfD1 : M.well_formed (M.splice (M.splice N a b r1) c d r2)).
+      { exact (M.splice_wf (M.splice N a b r1) c d r2 HwfS1 HapS1 HfS1). }
+      assert (HwfD2 : M.well_formed (M.splice (M.splice N c d r2) a b r1)).
+      { exact (M.splice_wf (M.splice N c d r2) a b r1 HwfS2 HapS2 HfS2). }
+      assert (Hst1 : M.step (M.splice N a b r1) (M.splice (M.splice N a b r1) c d r2)).
+      { exact (M.step_intro (M.splice N a b r1) (M.splice (M.splice N a b r1) c d r2) c d r2
+                 HwfS1 HapS1 HfS1 (M.net_iso_refl (M.splice (M.splice N a b r1) c d r2) HwfD1)). }
+      assert (Hst2 : M.step (M.splice N c d r2) (M.splice (M.splice N c d r2) a b r1)).
+      { exact (M.step_intro (M.splice N c d r2) (M.splice (M.splice N c d r2) a b r1) a b r1
+                 HwfS2 HapS2 HfS2 (M.net_iso_refl (M.splice (M.splice N c d r2) a b r1) HwfD2)). }
+      assert (Hcomm : M.net_iso (M.splice (M.splice N a b r1) c d r2)
+                                  (M.splice (M.splice N c d r2) a b r1)).
+      { exact (M.step_commuting N a b c d r1 r2 Hwf1 Hab1 Hcd2 Hdisj Hf1 Hf2). }
+      assert (HstN1 : M.step N1 (M.splice (M.splice N a b r1) c d r2)).
+      { exact (M.step_iso_compat_l (M.splice N a b r1) N1 (M.splice (M.splice N a b r1) c d r2)
+                 Hiso1 Hst1). }
+      assert (HstN2 : M.step N2 (M.splice (M.splice N c d r2) a b r1)).
+      { exact (M.step_iso_compat_l (M.splice N c d r2) N2 (M.splice (M.splice N c d r2) a b r1)
+                 Hiso2 Hst2). }
+      refine (existT (fun P => step_star_iso N1 P * step_star_iso N2 P)
+                     (M.splice (M.splice N a b r1) c d r2) _).
+      refine (_, _).
+      { refine (existT (fun Q => step_star N1 Q * M.net_iso Q (M.splice (M.splice N a b r1) c d r2))
+                       (M.splice (M.splice N a b r1) c d r2) _).
+        refine (_, _).
+        { exact (step_star_cons N1 (M.splice (M.splice N a b r1) c d r2)
+                          (M.splice (M.splice N a b r1) c d r2) HstN1 (step_star_refl _)). }
+        { exact (M.net_iso_refl (M.splice (M.splice N a b r1) c d r2) HwfD1). } }
+      { refine (existT (fun Q => step_star N2 Q * M.net_iso Q (M.splice (M.splice N a b r1) c d r2))
+                       (M.splice (M.splice N c d r2) a b r1) _).
+        refine (_, _).
+        { exact (step_star_cons N2 (M.splice (M.splice N c d r2) a b r1)
+                          (M.splice (M.splice N c d r2) a b r1) HstN2 (step_star_refl _)). }
+        { exact (M.net_iso_sym (M.splice (M.splice N a b r1) c d r2)
+                                (M.splice (M.splice N c d r2) a b r1) Hcomm HwfD1). } }
+  Qed.
 
   (** [confluence] — the full confluence (Church-Rosser): two nets reachable
       from [N] (up to isomorphism) have a common reduct (up to isomorphism).
