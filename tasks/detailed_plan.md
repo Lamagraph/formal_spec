@@ -736,49 +736,63 @@ a comment pointing to the #59 S4 deferral (the `sc_wl_block` defect).
   Confluence-scope decision above). Their statements are the interface versions
   of the (future) concrete theorems.
 
-### B.3: Assemble `ListNet.v` + re-point dependents
+### B.3: Assemble `ListNet.v` (the concrete instance)
 
-**Code:** new `src/INet/ListNet.v` — `Module ListNet : NetSig` (the concrete
-instance) + `Module ListMath := MakeMath ListNet.`.
-- **Instance fields:** `Net := Net A` (the concrete net), `id := nat`,
-  `port := port_ref`, `Rule := Rule A`, `well_formed := well_formed A Ar`,
-  `is_active_pair := is_active_pair A Ar`, `net_iso := net_iso A Ar`,
-  `splice := raw_splice A Ar`, `step := step A S`.
+> **DESIGN NOTE — scope reduced (2026-12-21).** Grep verified that **no module
+> outside `INet` uses the concrete math theorems** (`active_pairs_trichotomy`,
+> `step_commuting`, `raw_splice_iso_compat`, `step_iso_compat_*`,
+> `step_star_iso_*`, `pair_disjoint_full` — all "only INet"). So the
+> "re-point dependents" step is **unnecessary** (no dependents), and the
+> "delete concrete theorems" step is **deferred** (the concrete theorems are
+> concrete theorems, potentially used within `INet`; the duplication with the
+> abstract `MakeMath` theorems is acceptable — the concrete one is a concrete
+> theorem, the abstract one is the math theorem). B.3 is therefore just: create
+> the instance + `ListMath`, verify it checks.
+>
+> **The instance is a FUNCTOR over `A` and `S`** (not a bare module): the
+> concrete `step` is `Step.step A S` (requires a fixed `System A`), and the
+> concrete net is `Net A` (polymorphic in `A`). So `ListNet (A : Type)
+> (S : System A) : NetSig`, with `Ar := sys_arity S`.
+
+**Code:** new `src/INet/ListNet.v` — `Module ListNet (A : Type) (S : System A)
+: NetSig` (the concrete instance) + `Module ListMath (A : Type) (S : System A)
+:= MakeMath (ListNet A S).`.
+- **Instance fields:** `A := A`, `Ar := sys_arity S`, `Net := Net A`,
+  `id := nat`, `port := port_ref`, `Rule := Rule A`,
+  `well_formed := fun N => well_formed A Ar N`,
+  `is_active_pair := fun N a b => is_active_pair A Ar N a b`,
+  `net_iso := fun N1 N2 => net_iso A Ar N1 N2`,
+  `iso_map := fun N1 N2 Hiso x => ni_map Hiso x`,
+  `fires := fun N a b r => well_formed A Ar (ru_rhs r) /\ conn_valid Ar
+  (ru_lhs r) (ru_rhs r) (ru_conn r) /\ agent_label A N a = Some (fst (ru_lhs r))
+  /\ agent_label A N b = Some (snd (ru_lhs r))`,
+  `splice := fun N a b r => raw_splice A Ar N a b r`,
+  `step := fun N N' => Step.step A S N N'`.
 - **Law proofs:** each `NetSig` law is discharged by `exact`-ing the concrete
-  lemma (grounded in B.1): `pair_disjoint` by `Net.pair_disjoint`,
-  `splice_pres_*` by `SpliceProps.raw_splice_pres_*`, `step_preserves_pair` by
-  `SpliceProps.step_preserves_pair`, `splice_iso_compat` by
-  `Rewrite.raw_splice_iso_compat`, `step_commuting` by the
-  `Commutation.step_commuting` witness, `splice_wf` by
-  `SpliceProps.raw_splice_wf`, `step_pres_wf` by `Step.step_pres_wf`.
-- **Re-point dependents:** `Arch` and `Correctness` (and any other module that
-  used the concrete `Rewrite.*` math theorems) are re-pointed at `ListNet` /
-  `ListMath`. The concrete copies of the math theorems that are now in
-  `MakeMath` are **deleted** from the concrete modules (no duplication).
+  lemma (grounded in B.1), unpacking `fires`/`iso_map` as needed:
+  `pair_disjoint` by `Net.pair_disjoint`, `is_active_pair_sym` by
+  `Step.is_active_pair_sym`, `step_pres_wf` by `Step.step_pres_wf`,
+  `step_preserves_pair` by `SpliceProps.step_preserves_pair`,
+  `splice_pres_pair` by `SpliceProps.raw_splice_pres_pair`, `splice_wf` by
+  `SpliceProps.raw_splice_wf`, `step_commuting` by the
+  `Commutation.step_commuting` witness.
 
 **Tests:** `ListNet : NetSig` checks (every law discharged); `ListMath` is
 inhabited. Gate is `dune build` green.
 
 **Docs:** `ListNet.v` header (one concern: the concrete list instance of
-`NetSig` — assembles the split modules and discharges the laws).
+`NetSig` — assembles the split modules and discharges the laws). Note the
+`fires`/`iso_map` definitions and the functor shape.
 
 **Spec:**
 - `ListNet` depends on all the concrete modules (`Net`, `Agent`, `NetIso`,
-  `Freshen`, `Splice` (merged Rewire+Splice), `SpliceProps`, `Commutation`,
-  `Step`) + `NetSig`. It is the LEAF of the INet stack (nothing depends on it
-  except `Arch`/`Correctness`).
-- **No duplication:** after B.3, the math theorems (trichotomy, and the
-  Admitted diamond/confluence/nf_unique) live ONLY in `MakeMath` (via
-  `ListMath`). The concrete `Step.active_pairs_trichotomy` is either deleted
-  (replaced by `ListMath.active_pairs_trichotomy`) or kept as the `ListNet`
-  law proof (decide: prefer keeping it as the law proof, since `ListNet`
-  discharges the trichotomy law by `exact`-ing it — but then `MakeMath`'s
-  trichotomy is a SEPARATE proof over the interface, so there are two
-  trichotomies. Resolve: `MakeMath.active_pairs_trichotomy` is the interface
-  proof; `Step.active_pairs_trichotomy` is the concrete proof that `ListNet`
-  uses to discharge the law. They are different proofs of the same shape — this
-  is acceptable (the concrete one is a law proof, the abstract one is the math
-  theorem). Document this in the header.)
+  `Freshen`, `Splice`, `SpliceProps`, `Commutation`, `Step`) + `NetSig`. It is
+  the LEAF of the INet stack.
+- **No re-pointing / no deletion** (see the design note): no external module
+  uses the concrete math theorems, so there are no dependents to re-point, and
+  the concrete theorems are kept (the duplication with the abstract `MakeMath`
+  theorems is acceptable — the concrete one is a concrete theorem, the abstract
+  one is the math theorem).
 - `INet` still does not depend on `Arch` (verify the dependency direction).
 
 ### B.4: Docs + quality gate
