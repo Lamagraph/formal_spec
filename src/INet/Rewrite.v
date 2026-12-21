@@ -100,6 +100,8 @@ Qed.
 
 End Freshen.
 
+Section Rewire.
+
 (**************************************************************************)
 (** ** Connection lookup *)
 
@@ -511,6 +513,8 @@ Definition rewire_endpoint (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) 
 (** [rewire_link A Ar N a1 a2 r l] rewires both endpoints of the link [l]. *)
 Definition rewire_link (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) (l : port_ref * port_ref) : port_ref * port_ref :=
   (rewire_endpoint A Ar N a1 a2 r (fst l), rewire_endpoint A Ar N a1 a2 r (snd l)).
+
+End Rewire.
 
 (**************************************************************************)
 (** ** The raw splice *)
