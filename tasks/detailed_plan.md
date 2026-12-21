@@ -450,7 +450,7 @@ change is a red flag (STOP and report). The admits move with their host lemma.
 - The `net_iso` record shape is unchanged (4 fields: `ni_map`, `ni_agents`,
   `ni_inj` over `has_agent`, `ni_links`) — the #59 S2 form.
 
-### A2.2: Extract `Freshen.v`
+### A2.2: Extract `Freshen.v` [done] 0fad974
 
 **Code:** create `src/INet/Freshen.v` from the A1.1 `Section Freshen` block
 (`fresh_id`, `freshen_pr`, `port_ref_eqb`, `fresh_id_gt_max`,
@@ -461,8 +461,10 @@ change is a red flag (STOP and report). The admits move with their host lemma.
 
 **Docs:** `Freshen.v` header (one concern: fresh-id minting + its facts).
 
-**Spec:** `Freshen` depends on `Net` only. `port_ref_eqb` is a general helper;
-keep it here (it is used by the rewire/splice for port equality).
+**Spec:** `Freshen` depends on `Net` and `NetIso` (`max_agent_id` and
+`list_max_upper_bound` live in `NetIso`; the verbatim `fresh_id_notin_N`
+proof uses the latter). `port_ref_eqb` is a general helper; keep it here
+(it is used by the rewire/splice for port equality).
 
 ### A2.3: Extract the merged `Splice.v` (Rewire mechanism + Splice construction)
 
