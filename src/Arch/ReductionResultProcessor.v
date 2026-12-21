@@ -147,6 +147,39 @@ Module Type MemoryWriterSig (cfg : ProcessorParams).
   Parameter write : t -> nat -> cfg.D -> t.
 
   (**************************************************************************)
+  (** ** The clocked port (the per-cycle trajectory) *)
+
+  (** [step s r] advances the writer by **one cycle**: the next state after
+      consuming the write-port request [r] ([None] = no request this cycle).
+      It is the per-cycle transition of the **clocked** writer (the held-request
+      handshake: a request is held on the port across its latency cycles until
+      it completes). *)
+  Parameter step : t -> option (nat * cfg.D) -> t.
+
+  (** [write_out s r] is the **write acknowledgement** this cycle: [true] when
+      the in-flight write **completes**, [false] otherwise. A write requires no
+      response value, only an ack. *)
+  Parameter write_out : t -> option (nat * cfg.D) -> bool.
+
+  (** [in_flight s] is [true] iff a write request is **in flight** in the state
+      [s] (presented on the port and not yet completed). It is the quiescence
+      predicate: the driver consults it before presenting a new request. *)
+  Parameter in_flight : t -> bool.
+
+  (** [cycle_bound s r] is the **uniform bound** on the number of cycles to
+      complete the in-flight write request [r], computable from the state [s]
+      and the port input. *)
+  Parameter cycle_bound : t -> option (nat * cfg.D) -> nat.
+
+  (** **progress.** From any state [s] with a **write request** [Some (a, d)]
+      presented on the port, the write **completes** ([write_out = true]) within
+      [cycle_bound s (Some (a, d))] cycles. The request is **held** on the port
+      across the [n] cycles (the held-request handshake). *)
+  Parameter progress : forall (s : t) (a : nat) (d : cfg.D),
+    exists n, n <= cycle_bound s (Some (a, d)) /\
+      write_out (iter (fun s' => step s' (Some (a, d))) n s) (Some (a, d)) = true.
+
+  (**************************************************************************)
   (** ** The contract — the two laws *)
 
   (** **write_correct.** [write s a d] sets the address [a] to [d]: [mem (write

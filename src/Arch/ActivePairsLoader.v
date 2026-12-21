@@ -202,6 +202,39 @@ Module Type MemoryReaderSig (cfg : LoaderParams).
   Parameter read : t -> nat -> t * option (PreparedAgent cfg.A cfg.P).
 
   (**************************************************************************)
+  (** ** The clocked port (the per-cycle trajectory) *)
+
+  (** [step s r] advances the reader by **one cycle**: the next state after
+      consuming the read-port request [r] ([None] = no request this cycle).
+      It is the per-cycle transition of the **clocked** reader (the held-request
+      handshake: a request is held on the port across its latency cycles until
+      it completes). *)
+  Parameter step : t -> option nat -> t.
+
+  (** [read_out s r] is the **read response** this cycle: [Some pa] when the
+      in-flight read **completes** (returning the decoded agent), [None]
+      otherwise. *)
+  Parameter read_out : t -> option nat -> option (PreparedAgent cfg.A cfg.P).
+
+  (** [in_flight s] is [true] iff a read request is **in flight** in the state
+      [s] (presented on the port and not yet completed). It is the quiescence
+      predicate: the driver consults it before presenting a new request. *)
+  Parameter in_flight : t -> bool.
+
+  (** [cycle_bound s r] is the **uniform bound** on the number of cycles to
+      complete the in-flight read request [r], computable from the state [s]
+      and the port input. *)
+  Parameter cycle_bound : t -> option nat -> nat.
+
+  (** **progress.** From any state [s] with a **read request** [Some a]
+      presented on the port, the read **completes** ([read_out <> None]) within
+      [cycle_bound s (Some a)] cycles. The request is **held** on the port
+      across the [n] cycles (the held-request handshake). *)
+  Parameter progress : forall (s : t) (a : nat),
+    exists n, n <= cycle_bound s (Some a) /\
+      read_out (iter (fun s' => step s' (Some a)) n s) (Some a) <> None.
+
+  (**************************************************************************)
   (** ** The contract — the two laws *)
 
   (** **read_correct.** [read s a] returns [Some pa] **iff** the word at [a]
