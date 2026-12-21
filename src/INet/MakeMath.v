@@ -385,12 +385,25 @@ Module MakeMath (M : NetSig).
 
   (** [confluence] — the full confluence (Church-Rosser): two nets reachable
       from [N] (up to isomorphism) have a common reduct (up to isomorphism).
-      DEFERRED: the proof is a mutual/double induction on the two derivations
-      (the standard Church-Rosser argument from [diamond]), adapted to the
-      "up to isomorphism" setting. The helper lemmas ([step_star_iso_compat_
+      DEFERRED (S4): the proof is the standard Church-Rosser argument from
+      [diamond], adapted to the "up to isomorphism" setting. Its core is the
+      PEAK lemma ([step_star_peak]): one step + a star derivation from the
+      same source have a common reduct. A naive induction of the peak lemma on
+      the star derivation is CIRCULAR: in the [step_star_cons] case the
+      induction hypothesis demands a step [N'' -> N'] (from the star's
+      intermediate net [N''] to the single step's target [N']), but only the
+      two steps out of the original source ([N -> N'], [N -> N'']) are
+      available — the [diamond] yields a common reduct of [N'] and [N''] (a
+      [step_star_iso]), not a direct step [N'' -> N']. Equivalently, the
+      double induction on the two derivations stalls because after inducting on
+      one derivation its source diverges from the other's, and re-aligning them
+      is itself a confluence instance. The non-circular proof is the
+      parallel-moves / standardization argument (interleave the two derivations
+      using the commutation of disjoint pairs, with a well-founded "weight"
+      measure that decreases under the merge); it is the subject of the
+      concrete S4 development. The helper lemmas ([step_star_iso_compat_
       source], [step_star_iso_trans], [step_star_pres_wf], [star_iso_source])
-      are in place; the remaining work is the peak-lemma / double-induction
-      core. Stated over the interface so the fill-in is a single
+      are in place. Stated over the interface so the fill-in is a single
       representation-independent effort. *)
   Theorem confluence (N N1 N2 : M.Net) (Hwf : M.well_formed N)
       (H1 : step_star_iso N N1) (H2 : step_star_iso N N2) :
