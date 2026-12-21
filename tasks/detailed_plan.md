@@ -423,7 +423,7 @@ the block's items verbatim, add the `Require Import`s the block needs, add
 the module header. Items move **verbatim** (no statement changes) — a statement
 change is a red flag (STOP and report). The admits move with their host lemma.
 
-### A2.1: Split `Net.v` → `Net` + `NetIso`
+### A2.1: Split `Net.v` → `Net` + `NetIso` [done] f52f656
 
 **Code:** `src/INet/Net.v` (2196 lines) → keep the data model in `Net.v`; create
 `src/INet/NetIso.v` for the isomorphism.
