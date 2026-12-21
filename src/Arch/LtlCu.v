@@ -33,10 +33,7 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
-Require Import Stdlib.micromega.Lia.
 Require Import ClockDomain.
-Require Import Util.
-Require Import LamaGraph.Arch.Agent.
 Require Import Allocator.
 Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
@@ -44,13 +41,8 @@ Require Import Reducer.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
-Require Import Protocol.
-Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
-Require Import LamaGraph.INet.Agent.
 Require Import ComputeUnitProto.
-Require Import Core.
-Require Import Infra.
 Require Import MakeComputeUnit.
 Require Import Ltl.
 
