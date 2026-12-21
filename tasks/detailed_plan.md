@@ -700,7 +700,7 @@ lemma each law is lifted from, and note the `fires`/`iso_map` abstractions.
   `splice (splice N a b r1) c d r2` (the second splice reuses the original
   `c d` ids; `splice` handles freshening internally).
 
-### B.2: Build `MakeMath.v` (the math functor)
+### B.2: Build `MakeMath.v` (the math functor) [done] c3e5a00
 
 **Code:** new `src/INet/MakeMath.v` — `Module MakeMath (M : NetSig)` proving,
 using only the `M` laws (no lists, `Nat.eqb`, or `comm_map`):
@@ -726,9 +726,12 @@ a comment pointing to the #59 S4 deferral (the `sc_wl_block` defect).
   independent). If a proof step needs a list-specific fact, STOP and report
   Blocked (it indicates a law is missing from `NetSig`).
 - The trichotomy proof is the concrete `Step.active_pairs_trichotomy`
-  generalized: it consumes `M.pair_disjoint` + `M.splice_pres_pair` +
-  `M.step_preserves_pair`. Ground the concrete proof's structure via
-  `rocq_query` and replay it over `M`.
+  generalized: it consumes `M.pair_disjoint` + `M.is_active_pair_sym` + a
+  derived `pair_disjoint_full` (proved in MakeMath from `M.pair_disjoint` alone)
+  + `classic` (import `Stdlib.Logic.Classical`). It does NOT use
+  `splice_pres_pair`/`step_preserves_pair` (those are for the diamond, not the
+  trichotomy). Ground the concrete proof's structure via `rocq_query` and
+  replay it over `M`.
 - The three `Admitted` theorems are the user-approved deferral (see the
   Confluence-scope decision above). Their statements are the interface versions
   of the (future) concrete theorems.
