@@ -57,6 +57,7 @@ Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
 Require Import Rtl.
 Require Import LamaGraph.Arch.Util.
+Require Import LamaGraph.Arch.Tactics.
 
 (* [Stdlib.Arith.PeanoNat] opens [nat_scope], and [Stdlib.micromega.Lia] opens
    [Z_scope]. We reopen [nat_scope] explicitly, *after* the imports, so that the
@@ -677,7 +678,7 @@ Proof.
   - apply (proj1 (Nat.eqb_eq _ _)) in Hb.
     subst b.
     rewrite Nat.add_0_r.
-    assert (Heq : (a =? a) = true). { apply (proj2 (Nat.eqb_eq _ _)). reflexivity. }
+    decide_eqb a a Heq.
     rewrite Heq.
     reflexivity.
   - assert (Hne0 : b <> 0).
@@ -779,7 +780,7 @@ Lemma tx_exp_st_idle_after (ch : Channel) (size v k : nat) :
   k > data_cycles size (ch_width ch) -> tx_exp_st ch size v (S k) = mkTxState txs_idle 0 0 0.
 Proof.
   intros Hgt.
-  unfold tx_exp_st. simpl.
+  reduce_def tx_exp_st.
   assert (Hk0 : (k =? 0) = false).
   { destruct (k =? 0) eqn:H.
     + apply (proj1 (Nat.eqb_eq _ _)) in H.

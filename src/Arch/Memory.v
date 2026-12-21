@@ -51,6 +51,7 @@ Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Lists.List.
 Require Import Bram.
 Require Import LamaGraph.Arch.Util.
+Require Import LamaGraph.Arch.Tactics.
 Require Import Agent.
 
 (* Re-export the agent-encoding types so that modules that [Require Import
@@ -2803,8 +2804,7 @@ Proof.
          (if any) followed by [rest]. *)
       simpl in H.
       rewrite Hleb in H.
-      pose proof (f_equal fst H) as Hopt.
-      pose proof (f_equal snd H) as Hnf.
+      pair_proj_eq H Hopt Hnf.
       inversion Hopt.
       subst s0.
       simpl in Hnf.
@@ -2893,8 +2893,7 @@ Proof.
       { (* [res = Some p] ([destruct] yields the [Some] arm first here). *)
         destruct p as [s1 r1].
         simpl in H.
-        pose proof (f_equal fst H) as Hopt.
-        pose proof (f_equal snd H) as Hnf.
+        pair_proj_eq H Hopt Hnf.
         inversion Hopt.
         subst s1 r1.
         simpl in Hnf.
@@ -3248,8 +3247,7 @@ Proof.
         pose proof (list_remove_In Q t x Hx') as Hxt.
         pose proof (in_map f t x Hxt) as Hxtm.
         pose proof (Hhead (fst (f x)) (snd (f x)) Hxtm) as Hdisj.
-        pose proof (f_equal fst Hfeq) as Hfs.
-        pose proof (f_equal snd Hfeq) as Hls.
+        pair_proj_eq Hfeq Hfs Hls.
         rewrite Hfs, Hls in Hdisj.
         exact Hdisj. }
       { exact (IH Htail). } } }
@@ -6184,8 +6182,7 @@ Proof.
     assert (Hcan : wire_entry_canonical P e).
     { apply (proj1 Hwf). assumption. }
     pose proof (proj1 Hcan) as Hlt.
-    pose proof (f_equal fst Heq) as Ha.
-    pose proof (f_equal snd Heq) as Hb.
+    pair_proj_eq Heq Ha Hb.
     simpl in Ha, Hb.
     rewrite Ha, Hb in Hlt.
     exact Hlt. }

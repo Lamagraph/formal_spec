@@ -1,18 +1,142 @@
-(***
-  Shared lemmas for the Arch layer.
+(**
+  Ltac2 references:
+  - API: https://rocq-prover.org/doc/V9.0.0/corelib/Ltac2.Ltac2.html
+  - Tutorial (programming + proof-state manipulation):
+    https://github.com/yiyunliu/ltac2-tutorial
 
-  Home for the recurring *mechanical* proof facts in [MakeComputeUnit]
-  (task #68, partially applied via #71). Stdlib + [LamaGraph.Arch.Util] only;
-  layering-correct (required BY [MakeComputeUnit], never the reverse).
+  Shared lemmas and custom tactics for the Arch layer.
 
-  NOTE: the planned Ltac2 custom tactics ([reduce_def] / [decide_eqb] /
-  [pair_proj_eq] / [pq_unfold]) are deferred — the [Ltac2] library is not
-  wired into the dune build (the [rocq.theory] stanza has no [depends] field,
-  and the legacy [Tactic] keyword is removed in Rocq 9.3). Wiring [Ltac2]
-  into dune is a separate follow-up; this module ships the shared [iter_comm]
-  lemma now (it was re-proved inline >=3 times in [MakeComputeUnit]).
+  Home for the recurring *mechanical* proof facts and the Ltac2 custom
+  tactics that remove boilerplate in the hot modules ([Memory],
+  [ComputeUnitProto], [Channel]) — task #68. Stdlib + [LamaGraph.Arch.Util]
+  only; layering-correct (required BY the hot modules, never the reverse).
+
+  The three shipped tactics (usable in proofs via their notations):
+  - [reduce_def c]         — unfold the constant [c] in the conclusion and simplify.
+  - [decide_eqb a b H]     — assert [H : Nat.eqb a b = true] (for convertible [a b]).
+  - [pair_proj_eq h Hf Hs] — from [h : (a, b) = (c, d)], add [Hf : a = c] and
+                             [Hs : b = d] as fresh hypotheses.
+
+  [pq_unfold] (the fourth candidate) is not shipped: targeting a single
+  [S k] occurrence of a [PQ] trajectory requires [Std.change] with a
+  [pattern], which is an opaque primitive type not constructible from a
+  [constr] in the raw Ltac2 API. See docs/rocq-cheatsheet.md §(e).
+
+  Cross-module design (the key subtlety, discovered while building these):
+  Ltac2 tactics are NOT visible from a proof that runs in the default
+  (Ltac1) proof mode, and [Ltac2 Notation]s do not export out of a module.
+  Switching a whole hot module to [Set Default Proof Mode "Ltac2"] breaks
+  existing Ltac1 proofs (e.g. [unfold] on a local [set] binding). So each
+  tactic is split in two:
+  - a **non-[Local] [Ltac2]** implementation ([*_impl]) holding the real
+    logic; and
+  - a thin **Ltac1 [Tactic Notation]** bridge (the exported, user-facing
+    name) that invokes the [*_impl] through the [ltac2:(…)] quotation,
+    converting the captured arguments with [Ltac1.to_constr] /
+    [Ltac1.to_ident]. The [Tactic Notation] exports across modules (via the
+    [ltac.notations] import category) and runs in the caller's Ltac1 proof
+    mode, so hot modules can use the tactics with no proof-mode change.
+
+  Implementation notes (Ltac2 pitfalls discovered while building these):
+  - A tactic body with a parameter list may be an application; a body with
+    NO parameter list must be a "syntactical value". Never wrap the body in
+    [fun () => …] — that stores an uninvoked thunk (the "should have type
+    unit but has type unit -> unit" warning) and the tactic silently does
+    nothing.
+  - Sum-type constructors are space-separated: [Std.AssertValue hf proof],
+    not [Std.AssertValue (hf, proof)].
+  - [Std.pose] does not type-check its argument, so a term built with
+    [Constr.Unsafe.make] keeps unresolved evars; [Std.assert] does type-check
+    and resolves them. [pair_proj_eq] therefore delegates the [f_equal]
+    decomposition to Ltac1 via the [ltac1:(…)] quotation (which performs full
+    type inference) and then [Std.rename]s the fixed intermediate names to
+    the caller-chosen ones.
+  - In a [Tactic Notation] the entry type precedes the hole: [constr(c)],
+    [ident(h)] — NOT [c(constr)].
+  - The [ltac2:(x1 … xn |- tac)] quotation binds [x1 … xn] as
+    [Ltac2.Ltac1.t] values and yields an Ltac1 function of arity [n]; apply
+    it to the captured arguments. Convert with [Ltac1.to_constr] /
+    [Ltac1.to_ident] (wrapped in [Option.get]) to feed the [*_impl].
 ***)
+Require Import Ltac2.Ltac2.
+From Stdlib Require Import Arith.
 Require Import LamaGraph.Arch.Util.
+
+(* ------------------------------------------------------------------ *)
+(* Clause helpers.                                                    *)
+(* ------------------------------------------------------------------ *)
+Ltac2 concl : Std.clause :=
+  { Std.on_hyps := None; Std.on_concl := Std.AllOccurrences }.
+
+(* ------------------------------------------------------------------ *)
+(* reduce_def c : unfold the constant [c] in the conclusion, then     *)
+(* simplify. Replaces the recurring [unfold X. simpl.] /              *)
+(* [cbv beta iota zeta] boilerplate.                                  *)
+(* ------------------------------------------------------------------ *)
+Ltac2 reduce_def_impl (c : constr) :=
+  match Constr.Unsafe.kind c with
+  | Constr.Unsafe.Constant k _ =>
+      Std.unfold [(Std.ConstRef k, Std.AllOccurrences)] concl;
+      Std.simpl RedFlags.all None concl
+  | _ => Control.assert_true false
+  end.
+Tactic Notation "reduce_def" constr(c) :=
+  let f := ltac2:(cc |- reduce_def_impl (Option.get (Ltac1.to_constr cc))) in
+  f c.
+
+(* ------------------------------------------------------------------ *)
+(* decide_eqb a b H : assert [H : Nat.eqb a b = true] when [a] and    *)
+(* [b] are convertible (the [Nat.eqb X X] pattern). Replaces the      *)
+(* recurring                                                          *)
+(* [assert (H : Nat.eqb a b = true) by (apply (proj2 (Nat.eqb_eq _ _)); *)
+(* reflexivity)] boilerplate.                                         *)
+(* ------------------------------------------------------------------ *)
+Ltac2 decide_eqb_impl (a : constr) (b : constr) (nm : ident) :=
+  let ty :=
+    Constr.Unsafe.make
+      (Constr.Unsafe.App '(eq)
+        [|Constr.Unsafe.make (Constr.Unsafe.App '(Nat.eqb) [|a; b|]);
+          '(true)|]) in
+  let ptac := fun () =>
+      Std.apply false false
+        [fun () =>
+           (Constr.Unsafe.make
+              (Constr.Unsafe.App '(Nat.eqb_refl) [|a|]),
+            Std.NoBindings)] None in
+  Std.assert
+    (Std.AssertType (Some (Std.IntroNaming (Std.IntroIdentifier nm)))
+       ty (Some ptac)).
+Tactic Notation "decide_eqb" constr(a) constr(b) ident(nm) :=
+  let f := ltac2:(aa bb nn |- decide_eqb_impl
+      (Option.get (Ltac1.to_constr aa))
+      (Option.get (Ltac1.to_constr bb))
+      (Option.get (Ltac1.to_ident nn))) in
+  f a b nm.
+
+(* ------------------------------------------------------------------ *)
+(* pair_proj_eq h Hf Hs : from [h : (a, b) = (c, d)], add             *)
+(* [Hf : a = c] and [Hs : b = d] as fresh hypotheses. Replaces the    *)
+(* recurring                                                          *)
+(* [pose proof (f_equal fst h) as Hf.  pose proof (f_equal snd h) as Hs.] *)
+(* boilerplate. The decomposition runs in Ltac1 (full type inference  *)
+(* for [f_equal]); the fixed intermediate names [Hppf]/[Hpps] are     *)
+(* renamed to the caller-chosen [Hf]/[Hs].                            *)
+(* ------------------------------------------------------------------ *)
+Ltac2 pair_proj_eq_impl (h : ident) (hf : ident) (hs : ident) :=
+  ltac1:(h |- pose proof (f_equal fst h) as Hppf;
+         pose proof (f_equal snd h) as Hpps) (Ltac1.of_ident h);
+  let p1 := Ident.of_string "Hppf" in
+  let p2 := Ident.of_string "Hpps" in
+  match (p1, p2) with
+  | (Some q1, Some q2) => Std.rename [(q1, hf); (q2, hs)]
+  | _ => ()
+  end.
+Tactic Notation "pair_proj_eq" ident(h) ident(hf) ident(hs) :=
+  let f := ltac2:(hh hf hs |- pair_proj_eq_impl
+      (Option.get (Ltac1.to_ident hh))
+      (Option.get (Ltac1.to_ident hf))
+      (Option.get (Ltac1.to_ident hs))) in
+  f h hf hs.
 
 (* ------------------------------------------------------------------ *)
 (* The shared iter_comm lemma (was re-proved inline >=3 times).       *)
@@ -23,15 +147,8 @@ Proof.
   revert a. induction k; intros a; cbn; auto.
 Qed.
 
-(* ------------------------------------------------------------------ *)
-(* Self-test: exercise iter_comm so the build verifies it works.      *)
-(* ------------------------------------------------------------------ *)
-Section SelfTest.
-Variable (n : nat).
-Lemma t_iter_comm :
-  iter (fun x : nat => x + 1) n ((fun x : nat => x + 1) n)
-    = (fun x : nat => x + 1) (iter (fun x : nat => x + 1) n n).
-Proof.
-  exact (iter_comm (fun x : nat => x + 1) n n).
-Qed.
-End SelfTest.
+(* NOTE: the self-tests live in [TacticsSelfTest.v] (a separate module).
+   A [Tactic Notation] whose body invokes an [ltac2:(…)] quotation is not
+   usable from the *same* file in which it is defined (a parser-registration
+   quirk), but is fully available to modules that [Require Import] this one —
+   which is exactly how the hot modules consume these tactics. *)
