@@ -117,8 +117,10 @@ depends on `Arch`.
 | A2.6 | A2 | Extract `Step.v` (first — Commutation depends on it) | build green |
 | A2.7 | A2 | Extract `Commutation.v` + collapse `Rewrite.v` | build green |
 | B.1 | B | Extract `NetSig.v` (the interface) | build green |
+| B.1b | B | Finalize `NetSig` interface (confluence-support axioms) | build green |
 | B.2 | B | Build `MakeMath.v` (the math functor) | build green |
-| B.3 | B | Assemble `ListNet.v` + re-point dependents | build green |
+| B.2b | B | Prove the 3 confluence theorems in `MakeMath.v` | build green |
+| B.3 | B | Assemble `ListNet.v` (the concrete instance) | build green |
 | B.4 | B | Docs + quality gate | build + rocqchk + doc green |
 
 > **Ordering constraint.** A2 extractions must follow the dependency order
@@ -706,15 +708,17 @@ lemma each law is lifted from, and note the `fires`/`iso_map` abstractions.
 using only the `M` laws (no lists, `Nat.eqb`, or `comm_map`):
 - `active_pairs_trichotomy` — **PROVED** over the interface (the concrete proof
   is `Step.active_pairs_trichotomy`, 10924; generalize it over `M`).
-- `diamond` — **STATED, `Admitted`** (the one-step diamond:
+- `diamond` — **STATED** (the one-step diamond:
   `forall N N1 N2, step N N1 -> step N N2 -> { M : Net & step_star_iso N1 M *
   step_star_iso N2 M }`, with `step`/`step_star_iso`/`net_iso` the interface
-  versions). Carries the #59 S4 deferral.
-- `confluence` — **STATED, `Admitted`** (the full confluence, from `diamond`).
-- `nf_unique` — **STATED, `Admitted`** (unique normal forms, from `confluence`).
+  versions). **PROVED in B.2b** (was `Admitted`, the #59 S4 deferral).
+- `confluence` — **STATED** (the full confluence, from `diamond`).
+  **PROVED in B.2b.**
+- `nf_unique` — **STATED** (unique normal forms, from `confluence`).
+  **PROVED in B.2b.**
 
-**Tests:** the trichotomy proof checks; the three `Admitted` theorems are
-declared. Gate is `dune build` green.
+**Tests:** the trichotomy proof checks; the three confluence theorems are
+declared here and **proved in B.2b**. Gate is `dune build` green.
 
 **Docs:** `MakeMath.v` header (one concern: the representation-independent math
 core — proved once over the interface). Mark the three `Admitted` theorems with
@@ -736,6 +740,56 @@ a comment pointing to the #59 S4 deferral (the `sc_wl_block` defect).
   Confluence-scope decision above). Their statements are the interface versions
   of the (future) concrete theorems.
 
+### B.2b: Prove the 3 confluence theorems in `MakeMath.v`
+
+> **NEW (2026-12-21).** The three confluence theorems that B.2 left `Admitted`
+> (the user-approved #59 S4 deferral) are now **proved** over the `NetSig`
+> interface. This is the pure-math core of the task: it works ONLY over the
+> `M : NetSig` interface (no lists, `Nat.eqb`, `comm_map`, or concrete INet
+> modules). It is INDEPENDENT of B.3 (the concrete instance) — it needs only
+> the finalized interface (B.1b).
+
+**Code:** `src/INet/MakeMath.v` — replace each `Admitted.` on `diamond`,
+`confluence`, `nf_unique` with a real proof. The interface (B.1b) supplies the
+principles the proofs need: `step_decomp` (destruct a step to get the fired
+rule + pair + iso witness), `step_intro` (build a step from a firing splice),
+`step_iso_compat_l` (transfer a step across a source iso), `net_iso_refl`/
+`sym`/`trans` (iso is an equivalence), `fires_deterministic` (the fired rule is
+unique per physical pair), `fires_swapped_symmetric` + `orientation_symmetric_
+swap` (the swapped-orientation subcase), `splice_pres_fires` (a disjoint pair
+still fires after a splice).
+
+**Proof structure** (mirror the concrete confluence argument):
+- **`diamond`**: `step_decomp` both steps → `(r1, a, b)` and `(r2, c, d)`.
+  `active_pairs_trichotomy` on `(a,b)` / `(c,d)`:
+  - *same pair* (`a=c /\ b=d`): `fires_deterministic` ⇒ `r1 = r2`; the two
+    splices are the same up to the iso witnesses (close with `net_iso_trans` +
+    the two `step_decomp` isos).
+  - *swapped pair* (`a=d /\ b=c`): `fires_deterministic` ⇒ `r1 = r2`;
+    `fires_swapped_symmetric` ⇒ `orientation_symmetric r1`;
+    `orientation_symmetric_swap` ⇒ the two splices are isomorphic.
+  - *disjoint*: `splice_pres_fires` + `step_intro` build the second step of each
+    double-splice; `step_commuting` ⇒ the two double-splices are isomorphic.
+  Conclude `{ P & step_star_iso N1 P * step_star_iso N2 P }` (take `P` = the
+  common double-splice representative).
+- **`confluence`**: from `diamond`, by induction on the two `step_star`
+  sequences (the standard confluence-from-diamond / Tait argument).
+- **`nf_unique`**: from `confluence` + `is_normal_form` (two normal forms
+  reachable from `N` are isomorphic).
+
+**Tests:** the three theorems are `Qed`. Gate is `dune build` green.
+
+**Spec:**
+- **Pure math only**: the proofs use ONLY `M.*` interface components + the
+  local `step_star`/`step_star_iso`/`is_normal_form` definitions. NO lists,
+  `Nat.eqb`, `comm_map`, or concrete INet modules. If a proof step needs a
+  list-specific fact, STOP and report Blocked (a law is missing from `NetSig`).
+- **The interface is FIXED** (B.1b). Do NOT edit `NetSig.v`. If a theorem
+  cannot be proved because the interface is insufficient, STOP and report
+  Blocked with the exact theorem + the missing principle — do NOT weaken a
+  theorem's statement.
+- Do NOT touch `ListNet.v` (B.3 owns it).
+
 ### B.3: Assemble `ListNet.v` (the concrete instance)
 
 > **DESIGN NOTE — scope reduced (2026-12-21).** Grep verified that **no module
@@ -749,33 +803,50 @@ a comment pointing to the #59 S4 deferral (the `sc_wl_block` defect).
 > theorem, the abstract one is the math theorem). B.3 is therefore just: create
 > the instance + `ListMath`, verify it checks.
 >
-> **The instance is a FUNCTOR over `A` and `S`** (not a bare module): the
-> concrete `step` is `Step.step A S` (requires a fixed `System A`), and the
-> concrete net is `Net A` (polymorphic in `A`). So `ListNet (A : Type)
-> (S : System A) : NetSig`, with `Ar := sys_arity S`.
+> **The instance is a FUNCTOR over a PARAMETER MODULE** packaging `(A, S)`:
+> Coq modules cannot be parameterized by values (`Module ListNet (A : Type)
+> (S : System A)` is ill-formed — `Type` / `System A` are not module types) and
+> cannot live in a Section. So we package the concrete parameters in a module
+> `NetParam` (`Parameter A : Type; Parameter S : System A`) and make `ListNet`
+> a functor over it: `Module ListNet (P : NetParam) : NetSig`, with
+> `Ar := sys_arity P.S`. `System` is a `Record` (Agent.v), so it packages
+> cleanly as a module parameter.
 
-**Code:** new `src/INet/ListNet.v` — `Module ListNet (A : Type) (S : System A)
-: NetSig` (the concrete instance) + `Module ListMath (A : Type) (S : System A)
-:= MakeMath (ListNet A S).`.
-- **Instance fields:** `A := A`, `Ar := sys_arity S`, `Net := Net A`,
-  `id := nat`, `port := port_ref`, `Rule := Rule A`,
-  `well_formed := fun N => well_formed A Ar N`,
-  `is_active_pair := fun N a b => is_active_pair A Ar N a b`,
-  `net_iso := fun N1 N2 => net_iso A Ar N1 N2`,
+**Code:** new `src/INet/ListNet.v` — `Module Type NetParam` (packaging
+`A : Type` + `S : System A`) + `Module ListNet (P : NetParam) : NetSig` (the
+concrete instance) + `Module ListMath (P : NetParam) := MakeMath (ListNet P).`.
+- **Instance fields:** `A := P.A`, `Ar := sys_arity P.S`, `Net := Net P.A`,
+  `id := nat`, `port := port_ref`, `Rule := Rule P.A`,
+  `well_formed := fun N => well_formed P.A Ar N`,
+  `is_active_pair := fun N a b => is_active_pair P.A Ar N a b`,
+  `net_iso := fun N1 N2 => net_iso P.A Ar N1 N2`,
   `iso_map := fun N1 N2 Hiso x => ni_map Hiso x`,
-  `fires := fun N a b r => well_formed A Ar (ru_rhs r) /\ conn_valid Ar
-  (ru_lhs r) (ru_rhs r) (ru_conn r) /\ agent_label A N a = Some (fst (ru_lhs r))
-  /\ agent_label A N b = Some (snd (ru_lhs r))`,
-  `splice := fun N a b r => raw_splice A Ar N a b r`,
-  `step := fun N N' => Step.step A S N N'`.
+  `fires := fun N a b r => well_formed P.A Ar (ru_rhs r) /\ conn_valid Ar
+  (ru_lhs r) (ru_rhs r) (ru_conn r) /\ agent_label P.A N a = Some (fst (ru_lhs r))
+  /\ agent_label P.A N b = Some (snd (ru_lhs r))`,
+  `splice := fun N a b r => raw_splice P.A Ar N a b r`,
+  `step := fun N N' => Step.step P.A P.S N N'`.
 - **Law proofs:** each `NetSig` law is discharged by `exact`-ing the concrete
   lemma (grounded in B.1), unpacking `fires`/`iso_map` as needed:
-  `pair_disjoint` by `Net.pair_disjoint`, `is_active_pair_sym` by
-  `Step.is_active_pair_sym`, `step_pres_wf` by `Step.step_pres_wf`,
-  `step_preserves_pair` by `SpliceProps.step_preserves_pair`,
-  `splice_pres_pair` by `SpliceProps.raw_splice_pres_pair`, `splice_wf` by
-  `SpliceProps.raw_splice_wf`, `step_commuting` by the
-  `Commutation.step_commuting` witness.
+  - *Original 7:* `pair_disjoint` by `Net.pair_disjoint`, `is_active_pair_sym`
+    by `Step.is_active_pair_sym`, `step_pres_wf` by `Step.step_pres_wf`,
+    `step_preserves_pair` by `SpliceProps.step_preserves_pair`,
+    `splice_pres_pair` by `SpliceProps.raw_splice_pres_pair`, `splice_wf` by
+    `SpliceProps.raw_splice_wf`, `step_commuting` by the
+    `Commutation.step_commuting` witness.
+  - *Confluence-support 9 (B.1b):* `net_iso_refl`/`sym`/`trans` by
+    `NetIso.net_iso_reflexive`/`symmetric`/`transitive`; `step_intro` by
+    `Step.step_intro`; `step_iso_compat_l` by `Rewrite.step_iso_compat_l`;
+    `step_decomp` by destructing the concrete `Step.step` and reconstructing;
+    `fires_deterministic` from `sys_rules` being a function of the pair's
+    labels (symmetric in the pair); `fires_swapped_symmetric` (a rule firing at
+    both orientations has a symmetric LHS); `orientation_symmetric_swap`
+    (splicing a symmetric-LHS rule at `(a,b)` ≅ at `(b,a)`); `splice_pres_fires`
+    (a disjoint pair still fires after a splice).
+- **`orientation_symmetric`** is the REAL condition (not a placeholder):
+  `fun r => fst (ru_lhs r) = snd (ru_lhs r)`. The confluence theorems (B.2b)
+  use it via `fires_swapped_symmetric` + `orientation_symmetric_swap`, so the
+  instance must define it concretely and discharge those two axioms.
 
 **Tests:** `ListNet : NetSig` checks (every law discharged); `ListMath` is
 inhabited. Gate is `dune build` green.
@@ -806,8 +877,10 @@ inhabited. Gate is `dune build` green.
 - `docs/design.md`: record the decision (the three-layer design, the
   representation-independent math layer) and the new module layout (replace the
   old `Agent.v`/`Net.v`/`Rewrite.v` layout in the "Target module layout" section
-  with the adapted 12-module layout). Note the confluence-scope decision
-  (the three `Admitted` theorems in `MakeMath`, deferred to #59 S4).
+  with the adapted 12-module layout). Note that the three confluence theorems
+  (diamond/confluence/nf_unique) are now **proved** over the interface (B.2b),
+  and that `ListNet` is a functor over a parameter module (Coq modules cannot
+  take value parameters).
 - Module headers: verify every split module's header states its single concern
   and cross-references its dependencies (the `documentation` skill).
 - `docs/design.md` "INet encoding (task #9)": note the model is wire-free (wires
@@ -830,12 +903,20 @@ inhabited. Gate is `dune build` green.
   (`rocq_start`/`rocq_check`/`rocq_step_multi`/`rocq_query`/`rocq_toc`/
   `rocq_assumptions`). `dune build` is the final gate, never a debugger. Run
   `rocq_health` once per session before `.v` work. See the `proving` skill.
-- **This is a REFACTOR, not a proof task.** A1/A2 are pure reorganization /
+- **This is a REFACTOR + a proof task.** A1/A2 are pure reorganization /
   extraction — items move **verbatim**, no statement changes. A statement change
-  is a red flag (STOP and report). B.1 is a module type (no proofs); B.2 proves
-  the trichotomy over the interface (the one real proof in #69) and states the
-  three confluence theorems `Admitted`; B.3 discharges the laws by `exact`-ing
-  the concrete lemmas.
+  is a red flag (STOP and report). B.1 is a module type (no proofs); B.1b
+  finalizes the interface (adds the 9 confluence-support axioms, `bfaa8af`);
+  B.2 proves the trichotomy over the interface and states the three confluence
+  theorems; **B.2b PROVES the three confluence theorems** (diamond/confluence/
+  nf_unique) over the interface — the real proof content of #69; B.3 discharges
+  all 16 interface laws (7 original + 9 confluence-support) by `exact`-ing the
+  concrete lemmas, with `orientation_symmetric := fun r => fst (ru_lhs r) = snd
+  (ru_lhs r)`.
+- **State (2026-12-21):** interface finalized (`bfaa8af`); the concrete
+  `ListNet.v` body (the 7 original law discharges) is salvaged at
+  `/tmp/opencode/ListNet.v.body_reference` for B.3 to reuse; the 3 confluence
+  theorems are still `Admitted` in `MakeMath.v` (B.2b proves them).
 - **The admits move with their host lemma.** The 5 `Admitted.` + 13 `admit.` in
   `Rewrite.v` (the deferred #59 S4 work) are never touched; they end up in
   `Rewrite.v` (the RawSpliceIso WIP module) after A2.7. Do NOT remove or weaken
