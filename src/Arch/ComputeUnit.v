@@ -27,8 +27,8 @@
  *
  * **Layering.** [ComputeUnit] sits in the **[Arch] layer**, above the part Sigs
  * it is parameterized by. It [Require Import]s the six part Sigs + the two
- * seams + [LamaGraph.INet.Net] / [LamaGraph.INet.Rewrite] (for [Net A] /
- * [Rewrite.step A S] in the one-step soundness law) + [Util] (for [iter]) +
+ * seams + [LamaGraph.INet.Net] / [LamaGraph.INet.Step] (for [Net A] /
+ * [Step.step A S] in the one-step soundness law) + [Util] (for [iter]) +
  * Rocq Stdlib. **Arch→INet is a valid downward dependency** (the dependency
  * direction is acyclic and points downward: [Basics] ← [INet] ← [Arch]); the
  * one-step soundness law is a **correctness law** relating the concrete unit to
@@ -58,7 +58,7 @@ Require Import Reducer.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import LamaGraph.INet.Net.
-Require Import LamaGraph.INet.Rewrite.
+Require Import LamaGraph.INet.Step.
 
 Open Scope nat_scope.
 
@@ -248,9 +248,9 @@ Module Type ComputeUnitSig
       **representing** [N] with a **reducible pair**, after **one completed
       reduction** (to [s']) the new state represents [N'] with [N → N'] one
       **abstract** step ([N'] isomorphic to [raw_splice N a1 a2 r] —
-      encapsulated by the [Rewrite.step] relation). This is the global
+      encapsulated by the [Step.step] relation). This is the global
       soundness law DECIDE-R7 deferred to "where the composition is built". The
-      abstract one-step relation is qualified as [Rewrite.step] to avoid
+      abstract one-step relation is qualified as [Step.step] to avoid
       shadowing by the module type's concrete [Parameter step : t -> t]. It is a
       **guardrail**: the composition (#57) discharges it black-box from the part
       contracts, so it transfers to any conforming part. A [Parameter] every
@@ -258,7 +258,7 @@ Module Type ComputeUnitSig
   Parameter one_step_soundness : forall (s s' : t) (N : Net reducer_cfg.A),
     rep_inv s N -> has_reducible_pair s -> completed_reduction s s' ->
     exists (N' : Net reducer_cfg.A)
-      (w : Rewrite.step reducer_cfg.A reducer_cfg.S N N'), rep_inv s' N'.
+      (w : Step.step reducer_cfg.A reducer_cfg.S N N'), rep_inv s' N'.
 
   (** **inv_preservation.** The **representation invariant** is preserved by
       **every** concrete [step] (including error paths): if [s] represents [N],
