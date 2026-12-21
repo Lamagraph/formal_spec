@@ -65,7 +65,7 @@ Each subtask is an atomic increment that compiles under `dune build` (zero
 (`src/Arch/Ltl.v`, `src/Arch/LtlPoC.v`) are currently **uncommitted** in the
 worktree; S1 lands them.
 
-### S1 — Land the PoC foundation (Ltl.v + LtlPoC.v) `[ ]`
+### S1 — Land the PoC foundation (Ltl.v + LtlPoC.v) `[done]` 62f10b2
 
 **Code:** Commit the two PoC files as-is: `src/Arch/Ltl.v` (the operator + law
 layer: `trace`, `trace_of_step`, `Next`/`Always`/`Eventually`/`BAlways`/`BEven`/
@@ -86,7 +86,7 @@ layer: `trace`, `trace_of_step`, `Next`/`Always`/`Eventually`/`BAlways`/`BEven`/
 - Pre-commit: confirm `dune build` exit 0 and `dune build @doc` exit 0.
 - This clears the uncommitted PoC work (bounded-uncommitted-work rule).
 
-### S2 — Extend the Ltl law set (induction-friendly laws) `[ ]`
+### S2 — Extend the Ltl law set (induction-friendly laws) `[done]` 3378ef2
 
 **Code:** Add four laws to `src/Arch/Ltl.v` (after `BAlways_conj`), each with a
 rocqdoc comment. All four are **verified** (rocq-mcp, this planning session):
@@ -160,7 +160,7 @@ Qed.
   `Stdlib.Arith.PeanoNat` (no new import needed — confirm with `Locate`).
 - Commit `feat(77-S2): extend the Ltl law set (induction-friendly laws)`.
 
-### S3 — Rename LtlPoC → LtlCu + clean up the header `[ ]`
+### S3 — Rename LtlPoC → LtlCu + clean up the header `[done]` 73130ae (+95ee9a6 import cleanup)
 
 **Code:** Rename `src/Arch/LtlPoC.v` → `src/Arch/LtlCu.v` (`git mv`), rename the
 module `MakeLtlPoC` → `MakeLtlCu`, and rewrite the module header to drop the
