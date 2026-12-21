@@ -135,7 +135,7 @@ defined (dependency order: Freshen → Rewire → Splice → SpliceProps → Ste
 Commutation → RawSpliceIso). The admits move with their host lemma and are never
 touched.
 
-### A1.1: Group the Freshen block
+### A1.1: Group the Freshen block [done] 9ca7f47
 
 **Code:** `src/INet/Rewrite.v` — wrap the Freshen items in `Section Freshen.` /
 `End Freshen.`: `fresh_id` (40), `freshen_pr` (45), `port_ref_eqb` (53), and the
