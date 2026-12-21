@@ -5242,17 +5242,21 @@ Open Scope bool_scope.
 
 
   (** [unit_progress_CtlGet]: from a [well_configured] [CtlGet] state with a
-      reducible pair, the machine reaches [CtlIdle] within [global_cycle_bound].
+      reducible pair, the machine reaches [CtlIdle] within [global_cycle_bound]
+      cycles, **leaving one cycle of slack** ([n + 1 <= global_cycle_bound s]).
       The get phase fetches the pair (consuming it from storage) and reaches
       [CtlPrepare]; the get phase does not advance the loader (only [CtlPrepare]
       does), so [cu_load] is unchanged at the [CtlPrepare] entry and the
       [Loader.cycle_bound] term matches [global_cycle_bound] exactly. The rest
-      of the pipeline is discharged by [unit_progress_CtlPrepare_tight]. *)
+      of the pipeline is discharged by [unit_progress_CtlPrepare_tight]. The
+      one-cycle slack (the get + prepare-tight constants sum to [18] against the
+      [19] in [global_cycle_bound]) is what lets [unit_progress_CtlIdle] prepend
+      its single [CtlIdle -> CtlGet] step and still land within the bound. *)
   Lemma unit_progress_CtlGet (s : t) :
     well_configured s ->
     has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlGet ->
-    exists n, n <= global_cycle_bound s /\
+    exists n, n + 1 <= global_cycle_bound s /\
               completed_reduction s (iter Inf.step n s).
   Proof.
     intros Hwc Hred Hctl.
@@ -5361,7 +5365,7 @@ Open Scope bool_scope.
     rewrite Hproc_s1 in Hn2.
     exists (n + n2).
     split.
-    - (* n + n2 <= global_cycle_bound s (5 + 13 <= 19 slack). *)
+    - (* (n + n2) + 1 <= global_cycle_bound s (5 + 13 + 1 = 19, exact). *)
       unfold global_cycle_bound, Inf.Core.global_cycle_bound.
       cbn.
       lia.
@@ -5385,6 +5389,819 @@ Open Scope bool_scope.
         rewrite <- Heq in Hctl_end.
         rewrite Hctl in Hctl_end.
         discriminate Hctl_end.
+  Qed.
+
+  (**************************************************************************)
+  (** ** CtlIdle phase: the full pipeline (S5d, 10th per-phase lemma) *)
+
+  (** [step_idle_to_get]: from a [CtlIdle] state with a reducible pair, one
+      [step] transitions to [CtlGet] (initializing the get protocol) and
+      preserves all six part-states. The [CtlIdle] arm of [cu_step] fires the
+      [CtlIdle -> CtlGet] transition exactly when [ctl_has_reducible_pair] is
+      [true]; the [CtlIdle] drive is a no-op, so the parts are carried. *)
+  Lemma step_idle_to_get (s : t) :
+    Inf.Ctrl.cu_ctl s = CtlIdle ->
+    has_reducible_pair s ->
+    Inf.Ctrl.cu_ctl (Inf.step s) = CtlGet /\
+    Inf.Ctrl.cu_proto (Inf.step s) = Inf.Ctrl.PLGet (Inf.Ctrl.init_get_proto s) /\
+    Inf.Ctrl.cu_stor (Inf.step s) = Inf.Ctrl.cu_stor s /\
+    Inf.Ctrl.cu_load (Inf.step s) = Inf.Ctrl.cu_load s /\
+    Inf.Ctrl.cu_alloc (Inf.step s) = Inf.Ctrl.cu_alloc s /\
+    Inf.Ctrl.cu_red (Inf.step s) = Inf.Ctrl.cu_red s /\
+    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s /\
+    Inf.Ctrl.cu_mem (Inf.step s) = Inf.Ctrl.cu_mem s.
+  Proof.
+    intros Hctl Hred.
+    unfold has_reducible_pair, Inf.Core.has_reducible_pair in Hred.
+    assert (Hdrive : Inf.Ctrl.cu_drive s = s).
+    { exact (Inf.cu_drive_idle_noop s Hctl). }
+    unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
+    rewrite Hdrive.
+    cbn.
+    rewrite Hctl.
+    cbn.
+    destruct (Inf.Ctrl.ctl_has_reducible_pair s) eqn:Hhrp.
+    - cbn.
+      tauto.
+    - discriminate Hred.
+  Qed.
+
+  (**************************************************************************)
+  (** ** Phase rank + the "reaches CtlAlloc1" fact (for the CtlIdle s <> s') *)
+
+  (** [phase_rank] orders the controller phases along the pipeline
+      [CtlGet -> CtlPrepare -> CtlAlloc1 -> ... -> CtlSave -> CtlIdle] (rank
+      [0] to [9]). It is the witness that a completed reduction from [CtlGet]
+      to [CtlIdle] must pass through every intermediate phase. *)
+  Definition phase_rank (p : ctl_phase) : nat :=
+    match p with
+    | CtlGet => 0
+    | CtlPrepare => 1
+    | CtlAlloc1 => 2
+    | CtlAlloc2 => 3
+    | CtlReduce => 4
+    | CtlApply => 5
+    | CtlFree1 => 6
+    | CtlFree2 => 7
+    | CtlSave => 8
+    | CtlIdle => 9
+    end.
+
+  (** [rank_step_bound]: one [step] raises the phase rank by **at most one**
+      (the controller is forward-only: it stays or advances to [phase_next];
+      the only "backward" move is the [CtlIdle -> CtlGet] reset, which drops
+      the rank to [0] and still satisfies the bound). *)
+  Lemma rank_step_bound (s : t) :
+    phase_rank (Inf.Ctrl.cu_ctl (Inf.step s)) <= phase_rank (Inf.Ctrl.cu_ctl s) + 1.
+  Proof.
+    pose proof (ctl_forward s) as Hfwd.
+    destruct Hfwd as [Hstay | Hnext].
+    - rewrite Hstay. lia.
+    - rewrite Hnext.
+      destruct (Inf.Ctrl.cu_ctl s) eqn:Hctl.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+  Qed.
+
+  (** [rank_step_mono]: one [step] does **not lower** the phase rank, provided
+      the current phase is not [CtlIdle] (the only "backward" move is the
+      [CtlIdle -> CtlGet] reset). *)
+  Lemma rank_step_mono (s : t) :
+    Inf.Ctrl.cu_ctl s <> CtlIdle ->
+    phase_rank (Inf.Ctrl.cu_ctl (Inf.step s)) >= phase_rank (Inf.Ctrl.cu_ctl s).
+  Proof.
+    intro Hne_idle.
+    pose proof (ctl_forward s) as Hfwd.
+    destruct Hfwd as [Hstay | Hnext].
+    - rewrite Hstay. lia.
+    - rewrite Hnext.
+      destruct (Inf.Ctrl.cu_ctl s) eqn:Hctl.
+      + exfalso. apply Hne_idle. reflexivity.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+  Qed.
+
+  (** [mono_le]: a non-decreasing function satisfies [r j <= r n'] for
+      [j <= n']. *)
+  Lemma mono_le (r : nat -> nat) (j n' : nat) :
+    (forall k, k < n' -> r (k + 1) >= r k) ->
+    j <= n' -> r j <= r n'.
+  Proof.
+    intros Hmono.
+    induction n' as [| n'' IHn'].
+    - intros Hjle.
+      assert (Hj0 : j = 0). { lia. }
+      rewrite Hj0.
+      reflexivity.
+    - intros Hjle.
+      assert (Hcase : j <= n'' \/ j = S n''). { lia. }
+      destruct Hcase as [Hjle' | HjS].
+      + assert (Hih : r j <= r n'').
+        { apply IHn'.
+          - intros k Hk. apply Hmono. lia.
+          - exact Hjle'. }
+        assert (Hmono_s : r n'' <= r (S n'')).
+        { assert (Hlt : n'' < S n''). { lia. }
+          pose proof (Hmono n'' Hlt) as Hms.
+          assert (Heq : n'' + 1 = S n''). { lia. }
+          rewrite Heq in Hms.
+          exact Hms. }
+        exact (Nat.le_trans _ (r n'') _ Hih Hmono_s).
+      + rewrite HjS.
+        reflexivity.
+  Qed.
+
+  (** [rank_ivt]: a discrete intermediate-value fact. A rank trajectory that
+      starts at [0], ends at [>= 2], and rises by **at most one** per step must
+      hit [2] at some step in [1, n]. (The [CtlIdle -> CtlGet] reset drops the
+      rank to [0], but the bound [r (j+1) <= r j + 1] still holds, so the
+      argument is unaffected.) *)
+  Lemma rank_ivt (r : nat -> nat) (n : nat) :
+    r 0 = 0 ->
+    r n >= 2 ->
+    (forall j, j < n -> r (j + 1) <= r j + 1) ->
+    (forall j, j < n -> r (j + 1) >= r j) ->
+    exists q, 0 < q /\ q <= n /\ r q = 2 /\ (forall j, j < q -> r j <> 2).
+  Proof.
+    intros Hr0 Hr2 Hstep Hmono.
+    induction n as [| n' IH].
+    - rewrite Hr0 in Hr2. lia.
+    - assert (Hcase : r n' >= 2 \/ r n' < 2). { lia. }
+      destruct Hcase as [Hge | Hlt].
+      + (* r n' >= 2: the IH hits 2 in [1, n'], which is within [1, S n']. *)
+        assert (lt_n_S : forall j, j < n' -> j < S n'). { intros j Hj. lia. }
+        pose proof (IH Hge (fun j Hj => Hstep j (lt_n_S j Hj))
+          (fun j Hj => Hmono j (lt_n_S j Hj))) as HIH.
+        destruct HIH as [q Hq].
+        exists q.
+        now (repeat split;
+          [exact (proj1 Hq) | lia | exact (proj1 (proj2 (proj2 Hq))) |
+           exact (proj2 (proj2 (proj2 Hq)))]).
+      + (* r n' < 2 (i.e. r n' <= 1): the last step lands exactly on 2. *)
+        assert (Hrn : r (S n') = 2).
+        { assert (Hle : r (S n') <= r n' + 1).
+          { assert (HltS : n' < S n'). { lia. }
+            pose proof (Hstep n' HltS) as Htmp.
+            assert (Heq : n' + 1 = S n'). { lia. }
+            rewrite Heq in Htmp.
+            exact Htmp. }
+          assert (Hlt2 : r n' <= 1). { lia. }
+          lia. }
+        assert (Hmono_j_all : forall j, j < S n' -> r j <> 2).
+        { intros j Hj Hcontra.
+          assert (Hjle : j <= n'). { lia. }
+          assert (Hmono_weak : forall k, k < n' -> r (k + 1) >= r k).
+          { intros k Hk. apply Hmono. lia. }
+          assert (Hmono_j : r j <= r n').
+          { exact (mono_le r j n' Hmono_weak Hjle). }
+          lia. }
+        exists (S n').
+        now (repeat split; [lia | lia | exact Hrn | exact Hmono_j_all]).
+  Qed.
+
+  (** [phase_rank_2_is_alloc1]: [CtlAlloc1] is the unique phase of rank [2]. *)
+  Lemma phase_rank_2_is_alloc1 (p : ctl_phase) :
+    phase_rank p = 2 -> p = CtlAlloc1.
+  Proof.
+    intro H.
+    destruct p; cbn in H; try discriminate; auto.
+  Qed.
+
+  (** [first_of]: a generic "first witness" fact. If [P] holds somewhere in
+      [0, n], then there is a **least** [k <= n] with [P k] (no [P j] for
+      [j < k]). Used to isolate the first [CtlIdle] of a trajectory so the
+      phase-rank IVT runs on a segment with no [CtlIdle -> CtlGet] reset. *)
+  Lemma first_of (P : nat -> Prop) (n : nat) :
+    (exists k, k <= n /\ P k) ->
+    exists k, k <= n /\ P k /\ (forall j, j < k -> ~ P j).
+  Proof.
+    intro H.
+    induction n as [| n' IH].
+    - destruct H as [k Hk].
+      destruct k as [| k'].
+      + exists 0.
+        now (repeat split; [lia | exact (proj2 Hk) | intros j Hj; lia]).
+      + exfalso.
+        destruct Hk as [Hkle _].
+        lia.
+    - destruct H as [k Hk].
+      destruct k as [| k'].
+      + exists 0.
+        now (repeat split; [lia | exact (proj2 Hk) | intros j Hj; lia]).
+      + destruct Hk as [Hkle Hp].
+        assert (Hk'le : k' <= n'). { lia. }
+        destruct (classic (exists k, k <= n' /\ P k)) as [Hexists | Hnexists].
+        * pose proof (IH Hexists) as HIH.
+          destruct HIH as [k Hk].
+          exists k.
+          now (repeat split; [lia | exact (proj1 (proj2 Hk)) | exact (proj2 (proj2 Hk))]).
+        * exists (S n').
+          assert (HPsn' : P (S n')).
+          {
+            assert (Hnot : ~(S k' <= n')).
+            {
+              intro Hle.
+              apply Hnexists.
+              exists (S k').
+              split; auto.
+            }
+            assert (Hk'Sn' : S k' = S n'). { lia. }
+            rewrite <- Hk'Sn'.
+            exact Hp.
+          }
+          assert (HnoP : forall j, j < S n' -> ~ P j).
+          {
+            intros j Hj Hcontra.
+            assert (Hjle : j <= n'). { lia. }
+            apply Hnexists.
+            exists j.
+            split; auto.
+          }
+          now (repeat split; [lia | exact HPsn' | exact HnoP]).
+  Qed.
+
+  (** [reaches_alloc1]: a completed reduction from [CtlGet] to [CtlIdle]
+      **passes through [CtlAlloc1]**: there is a step [q] in [1, n] at which
+      the controller is in [CtlAlloc1], and [q] is the **first** such step
+      (no [CtlAlloc1] before it). This is the phase-graph fact the CtlIdle
+      [s <> s'] argument needs (the loader is populated exactly at the
+      [CtlPrepare -> CtlAlloc1] transition).
+
+      The argument isolates the **first** [CtlIdle] [k <= n] (via
+      [first_of]) and runs the phase-rank IVT on [0, k]: on that segment the
+      controller never sits in [CtlIdle], so the rank is non-decreasing and
+      the IVT yields the first rank-[2] (=[CtlAlloc1]) step. *)
+  Lemma reaches_alloc1 (s1 : t) (n : nat) :
+    Inf.Ctrl.cu_ctl s1 = CtlGet ->
+    Inf.Ctrl.cu_ctl (iter Inf.step n s1) = CtlIdle ->
+    exists q, 0 < q /\ q <= n /\ Inf.Ctrl.cu_ctl (iter Inf.step q s1) = CtlAlloc1 /\
+      (forall j, j < q -> Inf.Ctrl.cu_ctl (iter Inf.step j s1) <> CtlAlloc1).
+  Proof.
+    intros Hctl Hidle.
+    (* Isolate the first CtlIdle k <= n. *)
+    set (P := fun j : nat => Inf.Ctrl.cu_ctl (iter Inf.step j s1) = CtlIdle).
+    assert (Hexists_idle : exists k, k <= n /\ P k).
+    { exists n. split; auto. }
+    pose proof (first_of P n Hexists_idle) as Hfirst.
+    destruct Hfirst as [k Hk].
+    destruct Hk as [Hkle Hkrest].
+    destruct Hkrest as [Hkidle Hkmin].
+    set (r := fun j : nat => phase_rank (Inf.Ctrl.cu_ctl (iter Inf.step j s1))).
+    assert (Hr0 : r 0 = 0).
+    {
+      unfold r.
+      change (phase_rank (Inf.Ctrl.cu_ctl (iter Inf.step 0 s1)) = 0).
+      change (iter Inf.step 0 s1) with s1.
+      rewrite Hctl.
+      cbn.
+      reflexivity.
+    }
+    assert (Hrk : r k >= 2).
+    {
+      unfold r.
+      change (phase_rank (Inf.Ctrl.cu_ctl (iter Inf.step k s1)) >= 2).
+      assert (Hkidle' : Inf.Ctrl.cu_ctl (iter Inf.step k s1) = CtlIdle).
+      { exact Hkidle. }
+      rewrite Hkidle'.
+      cbn.
+      lia.
+    }
+    assert (Hstep : forall j, j < k -> r (j + 1) <= r j + 1).
+    {
+      intros j Hj.
+      unfold r.
+      assert (Hiter : iter Inf.step (j + 1) s1 = Inf.step (iter Inf.step j s1)).
+      {
+        assert (HjS : j + 1 = S j). { lia. }
+        rewrite HjS.
+        rewrite (iter_S _ Inf.step j s1).
+        rewrite (iter_comm _ Inf.step j s1).
+        reflexivity.
+      }
+      rewrite Hiter.
+      exact (rank_step_bound (iter Inf.step j s1)).
+    }
+    assert (Hmono : forall j, j < k -> r (j + 1) >= r j).
+    {
+      intros j Hj.
+      unfold r.
+      assert (Hiter : iter Inf.step (j + 1) s1 = Inf.step (iter Inf.step j s1)).
+      {
+        assert (HjS : j + 1 = S j). { lia. }
+        rewrite HjS.
+        rewrite (iter_S _ Inf.step j s1).
+        rewrite (iter_comm _ Inf.step j s1).
+        reflexivity.
+      }
+      rewrite Hiter.
+      assert (Hne_idle : Inf.Ctrl.cu_ctl (iter Inf.step j s1) <> CtlIdle).
+      { exact (Hkmin j Hj). }
+      exact (rank_step_mono (iter Inf.step j s1) Hne_idle).
+    }
+    pose proof (rank_ivt r k Hr0 Hrk Hstep Hmono) as Hir.
+    destruct Hir as [q Hq].
+    assert (Hq2 : r q = 2). { exact (proj1 (proj2 (proj2 Hq))). }
+    unfold r in Hq2.
+    cbn in Hq2.
+    assert (Hqmin : forall j, j < q -> Inf.Ctrl.cu_ctl (iter Inf.step j s1) <> CtlAlloc1).
+    {
+      intros j Hj Hcontra.
+      assert (Hrj : r j <> 2). { exact (proj2 (proj2 (proj2 Hq)) j Hj). }
+      apply Hrj.
+      unfold r.
+      rewrite Hcontra.
+      cbn.
+      reflexivity.
+    }
+    exists q.
+    now (repeat split;
+      [exact (proj1 Hq) | lia |
+       exact (phase_rank_2_is_alloc1 (Inf.Ctrl.cu_ctl (iter Inf.step q s1)) Hq2) |
+       exact Hqmin]).
+  Qed.
+
+  (** [step_to_alloc1_from_prepare]: [CtlAlloc1] is entered **only** from
+      [CtlPrepare] (the [CtlPrepare] arm of [cu_step] is the sole producer of
+      [CtlAlloc1]). Hence the step before a [CtlAlloc1] **entry** (i.e. when
+      the controller was **not** already in [CtlAlloc1]) is [CtlPrepare]. *)
+  Lemma step_to_alloc1_from_prepare (st : t) :
+    Inf.Ctrl.cu_ctl (Inf.step st) = CtlAlloc1 ->
+    Inf.Ctrl.cu_ctl st <> CtlAlloc1 ->
+    Inf.Ctrl.cu_ctl st = CtlPrepare.
+  Proof.
+    intros Halloc1 Hne.
+    unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step in *.
+    cbv zeta in *.
+    destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)) eqn:Hctl_drive.
+    - destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc1). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc1). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive st)) eqn:Hdone.
+      + simpl in Halloc1.
+        rewrite <- (cu_drive_preserves_ctl st).
+        exact Hctl_drive.
+      + simpl in Halloc1.
+        assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc1). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_alloc1_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hctl_st : Inf.Ctrl.cu_ctl st = CtlAlloc1).
+        { rewrite <- (cu_drive_preserves_ctl st). exact Hctl_drive. }
+        exfalso. apply Hne. exact Hctl_st.
+    - destruct (Inf.Ctrl.ctl_alloc2_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc1). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc1). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc1). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc1). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_free2_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc1). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - simpl in Halloc1. discriminate Halloc1.
+  Qed.
+
+  (**************************************************************************)
+  (** ** Loader.out stickiness through the composite step *)
+
+  (** [loader_out_sticky_through_step]: the loader's [out] window, once
+      populated, stays populated after one composite [step]. In every phase
+      except [CtlPrepare] the loader part-state is carried unchanged; in
+      [CtlPrepare] it is advanced by [Loader.step], and [Loader.out_sticky]
+      preserves the populated window. *)
+  Lemma loader_out_sticky_through_step (st : t) :
+    Loader.out (Inf.Ctrl.cu_load st) <> None ->
+    Loader.out (Inf.Ctrl.cu_load (Inf.step st)) <> None.
+  Proof.
+    intro Hout.
+    assert (H1 : Inf.Ctrl.cu_load (Inf.step st) = Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st)).
+    {
+      unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
+      cbv zeta.
+      destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)); cbn.
+      - destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_alloc1_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_alloc2_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_free2_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - repeat (rewrite let_pair_eq). cbn. reflexivity.
+    }
+    rewrite H1.
+    destruct (Inf.Ctrl.cu_ctl st) eqn:Hctl.
+    - (* CtlIdle: cu_drive is a no-op, cu_load preserved. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlGet: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlPrepare: the loader is stepped (PLNone) or carried (others). *)
+      destruct (Inf.Ctrl.cu_proto st) eqn:Hproto.
+      + (* PLNone: cu_load (cu_drive st) = Loader.step (cu_load st). *)
+        assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Loader.step (Inf.Ctrl.cu_load st)).
+        { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+          rewrite Hproto. cbn.
+          repeat (rewrite let_pair_eq). cbn. reflexivity. }
+        rewrite Heq.
+        exact (Loader.out_sticky (Inf.Ctrl.cu_load st) Hout).
+      + (* PLGet: cu_load carried. *)
+        assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+        { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+          rewrite Hproto. cbn. reflexivity. }
+        rewrite Heq. exact Hout.
+      + (* PLAlloc: cu_load carried. *)
+        assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+        { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+          rewrite Hproto. cbn. reflexivity. }
+        rewrite Heq. exact Hout.
+      + (* PLFree: cu_load carried. *)
+        assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+        { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+          rewrite Hproto. cbn. reflexivity. }
+        rewrite Heq. exact Hout.
+      + (* PLSave: cu_load carried. *)
+        assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+        { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+          rewrite Hproto. cbn. reflexivity. }
+        rewrite Heq. exact Hout.
+    - (* CtlAlloc1: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlAlloc2: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlReduce: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlApply: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlFree1: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlFree2: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlSave: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+  Qed.
+
+  (** [iter_sticky]: a predicate preserved by [f] is preserved by [iter f n]. *)
+  Lemma iter_sticky (f : t -> t) (P : t -> Prop) (a : t) (n : nat) :
+    P a -> (forall x, P x -> P (f x)) -> P (iter f n a).
+  Proof.
+    intros HP Hstep.
+    induction n as [| n' IH].
+    - cbn. exact HP.
+    - cbn.
+      rewrite (iter_comm _ f n' a).
+      apply (Hstep (iter f n' a)).
+      exact IH.
+  Qed.
+
+  (** [loader_out_sticky_iter]: the loader's [out] window, once populated at
+      step [q], stays populated at every later step [n >= q]. *)
+  Lemma loader_out_sticky_iter (s1 : t) (q n : nat) :
+    q <= n ->
+    Loader.out (Inf.Ctrl.cu_load (iter Inf.step q s1)) <> None ->
+    Loader.out (Inf.Ctrl.cu_load (iter Inf.step n s1)) <> None.
+  Proof.
+    intros Hle Hout.
+    assert (Hiter : iter Inf.step n s1 = iter Inf.step (n - q) (iter Inf.step q s1)).
+    { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A), iter f (m + n') a = iter f n' (iter f m a)).
+      { intros A f m n' a. revert a. induction m; intros a; cbn; auto. }
+      assert (Hn : n = q + (n - q)). { lia. }
+      rewrite Hn at 1.
+      rewrite (iter_add _ Inf.step q (n - q) s1).
+      reflexivity. }
+    rewrite Hiter.
+    apply (iter_sticky Inf.step (fun x => Loader.out (Inf.Ctrl.cu_load x) <> None) (iter Inf.step q s1) (n - q)).
+    - exact Hout.
+    - intros x Hx. exact (loader_out_sticky_through_step x Hx).
+  Qed.
+
+  (** [reduction_terminal_loader_populated]: the terminal of a completed
+      reduction from [CtlGet] has a **populated** loader [out] window. The
+      reduction passes through [CtlAlloc1] ([reaches_alloc1]); at the
+      [CtlPrepare -> CtlAlloc1] transition the loader's [out] is populated
+      ([alloc1_entry_alloc_size], since [alloc_size = 1] iff [out = Some _]);
+      and the populated window is sticky through every later step
+      ([loader_out_sticky_iter]). *)
+  Lemma reduction_terminal_loader_populated (s1 : t) (n : nat) :
+    Inf.Ctrl.cu_ctl s1 = CtlGet ->
+    completed_reduction s1 (iter Inf.step n s1) ->
+    Loader.out (Inf.Ctrl.cu_load (iter Inf.step n s1)) <> None.
+  Proof.
+    intros Hctl Hcomp.
+    assert (Hctl_end : Inf.Ctrl.cu_ctl (iter Inf.step n s1) = CtlIdle).
+    { unfold completed_reduction, Inf.Core.completed_reduction in Hcomp. exact (proj1 Hcomp). }
+    pose proof (reaches_alloc1 s1 n Hctl Hctl_end) as Hra.
+    destruct Hra as [q Hq].
+    destruct Hq as [Hqpos Hqrest].
+    destruct Hqrest as [Hqle Hqrest2].
+    destruct Hqrest2 as [Hqalloc1 Hqmin].
+    (* At the CtlAlloc1 entry q, the previous step is CtlPrepare. *)
+    assert (Hiter_q : iter Inf.step q s1 = Inf.step (iter Inf.step (q - 1) s1)).
+    { assert (HqS : q = S (q - 1)). { lia. }
+      rewrite HqS at 1.
+      transitivity (iter Inf.step (q - 1) (Inf.step s1)).
+      - exact (Inf.iter_S _ Inf.step (q - 1) s1).
+      - exact (Inf.iter_comm _ Inf.step (q - 1) s1). }
+    (* Minimality of q gives the previous step is not CtlAlloc1. *)
+    assert (Hqminus1_lt_q : q - 1 < q). { lia. }
+    assert (Hne_alloc1 : Inf.Ctrl.cu_ctl (iter Inf.step (q - 1) s1) <> CtlAlloc1).
+    { exact (Hqmin (q - 1) Hqminus1_lt_q). }
+    (* The CtlAlloc1 fact in "step form" for step_to_alloc1_from_prepare. *)
+    assert (Hqalloc1_step : Inf.Ctrl.cu_ctl (Inf.step (iter Inf.step (q - 1) s1)) = CtlAlloc1).
+    { rewrite <- Hiter_q. exact Hqalloc1. }
+    assert (Hprep : Inf.Ctrl.cu_ctl (iter Inf.step (q - 1) s1) = CtlPrepare).
+    { exact (step_to_alloc1_from_prepare (iter Inf.step (q - 1) s1) Hqalloc1_step Hne_alloc1). }
+    (* At the CtlAlloc1 entry, alloc_size = 1, i.e. Loader.out = Some _. *)
+    pose proof (Inf.alloc1_entry_alloc_size s1 q Hqpos Hprep Hqalloc1) as Hasz.
+    unfold Inf.Ctrl.alloc_size.
+    cbn in Hasz.
+    destruct (Loader.out (Inf.Ctrl.cu_load (iter Inf.step q s1))) eqn:Houtq.
+    + (* out = Some _: the goal is out (iter step n s1) <> None by stickiness. *)
+      apply (loader_out_sticky_iter s1 q n Hqle).
+      intro Heq.
+      rewrite Houtq in Heq.
+      inversion Heq.
+    + (* out = None: alloc_size = 0, contradicting Hasz (= 1). *)
+      unfold Inf.Ctrl.alloc_size in Hasz.
+      rewrite Houtq in Hasz.
+      cbn in Hasz.
+      discriminate Hasz.
+  Qed.
+
+  (**************************************************************************)
+  (** ** unit_progress_CtlIdle (10th per-phase lemma) *)
+
+  (** [unit_progress_CtlIdle]: from a well-configured [CtlIdle] state with a
+      reducible pair, one completed reduction (the **full** pipeline
+      [CtlIdle -> CtlGet -> ... -> CtlSave -> CtlIdle]) lands within
+      [global_cycle_bound s]. The single [CtlIdle -> CtlGet] step is prepended
+      to the [CtlGet] progress ([unit_progress_CtlGet], which carries one cycle
+      of slack). The [s <> s'] conjunct of [completed_reduction] is the
+      non-trivial part: both endpoints are [CtlIdle], so the controller cannot
+      distinguish them; instead the **loader** does — its [out] window is
+      [None] at the entry and populated (and sticky) at the terminal
+      ([reduction_terminal_loader_populated]). *)
+  Lemma unit_progress_CtlIdle (s : t) :
+    well_configured s ->
+    Inf.Ctrl.cu_ctl s = CtlIdle ->
+    has_reducible_pair s ->
+    exists n, n <= global_cycle_bound s /\
+              completed_reduction s (iter Inf.step n s).
+  Proof.
+    intros Hwc Hctl Hred.
+    assert (Hwc_orig : well_configured s). { exact Hwc. }
+    unfold well_configured, Inf.Core.well_configured in Hwc.
+    rewrite Hctl in Hwc.
+    cbn in Hwc.
+    destruct Hwc as [Hpg1 Hwc_rest].
+    destruct Hwc_rest as [Hloadout Hwc_rest].
+    destruct Hwc_rest as [Hbusy Hwc_rest].
+    destruct Hwc_rest as [Hproc Hwc_rest].
+    destruct Hwc_rest as [Hsz1 Hwc_rest].
+    destruct Hwc_rest as [Hsz2 Hwc_rest].
+    destruct Hwc_rest as [Hps Hwc_rest].
+    destruct Hwc_rest as [Hpa Hwc_rest].
+    destruct Hwc_rest as [Hpa2 Hwc_rest].
+    destruct Hwc_rest as [Hfree Hwc_rest].
+    destruct Hwc_rest as [Hdone Hwc_rest].
+    destruct Hwc_rest as [Hpf Hwc_rest].
+    destruct Hwc_rest as [Hpf2 Hproto_none].
+    set (s1 := Inf.step s).
+    pose proof (step_idle_to_get s Hctl Hred) as Htrans.
+    repeat (rewrite let_pair_eq in Htrans).
+    cbn in Htrans.
+    destruct Htrans as [Hctl_s1 [Hproto_s1 [Hstor_s1 [Hload_s1 [Halloc_s1 [Hred_s1 [Hproc_s1 Hmem_s1]]]]]]].
+    (* init_get_proto is preserved by the CtlIdle->CtlGet step. *)
+    assert (Hinit_eq : Inf.Ctrl.init_get_proto (Inf.step s) = Inf.Ctrl.init_get_proto s).
+    { unfold Inf.Ctrl.init_get_proto.
+      repeat (rewrite let_pair_eq).
+      rewrite Hstor_s1, Hload_s1.
+      reflexivity. }
+    (* well_configured s1 (CtlGet case, 15 conjuncts). *)
+    assert (Hwc_s1 : well_configured s1).
+    {
+      unfold well_configured, Inf.Core.well_configured, s1.
+      rewrite Hctl_s1.
+      cbn.
+      repeat split.
+      - rewrite Hstor_s1.
+        exact Hpg1.
+      - (* the extra CtlGet conjunct: in_flight (step stor) = false. *)
+        pose proof (Inf.get_entry_pg_quiescent s Hwc_orig Hctl Hctl_s1) as Hpgq.
+        exact Hpgq.
+      - rewrite Hstor_s1.
+        exact Hps.
+      - rewrite Hload_s1.
+        exact Hloadout.
+      - rewrite Hred_s1.
+        exact Hbusy.
+      - rewrite Hproc_s1.
+        exact Hproc.
+      - rewrite Halloc_s1.
+        exact Hsz1.
+      - rewrite Halloc_s1.
+        exact Hsz2.
+      - rewrite Halloc_s1.
+        exact Hpa.
+      - rewrite Halloc_s1.
+        exact Hpa2.
+      - rewrite Halloc_s1.
+        exact Hfree.
+      - rewrite Hred_s1.
+        exact Hdone.
+      - rewrite Halloc_s1.
+        exact Hpf.
+      - rewrite Halloc_s1.
+        exact Hpf2.
+      - rewrite Hinit_eq.
+        exact Hproto_s1.
+    }
+    (* has_reducible_pair s1: the storage is preserved, and
+       ctl_has_reducible_pair is a function of the storage alone. *)
+    assert (Hred_s1' : has_reducible_pair s1).
+    {
+      unfold has_reducible_pair, Inf.Core.has_reducible_pair.
+      unfold has_reducible_pair, Inf.Core.has_reducible_pair in Hred.
+      assert (Hhrp_eq : Inf.Ctrl.ctl_has_reducible_pair s1 = Inf.Ctrl.ctl_has_reducible_pair s).
+      {
+        unfold Inf.Ctrl.ctl_has_reducible_pair, s1.
+        cbn.
+        rewrite Hstor_s1.
+        reflexivity.
+      }
+      rewrite Hhrp_eq.
+      exact Hred.
+    }
+    (* Downstream: the CtlGet -> ... -> CtlIdle pipeline (one cycle of slack). *)
+    pose proof (unit_progress_CtlGet s1 Hwc_s1 Hred_s1' Hctl_s1) as Hpipe.
+    destruct Hpipe as [n Hrest].
+    destruct Hrest as [Hn Hcomp].
+    (* global_cycle_bound s1 = global_cycle_bound s (the 5 bound-relevant parts
+       are preserved by the CtlIdle -> CtlGet step). *)
+    assert (Hgcb : global_cycle_bound s1 = global_cycle_bound s).
+    {
+      unfold global_cycle_bound, Inf.Core.global_cycle_bound, s1.
+      cbn.
+      rewrite Hstor_s1.
+      rewrite Hload_s1.
+      rewrite Halloc_s1.
+      rewrite Hred_s1.
+      rewrite Hproc_s1.
+      reflexivity.
+    }
+    exists (1 + n).
+    split.
+    - (* 1 + n <= global_cycle_bound s. *)
+      rewrite Hgcb in Hn.
+      lia.
+    - (* completed_reduction s (iter step (1+n) s). *)
+      assert (Hiter : iter Inf.step (1 + n) s = iter Inf.step n s1).
+      { cbn.
+        change (Inf.step s) with s1.
+        reflexivity. }
+      unfold completed_reduction, Inf.Core.completed_reduction.
+      split.
+      + (* cu_ctl (iter step (1+n) s) = CtlIdle. *)
+        rewrite Hiter.
+        unfold completed_reduction, Inf.Core.completed_reduction in Hcomp.
+        exact (proj1 Hcomp).
+      + (* s <> iter step (1+n) s: the loader distinguishes the two CtlIdle
+           endpoints (out = None at the entry, populated at the terminal). *)
+        intro Heq.
+        assert (Hout_term : Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + n) s)) <> None).
+        {
+          rewrite Hiter.
+          pose proof (reduction_terminal_loader_populated s1 n Hctl_s1 Hcomp) as Hpop.
+          exact Hpop.
+        }
+        (* From Heq, cu_load s = cu_load (iter step (1+n) s), so out agrees. *)
+        assert (Hload_eq : Inf.Ctrl.cu_load s = Inf.Ctrl.cu_load (iter Inf.step (1 + n) s)).
+        { rewrite <- Heq. reflexivity. }
+        assert (Hout_same : Loader.out (Inf.Ctrl.cu_load s) = Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + n) s))).
+        { rewrite Hload_eq. reflexivity. }
+        rewrite Hloadout in Hout_same.
+        change (None = Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + n) s))) in Hout_same.
+        exact (Hout_term (eq_sym Hout_same)).
   Qed.
 
 End MakeComputeUnit.
