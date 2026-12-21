@@ -622,55 +622,83 @@ representation" principle, applied to the math layer). **Every subtask ends with
 > lemmas (trichotomy, step/iso-compat, splice-preservation, star-iso closure)
 > are **reused as the law proofs** (moved/re-homed, not re-proved).
 
-### B.1: Extract `NetSig.v` (the interface)
+### B.1: Create `NetSig.v` (the interface)
+
+> **DESIGN NOTE — interface shape corrected (user, 2026-12-21).** The originally
+> prescribed `Module Type` was too minimal: 6 of the 10 concrete laws name
+> projections a representation-independent interface must not expose
+> (`has_agent`/`agent_label`, the iso's `ni_map`, the rule structure
+> `ru_lhs`/`ru_rhs`/`ru_conn`/`conn_valid`), and `splice_pres_agent` is a
+> list/permutation invariant that cannot abstract at all. Investigation of what
+> the **math theorems actually consume** showed the interface can be both
+> abstract and complete for all 4 theorems:
+> - The **trichotomy** (the one proved theorem) needs only `pair_disjoint` +
+>   `is_active_pair_sym` (`pair_disjoint_full` is derivable from `pair_disjoint`).
+> - `step_commuting`'s *type* is already abstract (`net_iso` between the two
+>   double-splices); the concrete projections are needed to *build* the witness
+>   (B.3), not to *state* the law.
+> - `splice_pres_agent` (list/permutation) and `splice_pres_label`
+>   (agent-label) are **representation-specific invariants, not math laws** —
+>   they stay in the concrete module.
+>
+> **Decision (user-approved): the FULL ABSTRACT INTERFACE** — carry the abstract
+> structure + the 7 laws the 4 theorems consume, stated as abstractly as
+> possible. Add `iso_map` (the iso's renaming) and `fires` (an abstract
+> orientation/validity predicate replacing the concrete rule projections). Drop
+> `splice_pres_agent`/`splice_pres_label`. `splice_iso_compat`/`has_agent` are
+> NOT included now (confluence-support, needed only when the Admitted confluence
+> theorems are filled in — add then if needed).
 
 **Code:** new `src/INet/NetSig.v` — `Module Type NetSig` carrying:
 - **Parameters:** `A : Type`, `Ar : A -> nat`, `Net : Type`, `id : Type`,
-  `port : Type`, `Rule : Type` (the rule type, abstracted from the concrete
-  `Rule A`).
-- **Structural predicates (Definitions/Parameters):** `well_formed : Net -> Prop`,
-  `is_active_pair : Net -> id -> id -> Prop`, `net_iso : Net -> Net -> Type`.
+  `port : Type`, `Rule : Type` (opaque).
+- **Structural predicates:** `well_formed : Net -> Prop`,
+  `is_active_pair : Net -> id -> id -> Prop`, `net_iso : Net -> Net -> Type`,
+  `iso_map : forall N1 N2, net_iso N1 N2 -> id -> id` (the renaming — NEW),
+  `fires : Net -> id -> id -> Rule -> Prop` (abstract orientation/validity —
+  NEW; the concrete instance, B.3, defines it as `well_formed (ru_rhs r) /\
+  conn_valid ... (ru_conn r) /\ agent_label N a = Some (fst (ru_lhs r)) /\ ...`).
 - **Operations:** `splice : Net -> id -> id -> Rule -> Net`,
-  `step : Net -> Net -> Prop` (the inductive built on `splice`).
-- **Laws (Axioms, lifted verbatim from the concrete lemmas — ground each
-  signature via `rocq_query` before writing):**
-  - `pair_disjoint` ← `Net.pair_disjoint` (977).
-  - `splice_pres_agent` / `splice_pres_label` / `splice_pres_pair` ←
-    `SpliceProps.raw_splice_pres_agent/label/pair`.
-  - `step_preserves_pair` ← `SpliceProps.step_preserves_pair`.
-  - `splice_iso_compat` ← `Rewrite.raw_splice_iso_compat` (Theorem, 24750).
-  - `step_commuting` ← the statement that the double-splices of two disjoint
-    pairs are isomorphic (the concrete witness is the `Commutation.step_commuting`
-    Definition, 22088; the law is the *existence* of that iso).
-  - `splice_wf` ← `SpliceProps.raw_splice_wf`; `step_pres_wf` ←
-    `Step.step_pres_wf`.
-  - `orientation_symmetric` — a **condition** (a `Parameter` predicate on the
-    system), NOT a law the instance proves. It gates the confluence theorems
-    (the swapped-orientation subcase). It does not exist yet in the concrete
-    development; state it as the abstract condition (swapped same-label splices
-    are isomorphic) and leave it unused until the confluence theorems are
-    filled in (B.2).
+  `step : Net -> Net -> Prop`.
+- **Laws (Axioms — the instance, B.3, discharges each by `exact`-ing the
+  concrete lemma, unpacking `fires`/`iso_map` as needed):**
+  - `pair_disjoint` ← `Net.pair_disjoint`.
+  - `is_active_pair_sym` ← `Step.is_active_pair_sym` (NEW).
+  - `step_pres_wf` ← `Step.step_pres_wf`.
+  - `step_preserves_pair` ← `SpliceProps.step_preserves_pair` (uses `iso_map`).
+  - `splice_pres_pair` ← `SpliceProps.raw_splice_pres_pair`.
+  - `splice_wf` ← `SpliceProps.raw_splice_wf` (uses `fires`).
+  - `step_commuting` ← the abstract statement that the two double-splices of
+    disjoint pairs are isomorphic: `net_iso (splice (splice N a b r1) c d r2)
+    (splice (splice N c d r2) a b r1)`, with `fires N a b r1 -> fires N c d r2`
+    preconditions (the concrete witness is `Commutation.step_commuting`).
+- **Condition (Parameter, NOT a law):** `orientation_symmetric` — gates the
+  confluence theorems (the swapped-orientation subcase); unused until B.2.
+- **Dropped (representation-specific, stay concrete):** `splice_pres_agent`
+  (list/permutation), `splice_pres_label` (agent-label), `splice_iso_compat`
+  (confluence-support; add with `has_agent` when the confluence theorems are
+  filled in).
 
 **Tests:** none — the interface is a module type (no proofs). Gate is
 `dune build` green (the module type checks).
 
 **Docs:** `NetSig.v` header (one concern: the representation-independent net
 interface — the laws the math theorems require). Cross-reference the concrete
-lemmas each law is lifted from.
+lemma each law is lifted from, and note the `fires`/`iso_map` abstractions.
 
 **Spec:**
-- `NetSig` depends on `Agent` (for the abstract `Rule` type) — or is
-  self-contained if `Rule` is a bare `Parameter`. Decide by whether the laws
-  reference `Rule`'s structure (they don't — `splice` takes an opaque `Rule`),
-  so `NetSig` can be self-contained (no `Agent` dependency).
+- `NetSig` is **self-contained** (no `Agent`/`Net`/`Splice` dependency) — the
+  laws reference only the interface's own components (`Net`/`id`/`port`/`Rule`/
+  `well_formed`/`is_active_pair`/`net_iso`/`iso_map`/`splice`/`step`/`fires`).
 - The laws are `Axiom`s in the module type (the instance provides the proofs).
-  Their statements are the concrete lemmas' statements, generalized over the
-  interface (`Net`/`id`/`port`/`splice`/`step`/`net_iso` are the interface
-  versions).
 - **Ground every law signature via `rocq_query`** on the concrete lemma before
   writing the `Axiom` — a law whose statement does not match the concrete lemma
-  is caught here (the `ListNet` instance, B.3, must be able to discharge it by
-  `exact`-ing the concrete lemma).
+  (modulo the `fires`/`iso_map` abstraction) is caught here (B.3 must discharge
+  it by `exact`-ing the concrete lemma).
+- `step_commuting` is stated as the abstract `net_iso` between double-splices
+  (NOT the concrete witness type) — the double-splice is
+  `splice (splice N a b r1) c d r2` (the second splice reuses the original
+  `c d` ids; `splice` handles freshening internally).
 
 ### B.2: Build `MakeMath.v` (the math functor)
 
@@ -856,3 +884,96 @@ theorems in `MakeMath` (B.2) over the interface.
 in `wire_block_iso`, 1 in `resolve_ho_Some_has_agent`, 3 hand-off
 contradiction admits. Plus the 3 `Admitted` confluence theorems in `MakeMath`
 (B.2, user-approved).
+
+---
+
+## Design Notes — B.1 BLOCKED (interface shape, 2026-12-21)
+
+### Correct Design
+`NetSig` (module type) is the representation-independent net interface: the
+laws the math theorems (trichotomy, diamond, confluence, nf_unique) require.
+The `ListNet` instance (B.3) discharges each law by `exact`-ing the concrete
+lemma it is lifted from. The prescribed interface carries: Parameters `A`,
+`Ar`, `Net`, `id`, `port`, `Rule`; predicates `well_formed`, `is_active_pair`,
+`net_iso`; operations `splice`, `step`; and 10 laws (9 `Axiom`s + the
+`orientation_symmetric` condition).
+
+### Blocked Subtasks
+**B.1** (Extract `NetSig.v`). The prescribed interface shape cannot carry 6 of
+the 10 laws: their concrete statements reference structure that is not part of
+the prescribed interface — and for two of them the reference is to a
+list-specific type that does not abstract at all.
+
+### Root Causes
+Every law signature was grounded from its concrete lemma (source read of each
+statement + `rocq_query` `Print`/`Check` on the section-local results
+`step_commuting` / `raw_splice_iso_compat` and the supporting definitions).
+The concrete statements reference the following, **none of which is in the
+prescribed interface**:
+
+- `has_agent : forall A, Net A -> nat -> Prop`
+- `agent_label : forall A, Net A -> nat -> option A`
+- `ni_map : net_iso A Ar N1 N2 -> nat -> nat` (the iso's map)
+- `ru_lhs : Rule A -> A * A`
+- `ru_rhs : Rule A -> Net A`
+- `ru_conn : Rule A -> list (connection A)` — **LIST-specific**
+- `conn_valid : forall A, (A -> nat) -> A * A -> Net A -> list (connection A) -> Prop` — **LIST-specific**
+- `nt_agents : Net A -> list (nat * A)` — **LIST-specific**
+- `fresh_id : A -> Net A -> nat -> nat`
+
+Per-law grounding (✓ = generalizes cleanly over the prescribed interface):
+
+| Law | Concrete lemma | Obstacle (concrete structure the statement needs) |
+|---|---|---|
+| `pair_disjoint` | `Net.pair_disjoint` | ✓ none |
+| `splice_pres_pair` | `SpliceProps.raw_splice_pres_pair` | ✓ none |
+| `step_pres_wf` | `Step.step_pres_wf` | ✓ none |
+| `splice_pres_label` | `SpliceProps.raw_splice_pres_label` | `has_agent`, `agent_label` |
+| `splice_pres_agent` | `SpliceProps.raw_splice_pres_agent` | `nt_agents` (list), `fresh_id`, `ru_rhs`, `Permutation`/`filter`/`map` — **cannot abstract** |
+| `step_preserves_pair` | `SpliceProps.step_preserves_pair` | `ni_map` (the iso's map) |
+| `splice_iso_compat` | `Rewrite.raw_splice_iso_compat` | `has_agent`, `ni_map` |
+| `splice_wf` | `SpliceProps.raw_splice_wf` | `agent_label`, `ru_lhs`, `ru_rhs`, `ru_conn` (list), `conn_valid` (list) |
+| `step_commuting` | `Commutation.step_commuting` | `agent_label`, `ru_lhs`, `ru_rhs`, `ru_conn` (list), `conn_valid` (list) |
+
+Note: `step_preserves_pair` is consumed by the trichotomy (B.2), so even a
+minimal interface needs `ni_map` exposed. The interface as prescribed is
+therefore missing at least `iso_map`, and carrying the full law set would also
+require `has_agent`/`agent_label` (from `Net`), the rule structure
+`ru_lhs`/`ru_rhs`/`ru_conn`/`conn_valid` (from `Agent`), and — for
+`splice_pres_agent` — the list-specific `nt_agents`/`fresh_id`. That breaks the
+self-contained / representation-independent goal.
+
+### Approaches Tried
+- Grounded all 10 law signatures from the concrete lemmas (source read of each
+  statement; `rocq_query` `Print` on `Commutation.step_commuting` and
+  `Rewrite.raw_splice_iso_compat` for their full section-generalized types;
+  `rocq_query` `Check` on `ni_map`, `agent_label`, `has_agent`, `ru_lhs`,
+  `ru_rhs`, `ru_conn`, `conn_valid`).
+- Matched each grounded statement against the prescribed interface shape.
+  3 fit; 6 do not. No `.v` file was created (working tree clean).
+
+### Remaining Work (design decision for the parent / user)
+The interface needs a different shape. Candidate options:
+- **Option A — expand the interface** to carry all 10 laws: add
+  `has_agent : Net -> id -> Prop`, `agent_label : Net -> id -> option A`,
+  `iso_map : forall N1 N2, net_iso N1 N2 -> id -> id`,
+  `rule_lhs : Rule -> A * A`, `rule_rhs : Rule -> Net`,
+  `rule_conn : Rule -> list connection` (+ a `connection` type),
+  `conn_valid : A * A -> Net -> list connection -> Prop`,
+  `agents : Net -> list (id * A)`, `fresh : Net -> id -> id`, and an `id`
+  equality test (the concrete uses `Nat.eqb`). Carries all laws but makes the
+  interface substantially more concrete (less representation-independent) and
+  dependent on `Agent`/`Net`/`NetIso`.
+- **Option B — reduce the law set** to only what the math theorems consume
+  (`pair_disjoint`, `splice_pres_pair`, `step_preserves_pair`, `step_pres_wf`),
+  dropping `splice_pres_agent` / `splice_pres_label` / `splice_wf` /
+  `splice_iso_compat` / `step_commuting`. Keeps the interface minimal, but
+  still needs `iso_map` (for `step_preserves_pair`), and the dropped laws are
+  not carried.
+- **Option C — middle ground**: carry the math-consumed laws plus a minimal
+  supporting structure (e.g. add only `iso_map`, and re-state
+  `splice_pres_label`/`splice_wf`/`step_commuting`/`splice_iso_compat` in terms
+  of a smaller set of abstract predicates if possible).
+
+### Admitted Goals
+None introduced (no `.v` file created; working tree clean).
