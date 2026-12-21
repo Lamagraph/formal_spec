@@ -1,0 +1,166 @@
+(**
+ * LtlPoC — a proof-of-concept: the compute unit's core laws as LTL.
+ *
+ * This module is a **proof of concept** for the [Ltl] layer: it re-expresses
+ * the compute unit's two temporal core laws — [unit_progress] (bounded
+ * liveness) and [inv_preservation] (safety) — as **LTL properties** over the
+ * unit's state trace, and discharges them by **delegation** to the existing
+ * [MakeComputeUnit] / [Infra] lemmas. It validates that the concrete [Ltl]
+ * layer is a usable **specification language** for the RTL-like model: the
+ * laws read as temporal properties, and the existing rank/invariant machinery
+ * is the discharge mechanism (no new hard lemmas).
+ *
+ * **Layering.** [LtlPoC] sits at the **top** of the compute-unit stack: it
+ * depends on [Ltl] (the temporal layer) and [MakeComputeUnit] (the composite
+ * machine + its laws). It is a **functor** over the same part Sigs as
+ * [MakeComputeUnit] (there is no concrete part implementation in the tree yet,
+ * so the PoC is parametric over the parts, exactly like [MakeComputeUnit]).
+ *
+ * **Scope (PoC, not the final form).** This is a spike to validate the
+ * approach. It is intentionally small: it re-expresses the two laws and proves
+ * them by delegation. The deferred B5 properties (termination, no-spurious-OOM,
+ * empty-stack-on-success) and the concrete status refinement are the natural
+ * next applications of the [Ltl] layer.
+ *)
+
+Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.micromega.Lia.
+Require Import ClockDomain.
+Require Import Util.
+Require Import LamaGraph.Arch.Agent.
+Require Import Allocator.
+Require Import ActivePairsStorage.
+Require Import ActivePairsLoader.
+Require Import Reducer.
+Require Import ReductionResultProcessor.
+Require Import Mem.
+Require Import AgentSizeSig.
+Require Import Protocol.
+Require Import ComputeUnit.
+Require Import LamaGraph.INet.Net.
+Require Import LamaGraph.INet.Agent.
+Require Import ComputeUnitProto.
+Require Import Core.
+Require Import Infra.
+Require Import MakeComputeUnit.
+Require Import Ltl.
+
+Open Scope nat_scope.
+
+Module MakeLtlPoC
+    (clk : ClockCfg)
+    (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
+    (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
+    (storage : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
+    (loader_cfg : LoaderParams) (rd : MemoryReaderSig loader_cfg)
+    (loader : LoaderSig clk loader_cfg rd)
+    (reducer_cfg : ReducerParams) (reducer : ReducerSig clk reducer_cfg)
+    (proc_cfg : ProcessorParams) (wr : MemoryWriterSig proc_cfg)
+    (processor : ReductionResultProcessorSig clk proc_cfg wr
+                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem storage)
+    (mem_cfg : MemCfg) (mem : MemSig clk mem_cfg)
+    (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
+
+  (** [CU] is the composite machine (the [MakeComputeUnit] instantiation): its
+      opaque state [t], per-cycle [step], the auxiliary predicates, and the two
+      temporal laws ([unit_progress], [Inf.inv_preservation]). *)
+  Module CU := MakeComputeUnit clk alloc_cfg Alloc ap_alloc_cfg ApAlloc
+    ap_mem_cfg ApMem storage loader_cfg rd loader reducer_cfg reducer
+    proc_cfg wr processor agent_size agent_tag.
+
+  (** [tr s] is the **state trace** of the unit from [s]: [tr s k = iter step k
+      s] (the state at global cycle [k]). It is the [Ltl] trace the properties
+      below quantify over. *)
+  Definition tr (s : CU.t) : trace CU.t := trace_of_step CU.t CU.Inf.step s.
+
+  (** [phase s] is the **controller phase** of the state [s] (the [ctl_phase]
+      projection). Lifted to a waveform over the trace by [phase_sig], it is the
+      predicate the controller-range LTL property below quantifies over. *)
+  Definition phase (s : CU.t) : ctl_phase := CU.Inf.Ctrl.cu_ctl s.
+
+  (** [phase_sig s] is the **phase waveform** over the trace from [s]:
+      [phase_sig s k = phase (tr s k)] (the controller phase at global cycle
+      [k]). *)
+  Definition phase_sig (s : CU.t) : Rtl.sig ctl_phase := fun k => phase (tr s k).
+
+  (** [tr_S]: the trace step law — [tr s (S k) = step (tr s k)]. This is what
+      lets an [Always] (safety) induction step apply [inv_preservation] to the
+      trace. It is [iter_comm] (commuting one [step] past [k] iterations). *)
+  Lemma tr_S (s : CU.t) (k : nat) : tr s (S k) = CU.Inf.step (tr s k).
+  Proof.
+    cbn.
+    exact (CU.Inf.iter_comm _ CU.Inf.step k s).
+  Qed.
+
+  (**************************************************************************)
+  (** ** The two core laws, re-expressed as LTL *)
+
+  (** **ltl_inv_preservation (safety).** If the trace starts in a state
+      representing a net, then **every** state on the trace represents some net:
+      [rep_inv s N0 -> Always (fun k => exists N, rep_inv (tr s k) N)]. This is
+      the [inv_preservation] law in LTL form (□-style safety), discharged by
+      iterating [CU.Inf.inv_preservation] along the trace. (With the current
+      well-formedness-only [rep_inv] the proof is degenerate — [rep_inv] ignores
+      its state argument — but the structure (induction + [inv_preservation] +
+      [tr_S]) is exactly what the refined [rep_inv] will need.) *)
+  Lemma ltl_inv_preservation (s : CU.t) (N0 : Net reducer_cfg.A) :
+    CU.rep_inv s N0 ->
+    Always (fun k => exists (N : Net reducer_cfg.A), CU.rep_inv (tr s k) N).
+  Proof.
+    intro Hrep.
+    intro k.
+    induction k as [| k IH].
+    - (* k = 0: tr s 0 = s. *)
+      exists N0. exact Hrep.
+    - (* k = S k: tr s (S k) = step (tr s k). *)
+      destruct IH as [N H].
+      pose proof (CU.Inf.inv_preservation (tr s k) N H) as H1.
+      destruct H1 as [N1 H1].
+      exists N1.
+      rewrite (tr_S s k).
+      exact H1.
+  Qed.
+
+  (** **ltl_unit_progress (bounded liveness).** From a well-configured state
+      with a reducible pair, a reduction completes **within
+      [global_cycle_bound s] cycles**: [well_configured s /\ has_reducible_pair
+      s -> BEven (global_cycle_bound s) (fun k => completed_reduction s (tr s
+      k))]. This is the [unit_progress] law in LTL form (bounded ◇), and the
+      conclusion is **definitionally** the conclusion of [CU.unit_progress]
+      (since [tr s k = iter step k s]), so the proof is a direct delegation. *)
+  Lemma ltl_unit_progress (s : CU.t) :
+    CU.well_configured s ->
+    CU.has_reducible_pair s ->
+    BEven (CU.global_cycle_bound s)
+      (fun k => CU.completed_reduction s (tr s k)).
+  Proof.
+    intros Hwc Hred.
+    cbn.
+    exact (CU.unit_progress s Hwc Hred).
+  Qed.
+
+  (**************************************************************************)
+  (** ** A complex property: the controller range fact as bounded safety *)
+
+  (** **ltl_alloc12_range (bounded safety).** If the trace starts in
+      [CtlAlloc1] and **never** reaches [CtlReduce] within [n] cycles, then every
+      state in [0, n] is in [CtlAlloc1] or [CtlAlloc2]:
+      [phase (tr s 0) = CtlAlloc1 ->
+       BAlways n (fun k => phase (tr s k) <> CtlReduce) ->
+       BAlways n (fun k => phase (tr s k) = CtlAlloc1 \/ phase (tr s k) =
+       CtlAlloc2)]. This is the [ctl_alloc12_range] range fact in LTL form
+      (bounded □) — a genuinely complex property (bounded, with a "never
+      reaches" premise) — and the premises/conclusion are **definitionally** the
+      same as [CU.ctl_alloc12_range] (since [phase (tr s k) = cu_ctl (iter step
+      k s)]), so the proof is a direct delegation. *)
+  Lemma ltl_alloc12_range (s : CU.t) (n : nat) :
+    phase (tr s 0) = CtlAlloc1 ->
+    BAlways n (fun k => phase (tr s k) <> CtlReduce) ->
+    BAlways n (fun k => phase (tr s k) = CtlAlloc1 \/ phase (tr s k) = CtlAlloc2).
+  Proof.
+    intros Hstart Hnoreduce k Hk.
+    exact (CU.ctl_alloc12_range s n Hstart Hnoreduce k Hk).
+  Qed.
+
+End MakeLtlPoC.
