@@ -65,6 +65,15 @@ the full gate (rocqchk + `@doc`) remains task-level (parent).
      will build on — so the child starts warm;
    - the instruction to load this skill, follow the cycle, and end with the
      structured report;
+   - **the rocq-mcp mandate** (the `proving` skill) — the child MUST use
+     rocq-mcp for all proving and investigation and MUST NOT run `rocq c`
+     (denied by policy) or `dune build` to debug a proof (the `Write` →
+     build → `grep error` loop is the #1 anti-pattern). Run `rocq_health`
+     first; on failure load the `doctor` skill. Embed this preamble verbatim:
+     "Before any Write on a .v file: (1) consult the project Rocq guidance
+     (AGENTS.md / the `proving` skill); (2) for iteration use rocq-mcp —
+     `rocq_start` + `rocq_check`/`rocq_step_multi`, never `rocq c`; (3)
+     `dune build` is only the final gate.";
    - **for large `.v` files** (roughly >3k lines), the explicit
      context-economy instruction (the `proving` skill, "Large files"): the
      child must `rocq_start` (the file loads into pyrocq, *not* the child's
@@ -153,17 +162,19 @@ subtask's **Tests** section.
 (Execution Model, proof-phase exception). Load the `proof-strategy` skill. A
 child that finds itself executing a proof-bearing subtask does **not** attempt
 the protocol (Depth 1 forbids it from spawning subagents) — it stops and
-reports to the parent, which takes over. The `proving` loop (rocq-mcp
-interactive tools; coqtop REPL fallback) remains the inner loop for analysts
-and workers.
+reports to the parent, which takes over. The `proving` loop (rocq-mcp — the
+only proving method; coqtop REPL last resort) remains the inner loop for
+analysts and workers.
 
-**Working method — the interactive loop, not the build loop.** Load the
-`proving` skill. Develop proofs in a rocq-mcp session (`rocq_start` at the
-lemma, `rocq_check` / `rocq_step_multi` to explore); edit the file only with
-tactics you have seen close the goal there. Never debug a proof error by
-re-reading the build log — the moment `dune build` reports one, the next
-action is `rocq_start(file=<file>, line=<L>, character=<C>)` at the error
-position.
+**Working method — rocq-mcp is mandatory; the build loop is forbidden for
+debugging.** Load the `proving` skill. rocq-mcp is the ONLY proving and
+investigation method: develop proofs in a rocq-mcp session (`rocq_start` at
+the lemma, `rocq_check` / `rocq_step_multi` to explore); edit the file only
+with tactics you have seen close the goal there. Running `rocq c` (denied by
+policy) or `dune build` to *debug* a proof is FORBIDDEN — the moment a proof
+fails, the next action is `rocq_start(file=<file>, line=<L>, character=<C>)`
+at the error position, never re-reading the build log. Before any `.v` work,
+run `rocq_health` (once per session); if it fails, load the `doctor` skill.
 
 **Gate.** `dune build` succeeding — every proof in the touched modules
 checks, and any `QuickCheck` runs pass. See the `build` skill. Run it when

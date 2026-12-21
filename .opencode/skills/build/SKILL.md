@@ -11,6 +11,13 @@ commands live are documented in `docs/developer.md`. Read that section before
 running anything. This skill keeps only the machine-specific notes and the
 Rocq-specific framing below.
 
+**`dune build` is the final gate, never a debugger.** It is run once, when a
+proof is already closed in the rocq-mcp session. It is NOT a proof-debugging
+tool — developing and debugging proofs goes through rocq-mcp (the `proving`
+skill; the only proving method, per `AGENTS.md`). If `dune build` reports a
+proof error, the next action is `rocq_start` at the error position, not
+re-reading the build log.
+
 ## The build IS the test suite
 
 A module that compiles under `rocq` has all of its definitions and proofs

@@ -5,9 +5,11 @@ description: Use when a subtask introduces a proof (any theorem or lemma to be p
 
 # Proof Strategy (multi-agent proof protocol)
 
-The outer orchestration for proofs. The **`proving` loop** (rocq-mcp
-interactive tools; coqtop REPL fallback) is the inner loop its analysts and
-workers use (recipes and pitfalls: the `proving` skill);
+The outer orchestration for proofs. The **`proving` loop** (rocq-mcp — the
+only proving and investigation method; coqtop REPL last resort) is the inner
+loop its analysts and workers use (recipes and pitfalls: the `proving`
+skill). Analysts and workers MUST use rocq-mcp and MUST NOT run `rocq c` or
+`dune build` to debug a proof (the `proving` skill);
 **subtask-loop** is the execution model (fresh subagents, parent as sole
 interface to the user, report discipline, Blocked protocol). This skill
 defines only the proof-specific deltas: the roles, the phases, the report
@@ -32,9 +34,9 @@ Prove step.
   code/docs, run `dune build` (to resolve compiled `.vo` files), and use
   rocq-mcp read-only (`rocq_query` for `Search`/`Check`/`Print`/`Locate` and
   `Compute` counterexample probes, `rocq_toc`, `rocq_assumptions`; coqtop
-  REPL if MCP is unavailable — the `proving` skill). Must NOT edit `.v`
-  files, commit, or modify plan files. Writes exactly one `.md` report at
-  the path the parent specifies.
+  REPL only as a last resort when `rocq_health` confirms MCP is down — the
+  `proving` skill). Must NOT edit `.v` files, commit, or modify plan files.
+  Writes exactly one `.md` report at the path the parent specifies.
 - **Worker** (Phase 2): fresh subagent working in **its own git worktree**.
   Proves its assigned lemmas, builds, and commits inside the worktree. Never
   touches the feature branch, plan files, or the user.

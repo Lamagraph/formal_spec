@@ -1,24 +1,37 @@
 ---
 name: proving
-description: The default inner loop for proving: developing non-trivial proofs, the moment one fails under dune build, experimenting with tactics, and investigating spec definitions (signatures, bodies, computed behavior, axiom dependencies, existing lemmas). rocq-mcp interactive tools (rocq_start / rocq_check / rocq_step_multi / rocq_query); the coqtop REPL is the fallback when MCP is unavailable. dune build + rocqchk remain the gate.
+description: The MANDATORY method for any .v work — developing or debugging proofs (including the moment one fails under dune build), experimenting with tactics, and investigating spec definitions (signatures, bodies, computed behavior, axiom dependencies, existing lemmas). rocq-mcp interactive tools (rocq_start / rocq_check / rocq_step_multi / rocq_query / rocq_toc / rocq_assumptions) are the only proving and investigation method; the coqtop REPL is a last resort only when rocq_health confirms MCP is down. dune build + rocqchk remain the final gate, never a debug tool.
 ---
 
 # Proving (interactive proofs and code investigation)
 
-The build is the gate (`docs/developer.md`); the interactive loop is the fast
-loop *inside* it — the default working method for proofs — and the semantic
-lens on the spec: it answers questions about types, bodies, computed values,
-and dependencies that grep cannot.
+rocq-mcp is the **only** method for proving and for semantic investigation of
+`.v` files — the fast loop *inside* the build gate (`docs/developer.md`) and
+the semantic lens on the spec: it answers questions about types, bodies,
+computed values, and dependencies that grep cannot. `dune build` is ONLY the
+final gate; it is never a proof-debugging tool.
 
-**Default backend: rocq-mcp** — the MCP server `rocq`, tools
-`tools.rocq.rocq_*` via Code Mode. **Fallback: the coqtop REPL** (below),
-when MCP is unavailable.
+**Mandatory backend: rocq-mcp** — the MCP server `rocq`, tools
+`tools.rocq.rocq_*` via Code Mode. **Last resort: the coqtop REPL** (below),
+only when `rocq_health` confirms MCP is down and the `doctor` recovery ladder
+is exhausted.
 
-## Availability check
+## The anti-pattern (do not do this)
 
-Once per session: `rocq_health` — confirms the server is up and shows the
-resolved `rocq c` / `pyrocq-server` binaries and versions. If it fails
-(server not connected — check `/mcps`), use the coqtop REPL fallback.
+The `Write` → `dune build`/`rocq c` → `grep error` loop is the #1 anti-pattern:
+it re-pays the import cost on every iteration and cannot see mid-proof state.
+`rocq c` is denied by project policy; `dune build` is reserved for the final
+gate. The moment a proof fails, the next action is `rocq_start` at the error
+position — never re-reading the build log.
+
+## Availability check (hard precondition)
+
+Before ANY `.v` work, run `rocq_health` once per session — it confirms the
+server is up and shows the resolved `rocq c` / `pyrocq-server` binaries and
+versions. If it fails (server not connected — check `/mcps`), load the
+`doctor` skill and run its recovery ladder. Do NOT fall back to the build loop
+as a proving method; the coqtop REPL is only the last resort once `doctor`
+confirms MCP is unrecoverable.
 
 ## Session workflow (the loop)
 
@@ -158,10 +171,12 @@ stable):
   exact error — never silently fall back to writing unverified proofs or
   `dune build`-debugging.
 
-## Fallback: coqtop REPL
+## Last resort: coqtop REPL
 
-Use when `rocq_health` fails. Run `dune build` first so dependencies resolve
-to compiled `.vo` files.
+Use ONLY when `rocq_health` fails AND the `doctor` recovery ladder is
+exhausted (MCP confirmed unrecoverable). This is a degraded fallback, not a
+proving method — recover rocq-mcp first (the `doctor` skill). Run `dune build`
+first so dependencies resolve to compiled `.vo` files.
 
 ```sh
 # Fresh session with the project libraries (library root per src/dune):

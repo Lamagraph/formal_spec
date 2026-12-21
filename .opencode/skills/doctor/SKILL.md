@@ -6,7 +6,11 @@ description: Use when something is not working — MCP tools failing or misbehav
 # Doctor (diagnose and recover)
 
 Structured diagnosis when something is not working. Diagnose in order
-(cheapest first); stop at the first layer that explains the symptom.
+(cheapest first); stop at the first layer that explains the symptom. The goal
+is to **recover rocq-mcp** — it is the only proving method. If the recovery
+ladder is exhausted and MCP is still down, the outcome is **Blocked**
+(escalate to the user), NOT a silent fallback to the build loop; the coqtop
+REPL is only the last resort (the `proving` skill).
 
 ## Diagnosis ladder
 

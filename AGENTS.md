@@ -56,10 +56,20 @@ or debugging proofs, and when reviewing proof quality:
   under `rocq` has all its definitions and proofs verified. There is no
   separate "test run" for a theorem. QuickChick and extraction tests apply to
   *definitions* where empirical checking adds value.
-* **The build is the gate, not the debugger.** Proofs are developed in the
-  interactive loop (rocq-mcp; coqtop REPL fallback), not the build loop
-  (working method: `subtask-loop` Prove / Test step; tool and recipes:
-  `proving` skill).
+* **rocq-mcp is the only proving and investigation method — the build is the
+  gate, not the debugger.** All proof development and all semantic
+  investigation of `.v` files (signatures, bodies, computed values, axiom
+  dependencies, existing lemmas) go through rocq-mcp (`rocq_start` /
+  `rocq_check` / `rocq_step_multi` / `rocq_query` / `rocq_toc` /
+  `rocq_assumptions`). `dune build` is ONLY the final gate — it is never a
+  proof-debugging tool. Running `rocq c` or `dune build` to *debug* a proof is
+  FORBIDDEN: the moment a proof fails, the next action is `rocq_start` at the
+  error position. The `Write` → `dune build`/`rocq c` → `grep error` loop is
+  the #1 anti-pattern — it re-pays the import cost every iteration and cannot
+  see mid-proof state. Before any `.v` work, run `rocq_health` (once per
+  session); if it fails, load the `doctor` skill — never fall back to the
+  build loop as a proving method. (Working method: `subtask-loop` Prove / Test
+  step; tool and recipes: `proving` skill.)
 * **The RTL-like model is cycle-accurate and cycle-precise — and these
   properties are proved, not assumed.** The concrete co-processor model
   (`Arch`) is an RTL-like model of the hardware; the spec proves its
@@ -105,7 +115,7 @@ Dependency direction is acyclic and points downward; `INet` never depends on
 | `.opencode/skills/build-docs` | Rendering the rocqdoc documentation |
 | `.opencode/skills/doctor` | Diagnosing and recovering from toolchain / MCP / build problems (something is not working) |
 | `.opencode/skills/code-style` | Rocq conventions before commit |
-| `.opencode/skills/proving` | The inner loop for proofs: developing/debugging proofs, experimenting with tactics, and investigating definitions (signatures, bodies, computed behavior, dependencies) — rocq-mcp tools, coqtop REPL fallback |
+| `.opencode/skills/proving` | The MANDATORY method for any `.v` work: developing/debugging proofs, experimenting with tactics, and investigating definitions (signatures, bodies, computed behavior, dependencies) — rocq-mcp tools (the only proving method), coqtop REPL last resort |
 | `.opencode/skills/golf` | Improving an existing proof (directness, clarity, check time, brevity) after it goes through |
 | `.opencode/skills/proof-strategy` | Multi-agent proof protocol: 4-analyst structure phase, parallel worktree-isolated workers, global analysis on systematic struggle |
 
