@@ -151,7 +151,7 @@ Qed.
     ([excluded_middle_informative], a [Type]-valued sum) over the bounded
     predicate [exists k, k <= g /\ cd_ticks dom k = g]. When it does, the
     witness is extracted via [constructive_definite_description] — the same
-    [Type]-level mechanism as [net_iso_inv_map] in [LamaGraph.INet.Net] — fed
+    [Type]-level mechanism as [net_iso_inv_map] in [LamaGraph.INet.NetIso] — fed
     by the unique-existence proof [cd_tick_unique_exists]. (The witness cannot
     be read off the existential directly: the left branch is a [Prop]-level
     [ex], and eliminating [ex] to build a [nat] is forbidden.) The bound

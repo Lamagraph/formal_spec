@@ -18,6 +18,7 @@ Require Import Stdlib.Logic.Classical.
 Require Import Stdlib.Sorting.Permutation.
 Require Import Stdlib.micromega.Lia.
 Require Import Net.
+Require Import NetIso.
 Require Import LamaGraph.INet.Agent.
 
 (* [Net] opens [type_scope] globally, and that opens transitively here. In

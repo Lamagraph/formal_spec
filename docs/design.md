@@ -39,7 +39,8 @@ src/
 ├── Basics.v            # shared imports, notations, foundational lemmas (leaf)
 ├── INet/               # the interaction-net model (abstract semantics)
 │   ├── Agent.v         #   agents and their rewrite rules
-│   ├── Net.v           #   nets, redexes, the rewrite step
+│   ├── Net.v           #   the net data model (nets, well-formedness, interfaces)
+│   ├── NetIso.v        #   the net isomorphism (equality up to renaming)
 │   └── Rewrite.v       #   the rewrite relation + its basic properties
 ├── LambdaCalculus/     # the (a, d, e) interaction system for the untyped λ-calculus
 │   ├── Huet/           #   vendored: Huet's untyped λ-calculus (de Bruijn, confluence + unique NF)

@@ -54,6 +54,7 @@ Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.
 Require Import LamaGraph.INet.Net.
+Require Import LamaGraph.INet.NetIso.
 Require Import LamaGraph.LambdaCalculus.Agents.
 Require Import LamaGraph.LambdaCalculus.Huet.Terms.
 
