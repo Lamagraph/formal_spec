@@ -158,7 +158,7 @@ area — it is used by `comm_map`; do not move it here.)
   namespace scope, and these items use no section-local variables), STOP and
   report Blocked.
 
-### A1.2a: Wrap the contiguous Rewire defs in a Section
+### A1.2a: Wrap the contiguous Rewire defs in a Section [done] 90c8a9c
 
 > **Why A1.2 is split into a/b/c.** The original A1.2 (collect the whole Rewire
 > concern) was too large for one subagent — it exhausted its context on the
