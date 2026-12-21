@@ -506,7 +506,7 @@ Splice construction + its facts are extracted together with the Rewire
 mechanism, since the two are intertwined at the lemma level). No separate
 subtask.
 
-### A2.5: Extract `SpliceProps.v`
+### A2.5: Extract `SpliceProps.v` [done] a57899e
 
 **Code:** create `src/INet/SpliceProps.v` by **scatter-gather** (A1.4 was
 skipped, so the items are NOT a contiguous section): extract the 6 SpliceProps
