@@ -1,26 +1,35 @@
 (**
- * LtlPoC — a proof-of-concept: the compute unit's core laws as LTL.
+ * LtlCu — the compute unit's temporal laws as LTL.
  *
- * This module is a **proof of concept** for the [Ltl] layer: it re-expresses
- * the compute unit's two temporal core laws — [unit_progress] (bounded
- * liveness) and [inv_preservation] (safety) — as **LTL properties** over the
- * unit's state trace, and discharges them by **delegation** to the existing
- * [MakeComputeUnit] / [Infra] lemmas. It validates that the concrete [Ltl]
- * layer is a usable **specification language** for the RTL-like model: the
- * laws read as temporal properties, and the existing rank/invariant machinery
- * is the discharge mechanism (no new hard lemmas).
+ * This module re-expresses the compute unit's **temporal core laws** as
+ * **LTL properties** over the unit's state trace, and discharges them by
+ * **delegation** to the existing [MakeComputeUnit] / [Infra] lemmas. It is the
+ * compute-unit application of the concrete [Ltl] layer: the laws read as
+ * temporal properties (bounded liveness, safety, bounded safety), and the
+ * existing rank/invariant machinery is the discharge mechanism (no new hard
+ * lemmas — the LTL forms are definitionally the same propositions).
  *
- * **Layering.** [LtlPoC] sits at the **top** of the compute-unit stack: it
+ * **The laws.**
+ *  * [ltl_unit_progress] — [unit_progress] as **bounded liveness** ([BEven]):
+ *    a reduction completes within [global_cycle_bound] cycles.
+ *  * [ltl_inv_preservation] — [inv_preservation] as **safety** ([Always]): every
+ *    state on the trace represents a net.
+ *  * [ltl_alloc12_range] — [ctl_alloc12_range] as **bounded safety**
+ *    ([BAlways]): the controller range fact (a complex property with a "never
+ *    reaches" premise).
+ *
+ * **Layering.** [LtlCu] sits at the **top** of the compute-unit stack: it
  * depends on [Ltl] (the temporal layer) and [MakeComputeUnit] (the composite
  * machine + its laws). It is a **functor** over the same part Sigs as
  * [MakeComputeUnit] (there is no concrete part implementation in the tree yet,
- * so the PoC is parametric over the parts, exactly like [MakeComputeUnit]).
+ * so it is parametric over the parts, exactly like [MakeComputeUnit]).
  *
- * **Scope (PoC, not the final form).** This is a spike to validate the
- * approach. It is intentionally small: it re-expresses the two laws and proves
- * them by delegation. The deferred B5 properties (termination, no-spurious-OOM,
- * empty-stack-on-success) and the concrete status refinement are the natural
- * next applications of the [Ltl] layer.
+ * **Scope.** This module covers the **temporal** core laws. It does not touch
+ * the semantic/refinement laws (e.g. [one_step_soundness]), which are not
+ * temporal. The deferred B5 properties (termination, no-spurious-OOM,
+ * empty-stack-on-success, status-stability) are the natural next applications
+ * of the [Ltl] layer, once the concrete status refinement makes the terminal
+ * statuses reachable (see the task #77 detailed plan, Design Notes).
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -47,7 +56,7 @@ Require Import Ltl.
 
 Open Scope nat_scope.
 
-Module MakeLtlPoC
+Module MakeLtlCu
     (clk : ClockCfg)
     (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
@@ -163,4 +172,4 @@ Module MakeLtlPoC
     exact (CU.ctl_alloc12_range s n Hstart Hnoreduce k Hk).
   Qed.
 
-End MakeLtlPoC.
+End MakeLtlCu.

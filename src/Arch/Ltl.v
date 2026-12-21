@@ -25,7 +25,7 @@
  * so this layer emphasizes the **bounded** operators ([BAlways], [BEven],
  * [BUntil], [LeadsTo]) alongside the unbounded ones. The bounded operators are
  * the ones the co-processor's [unit_progress] (bounded liveness) and
- * [inv_preservation] (safety) laws instantiate (see [LtlPoC]).
+ * [inv_preservation] (safety) laws instantiate (see [LtlCu]).
  *
  * **Layering.** [Ltl] sits in the **[Arch] layer**, directly above [Rtl] (the
  * waveform model it builds on) and [Util] (for [iter], the trace-of-a-step
@@ -33,15 +33,15 @@
  * temporal layer over any [Rtl.sig t] trace, reusable by any transition system
  * in the [Arch] layer (the compute unit, the datapath, the memory). The
  * compute-unit application (the trace, the predicate liftings, the
- * re-expressed laws) lives in [LtlPoC], which depends on this module.
+ * re-expressed laws) lives in [LtlCu], which depends on this module.
  *
  * **Naming.** The waveform type is written [Rtl.sig] (qualified) throughout,
  * because the unqualified name [sig] is shadowed by the standard-library sigma
  * type [Corelib.Init.Specif.sig] in modules with a broad import closure (e.g.
- * [LtlPoC]); qualifying keeps this layer robust to its consumers' imports.
+ * [LtlCu]); qualifying keeps this layer robust to its consumers' imports.
  *
  * **Scope.** This module is the **operator + law** layer only. It encodes no
- * specific transition system; the application to the compute unit is [LtlPoC].
+ * specific transition system; the application to the compute unit is [LtlCu].
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
