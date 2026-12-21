@@ -211,10 +211,12 @@ Module Type MemoryReaderSig (cfg : LoaderParams).
       it completes). *)
   Parameter step : t -> option nat -> t.
 
-  (** [read_out s r] is the **read response** this cycle: [Some pa] when the
-      in-flight read **completes** (returning the decoded agent), [None]
-      otherwise. *)
-  Parameter read_out : t -> option nat -> option (PreparedAgent cfg.A cfg.P).
+  (** [read_out s r] is the **read response** this cycle: [Some w] (the word)
+      when the in-flight read **completes**, [None] otherwise. The word is
+      decoded to an agent by [decode] (the driver applies [decode]; the port
+      itself returns the raw word, so [progress] is dischargeable from the
+      backing memory's read-progress law). *)
+  Parameter read_out : t -> option nat -> option cfg.D.
 
   (** [in_flight s] is [true] iff a read request is **in flight** in the state
       [s] (presented on the port and not yet completed). It is the quiescence

@@ -648,6 +648,209 @@ Module MakeWriteResponder (clk : ClockCfg) (cfg : MemCfg) (Mem : MemSig clk cfg)
 End MakeWriteResponder.
 
 (**************************************************************************)
+(** ** The seam adapters (the [Mem]-backed reader / writer) *)
+
+(** The [MakeReaderSeam] / [MakeWriterSeam] functors adapt the **clocked
+    memory** ([MemSig]) to the **loader / processor memory seams**
+    ([MemoryReaderSig] / [MemoryWriterSig]) — the [Mem]-backed seams. They
+    mirror [MakeReadResponder] / [MakeWriteResponder] (which adapt the [Mem]
+    to a [ResponderSig] for the protocol) but target the **seams** the loader
+    and processor drive, not the protocol's [ResponderSig].
+
+    **The word type is unified by construction.** The seam's word type
+    ([LoaderParams.D] / [ProcessorParams.D]) is the memory's word type
+    ([mem_cfg.D]): each functor **constructs** its [LoaderParams] /
+    [ProcessorParams] with [D := mem_cfg.D], so the [Mem] is the **single
+    concrete memory** for the loader's reads and the processor's writes. A
+    functor body cannot rely on a caller-side definitional equality, so the
+    unification is done here, not left to the caller.
+
+    **The clocked port is derived from the [Mem].** The reader drives the
+    read port and holds the write port idle ([Mem.step s r None]); the writer
+    drives the write port and holds the read port idle ([Mem.step s None r]).
+    The [progress] law transfers directly from [Mem.progress_read] /
+    [Mem.progress_write] (the other port idle), and [cycle_bound] is the
+    configured latency ([mem_cfg.read_lat] / [mem_cfg.write_lat]).
+
+    **The pure op.** The reader's pure [read] is **derived** from the [Mem]'s
+    [mem] window + the swappable [decode] (a pure read changes no state:
+    [read s a = (s, decode (mem s a))]), so [read_correct] / [read_mem_stable]
+    are immediate. The writer's pure [write] **cannot** be derived from the
+    [Mem] (the [Mem] is a clocked machine with no pure set op), so it is taken
+    as a parameter together with its [write_correct] / [write_local] laws —
+    the [Mem] implementation supplies it. *)
+
+(** [ReaderSeamData mem_cfg] bundles the **term** parameters the reader seam
+    needs beyond the [Mem]: the label type [A], the encoding [P], the
+    orientation order [le], and the swappable [decode] (over the memory's word
+    type [mem_cfg.D]). A [Module] functor cannot take term parameters, so they
+    are bundled in a module the functor receives. *)
+Module Type ReaderSeamData (mem_cfg : MemCfg).
+  Parameter A : Type.
+  Parameter P : EncParams.
+  Parameter le : A -> A -> bool.
+  Parameter decode : mem_cfg.D -> option (PreparedAgent A P).
+End ReaderSeamData.
+
+Module MakeReaderSeam (clk : ClockCfg) (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg)
+    (Data : ReaderSeamData mem_cfg).
+
+  (** The loader configuration, with the word type [D] unified to the memory's
+      word type [mem_cfg.D]. **Unfiltered** (no [: LoaderParams] constraint) so
+      that [Lcfg.D] stays **transparent** (definitionally [mem_cfg.D]); a
+      filtered module would make [Lcfg.D] opaque and break the conversion with
+      [Mem.mem]. Rocq checks [Lcfg] satisfies [LoaderParams] at the use site. *)
+  Module Lcfg.
+    Definition A := Data.A.
+    Definition P := Data.P.
+    Definition le := Data.le.
+    Definition D := mem_cfg.D.
+  End Lcfg.
+
+  Module Rd : MemoryReaderSig Lcfg.
+    Definition t := Mem.t.
+    Definition mem (s : t) (a : nat) : Lcfg.D := Mem.mem s a.
+    Definition decode (w : Lcfg.D) : option (PreparedAgent Lcfg.A Lcfg.P) := Data.decode w.
+
+    (** The pure read: read the word at [a], decode it. It changes no state. *)
+    Definition read (s : t) (a : nat) : t * option (PreparedAgent Lcfg.A Lcfg.P) :=
+      (s, Data.decode (Mem.mem s a)).
+
+    (**************************************************************************)
+    (** ** The clocked port (the read port driven, the write port idle) *)
+
+    Definition step (s : t) (r : option nat) : t := Mem.step s r None.
+    Definition read_out (s : t) (r : option nat) : option Lcfg.D := Mem.read_out s r None.
+    Definition in_flight (s : t) : bool := Mem.in_flight_read s.
+    Definition cycle_bound (s : t) (r : option nat) : nat := mem_cfg.read_lat.
+
+    Lemma progress (s : t) (a : nat) :
+        exists n, n <= cycle_bound s (Some a) /\
+          read_out (iter (fun s' => step s' (Some a)) n s) (Some a) <> None.
+    Proof.
+      pose proof (Mem.progress_read s a None) as Hp.
+      destruct Hp as [n [Hn Hro]].
+      exists n.
+      split.
+      - (* n <= cycle_bound s (Some a) = mem_cfg.read_lat. *)
+        unfold cycle_bound.
+        exact Hn.
+      - (* read_out ... <> None: transfer Mem.progress_read (write port idle). *)
+        unfold read_out, step.
+        change (Mem.read_out (iter (fun s' : Mem.t => Mem.step s' (Some a) None) n s) (Some a) None <> None).
+        exact Hro.
+    Qed.
+
+    (**************************************************************************)
+    (** ** The contract — the two laws *)
+
+    Lemma read_correct (s : t) (a : nat) :
+        (match read s a with
+         | (_, Some pa) => decode (mem s a) = Some pa
+         | (_, None)    => decode (mem s a) = None
+         end).
+    Proof.
+      unfold read, decode, mem.
+      destruct (Data.decode (Mem.mem s a)) eqn:Hd.
+      - cbn. reflexivity.
+      - cbn. reflexivity.
+    Qed.
+
+    Lemma read_mem_stable (s s' : t) (a : nat) :
+        fst (read s a) = s' -> forall b, mem s' b = mem s b.
+    Proof.
+      intros Hs' b.
+      unfold read in Hs'. simpl in Hs'.
+      subst s'.
+      reflexivity.
+    Qed.
+  End Rd.
+End MakeReaderSeam.
+
+(** [WriterSeamData clk mem_cfg Mem] bundles the **term** parameters the
+    writer seam needs beyond the [Mem]: the label type [A], the encoding [P],
+    and the pure [write] op (the [Mem] implementation's set op) together with
+    its [write_correct] / [write_local] laws. A [Module] functor cannot take
+    term parameters, so they are bundled in a module the functor receives. *)
+Module Type WriterSeamData (clk : ClockCfg) (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
+  Parameter A : Type.
+  Parameter P : EncParams.
+  Parameter write : Mem.t -> nat -> mem_cfg.D -> Mem.t.
+  Parameter write_correct : forall (s : Mem.t) (a : nat) (d : mem_cfg.D),
+    Mem.mem (write s a d) a = d.
+  Parameter write_local : forall (s : Mem.t) (a : nat) (d : mem_cfg.D) (b : nat),
+    b <> a -> Mem.mem (write s a d) b = Mem.mem s b.
+End WriterSeamData.
+
+Module MakeWriterSeam (clk : ClockCfg) (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg)
+    (Data : WriterSeamData clk mem_cfg Mem).
+
+  (** The processor configuration, with the word type [D] unified to the
+      memory's word type [mem_cfg.D]. **Unfiltered** (no [: ProcessorParams]
+      constraint) so that [Pcfg.D] stays **transparent** (definitionally
+      [mem_cfg.D]); a filtered module would make [Pcfg.D] opaque and break the
+      conversion with [Mem.mem]. Rocq checks [Pcfg] satisfies [ProcessorParams]
+      at the use site. *)
+  Module Pcfg.
+    Definition A := Data.A.
+    Definition P := Data.P.
+    Definition D := mem_cfg.D.
+  End Pcfg.
+
+  Module Wr : MemoryWriterSig Pcfg.
+    Definition t := Mem.t.
+    Definition mem (s : t) (a : nat) : Pcfg.D := Mem.mem s a.
+
+    (** The pure write: the [Mem] implementation's set op (the [Mem] is a
+        clocked machine with no pure set op, so it is supplied as a parameter). *)
+    Definition write (s : t) (a : nat) (d : Pcfg.D) : t := Data.write s a d.
+
+    (**************************************************************************)
+    (** ** The clocked port (the write port driven, the read port idle) *)
+
+    Definition step (s : t) (r : option (nat * Pcfg.D)) : t := Mem.step s None r.
+    Definition write_out (s : t) (r : option (nat * Pcfg.D)) : bool := Mem.write_out s None r.
+    Definition in_flight (s : t) : bool := Mem.in_flight_write s.
+    Definition cycle_bound (s : t) (r : option (nat * Pcfg.D)) : nat := mem_cfg.write_lat.
+
+    Lemma progress (s : t) (a : nat) (d : Pcfg.D) :
+        exists n, n <= cycle_bound s (Some (a, d)) /\
+          write_out (iter (fun s' => step s' (Some (a, d))) n s) (Some (a, d)) = true.
+    Proof.
+      pose proof (Mem.progress_write s a d None) as Hp.
+      destruct Hp as [n [Hn Hwo]].
+      exists n.
+      split.
+      - (* n <= cycle_bound s (Some (a, d)) = mem_cfg.write_lat. *)
+        unfold cycle_bound.
+        exact Hn.
+      - (* write_out ... = true: transfer Mem.progress_write (read port idle). *)
+        unfold write_out, step.
+        change (Mem.write_out (iter (fun s' : Mem.t => Mem.step s' None (Some (a, d))) n s) None (Some (a, d)) = true).
+        exact Hwo.
+    Qed.
+
+    (**************************************************************************)
+    (** ** The contract — the two laws (the supplied pure-write laws) *)
+
+    Lemma write_correct (s : t) (a : nat) (d : Pcfg.D) :
+        mem (write s a d) a = d.
+    Proof.
+      unfold mem, write.
+      exact (Data.write_correct s a d).
+    Qed.
+
+    Lemma write_local (s : t) (a : nat) (d : Pcfg.D) :
+        forall b, b <> a -> mem (write s a d) b = mem s b.
+    Proof.
+      intros b Hb.
+      unfold mem, write.
+      exact (Data.write_local s a d b Hb).
+    Qed.
+  End Wr.
+End MakeWriterSeam.
+
+(**************************************************************************)
 (** ** The RequesterSig adapters *)
 
 (** The [RequesterSig] adapters are the **requester** half of the peer-to-peer
