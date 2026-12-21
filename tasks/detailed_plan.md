@@ -560,6 +560,39 @@ design in `/tmp/opencode/oom_unit_progress_analysis.md`; crux proof sketch in
    to predict maximal nuber of cicles to write reduction result. It must be
    derivable from reductions rules set."*
 
+#### S6a — Alloc/free generalization (issue #76, G7 prerequisite)
+The alloc/free protocol is hardcoded to **two uniform allocs** (requester aux
+state `Waiting1 n | Waiting2 (a1,n) | Ready (a1,n)`, progress `0→1→2`; spine
+`CtlAlloc1→CtlAlloc2` / `CtlFree1→CtlFree2`). Sound only under the size-1
+oracle. The **RHS is an arbitrary net** (variable agent count, per-agent
+sizes), so the protocol must allocate **one block per RHS agent** (each sized
+by `AgentSizeSig`) and free one block per LHS agent.
+
+**Design.** The alloc requester aux state carries the **list of per-agent
+sizes** (from the rule's `ru_rhs` labels via `agent_tag` + `agent_size.size`)
+and the **list of allocated bases**: `Allocating of list nat * list nat |
+AllocDone of list nat`; `req` pops the next size, `consume` appends the base
+on `AOk`, done when the size list is empty. Free is analogous. Phase enum:
+`CtlAlloc1|CtlAlloc2`→`CtlAlloc`, `CtlFree1|CtlFree2`→`CtlFree` (the per-agent
+index lives in the protocol aux state). `ctl_next_phase`/`cu_drive`/`cu_step`
+loop the protocol per agent (reset + advance on a completed run; exit when the
+size list is exhausted). `alloc_size`/`free_target` become per-index oracle
+sizing (size list built at `init_*_proto` from the rule). `well_configured`
+alloc/free entry conjuncts reworked for the loop.
+
+**Atomic subtasks** (green build at the A10 gate; A1–A8 keep the *machine*
+compiling, the ~600 proof references are reworked in A9/A10):
+- **A1** generalize the alloc requester aux state (`reducer_rq_aux`) + `req`/`consume`/`progress`.
+- **A2** generalize the free requester aux state + `req`/`consume`/`progress`.
+- **A3** phase enum: `CtlAlloc1|CtlAlloc2`→`CtlAlloc`, `CtlFree1|CtlFree2`→`CtlFree`.
+- **A4** rework `ctl_next_phase` (loop per agent).
+- **A5** rework `cu_drive` (one protocol run per agent).
+- **A6** rework `cu_step` (init + reset the protocol state per agent).
+- **A7** rework `alloc_size`/`free_target` (per-index oracle sizing; size list from the rule).
+- **A8** rework `well_configured` (alloc/free entry conjuncts).
+- **A9** re-prove `unit_progress` (per-phase progress lemmas for the loop).
+- **A10** re-prove `inv_preservation` (per-phase invariant lemmas for the loop).
+
 ### S7 — Finalize the `ComputeUnitSig` guardrails
 **Scope correction (user, verbatim):** "S7 looks strange. … We did not plan
 implememnation of compute unit. At the current step we must create guardrails
