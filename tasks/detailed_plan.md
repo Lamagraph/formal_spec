@@ -466,7 +466,7 @@ change is a red flag (STOP and report). The admits move with their host lemma.
 proof uses the latter). `port_ref_eqb` is a general helper; keep it here
 (it is used by the rewire/splice for port equality).
 
-### A2.3: Extract the merged `Splice.v` (Rewire mechanism + Splice construction)
+### A2.3: Extract the merged `Splice.v` (Rewire mechanism + Splice construction) [done] 1c3e9a5
 
 > **Merged module (per the A1.2-merge design note).** The Splice and Rewire
 > concerns are intertwined at the lemma level and are extracted as **one**
