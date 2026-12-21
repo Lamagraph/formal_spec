@@ -858,3 +858,47 @@ the fixed model). Current state (working file, backed up at
   `sc_wl_char`. `dune build` GREEN (exit 0). **Remaining for S4:** `sc_wl_block`
   (the wire-link permutation, still `Admitted.`) and the confluence/unique-NF
   theorems that consume `step_commuting`.
+
+### S4 block: `sc_wl_block` is false — hand-off-terminal wire defect (2026-12-18)
+
+**Status:** BLOCKING. `sc_wl_block` is **false as stated** — a model defect in
+wire materialization, independently verified by a `Compute` probe (see
+`tasks/proof_notes/59/S4/crossing-analysis.md`, VERIFICATION section).
+
+**[USER GUIDANCE] (verbatim, issue #59 comment 7845426583):** "Option 3. But be
+careful with docs. They may be not refreshed. Briefly: wire is reduction rule
+RHS only primitive. No wires in iteraction Net. In interaction net ports
+directly point each other. You can find some examples in examples on lambda to
+interaction nets translation. Some rules contains wires."
+
+**The defect (verified counterexample).** Agents a(3),b(1),c(2),d(1),t(1); N
+links `(a,0)—(b,0)`, `(c,0)—(d,0)`, `(c,1)—(a,1)`, `(c,2)—(a,2)`, `(a,3)—(t,1)`;
+r1 = hand-off@(a,1) + wire (a,2)~(a,3) + hand-off@(b,1); r2 = wire (c,1)~(c,2)
++ hand-off@(d,1). Then `cwl1s = cwl2s = wl1p = []` but
+`wl2p = [mk_link (fresh,1) (t,1)]`. In `sc_N2` the r1 chain from (a,2) reaches
+the r1 **hand-off** port (a,1) via the materialized r2 wire;
+`resolve_wire_endpoint` returns `None` there (`wire_partner_of = None` for
+hand-offs, `Rewrite.v` line 235-238), so the r1 wire is never materialized. In
+`sc_N1` the same component materializes (hand-off already freshened). Length
+equation fails: `1 ≠ 0`. No renaming repairs a missing element.
+
+**Root cause.** `resolve_wire_endpoint` (line 235-238): when the far endpoint
+`e` is a bound port that is NOT wire-bound (i.e. a **hand-off** port),
+`wire_partner_of` returns `None` and the resolution dies. Per the user guidance
+(wires are RHS-only primitives materialized into direct port-to-port links), the
+resolution should instead continue to the **freshened port** the hand-off
+targets. This is the same *kind* of defect S3 fixed (transitive wire
+resolution), but for the hand-off case.
+
+**Semantics investigation (per user Option 3).** The lambda rules
+(`src/LambdaCalculus/Agents.v`) confirm: wires connect RHS ports; hand-offs
+connect LHS boundary positions to RHS free ports; in the net, ports point
+directly at each other (no wires). The materialization must produce a direct
+link between the resolved endpoints, following hand-off redirects to the
+freshened port.
+
+**Decision pending:** model fix (make the wire resolution follow hand-offs to
+the freshened port; changes `raw_splice` semantics — re-check `raw_splice_wf` +
+single-splice theorems) vs. side condition (exclude live crossing components
+with hand-off terminals; weakens confluence). Leaning model fix per user
+guidance.
