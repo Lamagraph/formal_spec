@@ -114,8 +114,8 @@ depends on `Arch`.
 | A2.3 | A2 | Extract the merged `Splice.v` (Rewire mechanism + Splice construction) | build green |
 | ~~A2.4~~ | A2 | ~~Extract `Splice.v`~~ — superseded by A2.3 (merged module) | — |
 | A2.5 | A2 | Extract `SpliceProps.v` | build green |
-| A2.6 | A2 | Extract `Commutation.v` | build green |
-| A2.7 | A2 | Extract `Step.v` + collapse `Rewrite.v` | build green |
+| A2.6 | A2 | Extract `Step.v` (first — Commutation depends on it) | build green |
+| A2.7 | A2 | Extract `Commutation.v` + collapse `Rewrite.v` | build green |
 | B.1 | B | Extract `NetSig.v` (the interface) | build green |
 | B.2 | B | Build `MakeMath.v` (the math functor) | build green |
 | B.3 | B | Assemble `ListNet.v` + re-point dependents | build green |
@@ -533,64 +533,73 @@ the boundary the `NetSig` interface requires).
 They depend on the merged `Splice` module (Rewire mechanism + Splice
 construction) + `NetIso`.
 
-### A2.6: Extract `Commutation.v`
+> **DESIGN NOTE — A2.6/A2.7 order corrected (2026-12-21).** The Commutation
+> section uses `step_intro` (the `step` inductive's constructor), so
+> **Commutation depends on Step**. The original plan had A2.6 (Commutation)
+> before A2.7 (Step), which would fail (`Commutation.v` couldn't import a
+> not-yet-created `Step.v`). Corrected order: extract **Step.v first (A2.6)**,
+> then **Commutation.v (A2.7)** (which imports `Step`), then collapse
+> `Rewrite.v`.
 
-**Code:** create `src/INet/Commutation.v` from the `Section Commutation` block
-(11055–22103) **plus** the scattered Commutation helpers: `shift` (10728),
-`comm_map` (10743), `fresh_id_above_all` (10750), `splice_keep_keeps_fresh`
-(10762), and the `step_commuting` / `comb_resolve` / `raw_splice_iso_compat`
-machinery. (`filter_lookup_kept` is NOT here — it goes to SpliceProps.v, see
-A2.5.) `Require Import Net. Agent. Freshen. Splice. SpliceProps. NetIso.`.
-Dependents `Require Import Commutation.`.
-
-**Tests:** none — pure refactoring. Gate is `dune build` green.
-
-**Docs:** `Commutation.v` header (one concern: the commutation isomorphism
-witnesses — `comm_map`, `step_commuting`, the iso-compat laws). Note this module
-earns its size (~4,300) as a single coherent concern.
-
-**Spec:** `Commutation` is the heaviest module. It carries `step_commuting`
-(the ~4,300-line `comm_map` construction) — the law `NetSig` will abstract
-(B.1). The `shift`/`comm_map` definitions move here (they are the commutation
-machinery, not the splice).
-
-### A2.7: Extract `Step.v` + collapse `Rewrite.v`
+### A2.6: Extract `Step.v`
 
 **Code:** create `src/INet/Step.v` by **scatter-gather** (A1.5 was skipped, so
 the items are NOT a contiguous section): extract the Step items by name from
-their two clusters — cluster 1 (10250–10431): `step`, `step_pres_wf`,
-`step_pres_wf_source`, `step_iso_compat_r`, `step_star`, `step_star_trans`,
-`step_star_step_iso`, `step_star_iso`, `is_normal_form`, `normalizes_to`,
-`is_normalizable`, `is_strongly_normalizable`, `nf_no_step`, `step_star_step`,
-`normalizes_to_of_nf`, `is_normalizable_of_nf`, `pair_disjoint_full`; cluster 2
-(10932–11024): `active_pairs_trichotomy`, `step_star_pres_wf`, `star_iso_source`,
+their two clusters — cluster 1: `step`, `step_pres_wf`, `step_pres_wf_source`,
+`step_iso_compat_r`, `step_star`, `step_star_trans`, `step_star_step_iso`,
+`step_star_iso`, `is_normal_form`, `normalizes_to`, `is_normalizable`,
+`is_strongly_normalizable`, `nf_no_step`, `step_star_step`,
+`normalizes_to_of_nf`, `is_normalizable_of_nf`, `pair_disjoint_full`; cluster 2:
+`active_pairs_trichotomy`, `step_star_pres_wf`, `star_iso_source`,
 `atmost1_to_star_iso`, `star_to_star_iso`, `iso_to_star_iso`,
 `star_from_nf_is_refl` — in dependency order. Also extract `is_active_pair_sym`
-(10213, used by `active_pairs_trichotomy`) into `Step.v` (or a lower module if
-other dependents need it). `Require Import Net. Agent. Splice. SpliceProps.
-NetIso.`. Then **collapse `Rewrite.v`**: after all
-blocks are extracted, `Rewrite.v` should hold only the `Section RawSpliceIso`
-block (the WIP model-fix: `sc_wl_char`, `sc_wl_block`, `wire_block_iso`,
-`r2_partner_resolves`, `resolve_ho_Some_has_agent`, the hand-off admits) +
-`step_iso_compat_l` (24770), `step_star_iso_tail` (24817),
-`step_star_iso_trans` (24847). Rename the file's concern in its header to
-"the raw-splice isomorphism (WIP model-fix)" — it is the home of the deferred
-#59 S4 work.
+(used by `active_pairs_trichotomy`) into `Step.v` (or a lower module if other
+dependents need it). `Require Import Net. Agent. Splice. SpliceProps. NetIso.`.
+Dependents `Require Import Step.`.
 
 **Tests:** none — pure refactoring. Gate is `dune build` green.
 
 **Docs:** `Step.v` header (one concern: the step relation, its closure, normal
-forms, the trichotomy). `Rewrite.v` header (now the RawSpliceIso WIP module).
+forms, the trichotomy).
+
+**Spec:** `Step` depends on `Net`, `Agent`, `Splice`, `SpliceProps`, `NetIso`.
+It does NOT depend on `Commutation` (the dependency is one-way: Commutation
+depends on Step).
+
+### A2.7: Extract `Commutation.v` + collapse `Rewrite.v`
+
+**Code:** create `src/INet/Commutation.v` from the `Section Commutation` block
+**plus** the scattered Commutation helpers: `shift`, `comm_map`,
+`fresh_id_above_all`, `splice_keep_keeps_fresh`, and the `step_commuting` /
+`comb_resolve` / `raw_splice_iso_compat` machinery. (`filter_lookup_kept` is NOT
+here — it went to SpliceProps.v in A2.5.) `Require Import Net. Agent. Freshen.
+Splice. SpliceProps. Step. NetIso.` (note **Step** — the section uses
+`step_intro`). Dependents `Require Import Commutation.`. Then **collapse
+`Rewrite.v`**: after all blocks are extracted, `Rewrite.v` should hold only the
+`Section RawSpliceIso` block (the WIP model-fix: `sc_wl_char`, `sc_wl_block`,
+`wire_block_iso`, `r2_partner_resolves`, `resolve_ho_Some_has_agent`, the
+hand-off admits) + `step_iso_compat_l`, `step_star_iso_tail`,
+`step_star_iso_trans`. Rename the file's concern in its header to "the
+raw-splice isomorphism (WIP model-fix)" — it is the home of the deferred #59 S4
+work.
+
+**Tests:** none — pure refactoring. Gate is `dune build` green.
+
+**Docs:** `Commutation.v` header (one concern: the commutation isomorphism
+witnesses — `comm_map`, `step_commuting`, the iso-compat laws). `Rewrite.v`
+header (now the RawSpliceIso WIP module).
 
 **Spec:**
-- `Step` depends on `Splice`/`SpliceProps` (the `step` relation is built on
-  `raw_splice`) + `NetIso` + `Agent`.
+- `Commutation` is the heaviest module. It carries `step_commuting` (the large
+  `comm_map` construction) — the law `NetSig` will abstract (B.1). It depends
+  on `Step` (uses `step_intro`). The `shift`/`comm_map` definitions move here
+  (they are the commutation machinery, not the splice).
 - After A2.7, `Rewrite.v` is the **only** file still carrying admits (the
   deferred #59 S4 work). All other split modules are admit-free.
-- `step_iso_compat_l`/`step_star_iso_tail`/`step_star_iso_trans` (24770–24883)
-  stay in `Rewrite.v` (they are part of the RawSpliceIso WIP, not the Step
-  relation). If they are cleanly separable from the WIP, move them to `Step.v`
-  instead — decide by whether they reference the WIP lemmas.
+- `step_iso_compat_l`/`step_star_iso_tail`/`step_star_iso_trans` stay in
+  `Rewrite.v` (they are part of the RawSpliceIso WIP, not the Step relation).
+  If they are cleanly separable from the WIP, move them to `Step.v` instead —
+  decide by whether they reference the WIP lemmas.
 
 ---
 
