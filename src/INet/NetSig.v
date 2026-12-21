@@ -54,6 +54,9 @@
  *                           ([b],[a])
  * - [splice_pres_fires]   <- splicing at ([a],[b]) preserves the firing of a
  *                           disjoint pair ([c],[d])
+ * - [pair_case_exists]    <- the concrete [LamaGraph.INet.Step.active_pairs_
+ *                           trichotomy], re-derived as a [Type]-sorted
+ *                           [pair_case] witness (see the [pair_case] doc)
  *
  * [orientation_symmetric] is a CONDITION (not a law): it gates the
  * swapped-orientation subcase of the confluence theorems. A rule is
@@ -61,6 +64,22 @@
  * (its LHS is symmetric). The concrete instance defines it as [fst (ru_lhs r)
  * = snd (ru_lhs r)].
  *)
+
+(** [pair_case I a b c d] is the TYPE-SORTED case analysis of two pairs
+    ([a], [b]) and ([c], [d]) over an id type [I]: the two pairs are the same
+    pair, the swapped pair, or fully disjoint. It is [Type]-sorted (not
+    [Prop]) so that the confluence proof — whose conclusion is a [Type]-sorted
+    sig — can case-split on it: Coq forbids eliminating a [Prop] (such as the
+    [Prop]-sorted trichotomy) to build a [Type]. The constructors carry the
+    witnessing equalities / inequalities (which are [Prop]; that is fine — the
+    inductive itself lives in [Type], so eliminating it to build a [Type] is
+    legal). The concrete instance discharges [pair_case_exists] by a COMPUTABLE
+    case analysis (e.g. [Nat.eqb] when [I = nat]), which is legal because it
+    eliminates a [Type] ([bool]) to build a [Type]. *)
+Inductive pair_case (I : Type) (a b c d : I) : Type :=
+| pc_same : a = c -> b = d -> pair_case I a b c d
+| pc_swapped : a = d -> b = c -> pair_case I a b c d
+| pc_disjoint : a <> c -> a <> d -> b <> c -> b <> d -> pair_case I a b c d.
 
 Module Type NetSig.
 
@@ -167,6 +186,17 @@ Module Type NetSig.
       (Hf2 : fires N c d r2),
       net_iso (splice (splice N a b r1) c d r2)
               (splice (splice N c d r2) a b r1).
+
+  (* The two active pairs are the same, swapped, or disjoint — as a
+     TYPE-SORTED [pair_case] witness. The confluence proof case-splits on this
+     to build its [Type]-sorted sig; a [Prop]-sorted trichotomy cannot be
+     eliminated to build a [Type] (Coq's Prop-to-Type elimination restriction).
+     Lifted from the concrete [LamaGraph.INet.Step.active_pairs_trichotomy]
+     (which is [Prop]-sorted); the instance re-derives it computably. *)
+  Axiom pair_case_exists :
+    forall (N : Net) (H : well_formed N) (a b c d : id),
+      is_active_pair N a b -> is_active_pair N c d ->
+      pair_case id a b c d.
 
   (* A step decomposes into the fired rule [r], the active pair ([a], [b]),
      the source's well-formedness, the pair's activity, the rule's firing, and
