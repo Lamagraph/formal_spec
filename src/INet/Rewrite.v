@@ -20664,7 +20664,7 @@ Section Commutation.
                         { (* pa = 0: contradicts Hbpo_fh [ADMIT - to be proved] *)
                           admit. } }
                       { (* xa <> d: contradicts Hbpo_fh [ADMIT - to be proved] *)
-                        admit. } } }
+                        admit. } } } } } } }
           { (* [f] not r2-wire-bound: [Some e = Some (rw2'e f)] (link kept, rewired) *)
             cbn in HfeN_eq.
             injection HfeN_eq as He. subst e.

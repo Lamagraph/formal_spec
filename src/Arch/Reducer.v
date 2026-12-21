@@ -106,7 +106,8 @@
  * * [rewire_old] — the old→new pairs' old endpoints are exactly the connected
  *   boundary ports of the two prepared agents, in boundary order.
  * * [rewire_new] — the old→new pairs' new endpoints' port numbers match the
- *   rule's interface ([ru_iface r]) in order, and their agent ids are in the
+ *   rule's interface ([agent_flat (ru_conn r)], the RHS ports of the unified
+ *   interface) in order, and their agent ids are in the
  *   agent range.
  * * [result_ports] — the port fields of the new agents are pinned by the
  *   rewiring: a port field is connected iff its endpoint is paired in
@@ -296,7 +297,8 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
 
   (** **Law 4 — rewire_new.** If the rule for the pair is [r] and
       [reduce pa1 pa2 ba] succeeds with [res], then the **old→new** pairs' new
-      endpoints match the rule's interface: their port numbers are [ru_iface r]
+      endpoints match the rule's interface: their port numbers are
+      [agent_flat (ru_conn r)] (the RHS ports of the unified interface)
       in order, and their agent ids lie in the agent range
       [ba <= i < ba + n_agents]. (The old→new pairs are those whose old
       endpoint is in [connected_boundary].) *)
@@ -306,7 +308,7 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
     reduce pa1 pa2 ba = Some res ->
       let onb := connected_boundary cfg.A cfg.P pa1 pa2 in
       let o2n := filter (fun p : port_ref * port_ref => inb_port_ref (fst p) onb) (rr_rewire res) in
-        map port_of (map snd o2n) = map port_of (ru_iface r) /\
+        map port_of (map snd o2n) = map port_of (agent_flat cfg.A (ru_conn r)) /\
         forall e, In e (map snd o2n) ->
           ba <= agent_of e /\ agent_of e < ba + length (nt_agents (ru_rhs r)).
 
