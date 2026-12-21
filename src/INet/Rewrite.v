@@ -514,8 +514,6 @@ Definition rewire_endpoint (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) 
 Definition rewire_link (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) (l : port_ref * port_ref) : port_ref * port_ref :=
   (rewire_endpoint A Ar N a1 a2 r (fst l), rewire_endpoint A Ar N a1 a2 r (snd l)).
 
-End Rewire.
-
 (**************************************************************************)
 (** ** The raw splice *)
 
@@ -9367,6 +9365,8 @@ Proof.
       rewrite Hlmk1, Hlmk2 in Hneql.
       exfalso. apply Hneql. reflexivity.
 Qed.
+End Rewire.
+
 
 
 Lemma raw_splice_wf (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)

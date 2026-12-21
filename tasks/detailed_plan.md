@@ -48,8 +48,11 @@ So:
 layout assumes the OLD model with a standalone `Wires.v` (transitive reduction).
 #59 S1/S2 **deleted** that block; wires are now `ru_conn` boundary connections
 (in `Agent.v`), materialized by `raw_splice` via `resolve_wire_endpoint`. So
-**there is no `Wires.v`** — the wire-resolution machinery lives in `Rewire.v`.
-Everything else in the issue's layout stands.
+**there is no `Wires.v`** — the wire-resolution machinery lives in the merged
+`Splice.v` (Rewire mechanism + Splice construction; see the A1.2-merge design
+note). Everything else in the issue's layout stands, except the `Rewire.v` /
+`Splice.v` split is collapsed into one module (they are intertwined at the
+lemma level).
 
 ## Adapted target layout
 
@@ -62,10 +65,10 @@ src/INet/
 ├── NetIso.v         # net_iso record + lemmas (refl/sym/trans, pres_wf,
 │                    #   pres_active_pair, label, agent_fwd, inv_map)            ~1,800
 ├── Freshen.v        # fresh_id, freshen_pr + facts (notin_N/ids, inj, above_all)~350
-├── Splice.v         # raw_splice def + main-port facts + agent-label lemmas
-│                    #   + wire materialization                                  ~450
-├── Rewire.v         # rewire_endpoint + resolve_wire_endpoint(_ho) + t_chain +
-│                    #   t_nodup + connection/boundary helpers                   ~3,500
+├── Splice.v         # MERGED (Rewire + Splice): rewire_endpoint +
+│                    #   resolve_wire_endpoint(_ho) + t_chain + t_nodup +
+│                    #   connection/boundary helpers + raw_splice def +
+│                    #   main-port facts + agent-label lemmas                    ~9,200
 ├── SpliceProps.v    # splice preservation LAWS: raw_splice_wf, pres_agent/label/
 │                    #   pair, link_kept, step_preserves_pair                    ~1,000
 ├── Commutation.v    # shift, comm_map, step_commuting, raw_splice_iso_compat,
@@ -81,14 +84,18 @@ src/INet/
 ```
 
 **Dependency order (acyclic, downward).** `Basics` → `Net` → `Agent` →
-`NetIso` → `Freshen` → `Splice` → `Rewire` → `SpliceProps` → `Commutation` →
-`Step` → `NetSig` → `MakeMath` → `ListNet`. `INet` never depends on `Arch`.
+`NetIso` → `Freshen` → `Splice` (merged Rewire+Splice) → `SpliceProps` →
+`Commutation` → `Step` → `NetSig` → `MakeMath` → `ListNet`. `INet` never
+depends on `Arch`.
 
-> **Note on the `Rewire`/`Splice` order.** `rewire_endpoint`/`resolve_wire_endpoint`
-> (Rewire) are consumed by `raw_splice` (Splice) — the splice applies the rewire to
-> each link. So `Rewire` is a dependency of `Splice`, not the reverse. The issue's
-> diagram had `Splice` before `Rewire`; the #59 model inverts it because the
-> transitive wire resolution moved into the rewire layer.
+> **Note on the merged `Splice` module.** The issue's layout had separate
+> `Rewire.v` and `Splice.v`. Investigation (A1.2-merge design note) showed the
+> two are intertwined at the lemma level — the Rewire-region lemmas consume
+> Splice defs/lemmas and vice-versa — so a clean two-module split would
+> reintroduce a dependency cycle. They are therefore **one** self-contained
+> module (`Splice.v`), internally ordered Rewire-defs → Splice-defs → lemmas.
+> Within it, `rewire_endpoint`/`resolve_wire_endpoint` are consumed by
+> `raw_splice` (the splice applies the rewire to each link).
 
 ## Execution order & subtask table
 
@@ -96,15 +103,16 @@ src/INet/
 |-----|-------|-------|------|
 | A1.1 | A1 | Group the Freshen block | build green |
 | A1.2a | A1 | Wrap the contiguous Rewire defs in a Section | build green |
-| A1.2b | A1 | Move the walk machinery into the Rewire Section | build green |
-| A1.2c | A1 | Move the interleaved rewire lemmas into the Rewire Section | build green |
-| A1.3 | A1 | Group the Splice block (raw_splice def + main-port facts) | build green |
+| A1.2-merge | A1 | Move the Splice+Rewire region (519–9369) into the Rewire Section | build green |
+| ~~A1.2b~~ | A1 | ~~Move the walk machinery~~ — superseded by A1.2-merge | — |
+| ~~A1.2c~~ | A1 | ~~Move the interleaved rewire lemmas~~ — superseded by A1.2-merge | — |
+| ~~A1.3~~ | A1 | ~~Group the Splice block~~ — superseded by A1.2-merge | — |
 | A1.4 | A1 | Group the SpliceProps block (wf/pres laws) | build green |
 | A1.5 | A1 | Group the Step block (step/step_star/NF/trichotomy) | build green |
 | A2.1 | A2 | Split `Net.v` → `Net` + `NetIso` | build green |
 | A2.2 | A2 | Extract `Freshen.v` | build green |
-| A2.3 | A2 | Extract `Rewire.v` | build green |
-| A2.4 | A2 | Extract `Splice.v` | build green |
+| A2.3 | A2 | Extract the merged `Splice.v` (Rewire mechanism + Splice construction) | build green |
+| ~~A2.4~~ | A2 | ~~Extract `Splice.v`~~ — superseded by A2.3 (merged module) | — |
 | A2.5 | A2 | Extract `SpliceProps.v` | build green |
 | A2.6 | A2 | Extract `Commutation.v` | build green |
 | A2.7 | A2 | Extract `Step.v` + collapse `Rewrite.v` | build green |
@@ -133,9 +141,9 @@ src/INet/
 Goal: make each concern a contiguous, dependency-ordered `Section` in
 `Rewrite.v`, so A2 is a mechanical cut. **Every subtask ends with `dune build`
 green.** Items move only to a position where all their dependencies are already
-defined (dependency order: Freshen → Rewire → Splice → SpliceProps → Step →
-Commutation → RawSpliceIso). The admits move with their host lemma and are never
-touched.
+defined (dependency order: Freshen → Splice [merged Rewire+Splice] →
+SpliceProps → Step → Commutation → RawSpliceIso). The admits move with their
+host lemma and are never touched.
 
 ### A1.1: Group the Freshen block [done] 9ca7f47
 
@@ -190,7 +198,55 @@ rewire defs (~474–512: `rewire_at_bound`, `rewire_endpoint`, `rewire_link`).
   markers. If the contiguous range is not actually contiguous (an item from
   another concern is interleaved), STOP and report the exact interleaving.
 
-### A1.2b: Move the walk machinery into the Rewire Section
+> **DESIGN NOTE — Splice+Rewire merged into one module (user-approved,
+> 2026-12-21).** Investigating the A1.2b "knot" (the walk machinery + the
+> interleaved rewire lemmas, ~518–9369) showed the Splice and Rewire concerns
+> are intertwined **at the lemma level**, not just the def level:
+> - The Splice **defs** (`raw_splice`/`splice_agents`/`splice_links`) depend on
+>   the Rewire defs (`rewire_link`/`wire_links`) — Splice is built on Rewire.
+> - The Rewire-region lemmas (~906–9369) consume Splice items: `raw_splice`
+>   (10×), `raw_splice_agent_label_fresh/kept` (3× each), `splice_links` (1×),
+>   and `main_port_only_main_link` (31× — itself a Rewire lemma mis-filed under
+>   Splice; it depends only on `rewire_at_bound`/`rewire_endpoint`).
+>
+> A clean two-module `Rewire.v` + `Splice.v` split is therefore **not
+> achievable** without fragile per-lemma classification that risks
+> reintroducing a dependency cycle. **Decision: merge Splice+Rewire into one
+> self-contained module.** The reorg collapses to a **single contiguous move**:
+> the region 519–9369 (Splice block 519–905 + Rewire block 906–9369) is moved
+> verbatim into the `Section Rewire` (before `End Rewire.`). The region only
+> references items defined before it (the Rewire/Freshen defs + imports), and
+> internal order is preserved, so the move is forward-reference-safe. **Done**
+> (see A1.2-merge below). Consequences:
+> - **A1.2b, A1.2c, A1.3 are superseded** by this single move (no separate
+>   walk-machinery move, no per-lemma rewire classification, no separate Splice
+>   section).
+> - **A2** extracts the merged block as **one module** (named `Splice.v`,
+>   holding the Rewire mechanism + the Splice construction + all their lemmas +
+>   the walk machinery), not two. See the A2 note below.
+
+### A1.2-merge: Move the Splice+Rewire region into the Rewire Section [done]
+
+**Code:** `src/INet/Rewrite.v` — move the contiguous region **519–9369** (the
+Splice block: `splice_agents`/`splice_links`/`raw_splice` + the main-port /
+agent-label facts; and the Rewire block: the rewire lemmas + the walk machinery
+`t_step`/`t_chain`/`t_nodup`/`t_last`/`drop_last`/`pos_of` + their supporting
+list lemmas) verbatim into the `Section Rewire`, just before `End Rewire.`.
+After the move the `Section Rewire` spans 103–9368 and `raw_splice_wf`
+(SpliceProps) follows at 9372.
+
+**Tests:** none — pure reorganization. Gate is `dune build` green (verified).
+
+**Docs:** none.
+
+**Spec:**
+- Single contiguous cut-and-paste; internal order preserved; the region only
+  references items defined before line 519, so no forward reference is
+  introduced. `dune build` green after the move.
+- Supersedes A1.2b (walk machinery), A1.2c (interleaved rewire lemmas), and
+  A1.3 (Splice block) — all three are subsumed by this one move.
+
+### A1.2b: Move the walk machinery into the Rewire Section [superseded by A1.2-merge]
 
 **Code:** `src/INet/Rewrite.v` — move the **walk machinery** (currently
 ~6401–9300) to the end of the `Section Rewire` block (just before `End
@@ -220,7 +276,7 @@ Rewire.`): `t_step`, `t_chain` (Inductive), the `t_chain_*` lemmas, `t_nodup`
   ~22150+); those still resolve because the walk machinery is now defined
   earlier (in the Rewire Section).
 
-### A1.2c: Move the interleaved rewire lemmas into the Rewire Section
+### A1.2c: Move the interleaved rewire lemmas into the Rewire Section [superseded by A1.2-merge]
 
 **Code:** `src/INet/Rewrite.v` — move the **rewire lemmas** (currently
 interleaved with the splice lemmas, roughly 570–6400) into the `Section Rewire`
@@ -257,7 +313,7 @@ A1.3/A1.4.
   commit, report; the next round continues from the scratch file). Each round
   must end green.
 
-### A1.3: Group the Splice block
+### A1.3: Group the Splice block [superseded by A1.2-merge]
 
 **Code:** `src/INet/Rewrite.v` — collect the Splice concern into one contiguous
 `Section Splice.` block, placed **after** the Rewire block (Splice depends on
@@ -388,50 +444,52 @@ change is a red flag (STOP and report). The admits move with their host lemma.
 **Spec:** `Freshen` depends on `Net` only. `port_ref_eqb` is a general helper;
 keep it here (it is used by the rewire/splice for port equality).
 
-### A2.3: Extract `Rewire.v`
+### A2.3: Extract the merged `Splice.v` (Rewire mechanism + Splice construction)
 
-**Code:** create `src/INet/Rewire.v` from the A1.2 `Section Rewire` block
-(connection helpers + `resolve_wire_endpoint` + `rewire_endpoint`/`rewire_link`
-+ the rewire lemmas + `t_chain`/`t_nodup` walk machinery). `Require Import
-Net. Agent. Freshen. NetIso.`. `Rewrite.v` and the later Splice/SpliceProps/
-Commutation modules `Require Import Rewire.`.
+> **Merged module (per the A1.2-merge design note).** The Splice and Rewire
+> concerns are intertwined at the lemma level and are extracted as **one**
+> self-contained module, not two. This subtask absorbs the former A2.3
+> (`Rewire.v`) and A2.4 (`Splice.v`).
+
+**Code:** create `src/INet/Splice.v` from the A1.2-merge `Section Rewire` block
+(the whole 103–9368 region): the Rewire mechanism (connection helpers +
+`resolve_wire_endpoint` + `rewire_endpoint`/`rewire_link` + the rewire lemmas +
+the `t_chain`/`t_nodup` walk machinery) **and** the Splice construction
+(`splice_agents`, `splice_links`, `raw_splice` + the main-port/agent-label
+facts). Internal order is preserved (Rewire defs → Splice defs → lemmas).
+`Require Import Net. Agent. Freshen. NetIso.`. `Rewrite.v` and the later
+SpliceProps/Commutation modules `Require Import Splice.`.
 
 **Tests:** none — pure refactoring. Gate is `dune build` green.
 
-**Docs:** `Rewire.v` header (one concern: endpoint rewiring + transitive wire
-resolution + the walk machinery). Note the #59 hand-off-terminal defect is
-carried (see Design Notes).
+**Docs:** `Splice.v` header (one concern: the endpoint-rewiring mechanism + the
+`raw_splice` construction built on it + their joint lemmas + the walk
+machinery). Note the #59 hand-off-terminal defect is carried (see Design Notes).
 
 **Spec:**
-- `Rewire` depends on `Net`, `Agent` (the `connection`/`endpoint` types,
+- `Splice` depends on `Net`, `Agent` (the `connection`/`endpoint` types,
   `ru_conn`), `Freshen` (`freshen_pr`), `NetIso` (some lemmas reason about the
-  spliced net up to iso).
-- This is the largest module (~3,500 lines). It carries the `t_chain`/`t_nodup`
+  spliced net up to iso). It is self-contained (no dependency on any later
+  module) — that is the point of the merge.
+- This is the largest module (~9,200 lines). It carries the `t_chain`/`t_nodup`
   inductives and the walk lemmas that the `sc_wl_char`/`sc_wl_block` proofs
   (in the RawSpliceIso block) build on.
-- The admits in this range (if any rewire lemma is admitted) move verbatim.
+- The admits in this range (if any rewire/splice lemma is admitted) move
+  verbatim.
 
-### A2.4: Extract `Splice.v`
+### A2.4: Extract `Splice.v` [superseded by A2.3 — merged module]
 
-**Code:** create `src/INet/Splice.v` from the A1.3 `Section Splice` block
-(`splice_agents`, `splice_links`, `raw_splice` + the main-port/agent-label
-facts). `Require Import Net. Agent. Freshen. Rewire. NetIso.`. Dependents
-`Require Import Splice.`.
-
-**Tests:** none — pure refactoring. Gate is `dune build` green.
-
-**Docs:** `Splice.v` header (one concern: the `raw_splice` construction + its
-characterization facts).
-
-**Spec:** `Splice` depends on `Rewire` (the `raw_splice` def applies
-`rewire_link`/`wire_links`). This is the construction, not the laws.
+The separate `Splice.v` is folded into the merged `Splice.v` of A2.3 (the
+Splice construction + its facts are extracted together with the Rewire
+mechanism, since the two are intertwined at the lemma level). No separate
+subtask.
 
 ### A2.5: Extract `SpliceProps.v`
 
 **Code:** create `src/INet/SpliceProps.v` from the A1.4 `Section SpliceProps`
 block (`raw_splice_wf`, `raw_splice_link_kept`, `raw_splice_pres_pair`,
 `raw_splice_pres_label`, `raw_splice_pres_agent`, `step_preserves_pair`).
-`Require Import Net. Agent. Freshen. Rewire. Splice. NetIso.`. Dependents
+`Require Import Net. Agent. Freshen. Splice. NetIso.`. Dependents
 `Require Import SpliceProps.`.
 
 **Tests:** none — pure refactoring. Gate is `dune build` green.
@@ -440,7 +498,8 @@ block (`raw_splice_wf`, `raw_splice_link_kept`, `raw_splice_pres_pair`,
 the boundary the `NetSig` interface requires).
 
 **Spec:** These are the **laws** (the `NetSig` axioms' concrete proofs, B.1).
-They depend on the `Splice` construction + `Rewire` + `NetIso`.
+They depend on the merged `Splice` module (Rewire mechanism + Splice
+construction) + `NetIso`.
 
 ### A2.6: Extract `Commutation.v`
 
@@ -448,7 +507,7 @@ They depend on the `Splice` construction + `Rewire` + `NetIso`.
 (11047–22103): `shift` (10720), `comm_map` (10735), `fresh_id_above_all`
 (10742), `splice_keep_keeps_fresh` (10754), `filter_lookup_kept` (10800), and
 the `step_commuting` / `comb_resolve` / `raw_splice_iso_compat` machinery.
-`Require Import Net. Agent. Freshen. Rewire. Splice. SpliceProps. NetIso.`.
+`Require Import Net. Agent. Freshen. Splice. SpliceProps. NetIso.`.
 Dependents `Require Import Commutation.`.
 
 **Tests:** none — pure refactoring. Gate is `dune build` green.
@@ -623,9 +682,9 @@ inhabited. Gate is `dune build` green.
 
 **Spec:**
 - `ListNet` depends on all the concrete modules (`Net`, `Agent`, `NetIso`,
-  `Freshen`, `Splice`, `Rewire`, `SpliceProps`, `Commutation`, `Step`) +
-  `NetSig`. It is the LEAF of the INet stack (nothing depends on it except
-  `Arch`/`Correctness`).
+  `Freshen`, `Splice` (merged Rewire+Splice), `SpliceProps`, `Commutation`,
+  `Step`) + `NetSig`. It is the LEAF of the INet stack (nothing depends on it
+  except `Arch`/`Correctness`).
 - **No duplication:** after B.3, the math theorems (trichotomy, and the
   Admitted diamond/confluence/nf_unique) live ONLY in `MakeMath` (via
   `ListMath`). The concrete `Step.active_pairs_trichotomy` is either deleted
