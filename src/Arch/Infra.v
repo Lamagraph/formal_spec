@@ -9085,4 +9085,406 @@ Open Scope bool_scope.
   (** ** Controller phase forward-only property (S5d) *)
 
 
+
+  (**************************************************************************)
+  (** ** Moved step-preservation lemmas (R1, from MakeComputeUnit.v) *)
+
+  Lemma cu_drive_preserves_ctl (st : t) :
+    Ctrl.cu_ctl (Ctrl.cu_drive st) = Ctrl.cu_ctl st.
+  Proof.
+    destruct st as [p pr al sto lo rd prc mem].
+    unfold Ctrl.cu_drive.
+    destruct p; destruct pr; cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+  Qed.
+
+  Lemma step_preserves_alloc_in_apply (s : t) :
+    Ctrl.cu_ctl s = CtlApply ->
+    Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s.
+  Proof.
+    intro Hctl.
+    unfold step, Core.step. unfold Ctrl.cu_step.
+    (* cu_step s = let st' := cu_drive s in match cu_ctl st' with ... *)
+    (* cu_ctl (cu_drive s) = CtlApply (by cu_drive_preserves_ctl + Hctl). *)
+    assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlApply).
+    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
+    (* cu_alloc (cu_drive s) = cu_alloc s (cu_drive preserves cu_alloc in CtlApply). *)
+    assert (Halloc_drive : Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s) eqn:Hpr.
+      - (* PLNone: the CtlApply branch of cu_drive. *)
+        cbn. rewrite Hctl. cbn. reflexivity.
+      - (* PLGet: fallback (returns s unchanged). *)
+        cbn. rewrite Hctl. cbn. reflexivity.
+      - (* PLAlloc: fallback (returns s unchanged). *)
+        cbn. rewrite Hctl. cbn. reflexivity.
+      - (* PLFree: fallback (returns s unchanged). *)
+        cbn. rewrite Hctl. cbn. reflexivity.
+      - (* PLSave: fallback (returns s unchanged). *)
+        cbn. rewrite Hctl. cbn. reflexivity. }
+    (* Expand the let-binding. *)
+    simpl.
+    (* Now the match is on cu_ctl (cu_drive s). *)
+    (* Rewrite it to CtlApply using Hctl_drive. *)
+    rewrite Hctl_drive.
+    cbn.
+    (* CtlApply branch: if ctl_apply_done then ... else st'. *)
+    (* In both sub-cases, cu_alloc is cu_alloc (cu_drive s). *)
+    destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive s)) eqn:Hd.
+    + cbn. rewrite <- Halloc_drive. reflexivity.
+    + cbn. rewrite <- Halloc_drive. reflexivity.
+  Qed.
+
+  Lemma step_preserves_alloc_proc_in_reduce (s : t) :
+    Ctrl.cu_ctl s = CtlReduce ->
+    Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s /\
+    Ctrl.cu_proc (step s) = Ctrl.cu_proc s.
+  Proof.
+    intro Hctl.
+    unfold step, Core.step. unfold Ctrl.cu_step.
+    (* cu_ctl (cu_drive s) = CtlReduce (by cu_drive_preserves_ctl + Hctl). *)
+    assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlReduce).
+    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
+    (* cu_alloc (cu_drive s) = cu_alloc s (cu_drive preserves cu_alloc in CtlReduce). *)
+    assert (Halloc_drive : Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s) eqn:Hpr.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    (* cu_proc (cu_drive s) = cu_proc s (cu_drive preserves cu_proc in CtlReduce). *)
+    assert (Hproc_drive : Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s) eqn:Hpr.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    (* Expand the let-binding. *)
+    simpl.
+    (* Now the match is on cu_ctl (cu_drive s). *)
+    (* Rewrite it to CtlReduce using Hctl_drive. *)
+    rewrite Hctl_drive.
+    cbn.
+    (* CtlReduce branch: if ctl_reduce_done then ... else st'. *)
+    (* In both sub-cases, cu_alloc and cu_proc are those of (cu_drive s). *)
+    destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive s)) eqn:Hd.
+    + cbn. split.
+      - rewrite <- Halloc_drive. reflexivity.
+      - rewrite <- Hproc_drive. reflexivity.
+    + cbn. split.
+      - rewrite <- Halloc_drive. reflexivity.
+      - rewrite <- Hproc_drive. reflexivity.
+  Qed.
+
+  Lemma step_preserves_red_proc_stor_in_alloc2 (s : t) :
+    Ctrl.cu_ctl s = CtlAlloc2 ->
+    Ctrl.cu_red (step s) = Ctrl.cu_red s /\
+    Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
+    Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
+  Proof.
+    intro Hctl.
+    unfold step, Core.step. unfold Ctrl.cu_step.
+    (* cu_ctl (cu_drive s) = CtlAlloc2 (by cu_drive_preserves_ctl + Hctl). *)
+    assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlAlloc2).
+    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
+    (* cu_red (cu_drive s) = cu_red s (cu_drive preserves cu_red in CtlAlloc2).
+       The CtlAlloc2 branch body has a let-binding, so a second [cbn] is needed
+       to push the projection through the let. *)
+    assert (Hred_drive : Ctrl.cu_red (Ctrl.cu_drive s) = Ctrl.cu_red s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s) eqn:Hpr.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - (* PLAlloc: the branch body has a let-pair binding over [PA.pstep]
+          that [cbn] will not zeta-reduce. Bind the pair with [set], [change]
+          the goal to use it, [destruct] it so the let is over a concrete
+          pair, then [cbn] reduces the projection. *)
+        cbn. rewrite Hctl. cbn.
+        set (Hpair := Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)).
+        change (Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)) with Hpair.
+        destruct Hpair as [ast2 resp2].
+        cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    (* cu_proc (cu_drive s) = cu_proc s. *)
+    assert (Hproc_drive : Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s) eqn:Hpr.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - (* PLAlloc: the branch body has a let-pair binding over [PA.pstep]
+          that [cbn] will not zeta-reduce. Bind the pair with [set], [change]
+          the goal to use it, [destruct] it so the let is over a concrete
+          pair, then [cbn] reduces the projection. *)
+        cbn. rewrite Hctl. cbn.
+        set (Hpair := Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)).
+        change (Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)) with Hpair.
+        destruct Hpair as [ast2 resp2].
+        cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    (* cu_stor (cu_drive s) = cu_stor s. *)
+    assert (Hstor_drive : Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s) eqn:Hpr.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - (* PLAlloc: the branch body has a let-pair binding over [PA.pstep]
+          that [cbn] will not zeta-reduce. Bind the pair with [set], [change]
+          the goal to use it, [destruct] it so the let is over a concrete
+          pair, then [cbn] reduces the projection. *)
+        cbn. rewrite Hctl. cbn.
+        set (Hpair := Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)).
+        change (Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)) with Hpair.
+        destruct Hpair as [ast2 resp2].
+        cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    (* Expand the let-binding. *)
+    simpl.
+    (* Now the match is on cu_ctl (cu_drive s). *)
+    rewrite Hctl_drive.
+    cbn.
+    (* CtlAlloc2 branch: if ctl_alloc2_done then ... else st'. *)
+    (* In both sub-cases, cu_red / cu_proc / cu_stor are those of (cu_drive s). *)
+    destruct (Ctrl.ctl_alloc2_done (Ctrl.cu_drive s)) eqn:Hd.
+    * cbn. split.
+      + rewrite <- Hred_drive. reflexivity.
+      + split.
+        - rewrite <- Hproc_drive. reflexivity.
+        - rewrite <- Hstor_drive. reflexivity.
+    * cbn. split.
+      + rewrite <- Hred_drive. reflexivity.
+      + split.
+        - rewrite <- Hproc_drive. reflexivity.
+        - rewrite <- Hstor_drive. reflexivity.
+  Qed.
+
+  Lemma step_preserves_red_proc_stor_in_alloc1 (s : t) :
+    Ctrl.cu_ctl s = CtlAlloc1 ->
+    Ctrl.cu_red (step s) = Ctrl.cu_red s /\
+    Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
+    Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
+  Proof.
+    intro Hctl.
+    unfold step, Core.step. unfold Ctrl.cu_step.
+    (* cu_ctl (cu_drive s) = CtlAlloc1 (by cu_drive_preserves_ctl + Hctl). *)
+    assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlAlloc1).
+    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
+    (* cu_red (cu_drive s) = cu_red s (cu_drive preserves cu_red in CtlAlloc1).
+       The CtlAlloc1 branch body has a let-binding, so a second [cbn] is needed
+       to push the projection through the let. *)
+    assert (Hred_drive : Ctrl.cu_red (Ctrl.cu_drive s) = Ctrl.cu_red s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s) eqn:Hpr.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - (* PLAlloc: the branch body has a let-pair binding over [PA.pstep]
+          that [cbn] will not zeta-reduce. Bind the pair with [set], [change]
+          the goal to use it, [destruct] it so the let is over a concrete
+          pair, then [cbn] reduces the projection. *)
+        cbn. rewrite Hctl. cbn.
+        set (Hpair := Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)).
+        change (Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)) with Hpair.
+        destruct Hpair as [ast2 resp2].
+        cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    (* cu_proc (cu_drive s) = cu_proc s. *)
+    assert (Hproc_drive : Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s) eqn:Hpr.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn.
+        set (Hpair := Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)).
+        change (Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)) with Hpair.
+        destruct Hpair as [ast2 resp2].
+        cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    (* cu_stor (cu_drive s) = cu_stor s. *)
+    assert (Hstor_drive : Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s) eqn:Hpr.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn.
+        set (Hpair := Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)).
+        change (Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)) with Hpair.
+        destruct Hpair as [ast2 resp2].
+        cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    (* Expand the let-binding. *)
+    simpl.
+    (* Now the match is on cu_ctl (cu_drive s). *)
+    rewrite Hctl_drive.
+    cbn.
+    (* CtlAlloc1 branch: if ctl_alloc1_done then ... else st'. *)
+    (* In both sub-cases, cu_red / cu_proc / cu_stor are those of (cu_drive s). *)
+    destruct (Ctrl.ctl_alloc1_done (Ctrl.cu_drive s)) eqn:Hd.
+    * cbn. split.
+      + rewrite <- Hred_drive. reflexivity.
+      + split.
+        - rewrite <- Hproc_drive. reflexivity.
+        - rewrite <- Hstor_drive. reflexivity.
+    * cbn. split.
+      + rewrite <- Hred_drive. reflexivity.
+      + split.
+        - rewrite <- Hproc_drive. reflexivity.
+        - rewrite <- Hstor_drive. reflexivity.
+  Qed.
+
+  Lemma step_preserves_alloc_red_proc_stor_in_prepare (s : t) :
+    Ctrl.cu_ctl s = CtlPrepare ->
+    Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s /\
+    Ctrl.cu_red (step s) = Ctrl.cu_red s /\
+    Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
+    Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
+  Proof.
+    intro Hctl.
+    (* cu_ctl (cu_drive s) = CtlPrepare (by cu_drive_preserves_ctl + Hctl). *)
+    assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlPrepare).
+    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
+    (* cu_drive in CtlPrepare preserves alloc/red/proc/stor (only the loader
+       is stepped). The CtlPrepare branch has no let-pair, so [cbn] reduces
+       the projections directly. *)
+    assert (Halloc_drive : Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s).
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    assert (Hred_drive : Ctrl.cu_red (Ctrl.cu_drive s) = Ctrl.cu_red s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s).
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    assert (Hproc_drive : Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s).
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    assert (Hstor_drive : Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s).
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    (* step s via step_prepare_eval (requires cu_ctl (cu_drive s) = CtlPrepare). *)
+    pose proof (step_prepare_eval s Hctl_drive) as Hsae.
+    rewrite Hsae.
+    destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive s)) eqn:Hd.
+    - (* done = true: step s = mkCuState CtlAlloc1 ... (parts from cu_drive s). *)
+      cbn. repeat split.
+      + rewrite Halloc_drive. reflexivity.
+      + rewrite Hred_drive. reflexivity.
+      + rewrite Hproc_drive. reflexivity.
+      + rewrite Hstor_drive. reflexivity.
+    - (* done = false: step s = cu_drive s. *)
+      cbn. repeat split.
+      + rewrite Halloc_drive. reflexivity.
+      + rewrite Hred_drive. reflexivity.
+      + rewrite Hproc_drive. reflexivity.
+      + rewrite Hstor_drive. reflexivity.
+  Qed.
+
+  Lemma step_preserves_load_alloc_red_proc_mem_in_get (s : t) :
+    Ctrl.cu_ctl s = CtlGet ->
+    Ctrl.cu_load (step s) = Ctrl.cu_load s /\
+    Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s /\
+    Ctrl.cu_red (step s) = Ctrl.cu_red s /\
+    Ctrl.cu_proc (step s) = Ctrl.cu_proc s.
+  Proof.
+    intro Hctl.
+    assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlGet).
+    { rewrite (cu_drive_preserves_ctl s). exact Hctl. }
+    pose proof (step_get_eval s Hctl_drive) as Hsge.
+    rewrite Hsge.
+    destruct (Ctrl.ctl_get_done (Ctrl.cu_drive s)) eqn:Hdone.
+    - repeat (rewrite let_pair_eq).
+      cbn.
+      repeat split.
+      + assert (Hld : Ctrl.cu_load (Ctrl.cu_drive s) = Ctrl.cu_load s).
+        { unfold Ctrl.cu_drive. destruct (Ctrl.cu_proto s).
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
+        exact Hld.
+      + assert (Hal : Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s).
+        { unfold Ctrl.cu_drive. destruct (Ctrl.cu_proto s).
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
+        exact Hal.
+      + assert (Hrd : Ctrl.cu_red (Ctrl.cu_drive s) = Ctrl.cu_red s).
+        { unfold Ctrl.cu_drive. destruct (Ctrl.cu_proto s).
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
+        exact Hrd.
+      + assert (Hpc : Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s).
+        { unfold Ctrl.cu_drive. destruct (Ctrl.cu_proto s).
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
+        exact Hpc.
+    - cbn.
+      repeat split.
+      + assert (Hld : Ctrl.cu_load (Ctrl.cu_drive s) = Ctrl.cu_load s).
+        { unfold Ctrl.cu_drive. destruct (Ctrl.cu_proto s).
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
+        exact Hld.
+      + assert (Hal : Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s).
+        { unfold Ctrl.cu_drive. destruct (Ctrl.cu_proto s).
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
+        exact Hal.
+      + assert (Hrd : Ctrl.cu_red (Ctrl.cu_drive s) = Ctrl.cu_red s).
+        { unfold Ctrl.cu_drive. destruct (Ctrl.cu_proto s).
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
+        exact Hrd.
+      + assert (Hpc : Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s).
+        { unfold Ctrl.cu_drive. destruct (Ctrl.cu_proto s).
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
+        exact Hpc.
+  Qed.
+
 End MakeInfra.

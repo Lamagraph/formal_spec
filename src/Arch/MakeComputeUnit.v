@@ -136,16 +136,6 @@ Open Scope bool_scope.
     | CtlSave => CtlIdle
     end.
 
-  (** [cu_drive_preserves_ctl]: driving one cycle ([Ctrl.cu_drive]) keeps the
-      controller phase unchanged: every branch of [cu_drive] reconstructs the
-      state with the **same** [cu_ctl]. *)
-  Lemma cu_drive_preserves_ctl (st : t) :
-    Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_ctl st.
-  Proof.
-    destruct st as [p pr al sto lo rd prc mem].
-    unfold Inf.Ctrl.cu_drive.
-    destruct p; destruct pr; cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
-  Qed.
 
   (** [ctl_forward]: one [step] advances the controller phase to the **same**
       or the **next** phase in the cyclic order. The controller FSM is
@@ -162,87 +152,87 @@ Open Scope bool_scope.
     - destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive s)) eqn:Hh.
       + right. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlIdle).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
       + left. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlIdle).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
     - destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
       + right. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlGet).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
       + left. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlGet).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
     - destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
       + right. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlPrepare).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
       + left. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlPrepare).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
     - destruct (Inf.Ctrl.ctl_alloc1_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
       + right. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlAlloc1).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
       + left. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlAlloc1).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
     - destruct (Inf.Ctrl.ctl_alloc2_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
       + right. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlAlloc2).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
       + left. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlAlloc2).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
     - destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
       + right. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlReduce).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
       + left. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlReduce).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
     - destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
       + right. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlApply).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
       + left. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlApply).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
     - destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
       + right. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlFree1).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
       + left. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlFree1).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
     - destruct (Inf.Ctrl.ctl_free2_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
       + right. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlFree2).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
       + left. cbn.
         assert (Hs : Inf.Ctrl.cu_ctl s = CtlFree2).
-        { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
         rewrite Hs. cbn. reflexivity.
     - right. cbn.
       assert (Hs : Inf.Ctrl.cu_ctl s = CtlSave).
-      { rewrite <- (cu_drive_preserves_ctl s). exact Hctl. }
+      { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
       rewrite Hs. cbn. reflexivity.
   Qed.
 
@@ -472,45 +462,6 @@ Open Scope bool_scope.
 
  
 
-  (** [step_preserves_alloc_in_apply]: one [step] in [CtlApply] preserves
-      [cu_alloc] (the allocator is not driven; only the processor is stepped).
-      Holds regardless of whether the phase transitions to [CtlFree1]. *)
-  Lemma step_preserves_alloc_in_apply (s : t) :
-    Inf.Ctrl.cu_ctl s = CtlApply ->
-    Inf.Ctrl.cu_alloc (Inf.step s) = Inf.Ctrl.cu_alloc s.
-  Proof.
-    intro Hctl.
-    unfold Inf.step, Inf.Core.step. unfold Inf.Ctrl.cu_step.
-    (* cu_step s = let st' := cu_drive s in match cu_ctl st' with ... *)
-    (* cu_ctl (cu_drive s) = CtlApply (by cu_drive_preserves_ctl + Hctl). *)
-    assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = CtlApply).
-    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
-    (* cu_alloc (cu_drive s) = cu_alloc s (cu_drive preserves cu_alloc in CtlApply). *)
-    assert (Halloc_drive : Inf.Ctrl.cu_alloc (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_alloc s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s) eqn:Hpr.
-      - (* PLNone: the CtlApply branch of cu_drive. *)
-        cbn. rewrite Hctl. cbn. reflexivity.
-      - (* PLGet: fallback (returns s unchanged). *)
-        cbn. rewrite Hctl. cbn. reflexivity.
-      - (* PLAlloc: fallback (returns s unchanged). *)
-        cbn. rewrite Hctl. cbn. reflexivity.
-      - (* PLFree: fallback (returns s unchanged). *)
-        cbn. rewrite Hctl. cbn. reflexivity.
-      - (* PLSave: fallback (returns s unchanged). *)
-        cbn. rewrite Hctl. cbn. reflexivity. }
-    (* Expand the let-binding. *)
-    simpl.
-    (* Now the match is on cu_ctl (cu_drive s). *)
-    (* Rewrite it to CtlApply using Hctl_drive. *)
-    rewrite Hctl_drive.
-    cbn.
-    (* CtlApply branch: if ctl_apply_done then ... else st'. *)
-    (* In both sub-cases, cu_alloc is cu_alloc (cu_drive s). *)
-    destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive s)) eqn:Hd.
-    + cbn. rewrite <- Halloc_drive. reflexivity.
-    + cbn. rewrite <- Halloc_drive. reflexivity.
-  Qed.
 
   (** [apply_alloc_invariant]: [cu_alloc] is preserved by [iter step n]
       throughout the [CtlApply] phase (including the transition step to
@@ -545,7 +496,7 @@ Open Scope bool_scope.
       pose proof (IH (Inf.step s0) Hctl_step Hstay_step) as Halloc_step.
       (* Halloc_step : cu_alloc (iter step n' (step s0)) = cu_alloc (step s0). *)
       assert (Halloc_one : Inf.Ctrl.cu_alloc (Inf.step s0) = Inf.Ctrl.cu_alloc s0).
-      { exact (step_preserves_alloc_in_apply s0 Hctl). }
+      { exact (Inf.step_preserves_alloc_in_apply s0 Hctl). }
       rewrite Halloc_step.
       rewrite Halloc_one.
       reflexivity.
@@ -574,7 +525,7 @@ Open Scope bool_scope.
       { apply Hstay. lia. }
       assert (Hone : Inf.Ctrl.cu_alloc (Inf.step (iter Inf.step n' s)) =
                    Inf.Ctrl.cu_alloc (iter Inf.step n' s)).
-      { exact (step_preserves_alloc_in_apply (iter Inf.step n' s) Hctln'). }
+      { exact (Inf.step_preserves_alloc_in_apply (iter Inf.step n' s) Hctln'). }
       (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
       { assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
@@ -1445,7 +1396,7 @@ Open Scope bool_scope.
     assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n1 - 1) s) = CtlAlloc2).
     { apply Hstay. lia. }
     assert (Hprev_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n1 - 1) s)) = CtlAlloc2).
-    { rewrite (cu_drive_preserves_ctl (iter Inf.step (n1 - 1) s)). exact Hprev. }
+    { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n1 - 1) s)). exact Hprev. }
     (* In CtlAlloc2, cu_alloc (step t) = cu_alloc (cu_drive t) regardless of
        [done] (both the advance and the stay case carry cu_alloc from cu_drive). *)
     assert (Halloc_step : Inf.Ctrl.cu_alloc (Inf.step (iter Inf.step (n1 - 1) s))
@@ -1941,54 +1892,6 @@ Open Scope bool_scope.
         reflexivity.
   Qed.
 
-  (** [step_preserves_alloc_proc_in_reduce]: one [step] in [CtlReduce] preserves
-      both [cu_alloc] and [cu_proc] (neither the allocator nor the processor is
-      driven; only the reducer is stepped). Holds regardless of whether the
-      phase transitions to [CtlApply]. *)
-  Lemma step_preserves_alloc_proc_in_reduce (s : t) :
-    Inf.Ctrl.cu_ctl s = CtlReduce ->
-    Inf.Ctrl.cu_alloc (Inf.step s) = Inf.Ctrl.cu_alloc s /\
-    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s.
-  Proof.
-    intro Hctl.
-    unfold Inf.step, Inf.Core.step. unfold Inf.Ctrl.cu_step.
-    (* cu_ctl (cu_drive s) = CtlReduce (by cu_drive_preserves_ctl + Hctl). *)
-    assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = CtlReduce).
-    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
-    (* cu_alloc (cu_drive s) = cu_alloc s (cu_drive preserves cu_alloc in CtlReduce). *)
-    assert (Halloc_drive : Inf.Ctrl.cu_alloc (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_alloc s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s) eqn:Hpr.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity. }
-    (* cu_proc (cu_drive s) = cu_proc s (cu_drive preserves cu_proc in CtlReduce). *)
-    assert (Hproc_drive : Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_proc s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s) eqn:Hpr.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity. }
-    (* Expand the let-binding. *)
-    simpl.
-    (* Now the match is on cu_ctl (cu_drive s). *)
-    (* Rewrite it to CtlReduce using Hctl_drive. *)
-    rewrite Hctl_drive.
-    cbn.
-    (* CtlReduce branch: if ctl_reduce_done then ... else st'. *)
-    (* In both sub-cases, cu_alloc and cu_proc are those of (cu_drive s). *)
-    destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive s)) eqn:Hd.
-    + cbn. split.
-      - rewrite <- Halloc_drive. reflexivity.
-      - rewrite <- Hproc_drive. reflexivity.
-    + cbn. split.
-      - rewrite <- Halloc_drive. reflexivity.
-      - rewrite <- Hproc_drive. reflexivity.
-  Qed.
 
   (** [reduce_alloc_proc_invariant_lt]: [cu_alloc] and [cu_proc] are preserved
       by [iter step n] when the controller is [CtlReduce] for all k < n (strict).
@@ -2014,7 +1917,7 @@ Open Scope bool_scope.
       (* Hproc' : cu_proc (iter step n' s) = cu_proc s. *)
       assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlReduce).
       { apply Hstay. lia. }
-      pose proof (step_preserves_alloc_proc_in_reduce (iter Inf.step n' s) Hctln') as Hone.
+      pose proof (Inf.step_preserves_alloc_proc_in_reduce (iter Inf.step n' s) Hctln') as Hone.
       destruct Hone as [Halloc_one Hproc_one].
       (* Halloc_one : cu_alloc (step (iter step n' s)) = cu_alloc (iter step n' s). *)
       (* Hproc_one : cu_proc (step (iter step n' s)) = cu_proc (iter step n' s). *)
@@ -2061,7 +1964,7 @@ Open Scope bool_scope.
       { apply Hstay. lia. }
       (* cu_drive keeps the phase. *)
       assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step n' s)) = CtlReduce).
-      { rewrite <- Hctln'. exact (cu_drive_preserves_ctl (iter Inf.step n' s)). }
+      { rewrite <- Hctln'. exact (Inf.cu_drive_preserves_ctl (iter Inf.step n' s)). }
       (* step_reduce_eval: the step is the CtlReduce branch of cu_step. *)
       assert (Hstep_eq : Inf.step (iter Inf.step n' s) =
         if Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive (iter Inf.step n' s))
@@ -2710,94 +2613,6 @@ Open Scope bool_scope.
         discriminate Hctl_eq.
   Qed.
 
-  (** [step_preserves_red_proc_stor_in_alloc2]: in [CtlAlloc2], [step s] drives
-      only the allocator (the alloc port); the reducer, processor and storage
-      parts are carried unchanged. This is the [CtlAlloc2] analogue of
-      [step_preserves_alloc_proc_in_reduce] (which preserves the parts the
-      [CtlReduce] phase does *not* drive). *)
-  Lemma step_preserves_red_proc_stor_in_alloc2 (s : t) :
-    Inf.Ctrl.cu_ctl s = CtlAlloc2 ->
-    Inf.Ctrl.cu_red (Inf.step s) = Inf.Ctrl.cu_red s /\
-    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s /\
-    Inf.Ctrl.cu_stor (Inf.step s) = Inf.Ctrl.cu_stor s.
-  Proof.
-    intro Hctl.
-    unfold Inf.step, Inf.Core.step. unfold Inf.Ctrl.cu_step.
-    (* cu_ctl (cu_drive s) = CtlAlloc2 (by cu_drive_preserves_ctl + Hctl). *)
-    assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = CtlAlloc2).
-    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
-    (* cu_red (cu_drive s) = cu_red s (cu_drive preserves cu_red in CtlAlloc2).
-       The CtlAlloc2 branch body has a let-binding, so a second [cbn] is needed
-       to push the projection through the let. *)
-    assert (Hred_drive : Inf.Ctrl.cu_red (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_red s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s) eqn:Hpr.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - (* PLAlloc: the branch body has a let-pair binding over [PA.pstep]
-          that [cbn] will not zeta-reduce. Bind the pair with [set], [change]
-          the goal to use it, [destruct] it so the let is over a concrete
-          pair, then [cbn] reduces the projection. *)
-        cbn. rewrite Hctl. cbn.
-        set (Hpair := Inf.Ctrl.PA.pstep s0 (Inf.Ctrl.cu_alloc s)).
-        change (Inf.Ctrl.PA.pstep s0 (Inf.Ctrl.cu_alloc s)) with Hpair.
-        destruct Hpair as [ast2 resp2].
-        cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity. }
-    (* cu_proc (cu_drive s) = cu_proc s. *)
-    assert (Hproc_drive : Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_proc s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s) eqn:Hpr.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - (* PLAlloc: the branch body has a let-pair binding over [PA.pstep]
-          that [cbn] will not zeta-reduce. Bind the pair with [set], [change]
-          the goal to use it, [destruct] it so the let is over a concrete
-          pair, then [cbn] reduces the projection. *)
-        cbn. rewrite Hctl. cbn.
-        set (Hpair := Inf.Ctrl.PA.pstep s0 (Inf.Ctrl.cu_alloc s)).
-        change (Inf.Ctrl.PA.pstep s0 (Inf.Ctrl.cu_alloc s)) with Hpair.
-        destruct Hpair as [ast2 resp2].
-        cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity. }
-    (* cu_stor (cu_drive s) = cu_stor s. *)
-    assert (Hstor_drive : Inf.Ctrl.cu_stor (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_stor s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s) eqn:Hpr.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - (* PLAlloc: the branch body has a let-pair binding over [PA.pstep]
-          that [cbn] will not zeta-reduce. Bind the pair with [set], [change]
-          the goal to use it, [destruct] it so the let is over a concrete
-          pair, then [cbn] reduces the projection. *)
-        cbn. rewrite Hctl. cbn.
-        set (Hpair := Inf.Ctrl.PA.pstep s0 (Inf.Ctrl.cu_alloc s)).
-        change (Inf.Ctrl.PA.pstep s0 (Inf.Ctrl.cu_alloc s)) with Hpair.
-        destruct Hpair as [ast2 resp2].
-        cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity. }
-    (* Expand the let-binding. *)
-    simpl.
-    (* Now the match is on cu_ctl (cu_drive s). *)
-    rewrite Hctl_drive.
-    cbn.
-    (* CtlAlloc2 branch: if ctl_alloc2_done then ... else st'. *)
-    (* In both sub-cases, cu_red / cu_proc / cu_stor are those of (cu_drive s). *)
-    destruct (Inf.Ctrl.ctl_alloc2_done (Inf.Ctrl.cu_drive s)) eqn:Hd.
-    * cbn. split.
-      + rewrite <- Hred_drive. reflexivity.
-      + split.
-        - rewrite <- Hproc_drive. reflexivity.
-        - rewrite <- Hstor_drive. reflexivity.
-    * cbn. split.
-      + rewrite <- Hred_drive. reflexivity.
-      + split.
-        - rewrite <- Hproc_drive. reflexivity.
-        - rewrite <- Hstor_drive. reflexivity.
-  Qed.
 
   (** [alloc2_red_proc_stor_invariant_lt]: [cu_red], [cu_proc] and [cu_stor]
       are preserved by [iter step n] when the controller is [CtlAlloc2] for all
@@ -2827,7 +2642,7 @@ Open Scope bool_scope.
       (* Hstor' : cu_stor (iter step n' s) = cu_stor s. *)
       assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlAlloc2).
       { apply Hstay. lia. }
-      pose proof (step_preserves_red_proc_stor_in_alloc2 (iter Inf.step n' s) Hctln') as Hone.
+      pose proof (Inf.step_preserves_red_proc_stor_in_alloc2 (iter Inf.step n' s) Hctln') as Hone.
       destruct Hone as [Hred_one [Hproc_one Hstor_one]].
       (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
@@ -2895,7 +2710,7 @@ Open Scope bool_scope.
     assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlAlloc2).
     { apply Hstay. lia. }
     assert (Hprev_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)) = CtlAlloc2).
-    { rewrite (cu_drive_preserves_ctl (iter Inf.step (n - 1) s)). exact Hprev. }
+    { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n - 1) s)). exact Hprev. }
     pose proof (Inf.step_alloc2_eval (iter Inf.step (n - 1) s) Hprev_drive) as Hsae.
     (* The PA/alloc state at step n-1 (the machine stays in CtlAlloc2 up to n-1). *)
     assert (Hstay_n1 : forall k, k <= n - 1 -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc2).
@@ -3616,7 +3431,7 @@ Open Scope bool_scope.
         assert (Hctl_Sk' : Inf.Ctrl.cu_ctl (iter Inf.step (S k') s) = CtlAlloc2).
         { exact (Hstay (S k') Hklt). }
         assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step k' s)) = CtlAlloc2).
-        { rewrite (cu_drive_preserves_ctl (iter Inf.step k' s)).
+        { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step k' s)).
           exact (Hstay k' Hk'lt). }
         assert (iter_S_local : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
                  iter f (S n') a = iter f n' (f a)).
@@ -3888,7 +3703,7 @@ Open Scope bool_scope.
         assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlAlloc2).
         { apply Hstay. lia. }
         assert (Hprev_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)) = CtlAlloc2).
-        { rewrite (cu_drive_preserves_ctl (iter Inf.step (n - 1) s)). exact Hprev. }
+        { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n - 1) s)). exact Hprev. }
         pose proof (Inf.step_alloc2_eval (iter Inf.step (n - 1) s) Hprev_drive) as Hsae.
         rewrite Hsae.
         destruct (Inf.Ctrl.ctl_alloc2_done (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))) eqn:Hd.
@@ -3992,85 +3807,6 @@ Open Scope bool_scope.
         discriminate Hctl_s_idle.
   Qed.
 
-  (** [step_preserves_red_proc_stor_in_alloc1]: in [CtlAlloc1], [step s] drives
-      only the allocator (the alloc port); the reducer, processor and storage
-      parts are carried unchanged. This is the [CtlAlloc1] analogue of
-      [step_preserves_red_proc_stor_in_alloc2]. *)
-  Lemma step_preserves_red_proc_stor_in_alloc1 (s : t) :
-    Inf.Ctrl.cu_ctl s = CtlAlloc1 ->
-    Inf.Ctrl.cu_red (Inf.step s) = Inf.Ctrl.cu_red s /\
-    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s /\
-    Inf.Ctrl.cu_stor (Inf.step s) = Inf.Ctrl.cu_stor s.
-  Proof.
-    intro Hctl.
-    unfold Inf.step, Inf.Core.step. unfold Inf.Ctrl.cu_step.
-    (* cu_ctl (cu_drive s) = CtlAlloc1 (by cu_drive_preserves_ctl + Hctl). *)
-    assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = CtlAlloc1).
-    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
-    (* cu_red (cu_drive s) = cu_red s (cu_drive preserves cu_red in CtlAlloc1).
-       The CtlAlloc1 branch body has a let-binding, so a second [cbn] is needed
-       to push the projection through the let. *)
-    assert (Hred_drive : Inf.Ctrl.cu_red (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_red s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s) eqn:Hpr.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - (* PLAlloc: the branch body has a let-pair binding over [PA.pstep]
-          that [cbn] will not zeta-reduce. Bind the pair with [set], [change]
-          the goal to use it, [destruct] it so the let is over a concrete
-          pair, then [cbn] reduces the projection. *)
-        cbn. rewrite Hctl. cbn.
-        set (Hpair := Inf.Ctrl.PA.pstep s0 (Inf.Ctrl.cu_alloc s)).
-        change (Inf.Ctrl.PA.pstep s0 (Inf.Ctrl.cu_alloc s)) with Hpair.
-        destruct Hpair as [ast2 resp2].
-        cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity. }
-    (* cu_proc (cu_drive s) = cu_proc s. *)
-    assert (Hproc_drive : Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_proc s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s) eqn:Hpr.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn.
-        set (Hpair := Inf.Ctrl.PA.pstep s0 (Inf.Ctrl.cu_alloc s)).
-        change (Inf.Ctrl.PA.pstep s0 (Inf.Ctrl.cu_alloc s)) with Hpair.
-        destruct Hpair as [ast2 resp2].
-        cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity. }
-    (* cu_stor (cu_drive s) = cu_stor s. *)
-    assert (Hstor_drive : Inf.Ctrl.cu_stor (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_stor s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s) eqn:Hpr.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn.
-        set (Hpair := Inf.Ctrl.PA.pstep s0 (Inf.Ctrl.cu_alloc s)).
-        change (Inf.Ctrl.PA.pstep s0 (Inf.Ctrl.cu_alloc s)) with Hpair.
-        destruct Hpair as [ast2 resp2].
-        cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity. }
-    (* Expand the let-binding. *)
-    simpl.
-    (* Now the match is on cu_ctl (cu_drive s). *)
-    rewrite Hctl_drive.
-    cbn.
-    (* CtlAlloc1 branch: if ctl_alloc1_done then ... else st'. *)
-    (* In both sub-cases, cu_red / cu_proc / cu_stor are those of (cu_drive s). *)
-    destruct (Inf.Ctrl.ctl_alloc1_done (Inf.Ctrl.cu_drive s)) eqn:Hd.
-    * cbn. split.
-      + rewrite <- Hred_drive. reflexivity.
-      + split.
-        - rewrite <- Hproc_drive. reflexivity.
-        - rewrite <- Hstor_drive. reflexivity.
-    * cbn. split.
-      + rewrite <- Hred_drive. reflexivity.
-      + split.
-        - rewrite <- Hproc_drive. reflexivity.
-        - rewrite <- Hstor_drive. reflexivity.
-  Qed.
 
   (** [alloc1_red_proc_stor_invariant_lt]: [cu_red], [cu_proc] and [cu_stor]
       are preserved by [iter step n] when the controller is [CtlAlloc1] at the
@@ -4101,7 +3837,7 @@ Open Scope bool_scope.
       (* Hstor' : cu_stor (iter step n' s) = cu_stor s. *)
       assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlAlloc1).
       { apply Hstay. lia. }
-      pose proof (step_preserves_red_proc_stor_in_alloc1 (iter Inf.step n' s) Hctln') as Hone.
+      pose proof (Inf.step_preserves_red_proc_stor_in_alloc1 (iter Inf.step n' s) Hctln') as Hone.
       destruct Hone as [Hred_one [Hproc_one Hstor_one]].
       (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
@@ -4116,74 +3852,6 @@ Open Scope bool_scope.
   Qed.
 
 
-  (** [step_preserves_alloc_red_proc_stor_in_prepare]: in the [CtlPrepare]
-      phase, [step] drives only the loader; the allocator, reducer, processor,
-      and storage part-states are carried unchanged. Mirrors
-      [step_preserves_red_proc_stor_in_alloc1] (which additionally preserves
-      [cu_alloc], since the prepare phase does not drive the allocator). *)
-  Lemma step_preserves_alloc_red_proc_stor_in_prepare (s : t) :
-    Inf.Ctrl.cu_ctl s = CtlPrepare ->
-    Inf.Ctrl.cu_alloc (Inf.step s) = Inf.Ctrl.cu_alloc s /\
-    Inf.Ctrl.cu_red (Inf.step s) = Inf.Ctrl.cu_red s /\
-    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s /\
-    Inf.Ctrl.cu_stor (Inf.step s) = Inf.Ctrl.cu_stor s.
-  Proof.
-    intro Hctl.
-    (* cu_ctl (cu_drive s) = CtlPrepare (by cu_drive_preserves_ctl + Hctl). *)
-    assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = CtlPrepare).
-    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
-    (* cu_drive in CtlPrepare preserves alloc/red/proc/stor (only the loader
-       is stepped). The CtlPrepare branch has no let-pair, so [cbn] reduces
-       the projections directly. *)
-    assert (Halloc_drive : Inf.Ctrl.cu_alloc (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_alloc s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s).
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity. }
-    assert (Hred_drive : Inf.Ctrl.cu_red (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_red s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s).
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity. }
-    assert (Hproc_drive : Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_proc s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s).
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity. }
-    assert (Hstor_drive : Inf.Ctrl.cu_stor (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_stor s).
-    { unfold Inf.Ctrl.cu_drive.
-      destruct (Inf.Ctrl.cu_proto s).
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity.
-      - cbn. rewrite Hctl. cbn. reflexivity. }
-    (* step s via step_prepare_eval (requires cu_ctl (cu_drive s) = CtlPrepare). *)
-    pose proof (Inf.step_prepare_eval s Hctl_drive) as Hsae.
-    rewrite Hsae.
-    destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive s)) eqn:Hd.
-    - (* done = true: step s = mkCuState CtlAlloc1 ... (parts from cu_drive s). *)
-      cbn. repeat split.
-      + rewrite Halloc_drive. reflexivity.
-      + rewrite Hred_drive. reflexivity.
-      + rewrite Hproc_drive. reflexivity.
-      + rewrite Hstor_drive. reflexivity.
-    - (* done = false: step s = cu_drive s. *)
-      cbn. repeat split.
-      + rewrite Halloc_drive. reflexivity.
-      + rewrite Hred_drive. reflexivity.
-      + rewrite Hproc_drive. reflexivity.
-      + rewrite Hstor_drive. reflexivity.
-  Qed.
 
   (** [prepare_red_proc_stor_alloc_invariant_lt]: while the controller stays in
       [CtlPrepare] for [k < n] steps, the undriven part-states (allocator,
@@ -4210,7 +3878,7 @@ Open Scope bool_scope.
       destruct Hrp' as [Halloc' [Hred' [Hproc' Hstor']]].
       assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlPrepare).
       { apply Hstay. lia. }
-      pose proof (step_preserves_alloc_red_proc_stor_in_prepare (iter Inf.step n' s) Hctln') as Hone.
+      pose proof (Inf.step_preserves_alloc_red_proc_stor_in_prepare (iter Inf.step n' s) Hctln') as Hone.
       destruct Hone as [Halloc_one [Hred_one [Hproc_one Hstor_one]]].
       (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
@@ -4261,7 +3929,7 @@ Open Scope bool_scope.
       reflexivity. }
     (* cu_ctl (cu_drive sm1) = CtlPrepare. *)
     assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive sm1) = CtlPrepare).
-    { rewrite (cu_drive_preserves_ctl sm1). exact Hprep. }
+    { rewrite (Inf.cu_drive_preserves_ctl sm1). exact Hprep. }
     (* The transition fired: ctl_prepare_done (cu_drive sm1) = true. If it were
        false, step sm1 = cu_drive sm1 (still CtlPrepare), contradicting
        cu_ctl s1 = CtlAlloc1. *)
@@ -4522,7 +4190,7 @@ Open Scope bool_scope.
         assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n2 - 1) s1) = CtlAlloc2).
         { apply Hstay2. lia. }
         assert (Hprev_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n2 - 1) s1)) = CtlAlloc2).
-        { rewrite (cu_drive_preserves_ctl (iter Inf.step (n2 - 1) s1)). exact Hprev. }
+        { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n2 - 1) s1)). exact Hprev. }
         pose proof (Inf.step_alloc2_eval (iter Inf.step (n2 - 1) s1) Hprev_drive) as Hsae.
         rewrite Hsae.
         destruct (Inf.Ctrl.ctl_alloc2_done (Inf.Ctrl.cu_drive (iter Inf.step (n2 - 1) s1))) eqn:Hd.
@@ -4998,7 +4666,7 @@ Open Scope bool_scope.
         assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n2 - 1) s1) = CtlAlloc2).
         { apply Hstay2. lia. }
         assert (Hprev_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n2 - 1) s1)) = CtlAlloc2).
-        { rewrite (cu_drive_preserves_ctl (iter Inf.step (n2 - 1) s1)). exact Hprev. }
+        { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n2 - 1) s1)). exact Hprev. }
         pose proof (Inf.step_alloc2_eval (iter Inf.step (n2 - 1) s1) Hprev_drive) as Hsae.
         rewrite Hsae.
         destruct (Inf.Ctrl.ctl_alloc2_done (Inf.Ctrl.cu_drive (iter Inf.step (n2 - 1) s1))) eqn:Hd.
@@ -5082,95 +4750,6 @@ Open Scope bool_scope.
   Qed.
 
 
-  (** [step_preserves_load_alloc_red_proc_mem_in_get]: one [step] in the
-      [CtlGet] phase preserves [cu_load] / [cu_alloc] / [cu_red] / [cu_proc].
-      The get phase only drives the get protocol + storage; the
-      loader is stepped only in [CtlPrepare]. Holds in both the done and
-      not-done branches of [step_get_eval] (the parts are carried from
-      [cu_drive], whose [CtlGet] branch preserves them). *)
-  Lemma step_preserves_load_alloc_red_proc_mem_in_get (s : t) :
-    Inf.Ctrl.cu_ctl s = CtlGet ->
-    Inf.Ctrl.cu_load (Inf.step s) = Inf.Ctrl.cu_load s /\
-    Inf.Ctrl.cu_alloc (Inf.step s) = Inf.Ctrl.cu_alloc s /\
-    Inf.Ctrl.cu_red (Inf.step s) = Inf.Ctrl.cu_red s /\
-    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s.
-  Proof.
-    intro Hctl.
-    assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = CtlGet).
-    { rewrite (cu_drive_preserves_ctl s). exact Hctl. }
-    pose proof (Inf.step_get_eval s Hctl_drive) as Hsge.
-    rewrite Hsge.
-    destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive s)) eqn:Hdone.
-    - repeat (rewrite let_pair_eq).
-      cbn.
-      repeat split.
-      + assert (Hld : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_load s).
-        { unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hld.
-      + assert (Hal : Inf.Ctrl.cu_alloc (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_alloc s).
-        { unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hal.
-      + assert (Hrd : Inf.Ctrl.cu_red (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_red s).
-        { unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hrd.
-      + assert (Hpc : Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_proc s).
-        { unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hpc.
-    - cbn.
-      repeat split.
-      + assert (Hld : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_load s).
-        { unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hld.
-      + assert (Hal : Inf.Ctrl.cu_alloc (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_alloc s).
-        { unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hal.
-      + assert (Hrd : Inf.Ctrl.cu_red (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_red s).
-        { unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hrd.
-      + assert (Hpc : Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_proc s).
-        { unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hpc.
-  Qed.
 
   (** [get_preserves_parts]: over [n] [step]s that stay in [CtlGet] (the
       [k < n] premise), the get phase preserves [cu_load] / [cu_alloc] /
@@ -5208,7 +4787,7 @@ Open Scope bool_scope.
         change (iter Inf.step n' s) with s'.
         reflexivity. }
       rewrite Hiter.
-      pose proof (step_preserves_load_alloc_red_proc_mem_in_get s' Hctln') as Hone.
+      pose proof (Inf.step_preserves_load_alloc_red_proc_mem_in_get s' Hctln') as Hone.
       repeat (rewrite let_pair_eq in Hone).
       cbn in Hone.
       destruct Hone as [Hload1 [Halloc1 [Hred1 Hproc1]]].
@@ -5276,7 +4855,7 @@ Open Scope bool_scope.
         reflexivity. }
       rewrite Hiter in Hctl_s1.
       assert (Hctl_drive_n1 : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)) = CtlGet).
-      { rewrite (cu_drive_preserves_ctl (iter Inf.step (n - 1) s)). exact Hctl_n1. }
+      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n - 1) s)). exact Hctl_n1. }
       pose proof (Inf.step_get_eval (iter Inf.step (n - 1) s) Hctl_drive_n1) as Hsge.
       rewrite Hiter.
       rewrite Hsge.
@@ -5736,7 +5315,7 @@ Open Scope bool_scope.
         rewrite Hctl_drive in Hh. discriminate Hh.
     - destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive st)) eqn:Hdone.
       + simpl in Halloc1.
-        rewrite <- (cu_drive_preserves_ctl st).
+        rewrite <- (Inf.cu_drive_preserves_ctl st).
         exact Hctl_drive.
       + simpl in Halloc1.
         assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc1). { exact Halloc1. }
@@ -5744,7 +5323,7 @@ Open Scope bool_scope.
     - destruct (Inf.Ctrl.ctl_alloc1_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
       + discriminate Halloc1.
       + assert (Hctl_st : Inf.Ctrl.cu_ctl st = CtlAlloc1).
-        { rewrite <- (cu_drive_preserves_ctl st). exact Hctl_drive. }
+        { rewrite <- (Inf.cu_drive_preserves_ctl st). exact Hctl_drive. }
         exfalso. apply Hne. exact Hctl_st.
     - destruct (Inf.Ctrl.ctl_alloc2_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
       + discriminate Halloc1.
