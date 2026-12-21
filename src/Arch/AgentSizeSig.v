@@ -58,6 +58,24 @@ Module Type AgentSizeSig.
 End AgentSizeSig.
 
 (**************************************************************************)
+(** ** The agent-tag packaging module *)
+
+(** [AgentTag agent_size] packages the **tag function** that maps an agent's
+    label to its size-oracle tag (issue #70, Option 2: the oracle's tag type
+    [agent_size.agent_type] is kept abstract, distinct from the net's label
+    type). A Rocq module binder cannot name a bare type or a module-parameter
+    field in a parameter type, so the label type and the tag function are
+    carried together in this packaging module. The composition instantiates it
+    with [label = reducer_cfg.A] and a [tag] that sends each label to its
+    oracle tag. *)
+Module Type AgentTag (agent_size : AgentSizeSig).
+  (** The net's label type (the composition sets this to [reducer_cfg.A]). *)
+  Parameter label : Type.
+  (** The tag function: label -> oracle tag. *)
+  Parameter tag : label -> agent_size.agent_type.
+End AgentTag.
+
+(**************************************************************************)
 (** ** A concrete implementation *)
 
 (** A minimal agent-type tag: two tags with **distinct** sizes, so the

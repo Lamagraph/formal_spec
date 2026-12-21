@@ -542,6 +542,24 @@ design in `/tmp/opencode/oom_unit_progress_analysis.md`; crux proof sketch in
   request particular properties that are necessary to prove declared compute
   unit properties."*
 
+- **AgentSizeSig wiring (G7 prerequisite, 2026-12-21).** `AgentSizeSig` is
+  **not** fully wired: it is pinned on `ComputeUnitSig` but the controller
+  hardcodes the size-1 oracle (`AgentSizeOne.size tt`) in `alloc_size` /
+  `free_target`; the concrete oracles (`AgentSizeOne`, `AgentSizeImpl`) are to
+  be **removed** for fully-abstract guardrails. The oracle + a tag function
+  (`agent_tag : A -> agent_size.agent_type`, Option 2) are threaded through the
+  stack, and the **processor** (which has the full RHS) is the component that
+  queries the oracle for each RHS agent's size. User guidance (verbatim):
+   *"I'm confused. Why you say about TWO RHS agents? LHS is an exactly two
+   agents: active pair. RHS is an abitrary net that preserve some laws
+   (interface preservation, etc). ReductionResultProcessor gets full reduction
+   result (rule RHS) and handles it. So This component has all necessary
+   information to manage allocations (it has RHS and can request sizi of each
+   agent in RHS via AgentSizeSig). Isn't it? What else required for correct
+   allocations handling? One you may need is an upper buond of total RHS size
+   to predict maximal nuber of cicles to write reduction result. It must be
+   derivable from reductions rules set."*
+
 ### S7 — Finalize the `ComputeUnitSig` guardrails
 **Scope correction (user, verbatim):** "S7 looks strange. … We did not plan
 implememnation of compute unit. At the current step we must create guardrails

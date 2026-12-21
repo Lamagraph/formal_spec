@@ -2817,7 +2817,8 @@ Module MakeController (clk : ClockCfg)
     (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
     (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
     (Processor : ReductionResultProcessorSig clk proc_cfg Wr
-                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor).
+                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+    (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
 
   (**************************************************************************)
   (** ** The protocol instantiations (D1 / D2) *)
