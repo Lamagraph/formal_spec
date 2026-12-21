@@ -5,6 +5,10 @@ Authoritative source: the [Ltac2 chapter of the Rocq reference manual](https://r
 This doc distills the parts we actually use, plus **project-specific gotchas** that the
 refman does not warn about (they cost real debugging time).
 
+Supplementary worked examples: [yiyunliu/ltac2-tutorial](https://github.com/yiyunliu/ltac2-tutorial)
+(`tutorial0.v` = expressions/ADTs/proof-state API, `tutorial1.v` = proof by reflection,
+`tutorial2.v` = Ltac1 wrappers). Useful for the import/sharing mechanics in §2 and §13.
+
 Companion artifacts:
 - `/tmp/opencode/ltac2_tactics.v` — the composite tactics for the `Rewrite.v` development.
 - `/tmp/opencode/ltac2_test.v` — self-contained test (one lemma per tactic), must compile clean.
@@ -227,3 +231,29 @@ syntax) is in `/tmp/opencode/canonical_recipe.v`; full analysis + probe index in
 > **Fallback (no Ltac2):** if the preamble is not worth it, write the composites
 > as plain `Ltac` (`Ltac cbnrefl := cbn; reflexivity.`) — zero parser
 > side-effects, zero risk. See §9.
+
+## 13. Sharing Ltac2 tactics across modules (import mechanics)
+
+Per the [ltac2-tutorial](https://github.com/yiyunliu/ltac2-tutorial) (`tutorial0.v`):
+
+- **`From Ltac2 Require Import Ltac2.`** does two things at once: it makes the
+  `Ltac2` vernacular + stdlib (`Int`, `List`, `Std`, `Control`, `Constr`)
+  available, **and** it switches the file's proof mode to *Ltac2 mode* — a bare
+  identifier in proof mode resolves through the **Ltac2 table** (Ltac2 constants
+  + the `Ltac2 Notation`s in `Notations.v`), not the Ltac1 table. This is the
+  root cause of the §12 unbinding.
+- **Cross-module sharing is just ordinary Coq import.** An `Ltac2` value (and its
+  `Ltac2 Notation`) defined in module `M` is a top-level definition; any module
+  that does `Require Import M.` (or `From P Require Import M.`) sees it in its
+  Ltac2 table. There is no special "export tactic" mechanism — the notation
+  travels with the module import. This is the mechanism #68 will use to put
+  shared composite tactics in one module (`Tactics.v`) and `Require Import` it
+  everywhere.
+- **Namespace disjointness:** `Ltac2 foo () := ltac1:(foo).` creates `foo` in the
+  *Ltac2* table, disjoint from the Ltac1 `foo`. The `ltac1:(…)` on the RHS refers
+  to the Ltac1 one. So a wrapper and its wrapped tactic can share a name without
+  clashing.
+- **`Control.enter`** (Ltac2) is the explicit goal-focus: when a tactic produces
+  multiple goals, Ltac2 does *not* auto-focus each one the way Ltac1's `;` does —
+  wrap the per-goal tactic in `Control.enter` (the tutorial's `my_assumption'`
+  example). Relevant if a composite tactic must act on every subgoal.
