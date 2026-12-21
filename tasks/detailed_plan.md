@@ -566,7 +566,7 @@ forms, the trichotomy).
 It does NOT depend on `Commutation` (the dependency is one-way: Commutation
 depends on Step).
 
-### A2.7: Extract `Commutation.v` + collapse `Rewrite.v`
+### A2.7: Extract `Commutation.v` + collapse `Rewrite.v` [done] b6e5896
 
 **Code:** create `src/INet/Commutation.v` from the `Section Commutation` block
 **plus** the scattered Commutation helpers: `shift`, `comm_map`,
