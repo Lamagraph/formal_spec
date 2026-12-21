@@ -170,6 +170,60 @@ Open Scope nat_scope.
    - intros [Hφ Hψ] k Hk. split. exact (Hφ k Hk). exact (Hψ k Hk).
  Qed.
 
+ (** [BAlways (S n) φ <-> BAlways n φ /\ φ (S n)]: bounded always splits into
+     "holds within [n]" or "holds exactly at [S n]". The induction step for a
+     bounded-safety argument over a growing window. *)
+ Lemma BAlways_S (n : nat) (φ : Rtl.sig Prop) :
+   BAlways (S n) φ <-> BAlways n φ /\ φ (S n).
+ Proof.
+   split.
+   - intros H. split.
+     + intros k Hk. apply H. lia.
+     + apply H. lia.
+   - intros [Hn HSn] k Hk.
+     destruct (Nat.leb k n) eqn:Hleb.
+     + apply Hn. apply (Nat.leb_le k n). exact Hleb.
+     + assert (Hnot : ~(k <= n)). {
+         intro Hkn.
+         apply Compare_dec.leb_correct in Hkn.
+         rewrite Hkn in Hleb.
+         discriminate Hleb.
+       }
+       assert (Heq : k = S n). { lia. }
+       subst k. exact HSn.
+ Qed.
+
+ (** [n <= m -> BAlways m φ -> BAlways n φ]: bounded always weakens under a
+     smaller bound (a property that holds up to [m] holds up to any [n <= m]). *)
+ Lemma BAlways_weaken (n m : nat) (φ : Rtl.sig Prop) :
+   n <= m -> BAlways m φ -> BAlways n φ.
+ Proof.
+   intros Hnm H k Hk. apply H. lia.
+ Qed.
+
+ (** [n <= m -> BEven n φ -> BEven m φ]: bounded eventually strengthens under a
+     larger bound (a property that holds within [n] holds within any [m >= n]). *)
+ Lemma BEven_monotone (n m : nat) (φ : Rtl.sig Prop) :
+   n <= m -> BEven n φ -> BEven m φ.
+ Proof.
+   intros Hnm [k [Hk Hφ]]. exists k. split. lia. exact Hφ.
+ Qed.
+
+ (** [LeadsTo n φ ψ -> LeadsTo m ψ χ -> LeadsTo (n + m) φ χ]: bounded leads-to
+     is transitive — the response-composition law (if [φ] responds with [ψ]
+     within [n] and [ψ] responds with [χ] within [m], then [φ] responds with
+     [χ] within [n + m]). *)
+ Lemma LeadsTo_trans (n m : nat) (φ ψ χ : Rtl.sig Prop) :
+   LeadsTo n φ ψ -> LeadsTo m ψ χ -> LeadsTo (n + m) φ χ.
+ Proof.
+   intros H1 H2 k Hφk.
+   destruct (H1 k Hφk) as [j1 [[Hk_j1 Hj1_kn] Hψ_j1]].
+   destruct (H2 j1 Hψ_j1) as [j2 [[Hj1_j2 Hj2_j1m] Hχ_j2]].
+   exists j2. split.
+   - split. lia. lia.
+   - exact Hχ_j2.
+ Qed.
+
  (** [Always φ -> Always (Next φ)]: if [φ] holds everywhere, it holds everywhere
      from the next cycle on. *)
  Lemma Next_Always (φ : Rtl.sig Prop) : Always φ -> Always (Next φ).
