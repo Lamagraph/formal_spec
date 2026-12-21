@@ -95,7 +95,9 @@ src/INet/
 | Sub | Phase | Title | Gate |
 |-----|-------|-------|------|
 | A1.1 | A1 | Group the Freshen block | build green |
-| A1.2 | A1 | Group the Rewire block (connection helpers + rewire + resolve + t_chain + t_nodup) | build green |
+| A1.2a | A1 | Wrap the contiguous Rewire defs in a Section | build green |
+| A1.2b | A1 | Move the walk machinery into the Rewire Section | build green |
+| A1.2c | A1 | Move the interleaved rewire lemmas into the Rewire Section | build green |
 | A1.3 | A1 | Group the Splice block (raw_splice def + main-port facts) | build green |
 | A1.4 | A1 | Group the SpliceProps block (wf/pres laws) | build green |
 | A1.5 | A1 | Group the Step block (step/step_star/NF/trichotomy) | build green |
@@ -156,50 +158,104 @@ area — it is used by `comm_map`; do not move it here.)
   namespace scope, and these items use no section-local variables), STOP and
   report Blocked.
 
-### A1.2: Group the Rewire block
+### A1.2a: Wrap the contiguous Rewire defs in a Section
 
-**Code:** `src/INet/Rewrite.v` — collect the Rewire concern into one contiguous
-`Section Rewire.` block, in dependency order:
-1. **Connection/boundary helpers** (currently 68–225): `bound_pos_of`,
-   `conn_contains_bound`, `conn_of_bound`, `is_handoff_conn`, `is_wire_conn`,
-   `handoff_port`, `wire_positions`, `far_endpoint_in`, `far_endpoint`,
-   `bound_port_of_pos`, `is_bound_port`, `is_wire_bound_pos`,
-   `link_incident_wire_bound`, `wire_partner_of`.
-2. **Wire resolution** (226–360): `resolve_wire_endpoint`, `wire_link`,
-   `port_ref_pair_eqb`, `remove_dup_links`, `In_remove_dup_links`, `wire_links`,
-   `wire_link_canonical`.
-3. **Endpoint rewire** (426–471): `rewire_at_bound`, `rewire_endpoint`,
-   `rewire_link`.
-4. **The rewire lemmas** (the `rewire_endpoint_*`, `rewire_at_bound_*`,
-   `resolve_wire_endpoint_*`, `resolve_ho_*`, `wire_partner_*`, `wire_end_*`,
-   `bound_pos_of_*`, `bound_port_*`, `far_endpoint_*`, `handoff_*` families,
-   currently interleaved through ~6298).
-5. **The walk machinery** (6353–9250): `t_step`, `t_chain` (inductive), the
-   `t_chain_*` lemmas, `t_nodup` (inductive), the `t_nodup_*` lemmas,
-   `t_chain_terminating_*`, `wire_links_disjoint_ends`.
+> **Why A1.2 is split into a/b/c.** The original A1.2 (collect the whole Rewire
+> concern) was too large for one subagent — it exhausted its context on the
+> ~200-lemma classification step and failed with zero changes. It is now three
+> micro-subtasks, each small enough to complete: (a) wrap the already-contiguous
+> defs, (b) move the self-contained walk machinery, (c) move the interleaved
+> rewire lemmas in small verified batches. Line numbers below are **post-A1.1**
+> (the Freshen shift).
+
+**Code:** `src/INet/Rewrite.v` — wrap the **already-contiguous** Rewire defs in
+`Section Rewire.` / `End Rewire.`: the connection/boundary helpers (116–273:
+`bound_pos_of`, `conn_contains_bound`, `conn_of_bound`, `is_handoff_conn`,
+`is_wire_conn`, `handoff_port`, `wire_positions`, `far_endpoint_in`,
+`far_endpoint`, `bound_port_of_pos`, `is_bound_port`, `is_wire_bound_pos`,
+`link_incident_wire_bound`, `wire_partner_of`), the wire resolution (274–408:
+`resolve_wire_endpoint`, `wire_link`, `port_ref_pair_eqb`, `remove_dup_links`,
+`In_remove_dup_links`, `wire_links`, `wire_link_canonical`), and the endpoint
+rewire defs (~474–512: `rewire_at_bound`, `rewire_endpoint`, `rewire_link`).
 
 **Tests:** none — pure reorganization. Gate is `dune build` green.
 
 **Docs:** none.
 
 **Spec:**
-- This is the largest reorg. The Rewire lemmas are interleaved with the Splice
-  lemmas (621–9364); A1.2 pulls the **rewire** lemmas out and leaves the
-  **splice** lemmas in place (A1.3/A1.4 collect those). Distinguish by subject:
-  a lemma is **Rewire** if its statement is about `rewire_endpoint` /
-  `resolve_wire_endpoint(_ho)` / `wire_partner_of` / `t_chain` / `t_nodup` / the
-  connection helpers; it is **Splice** if its statement is about `raw_splice` /
-  `splice_agents` / `splice_links` / `rewire_link` applied to the whole net.
-- Move in dependency order: helpers → resolution → rewire defs → rewire lemmas →
-  walk machinery. A lemma moves only after all the lemmas it uses.
-- The `t_chain`/`t_nodup` inductives and their lemmas are self-contained (they
-  operate on `port_ref` lists + `wire_partner_of`); move them as a unit at the
-  end of the Rewire block.
-- **Do not move** `splice_agents` (472), `splice_links` (494), `raw_splice`
-  (522) — those are the Splice block (A1.3). They currently sit inside this
-  range; A1.3 relocates them.
-- Verify after each sub-move with `dune build` (the reorg is large; converge in
-  increments, not one giant move).
+- This is the EASY part: the defs are already contiguous (116–512). Just wrap
+  them in a `Section`. The `End Rewire.` goes after `rewire_link` (~512),
+  **before** `splice_agents` (~520) — the Splice defs are NOT in this section.
+- Do NOT move anything in this subtask — only add the `Section`/`End Section`
+  markers. If the contiguous range is not actually contiguous (an item from
+  another concern is interleaved), STOP and report the exact interleaving.
+
+### A1.2b: Move the walk machinery into the Rewire Section
+
+**Code:** `src/INet/Rewrite.v` — move the **walk machinery** (currently
+~6401–9300) to the end of the `Section Rewire` block (just before `End
+Rewire.`): `t_step`, `t_chain` (Inductive), the `t_chain_*` lemmas, `t_nodup`
+(Inductive), the `t_nodup_*` lemmas, `t_chain_terminating_*`,
+`wire_links_disjoint_ends`, and their supporting list lemmas (`in_app_l`,
+`in_app_r`, `in_app`, `in_cons_front`, `in_split_eq`, `nat_eq_dec`, `in_map`,
+`map_inj_nodup`, `occ_count_*`, `fold_right_sum_*`, `t_last`, `drop_last`,
+`pos_of`, `cons_ne_nil`, `t_last_cons`).
+
+**Tests:** none — pure reorganization. Gate is `dune build` green.
+
+**Docs:** none.
+
+**Spec:**
+- The walk machinery is **self-contained**: it operates on `port_ref` lists +
+  `wire_partner_of` (a Rewire def). It does not depend on the Splice defs or
+  the interleaved rewire lemmas. So it can be moved as a unit.
+- Move it as a contiguous block (it is already contiguous, ~6401–9300). Place
+  it at the end of the Rewire Section (after the endpoint rewire defs, before
+  `End Rewire.`).
+- **Verify the block is contiguous first** (`grep -n` the first and last item;
+  confirm no non-walk item is interleaved). If it is interleaved, move the
+  walk items in dependency-ordered batches instead of one block.
+- After the move, `dune build` must be green. The walk machinery's lemmas are
+  used by the `sc_wl_char`/`sc_wl_block` proofs (in the RawSpliceIso WIP,
+  ~22150+); those still resolve because the walk machinery is now defined
+  earlier (in the Rewire Section).
+
+### A1.2c: Move the interleaved rewire lemmas into the Rewire Section
+
+**Code:** `src/INet/Rewrite.v` — move the **rewire lemmas** (currently
+interleaved with the splice lemmas, roughly 570–6400) into the `Section Rewire`
+block, in dependency order. A lemma is **Rewire** if its *statement* (the `:`
+part) mentions `rewire_endpoint`/`rewire_at_bound`/`resolve_wire_endpoint(_ho)`/
+`wire_partner_of`/`wire_link(s)`/`bound_pos_of`/`bound_port_of_pos`/
+`far_endpoint(_in)`/`handoff_port`/`is_wire_bound_pos`/`is_bound_port`/the
+connection helpers. It is **Splice** if its statement mentions `raw_splice`/
+`splice_agents`/`splice_links` (the whole-net construction) — those stay for
+A1.3/A1.4.
+
+**Tests:** none — pure reorganization. Gate is `dune build` green.
+
+**Docs:** none.
+
+**Spec:**
+- This is the HARD part (the interleaving). Work in **small batches** (5–10
+  lemmas), in dependency order (a lemma moves only after all lemmas it uses),
+  running `dune build` after each batch. Must be green after each batch.
+- **Classify first, write to a scratch file** (`/tmp/opencode/a12c_classify.txt`):
+  `grep -nE "^(Lemma|Theorem) " src/INet/Rewrite.v | awk -F: '$1>=570 && $1<=6400'`
+  and mark each Rewire (R) or Splice (S) per the rule. Use the scratch file as a
+  stable reference; do NOT re-derive the classification repeatedly (that is what
+  exhausted the prior attempt's context).
+- When a lemma's statement mentions BOTH rewire and splice symbols, classify by
+  the PRIMARY subject. If genuinely ambiguous, **leave it in place** (do not
+  move it) and note it in your report — a lemma left in place is safer than a
+  mis-move.
+- Do NOT move `main_port_only_main_link`/`is_main_main_link_pos/neg` (Splice,
+  A1.3). Do NOT touch any admit.
+- If a batch breaks the build and you cannot fix it in 2 attempts, **revert
+  that batch** and report Blocked with the exact error + which lemmas.
+- You may complete this in multiple subagent rounds if needed (move a batch,
+  commit, report; the next round continues from the scratch file). Each round
+  must end green.
 
 ### A1.3: Group the Splice block
 
