@@ -10,9 +10,9 @@
  *
  * The interface is SELF-CONTAINED: the laws reference only the interface's
  * own components ([Net]/[id]/[port]/[Rule]/[well_formed]/[is_active_pair]/
- * [net_iso]/[iso_map]/[splice]/[step]/[fires]). It has no dependency on any
- * concrete module (LamaGraph.INet.Net, LamaGraph.INet.Agent,
- * LamaGraph.INet.Splice, ...).
+ * [net_iso]/[iso_map]/[splice]/[step]/[fires]/[orientation_symmetric]). It
+ * has no dependency on any concrete module (LamaGraph.INet.Net,
+ * LamaGraph.INet.Agent, LamaGraph.INet.Splice, ...).
  *
  * Two abstractions replace the concrete rule/iso projections that a
  * representation-independent interface must not expose:
@@ -35,11 +35,31 @@
  *                           (uses [fires])
  * - [step_commuting]      <- LamaGraph.INet.Commutation.step_commuting
  *                           (uses [fires])
+ * - [step_decomp]         <- the concrete [LamaGraph.INet.Step.step_intro]
+ *                           decomposition
+ * - [step_intro]          <- the concrete [LamaGraph.INet.Step.step_intro]
+ *                           (the introduction rule for [step])
+ * - [step_iso_compat_l]   <- LamaGraph.INet.Rewrite.step_iso_compat_l
+ * - [net_iso_refl]        <- LamaGraph.INet.NetIso.net_iso_reflexive
+ * - [net_iso_sym]         <- LamaGraph.INet.NetIso.net_iso_symmetric
+ * - [net_iso_trans]       <- LamaGraph.INet.NetIso.net_iso_transitive
+ * - [fires_deterministic] <- the system's rule table is a function of the
+ *                           pair's labels and is symmetric in the pair
+ *                           ([sys_rules] + [sys_sym] in
+ *                           LamaGraph.INet.Agent.System)
+ * - [fires_swapped_symmetric] <- a rule that fires at both orientations of a
+ *                           pair has a symmetric LHS
+ * - [orientation_symmetric_swap] <- splicing an orientation-symmetric rule at
+ *                           ([a],[b]) is isomorphic to splicing it at
+ *                           ([b],[a])
+ * - [splice_pres_fires]   <- splicing at ([a],[b]) preserves the firing of a
+ *                           disjoint pair ([c],[d])
  *
  * [orientation_symmetric] is a CONDITION (not a law): it gates the
- * confluence theorems (the swapped-orientation subcase). It does not exist
- * yet concretely and is left unused until the confluence theorems are filled
- * in.
+ * swapped-orientation subcase of the confluence theorems. A rule is
+ * orientation-symmetric when swapping its two LHS agents leaves it unchanged
+ * (its LHS is symmetric). The concrete instance defines it as [fst (ru_lhs r)
+ * = snd (ru_lhs r)].
  *)
 
 Module Type NetSig.
@@ -60,6 +80,11 @@ Module Type NetSig.
   Parameter net_iso : Net -> Net -> Type.
   Parameter iso_map : forall N1 N2, net_iso N1 N2 -> id -> id.
   Parameter fires : Net -> id -> id -> Rule -> Prop.
+  (* Gates the swapped-orientation subcase of the confluence theorems: a rule
+     is orientation-symmetric when swapping its two LHS agents leaves it
+     unchanged (its LHS is symmetric). The concrete instance defines it as
+     [fst (ru_lhs r) = snd (ru_lhs r)]. *)
+  Parameter orientation_symmetric : Rule -> Prop.
 
   (* ---- Operations ---- *)
 
@@ -143,11 +168,93 @@ Module Type NetSig.
       net_iso (splice (splice N a b r1) c d r2)
               (splice (splice N c d r2) a b r1).
 
-  (* ---- Condition (not a law) ---- *)
+  (* A step decomposes into the fired rule [r], the active pair ([a], [b]),
+     the source's well-formedness, the pair's activity, the rule's firing, and
+     the iso by which the target [N'] represents the splice of [N] at
+     ([a], [b]) with [r]. Lifted from the concrete
+     [LamaGraph.INet.Step.step_intro] (whose extra premises [sys_rules ... =
+     Some r] and [ru_lhs r = (alpha, beta)] are absorbed into [fires] and the
+     determinism law [fires_deterministic]). *)
+  Axiom step_decomp : forall (N N' : Net), step N N' ->
+    { r : Rule & { a : id & { b : id &
+      { H : net_iso (splice N a b r) N' &
+        well_formed N /\ is_active_pair N a b /\ fires N a b r } } } }.
 
-  (* Gates the confluence theorems (the swapped-orientation subcase). Does not
-     exist yet concretely; left unused until the confluence theorems are
-     filled in. *)
-  Parameter orientation_symmetric : Rule -> Prop.
+  (* A step can be FORMED by splicing a firing rule at an active pair: if [r]
+     fires at ([a], [b]) in a well-formed net [N] and [N'] is isomorphic to the
+     splice, then [N] steps to [N']. This is the introduction rule for [step]
+     (the dual of [step_decomp]); it lets the confluence proof build the second
+     step of a double-splice. Lifted from the concrete
+     [LamaGraph.INet.Step.step_intro]. *)
+  Axiom step_intro :
+    forall (N N' : Net) (a b : id) (r : Rule)
+      (Hwf : well_formed N)
+      (Hap : is_active_pair N a b)
+      (Hf : fires N a b r)
+      (Hiso : net_iso (splice N a b r) N'),
+      step N N'.
+
+  (* A step is compatible with isomorphism of the SOURCE: if [N1] steps to [M]
+     and [N2] is isomorphic to [N1], then [N2] steps to [M]. (The fired pair is
+     carried across the iso, and the two splices are isomorphic, so the step on
+     [N2] lands on [M] itself.) This lets the confluence proof transfer a step
+     from a splice representative to the step's actual target. Lifted from
+     [LamaGraph.INet.Rewrite.step_iso_compat_l]. *)
+  Axiom step_iso_compat_l :
+    forall (N1 N2 M : Net),
+      net_iso N1 N2 -> step N1 M -> step N2 M.
+
+  (* [net_iso] is an equivalence on well-formed nets: reflexive, symmetric
+     (the source must be well-formed), and transitive. Lifted from
+     [LamaGraph.INet.NetIso.net_iso_reflexive / net_iso_symmetric /
+     net_iso_transitive]. *)
+  Axiom net_iso_refl :
+    forall (N : Net), well_formed N -> net_iso N N.
+  Axiom net_iso_sym :
+    forall (N1 N2 : Net), net_iso N1 N2 -> well_formed N1 -> net_iso N2 N1.
+  Axiom net_iso_trans :
+    forall (N1 N2 N3 : Net), net_iso N1 N2 -> net_iso N2 N3 -> net_iso N1 N3.
+
+  (* Determinism: the rule fired at a physical pair (in either orientation) is
+     unique. If two rules fire at ([a],[b]) and ([c],[d]) and the two pairs are
+     the same physical pair (in either orientation), then the two rules are
+     equal. (The system's rule table is a function of the pair's labels and is
+     symmetric in the pair: [sys_rules alpha beta = sys_rules beta alpha].) *)
+  Axiom fires_deterministic :
+    forall (N : Net) (a b c d : id) (r1 r2 : Rule),
+      ((a = c /\ b = d) \/ (a = d /\ b = c)) ->
+      fires N a b r1 -> fires N c d r2 -> r1 = r2.
+
+  (* A rule that fires at BOTH orientations of a pair is orientation-symmetric
+     (its LHS is symmetric: swapping the two agents leaves the rule unchanged).
+     This is the bridge from the swapped-orientation subcase of the diamond to
+     the [orientation_symmetric] condition. *)
+  Axiom fires_swapped_symmetric :
+    forall (N : Net) (a b : id) (r : Rule),
+      fires N a b r -> fires N b a r -> orientation_symmetric r.
+
+  (* Splicing an orientation-symmetric rule at ([a], [b]) is isomorphic to
+     splicing it at ([b], [a]). Gates the swapped-orientation subcase of the
+     diamond: the two splices (same rule, opposite orientation) are
+     isomorphic. *)
+  Axiom orientation_symmetric_swap :
+    forall (N : Net) (a b : id) (r : Rule),
+      orientation_symmetric r ->
+      net_iso (splice N a b r) (splice N b a r).
+
+  (* Splicing at ([a], [b]) with [r1] preserves the firing of a DISJOINT pair
+     ([c], [d]) with [r2]: the pair's agents survive the splice with their
+     labels intact, so [r2] still fires at ([c], [d]) in the spliced net. This
+     lets the diamond's disjoint subcase form the second step of the
+     double-splice. *)
+  Axiom splice_pres_fires :
+    forall (N : Net) (a b c d : id) (r1 r2 : Rule)
+      (Hwf : well_formed N)
+      (Hap_ab : is_active_pair N a b)
+      (Hap_cd : is_active_pair N c d)
+      (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d)
+      (Hf1 : fires N a b r1)
+      (Hf2 : fires N c d r2),
+      fires (splice N a b r1) c d r2.
 
 End NetSig.
