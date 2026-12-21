@@ -541,7 +541,7 @@ construction) + `NetIso`.
 > then **Commutation.v (A2.7)** (which imports `Step`), then collapse
 > `Rewrite.v`.
 
-### A2.6: Extract `Step.v`
+### A2.6: Extract `Step.v` [done] b155085
 
 **Code:** create `src/INet/Step.v` by **scatter-gather** (A1.5 was skipped, so
 the items are NOT a contiguous section): extract the Step items by name from
