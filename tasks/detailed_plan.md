@@ -622,7 +622,7 @@ representation" principle, applied to the math layer). **Every subtask ends with
 > lemmas (trichotomy, step/iso-compat, splice-preservation, star-iso closure)
 > are **reused as the law proofs** (moved/re-homed, not re-proved).
 
-### B.1: Create `NetSig.v` (the interface)
+### B.1: Create `NetSig.v` (the interface) [done] c96a9d3
 
 > **DESIGN NOTE — interface shape corrected (user, 2026-12-21).** The originally
 > prescribed `Module Type` was too minimal: 6 of the 10 concrete laws name
