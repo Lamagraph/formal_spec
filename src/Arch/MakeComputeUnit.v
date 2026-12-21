@@ -6204,4 +6204,49 @@ Open Scope bool_scope.
         exact (Hout_term (eq_sym Hout_same)).
   Qed.
 
+  (**************************************************************************)
+  (** ** [unit_progress] (10-case assembly) *)
+
+  (** [unit_progress]: from a well-configured state with a reducible pair,
+      one completed reduction lands within [global_cycle_bound s]. The proof
+      splits on the current phase and dispatches to the per-phase lemma.
+      The [CtlGet] case carries one cycle of slack ([n + 1 <= gcb]), which
+      is weakened to [n <= gcb] via [lia]. The [CtlIdle] case prepends the
+      single [CtlIdle -> CtlGet] step to the [CtlGet] progress. *)
+  Lemma unit_progress (s : t) :
+    well_configured s ->
+    has_reducible_pair s ->
+    exists n, n <= global_cycle_bound s /\
+              completed_reduction s (iter Inf.step n s).
+  Proof.
+    intros Hwc Hred.
+    destruct (Inf.Ctrl.cu_ctl s) eqn:Hctl.
+    - (* CtlIdle *)
+      exact (unit_progress_CtlIdle s Hwc Hctl Hred).
+    - (* CtlGet: n + 1 <= gcb implies n <= gcb. *)
+      pose proof (unit_progress_CtlGet s Hwc Hred Hctl) as Hres.
+      destruct Hres as [n Hrest].
+      destruct Hrest as [Hn Hcomp].
+      exists n.
+      split.
+      + lia.
+      + exact Hcomp.
+    - (* CtlPrepare *)
+      exact (unit_progress_CtlPrepare s Hwc Hctl).
+    - (* CtlAlloc1 *)
+      exact (unit_progress_CtlAlloc1 s Hwc Hctl).
+    - (* CtlAlloc2 *)
+      exact (unit_progress_CtlAlloc2 s Hwc Hctl).
+    - (* CtlReduce *)
+      exact (unit_progress_CtlReduce s Hwc Hctl).
+    - (* CtlApply *)
+      exact (unit_progress_CtlApply s Hwc Hctl).
+    - (* CtlFree1 *)
+      exact (unit_progress_CtlFree1 s Hwc Hctl).
+    - (* CtlFree2 *)
+      exact (unit_progress_CtlFree2 s Hwc Hctl).
+    - (* CtlSave *)
+      exact (unit_progress_CtlSave s Hwc Hctl).
+  Qed.
+
 End MakeComputeUnit.
