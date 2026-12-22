@@ -27,7 +27,6 @@
 
 Require Import LamaGraph.Arch.Ctl.
 Require Import LamaGraph.Arch.CtlTac.
-Require Import Stdlib.micromega.Lia.
 
 Section CtlTacSelfTest.
   Variable (State : Type) (step : State -> State -> Prop) (s : State).
