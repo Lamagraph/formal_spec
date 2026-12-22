@@ -155,10 +155,24 @@ Tactics.iter_comm {A : Type} (g : A -> A) (k : nat) (a : A) :
   with the trace-step rewrite pre-applied when the goal matches the trace
   shape. Decided in S1/S3 based on the interactive evidence; recorded in the
   commit message.
-- **D7 — Notation.** Dedicated `ltl_scope` in `Ltl.v`. The notations do not
-  involve `sig`, so they are robust to consumers' import closures (the
-  `Rtl.sig` shadowing lesson from #77 applies to the *operators*, which stay
-  qualified).
+- **D7 — Notation (revised after S0 structure phase).** Dedicated
+  `ltl_scope` in `Ltl.v`. The notations do not involve `sig`, so they are
+  robust to consumers' import closures (the `Rtl.sig` shadowing lesson from
+  #77 applies to the *operators*, which stay qualified). **Structural parse
+  hazard (verified by two analysts under Rocq 9.3):** a notation with two
+  adjacent term binders and no symbol between them (`□≤ n φ`, `φ U≤ n ψ`,
+  `φ →≤ n ψ`) is unparseable — the first binder greedily absorbs the second
+  as an application; level/format tweaks do not fix it. And a bare `U` is an
+  identifier (zero symbols), so `φ U ψ` cannot be a notation without the
+  single-quote escape `'U'`. **Adopted set (all verified parseable):**
+  `□ φ`, `◇ φ`, `◯ φ` (prefix, level 80); `φ 'U' ψ` (infix, level 90, right);
+  `n □≤ φ`, `n ◇≤ φ` (**bound-first**, level 80 — the bound on the far side
+  of the operator removes the term-term adjacency). **Descoped:** the `U≤` /
+  `→≤` glyph notations (their only parseable forms need a comma separator,
+  `φ 'U≤' n , ψ` — parse-fragile and clunky; the named forms `BUntil n φ ψ` /
+  `LeadsTo n φ ψ` are the spec surface). Rocq 9.3 syntax: `Declare Scope
+  ltl_scope.` (`Create Scope` is gone) + `Delimit Scope ltl_scope with
+  ltls.` (`with` keyword required).
 - **D8 — `docs/design.md` untouched.** Its target-layout tree is
   intentionally coarse (it predates most of the current `Arch/` tree); #77
   set the precedent of carrying the LTL layering in the module headers. The
@@ -168,39 +182,104 @@ Tactics.iter_comm {A : Type} (g : A -> A) (k : nat) (a : A) :
 
 ### S0: `Ltl.v` — notation layer + law completion
 
-**Code:** `src/Arch/Ltl.v` — add `ltl_scope` + the 8 notations; add 3 laws
-(`BUntil_S`, `Always_conj`, `BEven_at`).
-**Tests:** the 3 new law proofs check under `dune build` (a checked proof is
+**Code:** `src/Arch/Ltl.v` — add `ltl_scope` + the 6 notations (D7 revised
+set); add 4 laws (`BUntil_0`, `BUntil_S`, `Always_conj`, `BEven_at`).
+**Tests:** the 4 new law proofs check under `dune build` (a checked proof is
 the verification). Notation smoke-tests land in S1's self-test module (S0
-compiles standalone with the notations unused).
+compiles standalone with the notations unused — but each notation is
+`Check`-smoke-tested interactively during development, since an unused
+dead notation never fails to compile).
 **Docs:** rocqdoc comment on each new law (statement + role in the
-automation); a rocqdoc block introducing the notation scope; module-header
-update (mention the scope + the completed law set).
+automation); a rocqdoc block introducing the notation scope (including the
+parse-hazard rationale for the descope, per D7); module-header update
+(mention the scope + the completed law set).
 
 **Spec:**
-- Notations (dedicated scope `ltl_scope`, delimiter `ltls`):
-  - `Notation "□ φ" := (Always φ) : ltl_scope.` (level 80)
-  - `Notation "◇ φ" := (Eventually φ) : ltl_scope.` (level 80)
-  - `Notation "◯ φ" := (Next φ) : ltl_scope.` (level 80)
-  - `Notation "□≤ n φ" := (BAlways n φ) : ltl_scope.` (level 80)
-  - `Notation "◇≤ n φ" := (BEven n φ) : ltl_scope.` (level 80)
-  - `Notation "φ U ψ" := (Until φ ψ) : ltl_scope.` (level 90, right)
-  - `Notation "φ U≤ n ψ" := (BUntil n φ ψ) : ltl_scope.` (level 90, right)
-  - `Notation "φ →≤ n ψ" := (LeadsTo n φ ψ) : ltl_scope.` (level 95, right)
-  Levels/associativity are a starting point — verify interactively that the
-  notations parse in the forms the self-tests use (e.g. `□≤ n (fun k => …)`).
+- Notations (dedicated scope `ltl_scope`, delimiter `ltls`; D7 revised set —
+  all verified parseable under Rocq 9.3):
+  - `Notation "□ φ" := (Always φ) (at level 80, format "□ φ") : ltl_scope.`
+  - `Notation "◇ φ" := (Eventually φ) (at level 80, format "◇ φ") : ltl_scope.`
+  - `Notation "◯ φ" := (Next φ) (at level 80, format "◯ φ") : ltl_scope.`
+  - `Notation "φ 'U' ψ" := (Until φ ψ) (at level 90, right associativity, format "φ U ψ") : ltl_scope.`
+  - `Notation "n □≤ φ" := (BAlways n φ) (at level 80, format "n □≤ φ") : ltl_scope.`
+  - `Notation "n ◇≤ φ" := (BEven n φ) (at level 80, format "n ◇≤ φ") : ltl_scope.`
+  Scope plumbing: `Declare Scope ltl_scope.` + `Delimit Scope ltl_scope
+  with ltls.` (Rocq 9.3 syntax).
 - Laws (all constructive, over `Rtl.sig Prop`):
+  - `Lemma BUntil_0 (φ ψ : Rtl.sig Prop) (k : nat) :
+      BUntil 0 φ ψ k <-> ψ k.`
+    The until base case (added per the structure phase — makes the BUntil
+    law set uniform, base + step, like `BEven`'s `BEven_0` +
+    `BEven_S_split`; simplifies S2's `ltl_buntil` `n = 0` branch and S3's
+    bound-0 edge case).
   - `Lemma BUntil_S (n : nat) (φ ψ : Rtl.sig Prop) (k : nat) :
       BUntil (S n) φ ψ k <-> ψ k \/ (φ k /\ BUntil n φ ψ (S k)).`
-    The until-decomposition — the skeleton law for `ltl_buntil`. Proof
-    sketch: forward — destruct the witness `j`; case `j = k` (then `ψ k`)
-    vs `j > k` (then `φ k` and the witness `j - 1` gives
-    `BUntil n φ ψ (S k)`); backward — case analysis on the disjunction
-    (mirror of `BEven_S_split` / `BAlways_S`).
+    The until-decomposition — the skeleton law for `ltl_buntil`.
   - `Lemma Always_conj (φ ψ : Rtl.sig Prop) :
       Always (fun k => φ k /\ ψ k) <-> Always φ /\ Always ψ.`
   - `Lemma BEven_at (n : nat) (φ : Rtl.sig Prop) : φ n -> BEven n φ.`
 - **Reuse:** the existing 15 laws (listed above) — extend, do not redefine.
+
+#### Proof Plan
+
+(Synthesized from the 4-analyst structure phase,
+`tasks/proof_notes/79/S0/analysis-{1..4}.md` — ephemeral, not committed.)
+
+- **Final statements:** the four laws above, unchanged (statement audit: all
+  correct — hand + boolean-encoded computational grid over `n ∈ [0,4)`,
+  `k ∈ [0,5)`, 9 predicate combos; no counterexample).
+- **Lemma decomposition:** four independent leaves; no helper lemmas; no new
+  imports (`PeanoNat` + `Lia` already imported).
+- **Dependency graph:** empty — each law depends only on the operator
+  definitions + `lia`. No use of any existing law.
+- **Independent groups:** all four independent. **Single worker (the parent
+  directly)** — all four analysts' cost recommendation (fresh worktree + full
+  `dune build` per worker vs ~50 lines of already-verified proof).
+- **Per-lemma strategy + proof aids** (all verified live in rocq-mcp by the
+  analysts; file idiom: `split`/`intros`/`exists … lia`/`assert … lia` +
+  `destruct`; no `cbn`/`unfold` in this file):
+  - `BUntil_S` — no induction; witness destruct + `lia` case splits.
+    Forward: `intros [j [[Hkj Hjn] [Hψj Hφu]]].` (the double-nested
+    destruct pattern — `k <= j <= k + S n` is itself a conjunction; model:
+    `LeadsTo_trans` L220). `assert (Hcase : j = k \/ S k <= j). { lia. }`
+    (from `Hkj`; the idiom at L126/L259 — no `Nat.leb` needed). `destruct
+    Hcase`: (i) `j = k`: `left. subst j. exact Hψj.`; (ii) `S k <= j`:
+    `right. split.` — `φ k` by `apply Hφu. lia.` (`k <= k < j`); then
+    `exists j.` (**the same witness `j`, NOT `j - 1`** — `j - 1` fails the
+    lower bound `S k <= j - 1` at `j = S k`; `j` works because
+    `k + S n = S k + n`) with `S k <= j` by the case hypothesis, `j <= S k +
+    n` by `lia` (from `Hjn`), `exact Hψj`, and the range by `intros i
+    [HSki Hij]. apply Hφu. lia.` (`S k <= i -> k <= i`). Backward: `intros
+    H. destruct H as [Hψk|[Hφk Hus]].` (i) `Hψk`: `exists k. split. lia.
+    split. exact Hψk. intros i Hi. lia.` (vacuous `k <= i < k`); (ii)
+    `[Hφk Hus]`: `destruct Hus as [j [[Hskj Hjn] [Hψj Hφu]]]. exists j.
+    split.` — `k <= j` by `lia` (from `Hskj`), `j <= k + S n` by `lia` (from
+    `Hjn`), `exact Hψj`, and the range by the `Until_step` idiom (L256–262):
+    `intros i [Hki Hij]. assert (Hcase : i = k \/ S k <= i). { lia. }
+    destruct Hcase as [Hik|HSki]. - subst i. exact Hφk. - exact (Hφu i
+    (conj HSki Hij)).`
+  - `BUntil_0` — `split.` Forward: `intros [j [[Hkj Hjn] [Hψj _]]].
+    assert (j = k). { lia. } subst j. exact Hψj.` Backward: `intro H.
+    exists k. split. lia. split. exact H. intros i Hi. lia.`
+  - `Always_conj` — direct mirror of `BAlways_conj` (L163) minus the bound:
+    `split. - intros H. split. + intros k. exact (proj1 (H k)). + intros k.
+    exact (proj2 (H k)). - intros [Hφ Hψ] k. split. exact (Hφ k). exact
+    (Hψ k).`
+  - `BEven_at` — generalization of `BEven_0` (L114): `intro H. exists n.
+    split. lia. exact H.`
+- **Pitfalls (do not rediscover):** (1) `BUntil` hypotheses destruct with
+  the double-nested pattern `[j [[Hlo Hhi] [Hψ Hφr]]]` — a shallow pattern
+  fails ("at most 2 introduction patterns"); (2) `lia` closes *atomic*
+  goals — `split` to atoms first (model: `LeadsTo_trans` L223 `split. lia.
+  lia.`); (3) the `lia`-produced dichotomy `j = k \/ S k <= j` is the file's
+  established idiom (L126, L259).
+- **Rejected alternatives (and why):** `j - 1` witness (fails at `j = S k` —
+  negative probe verified); `Nat.leb` dichotomy (`lia` produces it directly);
+  3 parallel workers (cost — one file, ~50 lines); `BUntil`-monotonicity,
+  `LeadsTo`-to-`BUntil` bridge, `BAlways`-to-`Always` reverse (no concrete
+  subtask needs them — **negative result recorded so S2/S3 do not
+  re-litigate**); splitting `BUntil_S` into two direction lemmas (the file's
+  idiom is monolithic `<->` proofs).
 
 ### S1: `LtlTac.v` — module skeleton + `ltl_db` + `ltl_simpl` + `ltl_always` + `ltl_balways`
 
@@ -216,11 +295,11 @@ layout per D8, the D2–D4 design decisions); rocqdoc on each tactic
 **Spec:**
 - `Require Import LamaGraph.Arch.Ltl.` (qualified — import-closure
   robustness, #77 lesson).
-- `Create Hint Database ltl_db.` + seed with all 18 laws (the existing 15 +
-  S0's 3): `Hint Resolve BEven_0 BEven_S_split BAlways_BEven_duality
+- `Create Hint Database ltl_db.` + seed with all 19 laws (the existing 15 +
+  S0's 4): `Hint Resolve BEven_0 BEven_S_split BAlways_BEven_duality
   Always_BAlways BAlways_Always BAlways_conj BAlways_S BAlways_weaken
   BEven_monotone LeadsTo_trans Next_Always Always_Next Until_now Until_step
-  LeadsTo_refl BUntil_S Always_conj BEven_at : ltl_db.`
+  LeadsTo_refl BUntil_0 BUntil_S Always_conj BEven_at : ltl_db.`
 - `ltl_simpl` — normalize the goal: `cbn` (unfolds the LTL operators to
   their core forms: `Always` → `forall k, …`, `BAlways` → `forall k, k <= n
   -> …`, `BEven` → `exists k, k <= n /\ …`, `BUntil`/`LeadsTo` → their core

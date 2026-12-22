@@ -40,8 +40,16 @@
  * type [Corelib.Init.Specif.sig] in modules with a broad import closure (e.g.
  * [LtlCu]); qualifying keeps this layer robust to its consumers' imports.
  *
- * **Scope.** This module is the **operator + law** layer only. It encodes no
- * specific transition system; the application to the compute unit is [LtlCu].
+ * **Notation.** The [ltl_scope] (delimiter [ltls]) provides the classical
+ * LTL glyphs: [□ φ], [◇ φ], [◯ φ], [φ U ψ], and the bound-first bounded
+ * forms [n □≤ φ], [n ◇≤ φ]. The bounded binary operators ([BUntil],
+ * [LeadsTo]) stay named — see the notation section for the parse
+ * constraint that rules out their glyph forms.
+ *
+ * **Scope.** This module is the **operator + law + notation** layer only.
+ * It encodes no specific transition system; the application to the compute
+ * unit is [LtlCu], and the proof automation over the law set is [LtlTac]
+ * (task #79).
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -116,6 +124,15 @@ Open Scope nat_scope.
    intro H. exists 0. split. lia. exact H.
  Qed.
 
+ (** [φ n -> BEven n φ]: if [φ] holds at cycle [n], it holds within [n]
+     cycles (witness [n] itself). The generalization of [BEven_0] to an
+     arbitrary bound — the witness-packaging step of the [ltl_beven]
+     residual cascade (task #79). *)
+ Lemma BEven_at (n : nat) (φ : Rtl.sig Prop) : φ n -> BEven n φ.
+ Proof.
+   intro H. exists n. split. lia. exact H.
+ Qed.
+
  (** [BEven (S n) φ <-> BEven n φ \/ φ (S n)]: bounded eventually splits into
      "within [n]" or "exactly at [S n]". *)
  Lemma BEven_S_split (n : nat) (φ : Rtl.sig Prop) :
@@ -168,6 +185,20 @@ Open Scope nat_scope.
      + intros k Hk. exact (proj1 (H k Hk)).
      + intros k Hk. exact (proj2 (H k Hk)).
    - intros [Hφ Hψ] k Hk. split. exact (Hφ k Hk). exact (Hψ k Hk).
+ Qed.
+
+ (** [Always (fun k => φ k /\ ψ k) <-> Always φ /\ Always ψ]: unbounded
+     always distributes over conjunction — the unbounded analogue of
+     [BAlways_conj]. Used by the [ltl_auto] residual cascade when a safety
+     goal carries a conjunctive predicate (task #79). *)
+ Lemma Always_conj (φ ψ : Rtl.sig Prop) :
+   Always (fun k => φ k /\ ψ k) <-> Always φ /\ Always ψ.
+ Proof.
+   split.
+   - intros H. split.
+     + intros k. exact (proj1 (H k)).
+     + intros k. exact (proj2 (H k)).
+   - intros [Hφ Hψ] k. split. exact (Hφ k). exact (Hψ k).
  Qed.
 
  (** [BAlways (S n) φ <-> BAlways n φ /\ φ (S n)]: bounded always splits into
@@ -262,6 +293,61 @@ Open Scope nat_scope.
    - exact (Hφuntil i (conj HSki Hij)).
  Qed.
 
+ (** [BUntil 0 φ ψ k <-> ψ k]: the bounded until with bound [0] is exactly
+     "ψ holds now" — the witness is forced to [j = k] (the range
+     [k <= j <= k] collapses), and the [φ]-range [k <= i < k] is vacuous.
+     The base case of the [BUntil] law pair ([BUntil_0] + [BUntil_S]),
+     mirroring [BEven_0] + [BEven_S_split]; it makes the [n = 0] branch of
+     the [ltl_buntil] skeleton a clean rewrite (task #79). *)
+ Lemma BUntil_0 (φ ψ : Rtl.sig Prop) (k : nat) :
+   BUntil 0 φ ψ k <-> ψ k.
+ Proof.
+   split.
+   - intros [j [[Hkj Hjn] [Hψj _]]].
+     assert (j = k). { lia. }
+     subst j. exact Hψj.
+   - intro H. exists k. split.
+     + lia.
+     + split. exact H. intros i Hi. lia.
+ Qed.
+
+ (** [BUntil (S n) φ ψ k <-> ψ k \/ (φ k /\ BUntil n φ ψ (S k))]: the
+     **until-decomposition** — a bounded until either holds immediately
+     ([ψ k]) or is deferred one cycle ([φ k] now and the until within [n]
+     more cycles from [S k]). The skeleton law of the [ltl_buntil] tactic
+     (task #79): it is the bounded analogue of [Until_now] + [Until_step].
+     The deferred branch reuses the **same witness** [j] (no predecessor):
+     [j <= k + S n] is [j <= S k + n], so [j] already lies in
+     [[S k, S k + n]]. *)
+ Lemma BUntil_S (n : nat) (φ ψ : Rtl.sig Prop) (k : nat) :
+   BUntil (S n) φ ψ k <-> ψ k \/ (φ k /\ BUntil n φ ψ (S k)).
+ Proof.
+   split.
+   - intros [j [[Hkj Hjn] [Hψj Hφu]]].
+     assert (Hcase : j = k \/ S k <= j). { lia. }
+     destruct Hcase as [Hjk|HSkj].
+     + left. subst j. exact Hψj.
+     + right. split.
+       * apply Hφu. lia.
+       * exists j. split.
+         ** lia.
+         ** split.
+           *** exact Hψj.
+           *** intros i [HSki Hij]. apply Hφu. lia.
+   - intros H. destruct H as [Hψk|[Hφk Hus]].
+     + exists k. split. lia. split. exact Hψk. intros i Hi. lia.
+     + destruct Hus as [j [[Hskj Hjn] [Hψj Hφu]]].
+       exists j. split.
+       * lia.
+       * split.
+         ** exact Hψj.
+         ** intros i [Hki Hij].
+              assert (Hcase : i = k \/ S k <= i). { lia. }
+              destruct Hcase as [Hik|HSki].
+              *** subst i. exact Hφk.
+              *** exact (Hφu i (conj HSki Hij)).
+ Qed.
+
  (** [LeadsTo n φ φ]: a signal leads to itself (within [n] cycles, at the same
      cycle). *)
  Lemma LeadsTo_refl (n : nat) (φ : Rtl.sig Prop) : LeadsTo n φ φ.
@@ -270,3 +356,51 @@ Open Scope nat_scope.
    - split. lia. lia.
    - exact Hφk.
  Qed.
+
+ (**************************************************************************)
+ (** ** Notation ([ltl_scope]) *)
+
+ (** The [ltl_scope] notation layer: the classical LTL glyphs for the
+     operators above, in a dedicated scope (delimiter [ltls]) so consumers
+     opt in with [Open Scope ltl_scope] (or [ltls] locally). The notations
+     do not involve [Rtl.sig], so they are robust to consumers' import
+     closures (the [sig]-shadowing lesson — see the module header).
+     **Parse constraint (Rocq 9.3):** a notation with two adjacent term
+     holes and no symbol between them is unparseable (the first hole
+     greedily absorbs the second as an application), and a bare letter is
+     an identifier, not a symbol. Hence the bounded operators take the
+     bound **first** ([n □≤ φ], [n ◇≤ φ] — the bound on the far side of the
+     operator removes the term-term adjacency), and the unbounded [U]
+     needs the single-quote escape ([φ 'U' ψ]). The bounded **binary**
+     operators ([BUntil], [LeadsTo]) have no glyph notation: their only
+     parseable forms need a comma separator (e.g. [φ 'U≤' n , ψ]), which is
+     parse-fragile and clunky — the named forms are the spec surface. *)
+
+ Declare Scope ltl_scope.
+ Delimit Scope ltl_scope with ltls.
+
+ (** [□ φ] — [Always φ] (safety). *)
+ Notation "□ φ" := (Always φ)
+   (at level 80, format "□ φ") : ltl_scope.
+
+ (** [◇ φ] — [Eventually φ] (unbounded liveness). *)
+ Notation "◇ φ" := (Eventually φ)
+   (at level 80, format "◇ φ") : ltl_scope.
+
+ (** [◯ φ] — [Next φ] (shift one cycle). *)
+ Notation "◯ φ" := (Next φ)
+   (at level 80, format "◯ φ") : ltl_scope.
+
+ (** [φ U ψ] — [Until φ ψ] (the unbounded until; [U] is single-quote
+     escaped because a bare letter is an identifier, not a symbol). *)
+ Notation "φ 'U' ψ" := (Until φ ψ)
+   (at level 90, right associativity, format "φ U ψ") : ltl_scope.
+
+ (** [n □≤ φ] — [BAlways n φ] (bounded safety: [φ] within [n] cycles; the
+     bound is first — see the parse constraint above). *)
+ Notation "n □≤ φ" := (BAlways n φ)
+   (at level 80, format "n □≤ φ") : ltl_scope.
+
+ (** [n ◇≤ φ] — [BEven n φ] (bounded liveness: [φ] within [n] cycles). *)
+ Notation "n ◇≤ φ" := (BEven n φ)
+   (at level 80, format "n ◇≤ φ") : ltl_scope.
