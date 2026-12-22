@@ -80,7 +80,13 @@
  * checker. It is **not** a substitute for the content: the [BEven] witness
  * (which cycle, why the bound holds) is the rank/progress engineering,
  * untouched. It is weakest for unbounded liveness ([Eventually]), which needs
- * well-foundedness/rank, not a local rule.
+ * well-foundedness/rank, not a local rule. The residual discharge
+ * ([eauto with ltl_db]) is limited by [eauto]'s unification: it does not
+ * reduce a top-level folded temporal operator or a reducible bound (e.g. a
+ * definition like [global_cycle_bound s]) enough to apply a premise-carrying
+ * hint whose conclusion is the unfolded form — so a goal that is *convertible*
+ * to a registered lemma's conclusion may still need an explicit [exact] (the
+ * [LtlCu] [ltl_unit_progress] case, S4).
  *
  * **Layering.** [LtlTac] sits in the **[Arch] layer**, directly above [Ltl]
  * (the temporal layer it automates) and below [LtlCu] (the compute-unit
