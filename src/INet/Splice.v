@@ -9304,3 +9304,33 @@ Proof.
       rewrite Hlmk1, Hlmk2 in Hneql.
       exfalso. apply Hneql. reflexivity.
 Qed.
+
+(**************************************************************************)
+(** ** Orientation-symmetry (half-swap) lemmas *)
+
+(* These lemmas support [orientation_symmetric_swap] (ListNet.v): under a
+   half-swap-symmetric interface ([Agent.conn_half_sym]), splicing a rule at
+   ([a],[b]) and at ([b],[a]) yields isomorphic nets. The core fact is that the
+   boundary position of a port in one order is the half-swap of its position in
+   the other order. *)
+
+(** The core half-swap fact: the boundary port at position [half_swap K i] in
+    the ([a2],[a1]) order is the same physical port as the one at position [i]
+    in the ([a1],[a2]) order. Holds for [i] in the boundary range [0 .. 2*K-1]. *)
+Lemma bound_port_of_pos_half_swap (K a1 a2 : nat) (i : nat) (Hi : i < 2 * K) :
+  bound_port_of_pos K K a2 a1 (half_swap K i) = bound_port_of_pos K K a1 a2 i.
+Proof.
+  destruct (Nat.ltb i K) eqn:Hlt.
+  - (* i < K: half_swap K i = K + i; both sides = (a1, i + 1). *)
+    unfold half_swap, bound_port_of_pos.
+    rewrite Hlt. simpl.
+    destruct (K + i <? K) eqn:Hb.
+    + exfalso. apply (Nat.ltb_lt (K + i) K) in Hb. lia.
+    + f_equal. rewrite Nat.add_simpl_l. reflexivity.
+  - (* i >= K: half_swap K i = i - K; both sides = (a2, i - K + 1). *)
+    unfold half_swap, bound_port_of_pos.
+    rewrite Hlt. simpl.
+    destruct (i - K <? K) eqn:Hb.
+    + simpl. reflexivity.
+    + exfalso. rewrite (Nat.ltb_ge (i - K) K) in Hb. lia.
+Qed.

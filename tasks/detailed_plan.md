@@ -1477,3 +1477,57 @@ original links, P2 = freshened RHS links (order-independent), P3 =
 position mismatch is the crux; it resolves iff `ru_conn` is `σ`-invariant.
 ~6 splice lemmas rooted at `bound_port_of_pos_half_swap` (decomposition in
 `analysis-1.md` / `analysis-3.md`). Proved with rocq-mcp (the `proving` loop).
+
+#### Proof Plan (Option A — the crux under `conn_half_sym`)
+
+**Final statement (the links subgoal of `orientation_symmetric_swap`):** under
+`Hsym : orientation_symmetric r` (now = label symmetry ∧ `conn_half_sym A Ar r`),
+with `ni_map = id` (valid: `splice_links` never names `a`/`b`, and
+`splice_agents` is symmetric so the freshened RHS agents carry the same ids in
+both orders — Analysis-4 Q1), prove
+`Permutation (splice_links A Ar N a b r) (splice_links A Ar N b a r)`.
+
+**Lemma decomposition** (helpers in `Splice.v` — it imports `Agent.v` and owns
+the splice machinery; the final assembly is the links subgoal in `ListNet.v`):
+
+1. `bound_port_of_pos_half_swap` — the core σ fact:
+   `bound_port_of_pos K K a2 a1 (half_swap K i) = bound_port_of_pos K K a1 a2 i`
+   (and the `a1<>a2` range forms). *Strategy:* `simpl` on the two `if`s + `lia`.
+2. `rewire_endpoint_half_swap` — under `conn_half_sym` + `Hsym`,
+   `rewire_endpoint A Ar N a1 a2 r e = rewire_endpoint A Ar N a2 a1 r e` for a
+   boundary port `e` (trivial for non-`a1/a2` ports via `rewire_endpoint_kept`).
+   *Depends on* 1 + `rewire_endpoint_a1/_a2` + the `σ`-invariance of
+   `conn_of_bound` (from `conn_half_sym`). *Strategy:* case split on
+   `e = (a1,p) | (a2,p) | other`; rewrite the position to `σ` of the other
+   order's position; close by `conn_half_sym`.
+3. `splice_filter_half_swap` — under `conn_half_sym` + `Hsym`, the P1 filter
+   predicate `negb (is_main_main_link a1 a2 l) && negb (link_incident_wire_bound
+   A Ar a1 a2 r l)` equals its `a2 a1` twin. *Depends on* 1, 2 +
+   `is_main_main_link_pos/_neg` (main–main is orientation-independent).
+4. `splice_links_P1_half_swap` — `Permutation (P1 a1 a2) (P1 a2 a1)`.
+   *Depends on* 2, 3. *Strategy:* `filter` equality (3) + `Permutation_map` with
+   the pointwise `canon ∘ rewire_link` equality (2) + `mk_link_comm`/`_idempotent`.
+5. `wire_links_half_swap` — `Permutation (wire_links A Ar N a1 a2 r)
+   (wire_links A Ar N a2 a1 r)`. *Depends on* 1 + `conn_half_sym` +
+   `wire_link_canonical`. *Strategy:* the `flat_map` over `ru_conn r` is permuted
+   by the `σ` reindexing; `remove_dup_links` is Permutation-stable.
+6. **LINKS assembly** (the `orientation_symmetric_swap` links subgoal,
+   `ListNet.v`) — `Permutation (P1++P2++P3) (P1'++P2++P3')` by
+   `Permutation_app` + `Permutation_trans` from 4, (P2 identical), 5.
+
+**Dependency graph:**
+```
+bound_port_of_pos_half_swap (1)
+        ├──> rewire_endpoint_half_swap (2) ──> P1_half_swap (4) ─┐
+        ├──> splice_filter_half_swap (3) ─────> P1_half_swap (4) ─┤
+        └───────────────────────────────────> wire_links_half_swap (5) ─┼──> LINKS (6)
+```
+**Execution:** the groups are sequential (1 → {2,3,5} → 4 → 6) and share
+`Splice.v`, so the parent proves them directly via the `proving` loop (no
+parallel workers — the only independent set {2,3,5} shares one file).
+
+**Proof aids:** `rewire_endpoint_a1/_a2` (Splice.v:843/864),
+`rewire_endpoint_kept` (:890), `is_main_main_link_pos/_neg` (:721/737),
+`wire_link_canonical` (:338), `bound_pos_of_a1/_a2` (:1053/1068),
+`bound_port_of_pos_inj` (:3423), `mk_link_idempotent/_comm` (Net.v:483/450);
+Stdlib `Permutation_app/_trans/_map/_sym/_eq/_fequal/_cons/_nil`.

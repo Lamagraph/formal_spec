@@ -85,13 +85,16 @@ Module ListNet (P : NetParam) : NetSig.
     /\ sys_rules P.S (fst (ru_lhs r)) (snd (ru_lhs r)) = Some r.
 
   (* Gates the swapped-orientation subcase of the confluence theorems: a rule
-     is orientation-symmetric when its two LHS agents are the same label AND
-     its interface is half-swap-symmetric ([conn_half_sym]). The second
-     conjunct is the meta-level law that makes the two splices (opposite
-     orientation) isomorphic; it is guaranteed by the system's [sys_half_sym]
-     and supplied by [fires_swapped_symmetric] below. *)
+     is orientation-symmetric when its two LHS agents are the same label, its
+     interface is a valid unified interface ([conn_valid] — needed for the
+     splice's boundary lookup to be well-defined), and its interface is
+     half-swap-symmetric ([conn_half_sym] — the meta-level law that makes the
+     two splices, opposite orientation, isomorphic). All three conjuncts are
+     supplied by [fires_swapped_symmetric] below (the first two from [fires],
+     the third from the system's [sys_half_sym]). *)
   Definition orientation_symmetric (r : Rule) : Prop :=
     fst (ru_lhs r) = snd (ru_lhs r)
+    /\ conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r)
     /\ conn_half_sym A Ar r.
 
   (* ---- Operations ---- *)
@@ -503,13 +506,15 @@ Module ListNet (P : NetParam) : NetSig.
   Proof.
     intros N a b r Hf1 Hf2.
     unfold orientation_symmetric.
-    destruct Hf1 as [Hr1 [Hc1 [Hol1a [Hol1b Hs1]]]].
-    destruct Hf2 as [Hr2 [Hc2 [Hol2a [Hol2b Hs2]]]].
+    destruct Hf1 as [Hwf1 [Hc1 [Hol1a [Hol1b Hs1]]]].
+    destruct Hf2 as [Hwf2 [Hc2 [Hol2a [Hol2b Hs2]]]].
     assert (Hlabel : fst (ru_lhs r) = snd (ru_lhs r)).
     { rewrite Hol1a in Hol2b. injection Hol2b; intros; assumption. }
     split.
     - exact Hlabel.
-    - exact (sys_half_sym P.S (fst (ru_lhs r)) (snd (ru_lhs r)) r Hs1 Hlabel).
+    - split.
+      + exact Hc1.
+      + exact (sys_half_sym P.S (fst (ru_lhs r)) (snd (ru_lhs r)) r Hs1 Hlabel).
   Qed.
 
   (** Splicing an orientation-symmetric rule at ([a], [b]) is isomorphic to
