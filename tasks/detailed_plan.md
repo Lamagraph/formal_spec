@@ -112,7 +112,7 @@ whole-conjunct lemma, and only if S2's measurement shows a net gain.
 
 ## Subtasks
 
-### S1: Prototype the `wc_reestablish` tactic + measure
+### S1: Prototype the `wc_reestablish` tactic + measure [done] (ec87553)
 
 **Code:** `src/Arch/Tactics.v` (add `wc_reestablish`),
 `src/Arch/TacticsSelfTest.v` (self-test), `src/Arch/MakeComputeUnit.v` (apply
@@ -139,7 +139,7 @@ sub-families); update the `Tactics.v` header's shipped-tactic list.
   If the tactic cannot handle a sub-family, **STOP and report** (do not force
   it) — the prototype exists to bound the risk.
 
-### S2: Extract the shared sub-proof lemmas + apply to COMPLEX chunks
+### S2: Extract the shared sub-proof lemmas + apply to COMPLEX chunks [done] (6502b51)
 
 **Code:** `src/Arch/MakeComputeUnit.v` (add `alloc2_exit_proto_none` [+
 `alloc2_exit_pa_quiescent`]; apply to chunks 8, 10, 14).
@@ -159,7 +159,7 @@ it).
   `exact (alloc2_exit_pa_quiescent …)` if that lemma is added).
 - **Measure** the line delta; record it.
 
-### S3: Apply the tactic to the remaining MECH chunks
+### S3: Apply the tactic to the remaining MECH chunks [done] (900e172)
 
 **Code:** `src/Arch/MakeComputeUnit.v` (apply the tactic to chunks 4, 6, 12, 15).
 **Tests:** the 4 chunks still check.
