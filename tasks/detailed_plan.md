@@ -1,211 +1,283 @@
-# Detailed Plan — Task #78: Factor `well_configured` re-establishment (tactic + shared lemmas)
+# Detailed Plan — Task #81: Concrete CTL layer (branching-time) + `ctl_auto` proof automation
 
 ## Context
 
-The `unit_progress` proof in `MakeComputeUnit.v` is assembled from 12 per-phase
-lemmas that already compose (each proves progress to the next phase,
-re-establishes `well_configured` for the next phase, then calls the next phase's
-lemma). Across those lemmas there are **16 `well_configured` re-establishment
-chunks** (`assert (Hwc_s* : well_configured s*)`), totalling **653 lines** in a
-5811-line file.
+Add a concrete **CTL (Computation Tree Logic)** layer to the **Arch** — a
+**branching-time** specification language, mirroring the existing LTL layer
+(which is the **linear-time** specification language over the deterministic RTL
+trace). Scope: **core + proof automation** (the compute-unit demo is omitted per
+user: "Just CTL + proofs automation").
 
-This task removes the mechanical repetition in two ways:
-1. A **`wc_reestablish` Ltac tactic** for the chunks whose conjuncts are all
-   `rewrite Hpres. exact Horig.` (the **MECH** chunks).
-2. **Shared sub-proof lemmas** for the near-identical sub-proofs repeated across
-   the **COMPLEX** chunks.
+**Positioning (user guidance, verbatim):** *"CTL is for future Arch, not for
+INet. Focus on RTL and Arch."* — the CTL layer is a **generic** branching-time
+logic over a **transition relation + paths**, to be instantiated by **future
+Arch transition systems** (where the Arch exhibits non-determinism — e.g.
+scheduling / reduction-order choices). It is **not** tied to the INet math
+model. It sits in the Arch layer beside `Ltl.v` / `LtlTac.v`, on the same
+RTL/Arch foundation.
 
-## Scope (revised after grounding in the live codebase)
+**Why branching-time (and not over `Rtl.sig`).** The LTL layer is over
+`Rtl.sig (Prop)` (= `nat -> Prop`) because the RTL model is **deterministic** —
+one trace, so the operators range over that single timeline. CTL is
+**branching-time**: it quantifies over **many** paths (one per
+non-deterministic choice). A single `Rtl.sig` cannot express "for **all**
+paths" / "there **exists** a path". So the CTL core is over a **transition
+relation** `step : State -> State -> Prop` and **paths** `f : nat -> State`
+derived from it — the standard concrete CTL formalization. This is what makes
+`AF φ` (∀ paths, eventually φ) stateable, which LTL (one path) cannot.
 
-Grounding the plan in the live code (see the scope-revision comment on the
-issue) shows the 16 chunks are **heterogeneous**, not uniformly mechanical:
+**Concrete, not axiomatic.** Like the concrete LTL, the **semantics is the
+model**: the operators are defined directly over the transition relation +
+paths, and the standard CTL laws are discharged by plain path reasoning
+(intros / exists / case analysis) — no abstract axiomatic system. The operators
+double as a **specification language** for future Arch branching-time
+properties.
 
-| Category | Chunks (line) | Lines | Pattern | Addressed by |
-|---|---|---|---|---|
-| **MECH** | 1 (831), 4 (2067), 6 (2361), 11 (4321), 12 (4415), 15 (4874), 16 (5660) | 197 | `rewrite Hpres. exact Horig.` per conjunct (+ `exact Hproto`) | **`wc_reestablish` tactic** |
-| **FREE2** | 2 (934), 3 (1197), 5 (2163), 7 (2457) | 100 | `change … with …` + lemma + **existential witness** | *out of scope* (future task) |
-| **COMPLEX** | 8 (3658), 9 (4043), 10 (4147), 13 (4519), 14 (4623) | 356 | `change` + `pose proof` + many lemma apps + **repeated sub-proofs** | **shared lemmas** (the repeated sub-proofs only) |
+## Module layout
 
-- **In scope:** the 7 MECH chunks (tactic) + the repeated sub-proofs in the
-  COMPLEX chunks (shared lemmas).
-- **Out of scope:** the 4 FREE2 chunks (they need a different, harder tactic —
-  a candidate for a future task) and the *substantive* (non-repeated) reasoning
-  in the COMPLEX chunks.
+New files in `src/Arch/` (auto-discovered by the `rocq.theory` stanza in
+`src/Arch/dune` — **no dune wiring needed**; confirmed the stanza declares the
+whole theory without enumerating modules):
 
-**Target: ~200–250 lines removed from `MakeComputeUnit.v`** (measured
-before/after in S4; the per-subtask deltas are recorded as they land).
+| File | Role | Mirrors |
+|---|---|---|
+| `src/Arch/Ctl.v` | core: paths + 8 operators + law set + `ctl_scope` notation | `Ltl.v` |
+| `src/Arch/CtlTac.v` | automation: `ctl_db` + skeleton tactics + `ctl_auto` cascade | `LtlTac.v` |
+| `src/Arch/CtlTacSelfTest.v` | synthetic self-tests (skeleton + cascade suites) | `LtlTacSelfTest.v` |
 
-## The `wc_reestablish` tactic (design)
+Dependency direction: `CtlTac` depends on `Ctl`; `CtlTacSelfTest` depends on
+both. `Ctl` depends on **no** Arch component (generic over a transition
+relation) — only `Stdlib.Arith.PeanoNat` + `Stdlib.micromega.Lia` (for the
+`m < n` until reasoning).
 
-Signature (an exported `Tactic Notation`, usable from the Ltac1 proof mode of
-`MakeComputeUnit`):
+## Design
+
+### Representation
+
+A **path** from state `s` is a function `f : nat -> State` with `f 0 = s` and
+`step (f n) (f (n+1))` for all `n` (an **infinite** step-sequence starting at
+`s`). Paths are `Prop`-sorted (specification, not witness-carrying).
+
 ```
-wc_reestablish s1 Hctl Hpres_list Hproto
+path (State : Type) (step : State -> State -> Prop) (s : State) (f : nat -> State) : Prop
+  := f 0 = s /\ forall n, step (f n) (f (n+1)).
 ```
-- `s1` — the next-phase state (a `set` binding or `iter Inf.step n s`).
-- `Hctl` — the hypothesis `Inf.Ctrl.cu_ctl s1 = <next phase>`.
-- `Hpres_list` — the list of preservation facts `<part> s1 = <part> s` (or
-  `<part> (iter step n s) = <part> s`).
-- `Hproto` — the phase-specific `cu_proto s1 = <proto>` fact.
 
-Behavior — closes the goal `well_configured s1`:
-1. `unfold well_configured, Inf.Core.well_configured.`
-2. `rewrite Hctl.`
-3. `simpl.`
-4. `repeat split.`
-5. For each conjunct subgoal, in order:
-   a. `try assumption`
-   b. for each `Hpres` in `Hpres_list`: `try (rewrite Hpres; assumption)`
-   c. `try (exact Hproto)`
-   d. if still open: `fail` with a message naming the conjunct.
+### The 8 operators (evaluated at state `s`)
 
-**The two MECH sub-families (the key design constraint).** The preservation
-facts come in two LHS forms, which determines whether `rewrite Hpres` matches
-the goal directly:
-- **MECH-A** (chunk 1): the fact is *stated* with the `s1` set-binding in the
-  LHS — `Halloc_unchanged : cu_alloc s1 = cu_alloc s` (an `assert` that
-  restates `apply_alloc_invariant_lt` with `s1`). `rewrite Hpres` matches the
-  goal's `cu_alloc s1` directly.
-- **MECH-C/D** (chunks 11, 12, 15, 16): the fact comes straight from the lemma
-  with LHS `part (iter step n s)` — `Halloc_s1 : cu_alloc (iter step n s) =
-  cu_alloc s` (a `pose proof`/`destruct`). The goal's `cu_alloc s1` must first
-  be `change`d to `cu_alloc (iter step n s)` (or `s1` unfolded) before
-  `rewrite` matches.
+| | Universal `A` | Existential `E` |
+|---|---|---|
+| Next ◯ | `AX φ s := forall s', step s s' -> φ s'` | `EX φ s := exists s', step s s' /\ φ s'` |
+| Always □ | `AG φ s := forall f, path s f -> forall n, φ (f n)` | `EG φ s := exists f, path s f /\ forall n, φ (f n)` |
+| Eventually ◇ | `AF φ s := forall f, path s f -> exists n, φ (f n)` | `EF φ s := exists f, path s f /\ exists n, φ (f n)` |
+| Until U | `AU φ ψ s := forall f, path s f -> exists n, ψ (f n) /\ forall m, m < n -> φ (f m)` | `EU φ ψ s := exists f, path s f /\ exists n, ψ (f n) /\ forall m, m < n -> φ (f m)` |
 
-The tactic must handle **both**: for each conjunct, try `rewrite Hpres`
-directly; if it does not close, `change`/unfold `s1` in the goal and retry. S1
-prototypes this against one chunk of each sub-family.
+All take explicit params `(State : Type) (step : State -> State -> Prop) (…)
+(s : State)` (INet-style explicit params; the notation threads them via a
+section).
 
-## The shared sub-proof lemmas (design)
+### Law set (15 laws, all valid **without** a totality/divergence assumption)
 
-Both live in `MakeComputeUnit.v`, alongside the existing `alloc2_*` helper
-lemmas (`alloc2_exit_alloc_eq_traj`, `alloc2_ready_at_transition`,
-`alloc2_not_ready_at_1`, `alloc2_red_proc_stor_invariant_lt`).
+The concrete setting has **no** "every state has a successor" assumption, so
+laws that require extending a finite prefix to an infinite path are **excluded**
+(e.g. `AG φ -> AX φ`, `AF φ -> EF φ`, `ψ s -> EU φ ψ s` are **not** valid here —
+recorded as a design note). The 15 valid laws:
 
-### `alloc2_exit_proto_none`
-The ~30-line `cu_proto = PLNone` sub-proof, repeated **verbatim** in chunks 8,
-10, 14 (the CtlReduce-entry re-establishments). It shows the step from
-`iter step (n-1) s` (still CtlAlloc2) to `iter step n s` (now CtlReduce) is the
-CtlAlloc2→CtlReduce transition, which sets `cu_proto := PLNone`.
+**Duality (6):**
+1. `AX φ s <-> ~ EX (fun s' => ~ φ s') s`
+2. `EX φ s <-> ~ AX (fun s' => ~ φ s') s`
+3. `AG φ s <-> ~ EF (fun s' => ~ φ s') s`
+4. `EF φ s <-> ~ AG (fun s' => ~ φ s') s`
+5. `AF φ s <-> ~ EG (fun s' => ~ φ s') s`
+6. `EG φ s <-> ~ AF (fun s' => ~ φ s') s`
 
-Statement (premises to be confirmed during S2 via `rocq_query` on
-`Inf.step_alloc2_eval` / `Inf.Ctrl.ctl_alloc2_done`):
-```
-Lemma alloc2_exit_proto_none (s : t) (ast0 : Inf.Ctrl.PA.state) (n : nat) :
-  Inf.Ctrl.cu_ctl s = CtlAlloc2 ->
-  (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc2) ->
-  n <> 0 ->
-  Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlReduce ->
-  Inf.Ctrl.cu_proto (iter Inf.step n s) = Inf.Ctrl.PLNone.
-```
-Relies on `Inf.step_alloc2_eval` (`Infra.v:3115`) +
-`Inf.Ctrl.ctl_alloc2_done` (`ComputeUnitProto.v:3013`) +
-`Inf.cu_drive_preserves_ctl`. Expected net saving ~54 lines (3 call-sites ×
-~30 lines replaced by ~2-line calls, minus the ~30-line lemma).
+**Distribution (4):**
+7. `AG (fun s' => φ s' /\ ψ s') s <-> AG φ s /\ AG ψ s`
+8. `AX (fun s' => φ s' /\ ψ s') s <-> AX φ s /\ AX ψ s`
+9. `EF (fun s' => φ s' \/ ψ s') s <-> EF φ s \/ EF ψ s`
+10. `EX (fun s' => φ s' \/ ψ s') s <-> EX φ s \/ EX ψ s`
 
-### `alloc2_exit_pa_quiescent` (optional — S2 decides by measuring)
-The PA.Rp.in_flight conjunct (~15 lines, incl. the `n <> 1` sub-proof),
-repeated in chunks 8, 10, 14. Factoring the *whole* conjunct saves ~14 lines
-net. **Note:** the `n <> 1` sub-proof *alone* is not worth a standalone lemma
-(the definition costs as much as it saves) — only factor it as part of the
-whole-conjunct lemma, and only if S2's measurement shows a net gain.
+**Implications (2):**
+11. `AG φ s -> AF φ s` (φ at every position ⇒ φ at position 0)
+12. `φ s -> AF φ s` (φ now ⇒ φ eventually on every path, at position 0)
+
+**Until (3):**
+13. `AU φ ψ s -> AF ψ s`
+14. `ψ s -> AU φ ψ s` (ψ now ⇒ until satisfied immediately, witness n = 0)
+15. `EU φ ψ s -> EF ψ s`
+
+### Notation (`ctl_scope`)
+
+A dedicated scope (delimiter `ctls`) with the standard CTL glyphs, in a section
+threading `(State : Type) (step : State -> State -> Prop) (s : State)`:
+`AX φ`, `EX φ`, `AG φ`, `EG φ`, `AF φ`, `EF φ`, `A φ 'U' ψ`, `E φ 'U' ψ`.
+(`U` is single-quote-escaped — a bare letter is an identifier, not a symbol;
+same parse constraint as `Ltl.v`'s `φ 'U' ψ`.)
+
+### Automation (`CtlTac.v`)
+
+Mirrors `LtlTac.v` (D2 skeleton/residual separation, D3 hint-DB contract,
+cascade driver). The **key difference** from LTL: CTL quantifies over **paths**
+(functions `nat -> State`), so the universal-operator residuals (`AG`/`AF`/
+`AU`) are about an **arbitrary path function** `f` — richer than LTL's
+`nat`-timeline residuals.
+
+- **`ctl_db`** hint DB: seeded with the 15 `Ctl` laws (for `eauto with ctl_db`).
+- **`ctl_simpl`**: unfold the 8 operators to core form, then `cbn` (the
+  `repeat match` + single-`unfold` structure — multi-constant `unfold` is a
+  syntax error in Rocq 9.3; `cbn` does not delta-unfold constants applied to
+  lambdas, so `unfold` is used).
+- **Skeleton tactics** (recognize a goal shape, emit the mechanical skeleton,
+  leave first-order residuals; **fail with a message** on a non-matching shape —
+  D2):
+  - `ctl_ax` — `|- forall s', step ?s ?s' -> ?body` → `intros s' Hstep` (residual `?body`).
+  - `ctl_ag` — `|- forall f, path ?s ?f -> forall n, ?body` → `intros f Hpath n` (residual `?body`).
+  - `ctl_af` — `|- forall f, path ?s ?f -> exists n, ?body` → `intros f Hpath` (residual `exists n, ?body`).
+  - `ctl_au` — `|- forall f, path ?s ?f -> exists n, ?b1 /\ forall m, m < n -> ?b2` → `intros f Hpath` (residual `exists n, …`).
+  - `ctl_ex` / `ctl_eg` / `ctl_ef` / `ctl_eu` — the **existential** operators: the path/state **witness is content** (the caller supplies it); the tactic recognizes the folded form and leaves the goal for the caller (or applies a `ctl_db` law if one matches).
+- **`ctl_auto`** cascade driver (the entry point; **must close the self-test
+  suite**): `repeat first [ assumption | lia | ctl_simpl; first [ ctl_au | ctl_af | ctl_ag | ctl_ax ] | (cbn; eauto with ctl_db) | (eauto with ctl_db) ]`. Ordering: the more-specific universal shapes (`AU` ⊂ `AF` ⊂ `AG` ⊂ the `forall f, path …` shape; `AX` is the `forall s', step …` shape) are tried most-specific-first so a general skeleton doesn't grab a specific shape with the wrong skeleton (mirrors LTL's D9 `ltl_leadsto`-before-`ltl_always` ordering).
+
+**Honest limits** (recorded in the module header, mirroring `LtlTac.v`): not a
+decision procedure / model checker; the existential-operator **path witness**
+(which path, why it exists) is content the caller supplies; weakest for goals
+whose universal residual needs a non-trivial path argument (the caller
+discharges it).
 
 ## Subtasks
 
-### S1: Prototype the `wc_reestablish` tactic + measure [done] (ec87553)
+### S0: `Ctl.v` core (paths + 8 operators + 15 laws + `ctl_scope`)
 
-**Code:** `src/Arch/Tactics.v` (add `wc_reestablish`),
-`src/Arch/TacticsSelfTest.v` (self-test), `src/Arch/MakeComputeUnit.v` (apply
-to chunks 1, 11, 16 — one of each MECH sub-family).
-**Tests:** the self-test lemma checks; the 3 prototype chunks still check.
-**Docs:** rocqdoc comment on the tactic (signature, behavior, the two
-sub-families); update the `Tactics.v` header's shipped-tactic list.
+**Code:** New file `src/Arch/Ctl.v`:
+- rocqdoc module header (the "concrete CTL / branching-time / why-not-Rtl.sig /
+  layering / notation / scope" narrative — mirror `Ltl.v`'s header structure).
+- `Require Import Stdlib.Arith.PeanoNat. Require Import Stdlib.micromega.Lia.`
+  (+ `Open Scope nat_scope.`).
+- `Definition path`.
+- 8 operator `Definition`s (`AX`/`EX`/`AG`/`EG`/`AF`/`EF`/`AU`/`EU`).
+- 15 law `Lemma`s with proofs (the statements above; proofs by path reasoning —
+  `intros` / `exists` / `split` / `destruct` / `lia`; the duality laws by the
+  forward/backward arguments sketched in the design).
+- `Declare Scope ctl_scope. Delimit Scope ctl_scope with ctls.` + the 8
+  notations in a section threading `(State) (step) (s)`.
 
-**Spec:**
-- Implement the tactic per the design above (handle both MECH sub-families via
-  the try-`rewrite`-then-`change`/unfold fallback).
-- Follow the existing `Tactics.v` pattern. Prefer a **pure Ltac1 `Tactic
-  Notation`** if the logic (`unfold`/`rewrite`/`split`/`exact`/`try`) needs no
-  Ltac2 feature; otherwise use the established `Ltac2 *_impl` + `Tactic
-  Notation` bridge. S1 decides and records which.
-- Add a self-test lemma to `TacticsSelfTest.v` exercising the
-  `rewrite Hpres; assumption` / `exact Hproto` pattern (a synthetic
-  conjunction goal is acceptable if a real `well_configured` goal is awkward to
-  isolate).
-- Apply the tactic to chunk 1 (MECH-A), chunk 11 (MECH-C), chunk 16 (MECH-D).
-  Keep the preservation-fact `assert`s / `pose proof`s; replace only the
-  `unfold; rewrite; simpl; repeat split; …` boilerplate.
-- **Measure** the line delta on the 3 chunks; record it in the subtask report.
-  If the tactic cannot handle a sub-family, **STOP and report** (do not force
-  it) — the prototype exists to bound the risk.
+**Tests:** The 15 law proofs (proofs are the tests). `dune build` green with
+`Ctl.v` (zero `Admitted`/`Admit`/`Abort`).
 
-### S2: Extract the shared sub-proof lemmas + apply to COMPLEX chunks [done] (6502b51)
-
-**Code:** `src/Arch/MakeComputeUnit.v` (add `alloc2_exit_proto_none` [+
-`alloc2_exit_pa_quiescent`]; apply to chunks 8, 10, 14).
-**Tests:** the new lemmas check; the 3 COMPLEX chunks still check.
-**Docs:** rocqdoc comment on each new lemma (what it captures, which chunks use
-it).
+**Docs:** rocqdoc module header + per-definition/lemma comments (each law's
+statement + a one-line "why it holds / why the excluded laws don't").
 
 **Spec:**
-- Ground the exact premises of `alloc2_exit_proto_none` with `rocq_query` on
-  `Inf.step_alloc2_eval` / `Inf.Ctrl.ctl_alloc2_done` /
-  `Inf.cu_drive_preserves_ctl` before proving.
-- Prove `alloc2_exit_proto_none`.
-- Decide (by measuring) whether `alloc2_exit_pa_quiescent` is worth it; if so,
-  prove and apply it.
-- In chunks 8, 10, 14, replace the inline `cu_proto = PLNone` sub-proof with
-  `exact (alloc2_exit_proto_none …)` (and the PA.Rp.in_flight conjunct with
-  `exact (alloc2_exit_pa_quiescent …)` if that lemma is added).
-- **Measure** the line delta; record it.
+- Ground the exact signatures via rocq-mcp (`rocq_start` on a scratch `Ctl.v`,
+  `Check`/`Print` each operator) before writing proofs — catch any
+  statement/definition mismatch up front.
+- The 15 law statements are exactly as listed in the Design §Law set. Do NOT
+  add the excluded laws (`AG φ -> AX φ`, `AF φ -> EF φ`, `ψ s -> EU φ ψ s`,
+  `AU φ ψ -> AG (φ \/ ψ)`, `φ s -> EF φ s`) — they are invalid without a
+  totality assumption; record them in the module header as "excluded (need
+  totality)".
+- Notation: `U` single-quote-escaped; the section threads `(State) (step) (s)`.
 
-### S3: Apply the tactic to the remaining MECH chunks [done] (900e172)
+### S1: `CtlTac.v` skeleton tactics + `CtlTacSelfTest.v` skeleton suite
 
-**Code:** `src/Arch/MakeComputeUnit.v` (apply the tactic to chunks 4, 6, 12, 15).
-**Tests:** the 4 chunks still check.
-**Docs:** none (the tactic is documented in S1).
+**Code:**
+- New file `src/Arch/CtlTac.v`: rocqdoc header (mirror `LtlTac.v`'s — the
+  tactics, the design decisions D2/D3/D7/D9 analogues, the honest limits, the
+  Rocq 9.3 pitfalls); `Require Import LamaGraph.Arch.Ctl. Require Import
+  Stdlib.micromega.Lia.`; `Create HintDb ctl_db.` + `Hint Resolve <the 15 laws>
+  : ctl_db.`; `ctl_simpl`; the skeleton tactics (`ctl_ax`, `ctl_ag`, `ctl_af`,
+  `ctl_au`, `ctl_ex`, `ctl_eg`, `ctl_ef`, `ctl_eu`).
+- New file `src/Arch/CtlTacSelfTest.v`: rocqdoc header (mirror
+  `LtlTacSelfTest.v`); a `Section` with a **synthetic transition system** (a
+  generic `State` type + a concrete `step` relation + a concrete `s` +
+  predicates `P`/`Q`); the **skeleton self-tests** (`t_ctl_simpl`, `t_ctl_ax`,
+  `t_ctl_ag`, `t_ctl_af`, `t_ctl_au`, + duality/distribution/until-law tests) —
+  each closed by the corresponding skeleton tactic + the one residual the
+  skeleton leaves.
+
+**Tests:** `dune build` green with `CtlTac.v` + `CtlTacSelfTest.v` (the
+skeleton self-tests pass).
+
+**Docs:** rocqdoc headers + per-tactic/per-test comments (recognition form,
+skeleton, residual — mirror `LtlTac.v`/`LtlTacSelfTest.v`).
 
 **Spec:**
-- Apply `wc_reestablish` to chunks 4, 6 (MECH-B, chained rewrites) and 12, 15
-  (MECH-C). Keep the preservation-fact `assert`s / `pose proof`s.
-- **Measure** the line delta; record it.
+- The synthetic transition system: pick a small concrete `step` (e.g. over
+  `State := nat` with `step i j := j = S i` — a single-successor chain, so
+  paths are determined) OR a generic `Variable (State : Type) (step : State ->
+  State -> Prop)` with hypotheses. Prefer the **generic** form (like
+  `LtlTacSelfTest`'s `Variable (t : Type) (step : t -> t)`) so the tests pin
+  the tactic contracts without a specific system.
+- Self-test goals use the **operator form** (not pre-unfolded) so they exercise
+  the full `ctl_simpl` pipeline (mirror `LtlTacSelfTest`).
+- Universal-operator tests (`t_ctl_ag`, `t_ctl_af`, `t_ctl_au`) use **trivial**
+  residuals (e.g. `fun s' => s' = s'`, `fun s' => True`) so the skeleton +
+  `reflexivity`/`trivial` closes them — these pin the skeleton contracts.
+- Existential-operator tests (`t_ctl_ef`, etc.) supply the path/state witness
+  explicitly (content).
+- Negative behavior (a tactic fails on a non-matching shape) is verified
+  interactively during development, not committed (Coq has no "assert this
+  tactic fails" idiom — mirror `LtlTacSelfTest`).
 
-### S4: Verify + measure total [done] (7b8be94)
+### S2: `ctl_auto` cascade + `CtlTacSelfTest.v` cascade suite
 
-**Code:** none (verification only).
-**Tests:** `dune build` + `rocqchk` + `dune build @doc` all green.
-**Docs:** record the total line delta (before/after `MakeComputeUnit.v`) in the
-task issue.
+**Code:**
+- `src/Arch/CtlTac.v`: add the `ctl_auto` cascade driver (the structure in
+  Design §Automation) + the `*_try` variants (fail-not-noop, so the cascade
+  can't shadow the `eauto` branches — mirror `ltl_beven_try`/`ltl_buntil_try`).
+- `src/Arch/CtlTacSelfTest.v`: add the **cascade suite** (`t_auto_ax`,
+  `t_auto_ag`, `t_auto_af`, `t_auto_au`, + duality/distribution/until-law
+  `t_auto_*` + edge cases) — each closed by `ctl_auto` **alone** (plus the one
+  residual the cascade leaves for the caller, where noted).
+
+**Tests:** `dune build` green; **the `ctl_auto` cascade closes the entire
+self-test suite** (the "full cascade required" acceptance criterion).
+
+**Docs:** rocqdoc comment on `ctl_auto` (the cascade structure, the ordering
+rationale, the termination argument — mirror `ltl_auto`'s comment).
 
 **Spec:**
-- Run the full quality gate (see the `quality-gates` skill).
-- Measure the total line reduction in `MakeComputeUnit.v` (a before/after
-  `wc -l`, cross-checked against the sum of the S1+S2+S3 deltas).
-- Confirm no `well_configured` statement and no `unit_progress` theorem
-  statement changed (pure proof-automation refactoring).
-- Report the total; if it is < 200 lines, note the shortfall honestly.
+- The cascade **must** close the cascade suite with no `Admitted`. If a
+  self-test goal is not closable by the cascade as designed, **revise the
+  self-test goal** (make the residual a law consequence / trivial) rather than
+  weakening the cascade — the suite pins the cascade's contract.
+- If the cascade proves intractable on a goal shape after genuine iteration
+  (≥ 2 distinct approach families fail), escalate to a `proof-strategy`
+  analysis before changing the cascade design; record the outcome in the module
+  header's honest-limits section.
+- Termination: every cascade branch closes the goal, strictly reduces the
+  temporal structure (intros / unfold), or fails — no no-op branch (the `*_try`
+  variants `fail 1`, not `idtac`).
 
-## Design Notes (discovered during planning)
+### S3: docs + full quality gate
 
-### The 16 chunks are heterogeneous (not uniformly mechanical)
-The initial "~300 lines via one tactic" estimate assumed the chunks were
-uniformly the `rewrite Hpres. exact Horig.` pattern. Grounding in the live code
-shows three categories (table above). Only the 7 MECH chunks (197 lines) are
-tactic-able; the 4 FREE2 chunks (100 lines) use a `change`+lemma+existential
-pattern; the 5 COMPLEX chunks (356 lines) are substantive reasoning with
-~135 lines of *repeated* sub-proofs. Hence the revised scope (tactic + shared
-lemmas) and the ~200–250 line target.
+**Code:** none (polish only — fix any rocqdoc gaps surfaced by the doc build).
 
-### The two MECH sub-families
-MECH-A (chunk 1) states its preservation fact with the `s1` set-binding in the
-LHS; MECH-C/D (chunks 11, 12, 15, 16) use the lemma's `iter step n s` LHS. The
-tactic must try `rewrite Hpres` and, on failure, `change`/unfold `s1` and
-retry. This is the main implementation risk of S1.
+**Tests:** The full quality gate (per the `quality-gates` skill):
+- `dune build` green (zero `Admitted`/`Admit`/`Abort`).
+- `rocqchk` passes.
+- `dune build @doc` renders (the `build-docs` skill).
 
-### FREE2 chunks are out of scope
-The 4 CtlFree2 chunks (2, 3, 5, 7) re-establish `well_configured` at the
-CtlFree2 entry via `change (PF.Rp.in_flight …) with (Alloc.in_flight_free …)` +
-`Alloc.idle_free_preserves_quiescence` + an existential witness
-(`exists frst0'. exists t.` + 3 sub-asserts). The `wc_reestablish` tactic does
-not handle this. They are a candidate for a future task (a second tactic or a
-shared lemma for the CtlFree2 entry).
+**Docs:** Verify the rocqdoc-rendered `Ctl.v` / `CtlTac.v` / `CtlTacSelfTest.v`
+are self-contained and human-readable (module headers stand without external
+explanation — the `documentation` skill). Update `docs/design.md` module layout
+if the target layout should list the new Arch temporal modules (check whether
+`Ltl.v`/`LtlTac.v` are listed; if not, leave `Ctl.*` unlisted for consistency —
+the layout is "a target, not a mandate").
+
+**Spec:**
+- Run the gate on the integrated state; iterate to green.
+- Confirm no new warnings introduced by the new files (the build log should not
+  gain warnings from `Ctl.v`/`CtlTac.v`/`CtlTacSelfTest.v`).
+
+## Risks
+
+- **`ctl_auto` tractability (the main risk).** CTL residuals quantify over
+  paths (functions `nat -> State`), richer than LTL's `nat`-timeline residuals.
+  Mitigation: S1 ships the skeletons regardless; S2 iterates the cascade until
+  it closes the suite, with the self-test goals designed to have law-consequence
+  / trivial residuals; escalate to `proof-strategy` on systematic struggle.
+- **Excluded-law confusion.** The invalid-without-totality laws (`AG φ -> AX φ`,
+  etc.) are tempting to add but are **false** in the concrete setting. They are
+  explicitly excluded and recorded; a subagent must not "fix" a failing proof by
+  adding one.
