@@ -9465,3 +9465,66 @@ Proof.
   - apply (Nat.ltb_lt i K) in Hlt. lia.
   - assert (Hle : K <= i). { exact (proj1 (Nat.ltb_ge i K) Hlt). } lia.
 Qed.
+
+(** The crux bridge: under a half-swap-symmetric, valid, label-symmetric
+    interface, redirecting an endpoint from boundary position [i] gives the same
+    result as redirecting it from [half_swap K i] (the position the same physical
+    port occupies in the swapped orientation). This is what makes the splice's
+    rewiring invariant under the orientation swap. *)
+Lemma rewire_at_bound_half_swap (A : Type) (Ar : A -> nat) (N : Net A) (r : Rule A)
+      (Hlabel : fst (ru_lhs r) = snd (ru_lhs r))
+      (Hvalid : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
+      (Hsym : conn_half_sym A Ar r)
+      (i : nat) (Hi : i < 2 * Ar (fst (ru_lhs r)))
+      (e : port_ref) :
+  rewire_at_bound A Ar N r i e
+    = rewire_at_bound A Ar N r (half_swap (Ar (fst (ru_lhs r))) i) e.
+Proof.
+  set (K := Ar (fst (ru_lhs r))).
+  assert (Haa : Ar (snd (ru_lhs r)) = K). { unfold K. rewrite Hlabel. reflexivity. }
+  (* Both [i] and [half_swap K i] are in the boundary range, so the lookups succeed. *)
+  assert (Hrange : i < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))).
+  { rewrite Haa. unfold K. lia. }
+  destruct (conn_of_bound_Some A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid i Hrange)
+    as [ci [Hci Hcini]].
+  assert (Heq : 2 * K = Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))).
+  { rewrite Haa. lia. }
+  assert (Hrange2 : half_swap K i < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))).
+  { rewrite <- Heq. exact (half_swap_range K i Hi). }
+  destruct (conn_of_bound_Some A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid (half_swap K i) Hrange2)
+    as [cj [Hcj Hcjn]].
+  (* [ci] carries [EpBound i]; reindexing carries it to [EpBound (half_swap K i)]. *)
+  assert (Hcii : conn_contains_bound A ci i = true).
+  { unfold conn_of_bound in Hci. exact (proj2 (find_some _ _ Hci)). }
+  assert (Hsig : conn_contains_bound A (sigma_conn A K ci) (half_swap K i) = true).
+  { exact (sigma_conn_maps_bound A K ci i Hcii). }
+  (* [canon (sigma ci)] is in the LHS multiset; by [conn_half_sym] it is in the RHS. *)
+  set (F := fun c : connection A => canon_conn A (sigma_conn A K c)).
+  assert (HinL : In (F ci) (map F (ru_conn r))).
+  { exact (In_map F (ru_conn r) ci Hcini). }
+  assert (HinR : In (F ci) (map (canon_conn A) (ru_conn r))).
+  { exact (Permutation_in (F ci) Hsym HinL). }
+  destruct (In_map_inv (canon_conn A) (ru_conn r) (F ci) HinR) as [cj' [Hcj'n Hcj'e]].
+  (* [canon (sigma ci)] carries [EpBound (half_swap K i)], so does [canon cj'] = [canon (sigma ci)]. *)
+  assert (Hcanon : conn_contains_bound A (canon_conn A (sigma_conn A K ci)) (half_swap K i) = true).
+  { exact (canon_conn_reflects_bound A (sigma_conn A K ci) (half_swap K i) Hsig). }
+  unfold F in Hcj'e. rewrite <- Hcj'e in Hcanon.
+  assert (Hcj'b : conn_contains_bound A cj' (half_swap K i) = true).
+  { exact (canon_conn_preserves_bound A cj' (half_swap K i) Hcanon). }
+  (* [cj'] and [cj] both carry [EpBound (half_swap K i)]; under [conn_valid] they coincide. *)
+  assert (Hseg1 : In (half_swap K i) (bound_seg A cj')).
+  { exact (conn_contains_bound_In_seg A cj' (half_swap K i) Hcj'b). }
+  assert (Hcjb : conn_contains_bound A cj (half_swap K i) = true).
+  { unfold conn_of_bound in Hcj. exact (proj2 (find_some _ _ Hcj)). }
+  assert (Hseg2 : In (half_swap K i) (bound_seg A cj)).
+  { exact (conn_contains_bound_In_seg A cj (half_swap K i) Hcjb). }
+  assert (Hcj'eq : cj' = cj).
+  { exact (conn_bound_seg_share_implies_eq A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid
+           cj' cj Hcj'n Hcjn (half_swap K i) Hseg1 Hseg2). }
+  subst cj'.
+  (* The hand-off port is invariant along the chain ci -> sigma ci -> canon (sigma ci) = canon cj. *)
+  assert (Hhp : handoff_port A ci = handoff_port A cj).
+  { rewrite <- (sigma_conn_handoff A K ci), <- (canon_conn_handoff A (sigma_conn A K ci)),
+            <- Hcj'e, (canon_conn_handoff A cj). reflexivity. }
+  unfold rewire_at_bound. rewrite Hci, Hcj. rewrite Hhp. reflexivity.
+Qed.
