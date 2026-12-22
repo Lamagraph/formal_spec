@@ -740,7 +740,7 @@ a comment pointing to the #59 S4 deferral (the `sc_wl_block` defect).
   Confluence-scope decision above). Their statements are the interface versions
   of the (future) concrete theorems.
 
-### B.2b: Prove the 3 confluence theorems in `MakeMath.v` [in progress]
+### B.2b: Prove the 3 confluence theorems in `MakeMath.v` [done]
 
 > **NEW (2026-12-21).** The three confluence theorems that B.2 left `Admitted`
 > (the user-approved #59 S4 deferral) are now **proved** over the `NetSig`
@@ -765,18 +765,21 @@ CIRCULAR, documented in `MakeMath.v`):
 - **`diamond`** [Qed]: `step_decomp` both steps, trichotomy on `(a,b)`/`(c,d)`
   (same / swapped / disjoint); same+swapped by `fires_deterministic` (+
   `orientation_symmetric_swap`), disjoint by `step_commuting`.
-- **`confluence`** [in progress]: via the **parallel-move** relation
+- **`confluence`** [Qed]: via the **parallel-move** relation
   `par_move S N P` (fire the mark `S` — a list of pairwise-disjoint active
   pairs — from `N` to `P`, landing on the EXACT splice at each step). Core
   lemmas: `par_move_to_star` / `step_is_par_move` (bridges),
   `par_move_disjoint_from_spliced` (the "killing" invariant),
   `par_move_iso_transport` (carry a mark across an iso, existential target),
   `par_move_step_slide` [Qed] (one step commutes past a parallel move — the
-  paving step), `par_move_merge` [in progress] (two parallel moves from `N`
-  have a common reduct — the KEY lemma; induction on the first mark,
-  trichotomy on the heads: same / swapped / disjoint). `confluence` then lifts
-  the two `step_star_iso` to `par_move`s, merges, and repacks via
-  `step_star_iso_trans` / `step_star_iso_compat_source`.
+  paving step; the WEAK form, no disjointness side-condition — a shared pair
+  already in the mark is simply dropped), `par_move_merge` [Qed] (two parallel
+  moves from `N` have a common reduct — the KEY lemma; induction on the first
+  mark, trichotomy on the heads: same / swapped / disjoint), and
+  `step_star_to_par_move` [Qed] (standardization: any `step_star` is a
+  `par_move` up to iso). `confluence` then lifts the two `step_star_iso` to
+  `par_move`s via `step_star_to_par_move`, merges, and repacks via
+  `step_star_iso_compat_source`.
 - **`nf_unique`** [Qed]: from `confluence` + `is_normal_form`.
 
 #### Proof Plan (parallel-moves / standardization route — Phase 2 synthesis)
@@ -789,15 +792,16 @@ CIRCULAR, documented in `MakeMath.v`):
   2. `par_move_to_star` / `step_is_par_move` (bridges) — DONE.
   3. `par_move_disjoint_from_spliced` (the "killing" invariant) — DONE.
   4. `par_move_iso_transport` (carry a mark across an iso, existential target) — DONE.
-  5. `par_move_step_slide` (one step commutes past a parallel move — the paving step) — DONE.
-  6. `par_move_merge` (two parallel moves from `N` have a common reduct) — IN PROGRESS.
-  7. `confluence` (lift two `step_star_iso` to `par_move`s, merge, repack) — PENDING.
-- **Dependency graph:** 1 → 2 → {3, 4} → 5 → 6 → 7.
-- **Independent groups:** none remaining — the merge (6) is the single hard core. Per the proof-phase exception the parent drives it directly (3 prior subagent attempts on this proof failed).
+  5. `par_move_step_slide` (one step commutes past a parallel move — the paving step; WEAK form, no disjointness side-condition) — DONE.
+  6. `par_move_merge` (two parallel moves from `N` have a common reduct) — DONE.
+  7. `step_star_to_par_move` (standardization: any `step_star` is a `par_move` up to iso) — DONE.
+  8. `confluence` (lift two `step_star_iso` to `par_move`s, merge, repack) — DONE.
+- **Dependency graph:** 1 → 2 → {3, 4} → {5, 7}; 5 → 6; {6, 7} → 8.
+- **Independent groups:** all DONE. The merge (6) was the single hard core; per the proof-phase exception the parent drove it directly (3 prior subagent attempts on this proof failed). `step_star_to_par_move` (7) and `confluence` (8) followed mechanically from the merge.
 - **Per-lemma strategy:**
   - `par_move_merge`: induction on `H1` (the `S1` mark); `intros P2 S2 H2`; `destruct H2` (nil / cons); head trichotomy via `M.pair_case_exists` (same / swapped / disjoint). *Same*: `fires_deterministic` + IH. *Swapped*: `fires_deterministic` + `orientation_symmetric_swap` + `par_move_iso_transport` + IH. *Disjoint*: the crux (below).
-  - `confluence`: destruct the two `step_star_iso` sigs; lift each to a `par_move` via `step_is_par_move` / `par_move_to_star`; apply `par_move_merge`; repack via `step_star_iso_trans` / `step_star_iso_compat_source`.
-- **The disjoint-case crux (tail-collision):** in the disjoint-heads case, `(a,b)` [head of `S1`] may be a *shared* pair sitting in `S2'` [tail of `S2`], so `(a,b)` is not guaranteed disjoint from all of `S2` and `par_move_step_slide` cannot be applied directly. The common reduct is the net reached by firing the **union** of the two marks; the proof must fire the shared pair once. Resolution in progress.
+  - `confluence`: destruct the two `step_star_iso` sigs; lift each to a `par_move` via `step_star_to_par_move` (standardization); apply `par_move_merge`; repack via `step_star_iso_compat_source` (transport the merged `step_star` back across the source iso).
+- **The disjoint-case crux (tail-collision):** in the disjoint-heads case, `(a,b)` [head of `S1`] may be a *shared* pair sitting in `S2'` [tail of `S2`], so `(a,b)` is not guaranteed disjoint from all of `S2` and `par_move_step_slide` cannot be applied directly. The common reduct is the net reached by firing the **union** of the two marks; the proof must fire the shared pair once. **RESOLVED** by the WEAK `par_move_step_slide` (no disjointness side-condition): a shared pair already in the mark is simply dropped and handled by the induction, so the slide applies unconditionally.
 - **Rejected alternatives (and why):**
   - Naive confluence-from-diamond induction on the two `step_star` sequences — CIRCULAR (the IH is ill-typed; documented in `MakeMath.v`).
   - Sum / lexicographic measure double induction — CIRCULAR (unbounded glue in a non-terminating system; analysis-3).
