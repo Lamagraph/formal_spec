@@ -779,6 +779,30 @@ CIRCULAR, documented in `MakeMath.v`):
   `step_star_iso_trans` / `step_star_iso_compat_source`.
 - **`nf_unique`** [Qed]: from `confluence` + `is_normal_form`.
 
+#### Proof Plan (parallel-moves / standardization route — Phase 2 synthesis)
+
+- **Final statements:**
+  - `par_move_merge (N P1) (Hwf) (S1) (H1 : par_move S1 N P1) : forall (P2) (S2) (H2 : par_move S2 N P2), { P & step_star_iso P1 P * step_star_iso P2 P }` (the KEY lemma).
+  - `confluence (N N1 N2) (Hwf) (H1 : step_star_iso N N1) (H2 : step_star_iso N N2) : { P & step_star_iso N1 P * step_star_iso N2 P }`.
+- **Lemma decomposition (final, ordered):**
+  1. `par_move` (inductive, exact-splice mark) — DONE.
+  2. `par_move_to_star` / `step_is_par_move` (bridges) — DONE.
+  3. `par_move_disjoint_from_spliced` (the "killing" invariant) — DONE.
+  4. `par_move_iso_transport` (carry a mark across an iso, existential target) — DONE.
+  5. `par_move_step_slide` (one step commutes past a parallel move — the paving step) — DONE.
+  6. `par_move_merge` (two parallel moves from `N` have a common reduct) — IN PROGRESS.
+  7. `confluence` (lift two `step_star_iso` to `par_move`s, merge, repack) — PENDING.
+- **Dependency graph:** 1 → 2 → {3, 4} → 5 → 6 → 7.
+- **Independent groups:** none remaining — the merge (6) is the single hard core. Per the proof-phase exception the parent drives it directly (3 prior subagent attempts on this proof failed).
+- **Per-lemma strategy:**
+  - `par_move_merge`: induction on `H1` (the `S1` mark); `intros P2 S2 H2`; `destruct H2` (nil / cons); head trichotomy via `M.pair_case_exists` (same / swapped / disjoint). *Same*: `fires_deterministic` + IH. *Swapped*: `fires_deterministic` + `orientation_symmetric_swap` + `par_move_iso_transport` + IH. *Disjoint*: the crux (below).
+  - `confluence`: destruct the two `step_star_iso` sigs; lift each to a `par_move` via `step_is_par_move` / `par_move_to_star`; apply `par_move_merge`; repack via `step_star_iso_trans` / `step_star_iso_compat_source`.
+- **The disjoint-case crux (tail-collision):** in the disjoint-heads case, `(a,b)` [head of `S1`] may be a *shared* pair sitting in `S2'` [tail of `S2`], so `(a,b)` is not guaranteed disjoint from all of `S2` and `par_move_step_slide` cannot be applied directly. The common reduct is the net reached by firing the **union** of the two marks; the proof must fire the shared pair once. Resolution in progress.
+- **Rejected alternatives (and why):**
+  - Naive confluence-from-diamond induction on the two `step_star` sequences — CIRCULAR (the IH is ill-typed; documented in `MakeMath.v`).
+  - Sum / lexicographic measure double induction — CIRCULAR (unbounded glue in a non-terminating system; analysis-3).
+  - Well-founded merge weight on a separate measure — the `par_move` mark already tracks the fired pairs, so the structural induction on the mark is the weight; no separate well-founded relation needed.
+
 **Interface extension (recorded deviation from "interface is FIXED").** The
 parallel-moves route required five laws absent from the B.1b interface, all
 added to `NetSig.v` (committed `cfc777d`) and each discharged concretely by
