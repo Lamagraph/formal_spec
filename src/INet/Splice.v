@@ -9646,3 +9646,825 @@ Proof.
       * (* x <> a1 and x <> a2: both orders keep (x, p). *)
         simpl. rewrite Hx1. rewrite Hx2. simpl. reflexivity.
   Qed.
+
+(** The main–main-link test is symmetric in the orientation: swapping
+    ([a1],[a2]) leaves [is_main_main_link] unchanged (the two disjuncts are
+    exchanged). *)
+Lemma is_main_main_link_sym (a1 a2 : nat) (l : port_ref * port_ref) :
+  is_main_main_link a1 a2 l = is_main_main_link a2 a1 l.
+Proof.
+  unfold is_main_main_link.
+  destruct l as [[x u] [y v]]; simpl.
+  destruct (Nat.eqb x a1) eqn:H1; destruct (Nat.eqb u 0) eqn:H2;
+    destruct (Nat.eqb y a2) eqn:H3; destruct (Nat.eqb v 0) eqn:H4;
+    destruct (Nat.eqb x a2) eqn:H5; destruct (Nat.eqb y a1) eqn:H6;
+    simpl; reflexivity.
+Qed.
+
+(** Reindexing a connection by the half-swap preserves whether it is a wire
+    (both endpoints stay [EpBound]). *)
+Lemma is_wire_conn_sigma (A : Type) (K : nat) (c : connection A) :
+  is_wire_conn A (sigma_conn A K c) = is_wire_conn A c.
+Proof.
+  unfold is_wire_conn, sigma_conn, sigma_endpoint.
+  destruct c as [e1 e2]; destruct e1; destruct e2; simpl; reflexivity.
+Qed.
+
+(** Canonical form preserves whether a connection is a wire (it only reorders
+    the two endpoints). *)
+Lemma is_wire_conn_canon (A : Type) (c : connection A) :
+  is_wire_conn A (canon_conn A c) = is_wire_conn A c.
+Proof.
+  unfold is_wire_conn, canon_conn.
+  destruct c as [e1 e2]; destruct e1; destruct e2; simpl.
+  - (* (EpBound n, EpBound n0): a wire; canon only reorders the two. *)
+    destruct (Nat.leb n n0); simpl; reflexivity.
+  - (* (EpBound n, EpAgent p): unchanged by canon. *)
+    reflexivity.
+  - (* (EpAgent p, EpBound n0): rewritten EpBound-first; not a wire either way. *)
+    reflexivity.
+  - (* (EpAgent p, EpAgent p0): unchanged. *)
+    reflexivity.
+Qed.
+
+(** Swapping the orientation ([a1],[a2]) -> ([a2],[a1]) with [a1 <> a2]
+    reindexes the boundary position of a port by the half-swap: a port at
+    position [i] in the ([a1],[a2]) order sits at position [half_swap K i] in
+    the ([a2],[a1]) order, and a non-boundary port stays non-boundary. *)
+Lemma bound_pos_of_swap_neq (K a1 a2 : nat) (Hneq : a1 <> a2) (e : port_ref) :
+  (forall i, bound_pos_of K K a1 a2 e = Some i ->
+            bound_pos_of K K a2 a1 e = Some (half_swap K i)) /\
+  (bound_pos_of K K a1 a2 e = None -> bound_pos_of K K a2 a1 e = None).
+Proof.
+  split.
+  - (* Some i -> Some (half_swap K i) *)
+    intros i Hi.
+    destruct e as [x p].
+    unfold bound_pos_of in Hi.
+    destruct (Nat.eqb x a1) eqn:Hx1.
+    + (* x = a1 (hence x <> a2): position p - 1, half-swap to K + (p - 1). *)
+      apply (proj1 (Nat.eqb_eq x a1)) in Hx1. subst x.
+      change ((if Nat.leb 1 p && Nat.leb p K then Some (p - 1) else None) = Some i) in Hi.
+      destruct (Nat.leb 1 p && Nat.leb p K) eqn:Hrange.
+      * apply (proj1 (andb_true_iff (Nat.leb 1 p) (Nat.leb p K))) in Hrange.
+        destruct Hrange as [Hlo Hhi].
+        injection Hi as Hip. subst i.
+        assert (Hneqb : Nat.eqb a1 a2 = false).
+        { apply (not_true_is_false (Nat.eqb a1 a2)).
+          intro H. apply (proj1 (Nat.eqb_eq a1 a2)) in H. apply Hneq. exact H. }
+        unfold bound_pos_of.
+        rewrite Hneqb.
+        assert (Heq : Nat.eqb a1 a1 = true). { apply (proj2 (Nat.eqb_eq a1 a1)). reflexivity. }
+        rewrite Heq.
+        rewrite Hlo, Hhi.
+        simpl.
+        assert (Hipr : p - 1 < K).
+        { pose proof (proj1 (Nat.leb_le 1 p) Hlo) as H1le.
+          pose proof (proj1 (Nat.leb_le p K) Hhi) as Hple.
+          lia. }
+        unfold half_swap.
+        destruct (Nat.ltb (p - 1) K) eqn:Hlt.
+        { reflexivity. }
+        exfalso. rewrite (Nat.ltb_ge (p - 1) K) in Hlt. lia.
+      * inversion Hi.
+    + (* x <> a1 *)
+      destruct (Nat.eqb x a2) eqn:Hx2.
+      * (* x = a2 (hence x <> a1): position K + (p - 1), half-swap to p - 1. *)
+        apply (proj1 (Nat.eqb_eq x a2)) in Hx2. subst x.
+        change ((if Nat.leb 1 p && Nat.leb p K then Some (K + (p - 1)) else None) = Some i) in Hi.
+        destruct (Nat.leb 1 p && Nat.leb p K) eqn:Hrange.
+        ** apply (proj1 (andb_true_iff (Nat.leb 1 p) (Nat.leb p K))) in Hrange.
+           destruct Hrange as [Hlo Hhi].
+           injection Hi as Hip. subst i.
+           unfold bound_pos_of.
+           assert (Heq : Nat.eqb a2 a2 = true). { apply (proj2 (Nat.eqb_eq a2 a2)). reflexivity. }
+           rewrite Heq.
+           rewrite Hlo, Hhi.
+           simpl.
+           unfold half_swap.
+           destruct (Nat.ltb (K + (p - 1)) K) eqn:Hlt.
+           { exfalso. apply (Nat.ltb_lt (K + (p - 1)) K) in Hlt. lia. }
+           rewrite Nat.add_simpl_l. reflexivity.
+        ** inversion Hi.
+      * (* x <> a1 and x <> a2: not a boundary port in either order. *)
+        inversion Hi.
+  - (* None -> None *)
+    intro Hnone.
+    destruct e as [x p].
+    unfold bound_pos_of in Hnone.
+    destruct (Nat.eqb x a1) eqn:Hx1.
+    + (* x = a1 (hence x <> a2) *)
+      apply (proj1 (Nat.eqb_eq x a1)) in Hx1. subst x.
+      change ((if Nat.leb 1 p && Nat.leb p K then Some (p - 1) else None) = None) in Hnone.
+      destruct (Nat.leb 1 p && Nat.leb p K) eqn:Hrange.
+      * inversion Hnone.
+      * unfold bound_pos_of.
+        assert (Hneqb : Nat.eqb a1 a2 = false).
+        { apply (not_true_is_false (Nat.eqb a1 a2)).
+          intro H. apply (proj1 (Nat.eqb_eq a1 a2)) in H. apply Hneq. exact H. }
+        rewrite Hneqb.
+        assert (Heq : Nat.eqb a1 a1 = true). { apply (proj2 (Nat.eqb_eq a1 a1)). reflexivity. }
+        rewrite Heq.
+        rewrite Hrange.
+        simpl.
+        reflexivity.
+    + (* x <> a1 *)
+      destruct (Nat.eqb x a2) eqn:Hx2.
+      * (* x = a2 (hence x <> a1) *)
+        apply (proj1 (Nat.eqb_eq x a2)) in Hx2. subst x.
+        change ((if Nat.leb 1 p && Nat.leb p K then Some (K + (p - 1)) else None) = None) in Hnone.
+        destruct (Nat.leb 1 p && Nat.leb p K) eqn:Hrange.
+        ** inversion Hnone.
+        ** unfold bound_pos_of.
+           assert (Heq : Nat.eqb a2 a2 = true). { apply (proj2 (Nat.eqb_eq a2 a2)). reflexivity. }
+           rewrite Heq.
+           rewrite Hrange.
+           simpl.
+           reflexivity.
+      * (* x <> a1 and x <> a2: not a boundary port in either order. *)
+        unfold bound_pos_of.
+        rewrite Hx2.
+        rewrite Hx1.
+        simpl.
+        reflexivity.
+Qed.
+
+Lemma is_wire_bound_pos_half_swap (A : Type) (Ar : A -> nat) (a1 a2 : nat) (r : Rule A)
+      (Hlabel : fst (ru_lhs r) = snd (ru_lhs r))
+      (Hvalid : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
+      (Hsym : conn_half_sym A Ar r)
+      (e : port_ref) :
+  is_wire_bound_pos A Ar a1 a2 r e = is_wire_bound_pos A Ar a2 a1 r e.
+Proof.
+  set (K := Ar (fst (ru_lhs r))).
+  assert (Haa : Ar (snd (ru_lhs r)) = K). { unfold K. rewrite Hlabel. reflexivity. }
+  unfold is_wire_bound_pos.
+  rewrite Haa.
+  destruct (Nat.eqb a1 a2) eqn:Heq.
+  - (* a1 = a2: the two orders are identical. *)
+    apply (Nat.eqb_eq a1 a2) in Heq. subst a2. reflexivity.
+  - (* a1 <> a2 *)
+    assert (Hneq : a1 <> a2).
+    { intro H. apply (proj2 (Nat.eqb_eq a1 a2)) in H. rewrite H in Heq. discriminate Heq. }
+    destruct (bound_pos_of (Ar (fst (ru_lhs r))) K a1 a2 e) as [i|] eqn:Hbp.
+    + (* e is a boundary port at position i in the (a1,a2) order. *)
+      assert (Hswap : bound_pos_of (Ar (fst (ru_lhs r))) K a2 a1 e = Some (half_swap K i)).
+      { exact (proj1 (bound_pos_of_swap_neq K a1 a2 Hneq e) i Hbp). }
+      rewrite Hswap.
+      assert (Hi : i < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))).
+      { apply (bound_pos_of_Some_range (Ar (fst (ru_lhs r))) K a1 a2 e i) in Hbp.
+        rewrite <- Haa in Hbp.
+        exact Hbp. }
+      assert (Hi2 : i < 2 * K). { lia. }
+      assert (Hhs2 : half_swap K i < 2 * K). { exact (half_swap_range K i Hi2). }
+      assert (Hhs : half_swap K i < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))).
+      { lia. }
+      destruct (conn_of_bound_Some A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid i Hi)
+        as [ci [Hci Hcini]].
+      destruct (conn_of_bound_Some A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid (half_swap K i) Hhs)
+        as [cj [Hcj Hcjn]].
+      rewrite Hci, Hcj.
+      simpl.
+      (* ci carries EpBound i; reindexing carries it to EpBound (half_swap K i). *)
+      assert (Hcii : conn_contains_bound A ci i = true).
+      { unfold conn_of_bound in Hci. exact (proj2 (find_some _ _ Hci)). }
+      assert (Hsig : conn_contains_bound A (sigma_conn A K ci) (half_swap K i) = true).
+      { exact (sigma_conn_maps_bound A K ci i Hcii). }
+      set (F := fun c : connection A => canon_conn A (sigma_conn A K c)).
+      assert (HinL : In (F ci) (map F (ru_conn r))).
+      { exact (In_map F (ru_conn r) ci Hcini). }
+      assert (HinR : In (F ci) (map (canon_conn A) (ru_conn r))).
+      { exact (Permutation_in (F ci) Hsym HinL). }
+      destruct (In_map_inv (canon_conn A) (ru_conn r) (F ci) HinR) as [cj' [Hcj'n Hcj'e]].
+      assert (Hcanon : conn_contains_bound A (canon_conn A (sigma_conn A K ci)) (half_swap K i) = true).
+      { exact (canon_conn_reflects_bound A (sigma_conn A K ci) (half_swap K i) Hsig). }
+      unfold F in Hcj'e. rewrite <- Hcj'e in Hcanon.
+      assert (Hcj'b : conn_contains_bound A cj' (half_swap K i) = true).
+      { exact (canon_conn_preserves_bound A cj' (half_swap K i) Hcanon). }
+      assert (Hseg1 : In (half_swap K i) (bound_seg A cj')).
+      { exact (conn_contains_bound_In_seg A cj' (half_swap K i) Hcj'b). }
+      assert (Hcjb : conn_contains_bound A cj (half_swap K i) = true).
+      { unfold conn_of_bound in Hcj. exact (proj2 (find_some _ _ Hcj)). }
+      assert (Hseg2 : In (half_swap K i) (bound_seg A cj)).
+      { exact (conn_contains_bound_In_seg A cj (half_swap K i) Hcjb). }
+      assert (Hcj'eq : cj' = cj).
+      { exact (conn_bound_seg_share_implies_eq A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid
+               cj' cj Hcj'n Hcjn (half_swap K i) Hseg1 Hseg2). }
+      subst cj'.
+      assert (Hwc : is_wire_conn A ci = is_wire_conn A cj).
+      { rewrite <- (is_wire_conn_canon A cj).
+        rewrite Hcj'e.
+        rewrite (is_wire_conn_canon A (sigma_conn A K ci)).
+        rewrite (is_wire_conn_sigma A K ci).
+        reflexivity. }
+      exact Hwc.
+    + (* e is not a boundary port in the (a1,a2) order. *)
+      assert (Hnone : bound_pos_of (Ar (fst (ru_lhs r))) K a2 a1 e = None).
+      { exact (proj2 (bound_pos_of_swap_neq K a1 a2 Hneq e) Hbp). }
+      rewrite Hnone.
+      simpl.
+      reflexivity.
+Qed.
+(** The P1 filter predicate of [splice_links] — "not the main–main link and not
+    incident to a wire boundary" — is orientation-independent under a
+    label-symmetric, valid, half-swap-symmetric interface. This is what lets the
+    filtered (and rewired) original links of [splice_links a b r] and
+    [splice_links b a r] coincide. *)
+Lemma splice_filter_half_swap (A : Type) (Ar : A -> nat) (a1 a2 : nat) (r : Rule A)
+      (Hlabel : fst (ru_lhs r) = snd (ru_lhs r))
+      (Hvalid : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
+      (Hsym : conn_half_sym A Ar r)
+      (l : port_ref * port_ref) :
+  negb (is_main_main_link a1 a2 l) && negb (link_incident_wire_bound A Ar a1 a2 r l)
+  = negb (is_main_main_link a2 a1 l) && negb (link_incident_wire_bound A Ar a2 a1 r l).
+Proof.
+  assert (Hmm : is_main_main_link a1 a2 l = is_main_main_link a2 a1 l).
+  { exact (is_main_main_link_sym a1 a2 l). }
+  assert (Hw1 : is_wire_bound_pos A Ar a1 a2 r (fst l) = is_wire_bound_pos A Ar a2 a1 r (fst l)).
+  { exact (is_wire_bound_pos_half_swap A Ar a1 a2 r Hlabel Hvalid Hsym (fst l)). }
+  assert (Hw2 : is_wire_bound_pos A Ar a1 a2 r (snd l) = is_wire_bound_pos A Ar a2 a1 r (snd l)).
+  { exact (is_wire_bound_pos_half_swap A Ar a1 a2 r Hlabel Hvalid Hsym (snd l)). }
+  unfold link_incident_wire_bound.
+  rewrite Hw1, Hw2.
+  rewrite Hmm.
+  reflexivity.
+Qed.
+
+(** The first segment of [splice_links] — the rewired, filtered original links —
+    is orientation-independent under a label-symmetric, valid, half-swap-symmetric
+    interface: the filter predicate coincides ([splice_filter_half_swap]) and each
+    rewired link coincides endpoint-wise ([rewire_endpoint_half_swap]), so the
+    whole segment is *equal*, not merely permuted. *)
+Lemma splice_links_P1_half_swap (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
+      (Hlabel : fst (ru_lhs r) = snd (ru_lhs r))
+      (Hvalid : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
+      (Hsym : conn_half_sym A Ar r) :
+  map (fun l => mk_link (fst (rewire_link A Ar N a1 a2 r l))
+                        (snd (rewire_link A Ar N a1 a2 r l)))
+      (filter (fun l => negb (is_main_main_link a1 a2 l)
+                    && negb (link_incident_wire_bound A Ar a1 a2 r l))
+              (nt_links N))
+  =
+  map (fun l => mk_link (fst (rewire_link A Ar N a2 a1 r l))
+                        (snd (rewire_link A Ar N a2 a1 r l)))
+      (filter (fun l => negb (is_main_main_link a2 a1 l)
+                    && negb (link_incident_wire_bound A Ar a2 a1 r l))
+              (nt_links N)).
+Proof.
+  rewrite <- (filter_ext
+                (fun l => negb (is_main_main_link a1 a2 l)
+                     && negb (link_incident_wire_bound A Ar a1 a2 r l))
+                (fun l => negb (is_main_main_link a2 a1 l)
+                     && negb (link_incident_wire_bound A Ar a2 a1 r l))
+                (fun l => splice_filter_half_swap A Ar a1 a2 r Hlabel Hvalid Hsym l)
+                (nt_links N)).
+  apply map_ext.
+  intros l.
+  unfold rewire_link.
+  f_equal.
+  - exact (rewire_endpoint_half_swap A Ar N a1 a2 r Hlabel Hvalid Hsym (fst l)).
+  - exact (rewire_endpoint_half_swap A Ar N a1 a2 r Hlabel Hvalid Hsym (snd l)).
+Qed.
+
+(**************************************************************************)
+(** ** Wire materialization under the half-swap (helper 5) *)
+
+(** [wire_links a1 a2 r] and [wire_links a2 a1 r] are permutations of each other
+    under a label-symmetric, valid, half-swap-symmetric interface. The route:
+    the wire materialization depends on the rule only through the identification
+    graph on the boundary ports, and that graph is invariant under the half-swap
+    (same physical ports, same net, same wire connections up to permutation).
+    The lemmas below establish the invariance bottom-up: the resolver, the
+    single wire link, and finally the deduplicated list of wire links. *)
+
+(** [flat_map] commutes with [map] on the outer list: folding [f] after mapping
+    [g] is the same as folding [f o g] directly. *)
+Lemma flat_map_comp (A B C : Type) (f : B -> list C) (g : A -> B) (l : list A) :
+  flat_map (fun x => f (g x)) l = flat_map f (map g l).
+Proof.
+  induction l as [|h t IH]; simpl.
+  - reflexivity.
+  - f_equal. apply IH.
+Qed.
+
+(** A port is a boundary port in the ([a1],[a2]) order exactly when it is one in
+    the ([a2],[a1]) order: the boundary set is orientation-independent. *)
+Lemma is_bound_port_sym (K a1 a2 : nat) (e : port_ref) :
+  is_bound_port K K a1 a2 e = is_bound_port K K a2 a1 e.
+Proof.
+  unfold is_bound_port.
+  destruct (Nat.eqb a1 a2) eqn:Heq.
+  - (* a1 = a2: the two orders are identical. *)
+    apply (Nat.eqb_eq a1 a2) in Heq. subst a2. reflexivity.
+  - (* a1 <> a2 *)
+    assert (Hneq : a1 <> a2).
+    { intro H. apply (proj2 (Nat.eqb_eq a1 a2)) in H. rewrite H in Heq. discriminate Heq. }
+    destruct (bound_pos_of K K a1 a2 e) as [i|] eqn:Hbp.
+    + (* e is a boundary port: both orders report true. *)
+      simpl.
+      assert (Hswap : bound_pos_of K K a2 a1 e = Some (half_swap K i)).
+      { exact (proj1 (bound_pos_of_swap_neq K a1 a2 Hneq e) i Hbp). }
+      rewrite Hswap. simpl. reflexivity.
+    + (* e is not a boundary port: both orders report false. *)
+      simpl.
+      assert (Hnone : bound_pos_of K K a2 a1 e = None).
+      { exact (proj2 (bound_pos_of_swap_neq K a1 a2 Hneq e) Hbp). }
+      rewrite Hnone. simpl. reflexivity.
+Qed.
+
+(** A wire link is invariant under swapping its two boundary positions: the two
+    resolved endpoints are exchanged and [mk_link] is symmetric. This is what
+    makes [wire_link] insensitive to the endpoint order of a wire connection
+    (and hence to [canon_conn]). *)
+Lemma wire_link_swap_positions (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
+      (i j : nat) :
+  wire_link A Ar N a1 a2 r (EpBound i, EpBound j)
+  = wire_link A Ar N a1 a2 r (EpBound j, EpBound i).
+Proof.
+  unfold wire_link.
+  set (aa := Ar (fst (ru_lhs r))).
+  set (ab := Ar (snd (ru_lhs r))).
+  set (ms := aa + ab).
+  set (Ri := resolve_wire_endpoint_ho A Ar N a1 a2 r ms (bound_port_of_pos aa ab a1 a2 i)).
+  set (Rj := resolve_wire_endpoint_ho A Ar N a1 a2 r ms (bound_port_of_pos aa ab a1 a2 j)).
+  change (match Ri, Rj with
+          | Some qi, Some qj => Some (mk_link qi qj)
+          | _, _ => None
+          end
+  =
+  match Rj, Ri with
+          | Some qi, Some qj => Some (mk_link qi qj)
+          | _, _ => None
+          end).
+  destruct Ri as [qi|]; destruct Rj as [qj|].
+  - simpl. rewrite (mk_link_comm qi qj). reflexivity.
+  - simpl. reflexivity.
+  - simpl. reflexivity.
+  - simpl. reflexivity.
+Qed.
+
+(** [wire_link] is invariant under [canon_conn]: canonicalization only reorders a
+    wire's two boundary positions (or a hand-off's endpoints), neither of which
+    changes the materialized link. *)
+Lemma wire_link_canon_inv (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
+      (c : connection A) :
+  wire_link A Ar N a1 a2 r c = wire_link A Ar N a1 a2 r (canon_conn A c).
+Proof.
+  unfold canon_conn.
+  destruct c as [e1 e2].
+  destruct e1 as [i | p].
+  destruct e2 as [j | q].
+  - (* (EpBound i, EpBound j): a wire. *)
+    destruct (i <=? j) eqn:Hle.
+    + (* i <= j: canon c = c. *)
+      reflexivity.
+    + (* i > j: canon c = (EpBound j, EpBound i). *)
+      exact (wire_link_swap_positions A Ar N a1 a2 r i j).
+  - (* (EpBound i, EpAgent q): canon c = c; not a wire, both None. *)
+    reflexivity.
+  - (* (EpAgent p, e2): destruct e2. *)
+    destruct e2 as [j | q].
+    + (* (EpAgent p, EpBound j): canon c = (EpBound j, EpAgent p); not a wire, both None. *)
+      unfold wire_link. simpl.
+      reflexivity.
+    + (* (EpAgent p, EpAgent q): canon c = c. *)
+      reflexivity.
+Qed.
+
+(** Under [conn_half_sym], the connection carrying boundary position [i] and the
+    connection carrying the half-swapped position [half_swap K i] are canonically
+    sigma-related: canonicalizing the half-swap reindexing of the former yields
+    the latter. This is the bridge that transfers wire-ness, hand-off ports, and
+    partner positions across the orientation swap. *)
+Lemma canon_sigma_ci_eq_canon_cj (A : Type) (Ar : A -> nat) (r : Rule A)
+      (Hlabel : fst (ru_lhs r) = snd (ru_lhs r))
+      (Hvalid : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
+      (Hsym : conn_half_sym A Ar r)
+      (ci cj : connection A)
+      (Hcini : In ci (ru_conn r)) (Hcjn : In cj (ru_conn r))
+      (i : nat)
+      (Hci : conn_contains_bound A ci i = true)
+      (Hcj : conn_contains_bound A cj (half_swap (Ar (fst (ru_lhs r))) i) = true) :
+  canon_conn A (sigma_conn A (Ar (fst (ru_lhs r))) ci) = canon_conn A cj.
+Proof.
+  set (K := Ar (fst (ru_lhs r))).
+  assert (Hsig : conn_contains_bound A (sigma_conn A K ci) (half_swap K i) = true).
+  { exact (sigma_conn_maps_bound A K ci i Hci). }
+  set (F := fun c : connection A => canon_conn A (sigma_conn A K c)).
+  assert (HinL : In (F ci) (map F (ru_conn r))).
+  { exact (In_map F (ru_conn r) ci Hcini). }
+  assert (HinR : In (F ci) (map (canon_conn A) (ru_conn r))).
+  { exact (Permutation_in (F ci) Hsym HinL). }
+  destruct (In_map_inv (canon_conn A) (ru_conn r) (F ci) HinR) as [cj' [Hcj'n Hcj'e]].
+  assert (Hcanon : conn_contains_bound A (canon_conn A (sigma_conn A K ci)) (half_swap K i) = true).
+  { exact (canon_conn_reflects_bound A (sigma_conn A K ci) (half_swap K i) Hsig). }
+  unfold F in Hcj'e. rewrite <- Hcj'e in Hcanon.
+  assert (Hcj'b : conn_contains_bound A cj' (half_swap K i) = true).
+  { exact (canon_conn_preserves_bound A cj' (half_swap K i) Hcanon). }
+  assert (Hseg1 : In (half_swap K i) (bound_seg A cj')).
+  { exact (conn_contains_bound_In_seg A cj' (half_swap K i) Hcj'b). }
+  assert (Hseg2 : In (half_swap K i) (bound_seg A cj)).
+  { exact (conn_contains_bound_In_seg A cj (half_swap K i) Hcj). }
+  assert (Hcj'eq : cj' = cj).
+  { exact (conn_bound_seg_share_implies_eq A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid
+           cj' cj Hcj'n Hcjn (half_swap K i) Hseg1 Hseg2). }
+  subst cj'.
+  symmetry. exact Hcj'e.
+Qed.
+
+(** Being a wire (a [EpBound]/[EpBound] connection) is invariant under the
+    half-swap reindexing: [sigma] only changes boundary positions, never endpoint
+    kinds. *)
+Lemma wire_positions_none_sigma (A : Type) (K : nat) (c : connection A) :
+  wire_positions A c = None <-> wire_positions A (sigma_conn A K c) = None.
+Proof.
+  split.
+  - intro H.
+    destruct c as [e1 e2]; destruct e1; destruct e2.
+    + simpl in H. discriminate H.
+    + simpl. reflexivity.
+    + simpl. reflexivity.
+    + simpl. reflexivity.
+  - intro H.
+    destruct c as [e1 e2]; destruct e1; destruct e2.
+    + simpl in H. discriminate H.
+    + simpl. reflexivity.
+    + simpl. reflexivity.
+    + simpl. reflexivity.
+Qed.
+
+(** [wire_positions c = None] is the same as [c] not being a wire ([is_wire_conn]). *)
+Lemma wire_positions_none_iff_is_wire (A : Type) (c : connection A) :
+  wire_positions A c = None <-> is_wire_conn A c = false.
+Proof.
+  split.
+  - intro H.
+    destruct c as [e1 e2]; destruct e1 as [i | p]; destruct e2 as [j | q].
+    + simpl in H. discriminate H.
+    + simpl. reflexivity.
+    + simpl. reflexivity.
+    + simpl. reflexivity.
+  - intro H.
+    destruct c as [e1 e2]; destruct e1 as [i | p]; destruct e2 as [j | q].
+    + simpl in H. discriminate H.
+    + simpl. reflexivity.
+    + simpl. reflexivity.
+    + simpl. reflexivity.
+Qed.
+
+
+
+(** If [c] is a wire at positions [(j,k)] and [c'] is a wire at positions
+    [(j',k')], and [canon (sigma c) = canon c'], then the position-pair of [c']
+    is a permutation of the half-swap of the position-pair of [c]: either
+    [(j',k') = (half_swap K j, half_swap K k)] or [(j',k') = (half_swap K k,
+    half_swap K j)]. *)
+Lemma wire_positions_sigma_canon (A : Type) (K : nat) (c c' : connection A)
+      (j k j' k' : nat)
+      (Hc : wire_positions A c = Some (j, k))
+      (Hc' : wire_positions A c' = Some (j', k'))
+      (Hcanon : canon_conn A (sigma_conn A K c) = canon_conn A c') :
+  (j' = half_swap K j /\ k' = half_swap K k)
+  \/ (j' = half_swap K k /\ k' = half_swap K j).
+Proof.
+  set (hsj := half_swap K j).
+  set (hsk := half_swap K k).
+  assert (Hceq : c = (EpBound j, EpBound k)).
+  { unfold wire_positions in Hc.
+    destruct c as [e1 e2]; destruct e1; destruct e2; simpl in Hc; try discriminate Hc.
+    - injection Hc. intros. subst. reflexivity. }
+  subst c.
+  assert (Hc'eq : c' = (EpBound j', EpBound k')).
+  { unfold wire_positions in Hc'.
+    destruct c' as [f1 f2]; destruct f1; destruct f2; simpl in Hc'.
+    + injection Hc'. intros. subst. reflexivity.
+    + discriminate Hc'.
+    + discriminate Hc'.
+    + discriminate Hc'. }
+  subst c'.
+  change (canon_conn A (EpBound hsj, EpBound hsk) = canon_conn A (EpBound j', EpBound k')) in Hcanon.
+  unfold canon_conn in Hcanon.
+  simpl in Hcanon.
+  destruct (hsj <=? hsk) eqn:Hs.
+  - (* hsj <= hsk: canon (sigma c) = (EpBound hsj, EpBound hsk). *)
+    change (hsj <=? hsk) with true in Hcanon.
+    simpl in Hcanon.
+    destruct (j' <=? k') eqn:Ht.
+    ++ (* j' <= k': (hsj,hsk) = (j',k'), so j' = hsj, k' = hsk. *)
+       change (j' <=? k') with true in Hcanon.
+       simpl in Hcanon.
+       injection Hcanon. intros Heq1 Heq2. rewrite <- Heq1, <- Heq2.
+       left. split. reflexivity. reflexivity.
+    ++ (* j' > k': (hsj,hsk) = (k',j'), so j' = hsk, k' = hsj. *)
+       change (j' <=? k') with false in Hcanon.
+       simpl in Hcanon.
+       injection Hcanon. intros Heq1 Heq2. rewrite <- Heq1, <- Heq2.
+       right. split. reflexivity. reflexivity.
+  - (* hsj > hsk: canon (sigma c) = (EpBound hsk, EpBound hsj). *)
+    change (hsj <=? hsk) with false in Hcanon.
+    simpl in Hcanon.
+    destruct (j' <=? k') eqn:Ht.
+    ++ (* j' <= k': (hsk,hsj) = (j',k'), so j' = hsk, k' = hsj. *)
+       change (j' <=? k') with true in Hcanon.
+       simpl in Hcanon.
+       injection Hcanon. intros Heq1 Heq2. rewrite <- Heq1, <- Heq2.
+       right. split. reflexivity. reflexivity.
+    ++ (* j' > k': (hsk,hsj) = (k',j'), so j' = hsj, k' = hsk. *)
+       change (j' <=? k') with false in Hcanon.
+       simpl in Hcanon.
+       injection Hcanon. intros Heq1 Heq2. rewrite <- Heq1, <- Heq2.
+       left. split. reflexivity. reflexivity.
+Qed.
+
+(** A boundary position carried by a connection of a valid interface lies in
+    the boundary range [0 .. Ar (fst lhs) + Ar (snd lhs)). *)
+Lemma conn_bound_pos_range (A : Type) (Ar : A -> nat) (lhs : A * A) (rhs : Net A)
+      (conn : list (connection A)) (H : conn_valid A Ar lhs rhs conn)
+      (c : connection A) (Hc : In c conn) (i : nat) (Hi : In i (bound_seg A c)) :
+  i < Ar (fst lhs) + Ar (snd lhs).
+Proof.
+  set (n := Ar (fst lhs) + Ar (snd lhs)).
+  assert (Hflat : In i (bound_flat A conn)).
+  { unfold bound_flat. change (In i (flat_map (bound_seg A) conn)).
+    apply (proj2 (in_flat_map (bound_seg A) conn i)).
+    exists c. split; [exact Hc | exact Hi]. }
+  apply (Permutation_in i (conn_valid_bound A Ar lhs rhs conn H)) in Hflat.
+  apply (proj1 (in_seq n 0 i)) in Hflat.
+  exact (proj2 Hflat).
+Qed.
+
+(** The half-swap is injective on the boundary range [0 .. 2*K). *)
+Lemma half_swap_inj (K j k : nat) (Hj : j < 2*K) (Hk : k < 2*K) :
+  half_swap K j = half_swap K k -> j = k.
+Proof.
+  intro H.
+  unfold half_swap in H.
+  destruct (Nat.ltb j K) eqn:Hjb.
+  - change (K + j = if Nat.ltb k K then K + k else k - K) in H.
+    destruct (Nat.ltb k K) eqn:Hkb.
+    + change (K + j = K + k) in H. apply Nat.add_cancel_l in H. exact H.
+    + change (K + j = k - K) in H. exfalso. lia.
+  - change (j - K = if Nat.ltb k K then K + k else k - K) in H.
+    destruct (Nat.ltb k K) eqn:Hkb.
+    + change (j - K = K + k) in H. exfalso. lia.
+    + change (j - K = k - K) in H.
+      apply (proj1 (Nat.ltb_ge j K)) in Hjb.
+      apply (proj1 (Nat.ltb_ge k K)) in Hkb.
+      assert (Hj' : j = (j - K) + K). { symmetry. exact (Nat.sub_add K j Hjb). }
+      assert (Hk' : k = (k - K) + K). { symmetry. exact (Nat.sub_add K k Hkb). }
+      rewrite Hj', Hk'. rewrite H. reflexivity.
+Qed.
+
+(** Two in-range bound ports (with distinct agents) are equal exactly when
+    their positions are equal. *)
+Lemma bp_eqb_iff_eqb (K a1 a2 : nat) (Hneq : a1 <> a2) (x y : nat)
+      (Hx : x < 2*K) (Hy : y < 2*K) :
+  port_ref_eqb (bound_port_of_pos K K a1 a2 x) (bound_port_of_pos K K a1 a2 y)
+  = Nat.eqb x y.
+Proof.
+  assert (Hx' : x < K + K). { lia. }
+  assert (Hy' : y < K + K). { lia. }
+  destruct (Nat.eqb x y) eqn:Hxy.
+  - (* x = y *)
+    apply (proj1 (Nat.eqb_eq x y)) in Hxy. subst y.
+    change (port_ref_eqb (bound_port_of_pos K K a1 a2 x) (bound_port_of_pos K K a1 a2 x) = true).
+    apply (proj2 (port_ref_eqb_spec _ _)). reflexivity.
+  - (* x <> y *)
+    assert (Hneq_xy : x <> y).
+    { intro H. apply (proj2 (Nat.eqb_eq x y)) in H. rewrite H in Hxy. discriminate Hxy. }
+    assert (Hne : bound_port_of_pos K K a1 a2 x <> bound_port_of_pos K K a1 a2 y).
+    { intro Heq. apply Hneq_xy.
+      exact (bound_port_of_pos_inj K K a1 a2 Hneq x y Hx' Hy' Heq). }
+    destruct (port_ref_eqb (bound_port_of_pos K K a1 a2 x) (bound_port_of_pos K K a1 a2 y)) eqn:Hpb.
+    + exfalso. apply Hne. apply (proj1 (port_ref_eqb_spec _ _)). exact Hpb.
+    + reflexivity.
+Qed.
+
+(** The "other position" of a wire is preserved by the half-swap: when the
+    position-pair [(j',k')] is a permutation of [(half_swap K j, half_swap K k)],
+    the partner position of [i] (the other of {j,k}) is the half-swap of the
+    partner position in the swapped orientation. *)
+Lemma partner_other_half_swap (K : nat) (i j k j' k' : nat)
+      (Hi : i < 2*K) (Hj : j < 2*K) (Hk : k < 2*K)
+      (Hmem : i = j \/ i = k)
+      (Hneq : j <> k)
+      (Hperm : (j' = half_swap K j /\ k' = half_swap K k)
+             \/ (j' = half_swap K k /\ k' = half_swap K j)) :
+  (if Nat.eqb (half_swap K i) j' then k' else j')
+  = half_swap K (if Nat.eqb i j then k else j).
+Proof.
+  destruct Hmem as [Hij | Hik].
+  - (* i = j *)
+    subst j.
+    assert (Hik' : i <> k). { intro H. apply Hneq. exact H. }
+    destruct Hperm as [[Hjp Hkp] | [Hjp Hkp]].
+    + (* j' = hs i, k' = hs k *)
+      rewrite Hjp, Hkp.
+      assert (Heq1 : Nat.eqb (half_swap K i) (half_swap K i) = true).
+      { apply (proj2 (Nat.eqb_eq _ _)). reflexivity. }
+      assert (Heq2 : Nat.eqb i i = true).
+      { apply (proj2 (Nat.eqb_eq _ _)). reflexivity. }
+      rewrite Heq1, Heq2. simpl. reflexivity.
+    + (* j' = hs k, k' = hs i *)
+      rewrite Hjp, Hkp.
+      assert (Hne : Nat.eqb (half_swap K i) (half_swap K k) = false).
+      { destruct (Nat.eqb (half_swap K i) (half_swap K k)) eqn:Hb.
+        - exfalso.
+          apply (proj1 (Nat.eqb_eq (half_swap K i) (half_swap K k))) in Hb.
+          apply Hik'. exact (half_swap_inj K i k Hi Hk Hb).
+        - reflexivity. }
+      assert (Heq2 : Nat.eqb i i = true).
+      { apply (proj2 (Nat.eqb_eq _ _)). reflexivity. }
+      rewrite Hne, Heq2. simpl. reflexivity.
+  - (* i = k *)
+    subst k.
+    assert (Hij' : i <> j). { intro H. apply Hneq. symmetry. exact H. }
+    destruct Hperm as [[Hjp Hkp] | [Hjp Hkp]].
+    + (* j' = hs j, k' = hs i *)
+      rewrite Hjp, Hkp.
+      assert (Hne : Nat.eqb (half_swap K i) (half_swap K j) = false).
+      { destruct (Nat.eqb (half_swap K i) (half_swap K j)) eqn:Hb.
+        - exfalso.
+          apply (proj1 (Nat.eqb_eq (half_swap K i) (half_swap K j))) in Hb.
+          apply Hij'. exact (half_swap_inj K i j Hi Hj Hb).
+        - reflexivity. }
+      assert (Heq3 : Nat.eqb i j = false).
+      { destruct (Nat.eqb i j) eqn:Hb.
+        - exfalso. apply (proj1 (Nat.eqb_eq i j)) in Hb. apply Hij'. exact Hb.
+        - reflexivity. }
+      rewrite Hne, Heq3. simpl. reflexivity.
+    + (* j' = hs i, k' = hs j *)
+      rewrite Hjp, Hkp.
+      assert (Heq1 : Nat.eqb (half_swap K i) (half_swap K i) = true).
+      { apply (proj2 (Nat.eqb_eq _ _)). reflexivity. }
+      assert (Heq3 : Nat.eqb i j = false).
+      { destruct (Nat.eqb i j) eqn:Hb.
+        - exfalso. apply (proj1 (Nat.eqb_eq i j)) in Hb. apply Hij'. exact Hb.
+        - reflexivity. }
+      rewrite Heq1, Heq3. simpl. reflexivity.
+Qed.
+
+(** The wire partner of a boundary port is orientation-independent under a
+    label-symmetric, valid, half-swap-symmetric interface: the wire connection
+    containing the port is canonically the same in either orientation (up to the
+    half-swap reindexing), so the **other** boundary port of that wire — the
+    partner — is the same physical port. *)
+Lemma wire_partner_of_half_swap (A : Type) (Ar : A -> nat) (a1 a2 : nat) (r : Rule A)
+      (Hlabel : fst (ru_lhs r) = snd (ru_lhs r))
+      (Hvalid : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
+      (Hsym : conn_half_sym A Ar r)
+      (e : port_ref) :
+  wire_partner_of A Ar a1 a2 r e = wire_partner_of A Ar a2 a1 r e.
+Proof.
+  set (K := Ar (fst (ru_lhs r))).
+  assert (Haa : Ar (snd (ru_lhs r)) = K). { unfold K. rewrite Hlabel. reflexivity. }
+  assert (Hfa : Ar (fst (ru_lhs r)) = K). { unfold K. reflexivity. }
+  unfold wire_partner_of.
+  rewrite Hfa, Haa.
+  destruct (Nat.eqb a1 a2) eqn:Heq.
+  - (* a1 = a2: the two orders are identical. *)
+    apply (Nat.eqb_eq a1 a2) in Heq. subst a2. reflexivity.
+  - (* a1 <> a2 *)
+    assert (Hneq : a1 <> a2).
+    { intro H. apply (proj2 (Nat.eqb_eq a1 a2)) in H. rewrite H in Heq. discriminate Heq. }
+    assert (Hneq' : a2 <> a1). { intro H. apply Hneq. symmetry. exact H. }
+    destruct (bound_pos_of K K a1 a2 e) as [i|] eqn:Hbp.
+    + (* e is a boundary port at position i in the (a1,a2) order. *)
+      assert (Hi_kk : i < K + K).
+      { exact (bound_pos_of_Some_range K K a1 a2 e i Hbp). }
+      assert (Hi : i < 2*K). { lia. }
+      assert (Hswap : bound_pos_of K K a2 a1 e = Some (half_swap K i)).
+      { exact (proj1 (bound_pos_of_swap_neq K a1 a2 Hneq e) i Hbp). }
+      rewrite Hswap. simpl.
+      assert (Hhs : half_swap K i < 2*K).
+      { exact (half_swap_range K i Hi). }
+      assert (Hi_conn : i < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))). { lia. }
+      assert (Hhs_conn : half_swap K i < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))). { lia. }
+      destruct (conn_of_bound_Some A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid i Hi_conn)
+        as [c [Hci Hcini]].
+      destruct (conn_of_bound_Some A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid (half_swap K i) Hhs_conn)
+        as [c' [Hcj Hcjn]].
+      rewrite Hci, Hcj.
+      simpl.
+      assert (Hci_b : conn_contains_bound A c i = true).
+      { unfold conn_of_bound in Hci. exact (proj2 (find_some _ _ Hci)). }
+      assert (Hcj_b : conn_contains_bound A c' (half_swap K i) = true).
+      { unfold conn_of_bound in Hcj. exact (proj2 (find_some _ _ Hcj)). }
+      assert (Hcanon : canon_conn A (sigma_conn A K c) = canon_conn A c').
+      { exact (canon_sigma_ci_eq_canon_cj A Ar r Hlabel Hvalid Hsym c c' Hcini Hcjn i Hci_b Hcj_b). }
+      destruct (wire_positions A c) as [[j k]|] eqn:Hwpc.
+      * (* c a wire at (j, k). *)
+        assert (Hc : c = (EpBound j, EpBound k)).
+        { unfold wire_positions in Hwpc.
+          destruct c as [e1 e2]; destruct e1; destruct e2; simpl in Hwpc; try discriminate Hwpc.
+          - injection Hwpc. intros. subst. reflexivity. }
+        subst c.
+        assert (Hjin : In j (bound_seg A (EpBound j, EpBound k))).
+        { unfold bound_seg. left. reflexivity. }
+        assert (Hkin : In k (bound_seg A (EpBound j, EpBound k))).
+        { unfold bound_seg. right. left. reflexivity. }
+        assert (Hj0 : j < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))).
+        { exact (conn_bound_pos_range A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid
+                 (EpBound j, EpBound k) Hcini j Hjin). }
+        assert (Hj : j < 2*K). { lia. }
+        assert (Hk0 : k < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))).
+        { exact (conn_bound_pos_range A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid
+                 (EpBound j, EpBound k) Hcini k Hkin). }
+        assert (Hk : k < 2*K). { lia. }
+        assert (Hmem : i = j \/ i = k).
+        { unfold conn_contains_bound in Hci_b. simpl in Hci_b.
+          destruct (Nat.eqb j i) eqn:Hji.
+          - left. apply (proj1 (Nat.eqb_eq j i)) in Hji. symmetry. exact Hji.
+          - right.
+            simpl in Hci_b.
+            apply (proj1 (Nat.eqb_eq k i)) in Hci_b. symmetry. exact Hci_b. }
+        assert (Hjk : j <> k).
+        { intro H.
+          set (Hirr := conn_valid_irreflexive A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid
+                       (EpBound j, EpBound k) Hcini).
+          apply Hirr. rewrite H. reflexivity. }
+        (* c' is a wire too (wire-ness is sigma/canon-invariant). *)
+        assert (Hwc' : is_wire_conn A c' = true).
+        { assert (Hws : is_wire_conn A (sigma_conn A K (EpBound j, EpBound k)) = true).
+          { rewrite (is_wire_conn_sigma A K (EpBound j, EpBound k)). simpl. reflexivity. }
+          assert (Hwc : is_wire_conn A (canon_conn A (sigma_conn A K (EpBound j, EpBound k))) = true).
+          { rewrite (is_wire_conn_canon A (sigma_conn A K (EpBound j, EpBound k))). exact Hws. }
+          rewrite <- (is_wire_conn_canon A c').
+          rewrite <- Hcanon.
+          exact Hwc. }
+        destruct (wire_positions A c') as [[j' k']|] eqn:Hwpc'.
+        ** (* c' a wire at (j', k'). *)
+           assert (Hc' : c' = (EpBound j', EpBound k')).
+           { unfold wire_positions in Hwpc'.
+             destruct c' as [f1 f2]; destruct f1; destruct f2; simpl in Hwpc'; try discriminate Hwpc'.
+             - injection Hwpc'. intros. subst. reflexivity. }
+           subst c'.
+           assert (Hj'n : In j' (bound_seg A (EpBound j', EpBound k'))).
+           { unfold bound_seg. left. reflexivity. }
+           assert (Hk'n : In k' (bound_seg A (EpBound j', EpBound k'))).
+           { unfold bound_seg. right. left. reflexivity. }
+           assert (Hj'0 : j' < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))).
+           { exact (conn_bound_pos_range A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid
+                    (EpBound j', EpBound k') Hcjn j' Hj'n). }
+           assert (Hj' : j' < 2*K). { lia. }
+           assert (Hk'0 : k' < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))).
+           { exact (conn_bound_pos_range A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid
+                    (EpBound j', EpBound k') Hcjn k' Hk'n). }
+           assert (Hk' : k' < 2*K). { lia. }
+           assert (Hperm : (j' = half_swap K j /\ k' = half_swap K k)
+                         \/ (j' = half_swap K k /\ k' = half_swap K j)).
+           { exact (wire_positions_sigma_canon A K (EpBound j, EpBound k) (EpBound j', EpBound k')
+                    j k j' k' Hwpc Hwpc' Hcanon). }
+           assert (He : e = bound_port_of_pos K K a1 a2 i).
+           { exact (bound_pos_of_Some_inv K K a1 a2 Hneq e i Hi_kk Hbp). }
+           assert (He' : e = bound_port_of_pos K K a2 a1 (half_swap K i)).
+           { rewrite He. symmetry. exact (bound_port_of_pos_half_swap K a1 a2 i Hi). }
+           (* LHS = Some (bp a1a2 (the other of {j,k} besides i)). *)
+           assert (HL : (if port_ref_eqb e (bound_port_of_pos K K a1 a2 j)
+                          then Some (bound_port_of_pos K K a1 a2 k)
+                          else Some (bound_port_of_pos K K a1 a2 j))
+                     = Some (bound_port_of_pos K K a1 a2 (if Nat.eqb i j then k else j))).
+           { rewrite He.
+             rewrite (bp_eqb_iff_eqb K a1 a2 Hneq i j Hi Hj).
+             destruct (Nat.eqb i j). simpl. reflexivity. simpl. reflexivity. }
+           (* RHS = Some (bp a2a1 (the other of {j',k'} besides hs i)). *)
+           assert (HR : (if port_ref_eqb e (bound_port_of_pos K K a2 a1 j')
+                          then Some (bound_port_of_pos K K a2 a1 k')
+                          else Some (bound_port_of_pos K K a2 a1 j'))
+                     = Some (bound_port_of_pos K K a2 a1
+                             (if Nat.eqb (half_swap K i) j' then k' else j'))).
+           { rewrite He'.
+             rewrite (bp_eqb_iff_eqb K a2 a1 Hneq' (half_swap K i) j' Hhs Hj').
+             destruct (Nat.eqb (half_swap K i) j'). simpl. reflexivity. simpl. reflexivity. }
+           rewrite HL, HR.
+           assert (Hother : (if Nat.eqb (half_swap K i) j' then k' else j')
+                          = half_swap K (if Nat.eqb i j then k else j)).
+           { exact (partner_other_half_swap K i j k j' k' Hi Hj Hk Hmem Hjk Hperm). }
+           rewrite Hother.
+           assert (Hother_range : (if Nat.eqb i j then k else j) < 2*K).
+           { destruct (Nat.eqb i j). - exact Hk. - exact Hj. }
+           rewrite (bound_port_of_pos_half_swap K a1 a2 (if Nat.eqb i j then k else j) Hother_range).
+           reflexivity.
+        ** (* c' not a wire: contradicts Hwc'. *)
+           apply (proj1 (wire_positions_none_iff_is_wire A c')) in Hwpc'.
+           rewrite Hwc' in Hwpc'.
+           discriminate Hwpc'.
+      * (* c not a wire: LHS = None. Show c' not a wire: RHS = None. *)
+        apply (proj1 (wire_positions_none_iff_is_wire A c)) in Hwpc.
+        (* Hwpc : is_wire_conn A c = false *)
+        assert (Hnws : is_wire_conn A (sigma_conn A K c) = false).
+        { rewrite (is_wire_conn_sigma A K c). exact Hwpc. }
+        assert (Hnwc : is_wire_conn A (canon_conn A (sigma_conn A K c)) = false).
+        { rewrite (is_wire_conn_canon A (sigma_conn A K c)). exact Hnws. }
+        assert (Hnwc' : is_wire_conn A (canon_conn A c') = false).
+        { rewrite <- Hcanon. exact Hnwc. }
+        rewrite (is_wire_conn_canon A c') in Hnwc'.
+        (* Hnwc' : is_wire_conn A c' = false *)
+        apply (proj2 (wire_positions_none_iff_is_wire A c')) in Hnwc'.
+        (* Hnwc' : wire_positions A c' = None *)
+        rewrite Hnwc'. simpl. reflexivity.
+     + (* e not a boundary port: LHS = None. Show RHS = None. *)
+      assert (Hnone : bound_pos_of K K a2 a1 e = None).
+      { exact (proj2 (bound_pos_of_swap_neq K a1 a2 Hneq e) Hbp). }
+      rewrite Hnone. simpl. reflexivity.
+Qed.
