@@ -2117,26 +2117,7 @@ Open Scope bool_scope.
     { exact Halloc_s1. }
     (* Carry-through: well_configured s2 (at the CtlFree1 entry). *)
     assert (Hwc_s2 : well_configured s2).
-    {
-      unfold well_configured, Inf.Core.well_configured.
-      rewrite Hctl_s2.
-      simpl.
-      repeat split.
-      - (* PA.Rp.in_flight (cu_alloc s2) = false. *)
-        rewrite Halloc_unchanged.
-        rewrite Halloc_s1_eq.
-        exact Hpa.
-      - (* PF.Rp.in_flight (cu_alloc s2) = false. *)
-        rewrite Halloc_unchanged.
-        rewrite Halloc_s1_eq.
-        exact Hpf.
-      - (* PF.Rp.in_flight (PF.Rp.step (cu_alloc s2) None) = false. *)
-        rewrite Halloc_unchanged.
-        rewrite Halloc_s1_eq.
-        exact Hpf2.
-      - (* cu_proto s2 = PLFree (init_free_proto s2). *)
-        exact Hproto_atf.
-    }
+    { wc_reestablish s2 Hctl_s2. all: wc_close s2 Halloc_unchanged Halloc_s1_eq. }
     (* Keep a copy of Hwc_s2 for free1_progress. *)
     assert (Hwc_s2_orig : well_configured s2).
     { exact Hwc_s2. }
@@ -2411,26 +2392,7 @@ Open Scope bool_scope.
     { exact Halloc_s1. }
     (* Carry-through: well_configured s2 (at the CtlFree1 entry). *)
     assert (Hwc_s2 : well_configured s2).
-    {
-      unfold well_configured, Inf.Core.well_configured.
-      rewrite Hctl_s2.
-      simpl.
-      repeat split.
-      - (* PA.Rp.in_flight (cu_alloc s2) = false. *)
-        rewrite Halloc_unchanged.
-        rewrite Halloc_s1_eq.
-        exact Hpa.
-      - (* PF.Rp.in_flight (cu_alloc s2) = false. *)
-        rewrite Halloc_unchanged.
-        rewrite Halloc_s1_eq.
-        exact Hpf.
-      - (* PF.Rp.in_flight (PF.Rp.step (cu_alloc s2) None) = false. *)
-        rewrite Halloc_unchanged.
-        rewrite Halloc_s1_eq.
-        exact Hpf2.
-      - (* cu_proto s2 = PLFree (init_free_proto s2). *)
-        exact Hproto_atf.
-    }
+    { wc_reestablish s2 Hctl_s2. all: wc_close s2 Halloc_unchanged Halloc_s1_eq. }
     (* Keep a copy of Hwc_s2 for free1_progress. *)
     assert (Hwc_s2_orig : well_configured s2).
     { exact Hwc_s2. }
@@ -4382,32 +4344,7 @@ Open Scope bool_scope.
     pose proof (prepare_red_proc_stor_alloc_invariant_lt s n Hctl Hstay1) as Hrp.
     destruct Hrp as [Halloc_s1 [Hred_s1 [Hproc_s1 Hstor_s1]]].
     assert (Hwc_s1 : well_configured s1).
-    { unfold well_configured, Inf.Core.well_configured.
-      rewrite Hctl_s1.
-      cbn.
-      repeat split.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpa.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpa2.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpf.
-      - exact Halloc_size_s1.
-      - change (Inf.Ctrl.cu_red s1) with (Inf.Ctrl.cu_red (iter Inf.step n s)).
-        rewrite Hred_s1. exact Hbusy.
-      - change (Inf.Ctrl.cu_proc s1) with (Inf.Ctrl.cu_proc (iter Inf.step n s)).
-        rewrite Hproc_s1. exact Hproc.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hsz1.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hsz2.
-      - change (Inf.Ctrl.cu_red s1) with (Inf.Ctrl.cu_red (iter Inf.step n s)).
-        rewrite Hred_s1. exact Hdone.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpf2.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpf2_2.
-      - exact Hproto_s1. }
+    { wc_reestablish s1 Hctl_s1. all: wc_close s1 Halloc_s1 Hred_s1 Hproc_s1 Hstor_s1. }
     pose proof (unit_progress_CtlAlloc1_tight s1 Hwc_s1 Hctl_s1) as Hpipe.
     destruct Hpipe as [n2 Hrest_pipe].
     destruct Hrest_pipe as [Hn2 Hcomp].
@@ -4814,46 +4751,7 @@ Open Scope bool_scope.
     }
     (* well_configured s1 (CtlPrepare case, 12 conjuncts). *)
     assert (Hwc_s1 : well_configured s1).
-    {
-      unfold well_configured, Inf.Core.well_configured.
-      rewrite Hctl_s1.
-      cbn.
-      repeat split.
-      - change (Inf.Ctrl.cu_load s1) with (Inf.Ctrl.cu_load (iter Inf.step n s)).
-        rewrite Hload_s1.
-        exact Hloadout.
-      - change (Inf.Ctrl.cu_red s1) with (Inf.Ctrl.cu_red (iter Inf.step n s)).
-        rewrite Hred_s1.
-        exact Hbusy.
-      - change (Inf.Ctrl.cu_proc s1) with (Inf.Ctrl.cu_proc (iter Inf.step n s)).
-        rewrite Hproc_s1.
-        exact Hproc.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1.
-        exact Hsz1.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1.
-        exact Hsz2.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1.
-        exact Hpa.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1.
-        exact Hpa2.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1.
-        exact Hpf.
-      - change (Inf.Ctrl.cu_red s1) with (Inf.Ctrl.cu_red (iter Inf.step n s)).
-        rewrite Hred_s1.
-        exact Hdone.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1.
-        exact Hpf2.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1.
-        exact Hpf2_2.
-      - exact Hproto_s1.
-    }
+    { wc_reestablish s1 Hctl_s1. all: wc_close s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1. }
     (* Downstream: the prepare -> ... -> idle pipeline (tight bound). *)
     pose proof (unit_progress_CtlPrepare_tight s1 Hwc_s1 Hctl_s1) as Hpipe.
     destruct Hpipe as [n2 Hrest_pipe].
