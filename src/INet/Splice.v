@@ -10468,3 +10468,174 @@ Proof.
       { exact (proj2 (bound_pos_of_swap_neq K a1 a2 Hneq e) Hbp). }
       rewrite Hnone. simpl. reflexivity.
 Qed.
+
+(** Reindexing a connection by the half-swap preserves its hand-off port
+    (the [EpAgent] port is untouched by the half-swap). *)
+Lemma handoff_port_sigma (A : Type) (K : nat) (c : connection A) :
+  handoff_port A (sigma_conn A K c) = handoff_port A c.
+Proof.
+  unfold handoff_port, sigma_conn, sigma_endpoint.
+  destruct c as [e1 e2]; destruct e1; destruct e2; simpl; reflexivity.
+Qed.
+
+(** Canonical form preserves the hand-off port (it only reorders the two
+    endpoints, keeping the [EpAgent] port). *)
+Lemma handoff_port_canon (A : Type) (c : connection A) :
+  handoff_port A (canon_conn A c) = handoff_port A c.
+Proof.
+  unfold handoff_port, canon_conn.
+  destruct c as [e1 e2]; destruct e1 as [i|p]; destruct e2 as [j|q].
+  - (* (EpBound i, EpBound j): not a hand-off; canon reorders, still not. *)
+    destruct (Nat.leb i j); simpl; reflexivity.
+  - (* (EpBound i, EpAgent q): a hand-off; canon leaves it unchanged. *)
+    simpl. reflexivity.
+  - (* (EpAgent p, EpBound j): a hand-off; canon rewrites EpBound-first. *)
+    simpl. reflexivity.
+  - (* (EpAgent p, EpAgent q): not a hand-off. *)
+    simpl. reflexivity.
+Qed.
+
+(** The hand-off port is invariant under the combined sigma-then-canon
+    transformation: if [canon (sigma_K c) = canon c'], then [c'] has the same
+    hand-off port as [c] (the [EpAgent] port is untouched by both). *)
+Lemma handoff_port_canon_sigma (A : Type) (K : nat) (c c' : connection A)
+      (Hcanon : canon_conn A (sigma_conn A K c) = canon_conn A c') :
+  handoff_port A c' = handoff_port A c.
+Proof.
+  rewrite <- (handoff_port_canon A c').
+  rewrite <- Hcanon.
+  rewrite (handoff_port_canon A (sigma_conn A K c)).
+  exact (handoff_port_sigma A K c).
+Qed.
+
+(** The hand-off resolution of a bound port [e]: when [e] is a hand-off
+    terminal (a bound port whose wire partner is absent), follow its bound
+    position to the hand-off connection and return the **freshened** hand-off
+    port. This is the hand-off branch of [resolve_wire_endpoint_ho], factored
+    out so its orientation-invariance can be stated and proved independently. *)
+Definition handoff_branch (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) (e : port_ref) : option port_ref :=
+  match bound_pos_of (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 e with
+  | None => None
+  | Some i =>
+      match conn_of_bound A (ru_conn r) i with
+      | None => None
+      | Some c =>
+          match handoff_port A c with
+          | None => None
+          | Some pr => Some (freshen_pr A N pr)
+          end
+      end
+  end.
+
+(** The hand-off resolution of a bound port is orientation-independent under a
+    label-symmetric, valid, half-swap-symmetric interface: the hand-off
+    connection containing the port is canonically the same in either orientation
+    (up to the half-swap reindexing), and the hand-off port is untouched by the
+    half-swap, so the freshened hand-off port is the same. *)
+Lemma handoff_branch_half_swap (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
+      (Hlabel : fst (ru_lhs r) = snd (ru_lhs r))
+      (Hvalid : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
+      (Hsym : conn_half_sym A Ar r)
+      (e : port_ref) :
+  handoff_branch A Ar N a1 a2 r e = handoff_branch A Ar N a2 a1 r e.
+Proof.
+  set (K := Ar (fst (ru_lhs r))).
+  assert (Haa : Ar (snd (ru_lhs r)) = K). { unfold K. rewrite Hlabel. reflexivity. }
+  assert (Hfa : Ar (fst (ru_lhs r)) = K). { unfold K. reflexivity. }
+  unfold handoff_branch.
+  rewrite Hfa, Haa.
+  destruct (Nat.eqb a1 a2) eqn:Heq.
+  - (* a1 = a2: the two orders are identical. *)
+    apply (Nat.eqb_eq a1 a2) in Heq. subst a2. reflexivity.
+  - (* a1 <> a2 *)
+    assert (Hneq : a1 <> a2).
+    { intro H. apply (proj2 (Nat.eqb_eq a1 a2)) in H. rewrite H in Heq. discriminate Heq. }
+    destruct (bound_pos_of K K a1 a2 e) as [i|] eqn:Hbp.
+    + (* e a bound port at position i in the (a1,a2) order. *)
+      assert (Hi_kk : i < K + K).
+      { exact (bound_pos_of_Some_range K K a1 a2 e i Hbp). }
+      assert (Hswap : bound_pos_of K K a2 a1 e = Some (half_swap K i)).
+      { exact (proj1 (bound_pos_of_swap_neq K a1 a2 Hneq e) i Hbp). }
+      rewrite Hswap. simpl.
+      assert (Hi : i < 2*K). { lia. }
+      assert (Hhs : half_swap K i < 2*K). { exact (half_swap_range K i Hi). }
+      assert (Hi_conn : i < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))). { lia. }
+      assert (Hhs_conn : half_swap K i < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))). { lia. }
+      destruct (conn_of_bound_Some A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid i Hi_conn)
+        as [c [Hci Hcini]].
+      destruct (conn_of_bound_Some A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid (half_swap K i) Hhs_conn)
+        as [c' [Hcj Hcjn]].
+      rewrite Hci, Hcj. simpl.
+      assert (Hci_b : conn_contains_bound A c i = true).
+      { unfold conn_of_bound in Hci. exact (proj2 (find_some _ _ Hci)). }
+      assert (Hcj_b : conn_contains_bound A c' (half_swap K i) = true).
+      { unfold conn_of_bound in Hcj. exact (proj2 (find_some _ _ Hcj)). }
+      assert (Hcanon : canon_conn A (sigma_conn A K c) = canon_conn A c').
+      { exact (canon_sigma_ci_eq_canon_cj A Ar r Hlabel Hvalid Hsym c c' Hcini Hcjn i Hci_b Hcj_b). }
+      assert (Hhp : handoff_port A c' = handoff_port A c).
+      { exact (handoff_port_canon_sigma A K c c' Hcanon). }
+      destruct (handoff_port A c) as [pr|].
+      * (* c a hand-off with port pr *)
+        rewrite Hhp. simpl. reflexivity.
+      * (* c not a hand-off *)
+        rewrite Hhp. simpl. reflexivity.
+    + (* e not a bound port: both None. *)
+      assert (Hnone : bound_pos_of K K a2 a1 e = None).
+      { exact (proj2 (bound_pos_of_swap_neq K a1 a2 Hneq e) Hbp). }
+      rewrite Hnone. simpl. reflexivity.
+Qed.
+
+(** Resolving a port to its ultimate external endpoint is orientation-
+    independent under a label-symmetric, valid, half-swap-symmetric interface:
+    the far endpoint is orientation-free, a port is a bound port in one order
+    iff in the other ([is_bound_port_sym]), the wire partner of a bound port is
+    the same in either order ([wire_partner_of_half_swap]), and the hand-off
+    resolution is the same in either order ([handoff_branch_half_swap]). *)
+Lemma resolve_wire_endpoint_ho_half_swap (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
+      (Hlabel : fst (ru_lhs r) = snd (ru_lhs r))
+      (Hvalid : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
+      (Hsym : conn_half_sym A Ar r)
+      (n : nat) (b : port_ref) :
+  resolve_wire_endpoint_ho A Ar N a1 a2 r n b = resolve_wire_endpoint_ho A Ar N a2 a1 r n b.
+Proof.
+  set (K := Ar (fst (ru_lhs r))).
+  assert (Haa : Ar (snd (ru_lhs r)) = K). { unfold K. rewrite Hlabel. reflexivity. }
+  assert (Hfa : Ar (fst (ru_lhs r)) = K). { unfold K. reflexivity. }
+  revert b.
+  induction n as [| n' IH].
+  - (* n = 0: both None. *)
+    intro b. simpl. reflexivity.
+  - (* n = S n' *)
+    intro b.
+    unfold resolve_wire_endpoint_ho. simpl.
+    rewrite Hfa.
+    destruct (far_endpoint A N b) as [e|].
+    + (* far endpoint e *)
+      (* Bridge the is_bound_port guards to the K K form (the hand-off branch
+         keeps [Ar (snd)] so it matches [handoff_branch]). *)
+      assert (Hbp_b : is_bound_port K (Ar (snd (ru_lhs r))) a1 a2 e = is_bound_port K K a1 a2 e).
+      { rewrite Haa. reflexivity. }
+      assert (Hbp2_b : is_bound_port K (Ar (snd (ru_lhs r))) a2 a1 e = is_bound_port K K a2 a1 e).
+      { rewrite Haa. reflexivity. }
+      rewrite Hbp_b, Hbp2_b.
+      destruct (is_bound_port K K a1 a2 e) eqn:Hbp.
+      * (* e a bound port *)
+        assert (Hbp2 : is_bound_port K K a2 a1 e = true).
+        { rewrite <- (is_bound_port_sym K a1 a2 e). exact Hbp. }
+        rewrite Hbp2. simpl.
+        destruct (wire_partner_of A Ar a1 a2 r e) as [e'|] eqn:Hwp.
+        ** (* wire partner e' *)
+           rewrite <- (wire_partner_of_half_swap A Ar a1 a2 r Hlabel Hvalid Hsym e).
+           rewrite Hwp. simpl.
+           exact (IH e').
+        ** (* no wire partner: hand-off branch *)
+           rewrite <- (wire_partner_of_half_swap A Ar a1 a2 r Hlabel Hvalid Hsym e).
+           rewrite Hwp. simpl.
+           exact (handoff_branch_half_swap A Ar N a1 a2 r Hlabel Hvalid Hsym e).
+      * (* e not a bound port: both Some e. *)
+        assert (Hbp2 : is_bound_port K K a2 a1 e = false).
+        { rewrite <- (is_bound_port_sym K a1 a2 e). exact Hbp. }
+        rewrite Hbp2. simpl. reflexivity.
+    + (* no far endpoint: both None *)
+      simpl. reflexivity.
+Qed.
