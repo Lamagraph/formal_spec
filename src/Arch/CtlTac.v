@@ -216,3 +216,48 @@ Require Import Stdlib.micromega.Lia.
         idtac "ctl_eu: path witness is content; leaving goal for the caller"
     | _ => fail 1 "ctl_eu: goal is not of the form 'exists f, path _ _ _ f /\\ exists n, _'"
     end.
+
+ (**************************************************************************)
+ (** ** The [ctl_auto] cascade driver *)
+
+  (** [ctl_auto] — the cascade driver (the entry point for CTL proof
+      automation). Structure: [repeat first [ … ]] — the residual cascade:
+      [assumption] / [lia] first (close goals already in context before any
+      skeleton work); then [ctl_simpl; first [ ctl_au | ctl_af | ctl_ag |
+      ctl_ax ]] — the **unfolded**-form skeletons, grouped so [ctl_simpl]
+      backtracks as a unit when the skeleton fails; [ctl_au] before [ctl_af]
+      before [ctl_ag] (most-specific-first: the [AU] shape [exists n, ?b1 /\
+      forall m, m < n -> ?b2] is a subset of the [AF] shape [exists n,
+      ?body], which is disjoint from the [AG] shape [forall n, ?body]; [ctl_ax]
+      is the [forall s', ?rel _ s' -> _] shape, disjoint from the path shapes);
+      then [ctl_eexists] — for an [exists n : nat, ?body] residual, try the
+      smallest witness [n = 0] (closes the trivial [AF]/[AU] residuals that
+      [eauto] alone cannot); then [(cbn; eauto with ctl_db)] /
+      [(eauto with ctl_db)] — the residual discharge (closes trivial residuals
+      like [s' = s'] / [True] and law-consequence residuals via the [ctl_db]
+      hints).
+      **Termination:** every branch either closes the goal, strictly reduces
+      the temporal structure (intros / unfold), or fails — no no-op branch
+      (the existential tactics are not in the cascade; their witnesses are
+      content the caller supplies), so the [repeat] cannot spin. *)
+  (** [ctl_eexists] — for an [exists n : nat, ?body] residual, try the
+      smallest witness [n = 0] and discharge the residual [?body[0/n]] via
+      [eauto with ctl_db]. This closes the trivial [AF]/[AU] residuals
+      ([exists n, True], [exists n, True /\ forall m, m < n -> True]) that
+      [eauto] alone cannot (it finds no witness for [n]). Backtracks (the
+      [eexists 0] is undone) if the residual is not closed, so the cascade
+      tries the next branch on the original goal. *)
+  Ltac ctl_eexists :=
+    match goal with
+    | |- exists n : nat, ?body => eexists 0; (cbn; eauto with ctl_db)
+    end.
+
+  Ltac ctl_auto :=
+    repeat first
+    [ assumption
+    | lia
+    | ctl_simpl; first [ ctl_au | ctl_af | ctl_ag | ctl_ax ]
+    | ctl_eexists
+    | (cbn; eauto with ctl_db)
+    | (eauto with ctl_db)
+    ].

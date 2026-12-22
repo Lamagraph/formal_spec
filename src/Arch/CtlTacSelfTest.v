@@ -115,4 +115,65 @@ Section CtlTacSelfTest.
     ctl_eu.
     exact H.
   Qed.
+
+  (**************************************************************************)
+  (** ** The [ctl_auto] cascade suite (S2) *)
+
+  (** The [ctl_auto] driver (S2) closes each of the universal-operator shapes
+      end-to-end (the [intros] skeleton + the trivial residual via [eauto]),
+      plus a law-consequence goal and an assumption-closed edge case. Each
+      statement is the same shape as the corresponding skeleton self-test
+      above, but is closed by [ctl_auto] alone. *)
+
+  (** [ctl_auto] on [AX State step (fun s' => s' = s') s]: the cascade runs
+      [ctl_ax] (intros skeleton), then [eauto] closes [s' = s']. Fully closed
+      by [ctl_auto]. *)
+  Lemma t_auto_ax : AX State step (fun s' => s' = s') s.
+  Proof.
+    ctl_auto.
+  Qed.
+
+  (** [ctl_auto] on [AG State step (fun s' => s' = s') s]: the cascade runs
+      [ctl_ag] (intros f Hpath n skeleton), then [eauto] closes [f n = f n].
+      Fully closed by [ctl_auto]. *)
+  Lemma t_auto_ag : AG State step (fun s' => s' = s') s.
+  Proof.
+    ctl_auto.
+  Qed.
+
+  (** [ctl_auto] on [AF State step (fun s' => True) s]: the cascade runs
+      [ctl_af] (intros f Hpath skeleton), then [eauto] closes [exists n,
+      True]. Fully closed by [ctl_auto]. *)
+  Lemma t_auto_af : AF State step (fun s' => True) s.
+  Proof.
+    ctl_auto.
+  Qed.
+
+  (** [ctl_auto] on [AU State step (fun s' => True) (fun s' => True) s]: the
+      cascade runs [ctl_au] (intros f Hpath skeleton), then [eauto] closes
+      [exists n, True /\ forall m, m < n -> True]. Fully closed by
+      [ctl_auto]. *)
+  Lemma t_auto_au : AU State step (fun s' => True) (fun s' => True) s.
+  Proof.
+    ctl_auto.
+  Qed.
+
+  (** [ctl_auto] on [AF State step P s] from [H : AG State step P s]: the
+      cascade runs [ctl_af] (intros f Hpath skeleton), leaving [exists n, P
+      (f n)]; [ctl_eexists] tries [n = 0], and [eauto with ctl_db] closes
+      [P (f 0)] by applying [H] (which gives [forall n, P (f n)]) at [n = 0].
+      Fully closed by [ctl_auto]. *)
+  Lemma t_auto_ag_impl_af (H : AG State step P s) : AF State step P s.
+  Proof.
+    ctl_auto.
+  Qed.
+
+  (** Edge case: [ctl_auto] on a goal already in the context — the
+      [assumption] branch (first in the [repeat]) closes it before any
+      skeleton work. Fully closed by [ctl_auto]. *)
+  Lemma t_edge_assumption (H : AX State step (fun s' => s' = s') s) :
+    AX State step (fun s' => s' = s') s.
+  Proof.
+    ctl_auto.
+  Qed.
 End CtlTacSelfTest.
