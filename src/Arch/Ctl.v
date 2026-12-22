@@ -32,11 +32,12 @@
  * [ψ s -> EU φ ψ s] are **not** valid here — see the law-set section).
  *
  * **Constructive.** The law set is **fully constructive** (no [classic] /
- * [Classical_Prop]): the universal-side dualities are full [<->] (their
- * backward direction is a constructive contradiction argument), while the
- * existential-side dualities are stated as **one-way implications** — the
- * reverse is not constructively valid (an unbounded existential is not
- * decidable). The one-way direction is the useful one ([EX φ] ⇒ [~ AX ~φ]).
+ * [Classical_Prop]): **all six dualities are stated as one-way
+ * implications** — the reverse ([<--]) is not constructively valid (it
+ * yields [~~ φ], not [φ]; an unbounded existential is not decidable, so
+ * [~ (forall s', step s s' -> ~ φ s')] does not constructively yield
+ * [exists s', step s s' /\ φ s']). The one-way direction is the useful one
+ * ([EX φ] ⇒ [~ AX ~φ]).
  *
  * **Layering.** [Ctl] sits in the **[Arch] layer**, beside [Ltl] (the
  * linear-time layer). It depends on **no** [Arch] component — it is a generic
@@ -56,7 +57,6 @@
  * is [CtlTac].
  *)
 
-Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
 
 Open Scope nat_scope.
@@ -126,189 +126,189 @@ Open Scope nat_scope.
     (**************************************************************************)
     (** ** CTL laws (concrete — discharged by path reasoning) *)
 
-     (**********************************************************************)
-     (** ** Duality *)
+    (**********************************************************************)
+    (** ** Duality *)
 
-     (** [AX φ -> ~ EX ~φ]: universal next implies the negation of existential
-         next-of-negation (the universal side of the next duality). One-way:
-         the reverse ([~ EX ~φ -> AX φ]) is not constructively valid (it yields
-         [~~ φ], not [φ]). *)
-     Lemma AX_EX_duality (φ : State -> Prop) (s : State) :
-       AX φ s -> ~ EX (fun s' => ~ φ s') s.
-     Proof.
-       intros H Hneg. destruct Hneg as [s' [Hstep Hnegφ]].
-       exact (Hnegφ (H s' Hstep)).
-     Qed.
+    (** [AX φ -> ~ EX ~φ]: universal next implies the negation of existential
+        next-of-negation (the universal side of the next duality). One-way:
+        the reverse ([~ EX ~φ -> AX φ]) is not constructively valid (it yields
+        [~~ φ], not [φ]). *)
+    Lemma AX_EX_duality (φ : State -> Prop) (s : State) :
+      AX φ s -> ~ EX (fun s' => ~ φ s') s.
+    Proof.
+      intros H Hneg. destruct Hneg as [s' [Hstep Hnegφ]].
+      exact (Hnegφ (H s' Hstep)).
+    Qed.
 
-     (** [EX φ -> ~ AX ~φ]: existential next implies the negation of universal
-         next-of-negation. One-way (the reverse is not constructively valid —
-         an unbounded existential is not decidable). *)
-     Lemma EX_AX_duality (φ : State -> Prop) (s : State) :
-       EX φ s -> ~ AX (fun s' => ~ φ s') s.
-     Proof.
-       intros H Hneg. destruct H as [s' [Hstep Hφ]].
-       exact (Hneg s' Hstep Hφ).
-     Qed.
+    (** [EX φ -> ~ AX ~φ]: existential next implies the negation of universal
+        next-of-negation. One-way (the reverse is not constructively valid —
+        an unbounded existential is not decidable). *)
+    Lemma EX_AX_duality (φ : State -> Prop) (s : State) :
+      EX φ s -> ~ AX (fun s' => ~ φ s') s.
+    Proof.
+      intros H Hneg. destruct H as [s' [Hstep Hφ]].
+      exact (Hneg s' Hstep Hφ).
+    Qed.
 
-     (** [AG φ -> ~ EF ~φ]: universal always implies the negation of
-         existential eventually-of-negation (the universal side of the
-         always/eventually duality). One-way (the reverse is not constructively
-         valid). *)
-     Lemma AG_EF_duality (φ : State -> Prop) (s : State) :
-       AG φ s -> ~ EF (fun s' => ~ φ s') s.
-     Proof.
-       intros H Hneg. destruct Hneg as [f [Hpath [n Hnegn]]].
-       exact (Hnegn (H f Hpath n)).
-     Qed.
+    (** [AG φ -> ~ EF ~φ]: universal always implies the negation of
+        existential eventually-of-negation (the universal side of the
+        always/eventually duality). One-way (the reverse is not constructively
+        valid). *)
+    Lemma AG_EF_duality (φ : State -> Prop) (s : State) :
+      AG φ s -> ~ EF (fun s' => ~ φ s') s.
+    Proof.
+      intros H Hneg. destruct Hneg as [f [Hpath [n Hnegn]]].
+      exact (Hnegn (H f Hpath n)).
+    Qed.
 
-     (** [EF φ -> ~ AG ~φ]: existential eventually implies the negation of
-         universal always-of-negation. One-way (the reverse is not
-         constructively valid). *)
-     Lemma EF_AG_duality (φ : State -> Prop) (s : State) :
-       EF φ s -> ~ AG (fun s' => ~ φ s') s.
-     Proof.
-       intros H Hneg. destruct H as [f [Hpath [n Hφn]]].
-       exact (Hneg f Hpath n Hφn).
-     Qed.
+    (** [EF φ -> ~ AG ~φ]: existential eventually implies the negation of
+        universal always-of-negation. One-way (the reverse is not
+        constructively valid). *)
+    Lemma EF_AG_duality (φ : State -> Prop) (s : State) :
+      EF φ s -> ~ AG (fun s' => ~ φ s') s.
+    Proof.
+      intros H Hneg. destruct H as [f [Hpath [n Hφn]]].
+      exact (Hneg f Hpath n Hφn).
+    Qed.
 
-     (** [AF φ -> ~ EG ~φ]: universal eventually implies the negation of
-         existential always-of-negation (the universal side of the
-         eventually/always duality). One-way (the reverse is not constructively
-         valid). *)
-     Lemma AF_EG_duality (φ : State -> Prop) (s : State) :
-       AF φ s -> ~ EG (fun s' => ~ φ s') s.
-     Proof.
-       intros H Hneg. destruct Hneg as [f [Hpath Hnegall]].
-       destruct (H f Hpath) as [n Hφn].
-       exact (Hnegall n Hφn).
-     Qed.
+    (** [AF φ -> ~ EG ~φ]: universal eventually implies the negation of
+        existential always-of-negation (the universal side of the
+        eventually/always duality). One-way (the reverse is not constructively
+        valid). *)
+    Lemma AF_EG_duality (φ : State -> Prop) (s : State) :
+      AF φ s -> ~ EG (fun s' => ~ φ s') s.
+    Proof.
+      intros H Hneg. destruct Hneg as [f [Hpath Hnegall]].
+      destruct (H f Hpath) as [n Hφn].
+      exact (Hnegall n Hφn).
+    Qed.
 
-     (** [EG φ -> ~ AF ~φ]: existential always implies the negation of
-         universal eventually-of-negation. One-way (the reverse is not
-         constructively valid). *)
-     Lemma EG_AF_duality (φ : State -> Prop) (s : State) :
-       EG φ s -> ~ AF (fun s' => ~ φ s') s.
-     Proof.
-       intros H Hneg. destruct H as [f [Hpath Hφall]].
-       destruct (Hneg f Hpath) as [n Hnegn].
-       exact (Hnegn (Hφall n)).
-     Qed.
+    (** [EG φ -> ~ AF ~φ]: existential always implies the negation of
+        universal eventually-of-negation. One-way (the reverse is not
+        constructively valid). *)
+    Lemma EG_AF_duality (φ : State -> Prop) (s : State) :
+      EG φ s -> ~ AF (fun s' => ~ φ s') s.
+    Proof.
+      intros H Hneg. destruct H as [f [Hpath Hφall]].
+      destruct (Hneg f Hpath) as [n Hnegn].
+      exact (Hnegn (Hφall n)).
+    Qed.
 
-     (**********************************************************************)
-     (** ** Distribution *)
+    (**********************************************************************)
+    (** ** Distribution *)
 
-     (** [AG (φ /\ ψ) <-> AG φ /\ AG ψ]: universal always distributes over
-         conjunction. *)
-     Lemma AG_conj (φ ψ : State -> Prop) (s : State) :
-       AG (fun s' => φ s' /\ ψ s') s <-> AG φ s /\ AG ψ s.
-     Proof.
-       split.
-       - intros H. split.
-         + intros f Hpath n. exact (proj1 (H f Hpath n)).
-         + intros f Hpath n. exact (proj2 (H f Hpath n)).
-       - intros [Hφ Hψ] f Hpath n. split.
-         + exact (Hφ f Hpath n).
-         + exact (Hψ f Hpath n).
-     Qed.
+    (** [AG (φ /\ ψ) <-> AG φ /\ AG ψ]: universal always distributes over
+        conjunction. *)
+    Lemma AG_conj (φ ψ : State -> Prop) (s : State) :
+      AG (fun s' => φ s' /\ ψ s') s <-> AG φ s /\ AG ψ s.
+    Proof.
+      split.
+      - intros H. split.
+        + intros f Hpath n. exact (proj1 (H f Hpath n)).
+        + intros f Hpath n. exact (proj2 (H f Hpath n)).
+      - intros [Hφ Hψ] f Hpath n. split.
+        + exact (Hφ f Hpath n).
+        + exact (Hψ f Hpath n).
+    Qed.
 
-     (** [AX (φ /\ ψ) <-> AX φ /\ AX ψ]: universal next distributes over
-         conjunction. *)
-     Lemma AX_conj (φ ψ : State -> Prop) (s : State) :
-       AX (fun s' => φ s' /\ ψ s') s <-> AX φ s /\ AX ψ s.
-     Proof.
-       split.
-       - intros H. split.
-         + intros s' Hstep. exact (proj1 (H s' Hstep)).
-         + intros s' Hstep. exact (proj2 (H s' Hstep)).
-       - intros [Hφ Hψ] s' Hstep. split.
-         + exact (Hφ s' Hstep).
-         + exact (Hψ s' Hstep).
-     Qed.
+    (** [AX (φ /\ ψ) <-> AX φ /\ AX ψ]: universal next distributes over
+        conjunction. *)
+    Lemma AX_conj (φ ψ : State -> Prop) (s : State) :
+      AX (fun s' => φ s' /\ ψ s') s <-> AX φ s /\ AX ψ s.
+    Proof.
+      split.
+      - intros H. split.
+        + intros s' Hstep. exact (proj1 (H s' Hstep)).
+        + intros s' Hstep. exact (proj2 (H s' Hstep)).
+      - intros [Hφ Hψ] s' Hstep. split.
+        + exact (Hφ s' Hstep).
+        + exact (Hψ s' Hstep).
+    Qed.
 
-     (** [EF (φ \/ ψ) <-> EF φ \/ EF ψ]: existential eventually distributes
-         over disjunction. *)
-     Lemma EF_disj (φ ψ : State -> Prop) (s : State) :
-       EF (fun s' => φ s' \/ ψ s') s <-> EF φ s \/ EF ψ s.
-     Proof.
-       split.
-       - intros H. destruct H as [f [Hpath [n Hdisj]]].
-         destruct Hdisj as [Hφn|Hψn].
-         + left. exists f. split. exact Hpath. exists n. exact Hφn.
-         + right. exists f. split. exact Hpath. exists n. exact Hψn.
-       - intros H.
-         destruct H as [Hef|Hef].
-         + destruct Hef as [f [Hpath [n Hn]]].
-           exists f. split. exact Hpath. exists n. left. exact Hn.
-         + destruct Hef as [f [Hpath [n Hn]]].
-           exists f. split. exact Hpath. exists n. right. exact Hn.
-     Qed.
+    (** [EF (φ \/ ψ) <-> EF φ \/ EF ψ]: existential eventually distributes
+        over disjunction. *)
+    Lemma EF_disj (φ ψ : State -> Prop) (s : State) :
+      EF (fun s' => φ s' \/ ψ s') s <-> EF φ s \/ EF ψ s.
+    Proof.
+      split.
+      - intros H. destruct H as [f [Hpath [n Hdisj]]].
+        destruct Hdisj as [Hφn|Hψn].
+        + left. exists f. split. exact Hpath. exists n. exact Hφn.
+        + right. exists f. split. exact Hpath. exists n. exact Hψn.
+      - intros H.
+        destruct H as [Hef|Hef].
+        + destruct Hef as [f [Hpath [n Hn]]].
+          exists f. split. exact Hpath. exists n. left. exact Hn.
+        + destruct Hef as [f [Hpath [n Hn]]].
+          exists f. split. exact Hpath. exists n. right. exact Hn.
+    Qed.
 
-     (** [EX (φ \/ ψ) <-> EX φ \/ EX ψ]: existential next distributes over
-         disjunction. *)
-     Lemma EX_disj (φ ψ : State -> Prop) (s : State) :
-       EX (fun s' => φ s' \/ ψ s') s <-> EX φ s \/ EX ψ s.
-     Proof.
-       split.
-       - intros H. destruct H as [s' [Hstep Hdisj]].
-         destruct Hdisj as [Hφ|Hψ].
-         + left. exists s'. split. exact Hstep. exact Hφ.
-         + right. exists s'. split. exact Hstep. exact Hψ.
-       - intros H.
-         destruct H as [Hex|Hex].
-         + destruct Hex as [s' [Hstep Hs']].
-           exists s'. split. exact Hstep. left. exact Hs'.
-         + destruct Hex as [s' [Hstep Hs']].
-           exists s'. split. exact Hstep. right. exact Hs'.
-     Qed.
+    (** [EX (φ \/ ψ) <-> EX φ \/ EX ψ]: existential next distributes over
+        disjunction. *)
+    Lemma EX_disj (φ ψ : State -> Prop) (s : State) :
+      EX (fun s' => φ s' \/ ψ s') s <-> EX φ s \/ EX ψ s.
+    Proof.
+      split.
+      - intros H. destruct H as [s' [Hstep Hdisj]].
+        destruct Hdisj as [Hφ|Hψ].
+        + left. exists s'. split. exact Hstep. exact Hφ.
+        + right. exists s'. split. exact Hstep. exact Hψ.
+      - intros H.
+        destruct H as [Hex|Hex].
+        + destruct Hex as [s' [Hstep Hs']].
+          exists s'. split. exact Hstep. left. exact Hs'.
+        + destruct Hex as [s' [Hstep Hs']].
+          exists s'. split. exact Hstep. right. exact Hs'.
+    Qed.
 
-     (**********************************************************************)
-     (** ** Implications *)
+    (**********************************************************************)
+    (** ** Implications *)
 
-     (** [AG φ -> AF φ]: if [φ] holds at every position of every path, it
-         holds at some position (position 0) of every path. *)
-     Lemma AG_impl_AF (φ : State -> Prop) (s : State) :
-       AG φ s -> AF φ s.
-     Proof.
-       intros H f Hpath. exists 0. exact (H f Hpath 0).
-     Qed.
+    (** [AG φ -> AF φ]: if [φ] holds at every position of every path, it
+        holds at some position (position 0) of every path. *)
+    Lemma AG_impl_AF (φ : State -> Prop) (s : State) :
+      AG φ s -> AF φ s.
+    Proof.
+      intros H f Hpath. exists 0. exact (H f Hpath 0).
+    Qed.
 
-     (** [φ s -> AF φ]: if [φ] holds now, it holds eventually (at position 0)
-         on every path. *)
-     Lemma AF_now (φ : State -> Prop) (s : State) :
-       φ s -> AF φ s.
-     Proof.
-       intros Hφ f Hpath. exists 0. rewrite (proj1 Hpath). exact Hφ.
-     Qed.
+    (** [φ s -> AF φ]: if [φ] holds now, it holds eventually (at position 0)
+        on every path. *)
+    Lemma AF_now (φ : State -> Prop) (s : State) :
+      φ s -> AF φ s.
+    Proof.
+      intros Hφ f Hpath. exists 0. rewrite (proj1 Hpath). exact Hφ.
+    Qed.
 
-     (**********************************************************************)
-     (** ** Until *)
+    (**********************************************************************)
+    (** ** Until *)
 
-     (** [AU φ ψ -> AF ψ]: the universal until implies universal eventually of
-         the second operand. *)
-     Lemma AU_impl_AF (φ ψ : State -> Prop) (s : State) :
-       AU φ ψ s -> AF ψ s.
-     Proof.
-       intros H f Hpath. destruct (H f Hpath) as [n [Hψn _]]. exists n. exact Hψn.
-     Qed.
+    (** [AU φ ψ -> AF ψ]: the universal until implies universal eventually of
+        the second operand. *)
+    Lemma AU_impl_AF (φ ψ : State -> Prop) (s : State) :
+      AU φ ψ s -> AF ψ s.
+    Proof.
+      intros H f Hpath. destruct (H f Hpath) as [n [Hψn _]]. exists n. exact Hψn.
+    Qed.
 
-     (** [ψ s -> AU φ ψ]: if [ψ] holds now, the universal until is satisfied
-         immediately (witness [n = 0]; the [φ]-range [m < 0] is vacuous). *)
-     Lemma AU_now (φ ψ : State -> Prop) (s : State) :
-       ψ s -> AU φ ψ s.
-     Proof.
-       intros Hψ f Hpath. exists 0. split.
-       - rewrite (proj1 Hpath). exact Hψ.
-       - intros m Hm. exfalso. lia.
-     Qed.
+    (** [ψ s -> AU φ ψ]: if [ψ] holds now, the universal until is satisfied
+        immediately (witness [n = 0]; the [φ]-range [m < 0] is vacuous). *)
+    Lemma AU_now (φ ψ : State -> Prop) (s : State) :
+      ψ s -> AU φ ψ s.
+    Proof.
+      intros Hψ f Hpath. exists 0. split.
+      - rewrite (proj1 Hpath). exact Hψ.
+      - intros m Hm. exfalso. lia.
+    Qed.
 
-     (** [EU φ ψ -> EF ψ]: the existential until implies existential eventually
-         of the second operand. *)
-     Lemma EU_impl_EF (φ ψ : State -> Prop) (s : State) :
-       EU φ ψ s -> EF ψ s.
-     Proof.
-       intros H. destruct H as [f [Hpath [n [Hψn _]]]].
-       exists f. split. exact Hpath. exists n. exact Hψn.
-     Qed.
+    (** [EU φ ψ -> EF ψ]: the existential until implies existential eventually
+        of the second operand. *)
+    Lemma EU_impl_EF (φ ψ : State -> Prop) (s : State) :
+      EU φ ψ s -> EF ψ s.
+    Proof.
+      intros H. destruct H as [f [Hpath [n [Hψn _]]]].
+      exists f. split. exact Hpath. exists n. exact Hψn.
+    Qed.
   End CtlCore.
 
  (**************************************************************************)
