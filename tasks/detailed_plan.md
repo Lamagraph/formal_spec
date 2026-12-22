@@ -265,7 +265,7 @@ rationale, the termination argument — mirror `ltl_auto`'s comment).
   temporal structure (intros / unfold), or fails — no no-op branch (the `*_try`
   variants `fail 1`, not `idtac`).
 
-### S3: docs + full quality gate
+### S3: docs + full quality gate [done — gate PASS: dune build + rocqchk + dune build @doc all green; no code changes needed]
 
 **Code:** none (polish only — fix any rocqdoc gaps surfaced by the doc build).
 
