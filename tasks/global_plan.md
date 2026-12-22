@@ -107,6 +107,29 @@ sequential). #55 creates `Protocol.v` (new). #56 creates `ComputeUnit.v`
 guardrail proofs, split from #57). #58 is scheduled separately (different
 layer; after or in parallel with the Arch series).
 
+## Phase 4 — LTL spec surface (#77, #79, #80)
+
+The concrete LTL layer (#77) makes LTL the specification language for the
+co-processor's single-trace temporal properties (safety, bounded liveness,
+response). Phase 4 builds the proof automation on top of it (#79) and then
+migrates the spec surface to it (#80).
+
+| ID | Issue | Description |
+|----|-------|-------------|
+| L1 | #77 | Concrete LTL layer over the `Rtl` waveform model: operators + laws (`Ltl.v`) + compute-unit application (`LtlCu.v`). *(done on `feature/77-ltl-layer`; merge gated on S6a)* |
+| L2 | #79 | LTL proof-automation layer: `ltl_auto` driver + skeleton tactics (`ltl_always`/`ltl_balways`/`ltl_beven`/`ltl_buntil`/`ltl_leadsto`) + `ltl_simpl` + the `ltl_db` hint database (`LtlTac.v`); validated by rewriting the three `LtlCu` laws to use the tactics. |
+| L3 | #80 | LTL as the main frame: full migration of the co-processor's temporal properties (~45–47 lemmas: top laws, per-phase, CU-level trajectory facts, sub-component `*_traj_*` lemmas, B5 statements) to their definitionally-equal LTL forms; applies `ltl_auto`; measures the proof-line reduction. |
+
+**Dependencies.** #77 → #79 → #80 (strict chain; each branch cuts from the
+previous). All three are gated on S6a (`baa6f23`) landing on `dev` first
+(same gate as #78).
+
+**Conflicts.** #79 touches `Ltl.v` (law completion + notation scope) and
+creates `LtlTac.v` + `LtlTacSelfTest.v`; #80 touches `MakeComputeUnit.v`,
+`Infra.v`, `LtlCu.v` (statement migration). The only shared file is `LtlCu.v`
+(#79 rewrites its three proofs; #80 re-states its laws) — hence the strict
+order.
+
 ## Dependencies
 
 ```
@@ -190,8 +213,14 @@ see the Phase 2 amendment), merge to `dev` after each:
     `one_step_soundness` + `ComputeUnitSig`).
 18. **T5 (#58)** — INet math-model cleanup (wires unified, no isolated
     nodes). *(scheduled separately; different layer.)*
+19. **L1 (#77)** — concrete LTL layer. *(done on `feature/77-ltl-layer`;
+    merge gated on S6a)*
+20. **L2 (#79)** — LTL proof-automation layer (`LtlTac.v`).
+21. **L3 (#80)** — LTL as the main frame (full migration).
 
 (Group A first, then Group B; within each group, dependency order. This
 minimizes context switching and keeps each task's prerequisites on `dev`. The
 Phase 2 hubs slot in after B3 — before B4 — without rework. Phase 3 slots in
-after the part signatures — before B4/B5, which consume the composed unit.)
+after the part signatures — before B4/B5, which consume the composed unit.
+Phase 4 is a strict chain (#77 → #79 → #80), each gated on the previous
+merging, and all gated on S6a.)

@@ -1,243 +1,374 @@
-# Detailed Plan — Task #77: Concrete LTL layer over the Rtl waveform model
+# Detailed Plan — Task #79: LTL proof-automation layer
 
 ## Context
 
-Task #77 promotes the concrete LTL (Linear Temporal Logic) layer — validated by a
-proof-of-concept over the compute unit — to a first-class module of the
-specification. The layer is a clean, low-cost **specification language** for the
-RTL-like model's **temporal properties** (safety, bounded liveness, response),
-with the existing rank/invariant machinery as the discharge mechanism.
+Task #79 introduces the proof-automation mechanics that make the concrete LTL
+layer (#77) pay for itself in proof effort, not just statement readability.
+The model is total, deterministic, discrete-time (`step : t -> t` over a
+`nat` timeline), so LTL goals have a fixed *shape* that is pure bookkeeping,
+separable from the *content*:
 
-The PoC (the foundation this plan lands and extends) re-expressed three
-compute-unit properties in LTL and proved them by delegation:
+1. **Skeleton automation (the big win).** A skeleton tactic recognizes a
+   temporal goal shape, emits the mechanical skeleton (induction / intros /
+   case split), and leaves **first-order residuals** (no temporal operators)
+   that the existing machinery discharges.
+2. **Equational automation.** `ltl_simpl` normalizes goals via the `Ltl` law
+   set (the core step is `cbn` — unfolding the operators to their core forms).
+3. **Residual delegation + hint database.** `ltl_db` (created in `LtlTac.v`,
+   seeded with the `Ltl` laws; consumers register their own lemmas) feeds a
+   residual cascade (`assumption` → `lia` → `eauto using ltl_db`).
+4. **`ltl_auto` driver.** One entry point: normalize → skeleton rules →
+   residual cascade.
 
-| Property | LTL form | Operator |
-|---|---|---|
-| `unit_progress` | `BEven (global_cycle_bound s) (fun k => completed_reduction s (tr s k))` | bounded ◇ (liveness) |
-| `inv_preservation` | `Always (fun k => exists N, rep_inv (tr s k) N)` | □ (safety) |
-| `ctl_alloc12_range` | `phase (tr s 0) = CtlAlloc1 -> BAlways n (fun k => phase (tr s k) <> CtlReduce) -> BAlways n (fun k => phase (tr s k) = CtlAlloc1 \/ phase (tr s k) = CtlAlloc2)` | bounded □ (safety, complex) |
+**Honest limits (out of scope):** not a decision procedure / model checker
+(bounded model checking via extraction is a future task); not a substitute
+for the content (the `BEven` witness — which cycle, why the bound holds — is
+the rank/progress engineering, untouched); weakest for unbounded liveness
+(`Eventually`), which needs well-foundedness/rank, not a local rule.
 
-**Why a concrete LTL (and not the external libraries).** An investigation of
-`jwiegley/coq-cds4ltl` (an abstract axiomatic LTL logic) and `vellvm/ticl` (a
-structural program logic over free monads with effects/choice) found both
-mismatched: the former manipulates LTL *formulas* in the abstract (no connection
-to a concrete `step : t -> t`), the latter targets *programs with
-effects/nondeterminism/nontermination* (heavier than a total deterministic
-transition system). A lightweight **concrete** LTL layer over the existing `Rtl`
-waveform model (`sig A := nat -> A`) is the right vehicle: the semantics is the
-model, so the standard LTL lemmas are trivial inductions, and the operators
-double as a spec language. No new external dependencies.
+**Ordering decision (user, recorded per P2):** this task develops **before**
+the migration task (#80). The automation is self-validating without the
+migration: `LtlCu.v` already carries three real LTL goals with real proofs;
+each skeleton tactic is validated by rewriting one of those proofs to use it.
+The migration (#80) is where the automation scales to the ~45 migrated goals.
 
-**Base / dependency.** This branch (`feature/77-ltl-layer`) is based on
-`baa6f23` (the tip of `feature/65-s6a`), **not** on `dev`. The LTL application
-(`LtlCu`) depends on the in-progress S6a ComputeUnit structure
-(`MakeComputeUnit` / `Infra` / `Core`). **Merge to `dev` is gated on the S6a
-work landing first.** The `Ltl.v` layer itself (S1, S2) depends only on `Rtl` +
-`Util` and is independent of S6a.
+**Branch:** `feature/79-ltl-automation`, cut from `feature/77-ltl-layer`
+(merge chain: S6a → #77 → #79 → #80).
 
-## Locked design decisions
+## Grounded signatures (live codebase, verified against the branch tip)
 
-- **D1 — Concrete, not axiomatic.** The LTL operators are defined concretely
-  over `Rtl.sig (Prop)` (predicates over the `nat` timeline); their laws are
-  discharged by plain induction / case analysis on `nat`. No abstract axiomatic
-  system (contrast coq-cds4ltl).
-- **D2 — Bounded fragment emphasized.** Hardware liveness is cycle-bounded, so
-  the bounded operators (`BAlways`, `BEven`, `BUntil`, `LeadsTo`) are first-class
-  alongside the unbounded ones.
-- **D3 — Qualified `Rtl.sig`.** The waveform type is written `Rtl.sig`
-  (qualified) throughout `Ltl.v`, because the unqualified name `sig` is shadowed
-  by the standard-library sigma type `Corelib.Init.Specif.sig` in modules with a
-  broad import closure (the PoC hit this clash in `LtlPoC.v` immediately).
-  Qualifying keeps the layer robust to its consumers' imports.
-- **D4 — Layering.** `Ltl` sits in the Arch layer directly above `Rtl` + `Util`;
-  it depends on **no** Arch component above `Rtl`. It is a generic temporal layer
-  over any `Rtl.sig t` trace. The compute-unit application (`LtlCu`) depends on
-  `Ltl` + `MakeComputeUnit`.
-- **D5 — Delegation, not re-proof.** The re-expressed laws are **definitionally
-  equivalent** to the existing `MakeComputeUnit` / `Infra` lemmas (since
-  `tr s k = iter step k s` and `phase (tr s k) = cu_ctl (iter step k s)`), so
-  their proofs are direct delegations — no new hard lemmas.
+`Ltl.v` (272 lines) — operators (all over `Rtl.sig Prop` unless noted):
+
+```
+Definition trace (t : Type) : Type := Rtl.sig t.
+Definition trace_of_step (t : Type) (step : t -> t) (s : t) : trace t := fun k => iter step k s.
+Definition Next (φ : Rtl.sig Prop) : Rtl.sig Prop := fun k => φ (S k).
+Definition Always (φ : Rtl.sig Prop) : Prop := forall k, φ k.
+Definition Eventually (φ : Rtl.sig Prop) : Prop := exists k, φ k.
+Definition BAlways (n : nat) (φ : Rtl.sig Prop) : Prop := forall k, k <= n -> φ k.
+Definition BEven (n : nat) (φ : Rtl.sig Prop) : Prop := exists k, k <= n /\ φ k.
+Definition Until (φ ψ : Rtl.sig Prop) : Rtl.sig Prop :=
+  fun k => exists j, k <= j /\ ψ j /\ forall i, k <= i < j -> φ i.
+Definition BUntil (n : nat) (φ ψ : Rtl.sig Prop) : Rtl.sig Prop :=
+  fun k => exists j, k <= j <= k + n /\ ψ j /\ forall i, k <= i < j -> φ i.
+Definition LeadsTo (n : nat) (φ ψ : Rtl.sig Prop) : Prop :=
+  forall k, φ k -> exists j, k <= j <= k + n /\ ψ j.
+```
+
+Existing laws (15 — **extend, do not redefine**): `BEven_0`,
+`BEven_S_split`, `BAlways_BEven_duality`, `Always_BAlways`, `BAlways_Always`,
+`BAlways_conj`, `BAlways_S`, `BAlways_weaken`, `BEven_monotone`,
+`LeadsTo_trans`, `Next_Always`, `Always_Next`, `Until_now`, `Until_step`,
+`LeadsTo_refl`.
+
+`LtlCu.v` (functor `MakeLtlCu` over the same part Sigs as `MakeComputeUnit`;
+`CU := MakeComputeUnit …`; `tr s := trace_of_step CU.t CU.Inf.step s`;
+`phase s := CU.Inf.Ctrl.cu_ctl s`):
+
+```
+Lemma tr_S (s : CU.t) (k : nat) : tr s (S k) = CU.Inf.step (tr s k).
+  (* proved by cbn + CU.Inf.iter_comm *)
+
+Lemma ltl_inv_preservation (s : CU.t) (N0 : Net reducer_cfg.A) :
+  CU.rep_inv s N0 ->
+  Always (fun k => exists (N : Net reducer_cfg.A), CU.rep_inv (tr s k) N).
+  (* current proof: 12 lines — intro k; induction k; base exists N0;
+     step destruct IH + pose proof (CU.Inf.inv_preservation …) + rewrite (tr_S s k) *)
+
+Lemma ltl_unit_progress (s : CU.t) :
+  CU.well_configured s -> CU.has_reducible_pair s ->
+  BEven (CU.global_cycle_bound s) (fun k => CU.completed_reduction s (tr s k)).
+  (* current proof: cbn. exact (CU.unit_progress s Hwc Hred). — definitional delegation *)
+
+Lemma ltl_alloc12_range (s : CU.t) (n : nat) :
+  phase (tr s 0) = CtlAlloc1 ->
+  BAlways n (fun k => phase (tr s k) <> CtlReduce) ->
+  BAlways n (fun k => phase (tr s k) = CtlAlloc1 \/ phase (tr s k) = CtlAlloc2).
+  (* current proof: intros Hstart Hnoreduce k Hk. exact (CU.ctl_alloc12_range …). — definitional delegation *)
+```
+
+The delegated-to lemmas (the hint-DB candidates for S4):
+
+```
+CU.unit_progress (s : t) :
+  well_configured s -> has_reducible_pair s ->
+  exists n, n <= global_cycle_bound s /\ completed_reduction s (iter Inf.step n s).
+
+CU.Inf.inv_preservation (s : t) (N : Net reducer_cfg.A) :
+  rep_inv s N -> exists (N' : Net reducer_cfg.A), rep_inv (step s) N'.
+
+CU.ctl_alloc12_range (s : t) (n : nat) :
+  Inf.Ctrl.cu_ctl s = CtlAlloc1 ->
+  (forall k, k <= n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) <> CtlReduce) ->
+  forall k, k <= n ->
+    Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc1 \/
+    Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc2.
+```
+
+Supporting facts:
+
+```
+Util.iter {A : Type} (f : A -> A) (n : nat) (a : A) : A :=
+  match n with | O => a | S n' => iter f n' (f a) end.
+  (* PREPEND form: iter f (S k) s = iter f k (f s) — NOT f (iter f k s).
+     Hence tr s (S k) = iter step k (step s), and the equality with
+     step (tr s k) is iter_comm, not definitional. *)
+
+Tactics.iter_comm {A : Type} (g : A -> A) (k : nat) (a : A) :
+  iter g k (g a) = g (iter g k a).
+```
+
+## Design decisions (recorded before implementation, P2)
+
+- **D1 — Module placement.** New `src/Arch/LtlTac.v` (tactics only — no new
+  hard proofs; the laws it searches over are already proved in `Ltl.v`).
+  Sits directly on `Ltl.v`; consumers `Require Import` it. No dune change
+  needed (the `src/Arch/dune` theory auto-discovers `.v` files).
+- **D2 — Skeleton/residual separation.** Each skeleton tactic recognizes a
+  temporal goal shape (post-`cbn`), emits the mechanical skeleton, and leaves
+  first-order residuals. A tactic that does not recognize the shape **fails
+  with a message** — it never silently does nothing.
+- **D3 — Hint-DB contract.** `Create Hint Database ltl_db` in `LtlTac.v`,
+  seeded with the `Ltl` laws. Consumers register their own lemmas (S4:
+  `LtlCu.v` registers `CU.unit_progress`, `CU.ctl_alloc12_range`,
+  `CU.Inf.inv_preservation`, `tr_S`). `ltl_auto`'s cascade uses
+  `eauto using ltl_db`. Layering is respected: `LtlTac` knows nothing about
+  the compute unit.
+- **D4 — Cascade order.** `repeat first [ assumption | lia | ltl_always_try |
+  ltl_balways_try | ltl_leadsto_try | ltl_buntil_try | (cbn; eauto using
+  ltl_db) | (eauto using ltl_db) ]`. The bare-`eauto` branch comes **after**
+  the `cbn`-first branch: the definitional-delegation case (goals 2/3 in
+  S4) needs `cbn` before `eauto` can unify with the registered lemma, while
+  the trace-step case (goal 1's induction step) needs the `tr_S` equality
+  hint to match the *un-cbn'd* `tr s (S k)` (after `cbn` it becomes
+  `iter step k (step s)`, which `tr_S`'s LHS no longer matches).
+  **Hypothesis to verify in S1/S3:** `eauto` uses `Resolve` equality hints
+  for rewriting. If it does not → D6 fallback.
+- **D5 — Self-tests.** New `src/Arch/LtlTacSelfTest.v` (P5: one self-test
+  module per tactics module, the `TacticsSelfTest.v` pattern). Negative
+  behavior (a tactic fails on a non-matching shape) is verified
+  interactively during development, not committed as a test (Coq has no
+  "assert this tactic fails" idiom).
+- **D6 — Fallback if D4 fails.** `ltl_always` gains an optional step-law
+  argument (the call site passes `tr_S s` as a template the tactic applies
+  in the step goal after the induction), or the step residual is emitted
+  with the trace-step rewrite pre-applied when the goal matches the trace
+  shape. Decided in S1/S3 based on the interactive evidence; recorded in the
+  commit message.
+- **D7 — Notation.** Dedicated `ltl_scope` in `Ltl.v`. The notations do not
+  involve `sig`, so they are robust to consumers' import closures (the
+  `Rtl.sig` shadowing lesson from #77 applies to the *operators*, which stay
+  qualified).
+- **D8 — `docs/design.md` untouched.** Its target-layout tree is
+  intentionally coarse (it predates most of the current `Arch/` tree); #77
+  set the precedent of carrying the LTL layering in the module headers. The
+  `LtlTac.v` header states its place in the layout.
 
 ## Subtasks
 
-Each subtask is an atomic increment that compiles under `dune build` (zero
-`Admitted`/`Abort`). Order respects the dependency chain. The PoC files
-(`src/Arch/Ltl.v`, `src/Arch/LtlPoC.v`) are currently **uncommitted** in the
-worktree; S1 lands them.
+### S0: `Ltl.v` — notation layer + law completion
 
-### S1 — Land the PoC foundation (Ltl.v + LtlPoC.v) `[done]` 62f10b2
-
-**Code:** Commit the two PoC files as-is: `src/Arch/Ltl.v` (the operator + law
-layer: `trace`, `trace_of_step`, `Next`/`Always`/`Eventually`/`BAlways`/`BEven`/
-`Until`/`BUntil`/`LeadsTo` + 11 laws) and `src/Arch/LtlPoC.v` (the functor
-`MakeLtlPoC` over the same 19 part-Sig params as `MakeComputeUnit`, with `tr`,
-`tr_S`, `phase`, `phase_sig`, `ltl_inv_preservation`, `ltl_unit_progress`,
-`ltl_alloc12_range`). No content changes — this subtask lands the validated PoC.
-
-**Tests:** All 11 `Ltl.v` laws and the 4 `LtlPoC.v` lemmas are already proved
-(PoC, verified via rocq-mcp). Confirm `dune build` + `dune build @doc` green.
-
-**Docs:** Both files already carry rocqdoc module headers + per-item comments
-(PoC). Confirm `dune build @doc` renders without error.
+**Code:** `src/Arch/Ltl.v` — add `ltl_scope` + the 8 notations; add 3 laws
+(`BUntil_S`, `Always_conj`, `BEven_at`).
+**Tests:** the 3 new law proofs check under `dune build` (a checked proof is
+the verification). Notation smoke-tests land in S1's self-test module (S0
+compiles standalone with the notations unused).
+**Docs:** rocqdoc comment on each new law (statement + role in the
+automation); a rocqdoc block introducing the notation scope; module-header
+update (mention the scope + the completed law set).
 
 **Spec:**
-- `git add src/Arch/Ltl.v src/Arch/LtlPoC.v` and commit
-  `feat(77-S1): land the concrete Ltl layer + compute-unit PoC`.
-- Pre-commit: confirm `dune build` exit 0 and `dune build @doc` exit 0.
-- This clears the uncommitted PoC work (bounded-uncommitted-work rule).
+- Notations (dedicated scope `ltl_scope`, delimiter `ltls`):
+  - `Notation "□ φ" := (Always φ) : ltl_scope.` (level 80)
+  - `Notation "◇ φ" := (Eventually φ) : ltl_scope.` (level 80)
+  - `Notation "◯ φ" := (Next φ) : ltl_scope.` (level 80)
+  - `Notation "□≤ n φ" := (BAlways n φ) : ltl_scope.` (level 80)
+  - `Notation "◇≤ n φ" := (BEven n φ) : ltl_scope.` (level 80)
+  - `Notation "φ U ψ" := (Until φ ψ) : ltl_scope.` (level 90, right)
+  - `Notation "φ U≤ n ψ" := (BUntil n φ ψ) : ltl_scope.` (level 90, right)
+  - `Notation "φ →≤ n ψ" := (LeadsTo n φ ψ) : ltl_scope.` (level 95, right)
+  Levels/associativity are a starting point — verify interactively that the
+  notations parse in the forms the self-tests use (e.g. `□≤ n (fun k => …)`).
+- Laws (all constructive, over `Rtl.sig Prop`):
+  - `Lemma BUntil_S (n : nat) (φ ψ : Rtl.sig Prop) (k : nat) :
+      BUntil (S n) φ ψ k <-> ψ k \/ (φ k /\ BUntil n φ ψ (S k)).`
+    The until-decomposition — the skeleton law for `ltl_buntil`. Proof
+    sketch: forward — destruct the witness `j`; case `j = k` (then `ψ k`)
+    vs `j > k` (then `φ k` and the witness `j - 1` gives
+    `BUntil n φ ψ (S k)`); backward — case analysis on the disjunction
+    (mirror of `BEven_S_split` / `BAlways_S`).
+  - `Lemma Always_conj (φ ψ : Rtl.sig Prop) :
+      Always (fun k => φ k /\ ψ k) <-> Always φ /\ Always ψ.`
+  - `Lemma BEven_at (n : nat) (φ : Rtl.sig Prop) : φ n -> BEven n φ.`
+- **Reuse:** the existing 15 laws (listed above) — extend, do not redefine.
 
-### S2 — Extend the Ltl law set (induction-friendly laws) `[done]` 3378ef2
+### S1: `LtlTac.v` — module skeleton + `ltl_db` + `ltl_simpl` + `ltl_always` + `ltl_balways`
 
-**Code:** Add four laws to `src/Arch/Ltl.v` (after `BAlways_conj`), each with a
-rocqdoc comment. All four are **verified** (rocq-mcp, this planning session):
-
-1. `BAlways_S (n : nat) (φ : Rtl.sig Prop) : BAlways (S n) φ <-> BAlways n φ /\ φ (S n)`
-   — bounded-always splits into "within `n`" or "exactly at `S n`".
-2. `BAlways_weaken (n m : nat) (φ : Rtl.sig Prop) : n <= m -> BAlways m φ -> BAlways n φ`
-   — bounded-always weakens under a smaller bound.
-3. `BEven_monotone (n m : nat) (φ : Rtl.sig Prop) : n <= m -> BEven n φ -> BEven m φ`
-   — bounded-eventually strengthens under a larger bound.
-4. `LeadsTo_trans (n m : nat) (φ ψ χ : Rtl.sig Prop) : LeadsTo n φ ψ -> LeadsTo m ψ χ -> LeadsTo (n + m) φ χ`
-   — bounded leads-to is transitive (the response-composition law).
-
-**Verified proofs** (use these exactly — see Design Notes for the Stdlib quirks
-that shaped them):
-
-```coq
-Lemma BAlways_S (n : nat) (φ : Rtl.sig Prop) :
-  BAlways (S n) φ <-> BAlways n φ /\ φ (S n).
-Proof.
-  split.
-  - intros H. split.
-    + intros k Hk. apply H. lia.
-    + apply H. lia.
-  - intros [Hn HSn] k Hk.
-    destruct (Nat.leb k n) eqn:Hleb.
-    + apply Hn. apply (Nat.leb_le k n). exact Hleb.
-    + assert (Hnot : ~(k <= n)). {
-        intro Hkn.
-        apply Compare_dec.leb_correct in Hkn.
-        rewrite Hkn in Hleb.
-        discriminate Hleb.
-      }
-      assert (Heq : k = S n). { lia. }
-      subst k. exact HSn.
-Qed.
-
-Lemma BAlways_weaken (n m : nat) (φ : Rtl.sig Prop) :
-  n <= m -> BAlways m φ -> BAlways n φ.
-Proof.
-  intros Hnm H k Hk. apply H. lia.
-Qed.
-
-Lemma BEven_monotone (n m : nat) (φ : Rtl.sig Prop) :
-  n <= m -> BEven n φ -> BEven m φ.
-Proof.
-  intros Hnm [k [Hk Hφ]]. exists k. split. lia. exact Hφ.
-Qed.
-
-Lemma LeadsTo_trans (n m : nat) (φ ψ χ : Rtl.sig Prop) :
-  LeadsTo n φ ψ -> LeadsTo m ψ χ -> LeadsTo (n + m) φ χ.
-Proof.
-  intros H1 H2 k Hφk.
-  destruct (H1 k Hφk) as [j1 [[Hk_j1 Hj1_kn] Hψ_j1]].
-  destruct (H2 j1 Hψ_j1) as [j2 [[Hj1_j2 Hj2_j1m] Hχ_j2]].
-  exists j2. split.
-  - split. lia. lia.
-  - exact Hχ_j2.
-Qed.
-```
-
-**Tests:** The four proofs above (verified). Confirm `dune build` green.
-
-**Docs:** rocqdoc comment on each new law (one line: the statement + its use).
+**Code:** new `src/Arch/LtlTac.v`; new `src/Arch/LtlTacSelfTest.v`.
+**Tests:** self-tests `t_ltl_simpl`, `t_ltl_always`, `t_ltl_balways`
+(synthetic trace setup below); **verify the D4 hypothesis interactively**
+(`rocq_start` at the synthetic `Always` goal; try the cascade with a
+registered equality hint) before committing the cascade design.
+**Docs:** `LtlTac.v` module header (single responsibility, place in the
+layout per D8, the D2–D4 design decisions); rocqdoc on each tactic
+(recognition condition, residuals produced, failure behavior).
 
 **Spec:**
-- Add the four lemmas to `src/Arch/Ltl.v` (after `BAlways_conj`, before
-  `Next_Always`), using the verified proofs above.
-- `Ltl.v` already `Require Import`s `Stdlib.Arith.PeanoNat` +
-  `Stdlib.micromega.Lia`; `Nat.leb_le` / `Compare_dec.leb_correct` are in
-  `Stdlib.Arith.PeanoNat` (no new import needed — confirm with `Locate`).
-- Commit `feat(77-S2): extend the Ltl law set (induction-friendly laws)`.
+- `Require Import LamaGraph.Arch.Ltl.` (qualified — import-closure
+  robustness, #77 lesson).
+- `Create Hint Database ltl_db.` + seed with all 18 laws (the existing 15 +
+  S0's 3): `Hint Resolve BEven_0 BEven_S_split BAlways_BEven_duality
+  Always_BAlways BAlways_Always BAlways_conj BAlways_S BAlways_weaken
+  BEven_monotone LeadsTo_trans Next_Always Always_Next Until_now Until_step
+  LeadsTo_refl BUntil_S Always_conj BEven_at : ltl_db.`
+- `ltl_simpl` — normalize the goal: `cbn` (unfolds the LTL operators to
+  their core forms: `Always` → `forall k, …`, `BAlways` → `forall k, k <= n
+  -> …`, `BEven` → `exists k, k <= n /\ …`, `BUntil`/`LeadsTo` → their core
+  forms). Contract: after `ltl_simpl`, the goal's temporal structure is
+  visible to the skeleton recognizers.
+- `ltl_always` — recognition (post-`cbn`): `|- forall k, ?φ k`, and **not**
+  the `BAlways` shape (`forall k, k <= n -> _` must not match — the body of
+  a `BAlways` goal is an implication, not an application of `?φ` to `k`).
+  Skeleton: `intro k. induction k as [| k IH].` Residuals: `?φ 0` and
+  `?φ k -> ?φ (S k)`. Fails with a message on a non-matching shape.
+- `ltl_balways` — recognition (post-`cbn`): `|- forall k, k <= ?n -> ?φ k`.
+  Skeleton: `intros k Hk. cbn.` Residual: `?φ k` with `Hk : k <= n`. Fails
+  with a message on a non-matching shape.
+- Self-test setup (`LtlTacSelfTest.v`):
+  ```
+  Section LtlTacSelfTest.
+    Variable (t : Type) (step : t -> t) (s : t).
+    Definition tr (k : nat) : t := iter step k s.
+    Variable (P : t -> Prop).
+    Hypothesis H0 : P s.
+    Hypothesis Hpres : forall x, P x -> P (step x).
+  ```
+  (imports: `LamaGraph.Arch.LtlTac`, `LamaGraph.Arch.Util` for `iter`,
+  `LamaGraph.Arch.Tactics` for `iter_comm`.)
+  - `t_ltl_always : Always (fun k => P (tr k))` — proof: `ltl_always.` then
+    base `exact H0`; step `intros x H. … rewrite (iter_comm _ step k s).
+    exact (Hpres x H).` (the step residual is `P (tr k) -> P (tr (S k))`;
+    `tr (S k)` cbn-reduces to `iter step k (step s)`, which `iter_comm`
+    rewrites to `step (iter step k s)` = `step (tr k)` — the exact tactic
+    sequence is verified interactively).
+  - `t_ltl_balways : BAlways 3 (fun k => P (tr k) -> P (tr k))` (or a
+    `lia`-closable residual) — proof: `ltl_balways. …`.
+  - `t_ltl_simpl` — a goal where `cbn` exposes the structure (e.g.
+    `Always (fun k => k = k)` → `ltl_simpl. intros k. reflexivity.`).
+- **Reuse:** the `Tactics.v` `Tactic Notation` bridge style + the
+  `TacticsSelfTest.v` self-test pattern (both from #68/#78); `iter_comm`
+  from `Tactics.v`.
 
-### S3 — Rename LtlPoC → LtlCu + clean up the header `[done]` 73130ae (+95ee9a6 import cleanup)
+### S2: `LtlTac.v` — `ltl_beven` + `ltl_buntil` + `ltl_leadsto`
 
-**Code:** Rename `src/Arch/LtlPoC.v` → `src/Arch/LtlCu.v` (`git mv`), rename the
-module `MakeLtlPoC` → `MakeLtlCu`, and rewrite the module header to drop the
-"proof-of-concept / spike" framing in favor of a stable module header (per the
-`add-theory` skill): single responsibility (the compute unit's temporal laws as
-LTL, discharged by delegation), place in the `docs/design.md` layout (top of the
-compute-unit stack, above `Ltl` + `MakeComputeUnit`), and the D1–D5 design
-decisions that apply to it. Update the internal cross-references (`LtlPoC` →
-`LtlCu`) in the header and any comments.
-
-**Tests:** No proof changes — the 4 lemmas (`tr_S`, `ltl_inv_preservation`,
-`ltl_unit_progress`, `ltl_alloc12_range`) are unchanged. Confirm `dune build` +
-`dune build @doc` green.
-
-**Docs:** The rewritten module header (rocqdoc). Confirm `dune build @doc`
-renders without error and no stale `LtlPoC` references remain
-(`grep -rn LtlPoC src/` must be empty).
+**Code:** extend `src/Arch/LtlTac.v`; extend `src/Arch/LtlTacSelfTest.v`.
+**Tests:** self-tests `t_ltl_beven`, `t_ltl_buntil`, `t_ltl_leadsto`
+(synthetic).
+**Docs:** rocqdoc on each tactic (recognition, residuals, failure behavior).
 
 **Spec:**
-- `git mv src/Arch/LtlPoC.v src/Arch/LtlCu.v`.
-- Rename `Module MakeLtlPoC` → `Module MakeLtlCu` and the matching `End
-  MakeLtlPoC.` → `End MakeLtlCu.`.
-- Rewrite the header comment block (lines 1–24 of the current `LtlPoC.v`):
-  replace the PoC/spike framing with a stable module header. Keep the
-  layering + scope content, re-framed as the module's standing responsibility.
-- Commit `feat(77-S3): rename LtlPoC to LtlCu (stable module name)`.
+- `ltl_beven` — recognition (post-`cbn`): `|- exists k, k <= ?n /\ ?φ k`.
+  Ordered residual attempts: (1) `assumption`; (2) **monotonicity** — a
+  context hypothesis `H` of the (cbn'd) form `exists k', k' <= n' /\ ?φ k'`
+  with `n' <= n` provable by `lia` → `eapply BEven_monotone; [ lia | exact
+  H ]`; (3) **witness** — a context hypothesis `H : ?φ w` → `eexists w;
+  split; [ lia | exact H ]`. If none apply, leave the goal unchanged (the
+  witness is content — the caller supplies it). The exact Ltac
+  context-matching is developed interactively; the contract is the ordered
+  attempts.
+- `ltl_buntil` — recognition (post-`cbn`, at a specific `k`): `|- exists j,
+  ?k <= j <= ?k + ?n /\ ?ψ j /\ forall i, ?k <= i < j -> ?φ i`. Skeleton
+  via `BUntil_S` (for `n = S n'`): case split into goal 1 `?ψ k` (immediate)
+  and goal 2 `?φ k /\ BUntil n' ?φ ?ψ (S k)` (deferred). For `n = 0`: the
+  goal cbn/lia-reduces to `?ψ k`.
+- `ltl_leadsto` — recognition (post-`cbn`): `|- forall k, ?φ k -> exists j,
+  ?k <= j <= ?k + ?n /\ ?ψ j`. Skeleton: `intros k Hφk. cbn.` Residual:
+  `exists j, k <= j <= k + n /\ ?ψ j` with `Hφk : ?φ k`.
+- Self-tests: synthetic goals per tactic — e.g. `t_ltl_buntil`:
+  `BUntil 2 P Q k` from `Q k` (immediate branch, `Until_now`) and from
+  `P k /\ BUntil 1 P Q (S k)` (deferred branch); `t_ltl_leadsto`:
+  `LeadsTo 3 P Q` from `LeadsTo_refl` or a context hypothesis.
 
-## Design Notes (discovered during planning)
+### S3: `LtlTac.v` — the `ltl_auto` driver + synthetic suite
 
-### B5 LTL statements are blocked on the status refinement
+**Code:** extend `src/Arch/LtlTac.v` (`ltl_auto`); extend
+`src/Arch/LtlTacSelfTest.v` (the suite).
+**Tests:** the synthetic suite — one goal per shape (`Always`, `BAlways`,
+`BEven`, `BUntil`, `LeadsTo`) closed by `ltl_auto` + a residual discharge;
+edge cases: bound 0, a goal already closed by `assumption`, a `BEven`
+needing monotonicity.
+**Docs:** rocqdoc on `ltl_auto` (contract: what it does, what it leaves,
+the termination argument).
 
-The deferred B5 properties (#21) that are most LTL-native — **status-stability /
-terminal-absorption** (property 7: the status cell has the form
-`in_progress^k · T^ω`) and **empty-stack-on-success** (property 5) — **cannot be
-meaningfully stated-and-proved in this tree yet**:
+**Spec:**
+- `ltl_auto := ltl_simpl; repeat first [ assumption | lia | ltl_always_try |
+  ltl_balways_try | ltl_leadsto_try | ltl_buntil_try | (cbn; eauto using
+  ltl_db) | (eauto using ltl_db) ].` Each `*_try` is a non-failing
+  shape-guarded variant of the corresponding skeleton (`match goal with
+  <shape> => <skeleton> | _ => fail`).
+- Termination: each skeleton step strictly reduces the temporal structure
+  (`Always`/`BAlways`/`LeadsTo` → first-order; `BUntil (S n)` → `BUntil n`
+  or first-order); the `eauto`/`cbn` branches either close the goal or fail
+  (no no-op branch, so `repeat` cannot spin).
+- **Verify (hypotheses):** (a) `eauto using ltl_db` uses `Resolve` equality
+  hints for rewriting (the D4 trace-step case); (b) `eauto` closes `exists`
+  goals by scanning the context for witnesses. If (a) fails → apply the D6
+  fallback and record it.
 
-- The `cu_status` type (`ComputeUnit.v`) has all five constructors
-  (`CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRule`), but the `status`
-  projection (`Core.v`, line 102) is a **placeholder** that only ever returns
-  `CuIdle` or `CuReducing`. The terminal statuses are unreachable, so any LTL
-  property of the form "if `status = CuSucceeded` then …" is **vacuously true**
-  in the current model — proving it now has no value.
-- `ap_height` (the active-pairs stack height, `Memory.v`) exists but is a field
-  of the `Memory` record; extracting it from the composite state `t`
-  (`Ctrl.cu_state`) requires a projection chain not yet exposed.
+### S4: Validation on real goals — rewrite the three `LtlCu` laws
 
-**Remaining work (lands with #21 / the status-refinement task):** once the
-terminal statuses are reachable via a real `status` projection and `ap_height`
-is exposed from `t`, state `status_stability` and `success_stack_empty` in LTL
-(as `Always` / `Until` properties over the `status` waveform) and prove them.
-The `Ltl` layer is ready to express them; this task deliberately does not fake
-vacuous proofs.
+**Code:** `src/Arch/LtlCu.v` — register the CU lemmas in `ltl_db`; rewrite
+the three proofs to use the tactics.
+**Tests:** `dune build` + `rocqchk` on `LtlCu`; measure the proof-line delta
+(record it in the commit message).
+**Docs:** `LtlCu.v` header update (the laws are now discharged via the
+`LtlTac` layer — the delegation pattern is unchanged, the bookkeeping is
+automated).
 
-### Stdlib quirks (Rocq 9.3) that shaped the S2 proofs
+**Spec:**
+- Registration (in `MakeLtlCu`, after `tr_S`):
+  `Hint Resolve CU.unit_progress CU.ctl_alloc12_range CU.Inf.inv_preservation
+  tr_S : ltl_db.`
+- `ltl_inv_preservation` — target proof (if the D4 hypothesis holds,
+  `ltl_auto` closes it outright; otherwise the explicit skeleton):
+  ```
+  Proof.
+    intro Hrep.
+    ltl_always.
+    - exists N0. exact Hrep.
+    - intros [N H].
+      rewrite (tr_S s k).
+      exact (CU.Inf.inv_preservation (tr s k) N H).
+  Qed.
+  ```
+  (12 lines → 8: the induction + `destruct IH` + `pose proof` bookkeeping is
+  gone.)
+- `ltl_unit_progress` — target: `Proof. intros Hwc Hred. ltl_auto. Qed.`
+  (cascade: `cbn` → the goal is definitionally `CU.unit_progress`'s
+  conclusion → `eauto using ltl_db` applies it.)
+- `ltl_alloc12_range` — target: `Proof. intros Hstart Hnoreduce. ltl_auto.
+  Qed.` (cascade: `cbn` → `BAlways` skeleton → the residual is closed by
+  `eauto` via `CU.ctl_alloc12_range`.)
+- If `ltl_auto` fails on a real goal: keep the explicit skeleton form for
+  that goal, record the failure in a `## Design Notes` section below, and do
+  not block the task (the per-goal fallback is the design, D2/D6).
 
-Field notes from grounding the S2 law proofs — these cost real iteration and
-will recur for any bounded-LTL proof in this tree:
+### S5: Docs + full quality gate
 
-- **`Nat.leb` returns `bool`, not `nat`.** `Nat.leb k n : bool` (written
-  `k <=? n`). Comparing it to a `nat` literal (`Nat.leb k n = 1`) is ill-typed
-  ("The term 1 has type nat while it is expected to have type bool"). The spec
-  lemmas are `Nat.leb_le : (n <=? m) = true <-> n <= m` and
-  `Compare_dec.leb_correct : n <= m -> (n <=? m) = true` (there is **no**
-  `Nat.leb_correct` and **no** `Nat.le_S_n` in this Stdlib).
-- **`lia` cannot prove disjunctions of the form `k <= n \/ k = S n`.** It fails
-  with the misleading error "The term S n has type nat while it is expected to
-  have type Prop". Workaround: case-split on the **bool** `Nat.leb k n`
-  (`destruct (Nat.leb k n) eqn:Hleb`) and let `lia` prove only simple
-  (in)equalities in each branch.
-- **`lia` does not auto-use the bool `Nat.leb` spec.** Feed it explicitly:
-  true-branch via `apply (Nat.leb_le k n). exact Hleb.`; false-branch by
-  deriving `~(k <= n)` via contradiction (`intro Hkn. apply
-  Compare_dec.leb_correct in Hkn. rewrite Hkn in Hleb. discriminate Hleb.`) and
-  then `lia` proves the resulting equality.
-- **Chained comparison desugaring.** `k <= j <= k + n` is `(k <= j /\ j <= k +
-  n)`, so destructing `exists j, k <= j <= k + n /\ ψ j` needs the nested
-  pattern `[j [[Hlo Hhi] Hψ]]` (a flat `[j [Hlo [Hhi Hψ]]]` fails with
-  "Unable to find an instance for the variable k").
-- **`omega` is not available** in this Stdlib (the import
-  `Stdlib.micromega.Omega` does not resolve); use `lia`.
+**Code:** none (doc fixes only if the gate finds any).
+**Tests:** `dune build` + `rocqchk` (all modules) + `dune build @doc` — all
+green (the `quality-gates` skill).
+**Docs:** final pass on the `LtlTac.v` header (the design narrative:
+skeleton/residual separation, the hint-DB contract, the cascade order, the
+honest limits); documentation-completeness checklist (every new public item
+has a contract comment; `dune build @doc` renders).
+
+**Spec:**
+- Run the quality gate; fix every failure until PASS.
+- Record the total proof-line delta for the three `LtlCu` laws (the S4
+  measurement) in the commit message.
+- The commit carries a standalone `Closes #79`.
+
+## Design Notes (discovered during implementation)
+
+(empty — populated if a subtask hits a limitation)
