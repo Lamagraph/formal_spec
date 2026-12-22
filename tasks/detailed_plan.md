@@ -666,7 +666,7 @@ unification limitation is recorded in the Design Notes as a follow-up.
   fallback, but the hybrid is strictly better (it runs the cascade, so a future
   cascade fix would automatically close it).
 
-### S5: Docs + full quality gate
+### S5: Docs + full quality gate [done] (e16ccc5)
 
 **Code:** none (doc fixes only if the gate finds any).
 **Tests:** `dune build` + `rocqchk` (all modules) + `dune build @doc` — all
