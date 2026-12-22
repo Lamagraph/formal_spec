@@ -161,6 +161,38 @@ Module Type NetSig.
       (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d),
       is_active_pair (splice N a b r) c d.
 
+   (* Splicing at ([a],[b]) removes ([a],[b]): every active pair of the result
+      is disjoint from ([a],[b]). The splice deletes the fired agents and adds
+      only fresh ones, so no surviving active pair touches ([a],[b]). This is
+      the single law that lets the parallel-moves transport / step-slide verify
+      their disjointness side-conditions. Lifted from the concrete fact that
+      [raw_splice] deletes the fired agents. *)
+   Axiom splice_kills_pair :
+     forall (N : Net) (a b c d : id) (r : Rule)
+       (Hwf : well_formed N)
+       (Hap : is_active_pair N a b)
+       (Hf : fires N a b r),
+       is_active_pair (splice N a b r) c d ->
+       c <> a /\ c <> b /\ d <> a /\ d <> b.
+
+   (* Killing is stable under splicing: if no active pair of [N] touches
+      ([a],[b]) (i.e. ([a],[b]) is absent from [N]) and ([c],[d]) is an active
+      pair of [N], then splicing ([c],[d]) leaves ([a],[b]) absent: no active
+      pair of the result touches ([a],[b]). The splice removes ([c],[d]) and
+      adds only fresh agents, neither of which reintroduces ([a],[b]). This is
+      what lets the parallel-moves transport verify its disjointness
+      side-conditions by induction on the mark. *)
+   Axiom splice_preserves_killing :
+     forall (N : Net) (a b c d : id) (s : Rule)
+       (Hwf : well_formed N)
+       (Hnotab : forall (e f : id), is_active_pair N e f ->
+                 e <> a /\ e <> b /\ f <> a /\ f <> b)
+       (Hap_cd : is_active_pair N c d)
+       (Hf_cd : fires N c d s),
+       forall (e f : id),
+         is_active_pair (splice N c d s) e f ->
+         e <> a /\ e <> b /\ f <> a /\ f <> b.
+
   (* Splicing a rule that [fires] at ([a], [b]) on a well-formed net yields a
      well-formed net. Uses [fires] (which bundles the concrete rule-structure
      and orientation premises). Lifted from
@@ -235,6 +267,24 @@ Module Type NetSig.
     forall (N1 N2 M : Net),
       net_iso N1 N2 -> step N1 M -> step N2 M.
 
+  (* Splicing is compatible with isomorphism of the SOURCE net: splicing [N1]
+     at ([a],[b]) with [r] is isomorphic to splicing the isomorphic net [N2]
+     at the images of ([a],[b]) under the iso, with [r]. This is the
+     single-splice analogue of [step_commuting]; it is what lets the pairwise
+     [step_commuting] be composed into the set-sized commutation ("one step
+     commutes with the simultaneous firing of a set of disjoint pairs, up to
+     renaming") that the parallel-moves confluence argument drives on. Without
+     it, chaining pairwise commutations is impossible: each pairwise move
+     changes the base net, and relating splices at the two base nets requires
+     sliding an iso past a further splice — exactly this law. Lifted from
+     [LamaGraph.INet.Rewrite.raw_splice_iso_compat]. *)
+  Axiom splice_iso_compat :
+    forall (N1 N2 : Net) (Hiso : net_iso N1 N2) (a b : id) (r : Rule)
+      (Hwf : well_formed N1)
+      (Hap : is_active_pair N1 a b),
+      net_iso (splice N1 a b r)
+              (splice N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r).
+
   (* [net_iso] is an equivalence on well-formed nets: reflexive, symmetric
      (the source must be well-formed), and transitive. Lifted from
      [LamaGraph.INet.NetIso.net_iso_reflexive / net_iso_symmetric /
@@ -252,6 +302,24 @@ Module Type NetSig.
      build isomorphisms on. *)
   Axiom net_iso_pres_wf :
     forall (N1 N2 : Net), net_iso N1 N2 -> well_formed N1 -> well_formed N2.
+  (* [net_iso] preserves active pairs: the images of an active pair of [N1]
+     form an active pair of [N2]. Needed by the parallel-moves transport
+     (carrying a marked move across an iso renames its fired pairs). Lifted
+     from [LamaGraph.INet.NetIso.net_iso_pres_active_pair]. *)
+  Axiom net_iso_pres_active_pair :
+    forall (N1 N2 : Net) (Hiso : net_iso N1 N2) (a b : id),
+      is_active_pair N1 a b ->
+      is_active_pair N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b).
+  (* [net_iso] preserves firing: a rule that fires at ([a],[b]) in [N1] fires
+     at their images in [N2] (the agents' labels are carried across the iso,
+     and the rule is a function of the labels). Companion of
+     [net_iso_pres_active_pair]; the instance derives it from the label
+     preservation of the iso plus the definition of [fires]. *)
+  Axiom net_iso_pres_fires :
+    forall (N1 N2 : Net) (Hiso : net_iso N1 N2) (a b : id) (r : Rule),
+      fires N1 a b r ->
+      fires N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r.
+
 
   (* Determinism: the rule fired at a physical pair (in either orientation) is
      unique. If two rules fire at ([a],[b]) and ([c],[d]) and the two pairs are
