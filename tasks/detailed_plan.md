@@ -384,7 +384,7 @@ ordering rationale, the termination argument — mirror `ctl_auto`'s comment).
   to) — without it the `pX` residual stays in the `Ltl.Next …` form and the
   cascade can't close `t_auto_ax`.
 
-### S3: docs + full quality gate
+### S3: docs + full quality gate [done — gate PASS: dune build + rocqchk + dune build @doc all green; no code changes needed; CtlStar.* left unlisted in docs/design.md for consistency with Ltl.v/Ctl.v]
 
 **Code:** none (polish only — fix any rocqdoc gaps surfaced by the doc build).
 
