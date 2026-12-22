@@ -282,7 +282,7 @@ statement + a one-line "why it holds / why the excluded laws don't").
   operators + `lift` by name (see the Notation section for the parse
   constraint). The section threads `(State) (step) (s)`.
 
-### S1: `CtlStarTac.v` skeleton tactics + `CtlStarTacSelfTest.v` skeleton suite
+### S1: `CtlStarTac.v` skeleton tactics + `CtlStarTacSelfTest.v` skeleton suite [done — 22b6da7]
 
 **Code:**
 - New file `src/Arch/CtlStarTac.v`: rocqdoc header (mirror `CtlTac.v`'s — the
