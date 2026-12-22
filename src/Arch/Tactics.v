@@ -11,13 +11,18 @@
   [ComputeUnitProto], [Channel]) — task #68. Stdlib + [LamaGraph.Arch.Util]
   only; layering-correct (required BY the hot modules, never the reverse).
 
-  The three shipped tactics (usable in proofs via their notations):
+  The four shipped tactics (usable in proofs via their notations):
   - [reduce_def c]         — unfold the constant [c] in the conclusion and simplify.
   - [decide_eqb a b H]     — assert [H : Nat.eqb a b = true] (for convertible [a b]).
   - [pair_proj_eq h Hf Hs] — from [h : (a, b) = (c, d)], add [Hf : a = c] and
                              [Hs : b = d] as fresh hypotheses.
+  - [wc_close s1 p1 … pN]  — close ONE open conjunct by [assumption], then each
+                             preservation fact ([rewrite pi; assumption]), then
+                             [unfold s1] + retry. Drive it over all conjuncts with
+                             [all: wc_close s1 p1 … pN] after [wc_reestablish]
+                             (task #78; see the focus-semantics note below).
 
-  [pq_unfold] (the fourth candidate) is not shipped: targeting a single
+  [pq_unfold] (the fifth candidate) is not shipped: targeting a single
   [S k] occurrence of a [PQ] trajectory requires [Std.change] with a
   [pattern], which is an opaque primitive type not constructible from a
   [constr] in the raw Ltac2 API. See docs/rocq-cheatsheet.md §(e).
@@ -146,6 +151,73 @@ Lemma iter_comm {A : Type} (g : A -> A) (k : nat) (a : A) :
 Proof.
   revert a. induction k; intros a; cbn; auto.
 Qed.
+
+(* ------------------------------------------------------------------ *)
+(* wc_close s1 p1 … pN : close ONE open conjunct by [assumption],     *)
+(* then each preservation fact ([rewrite pi; assumption]), then       *)
+(* [unfold s1] + retry. Factors the per-conjunct boilerplate of the   *)
+(* [well_configured] re-establishments in [MakeComputeUnit] (task     *)
+(* #78). The [unfold s1] fallback handles the sub-family where the    *)
+(* preservation fact is stated with the [iter step n s] LHS and the   *)
+(* goal's [part s1] must first be unfolded to match.                  *)
+(*                                                                    *)
+(* Rocq 9.3 focus semantics (why the call site is two lines):         *)
+(* [wc_close] closes a SINGLE goal. It must be driven over every open *)
+(* conjunct by the [all:] selector at the proof-script level:         *)
+(*                                                                    *)
+(*     wc_reestablish s1 Hctl.  all: wc_close s1 p1 … pN.           *)
+(*                                                                    *)
+(* No compound tactical ([repeat], [do], [;], or a [Ltac] definition)*)
+(* can close multiple goals in Rocq 9.3: once a sub-tactic closes the*)
+(* focused goal, the focus is dropped and the next sub-tactic has no *)
+(* goal to act on (focus advances only at proof-script command       *)
+(* boundaries). [all:] is a toplevel selector, so it cannot appear   *)
+(* inside a [Tactic Notation] body — hence the two-line form.        *)
+(*                                                                    *)
+(* Why separate [constr] facts (not a [constr_list] or a Coq list):  *)
+(* a [constr_list] element cannot be used in [rewrite]/[exact] in    *)
+(* Rocq 9.3 ("Must evaluate to a closed term"); a proper Coq list    *)
+(* requires homogeneous types, but the facts are heterogeneous       *)
+(* equalities. Separate [constr] arguments (overloaded notations)    *)
+(* sidestep both.                                                    *)
+(* ------------------------------------------------------------------ *)
+(* wc_close_N s1 p1 … pN : the per-goal closer for N facts, built    *)
+(* recursively — [wc_close_N] extends [wc_close_(N-1)] with [pN].    *)
+Ltac wc_close_0 s1 := assumption.
+Ltac wc_close_1 s1 p1 :=
+  first [ wc_close_0 s1
+        | rewrite p1; assumption
+        | unfold s1; first [ wc_close_0 s1 | rewrite p1; assumption ] ].
+Ltac wc_close_2 s1 p1 p2 :=
+  first [ wc_close_1 s1 p1
+        | rewrite p2; assumption
+        | unfold s1; first [ wc_close_1 s1 p1 | rewrite p2; assumption ] ].
+Ltac wc_close_3 s1 p1 p2 p3 :=
+  first [ wc_close_2 s1 p1 p2
+        | rewrite p3; assumption
+        | unfold s1; first [ wc_close_2 s1 p1 p2 | rewrite p3; assumption ] ].
+Ltac wc_close_4 s1 p1 p2 p3 p4 :=
+  first [ wc_close_3 s1 p1 p2 p3
+        | rewrite p4; assumption
+        | unfold s1; first [ wc_close_3 s1 p1 p2 p3 | rewrite p4; assumption ] ].
+Ltac wc_close_5 s1 p1 p2 p3 p4 p5 :=
+  first [ wc_close_4 s1 p1 p2 p3 p4
+        | rewrite p5; assumption
+        | unfold s1; first [ wc_close_4 s1 p1 p2 p3 p4 | rewrite p5; assumption ] ].
+Ltac wc_close_6 s1 p1 p2 p3 p4 p5 p6 :=
+  first [ wc_close_5 s1 p1 p2 p3 p4 p5
+        | rewrite p6; assumption
+        | unfold s1; first [ wc_close_5 s1 p1 p2 p3 p4 p5 | rewrite p6; assumption ] ].
+
+(* Overloaded notations: [wc_close s1 p1 … pN] for N = 0..6 facts.
+   Drive it with [all:] (see the focus-semantics note above). *)
+Tactic Notation "wc_close" ident(s1) := wc_close_0 s1.
+Tactic Notation "wc_close" ident(s1) constr(p1) := wc_close_1 s1 p1.
+Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) := wc_close_2 s1 p1 p2.
+Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) := wc_close_3 s1 p1 p2 p3.
+Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4) := wc_close_4 s1 p1 p2 p3 p4.
+Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4) constr(p5) := wc_close_5 s1 p1 p2 p3 p4 p5.
+Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4) constr(p5) constr(p6) := wc_close_6 s1 p1 p2 p3 p4 p5 p6.
 
 (* NOTE: the self-tests live in [TacticsSelfTest.v] (a separate module).
    A [Tactic Notation] whose body invokes an [ltac2:(…)] quotation is not

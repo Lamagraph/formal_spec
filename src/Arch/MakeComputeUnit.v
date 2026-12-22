@@ -48,6 +48,7 @@ Require Import Stdlib.Logic.Classical_Prop.
 Require Import LamaGraph.Basics.
 Require Import ClockDomain.
 Require Import Util.
+Require Import LamaGraph.Arch.Tactics.
 Require Import LamaGraph.Arch.Agent.
 Require Import Allocator.
 Require Import ActivePairsStorage.
@@ -119,6 +120,30 @@ Open Scope bool_scope.
    Definition rep_inv (s : t) (N : Net reducer_cfg.A) : Prop := Inf.Core.rep_inv s N.
    Definition iter_S := Inf.iter_S.
    Definition iter_comm := Inf.iter_comm.
+
+   (* [wc_reestablish s1 Hctl] : BEGIN the re-establishment of
+       [well_configured s1] by unfolding the predicate, specializing to the
+       next phase via [Hctl] (the [cu_ctl s1 = <next phase>] fact),
+       simplifying, and splitting the conjunction into its conjunct goals.
+       [well_configured] is a MATCH on [cu_ctl s1], so the rewrite targets
+       the match scrutinee: if [Hctl] is stated with the [s1] set-binding
+       LHS it matches directly; if it is stated with the UNFOLDED LHS
+       (e.g. [cu_ctl (Inf.step s)]), the [unfold s1] fallback rewrites the
+       scrutinee first (the conjuncts then come out in unfolded form, which
+       [wc_close]'s own [unfold s1] fallback also copes with).
+       It leaves the conjuncts OPEN; the caller closes them with
+       [all: wc_close s1 pres] (from [Tactics]) using the preservation facts
+       [pres] asserted/posed beforehand. The two-line form
+       [wc_reestablish s1 Hctl. all: wc_close s1 pres.] is REQUIRED: Rocq 9.3
+       drops the focus after a sub-tactic closes a goal, so no single compound
+       tactic can both split and close all conjuncts (see the note on
+       [wc_close] in [Tactics]). Factors the mechanical [well_configured]
+       re-establishment boilerplate (task #78). *)
+   Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
+     unfold well_configured, Inf.Core.well_configured;
+     first [ rewrite Hctl | unfold s1; rewrite Hctl ];
+     simpl;
+     repeat split.
 
   (** [phase_next p] is the **successor** of phase [p] in the cyclic
       controller order [CtlIdle -> CtlGet -> CtlPrepare -> CtlAlloc1 ->
@@ -827,29 +852,13 @@ Open Scope bool_scope.
     set (s1 := iter Inf.step n1 s).
     assert (Hctl_s1 : Inf.Ctrl.cu_ctl s1 = CtlFree1).
     { exact Hctl1. }
-    (* Carry-through: well_configured s1 (at the CtlFree1 entry). *)
+    (* Carry-through: well_configured s1 (at the CtlFree1 entry). The
+    allocator is not driven during CtlApply (cu_drive only steps the
+    processor), so cu_alloc s1 = cu_alloc s. *)
+    assert (Halloc_unchanged : Inf.Ctrl.cu_alloc s1 = Inf.Ctrl.cu_alloc s).
+    { exact (apply_alloc_invariant_lt s n1 Hctl Hstay). }
     assert (Hwc_s1 : well_configured s1).
-    {
-      unfold well_configured, Inf.Core.well_configured.
-      rewrite Hctl_s1.
-      simpl.
-      (* The allocator is not driven during CtlApply (cu_drive only steps
-          the processor). So cu_alloc s1 = cu_alloc s. *)
-      assert (Halloc_unchanged : Inf.Ctrl.cu_alloc s1 = Inf.Ctrl.cu_alloc s).
-      { exact (apply_alloc_invariant_lt s n1 Hctl Hstay). }
-      repeat split.
-      - (* PA.Rp.in_flight (cu_alloc s1) = false. *)
-        rewrite Halloc_unchanged.
-        exact Hpa.
-      - (* PF.Rp.in_flight (cu_alloc s1) = false. *)
-        rewrite Halloc_unchanged.
-        exact Hpf.
-      - (* PF.Rp.in_flight (PF.Rp.step (cu_alloc s1) None) = false. *)
-        rewrite Halloc_unchanged.
-        exact Hpf2.
-      - (* cu_proto s1 = PLFree (init_free_proto s1). *)
-        exact Hproto_atf.
-    }
+    { wc_reestablish s1 Hctl_s1. all: wc_close s1 Halloc_unchanged. }
     (* Keep a copy of Hwc_s1 for free1_progress. *)
     assert (Hwc_s1_orig : well_configured s1).
     { exact Hwc_s1. }
@@ -4304,32 +4313,7 @@ Open Scope bool_scope.
     pose proof (prepare_red_proc_stor_alloc_invariant_lt s n Hctl Hstay1) as Hrp.
     destruct Hrp as [Halloc_s1 [Hred_s1 [Hproc_s1 Hstor_s1]]].
     assert (Hwc_s1 : well_configured s1).
-    { unfold well_configured, Inf.Core.well_configured.
-      rewrite Hctl_s1.
-      cbn.
-      repeat split.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpa.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpa2.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpf.
-      - exact Halloc_size_s1.
-      - change (Inf.Ctrl.cu_red s1) with (Inf.Ctrl.cu_red (iter Inf.step n s)).
-        rewrite Hred_s1. exact Hbusy.
-      - change (Inf.Ctrl.cu_proc s1) with (Inf.Ctrl.cu_proc (iter Inf.step n s)).
-        rewrite Hproc_s1. exact Hproc.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hsz1.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hsz2.
-      - change (Inf.Ctrl.cu_red s1) with (Inf.Ctrl.cu_red (iter Inf.step n s)).
-        rewrite Hred_s1. exact Hdone.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpf2.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpf2_2.
-      - exact Hproto_s1. }
+    { wc_reestablish s1 Hctl_s1. all: wc_close s1 Halloc_s1 Hred_s1 Hproc_s1 Hstor_s1. }
     pose proof (unit_progress_CtlAlloc1_tight s1 Hwc_s1 Hctl_s1) as Hpipe.
     destruct Hpipe as [n2 Hrest_pipe].
     destruct Hrest_pipe as [Hn2 Hcomp].
@@ -5614,45 +5598,11 @@ Open Scope bool_scope.
       repeat (rewrite let_pair_eq).
       rewrite Hstor_s1, Hload_s1.
       reflexivity. }
+    (* The extra CtlGet conjunct: in_flight (step stor) = false. *)
+    pose proof (Inf.get_entry_pg_quiescent s Hwc_orig Hctl Hctl_s1) as Hpgq.
     (* well_configured s1 (CtlGet case, 15 conjuncts). *)
     assert (Hwc_s1 : well_configured s1).
-    {
-      unfold well_configured, Inf.Core.well_configured, s1.
-      rewrite Hctl_s1.
-      cbn.
-      repeat split.
-      - rewrite Hstor_s1.
-        exact Hpg1.
-      - (* the extra CtlGet conjunct: in_flight (step stor) = false. *)
-        pose proof (Inf.get_entry_pg_quiescent s Hwc_orig Hctl Hctl_s1) as Hpgq.
-        exact Hpgq.
-      - rewrite Hstor_s1.
-        exact Hps.
-      - rewrite Hload_s1.
-        exact Hloadout.
-      - rewrite Hred_s1.
-        exact Hbusy.
-      - rewrite Hproc_s1.
-        exact Hproc.
-      - rewrite Halloc_s1.
-        exact Hsz1.
-      - rewrite Halloc_s1.
-        exact Hsz2.
-      - rewrite Halloc_s1.
-        exact Hpa.
-      - rewrite Halloc_s1.
-        exact Hpa2.
-      - rewrite Halloc_s1.
-        exact Hfree.
-      - rewrite Hred_s1.
-        exact Hdone.
-      - rewrite Halloc_s1.
-        exact Hpf.
-      - rewrite Halloc_s1.
-        exact Hpf2.
-      - rewrite Hinit_eq.
-        exact Hproto_s1.
-    }
+    { wc_reestablish s1 Hctl_s1. all: wc_close s1 Hstor_s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1 Hinit_eq. }
     (* has_reducible_pair s1: the storage is preserved, and
        ctl_has_reducible_pair is a function of the storage alone. *)
     assert (Hred_s1' : has_reducible_pair s1).
