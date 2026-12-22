@@ -9334,3 +9334,134 @@ Proof.
     + simpl. reflexivity.
     + exfalso. rewrite (Nat.ltb_ge (i - K) K) in Hb. lia.
 Qed.
+
+(**************************************************************************)
+(** ** Half-swap invariance of the splice (the orientation-symmetry crux) *)
+
+(** Swapping the orientation of a rule whose two LHS agents share arity [K]
+    exchanges the two halves of the boundary: position [i] goes to
+    [half_swap K i]. The lemmas below show that, under [conn_half_sym] (the
+    interface is unchanged up to permutation when reindexed by the half-swap),
+    the splice's rewiring and wire materialization are invariant under this
+    exchange — which is what makes [splice_links a b r] and [splice_links b a r]
+    permutations of each other. *)
+
+(** [half_swap] is an involution on the boundary range [0 .. 2*K-1]. *)
+Lemma half_swap_involution (K i : nat) (Hi : i < 2 * K) :
+  half_swap K (half_swap K i) = i.
+Proof.
+  unfold half_swap.
+  destruct (Nat.ltb i K) eqn:Hlt.
+  - (* i < K: half_swap K i = K + i; then (K + i) - K = i. *)
+    destruct (K + i <? K) eqn:Hb.
+    + exfalso. apply (Nat.ltb_lt (K + i) K) in Hb. lia.
+    + exact (Nat.add_simpl_l K i).
+  - (* i >= K: half_swap K i = i - K; then K + (i - K) = i. *)
+    destruct (i - K <? K) eqn:Hb.
+    + assert (Hle : K <= i). { exact (proj1 (Nat.ltb_ge i K) Hlt). } lia.
+    + exfalso. rewrite (Nat.ltb_ge (i - K) K) in Hb. lia.
+Qed.
+
+(** Reindexing a connection by the half-swap carries its [EpBound i] endpoint to
+    [EpBound (half_swap K i)]: containment of [i] implies containment of
+    [half_swap K i]. *)
+Lemma sigma_conn_maps_bound (A : Type) (K : nat) (c : connection A) (i : nat) :
+  conn_contains_bound A c i = true ->
+  conn_contains_bound A (sigma_conn A K c) (half_swap K i) = true.
+Proof.
+  intro Hcont.
+  unfold sigma_conn, sigma_endpoint, conn_contains_bound.
+  destruct c as [e1 e2]; destruct e1; destruct e2; simpl in Hcont; try discriminate Hcont.
+  - (* (EpBound n, EpBound n0): the matching endpoint is carried to half_swap K i. *)
+    destruct (n =? i) eqn:Hn; destruct (n0 =? i) eqn:Hn0; simpl in Hcont; try discriminate Hcont.
+    + apply (Nat.eqb_eq n i) in Hn. subst n.
+      assert (Ht : half_swap K i =? half_swap K i = true).
+      { apply (proj2 (Nat.eqb_eq (half_swap K i) (half_swap K i))). reflexivity. }
+      rewrite Ht. simpl. reflexivity.
+    + apply (Nat.eqb_eq n i) in Hn. subst n.
+      assert (Ht : half_swap K i =? half_swap K i = true).
+      { apply (proj2 (Nat.eqb_eq (half_swap K i) (half_swap K i))). reflexivity. }
+      rewrite Ht. simpl. reflexivity.
+    + apply (Nat.eqb_eq n0 i) in Hn0. subst n0.
+      assert (Ht : half_swap K i =? half_swap K i = true).
+      { apply (proj2 (Nat.eqb_eq (half_swap K i) (half_swap K i))). reflexivity. }
+      rewrite Ht. destruct (half_swap K n =? half_swap K i); simpl; reflexivity.
+  - (* (EpBound n, EpAgent p) *)
+    apply (Nat.eqb_eq n i) in Hcont. subst n.
+    apply (proj2 (Nat.eqb_eq (half_swap K i) (half_swap K i))). reflexivity.
+  - (* (EpAgent p, EpBound n) *)
+    apply (Nat.eqb_eq n i) in Hcont. subst n.
+    apply (proj2 (Nat.eqb_eq (half_swap K i) (half_swap K i))). reflexivity.
+Qed.
+
+(** Canonical form preserves which boundary positions a connection occupies. *)
+Lemma canon_conn_preserves_bound (A : Type) (c : connection A) (j : nat) :
+  conn_contains_bound A (canon_conn A c) j = true ->
+  conn_contains_bound A c j = true.
+Proof.
+  intro Hj.
+  unfold canon_conn, conn_contains_bound.
+  destruct c as [e1 e2]; destruct e1; destruct e2; simpl in Hj; try discriminate Hj.
+  - (* (EpBound n, EpBound n0): a wire; canonical form only reorders the two. *)
+    destruct (n <=? n0) eqn:Hleb; simpl in Hj;
+    destruct (n =? j) eqn:Hn; destruct (n0 =? j) eqn:Hn0; simpl in Hj;
+    try discriminate Hj; simpl; reflexivity.
+  - (* (EpBound n, EpAgent p): unchanged by canon. *)
+    exact Hj.
+  - (* (EpAgent p, EpBound n): rewritten EpBound-first; same position. *)
+    exact Hj.
+Qed.
+
+(** Canonical form preserves the hand-off port. *)
+Lemma canon_conn_handoff (A : Type) (c : connection A) :
+  handoff_port A (canon_conn A c) = handoff_port A c.
+Proof.
+  unfold canon_conn, handoff_port.
+  destruct c as [e1 e2]; destruct e1 as [i|p1]; destruct e2 as [j|p2]; simpl.
+  - (* (EpBound i, EpBound j): a wire, no hand-off port in either order. *)
+    destruct (Nat.leb i j); simpl; reflexivity.
+  - (* (EpBound i, EpAgent p2): unchanged by canon. *)
+    reflexivity.
+  - (* (EpAgent p1, EpBound j): rewritten EpBound-first; same port. *)
+    reflexivity.
+  - (* (EpAgent p1, EpAgent p2): unchanged. *)
+    reflexivity.
+Qed.
+
+(** Reindexing by the half-swap preserves the hand-off port (port numbers are
+    untouched). *)
+Lemma sigma_conn_handoff (A : Type) (K : nat) (c : connection A) :
+  handoff_port A (sigma_conn A K c) = handoff_port A c.
+Proof.
+  unfold sigma_conn, sigma_endpoint, handoff_port.
+  destruct c as [e1 e2]; destruct e1; destruct e2; simpl; reflexivity.
+Qed.
+
+(** Converse of [canon_conn_preserves_bound]: canonical form also reflects the
+    boundary positions a connection occupies (it only reorders endpoints). *)
+Lemma canon_conn_reflects_bound (A : Type) (c : connection A) (j : nat) :
+  conn_contains_bound A c j = true ->
+  conn_contains_bound A (canon_conn A c) j = true.
+Proof.
+  intro Hj.
+  unfold canon_conn, conn_contains_bound.
+  destruct c as [e1 e2]; destruct e1; destruct e2; simpl in Hj; try discriminate Hj.
+  - (* (EpBound n, EpBound n0): a wire; canonical form only reorders the two. *)
+    destruct (n <=? n0) eqn:Hleb; simpl;
+    [ exact Hj
+    | destruct (n =? j); destruct (n0 =? j); simpl in Hj;
+      try discriminate Hj; simpl; reflexivity ].
+  - (* (EpBound n, EpAgent p): unchanged by canon. *)
+    exact Hj.
+  - (* (EpAgent p, EpBound n): rewritten EpBound-first; same position. *)
+    exact Hj.
+Qed.
+
+(** The half-swap maps the boundary range [0 .. 2*K-1] to itself. *)
+Lemma half_swap_range (K i : nat) (Hi : i < 2 * K) : half_swap K i < 2 * K.
+Proof.
+  unfold half_swap.
+  destruct (Nat.ltb i K) eqn:Hlt.
+  - apply (Nat.ltb_lt i K) in Hlt. lia.
+  - assert (Hle : K <= i). { exact (proj1 (Nat.ltb_ge i K) Hlt). } lia.
+Qed.
