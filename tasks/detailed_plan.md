@@ -547,7 +547,7 @@ Hphi.`). The `BUntil`/`LeadsTo` self-tests use **waveform** predicates
 (`fun k => P (tr k)`, type `nat -> Prop` = `Rtl.sig Prop`), not raw `P`/`Q :
 t -> Prop` (a type error — `BUntil`/`LeadsTo` expect `Rtl.sig Prop`).
 
-### S3: `LtlTac.v` — the `ltl_auto` driver + synthetic suite
+### S3: `LtlTac.v` — the `ltl_auto` driver + synthetic suite [done] (0f17fc9)
 
 **Code:** extend `src/Arch/LtlTac.v` (`ltl_auto`); extend
 `src/Arch/LtlTacSelfTest.v` (the suite).
@@ -573,7 +573,7 @@ the termination argument).
   goals by scanning the context for witnesses. If (a) fails → apply the D6
   fallback and record it.
 
-### S4: Validation on real goals — rewrite the three `LtlCu` laws
+### S4: Validation on real goals — rewrite the three `LtlCu` laws [done] (094cc39)
 
 **Code:** `src/Arch/LtlCu.v` — register the CU lemmas in `ltl_db`; rewrite
 the three proofs to use the tactics.
@@ -611,6 +611,61 @@ automated).
   that goal, record the failure in a `## Design Notes` section below, and do
   not block the task (the per-goal fallback is the design, D2/D6).
 
+#### Proof Plan (S4) — synthesized from 4 analysts + parent probes
+
+**The validation revealed an `eauto` unification limitation in `ltl_auto`.**
+`eauto with ltl_db`'s unification does **not** reduce a top-level folded
+temporal operator (e.g. `BEven`) or a reducible bound (e.g.
+`global_cycle_bound s`, a definition) enough to apply a **premise-carrying**
+hint whose conclusion is the *unfolded* form. Verified by parent probe:
+`eauto with <db>` on a folded `BEven` goal FAILS to apply a premise-carrying
+hint (even after `unfold BEven` / `ltl_simpl`, when the bound is a reducible
+definition). So the spec's target (`intros Hwc Hred. ltl_auto. Qed.` for
+`ltl_unit_progress`) fails as written.
+
+**Decision: keep `ltl_auto` as-is (S3's deliverable, unchanged); use the
+verified hybrid for the one goal the cascade cannot close.** A cascade fix
+(unfold-before-`eauto`, "D11") was prototyped and verified to close a
+*variable*-bound folded `BEven`, but **reverted**: it does not close the real
+`ltl_unit_progress` (whose bound `global_cycle_bound s` is a reducible
+definition that `ltl_simpl`'s `cbn` expands, breaking the unification), and it
+is a change to S3's deliverable (outside S4's stated scope). The `eauto`
+unification limitation is recorded in the Design Notes as a follow-up.
+
+- **Import (`LtlCu.v`):** add `Require Import LtlTac.` at the top level (before
+  the module) — a prerequisite the spec omits (without it, `ltl_auto`/`ltl_db`
+  are out of scope).
+- **Registration (`LtlCu.v`, in `MakeLtlCu` after `tr_S`):**
+  `Hint Resolve CU.unit_progress CU.ctl_alloc12_range CU.Inf.inv_preservation
+  tr_S : ltl_db.` (verified to compile; all names resolve; `tr_S` is inert for
+  these goals per D4 but registered for a future refined `rep_inv`).
+- **Proof rewrites (`LtlCu.v`):**
+  - `ltl_inv_preservation`: `intro Hrep. ltl_auto. Qed.` — **no step bullet**
+    (the degenerate `rep_inv` ignores its state argument, so the step residual
+    `exists N, rep_inv (tr s (S k)) N` is convertible to `IH` and auto-closed;
+    better than the spec's `+ one step bullet` target). **Verified green.**
+  - `ltl_unit_progress`: `intros Hwc Hred. ltl_auto. exact (CU.unit_progress s
+    Hwc Hred). Qed.` — the **hybrid**: `ltl_auto` runs the cascade (a no-op
+    here, since the `eauto` branch cannot apply `CU.unit_progress` — the
+    unification limitation), then the explicit `exact` closes the goal (the
+    goal is convertible to `CU.unit_progress`'s conclusion). **Verified green.**
+  - `ltl_alloc12_range`: `intros Hstart Hnoreduce. ltl_auto. Qed.` — `ltl_simpl`
+    unfolds `BAlways`, `ltl_balways` fires, the first-order residual is closed
+    by `eauto with ltl_db` via `CU.ctl_alloc12_range`. **Verified green**
+    (confirms the code-reasoned prediction).
+- **Docs:** `LtlCu.v` header (the laws are now discharged via `ltl_auto` + the
+  registered CU lemmas).
+- **Design Notes:** record the `eauto` unification limitation (why
+  `ltl_unit_progress` needs the hybrid), the reverted D11 prototype, and the
+  degenerate-`rep_inv` fragility (a refined `rep_inv` would break the
+  `assumption` closure of `ltl_inv_preservation`'s step and require the
+  explicit step bullet).
+- **Rejected alternatives:** (D11) cascade fix (unfold-before-`eauto`) —
+  reverted (insufficient for the reducible-bound case; out of S4 scope); (C)
+  keep the existing `cbn. exact …` proof for `ltl_unit_progress` — the spec's
+  fallback, but the hybrid is strictly better (it runs the cascade, so a future
+  cascade fix would automatically close it).
+
 ### S5: Docs + full quality gate
 
 **Code:** none (doc fixes only if the gate finds any).
@@ -629,4 +684,50 @@ has a contract comment; `dune build @doc` renders).
 
 ## Design Notes (discovered during implementation)
 
-(empty — populated if a subtask hits a limitation)
+### S4 — the `eauto` unification limitation (why `ltl_unit_progress` needs the hybrid)
+
+The S4 validation (real CU-law goals) revealed a limitation of `ltl_auto`'s
+residual discharge (`eauto with ltl_db`):
+
+- **Symptom:** `ltl_unit_progress`'s goal `BEven (global_cycle_bound s) (fun k
+  => completed_reduction s (tr s k))` is **convertible** to
+  `CU.unit_progress`'s conclusion `exists n, n <= global_cycle_bound s /\
+  completed_reduction s (iter Inf.step n s)` (so `exact (CU.unit_progress s Hwc
+  Hred)` closes it), but `eauto with ltl_db` does **not** apply
+  `CU.unit_progress` to it.
+- **Root cause:** `eauto`'s unification does not reduce a top-level folded
+  temporal operator (`BEven`) or a reducible bound (`global_cycle_bound s`, a
+  definition) enough to match the hint's conclusion. Verified by probe:
+  `eauto with <db>` on a folded `BEven` goal fails to apply a premise-carrying
+  hint; it only succeeds when the bound is a *variable* (not a reducible
+  definition).
+- **Prototype (reverted):** a cascade fix ("D11") — replacing the `eauto`
+  branches with `(ltl_simpl; eauto with ltl_db)` — was verified to close a
+  *variable*-bound folded `BEven`, but **does not** close the real
+  `ltl_unit_progress` (whose bound `global_cycle_bound s` is expanded by
+  `ltl_simpl`'s `cbn`, breaking the unification). It was reverted because it is
+  insufficient for the real goal and is a change to S3's deliverable (outside
+  S4's scope).
+- **Resolution:** `ltl_unit_progress` uses the **hybrid** `intros Hwc Hred.
+  ltl_auto. exact (CU.unit_progress s Hwc Hred).` — `ltl_auto` runs the cascade
+  (a no-op here), then the explicit `exact` closes the goal. This is strictly
+  better than the spec's fallback (keep the existing `cbn. exact …` proof): it
+  runs the cascade, so a future cascade fix would automatically close it.
+- **Follow-up (out of scope for #79):** a stronger residual-discharge tactic
+  (e.g. one that does full conversion-based unification, or that tries
+  `eapply`/`exact` on the registered hints) would close `ltl_unit_progress` by
+  `ltl_auto.` alone. Candidate for task #80 or a follow-up.
+
+### S4 — the degenerate `rep_inv` makes `ltl_inv_preservation`'s proof fragile
+
+`ltl_inv_preservation` closes by `intro Hrep. ltl_auto. Qed.` (no step bullet)
+**only because** `CU.rep_inv` is degenerate (it ignores its state argument —
+`rep_inv s N := well_formed … N`). The step residual `exists N, rep_inv (tr s
+(S k)) N` is convertible to `IH : exists N, rep_inv (tr s k) N`, so `eauto`
+closes it by `eassumption`. If `rep_inv` is **refined** to actually depend on
+the state (the follow-up), the convertibility breaks and the proof would require
+the explicit step bullet: `destruct IH as [N H]. exists N'. rewrite (tr_S s k).
+exact (CU.Inf.inv_preservation (tr s k) N H).` (the `tr_S` rewrite is
+load-bearing). The current one-line proof is correct for the degenerate
+`rep_inv` but will break under refinement — the structure (induction +
+`inv_preservation` + `tr_S`) is what the refined `rep_inv` will need.
