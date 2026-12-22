@@ -170,7 +170,7 @@ it).
   (MECH-C). Keep the preservation-fact `assert`s / `pose proof`s.
 - **Measure** the line delta; record it.
 
-### S4: Verify + measure total
+### S4: Verify + measure total [done] (7b8be94)
 
 **Code:** none (verification only).
 **Tests:** `dune build` + `rocqchk` + `dune build @doc` all green.
