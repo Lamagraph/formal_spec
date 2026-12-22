@@ -128,33 +128,48 @@ Tactics.iter_comm {A : Type} (g : A -> A) (k : nat) (a : A) :
   temporal goal shape (post-`cbn`), emits the mechanical skeleton, and leaves
   first-order residuals. A tactic that does not recognize the shape **fails
   with a message** — it never silently does nothing.
-- **D3 — Hint-DB contract.** `Create Hint Database ltl_db` in `LtlTac.v`,
-  seeded with the `Ltl` laws. Consumers register their own lemmas (S4:
-  `LtlCu.v` registers `CU.unit_progress`, `CU.ctl_alloc12_range`,
-  `CU.Inf.inv_preservation`, `tr_S`). `ltl_auto`'s cascade uses
-  `eauto using ltl_db`. Layering is respected: `LtlTac` knows nothing about
-  the compute unit.
-- **D4 — Cascade order.** `repeat first [ assumption | lia | ltl_always_try |
-  ltl_balways_try | ltl_leadsto_try | ltl_buntil_try | (cbn; eauto using
-  ltl_db) | (eauto using ltl_db) ]`. The bare-`eauto` branch comes **after**
-  the `cbn`-first branch: the definitional-delegation case (goals 2/3 in
-  S4) needs `cbn` before `eauto` can unify with the registered lemma, while
-  the trace-step case (goal 1's induction step) needs the `tr_S` equality
-  hint to match the *un-cbn'd* `tr s (S k)` (after `cbn` it becomes
-  `iter step k (step s)`, which `tr_S`'s LHS no longer matches).
-  **Hypothesis to verify in S1/S3:** `eauto` uses `Resolve` equality hints
-  for rewriting. If it does not → D6 fallback.
+- **D3 — Hint-DB contract (syntax corrected after S1 structure phase).**
+  `Create HintDb ltl_db.` in `LtlTac.v` (**one word** — `Create Hint Database`
+  is a syntax error in Rocq 9.3), seeded with the `Ltl` laws. Consumers
+  register their own lemmas (S4: `LtlCu.v` registers `CU.unit_progress`,
+  `CU.ctl_alloc12_range`, `CU.Inf.inv_preservation`, `tr_S`). `ltl_auto`'s
+  cascade uses **`eauto with ltl_db`** (`with` takes databases; `using` takes
+  terms — `eauto using ltl_db` fails with "variable not found"). Layering is
+  respected: `LtlTac` knows nothing about the compute unit.
+- **D4 — Cascade order (VERDICT: the equality-rewrite hypothesis is FALSE).**
+  `repeat first [ assumption | lia | ltl_always_try | ltl_balways_try |
+  ltl_leadsto_try | ltl_buntil_try | (ltl_simpl; eauto with ltl_db) |
+  (eauto with ltl_db) ]`. **Verdict (verified by `dune build`, the
+  deterministic gate — a scratch probe where `eauto with d4db` fails to close
+  a trace-step goal that an explicit `rewrite (d4_tr_S k)` closes):**
+  `eauto with <db>` does **NOT** rewrite non-equality goals using `Resolve`
+  equality hints (it applies them only when the goal *is* the equality). So
+  the trace-step case (goal 1's induction step) is **NOT** closed by the
+  `eauto` branches — it needs the explicit step-law rewrite (D6). (One
+  analyst reported D4=TRUE via rocq-mcp; that was a non-determinism artifact
+  — both that analyst and the one who reported FALSE flagged the same
+  rocq-mcp `eauto` flakiness and drew opposite conclusions. `dune build` is
+  authoritative.) The `ltl_simpl`-first branch (not bare `cbn`) is for the
+  definitional-delegation case (goals 2/3 in S4): the operators must be
+  `unfold`ed before `eauto` can unify with the registered lemma.
 - **D5 — Self-tests.** New `src/Arch/LtlTacSelfTest.v` (P5: one self-test
   module per tactics module, the `TacticsSelfTest.v` pattern). Negative
   behavior (a tactic fails on a non-matching shape) is verified
   interactively during development, not committed as a test (Coq has no
   "assert this tactic fails" idiom).
-- **D6 — Fallback if D4 fails.** `ltl_always` gains an optional step-law
-  argument (the call site passes `tr_S s` as a template the tactic applies
-  in the step goal after the induction), or the step residual is emitted
-  with the trace-step rewrite pre-applied when the goal matches the trace
-  shape. Decided in S1/S3 based on the interactive evidence; recorded in the
-  commit message.
+- **D6 — Step-residual closing (DECIDED in S1: D4 is false, so this is
+  mandatory, not a fallback).** `ltl_always` stays **argument-free** (pure
+  skeleton/residual — D2/D3 purity). The step residual (`?body[S k/k]` with
+  `IH : ?body[k/k]` as a *hypothesis*) is closed by the **caller** via an
+  explicit rewrite: the self-test uses `unfold tr; cbn. rewrite (iter_comm
+  step k s).`, and S4's `ltl_inv_preservation` uses `rewrite (tr_S s k).`.
+  The two original D6 options are both rejected: an optional Ltac step-law
+  argument is awkward (Ltac has no native optional args — it would need two
+  entry points or a dummy), and pre-applying the trace-step rewrite inside
+  the tactic makes it trace-aware (violates D3 — the tactic must know
+  nothing about traces). S3's `ltl_auto` driver may take the step law as an
+  explicit argument at the *driver* level (the driver is where the user names
+  the transition system) — to be settled in S3.
 - **D7 — Notation (revised after S0 structure phase).** Dedicated
   `ltl_scope` in `Ltl.v`. The notations do not involve `sig`, so they are
   robust to consumers' import closures (the `Rtl.sig` shadowing lesson from
@@ -180,7 +195,7 @@ Tactics.iter_comm {A : Type} (g : A -> A) (k : nat) (a : A) :
 
 ## Subtasks
 
-### S0: `Ltl.v` — notation layer + law completion
+### S0: `Ltl.v` — notation layer + law completion [done] (16a476d)
 
 **Code:** `src/Arch/Ltl.v` — add `ltl_scope` + the 6 notations (D7 revised
 set); add 4 laws (`BUntil_0`, `BUntil_S`, `Always_conj`, `BEven_at`).
@@ -285,34 +300,57 @@ parse-hazard rationale for the descope, per D7); module-header update
 
 **Code:** new `src/Arch/LtlTac.v`; new `src/Arch/LtlTacSelfTest.v`.
 **Tests:** self-tests `t_ltl_simpl`, `t_ltl_always`, `t_ltl_balways`
-(synthetic trace setup below); **verify the D4 hypothesis interactively**
-(`rocq_start` at the synthetic `Always` goal; try the cascade with a
-registered equality hint) before committing the cascade design.
+(synthetic trace setup below). The D4 hypothesis was **verified FALSE** via
+`dune build` (see Proof Plan) — the self-test's step residual is closed by an
+explicit `rewrite`, not by `eauto`.
 **Docs:** `LtlTac.v` module header (single responsibility, place in the
-layout per D8, the D2–D4 design decisions); rocqdoc on each tactic
-(recognition condition, residuals produced, failure behavior).
+layout per D8, the D2–D6 design decisions, the Rocq-9.3 pitfalls as
+implementation notes); rocqdoc on each tactic (recognition condition,
+residuals produced, failure behavior).
 
-**Spec:**
+**Spec (corrected after the S1 structure phase — see Proof Plan):**
 - `Require Import LamaGraph.Arch.Ltl.` (qualified — import-closure
-  robustness, #77 lesson).
-- `Create Hint Database ltl_db.` + seed with all 19 laws (the existing 15 +
-  S0's 4): `Hint Resolve BEven_0 BEven_S_split BAlways_BEven_duality
-  Always_BAlways BAlways_Always BAlways_conj BAlways_S BAlways_weaken
-  BEven_monotone LeadsTo_trans Next_Always Always_Next Until_now Until_step
-  LeadsTo_refl BUntil_0 BUntil_S Always_conj BEven_at : ltl_db.`
-- `ltl_simpl` — normalize the goal: `cbn` (unfolds the LTL operators to
-  their core forms: `Always` → `forall k, …`, `BAlways` → `forall k, k <= n
-  -> …`, `BEven` → `exists k, k <= n /\ …`, `BUntil`/`LeadsTo` → their core
-  forms). Contract: after `ltl_simpl`, the goal's temporal structure is
-  visible to the skeleton recognizers.
-- `ltl_always` — recognition (post-`cbn`): `|- forall k, ?φ k`, and **not**
-  the `BAlways` shape (`forall k, k <= n -> _` must not match — the body of
-  a `BAlways` goal is an implication, not an application of `?φ` to `k`).
-  Skeleton: `intro k. induction k as [| k IH].` Residuals: `?φ 0` and
-  `?φ k -> ?φ (S k)`. Fails with a message on a non-matching shape.
-- `ltl_balways` — recognition (post-`cbn`): `|- forall k, k <= ?n -> ?φ k`.
-  Skeleton: `intros k Hk. cbn.` Residual: `?φ k` with `Hk : k <= n`. Fails
-  with a message on a non-matching shape.
+  robustness, #77 lesson). Plain `Ltac` (Ltac1) — the `Tactics.v`
+  `Tactic Notation` + `ltac2:(…)` bridge is **not** needed (the S1 tactics
+  take no arguments and use only `match goal` / `intro` / `induction` /
+  `unfold` / `cbn` / `fail`).
+- `Create HintDb ltl_db.` (**one word** — `Create Hint Database` is a syntax
+  error in Rocq 9.3) + seed with all 19 laws (the existing 15 + S0's 4):
+  `Hint Resolve BEven_0 BEven_S_split BAlways_BEven_duality Always_BAlways
+  BAlways_Always BAlways_conj BAlways_S BAlways_weaken BEven_monotone
+  LeadsTo_trans Next_Always Always_Next Until_now Until_step LeadsTo_refl
+  BUntil_0 BUntil_S Always_conj BEven_at : ltl_db.`
+- `ltl_simpl` — normalize the goal: **`unfold` the LTL operators** (NOT bare
+  `cbn` — `cbn` does not delta-unfold constants applied to lambdas in Rocq
+  9.3), then `cbn` to clean up beta-redexes. Body:
+  `repeat match goal with | |- context [Always _] => unfold Always |
+  |- context [BAlways _] => unfold BAlways | |- context [BEven _] => unfold
+  BEven | |- context [BUntil _] => unfold BUntil | |- context [LeadsTo _] =>
+  unfold LeadsTo | |- context [Next _] => unfold Next | |- context
+  [Eventually _] => unfold Eventually | |- context [Until _] => unfold Until
+  end; cbn.` (the `context [Op _]` form handles nested operators; the
+  `repeat` terminates because each `unfold` removes all conclusion
+  occurrences of that operator; multi-constant `unfold` is a syntax error in
+  Rocq 9.3, hence the `repeat match`). Contract: after `ltl_simpl`, the
+  goal's temporal structure is visible to the skeleton recognizers.
+- `ltl_always` — recognition (post-`ltl_simpl`): `|- forall k, ?body` (ANY
+  body — the `?φ k` application-pattern is too restrictive: it misses `P (tr
+  k)`, `exists`, `/\`, `\/` bodies, i.e. both real S4 targets), with a
+  leading `|- forall k, k <= ?n -> _` guard that **fails with a distinct
+  message** routing to `ltl_balways` (the guard is ordered first; `fail 1`
+  in a `match goal with` branch fires — it does not fall through). Body:
+  `ltl_simpl; match goal with | |- forall k, k <= ?n -> _ => fail 1
+  "ltl_always: goal is BAlways-shaped (k <= n -> _), use ltl_balways" | |-
+  forall k, ?body => intro k; induction k as [| k IH] | _ => fail 1
+  "ltl_always: goal is not of the form 'forall k, _'" end.` Residuals: base
+  `?body[0/k]`, step `?body[S k/k]` with `IH : ?body[k/k]` as a *hypothesis*
+  (not a premise). Fails with a message on a non-matching shape (D2).
+- `ltl_balways` — recognition (post-`ltl_simpl`): `|- forall k, k <= ?n ->
+  ?body` (ANY body after the implication). Body: `ltl_simpl; match goal with
+  | |- forall k, k <= ?n -> ?body => intros k Hk; cbn | _ => fail 1
+  "ltl_balways: goal is not of the form 'forall k, k <= n -> _'" end.`
+  Residual: `?body` with `Hk : k <= n`. Fails with a message on a
+  non-matching shape (D2).
 - Self-test setup (`LtlTacSelfTest.v`):
   ```
   Section LtlTacSelfTest.
@@ -323,20 +361,96 @@ layout per D8, the D2–D4 design decisions); rocqdoc on each tactic
     Hypothesis Hpres : forall x, P x -> P (step x).
   ```
   (imports: `LamaGraph.Arch.LtlTac`, `LamaGraph.Arch.Util` for `iter`,
-  `LamaGraph.Arch.Tactics` for `iter_comm`.)
+  `LamaGraph.Arch.Tactics` for `iter_comm`. Layering-correct for a test
+  module — it may import more than the module under test.) The statements
+  use the **LTL-operator form** (not the pre-unfolded `forall` form) so the
+  self-tests exercise the full `ltl_simpl` unfolding pipeline, matching the
+  real S4 targets:
+  - `t_ltl_simpl : Always (fun k => k = k)` — proof: `ltl_simpl. intros k.
+    reflexivity.`
   - `t_ltl_always : Always (fun k => P (tr k))` — proof: `ltl_always.` then
-    base `exact H0`; step `intros x H. … rewrite (iter_comm _ step k s).
-    exact (Hpres x H).` (the step residual is `P (tr k) -> P (tr (S k))`;
-    `tr (S k)` cbn-reduces to `iter step k (step s)`, which `iter_comm`
-    rewrites to `step (iter step k s)` = `step (tr k)` — the exact tactic
-    sequence is verified interactively).
-  - `t_ltl_balways : BAlways 3 (fun k => P (tr k) -> P (tr k))` (or a
-    `lia`-closable residual) — proof: `ltl_balways. …`.
-  - `t_ltl_simpl` — a goal where `cbn` exposes the structure (e.g.
-    `Always (fun k => k = k)` → `ltl_simpl. intros k. reflexivity.`).
-- **Reuse:** the `Tactics.v` `Tactic Notation` bridge style + the
-  `TacticsSelfTest.v` self-test pattern (both from #68/#78); `iter_comm`
-  from `Tactics.v`.
+    base `exact H0` (`tr 0` is definitionally `s`); step `unfold tr; cbn.
+    rewrite (iter_comm step k s). exact (Hpres (tr k) IH).` (**no** `intros
+    x H` — the IH is a hypothesis, not a premise; **`iter_comm step k s`**,
+    not `iter_comm _ step k s` — the `_` fills the implicit `{A}` and shifts
+    the args; `unfold tr; cbn` is required first because `rewrite` does not
+    match modulo conversion — it must expose `iter step k (step s)`).
+  - `t_ltl_balways : BAlways 3 (fun k => P (tr k) -> P (tr k))` — proof:
+    `ltl_balways. intros. assumption.`
+- **Reuse:** the `TacticsSelfTest.v` separate-module pattern (from #68/#78);
+  `iter_comm` from `Tactics.v`. (The `Tactics.v` `Tactic Notation` bridge is
+  NOT reused — plain `Ltac` suffices for argument-less tactics.)
+
+#### Proof Plan
+
+(Synthesized from the 4-analyst structure phase,
+`tasks/proof_notes/79/S1/analysis-{1..4}.md` — ephemeral, not committed —
+plus the parent's own decisive probes: a `dune build` D4 verdict, a clean
+`fail`-fallthrough probe, and a `cbn`/`unfold` probe.)
+
+- **Verdicts (load-bearing, all verified):**
+  - **D4 is FALSE** — verified by `dune build` (the deterministic gate): a
+    scratch probe where `eauto with d4db` fails to close a trace-step goal
+    (`P (d4_tr (S k))` from `H : P (d4_tr k)` + `inv : forall x, P x -> P (S
+    x)`, with `d4_tr_S : d4_tr (S k) = S (d4_tr k)` registered) that an
+    explicit `rewrite (d4_tr_S k). exact (inv (d4_tr k) H).` closes. So
+    `eauto with <db>` does NOT rewrite non-equality goals via `Resolve`
+    equality hints (it applies them only when the goal *is* the equality).
+    **D6 is mandatory.** (One analyst reported D4=TRUE via rocq-mcp; that was
+    a non-determinism artifact — both that analyst and the one who reported
+    FALSE flagged the same rocq-mcp `eauto` flakiness and drew opposite
+    conclusions. `dune build` is authoritative.)
+  - **`fail 1` in a `match goal with` branch FIRES** (does not fall through
+    to the next branch) — verified by a clean single-tactic probe (BAlways
+    goal → `Tactic failure: GUARD-FIRED`; Always goal → generic branch). So
+    the simple guard form (no `tryif` wrapper) is correct. (Refutes the
+    structure analyst's fall-through claim.)
+  - **`cbn` does NOT delta-unfold constants applied to lambdas** (Rocq 9.3)
+    — verified by parent probe: `unfold Always` / `red` work; `cbn` /
+    `simpl` / `cbn delta [Always]` do not (a fresh local constant with the
+    same shape behaves identically). So `ltl_simpl` is `unfold`-based.
+    (Resolves the contract-audit vs design-gaps contradiction: the former's
+    `Compute` probes measured full normalization, not the `cbn` tactic.)
+- **Syntax corrections (4/4 analysts agree, all verified):** `Create HintDb`
+  (one word); `eauto with ltl_db` (not `using`); `iter_comm step k s` (not
+  `iter_comm _ step k s`).
+- **Final tactic definitions:** as in the corrected Spec above (all verified
+  end-to-end by the infrastructure analyst; the `ltl_always` guard form
+  re-verified by the parent's clean probe).
+- **D6 design decision (parent):** `ltl_always` stays argument-free (pure
+  skeleton/residual — D2/D3 purity); the step residual is closed by the
+  caller via explicit rewrite. See D6.
+- **Self-test proofs:** as in the corrected Spec above (all verified to close
+  — "No goals remaining" — by the infrastructure analyst; the LTL-operator
+  statement forms chosen by the parent to exercise the full `ltl_simpl`
+  pipeline).
+- **Pitfalls (do not rediscover):**
+  1. `eauto` does NOT close `exists` goals by context-witness search (only
+     explicit `eexists w`) — S2's `ltl_beven` witness attempt and S3's
+     cascade must handle `exists` explicitly.
+  2. `eauto` does NOT rewrite via `Resolve` equality hints (D4 false) — the
+     step residual needs an explicit rewrite.
+  3. `rewrite` does NOT match modulo conversion — `unfold tr; cbn` first to
+     expose `iter step k (step s)`.
+  4. rocq-mcp `eauto` non-determinism (hint DBs are global to the pyrocq
+     process; re-`Create HintDb` across sessions collides; batched
+     `rocq_check` intermittently corrupts state) — treat a single `eauto`
+     non-close as suspect and re-run; `dune build` is authoritative. Use
+     `rocq_step_multi` per tactic during S3 cascade development.
+  5. New `.v` files are picked up by a **full** `dune build` (a targeted
+     `dune build <file>.v` is a no-op — `.v` is not a target; target the
+     `.vo` or do a full build).
+- **Rejected alternatives (and why):** `ltl_simpl := cbn.` (the plan's
+  original — `cbn` doesn't unfold the operators); the `?φ k` recognition
+  pattern (too restrictive — misses both real S4 targets); the `tryif`
+  wrapper for the BAlways guard (unnecessary — the `fail 1` fires);
+  `ltl_always` with an optional step-law arg (awkward Ltac) or pre-applied
+  trace-step rewrite (violates D3); the structure analyst's D4=TRUE
+  (refuted by `dune build`).
+- **Worker assignment:** single worker = the parent directly (all four
+  analysts' cost recommendation — ~60 lines of already-verified tactics +
+  ~30 lines of self-tests; a fresh worktree + full `dune build` per worker
+  is not worth it).
 
 ### S2: `LtlTac.v` — `ltl_beven` + `ltl_buntil` + `ltl_leadsto`
 
