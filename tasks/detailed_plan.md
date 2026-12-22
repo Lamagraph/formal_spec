@@ -82,20 +82,19 @@ The concrete setting has **no** "every state has a successor" assumption, so
 laws that require extending a finite prefix to an infinite path are **excluded**
 (e.g. `AG φ -> AX φ`, `AF φ -> EF φ`, `ψ s -> EU φ ψ s` are **not** valid here —
 recorded as a design note). The law set is kept **fully constructive** (no
-`classic` / `Classical_Prop`): the universal-side dualities are full `<->`
-(their backward direction is a constructive contradiction argument), while the
-existential-side dualities are stated as **one-way implications** — the reverse
-(`<--`) is not constructively valid (an unbounded existential is not decidable,
-so `~ (forall s', step s s' -> ~ φ s')` does not constructively yield
+`classic` / `Classical_Prop`): **all 6 dualities are stated as one-way
+implications** — the reverse (`<--`) is not constructively valid (it yields
+`~~ φ`, not `φ`; an unbounded existential is not decidable, so
+`~ (forall s', step s s' -> ~ φ s')` does not constructively yield
 `exists s', step s s' /\ φ s'`). The one-way direction is the useful one
 (`EX φ` ⇒ `~ AX ¬φ`). The 15 valid laws:
 
-**Duality (6) — 3 full `<->` (universal side) + 3 one-way (existential side):**
-1. `AX φ s <-> ~ EX (fun s' => ~ φ s') s`
+**Duality (6) — all one-way:**
+1. `AX φ s -> ~ EX (fun s' => ~ φ s') s`
 2. `EX φ s -> ~ AX (fun s' => ~ φ s') s`
-3. `AG φ s <-> ~ EF (fun s' => ~ φ s') s`
+3. `AG φ s -> ~ EF (fun s' => ~ φ s') s`
 4. `EF φ s -> ~ AG (fun s' => ~ φ s') s`
-5. `AF φ s <-> ~ EG (fun s' => ~ φ s') s`
+5. `AF φ s -> ~ EG (fun s' => ~ φ s') s`
 6. `EG φ s -> ~ AF (fun s' => ~ φ s') s`
 
 **Distribution (4):**
@@ -117,9 +116,13 @@ so `~ (forall s', step s s' -> ~ φ s')` does not constructively yield
 
 A dedicated scope (delimiter `ctls`) with the standard CTL glyphs, in a section
 threading `(State : Type) (step : State -> State -> Prop) (s : State)`:
-`AX φ`, `EX φ`, `AG φ`, `EG φ`, `AF φ`, `EF φ`, `A φ 'U' ψ`, `E φ 'U' ψ`.
-(`U` is single-quote-escaped — a bare letter is an identifier, not a symbol;
-same parse constraint as `Ltl.v`'s `φ 'U' ψ`.)
+`'AX' φ`, `'EX' φ`, `'AG' φ`, `'EG' φ`, `'AF' φ`, `'EF' φ`, `'A' φ 'U' ψ`,
+`'E' φ 'U' ψ`. (Parse constraint, Rocq 9.3: a notation needs at least one
+*symbol* — a glyph or a single-quote-escaped identifier; a bare letter is an
+identifier, not a symbol. The unary operators therefore use a single-quote-
+escaped identifier (`'AX'`, …) as the symbol; the until operators use
+`'A'`/`'E'` + `'U'`. A bare `A`/`E` identifier for the path quantifier is not
+viable: `A 'X' φ` and `E 'X' φ` would both normalize to `_ X _` and conflict.)
 
 ### Automation (`CtlTac.v`)
 
@@ -226,7 +229,13 @@ skeleton, residual — mirror `LtlTac.v`/`LtlTacSelfTest.v`).
   interactively during development, not committed (Coq has no "assert this
   tactic fails" idiom — mirror `LtlTacSelfTest`).
 
-### S2: `ctl_auto` cascade + `CtlTacSelfTest.v` cascade suite
+### S2: `ctl_auto` cascade + `CtlTacSelfTest.v` cascade suite [done — 7b81e15]
+
+**Implementation note (deviation from the spec below):** the existential
+tactics are **not in the cascade at all** (their witnesses are content), so no
+`*_try` variants were needed; the cascade gained a `ctl_eexists` branch
+(smallest witness `n = 0` for `exists n : nat, _` residuals — the trivial
+`AF`/`AU` residuals that `eauto` alone cannot close).
 
 **Code:**
 - `src/Arch/CtlTac.v`: add the `ctl_auto` cascade driver (the structure in
