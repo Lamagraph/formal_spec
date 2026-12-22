@@ -185,7 +185,7 @@ statement + a one-line "why it holds / why the excluded laws don't").
   totality)".
 - Notation: `U` single-quote-escaped; the section threads `(State) (step) (s)`.
 
-### S1: `CtlTac.v` skeleton tactics + `CtlTacSelfTest.v` skeleton suite
+### S1: `CtlTac.v` skeleton tactics + `CtlTacSelfTest.v` skeleton suite [done — 1b17014]
 
 **Code:**
 - New file `src/Arch/CtlTac.v`: rocqdoc header (mirror `LtlTac.v`'s — the
