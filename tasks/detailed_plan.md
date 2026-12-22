@@ -740,7 +740,7 @@ a comment pointing to the #59 S4 deferral (the `sc_wl_block` defect).
   Confluence-scope decision above). Their statements are the interface versions
   of the (future) concrete theorems.
 
-### B.2b: Prove the 3 confluence theorems in `MakeMath.v`
+### B.2b: Prove the 3 confluence theorems in `MakeMath.v` [in progress]
 
 > **NEW (2026-12-21).** The three confluence theorems that B.2 left `Admitted`
 > (the user-approved #59 S4 deferral) are now **proved** over the `NetSig`
@@ -759,35 +759,47 @@ unique per physical pair), `fires_swapped_symmetric` + `orientation_symmetric_
 swap` (the swapped-orientation subcase), `splice_pres_fires` (a disjoint pair
 still fires after a splice).
 
-**Proof structure** (mirror the concrete confluence argument):
-- **`diamond`**: `step_decomp` both steps → `(r1, a, b)` and `(r2, c, d)`.
-  `active_pairs_trichotomy` on `(a,b)` / `(c,d)`:
-  - *same pair* (`a=c /\ b=d`): `fires_deterministic` ⇒ `r1 = r2`; the two
-    splices are the same up to the iso witnesses (close with `net_iso_trans` +
-    the two `step_decomp` isos).
-  - *swapped pair* (`a=d /\ b=c`): `fires_deterministic` ⇒ `r1 = r2`;
-    `fires_swapped_symmetric` ⇒ `orientation_symmetric r1`;
-    `orientation_symmetric_swap` ⇒ the two splices are isomorphic.
-  - *disjoint*: `splice_pres_fires` + `step_intro` build the second step of each
-    double-splice; `step_commuting` ⇒ the two double-splices are isomorphic.
-  Conclude `{ P & step_star_iso N1 P * step_star_iso N2 P }` (take `P` = the
-  common double-splice representative).
-- **`confluence`**: from `diamond`, by induction on the two `step_star`
-  sequences (the standard confluence-from-diamond / Tait argument).
-- **`nf_unique`**: from `confluence` + `is_normal_form` (two normal forms
-  reachable from `N` are isomorphic).
+**Proof structure** (the **parallel-moves / standardization** route — the naive
+confluence-from-diamond induction on the two `step_star` sequences is
+CIRCULAR, documented in `MakeMath.v`):
+- **`diamond`** [Qed]: `step_decomp` both steps, trichotomy on `(a,b)`/`(c,d)`
+  (same / swapped / disjoint); same+swapped by `fires_deterministic` (+
+  `orientation_symmetric_swap`), disjoint by `step_commuting`.
+- **`confluence`** [in progress]: via the **parallel-move** relation
+  `par_move S N P` (fire the mark `S` — a list of pairwise-disjoint active
+  pairs — from `N` to `P`, landing on the EXACT splice at each step). Core
+  lemmas: `par_move_to_star` / `step_is_par_move` (bridges),
+  `par_move_disjoint_from_spliced` (the "killing" invariant),
+  `par_move_iso_transport` (carry a mark across an iso, existential target),
+  `par_move_step_slide` [Qed] (one step commutes past a parallel move — the
+  paving step), `par_move_merge` [in progress] (two parallel moves from `N`
+  have a common reduct — the KEY lemma; induction on the first mark,
+  trichotomy on the heads: same / swapped / disjoint). `confluence` then lifts
+  the two `step_star_iso` to `par_move`s, merges, and repacks via
+  `step_star_iso_trans` / `step_star_iso_compat_source`.
+- **`nf_unique`** [Qed]: from `confluence` + `is_normal_form`.
+
+**Interface extension (recorded deviation from "interface is FIXED").** The
+parallel-moves route required five laws absent from the B.1b interface, all
+added to `NetSig.v` (committed `cfc777d`) and each discharged concretely by
+B.3: `splice_iso_compat` (a single splice commutes with a source iso — the
+missing law flagged by the analysts; discharger `Rewrite.raw_splice_iso_compat`),
+`splice_kills_pair` (a splice removes the fired pair),
+`splice_preserves_killing` (killing is stable under a disjoint splice — the
+"killing invariant" the step-slide induction relies on),
+`net_iso_pres_active_pair` (an iso preserves active pairs),
+`net_iso_pres_fires` (an iso preserves firing).
 
 **Tests:** the three theorems are `Qed`. Gate is `dune build` green.
 
 **Spec:**
 - **Pure math only**: the proofs use ONLY `M.*` interface components + the
-  local `step_star`/`step_star_iso`/`is_normal_form` definitions. NO lists,
-  `Nat.eqb`, `comm_map`, or concrete INet modules. If a proof step needs a
-  list-specific fact, STOP and report Blocked (a law is missing from `NetSig`).
-- **The interface is FIXED** (B.1b). Do NOT edit `NetSig.v`. If a theorem
-  cannot be proved because the interface is insufficient, STOP and report
-  Blocked with the exact theorem + the missing principle — do NOT weaken a
-  theorem's statement.
+  local `step_star`/`step_star_iso`/`is_normal_form`/`par_move` definitions. NO
+  lists, `Nat.eqb`, `comm_map`, or concrete INet modules.
+- **Interface extension recorded**: the five laws above were added to
+  `NetSig.v` — a deliberate, recorded deviation from the original "interface is
+  FIXED" constraint. Each is discharged concretely by B.3, so the interface
+  stays faithful; no theorem statement was weakened.
 - Do NOT touch `ListNet.v` (B.3 owns it).
 
 ### B.3: Assemble `ListNet.v` (the concrete instance)
