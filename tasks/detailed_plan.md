@@ -346,7 +346,7 @@ skeleton, residual — mirror `CtlTac.v`/`CtlTacSelfTest.v`).
 - Negative behavior (a tactic fails on a non-matching shape) is verified
   interactively during development, not committed.
 
-### S2: `ctlstar_auto` cascade + `CtlStarTacSelfTest.v` cascade suite
+### S2: `ctlstar_auto` cascade + `CtlStarTacSelfTest.v` cascade suite [done — 262b2d1]
 
 **Code:**
 - `src/Arch/CtlStarTac.v`: add the `ctlstar_auto` cascade driver (the structure
