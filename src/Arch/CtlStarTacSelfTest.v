@@ -136,4 +136,101 @@ Section CtlStarTacSelfTest.
     ctlstar_eexists.
   Qed.
 
+  (**************************************************************************)
+  (** ** The [ctlstar_auto] cascade suite (S2) *)
+
+  (** The [ctlstar_auto] driver (S2) closes each of the shapes end-to-end (the
+      level-1 [intros] skeleton + the level-2 skeleton + the trivial residual
+      via [eauto]), plus a law-consequence goal and an assumption-closed edge
+      case. Each statement is the same shape as the corresponding skeleton
+      self-test above, but is closed by [ctlstar_auto] alone. *)
+
+  (** [ctlstar_auto] on [A State step (fun f k => f k = f k) s]: the cascade
+      runs [ctlstar_a] (intros f Hpath skeleton), then [eauto] closes [f 0 =
+      f 0]. Fully closed by [ctlstar_auto]. *)
+  Lemma t_auto_a : A State step (fun f k => f k = f k) s.
+  Proof.
+    ctlstar_auto.
+  Qed.
+
+  (** [ctlstar_auto] on [A State step (pG State (fun f k => f k = f k)) s]:
+      the cascade runs [ctlstar_a] (intros f Hpath) then [ctlstar_g] (intros j
+      Hj), then [eauto] closes [f j = f j]. Fully closed by [ctlstar_auto]. *)
+  Lemma t_auto_ag : A State step (pG State (fun f k => f k = f k)) s.
+  Proof.
+    ctlstar_auto.
+  Qed.
+
+  (** [ctlstar_auto] on [A State step (pF State (fun f k => True)) s]: the
+      cascade runs [ctlstar_a] (intros f Hpath) then [ctlstar_eexists] (tries
+      [j = 0], [eauto] closes [0 <= 0 /\ True]). Fully closed by
+      [ctlstar_auto]. *)
+  Lemma t_auto_af : A State step (pF State (fun f k => True)) s.
+  Proof.
+    ctlstar_auto.
+  Qed.
+
+  (** [ctlstar_auto] on [A State step (pU State (fun f k => True) (fun f k =>
+      True)) s]: the cascade runs [ctlstar_a] (intros f Hpath) then
+      [ctlstar_eexists] (tries [j = 0], [eauto] closes the residual). Fully
+      closed by [ctlstar_auto]. *)
+  Lemma t_auto_au : A State step (pU State (fun f k => True) (fun f k => True)) s.
+  Proof.
+    ctlstar_auto.
+  Qed.
+
+  (** [ctlstar_auto] on [A State step (pX State (fun f k => f k = f k)) s]:
+      the cascade runs [ctlstar_a] (intros f Hpath, post-[ctlstar_simpl]),
+      then [eauto] closes [f 1 = f 1]. Fully closed by [ctlstar_auto]. *)
+  Lemma t_auto_ax : A State step (pX State (fun f k => f k = f k)) s.
+  Proof.
+    ctlstar_auto.
+  Qed.
+
+  (** [ctlstar_auto] on [A State step (pBAlways State 0 (fun f k => f k = f
+      k)) s]: the cascade runs [ctlstar_a] (intros f Hpath) then
+      [ctlstar_pbalways] (intros j Hj), then [eauto] closes [f j = f j]. Fully
+      closed by [ctlstar_auto]. *)
+  Lemma t_auto_apbalways : A State step (pBAlways State 0 (fun f k => f k = f k)) s.
+  Proof.
+    ctlstar_auto.
+  Qed.
+
+  (** [ctlstar_auto] on [A State step (pBEven State 0 (fun f k => True)) s]:
+      the cascade runs [ctlstar_a] (intros f Hpath) then [ctlstar_eexists]
+      (tries [j = 0], [eauto] closes the residual). Fully closed by
+      [ctlstar_auto]. *)
+  Lemma t_auto_apeven : A State step (pBEven State 0 (fun f k => True)) s.
+  Proof.
+    ctlstar_auto.
+  Qed.
+
+  (** [ctlstar_auto] on [A State step (pBUntil State 0 (fun f k => True) (fun
+      f k => True)) s]: the cascade runs [ctlstar_a] (intros f Hpath) then
+      [ctlstar_eexists] (tries [j = 0], [eauto] closes the residual). Fully
+      closed by [ctlstar_auto]. *)
+  Lemma t_auto_apbuntil : A State step (pBUntil State 0 (fun f k => True) (fun f k => True)) s.
+  Proof.
+    ctlstar_auto.
+  Qed.
+
+  (** Law-consequence goal: [ctlstar_auto] on [pF State (lift State P) f 0]
+      from [H : P (f 0)] — the cascade's [eauto with ctlstar_db] branch closes
+      it by applying the [now_F] hint ([(ψ f) k -> pF ψ f k]) at [k = 0].
+      Exercises the [ctlstar_db] hints. Fully closed by [ctlstar_auto]. *)
+  Lemma t_auto_now_f (f : nat -> State) (H : P (f 0)) :
+    pF State (lift State P) f 0.
+  Proof.
+    ctlstar_auto.
+  Qed.
+
+  (** Edge case: [ctlstar_auto] on a goal already in the context — the
+      [assumption] branch (first in the [repeat]) closes it before any
+      skeleton work. Fully closed by [ctlstar_auto]. *)
+  Lemma t_edge_assumption (H : A State step (fun f k => f k = f k) s) :
+    A State step (fun f k => f k = f k) s.
+  Proof.
+    ctlstar_auto.
+  Qed.
+
 End CtlStarTacSelfTest.

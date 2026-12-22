@@ -132,15 +132,15 @@ Require Import Stdlib.micromega.Lia.
       ([State], [n], [ψ]); the bounded binary ([pBUntil]) takes 4 ([State],
       [n], [ψ], [χ]). The path-formula operators do **not** carry [step] as a
       leading binder (their bodies don't use it — only [State]); only the path
-      quantifiers [A]/[E] do (via [path]). [pU]/[pBUntil] delegate to
-      [Ltl.Until]/[Ltl.BUntil] (trace operators, [Rtl.sig Prop -> …]), which
-      are **also** unfolded — [cbn] does not delta-reduce them when applied to
-      lambdas, so without the explicit [unfold] the [pU]/[pBUntil] residuals
-      stay in the [Ltl.Until …] form (not the [exists] form the recognizers
-      expect). The connectives ([pneg]/[pand]/[por]) and [lift] are **not**
-      unfolded — they are the payload, and unfolding them would break the
-      [ctlstar_db] hint matching (the laws are stated over the connective
-      forms). *)
+      quantifiers [A]/[E] do (via [path]). [pX]/[pU]/[pBUntil] delegate to
+      [Ltl.Next]/[Ltl.Until]/[Ltl.BUntil] (trace operators, [Rtl.sig Prop ->
+      …]), which are **also** unfolded — [cbn] does not delta-reduce them when
+      applied to lambdas, so without the explicit [unfold] the [pX]/[pU]/
+      [pBUntil] residuals stay in the [Ltl.Next …] / [Ltl.Until …] form (not
+      the shifted-state / [exists] form the recognizers expect). The
+      connectives ([pneg]/[pand]/[por]) and [lift] are **not** unfolded — they
+      are the payload, and unfolding them would break the [ctlstar_db] hint
+      matching (the laws are stated over the connective forms). *)
   Ltac ctlstar_simpl :=
     repeat match goal with
     | |- context [A _ _ _ _]        => unfold A
@@ -152,6 +152,7 @@ Require Import Stdlib.micromega.Lia.
     | |- context [pBAlways _ _ _]   => unfold pBAlways
     | |- context [pBEven _ _ _]     => unfold pBEven
     | |- context [pBUntil _ _ _ _]  => unfold pBUntil
+    | |- context [Ltl.Next _ _]        => unfold Ltl.Next
     | |- context [Ltl.Until _ _ _]     => unfold Ltl.Until
     | |- context [Ltl.BUntil _ _ _ _]  => unfold Ltl.BUntil
     end;
@@ -223,3 +224,39 @@ Require Import Stdlib.micromega.Lia.
     match goal with
     | |- exists j : nat, ?body => eexists 0; (cbn; eauto with ctlstar_db)
     end.
+
+  (**************************************************************************)
+  (** ** The [ctlstar_auto] cascade driver *)
+
+  (** [ctlstar_auto] — the cascade driver (the entry point for CTL* proof
+      automation). Structure: [repeat first [ … ]] — the residual cascade:
+      [assumption] / [lia] first (close goals already in context before any
+      skeleton work); then [ctlstar_simpl; first [ ctlstar_a |
+      ctlstar_pbalways | ctlstar_g ]] — the **unfolded**-form skeletons,
+      grouped so [ctlstar_simpl] backtracks as a unit when the skeleton fails;
+      [ctlstar_a] (level 1, the path quantifier) before [ctlstar_pbalways]
+      before [ctlstar_g] (level 2, the path formula; [ctlstar_pbalways] is more
+      specific than [ctlstar_g] — its antecedent is a conjunction, [ctlstar_g]'s
+      a single [<=]); then [ctlstar_eexists] — for an [exists j : nat, ?body]
+      residual, try the smallest witness [j = 0] (closes the trivial
+      [pF]/[pU]/[pBEven]/[pBUntil] residuals that [eauto] alone cannot); then
+      [(cbn; eauto with ctlstar_db)] / [(eauto with ctlstar_db)] — the residual
+      discharge (closes trivial residuals like [f 0 = f 0] / [True] and
+      law-consequence residuals via the [ctlstar_db] hints).
+      **Two-level structure:** a typical goal is discharged by a level-1 tactic
+      ([ctlstar_a]) followed by a level-2 tactic ([ctlstar_g] /
+      [ctlstar_pbalways] / [ctlstar_eexists]). The [repeat] re-tries the
+      branches after each reduction, so the level-1 and level-2 skeletons
+      compose. **Termination:** every branch either closes the goal, strictly
+      reduces the temporal structure (intros / unfold / eexists), or fails — no
+      no-op branch ([ctlstar_e] is not in the cascade; its path witness is
+      content the caller supplies), so the [repeat] cannot spin. *)
+  Ltac ctlstar_auto :=
+    repeat first
+    [ assumption
+    | lia
+    | ctlstar_simpl; first [ ctlstar_a | ctlstar_pbalways | ctlstar_g ]
+    | ctlstar_eexists
+    | (cbn; eauto with ctlstar_db)
+    | (eauto with ctlstar_db)
+    ].

@@ -367,15 +367,22 @@ ordering rationale, the termination argument — mirror `ctl_auto`'s comment).
   self-test goal is not closable by the cascade as designed, **revise the
   self-test goal** (make the residual a law consequence / trivial) rather than
   weakening the cascade — the suite pins the cascade's contract.
-- The law-consequence goal (e.g. `t_auto_ag_impl_af (H : A (pG (lift P)) s) : A
-  (pF (lift P)) s`) exercises the `ctlstar_db` hints (the embedding + `G_now` /
-  `now_F` laws).
+- The law-consequence goal exercises the `ctlstar_db` hints. **Deviation:** the
+  plan's example `t_auto_ag_impl_af (H : A (pG (lift P)) s) : A (pF (lift P)) s`
+  is **not closable** by the cascade (verified) — its residual `P (f 0)` needs
+  `G_now` to be derived from `H : A (pG (lift P)) s`, but `G_now` is excluded
+  from the DB (S1 finding). Revised to `t_auto_now_f (f) (H : P (f 0)) : pF
+  (lift P) f 0`, which the cascade's `eauto with ctlstar_db` branch closes by
+  applying the `now_F` hint (in the DB).
 - Termination: every cascade branch closes the goal, strictly reduces the
   temporal structure (intros / unfold), or fails — no no-op branch.
 - If the cascade proves intractable on a goal shape after genuine iteration (≥
   2 distinct approach families fail), escalate to a `proof-strategy` analysis
   before changing the cascade design; record the outcome in the module header's
   honest-limits section.
+- **Deviation:** `ctlstar_simpl` also unfolds `Ltl.Next` (which `pX` delegates
+  to) — without it the `pX` residual stays in the `Ltl.Next …` form and the
+  cascade can't close `t_auto_ax`.
 
 ### S3: docs + full quality gate
 
