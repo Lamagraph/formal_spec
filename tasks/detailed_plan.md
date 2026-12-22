@@ -234,7 +234,7 @@ for goals whose universal residual needs a non-trivial path argument.
 
 ## Subtasks
 
-### S0: `CtlStar.v` core (operators + 29 laws + `ctlstar_scope`)
+### S0: `CtlStar.v` core (operators + 29 laws + `ctlstar_scope`) [done — b10a770]
 
 **Code:** New file `src/Arch/CtlStar.v`:
 - rocqdoc module header (the "concrete CTL* / two-level / why-it-composes-CTL+LTL
