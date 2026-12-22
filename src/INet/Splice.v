@@ -9528,3 +9528,121 @@ Proof.
             <- Hcj'e, (canon_conn_handoff A cj). reflexivity. }
   unfold rewire_at_bound. rewrite Hci, Hcj. rewrite Hhp. reflexivity.
 Qed.
+
+(** Pointwise form of the bridge: under a label-symmetric, valid, half-swap-
+    symmetric interface, rewiring an endpoint is invariant under swapping the
+    orientation ([a1,a2] -> [a2,a1]). Trivial when [a1 = a2]; otherwise each
+    boundary port of [a1] (resp. [a2]) sits at the half-swap of its position in
+    the other order, so the bridge applies. *)
+Lemma rewire_endpoint_half_swap (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
+      (Hlabel : fst (ru_lhs r) = snd (ru_lhs r))
+      (Hvalid : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
+      (Hsym : conn_half_sym A Ar r)
+      (e : port_ref) :
+  rewire_endpoint A Ar N a1 a2 r e = rewire_endpoint A Ar N a2 a1 r e.
+Proof.
+  set (K := Ar (fst (ru_lhs r))).
+  assert (Haa : Ar (snd (ru_lhs r)) = K). { unfold K. rewrite Hlabel. reflexivity. }
+  destruct (Nat.eqb a1 a2) eqn:Heq.
+  - (* a1 = a2: the two orders are identical. *)
+    apply (Nat.eqb_eq a1 a2) in Heq. subst a2. reflexivity.
+  - (* a1 <> a2 *)
+    destruct e as [x p].
+    destruct (Nat.eqb x a1) eqn:Hx1.
+    + (* x = a1 *)
+      apply (Nat.eqb_eq x a1) in Hx1. subst x.
+      destruct (Nat.leb 1 p) eqn:Hlo; destruct (Nat.leb p K) eqn:Hhi.
+      * (* 1 <= p <= K: in range; the bridge applies. *)
+        rewrite (rewire_endpoint_a1 A Ar N a1 a2 r p Hlo Hhi).
+        simpl. rewrite Heq. simpl.
+        assert (Heq1 : a1 =? a1 = true). { apply (proj2 (Nat.eqb_eq a1 a1)). reflexivity. }
+        rewrite Heq1. simpl.
+        destruct p as [|p'] eqn:Hp.
+        -- exfalso. simpl in Hlo. discriminate Hlo.
+        -- assert (Hsp : S p' <= K). { exact (proj1 (Nat.leb_le (S p') K) Hhi). }
+           assert (Hprange : p' < 2 * K). { lia. }
+           rewrite Haa. rewrite Hhi. simpl.
+           rewrite Nat.sub_0_r.
+           change (rewire_at_bound A Ar N r p' (a1, S p') = rewire_at_bound A Ar N r (K + p') (a1, S p')).
+           rewrite (rewire_at_bound_half_swap A Ar N r Hlabel Hvalid Hsym p' Hprange (a1, S p')).
+           f_equal. change (half_swap K p' = K + p').
+           unfold half_swap. destruct (Nat.ltb p' K) eqn:Hlt.
+           { reflexivity. }
+           exfalso. rewrite (Nat.ltb_ge p' K) in Hlt. lia.
+      * (* p > K: out of range; both orders keep (a1, p). *)
+        simpl. destruct p as [|p'] eqn:Hp.
+        -- exfalso. simpl in Hlo. discriminate Hlo.
+        -- rewrite Heq.
+           assert (Heq1 : a1 =? a1 = true). { apply (proj2 (Nat.eqb_eq a1 a1)). reflexivity. }
+           rewrite Heq1.
+           assert (Hlf : S p' <=? Ar (fst (ru_lhs r)) = false). { unfold K in Hhi. exact Hhi. }
+           rewrite Hlf.
+           assert (Hrs : S p' <=? Ar (snd (ru_lhs r)) = false). { rewrite Haa. exact Hhi. }
+           rewrite Hrs.
+           simpl. reflexivity.
+      * (* p < 1: out of range; both orders keep (a1, p). *)
+        simpl. destruct p as [|p'] eqn:Hp.
+        -- rewrite Heq.
+           assert (Heq1 : a1 =? a1 = true). { apply (proj2 (Nat.eqb_eq a1 a1)). reflexivity. }
+           rewrite Heq1. simpl. reflexivity.
+        -- exfalso. simpl in Hlo. discriminate Hlo.
+      * (* p < 1 and p > K: contradictory. *)
+        destruct p as [|p'] eqn:Hp.
+        -- simpl in Hhi. discriminate Hhi.
+        -- simpl in Hlo. discriminate Hlo.
+    + (* x <> a1 *)
+      destruct (Nat.eqb x a2) eqn:Hx2.
+      * (* x = a2: symmetric to x = a1. *)
+        apply (Nat.eqb_eq x a2) in Hx2. subst x.
+        destruct (Nat.leb 1 p) eqn:Hlo; destruct (Nat.leb p K) eqn:Hhi.
+        -- (* 1 <= p <= K: in range; the bridge applies. *)
+          assert (Hneq : a1 <> a2).
+          { intro H.
+            apply (proj2 (Nat.eqb_eq a1 a2)) in H.
+            rewrite H in Heq.
+            discriminate Heq. }
+          assert (Hhis : p <=? Ar (snd (ru_lhs r)) = true). { rewrite Haa. exact Hhi. }
+          rewrite (rewire_endpoint_a2 A Ar N a1 a2 r Hneq p Hlo Hhis).
+          simpl.
+          assert (Heq2 : a2 =? a2 = true). { apply (proj2 (Nat.eqb_eq a2 a2)). reflexivity. }
+          rewrite Heq2. simpl.
+          destruct p as [|p'] eqn:Hp.
+          --- exfalso. simpl in Hlo. discriminate Hlo.
+          --- assert (Hhi' : S p' <=? Ar (fst (ru_lhs r)) = true). { unfold K in Hhi. exact Hhi. }
+             rewrite Hhi'.
+             simpl.
+             rewrite Nat.sub_0_r.
+             change (rewire_at_bound A Ar N r (K + p') (a2, S p') = rewire_at_bound A Ar N r p' (a2, S p')).
+             assert (Hsp : S p' <= K). { exact (proj1 (Nat.leb_le (S p') K) Hhi). }
+             assert (Hprange : K + p' < 2 * K). { lia. }
+             rewrite (rewire_at_bound_half_swap A Ar N r Hlabel Hvalid Hsym (K + p') Hprange (a2, S p')).
+             f_equal. change (half_swap K (K + p') = p').
+             unfold half_swap. destruct (Nat.ltb (K + p') K) eqn:Hlt.
+             { exfalso. apply (Nat.ltb_lt (K + p') K) in Hlt. lia. }
+             rewrite Nat.add_simpl_l. reflexivity.
+        -- (* p > K: out of range; both orders keep (a2, p). *)
+          simpl. destruct p as [|p'] eqn:Hp.
+          --- exfalso. simpl in Hlo. discriminate Hlo.
+          --- assert (Hneq : a2 =? a1 = false). { rewrite Nat.eqb_sym. exact Heq. }
+             rewrite Hneq.
+             assert (Heq2 : a2 =? a2 = true). { apply (proj2 (Nat.eqb_eq a2 a2)). reflexivity. }
+             rewrite Heq2.
+             assert (Hlf : S p' <=? Ar (fst (ru_lhs r)) = false). { unfold K in Hhi. exact Hhi. }
+             rewrite Hlf.
+             assert (Hrs : S p' <=? Ar (snd (ru_lhs r)) = false). { rewrite Haa. exact Hhi. }
+             rewrite Hrs.
+             simpl. reflexivity.
+        -- (* p < 1: out of range; both orders keep (a2, p). *)
+          simpl. destruct p as [|p'] eqn:Hp.
+          --- assert (Hneq : a2 =? a1 = false). { rewrite Nat.eqb_sym. exact Heq. }
+             rewrite Hneq.
+             assert (Heq2 : a2 =? a2 = true). { apply (proj2 (Nat.eqb_eq a2 a2)). reflexivity. }
+             rewrite Heq2. simpl. reflexivity.
+          --- exfalso. simpl in Hlo. discriminate Hlo.
+        -- (* p < 1 and p > K: contradictory. *)
+          destruct p as [|p'] eqn:Hp.
+          --- simpl in Hhi. discriminate Hhi.
+          --- simpl in Hlo. discriminate Hlo.
+      * (* x <> a1 and x <> a2: both orders keep (x, p). *)
+        simpl. rewrite Hx1. rewrite Hx2. simpl. reflexivity.
+  Qed.
