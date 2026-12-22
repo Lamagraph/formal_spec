@@ -288,9 +288,24 @@ statement + a one-line "why it holds / why the excluded laws don't").
 - New file `src/Arch/CtlStarTac.v`: rocqdoc header (mirror `CtlTac.v`'s — the
   tactics, the design decisions D2/D3/D7 analogues, the honest limits, the
   Rocq 9.3 pitfalls); `Require Import LamaGraph.Arch.CtlStar. Require Import
-  Stdlib.micromega.Lia.`; `Create HintDb ctlstar_db.` + `Hint Resolve <the 29
-  laws> Nat.le_0_r : ctlstar_db.`; `ctlstar_simpl`; the skeleton tactics
-  (`ctlstar_a`, `ctlstar_e`, `ctlstar_g`, `ctlstar_pbalways`).
+  LamaGraph.Arch.Ctl. Require Import Stdlib.micromega.Lia.` (the `Ctl` import
+  brings `path` into scope unqualified for the recognition patterns);
+  `Create HintDb ctlstar_db.` + `Hint Resolve <28 of the 29 laws> :
+  ctlstar_db.`; `ctlstar_simpl`; the skeleton tactics (`ctlstar_a`,
+  `ctlstar_e`, `ctlstar_g`, `ctlstar_pbalways`) + the `ctlstar_eexists`
+  residual helper.
+  - **Deviations (Rocq 9.3, verified):** (1) `G_now` is **excluded** from the
+    DB — its conclusion is a bare variable application `ψ f k` with no rigid
+    constant anchor, which Rocq 9.3 cannot register as a hint ("cannot be used
+    as a hint"; a rigid conclusion like `pG ψ f k` registers fine; proof style
+    is irrelevant). (2) `Nat.le_0_r` (the plan's reference) does not exist in
+    Rocq 9.3 (it is `Nat.le_0_l`); it is not needed — `eauto` closes `0 <= 0`
+    on its own via the core DB. (3) The path-formula operators (`pG`/`pF`/
+    `pU`/`pX`/`pBAlways`/`pBEven`/`pBUntil`) do **not** carry `step` as a
+    leading binder (their bodies don't use it — only `State`); only the path
+    quantifiers `A`/`E` do (via `path`). (4) `ctlstar_simpl` also unfolds
+    `Ltl.Until`/`Ltl.BUntil` (which `pU`/`pBUntil` delegate to) — `cbn` does
+    not delta-reduce them when applied to lambdas.
 - New file `src/Arch/CtlStarTacSelfTest.v`: rocqdoc header (mirror
   `CtlTacSelfTest.v`); a `Section` with a **synthetic transition system** (a
   generic `State` type + a `step` relation + a state `s` + predicates `P`/`Q`);
