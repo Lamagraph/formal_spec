@@ -76,20 +76,27 @@ All take explicit params `(State : Type) (step : State -> State -> Prop) (…)
 (s : State)` (INet-style explicit params; the notation threads them via a
 section).
 
-### Law set (15 laws, all valid **without** a totality/divergence assumption)
+### Law set (15 laws, all **constructive**, valid **without** a totality/divergence assumption)
 
 The concrete setting has **no** "every state has a successor" assumption, so
 laws that require extending a finite prefix to an infinite path are **excluded**
 (e.g. `AG φ -> AX φ`, `AF φ -> EF φ`, `ψ s -> EU φ ψ s` are **not** valid here —
-recorded as a design note). The 15 valid laws:
+recorded as a design note). The law set is kept **fully constructive** (no
+`classic` / `Classical_Prop`): the universal-side dualities are full `<->`
+(their backward direction is a constructive contradiction argument), while the
+existential-side dualities are stated as **one-way implications** — the reverse
+(`<--`) is not constructively valid (an unbounded existential is not decidable,
+so `~ (forall s', step s s' -> ~ φ s')` does not constructively yield
+`exists s', step s s' /\ φ s'`). The one-way direction is the useful one
+(`EX φ` ⇒ `~ AX ¬φ`). The 15 valid laws:
 
-**Duality (6):**
+**Duality (6) — 3 full `<->` (universal side) + 3 one-way (existential side):**
 1. `AX φ s <-> ~ EX (fun s' => ~ φ s') s`
-2. `EX φ s <-> ~ AX (fun s' => ~ φ s') s`
+2. `EX φ s -> ~ AX (fun s' => ~ φ s') s`
 3. `AG φ s <-> ~ EF (fun s' => ~ φ s') s`
-4. `EF φ s <-> ~ AG (fun s' => ~ φ s') s`
+4. `EF φ s -> ~ AG (fun s' => ~ φ s') s`
 5. `AF φ s <-> ~ EG (fun s' => ~ φ s') s`
-6. `EG φ s <-> ~ AF (fun s' => ~ φ s') s`
+6. `EG φ s -> ~ AF (fun s' => ~ φ s') s`
 
 **Distribution (4):**
 7. `AG (fun s' => φ s' /\ ψ s') s <-> AG φ s /\ AG ψ s`
@@ -146,7 +153,7 @@ discharges it).
 
 ## Subtasks
 
-### S0: `Ctl.v` core (paths + 8 operators + 15 laws + `ctl_scope`)
+### S0: `Ctl.v` core (paths + 8 operators + 15 laws + `ctl_scope`) [done — 7526406]
 
 **Code:** New file `src/Arch/Ctl.v`:
 - rocqdoc module header (the "concrete CTL / branching-time / why-not-Rtl.sig /
