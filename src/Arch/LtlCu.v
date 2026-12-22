@@ -3,7 +3,11 @@
  *
  * This module re-expresses the compute unit's **temporal core laws** as
  * **LTL properties** over the unit's state trace, and discharges them by
- * **delegation** to the existing [MakeComputeUnit] / [Infra] lemmas. It is the
+ * **delegation** to the existing [MakeComputeUnit] / [Infra] lemmas — via the
+ * [LtlTac] automation layer ([ltl_auto], S3/S4): the CU discharge lemmas are
+ * registered in [ltl_db], and each law's proof is [ltl_auto] (the cascade
+ * recognizes the temporal shape, emits the skeleton, and discharges the
+ * residual by [eauto with ltl_db] applying the registered CU lemma). It is the
  * compute-unit application of the concrete [Ltl] layer: the laws read as
  * temporal properties (bounded liveness, safety, bounded safety), and the
  * existing rank/invariant machinery is the discharge mechanism (no new hard
@@ -45,6 +49,7 @@ Require Import LamaGraph.INet.Net.
 Require Import ComputeUnitProto.
 Require Import MakeComputeUnit.
 Require Import Ltl.
+Require Import LtlTac.
 
 Open Scope nat_scope.
 
@@ -94,6 +99,17 @@ Module MakeLtlCu
     exact (CU.Inf.iter_comm _ CU.Inf.step k s).
   Qed.
 
+  (** The CU discharge lemmas, registered in [ltl_db] for [ltl_auto]'s
+      [eauto with ltl_db] branch (the D3 hint-DB contract: consumers register
+      their own lemmas). [CU.unit_progress] / [CU.ctl_alloc12_range] are the
+      premise-carrying delegations the [ltl_unit_progress] /
+      [ltl_alloc12_range] goals reduce to; [CU.Inf.inv_preservation] is the
+      one-step invariant law; [tr_S] is the trace-step law (inert for these
+      goals per D4 — [eauto] does not rewrite non-equality goals via [Resolve]
+      equality hints — but registered for a future refined [rep_inv]). *)
+  Hint Resolve CU.unit_progress CU.ctl_alloc12_range CU.Inf.inv_preservation
+    tr_S : ltl_db.
+
   (**************************************************************************)
   (** ** The two core laws, re-expressed as LTL *)
 
@@ -110,17 +126,7 @@ Module MakeLtlCu
     Always (fun k => exists (N : Net reducer_cfg.A), CU.rep_inv (tr s k) N).
   Proof.
     intro Hrep.
-    intro k.
-    induction k as [| k IH].
-    - (* k = 0: tr s 0 = s. *)
-      exists N0. exact Hrep.
-    - (* k = S k: tr s (S k) = step (tr s k). *)
-      destruct IH as [N H].
-      pose proof (CU.Inf.inv_preservation (tr s k) N H) as H1.
-      destruct H1 as [N1 H1].
-      exists N1.
-      rewrite (tr_S s k).
-      exact H1.
+    ltl_auto.
   Qed.
 
   (** **ltl_unit_progress (bounded liveness).** From a well-configured state
@@ -137,7 +143,7 @@ Module MakeLtlCu
       (fun k => CU.completed_reduction s (tr s k)).
   Proof.
     intros Hwc Hred.
-    cbn.
+    ltl_auto.
     exact (CU.unit_progress s Hwc Hred).
   Qed.
 
@@ -160,8 +166,8 @@ Module MakeLtlCu
     BAlways n (fun k => phase (tr s k) <> CtlReduce) ->
     BAlways n (fun k => phase (tr s k) = CtlAlloc1 \/ phase (tr s k) = CtlAlloc2).
   Proof.
-    intros Hstart Hnoreduce k Hk.
-    exact (CU.ctl_alloc12_range s n Hstart Hnoreduce k Hk).
+    intros Hstart Hnoreduce.
+    ltl_auto.
   Qed.
 
 End MakeLtlCu.
