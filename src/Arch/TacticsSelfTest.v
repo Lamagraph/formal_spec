@@ -58,19 +58,23 @@ Proof.
   exact (iter_comm (fun x : nat => x + 1) n n).
 Qed.
 
-(* wc_close: close ONE open conjunct by [assumption], then each preservation
-   fact ([rewrite; assumption]), then [unfold s1] + retry. Together the three
-   lemmas below exercise all three branches:
-   [t_wc_close] — single goal, [rewrite; assumption] branch (the goal is in
-   [s1] set-binding form; [Hpres] rewrites it to match [HX]).
+(* wc_close: close ONE open conjunct — [assumption], then the preservation
+   facts applied one at a time in any order (chained rewrites handled;
+   [assumption] re-checked at every step), with an [unfold s1] fallback.
+   Together the four lemmas below exercise every branch:
+   [t_wc_close] — single goal, one [rewrite] then [assumption] (the goal is
+   in [s1] set-binding form; [Hpres] rewrites it to match [HX]).
    [t_wc_close_multi] — multi-goal driver: after [repeat split],
    [all: wc_close s …] closes every conjunct; conjunct 1 is closed by the
-   [assumption] branch ([HX] matches exactly) and conjunct 2 by the
-   [rewrite; assumption] branch ([Hpres], then [HY]).
+   [assumption] branch ([HX] matches exactly) and conjunct 2 by [rewrite
+   Hpres] then [assumption] ([HY]).
    [t_wc_close_unfold] — the [unfold s1] fallback: the goal is in [s1]
    set-binding form while [Hpres] is stated with the UNFOLDED LHS, so neither
    [assumption] nor [rewrite Hpres] matches until [s1] is unfolded (verified:
-   the lemma fails without the fallback branch). *)
+   the lemma fails without the fallback branch).
+   [t_wc_close_chain] — CHAINED rewrites: [H1]'s LHS is in the goal but
+   [H2]'s LHS only appears AFTER [H1] is applied, so the closer must apply
+   the facts in sequence (the MECH-B sub-family of task #78). *)
 Definition f_id (n : nat) : nat := n.
 Lemma t_wc_close :
   forall (s X : nat) (Hpres : f_id s = s) (HX : X = s), X = f_id s.
@@ -96,6 +100,14 @@ Proof.
   set (s1 := s + s).
   change (X = s1 * 3).
   wc_close s1 Hpres.
+Qed.
+
+Lemma t_wc_close_chain :
+  forall (s X : nat) (H1 : (s + s) * 3 = (s + s) * 2) (H2 : (s + s) * 2 = s * 2) (HX : X = s * 2),
+    X = (s + s) * 3.
+Proof.
+  intros s X H1 H2 HX.
+  wc_close s H1 H2.
 Qed.
 
 End SelfTest.

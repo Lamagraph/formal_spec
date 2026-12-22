@@ -16,9 +16,11 @@
   - [decide_eqb a b H]     — assert [H : Nat.eqb a b = true] (for convertible [a b]).
   - [pair_proj_eq h Hf Hs] — from [h : (a, b) = (c, d)], add [Hf : a = c] and
                              [Hs : b = d] as fresh hypotheses.
-  - [wc_close s1 p1 … pN]  — close ONE open conjunct by [assumption], then each
-                             preservation fact ([rewrite pi; assumption]), then
-                             [unfold s1] + retry. Drive it over all conjuncts with
+  - [wc_close s1 p1 … pN]  — close ONE open conjunct: [assumption], then the
+                             preservation facts applied one at a time in any
+                             order (chained rewrites handled; [assumption]
+                             re-checked at every step), with an [unfold s1]
+                             fallback. Drive it over all conjuncts with
                              [all: wc_close s1 p1 … pN] after [wc_reestablish]
                              (task #78; see the focus-semantics note below).
 
@@ -153,13 +155,18 @@ Proof.
 Qed.
 
 (* ------------------------------------------------------------------ *)
-(* wc_close s1 p1 … pN : close ONE open conjunct by [assumption],     *)
-(* then each preservation fact ([rewrite pi; assumption]), then       *)
-(* [unfold s1] + retry. Factors the per-conjunct boilerplate of the   *)
-(* [well_configured] re-establishments in [MakeComputeUnit] (task     *)
-(* #78). The [unfold s1] fallback handles the sub-family where the    *)
-(* preservation fact is stated with the [iter step n s] LHS and the   *)
-(* goal's [part s1] must first be unfolded to match.                  *)
+(* wc_close s1 p1 … pN : close ONE open conjunct. Try [assumption];   *)
+(* then apply the preservation facts ONE AT A TIME in ANY ORDER —     *)
+(* each [rewrite pi] is followed by retrying the closer on the        *)
+(* REMAINING facts, so CHAINED rewrites (where pi's LHS only appears  *)
+(* after pj has been applied) are handled; [assumption] is re-checked *)
+(* at every step, so a fact is never applied once the goal already    *)
+(* matches a hypothesis. An [unfold s1] fallback retries the whole    *)
+(* search with [s1] unfolded — the sub-family where the preservation  *)
+(* fact is stated with the [iter step n s] LHS and the goal's         *)
+(* [part s1] must first be unfolded to match. Factors the             *)
+(* per-conjunct boilerplate of the [well_configured] re-establishments*)
+(* in [MakeComputeUnit] (task #78).                                   *)
 (*                                                                    *)
 (* Rocq 9.3 focus semantics (why the call site is two lines):         *)
 (* [wc_close] closes a SINGLE goal. It must be driven over every open *)
@@ -181,33 +188,51 @@ Qed.
 (* equalities. Separate [constr] arguments (overloaded notations)    *)
 (* sidestep both.                                                    *)
 (* ------------------------------------------------------------------ *)
-(* wc_close_N s1 p1 … pN : the per-goal closer for N facts, built    *)
-(* recursively — [wc_close_N] extends [wc_close_(N-1)] with [pN].    *)
+(* wc_close_N s1 p1 … pN : the per-goal closer for N facts. Each     *)
+(* branch applies ONE fact [pi] and recurses on the OTHER N-1 facts  *)
+(* ([wc_close_(N-1)]); [first] backtracks over the orderings, and    *)
+(* [assumption] is re-checked at every node, so a fact is never      *)
+(* applied once the goal already matches a hypothesis.              *)
 Ltac wc_close_0 s1 := assumption.
 Ltac wc_close_1 s1 p1 :=
-  first [ wc_close_0 s1
-        | rewrite p1; assumption
-        | unfold s1; first [ wc_close_0 s1 | rewrite p1; assumption ] ].
+  first [ assumption
+        | rewrite p1; wc_close_0 s1
+        | unfold s1; first [ assumption | rewrite p1; wc_close_0 s1 ] ].
 Ltac wc_close_2 s1 p1 p2 :=
-  first [ wc_close_1 s1 p1
-        | rewrite p2; assumption
-        | unfold s1; first [ wc_close_1 s1 p1 | rewrite p2; assumption ] ].
+  first [ assumption
+        | rewrite p1; wc_close_1 s1 p2
+        | rewrite p2; wc_close_1 s1 p1
+        | unfold s1; first [ assumption | rewrite p1; wc_close_1 s1 p2 | rewrite p2; wc_close_1 s1 p1 ] ].
 Ltac wc_close_3 s1 p1 p2 p3 :=
-  first [ wc_close_2 s1 p1 p2
-        | rewrite p3; assumption
-        | unfold s1; first [ wc_close_2 s1 p1 p2 | rewrite p3; assumption ] ].
+  first [ assumption
+        | rewrite p1; wc_close_2 s1 p2 p3
+        | rewrite p2; wc_close_2 s1 p1 p3
+        | rewrite p3; wc_close_2 s1 p1 p2
+        | unfold s1; first [ assumption | rewrite p1; wc_close_2 s1 p2 p3 | rewrite p2; wc_close_2 s1 p1 p3 | rewrite p3; wc_close_2 s1 p1 p2 ] ].
 Ltac wc_close_4 s1 p1 p2 p3 p4 :=
-  first [ wc_close_3 s1 p1 p2 p3
-        | rewrite p4; assumption
-        | unfold s1; first [ wc_close_3 s1 p1 p2 p3 | rewrite p4; assumption ] ].
+  first [ assumption
+        | rewrite p1; wc_close_3 s1 p2 p3 p4
+        | rewrite p2; wc_close_3 s1 p1 p3 p4
+        | rewrite p3; wc_close_3 s1 p1 p2 p4
+        | rewrite p4; wc_close_3 s1 p1 p2 p3
+        | unfold s1; first [ assumption | rewrite p1; wc_close_3 s1 p2 p3 p4 | rewrite p2; wc_close_3 s1 p1 p3 p4 | rewrite p3; wc_close_3 s1 p1 p2 p4 | rewrite p4; wc_close_3 s1 p1 p2 p3 ] ].
 Ltac wc_close_5 s1 p1 p2 p3 p4 p5 :=
-  first [ wc_close_4 s1 p1 p2 p3 p4
-        | rewrite p5; assumption
-        | unfold s1; first [ wc_close_4 s1 p1 p2 p3 p4 | rewrite p5; assumption ] ].
+  first [ assumption
+        | rewrite p1; wc_close_4 s1 p2 p3 p4 p5
+        | rewrite p2; wc_close_4 s1 p1 p3 p4 p5
+        | rewrite p3; wc_close_4 s1 p1 p2 p4 p5
+        | rewrite p4; wc_close_4 s1 p1 p2 p3 p5
+        | rewrite p5; wc_close_4 s1 p1 p2 p3 p4
+        | unfold s1; first [ assumption | rewrite p1; wc_close_4 s1 p2 p3 p4 p5 | rewrite p2; wc_close_4 s1 p1 p3 p4 p5 | rewrite p3; wc_close_4 s1 p1 p2 p4 p5 | rewrite p4; wc_close_4 s1 p1 p2 p3 p5 | rewrite p5; wc_close_4 s1 p1 p2 p3 p4 ] ].
 Ltac wc_close_6 s1 p1 p2 p3 p4 p5 p6 :=
-  first [ wc_close_5 s1 p1 p2 p3 p4 p5
-        | rewrite p6; assumption
-        | unfold s1; first [ wc_close_5 s1 p1 p2 p3 p4 p5 | rewrite p6; assumption ] ].
+  first [ assumption
+        | rewrite p1; wc_close_5 s1 p2 p3 p4 p5 p6
+        | rewrite p2; wc_close_5 s1 p1 p3 p4 p5 p6
+        | rewrite p3; wc_close_5 s1 p1 p2 p4 p5 p6
+        | rewrite p4; wc_close_5 s1 p1 p2 p3 p5 p6
+        | rewrite p5; wc_close_5 s1 p1 p2 p3 p4 p6
+        | rewrite p6; wc_close_5 s1 p1 p2 p3 p4 p5
+        | unfold s1; first [ assumption | rewrite p1; wc_close_5 s1 p2 p3 p4 p5 p6 | rewrite p2; wc_close_5 s1 p1 p3 p4 p5 p6 | rewrite p3; wc_close_5 s1 p1 p2 p4 p5 p6 | rewrite p4; wc_close_5 s1 p1 p2 p3 p5 p6 | rewrite p5; wc_close_5 s1 p1 p2 p3 p4 p6 | rewrite p6; wc_close_5 s1 p1 p2 p3 p4 p5 ] ].
 
 (* Overloaded notations: [wc_close s1 p1 … pN] for N = 0..6 facts.
    Drive it with [all:] (see the focus-semantics note above). *)
