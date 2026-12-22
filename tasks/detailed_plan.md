@@ -452,35 +452,100 @@ plus the parent's own decisive probes: a `dune build` D4 verdict, a clean
   ~30 lines of self-tests; a fresh worktree + full `dune build` per worker
   is not worth it).
 
-### S2: `LtlTac.v` — `ltl_beven` + `ltl_buntil` + `ltl_leadsto`
+### S2: `LtlTac.v` — `ltl_beven` + `ltl_buntil` + `ltl_leadsto` [done]
 
 **Code:** extend `src/Arch/LtlTac.v`; extend `src/Arch/LtlTacSelfTest.v`.
 **Tests:** self-tests `t_ltl_beven`, `t_ltl_buntil`, `t_ltl_leadsto`
 (synthetic).
 **Docs:** rocqdoc on each tactic (recognition, residuals, failure behavior).
 
-**Spec:**
+**Spec (as planned — superseded by the Proof Plan below, which records the
+Rocq 9.3 corrections discovered during S2's 4-analyst structure phase +
+parent probes):**
 - `ltl_beven` — recognition (post-`cbn`): `|- exists k, k <= ?n /\ ?φ k`.
   Ordered residual attempts: (1) `assumption`; (2) **monotonicity** — a
   context hypothesis `H` of the (cbn'd) form `exists k', k' <= n' /\ ?φ k'`
   with `n' <= n` provable by `lia` → `eapply BEven_monotone; [ lia | exact
   H ]`; (3) **witness** — a context hypothesis `H : ?φ w` → `eexists w;
   split; [ lia | exact H ]`. If none apply, leave the goal unchanged (the
-  witness is content — the caller supplies it). The exact Ltac
-  context-matching is developed interactively; the contract is the ordered
-  attempts.
+  witness is content — the caller supplies it).
 - `ltl_buntil` — recognition (post-`cbn`, at a specific `k`): `|- exists j,
   ?k <= j <= ?k + ?n /\ ?ψ j /\ forall i, ?k <= i < j -> ?φ i`. Skeleton
-  via `BUntil_S` (for `n = S n'`): case split into goal 1 `?ψ k` (immediate)
-  and goal 2 `?φ k /\ BUntil n' ?φ ?ψ (S k)` (deferred). For `n = 0`: the
-  goal cbn/lia-reduces to `?ψ k`.
+  via `BUntil_S` (for `n = S n'`) / `BUntil_0` (for `n = 0`).
 - `ltl_leadsto` — recognition (post-`cbn`): `|- forall k, ?φ k -> exists j,
-  ?k <= j <= ?k + ?n /\ ?ψ j`. Skeleton: `intros k Hφk. cbn.` Residual:
-  `exists j, k <= j <= k + n /\ ?ψ j` with `Hφk : ?φ k`.
-- Self-tests: synthetic goals per tactic — e.g. `t_ltl_buntil`:
-  `BUntil 2 P Q k` from `Q k` (immediate branch, `Until_now`) and from
-  `P k /\ BUntil 1 P Q (S k)` (deferred branch); `t_ltl_leadsto`:
-  `LeadsTo 3 P Q` from `LeadsTo_refl` or a context hypothesis.
+  ?k <= j <= ?k + ?n /\ ?ψ j`. Skeleton: `intros k Hφk. cbn.`
+
+**Proof Plan (S2 — synthesized from 4 analysts + parent probes; all verified
+in scratch rocq-mcp sessions, then confirmed by `dune build`):**
+
+*Recognition form (D7 — new decision):* each tactic recognizes the form its
+*skeleton* needs. `ltl_beven` / `ltl_buntil` recognize the **folded** operator
+form (their skeletons apply the `Ltl` laws, stated on the folded form —
+`BEven_monotone`, `BUntil_S`, `BUntil_0`); they do **not** call `ltl_simpl`
+(it would unfold the operator and break the law-rewrite). `ltl_leadsto`
+recognizes the **unfolded** form (post-`ltl_simpl`; its skeleton operates on
+the `forall`/`exists` structure). The S4 target `ltl_unit_progress`'s goal is
+the folded `BEven` form (variable bound `CU.global_cycle_bound s`), confirming
+the folded-form recognition for `ltl_beven`.
+
+*`ltl_beven` (final):* recognition `|- BEven ?n ?phi` (folded). Ordered
+attempts (`first` backtracks on a failing attempt; `idtac` fallback leaves the
+goal unchanged): (1) `assumption`; (2) **monotonicity** — a context hypothesis
+`H : BEven ?nb ?phi` (same predicate `?phi`, smaller bound `?nb`) →
+`refine (BEven_monotone _ _ _ _ H); lia` (hole-filled `refine` threads the
+bound/predicate by unification; `lia` closes `?nb <= ?n`). **The witness
+attempt is DROPPED** — Ltac does not beta-reduce in pattern matching, so
+`H : ?phi ?w` only fires for *constant* predicates, not the lambda waveforms
+(`fun k => P (tr k)`) that dominate the `Ltl` layer (verified: the witness
+attempt fails on `BEven 5 (fun k => P (tr k))` from `H : P (tr 4)`). The
+"leave unchanged" fallback delegates the witness to the caller.
+
+*`ltl_buntil` (final):* recognition `|- BUntil _ _ _ _` (folded). The bound
+case-split is done by **ordered hole-filled law-rewrites** (not a syntactic
+`n`-split — the bound is embedded in `k + n` and `cbn` does not reduce
+`k + 0`): `rewrite (BUntil_S _ _ _ _)` succeeds iff the bound is a successor
+`S n'` (goal → `?ψ ?k \/ (?φ ?k /\ BUntil ?n' ?φ ?ψ (S ?k))`); if that fails,
+`rewrite (BUntil_0 _ _ _)` succeeds iff the bound is `0` (goal → `?ψ ?k`).
+The residual is a **disjunction goal** — the caller branches it with `left`
+(immediate) / `right` (deferred). If the bound is not a concrete numeral
+(variable), both rewrites fail and the `idtac` fallback leaves the goal
+unchanged.
+
+*`ltl_leadsto` (final):* recognition (post-`ltl_simpl`) `|- forall k, ?body1
+-> exists j, k <= j <= k + ?n /\ ?body2` (ANY body — the `?φ k`
+application-pattern is too restrictive: it misses `P (tr k)` bodies).
+Skeleton: `intros k Hphi; cbn`. Residual: `exists j, k <= j <= k + n /\
+?body2` with `Hphi : ?body1`.
+
+*Rocq 9.3 Ltac mechanics (verified, recorded in the `LtlTac.v` header):*
+(1) a hypothesis pattern in `match goal with` **requires** a conclusion
+(`H : <type> |- _`); a context-only pattern is a syntax error. (2) A
+pattern-bound metavariable is referenced in the action by its **bare** name
+(`w`, not `?w` — `?w` introduces a *new* anonymous binder, failing with
+"cannot be used in a binder"); the robust way to thread a bound/predicate into
+a law is a **hole-filled** term (`refine (BEven_monotone _ _ _ _ H)` /
+`rewrite (BUntil_S _ _ _ _)`), which Rocq fills by unification. (3) `match
+goal with` **backtracks** on RHS failure (and over hypotheses) — a clause whose
+pattern matches but whose RHS fails silently tries the next clause; hence the
+`first [ … | idtac "…" ]` structure (the `idtac` makes the `first` always
+succeed). (4) Ltac does **not** beta-reduce in pattern matching (the
+witness-attempt limitation). (5) Ltac hypothesis matching is **not**
+conversion-aware — a folded pattern (`H : BEven ?n ?φ`) does not match an
+unfolded hypothesis (`exists k, k <= n /\ φ k`), and vice versa. (6) `cbn`
+does not reduce `k + 0` (`plus` recurses on its first argument, `k`, a
+variable).
+
+*Self-tests (waveform predicates; a `Q : t -> Prop` variable is added to the
+section):* `t_ltl_beven` — `BEven 5 (fun k => P (tr k))` from `H : BEven 3
+(fun k => P (tr k))` (monotonicity, `3 <= 5` by `lia`);
+`t_ltl_buntil_immediate` — `BUntil 2 (fun i => P (tr i)) (fun i => Q (tr i))
+k` from `HQk : Q (tr k)` (`ltl_buntil. left. exact HQk.`);
+`t_ltl_buntil_deferred` — same goal from `Hdef : P (tr k) /\ BUntil 1 … (S k)`
+(`ltl_buntil. right. exact Hdef.`); `t_ltl_leadsto` — `LeadsTo 3 (fun k => P
+(tr k)) (fun k => P (tr k))` (`ltl_leadsto. eexists k. split. - lia. - exact
+Hphi.`). The `BUntil`/`LeadsTo` self-tests use **waveform** predicates
+(`fun k => P (tr k)`, type `nat -> Prop` = `Rtl.sig Prop`), not raw `P`/`Q :
+t -> Prop` (a type error — `BUntil`/`LeadsTo` expect `Rtl.sig Prop`).
 
 ### S3: `LtlTac.v` — the `ltl_auto` driver + synthetic suite
 
