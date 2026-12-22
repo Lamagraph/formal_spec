@@ -296,7 +296,7 @@ parse-hazard rationale for the descope, per D7); module-header update
   re-litigate**); splitting `BUntil_S` into two direction lemmas (the file's
   idiom is monolithic `<->` proofs).
 
-### S1: `LtlTac.v` — module skeleton + `ltl_db` + `ltl_simpl` + `ltl_always` + `ltl_balways`
+### S1: `LtlTac.v` — module skeleton + `ltl_db` + `ltl_simpl` + `ltl_always` + `ltl_balways` [done] (3c60ce1)
 
 **Code:** new `src/Arch/LtlTac.v`; new `src/Arch/LtlTacSelfTest.v`.
 **Tests:** self-tests `t_ltl_simpl`, `t_ltl_always`, `t_ltl_balways`
