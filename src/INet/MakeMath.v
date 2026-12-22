@@ -24,24 +24,25 @@
  *   on the [Type]-sorted [M.pair_case_exists] (same / swapped / disjoint pair).
   * - [nf_unique] — PROVED over the interface (from [confluence] + the normal-
   *   form property): two normal forms reachable from [N] are isomorphic.
-  * - [confluence] — PROVED over the interface (Church-Rosser): two nets
-  *   reachable from [N] (up to isomorphism) have a common reduct (up to
-  *   isomorphism). The proof is the parallel-moves / standardization
-  *   argument: lift each [step_star_iso] to a [par_move] from [N]
-  *   ([step_star_to_par_move]), merge the two parallel moves to a common
-  *   reduct ([par_move_merge], the SN-free Church-Rosser core, Lamping 1990),
-  *   and repack via [step_star_iso_compat_source]. The non-circular route:
-  *   a naive peak-lemma double induction is circular, whereas the merge
-  *   interleaves the two derivations using commutation of disjoint pairs.
-  * - Parallel-moves machinery: [par_move] (an ordered list of pairwise-
-  *   disjoint active pairs fired in sequence), [par_move_to_star],
-  *   [par_move_nil] / [par_move_cons], [par_move_step_slide] (one step
-  *   commutes past a parallel move), [par_move_iso_transport] (transport a
-  *   parallel move across an isomorphism), [par_move_disjoint_from_spliced]
-  *   (the killing invariant), and [par_move_merge] (the merge lemma).
-  * - Helper lemmas for the confluence proofs: [step_star_pres_wf],
-  *   [star_iso_source], [step_star_iso_compat_source], [step_star_trans],
-  *   [step_star_iso_trans], [nf_no_step], [nf_reachable_is_self].
+   * - [diamond_bounded] — the one-step diamond with a BOUND on the witness:
+   *   the common reduct is reached from each side by at most one step (up to
+   *   isomorphism). This bound is what makes the strong-confluence induction
+   *   go through.
+   * - [strong_confluence] — PROVED over the interface (the SN-free route): if
+   *   [N1] is reachable from [N] (up to isomorphism) and [N2] is one step from
+   *   [N], then [N1] and [N2] have a common reduct (up to isomorphism). Proved
+   *   by induction on the [step_star] derivation, applying [diamond_bounded]
+   *   to the peak and case-splitting on the bounded (0-or-1-step) witness.
+   * - [confluence] — PROVED over the interface (Church-Rosser): two nets
+   *   reachable from [N] (up to isomorphism) have a common reduct (up to
+   *   isomorphism). Proved from [strong_confluence] via [confluence_one_step]
+   *   (an induction on the second derivation, polymorphic in the first): the
+   *   standard SN-free route, strong confluence (one star, one step) implies
+   *   confluence (two stars) without needing strong normalization.
+   * - Helper lemmas for the confluence proofs: [step_star_pres_wf],
+   *   [star_iso_source], [step_star_iso_compat_source], [step_star_trans],
+   *   [step_star_iso_trans], [nf_no_step], [nf_reachable_is_self],
+   *   [star_len], [star_len_zero_is_refl], [confluence_one_step].
  *
  * Dependency: [NetSig] only (plus [Stdlib.Logic.Classical] for [classic]).
  *)
@@ -56,10 +57,8 @@ Open Scope type_scope.
 
 Module MakeMath (M : NetSig).
 
-  (* [*] is the dependent-pair (sigT) constructor throughout the module;
-     [::] / [[]] are the list constructors (for the [par_move] mark). *)
+  (* [*] is the dependent-pair (sigT) constructor throughout the module. *)
   Open Scope type_scope.
-  Open Scope list_scope.
 
   (**************************************************************************)
   (** ** Reachability and normal forms (interface versions) *)
@@ -141,8 +140,8 @@ Module MakeMath (M : NetSig).
       orientation) or fully disjoint (sharing no agent). This trichotomy is the
       case split used by the confluence proof. PROVED over the interface from
       [M.pair_disjoint] + [M.is_active_pair_sym] + the derived
-      [pair_disjoint_full] + [classic]. It does NOT use [M.splice_pres_pair] /
-      [M.step_preserves_pair] (those are for the diamond, not the trichotomy).
+      [pair_disjoint_full] + [classic]. It does NOT use [M.splice_pres_pair]
+      (that is for the diamond, not the trichotomy).
       (Interface version of [LamaGraph.INet.Step.active_pairs_trichotomy].) *)
   Lemma active_pairs_trichotomy (N : M.Net) (H : M.well_formed N)
         (a b c d : M.id)
@@ -525,496 +524,154 @@ Module MakeMath (M : NetSig).
         simpl; lia. }
   Qed.
 
+
   (**************************************************************************)
-  (** ** Parallel moves (the standardization core) *)
+  (** ** Strong confluence (the SN-free route) *)
 
-  (** [pair_disjoint_from_list a b S] holds when the pair ([a],[b]) shares no
-      agent with any pair in the list [S]. This is the side-condition for the
-      parallel-move inductive: a pair may be fired only if it is disjoint from
-      every pair still to be fired. *)
-  Fixpoint pair_disjoint_from_list (a b : M.id) (S : list (M.id * M.id)) : Prop :=
-    match S with
-    | nil => True
-    | (c,d) :: S' => (a <> c /\ a <> d /\ b <> c /\ b <> d)
-                     /\ pair_disjoint_from_list a b S'
-    end.
-
-  (** [par_move S N P] holds when [P] is obtained from [N] by firing the pairs
-      in the list [S] (a list of pairwise-disjoint active pairs of [N]) in the
-      order given. [S] is the "mark" (Huet's marking, adapted to nets): the set
-      of pairs fired simultaneously. The inductive step fires the head pair
-      ([a],[b]) with rule [r] — the intermediate net is the EXACT splice
-      [M.splice N a b r] (no isomorphism witness is carried) — and recurses on
-      the tail [S'] from that splice; the disjointness side-condition checks
-      ([a],[b]) against [S'] (all in [N]). Because [M.splice] preserves disjoint
-      pairs at their ids ([M.splice_pres_pair]), [S'] remains a valid mark in the
-      spliced net. Using the exact splice (rather than an iso-target) keeps the
-      parallel-moves transport free of any iso-composition law. A single
-      [M.step] is a 1-element parallel move (up to the step's iso); a
-      [step_star] sequence is a sequence of 1-element parallel moves. *)
-  Inductive par_move : list (M.id * M.id) -> M.Net -> M.Net -> Type :=
-  | par_move_nil : forall (N : M.Net), par_move nil N N
-  | par_move_cons : forall (S' : list (M.id * M.id)) (N P : M.Net)
-      (a b : M.id) (r : M.Rule)
-      (Hwf : M.well_formed N)
-      (Hap : M.is_active_pair N a b)
-      (Hf : M.fires N a b r)
-      (Hdisj : pair_disjoint_from_list a b S')
-      (Htail : par_move S' (M.splice N a b r) P),
-      par_move ((a,b) :: S') N P.
-
-  (** A single [M.step] is a 1-element parallel move: the fired pair (extracted
-      by [M.step_decomp]) is trivially disjoint from the empty tail. The
-      parallel move lands on the EXACT splice; the step's target [N'] is
-      isomorphic to it (the step's iso). *)
-  Lemma step_is_par_move (N N' : M.Net) (Hstep : M.step N N') :
-    { S : list (M.id * M.id) & { P : M.Net & par_move S N P * M.net_iso P N' } }.
+  Lemma star_len_zero_is_refl (N P : M.Net) (H : step_star N P) :
+    star_len N P H = 0 -> P = N.
   Proof.
-    destruct (M.step_decomp N N' Hstep) as [r [a [b [Hiso [Hwf [Hab Hf]]]]]].
-    refine (existT _ ((a,b) :: nil) _).
-    refine (existT _ (M.splice N a b r) _).
-    refine (par_move_cons nil N (M.splice N a b r) a b r Hwf Hab Hf _ _, Hiso).
-    - simpl. exact I.
-    - exact (par_move_nil (M.splice N a b r)).
+    intros Hc.
+    refine (match H in step_star N0 P' return star_len N0 P' H = 0 -> P' = N0 with
+      | step_star_refl N0 => fun _ => eq_refl
+      | step_star_cons N0' N' P0' Hstep Hss2 => fun Hc' => _
+      end Hc).
+    simpl in Hc'. exfalso. lia.
   Qed.
 
-  (** A parallel move is a [step_star] derivation: firing the marked pairs one
-      at a time is a sequence of steps. *)
-  Lemma par_move_to_star (S : list (M.id * M.id)) (N P : M.Net)
-      (Hpm : par_move S N P) : step_star N P.
+  Lemma strong_confluence (N N1 : M.Net) (Hwf : M.well_formed N)
+      (H1 : step_star_iso N N1) :
+    forall N2, M.step N N2 ->
+      { P : M.Net & step_star_iso N1 P * step_star_iso N2 P }.
   Proof.
-    induction Hpm as [| S' N P a b r Hwf Hap Hf Hdisj Htail IH].
-    - exact (step_star_refl N).
-    - assert (Hstep : M.step N (M.splice N a b r)).
-      { exact (M.step_intro N (M.splice N a b r) a b r Hwf Hap Hf
-                 (M.net_iso_refl (M.splice N a b r)
-                    (M.splice_wf N a b r Hwf Hap Hf))). }
-      exact (step_star_cons N (M.splice N a b r) P Hstep IH).
-  Qed.
-
-  (** [par_move_disjoint_from_spliced] — if [S''] is a mark fired from the exact
-      splice [M.splice N' a' b' r'], then every pair of [S''] is disjoint from
-      ([a'],[b']): the splice kills ([a'],[b']) ([M.splice_kills_pair]), and each
-      mark pair is active at its firing point (the head in the splice, the tail
-      by the induction hypothesis). This verifies the disjointness
-      side-condition when a step is slid past a parallel move or a move is
-      carried across an iso. *)
-  Lemma par_move_disjoint_from_spliced (Nmid P'' : M.Net)
-      (S'' : list (M.id * M.id)) (a' b' : M.id)
-      (Hkill : forall (c d : M.id), M.is_active_pair Nmid c d ->
-                c <> a' /\ c <> b' /\ d <> a' /\ d <> b')
-      (Hpm'' : par_move S'' Nmid P'') :
-    pair_disjoint_from_list a' b' S''.
-  Proof.
-    induction Hpm'' as [| S''' N Pcons e f r'' Hwf'' Hap'' Hf'' Hdisj'' Htail IH].
-    - simpl. exact I.
-    - assert (Hhead : e <> a' /\ e <> b' /\ f <> a' /\ f <> b').
-      { exact (Hkill e f Hap''). }
-      assert (Hkill_tail : forall (c d : M.id),
-               M.is_active_pair (M.splice N e f r'') c d ->
-               c <> a' /\ c <> b' /\ d <> a' /\ d <> b').
-      { intros c d Hap_cd.
-        exact (M.splice_preserves_killing N a' b' e f r'' Hwf'' Hkill Hap'' Hf'' c d Hap_cd). }
-      destruct Hhead as [Hea [Heb [Hfa Hfb]]].
-      split.
-      split; [exact (fun H => Hea (eq_sym H))
-            | split; [exact (fun H => Hfa (eq_sym H))
-                   | split; [exact (fun H => Heb (eq_sym H))
-                           | exact (fun H => Hfb (eq_sym H))]]].
-      apply IH. exact Hkill_tail.
-  Qed.
-
-  (** [par_move_iso_transport] — carrying a marked move across an
-      isomorphism: if [P] is obtained from [N] by firing the mark [S], then a
-      net [P'] isomorphic to [P] is obtained from [N'] (≅ [N]) by firing some
-      mark [S'] (the fired pairs renamed across the iso). The mark [S'] is
-      EXISTENTIAL: the proof constructs the transported [par_move] directly and
-      checks its disjointness side-conditions internally (via
-      [M.splice_kills_pair]), so no iso-map composition law is needed. This is
-      the set-sized analogue of [M.splice_iso_compat] and is what lets a single
-      step be slid past a whole parallel move. *)
-  Lemma par_move_iso_transport (N N' P : M.Net) (S : list (M.id * M.id))
-      (Hiso : M.net_iso N N') :
-    par_move S N P ->
-    { P' : M.Net & { S' : list (M.id * M.id) &
-        par_move S' N' P' * M.net_iso P P' } }.
-  Proof.
-    intro Hpm.
-    revert N' Hiso.
-    induction Hpm as [| S' N P a b r Hwf Hap Hf Hdisj Htail IH].
-    - intros N' Hiso.
-      refine (existT _ N' (existT _ nil (par_move_nil N', Hiso))).
-    - intros N' Hiso.
-      set (a' := M.iso_map N N' Hiso a).
-      set (b' := M.iso_map N N' Hiso b).
-      set (Nmid' := M.splice N' a' b' r).
-      assert (Hwf' : M.well_formed N').
-        { exact (M.net_iso_pres_wf N N' Hiso Hwf). }
-      assert (Hap' : M.is_active_pair N' a' b').
-        { exact (M.net_iso_pres_active_pair N N' Hiso a b Hap). }
-      assert (Hf' : M.fires N' a' b' r).
-        { exact (M.net_iso_pres_fires N N' Hiso a b r Hf). }
-      assert (Hmid : M.net_iso (M.splice N a b r) Nmid').
-        { exact (M.splice_iso_compat N N' Hiso a b r Hwf Hap). }
-      destruct (IH Nmid' Hmid) as [P'' [S'' [Hpm'' Hiso'']]].
-      refine (existT _ P'' (existT _ ((a',b') :: S'')
-                 (par_move_cons S'' N' P'' a' b' r Hwf' Hap' Hf' _ Hpm'',
-                  Hiso''))).
-      exact (par_move_disjoint_from_spliced Nmid' P'' S'' a' b'
-             (fun c d Hap_cd =>
-                M.splice_kills_pair N' a' b' c d r Hwf' Hap' Hf' Hap_cd)
-             Hpm'').
-  Qed.
-
-  (** [par_move_step_slide] — one step commutes past a parallel move (the
-      "paving" step of standardization): if [N] steps to the exact splice
-      [M.splice N a b r] by firing ([a],[b]) with [r], and [P] is obtained from
-      [N] by the parallel move [S], then there is a net [P'] obtained from
-      [M.splice N a b r] by a parallel move [S'] such that [P] reaches [P'] up
-      to isomorphism. The step is slid to the FRONT of the parallel move. NO
-      disjointness side-condition is required: if ([a],[b]) is already a member
-      of the mark [S] (the "tail-collision"), it is simply dropped from [S'],
-      since it has already been fired. The head pair of [S] is trichotomous w.r.t.
-      ([a],[b]) ([M.pair_case_exists]): *same* — the head IS the slid pair, so
-      the adjusted mark is just the tail; *swapped* — the tail is carried across
-      the orientation-swap iso; *disjoint* — the head is fired in the splice
-      (still active, by [M.splice_pres_pair]/[M.splice_pres_fires]), the tail is
-      slid by the induction hypothesis, and the two orders of double-splicing are
-      reconciled by [M.step_commuting] + the iso-transport. This generalizes the
-      disjoint-only version and is the workhorse for [par_move_merge]. *)
-  Lemma par_move_step_slide (N P : M.Net) (S : list (M.id * M.id))
-      (a b : M.id) (r : M.Rule)
-      (Hwf : M.well_formed N)
-      (Hap : M.is_active_pair N a b)
-      (Hf : M.fires N a b r)
-      (Hpm : par_move S N P) :
-    { P' : M.Net & { S' : list (M.id * M.id) &
-        par_move S' (M.splice N a b r) P' * step_star_iso P P' } }.
-  Proof.
-    induction Hpm as [| S' N P c d s Hwf_c Hap_c Hf_c Hdisj_c Htail IH]; simpl in *.
-    - (* nil: the step lands on the exact splice; zero parallel moves. *)
-      set (Nab := M.splice N a b r).
-      set (Hwf_Nab := M.splice_wf N a b r Hwf Hap Hf).
-      refine (existT _ Nab _).
-      refine (existT _ nil _).
-      split.
-      + exact (par_move_nil Nab).
-      + refine (existT _ Nab _).
-        split.
-        * exact (step_star_cons N Nab Nab
-                 (M.step_intro N Nab a b r Hwf Hap Hf (M.net_iso_refl Nab Hwf_Nab))
-                 (step_star_refl Nab)).
-        * exact (M.net_iso_refl Nab Hwf_Nab).
-    - (* cons: trichotomy on the head pair w.r.t. the slid pair. *)
-      destruct (M.pair_case_exists N Hwf a b c d Hap Hap_c)
-        as [Hac Hbd | Had Hbc | Hac' Had' Hbc' Hbd'].
-      + (* same pair: (a,b) = (c,d); the head IS the slid pair, so the
-            adjusted mark is just the tail. *)
-        subst.
-        assert (Hr : r = s) by
-          (exact (M.fires_deterministic N c d c d r s
-                 (or_introl (conj eq_refl eq_refl)) Hf Hf_c)).
-        subst.
+    destruct H1 as [P1 [Hss1 Hiso1]].
+    induction Hss1 as [| N0 N' P0 Hstep Hss1 IH]; intros N2 H2; simpl.
+    - refine (existT _ N2 _).
+      refine (_, _).
+      { exact (step_star_iso_compat_source N N1 N2 Hwf Hiso1
+             (step_star_cons N N2 N2 H2 (step_star_refl N2))). }
+      { refine (existT _ N2 _).
+        refine (_, _).
+        { exact (step_star_refl N2). }
+        { exact (M.net_iso_refl N2 (M.step_pres_wf N N2 H2)). } }
+    - (* cons: N0 -> N' ->* P0 ~= N1, N0 -> N2 *)
+      assert (HwfN' : M.well_formed N').
+      { exact (M.step_pres_wf N0 N' Hstep). }
+      assert (HwfN2 : M.well_formed N2).
+      { exact (M.step_pres_wf N0 N2 H2). }
+      (* Diamond on the peak (N0 -> N', N0 -> N2). *)
+      destruct (diamond_bounded N0 N' N2 Hstep H2) as [U Hrest].
+      destruct Hrest as [D1 D2].
+      destruct D1 as [Q1 Hs1 iso1 bound1].
+      destruct D2 as [Q2 Hs2 iso2 bound2].
+      (* Q1 is well-formed (reachable from the well-formed N'). *)
+      assert (HwfQ1 : M.well_formed Q1).
+      { exact (step_star_pres_wf N' Q1 HwfN' Hs1). }
+      (* N2 ->* U (up to iso), via the diamond's N2 side. *)
+      assert (HssN2U : step_star_iso N2 U).
+      { refine (existT _ Q2 _). refine (_, _). { exact Hs2. } { exact iso2. } }
+      (* U ~= Q1 (0 steps), via the diamond's N' side iso. *)
+      assert (HssUQ1 : step_star_iso U Q1).
+      { refine (existT _ U _). refine (_, _).
+        { exact (step_star_refl U). }
+        { exact (M.net_iso_sym Q1 U iso1 HwfQ1). } }
+      (* N2 ->* Q1 (up to iso). *)
+      assert (HssN2Q1 : step_star_iso N2 Q1).
+      { exact (step_star_iso_trans N2 U Q1 HwfN2 HssN2U HssUQ1). }
+      (* Case split on Hs1 (0 or 1 step, by bound1). [destruct] replaces Hs1
+          with its constructor in every hypothesis (incl. bound1), so the
+          length reduces. *)
+      destruct Hs1 as [Q1' | N'0 Q1' Q1'' Hstep1 Hs1']; simpl in *.
+      + (* 0 steps: N' = Q1'. Tail: Q1' ->* P0 ~= N1. Take P = N1. *)
+        refine (existT _ N1 _).
+        refine (_, _).
+        { (* step_star_iso N1 N1 *)
+          refine (existT _ N1 _).
+          refine (_, _).
+          { exact (step_star_refl N1). }
+          { exact (M.net_iso_refl N1 (star_iso_source Q1' N1 (existT _ P0 (Hss1, Hiso1)) HwfN')). } }
+        { (* step_star_iso N2 N1: N2 ->*~= Q1' ->*~= N1. *)
+          assert (HssQ1N1 : step_star_iso Q1' N1).
+          { refine (existT _ P0 _). refine (_, _). { exact Hss1. } { exact Hiso1. } }
+          exact (step_star_iso_trans N2 Q1' N1 HwfN2 HssN2Q1 HssQ1N1). }
+      + (* 1 step: N'0 -> Q1' ->* Q1''; the bound forces Q1' = Q1'', leaving a
+           single step N'0 -> Q1'' to feed the IH. *)
+        assert (Hlen0 : star_len Q1' Q1'' Hs1' = 0).
+        { lia. }
+        assert (HQ1'Q1'' : Q1' = Q1'').
+        { exact (eq_sym (star_len_zero_is_refl Q1' Q1'' Hs1' Hlen0)). }
+        subst Q1'.
+        (* Hstep1 : M.step N'0 Q1''. Apply the IH to the single step. *)
+        destruct (IH HwfN' Hiso1 Q1'' Hstep1) as [P [HssN1P HssQ1P]].
         refine (existT _ P _).
-        refine (existT _ S' _).
-        split.
-        * exact Htail.
-        * refine (existT _ P _).
-          split.
-          ** exact (step_star_refl P).
-          ** exact (M.net_iso_refl P (step_star_pres_wf N P Hwf
-                 (par_move_to_star ((c,d) :: S') N P
-                   (par_move_cons S' N P c d s Hwf_c Hap_c Hf_c Hdisj_c Htail)))).
-      + (* swapped pair: (a,b) = (d,c); carry the tail across the
-            orientation-swap iso. *)
-        subst.
-        assert (Hr : r = s) by
-          (exact (M.fires_deterministic N d c c d r s
-                 (or_intror (conj eq_refl eq_refl)) Hf Hf_c)).
-        subst.
-        assert (Hos : M.orientation_symmetric s) by
-          (exact (M.fires_swapped_symmetric N c d s Hf_c Hf)).
-        assert (Hswap_iso : M.net_iso (M.splice N c d s) (M.splice N d c s)) by
-          (exact (M.orientation_symmetric_swap N c d s Hos)).
-        destruct (par_move_iso_transport (M.splice N c d s) (M.splice N d c s)
-                   P S' Hswap_iso Htail) as [P' [S'0 [Hpm' Hiso']]].
-        refine (existT _ P' _).
-        refine (existT _ S'0 _).
-        split.
-        * exact Hpm'.
-        * refine (existT _ P _).
-          split.
-          ** exact (step_star_refl P).
-          ** exact Hiso'.
-      + (* disjoint: (a,b) ⊥ (c,d); fire (c,d) in the splice, slide the tail
-            by the IH, reconcile the double-splice orders, transport. *)
-        set (Ncd := M.splice N c d s).
-        set (Nmid := M.splice N a b r).
-        set (Nmid_cd := M.splice Nmid c d s).
-        set (Ncd_ab := M.splice Ncd a b r).
-        set (Hdisj_ac := (conj Hac' (conj Had' (conj Hbc' Hbd')))).
-        assert (Hwf_Nmid : M.well_formed Nmid) by
-          (exact (M.splice_wf N a b r Hwf Hap Hf)).
-        assert (Hap_cd_mid : M.is_active_pair Nmid c d) by
-          (exact (M.splice_pres_pair N a b c d r Hwf Hap Hap_c Hdisj_ac)).
-        assert (Hf_cd_mid : M.fires Nmid c d s) by
-          (exact (M.splice_pres_fires N a b c d r s Hwf Hap Hap_c Hdisj_ac Hf Hf_c)).
-        assert (Hwf_Nmid_cd : M.well_formed Nmid_cd) by
-          (exact (M.splice_wf Nmid c d s Hwf_Nmid Hap_cd_mid Hf_cd_mid)).
-        assert (Hdisj_ca : c <> a /\ c <> b /\ d <> a /\ d <> b) by
-          (exact (conj (fun H => Hac' (eq_sym H))
-                 (conj (fun H => Hbc' (eq_sym H))
-                   (conj (fun H => Had' (eq_sym H)) (fun H => Hbd' (eq_sym H)))))).
-        assert (Hwf_ncd : M.well_formed Ncd) by
-          (exact (M.splice_wf N c d s Hwf_c Hap_c Hf_c)).
-        assert (Hap_ab_ncd : M.is_active_pair Ncd a b) by
-          (exact (M.splice_pres_pair N c d a b s Hwf_c Hap_c Hap Hdisj_ca)).
-        assert (Hf_ab_ncd : M.fires Ncd a b r) by
-          (exact (M.splice_pres_fires N c d a b s r Hwf_c Hap_c Hap Hdisj_ca Hf_c Hf)).
-        destruct (IH Hwf_ncd Hap_ab_ncd Hf_ab_ncd) as [P'' [S'' [Hpm'' Hssi]]].
-        assert (Hcomm : M.net_iso Nmid_cd Ncd_ab) by
-          (exact (M.step_commuting N a b c d r s Hwf Hap Hap_c Hdisj_ac Hf Hf_c)).
-        assert (Hinv : M.net_iso Ncd_ab Nmid_cd) by
-          (exact (M.net_iso_sym Nmid_cd Ncd_ab Hcomm Hwf_Nmid_cd)).
-        destruct (par_move_iso_transport Ncd_ab Nmid_cd P'' S'' Hinv Hpm'')
-          as [P' [S''' [Hpm' Hiso']]].
-        assert (Hwf_P : M.well_formed P) by
-          (exact (step_star_pres_wf N P Hwf
-                 (par_move_to_star ((c,d) :: S') N P
-                   (par_move_cons S' N P c d s Hwf_c Hap_c Hf_c Hdisj_c Htail)))).
-        assert (Hdisj_cd_S''' : pair_disjoint_from_list c d S''') by
-          (exact (par_move_disjoint_from_spliced Nmid_cd P' S''' c d
-                 (fun e f Hap_ef =>
-                    M.splice_kills_pair Nmid c d e f s Hwf_Nmid Hap_cd_mid Hf_cd_mid Hap_ef)
-                 Hpm')).
-        refine (existT _ P' (existT _ ((c,d) :: S''')
-                   (par_move_cons S''' Nmid P' c d s Hwf_Nmid Hap_cd_mid Hf_cd_mid
-                      Hdisj_cd_S''' Hpm',
-                     _))).
-        exact (step_star_iso_trans P P'' P' Hwf_P Hssi
-               (existT _ P'' (step_star_refl P'', Hiso'))).
+        refine (_, _).
+        { exact HssN1P. }
+        { exact (step_star_iso_trans N2 Q1'' P HwfN2 HssN2Q1 HssQ1P). }
   Qed.
 
-  (** [par_move_merge] — the parallel-moves lemma (the KEY lemma): two parallel
-      moves from [N] (firing the marks [S1] and [S2]) have a common reduct up to
-      isomorphism. The common reduct is obtained by firing the union of the two
-      marks. This is the SN-free Church-Rosser core for interaction nets
-      (Lamping 1990); it is the set-sized generalization of [diamond]. *)
-  Lemma par_move_merge (N P1 : M.Net) (Hwf : M.well_formed N)
-      (S1 : list (M.id * M.id)) (H1 : par_move S1 N P1) :
-    forall (P2 : M.Net) (S2 : list (M.id * M.id)) (H2 : par_move S2 N P2),
-      { P : M.Net & step_star_iso P1 P * step_star_iso P2 P }.
+  (** [confluence_one_step] — the induction core of [confluence]: for a fixed
+      source [N] and a fixed target [P2] reachable from [N], EVERY net [N1']
+      reachable from [N] (up to isomorphism) has a common reduct (up to
+      isomorphism) with [P2]. The statement is polymorphic in the FIRST
+      derivation ([N1'] / [step_star_iso N N1']), which is what makes the
+      induction on the SECOND derivation ([step_star N P2]) go through: in the
+      cons case [strong_confluence] is applied to the first step, and the
+      induction hypothesis (polymorphic in the first derivation) is applied to
+      the resulting one-step reduct. This is the standard SN-free route:
+      strong confluence (one star, one step) implies confluence (two stars)
+      without needing strong normalization. *)
+  Lemma confluence_one_step (N P2 : M.Net) (Hwf : M.well_formed N)
+      (Hss2 : step_star N P2) :
+    forall N1', step_star_iso N N1' ->
+      { P : M.Net & step_star_iso N1' P * step_star_iso P2 P }.
   Proof.
-    induction H1 as [| S1' N P1 a b r Hwf_a Hap_a Hf_a Hdisj_a Htail1 IH1].
-    - (* S1 = nil: P1 = N; the common reduct is P2 itself. *)
-      intros P2 S2 H2.
-      set (HwfP2 := step_star_pres_wf N P2 Hwf (par_move_to_star S2 N P2 H2)).
-      refine (existT _ P2 _).
+    induction Hss2 as [| N0 N' P2 Hstep Hss2 IH]; intros N1' H1; simpl.
+    - (* base: P2 = N. Take P = N1'. *)
+      refine (existT _ N1' _).
       refine (_, _).
-      refine (existT _ P2 _).
-      refine (_, _).
-      exact (par_move_to_star S2 N P2 H2).
-      exact (M.net_iso_refl P2 HwfP2).
-      refine (existT _ P2 _).
-      refine (_, _).
-      exact (step_star_refl P2).
-      exact (M.net_iso_refl P2 HwfP2).
-    - (* S1 = (a,b) :: S1'. *)
-      intros P2 S2 H2.
-      set (Nmid := M.splice N a b r).
-      set (Hwf_Nmid := M.splice_wf N a b r Hwf_a Hap_a Hf_a).
-      destruct H2 as [| S2' N P2 c d s Hwf_c Hap_c Hf_c Hdisj_c Htail2].
-      + (* S2 = nil: P2 = N; the common reduct is P1 itself. *)
-        set (H1rec := par_move_cons S1' N P1 a b r Hwf_a Hap_a Hf_a Hdisj_a Htail1).
-        set (HwfP1 := step_star_pres_wf N P1 Hwf (par_move_to_star ((a,b) :: S1') N P1 H1rec)).
-        refine (existT _ P1 _).
+      { refine (existT _ N1' _).
         refine (_, _).
-        refine (existT _ P1 _).
-        refine (_, _).
-        exact (step_star_refl P1).
-        exact (M.net_iso_refl P1 HwfP1).
-        refine (existT _ P1 _).
-        refine (_, _).
-        exact (par_move_to_star ((a,b) :: S1') N P1 H1rec).
-        exact (M.net_iso_refl P1 HwfP1).
-      + (* S2 = (c,d) :: S2': trichotomy on the heads. *)
-        set (Ncd := M.splice N c d s).
-        destruct (M.pair_case_exists N Hwf a b c d Hap_a Hap_c)
-          as [Hac Hbd | Had Hbc | Hac' Had' Hbc' Hbd'].
-        * (* same pair: (a,b) = (c,d); Nmid = Ncd, so IH1 applies directly. *)
-          subst.
-          assert (Hr : r = s) by
-            (exact (M.fires_deterministic N c d c d r s
-                   (or_introl (conj eq_refl eq_refl)) Hf_a Hf_c)).
-          subst.
-          destruct (IH1 Hwf_Nmid P2 S2' Htail2) as [P Hrest].
-          exact (existT _ P Hrest).
-        * (* swapped pair: (a,b) = (d,c); Nmid and Ncd are related by the
-              orientation-swap iso; transport the S2 tail across, then IH1. *)
-          subst.
-          assert (Hr : r = s) by
-            (exact (M.fires_deterministic N d c c d r s
-                   (or_intror (conj eq_refl eq_refl)) Hf_a Hf_c)).
-          subst.
-          assert (Hos : M.orientation_symmetric s) by
-            (exact (M.fires_swapped_symmetric N c d s Hf_c Hf_a)).
-          assert (Hswap_iso : M.net_iso Ncd Nmid) by
-            (exact (M.orientation_symmetric_swap N c d s Hos)).
-          destruct (par_move_iso_transport Ncd Nmid P2 S2' Hswap_iso Htail2)
-            as [P2' [S2'' [Hpm' Hiso']]].
-          destruct (IH1 Hwf_Nmid P2' S2'' Hpm') as [P Hrest].
-          refine (existT _ P _).
-          split.
-          exact (fst Hrest).
-          exact (step_star_iso_trans P2 P2' P
-                 (step_star_pres_wf N P2 Hwf
-                   (par_move_to_star ((c,d) :: S2') N P2
-                     (par_move_cons S2' N P2 c d s Hwf_c Hap_c Hf_c Hdisj_c Htail2)))
-                 (existT _ P2 (step_star_refl P2, Hiso'))
-                 (snd Hrest)).
-        * (* disjoint: (a,b) ⊥ (c,d). Slide (a,b) past the S2 tail (weak
-              step-slide), transport the result to Nmid_cd, prepend (c,d) to
-              form a mark from Nmid, apply IH1, and repack. *)
-          set (Nmid_cd := M.splice Nmid c d s).
-          set (Ncd_ab := M.splice Ncd a b r).
-          set (Hdisj_ac := (conj Hac' (conj Had' (conj Hbc' Hbd')))).
-          set (Hdisj_ca := (conj (fun H => Hac' (eq_sym H))
-                 (conj (fun H => Hbc' (eq_sym H))
-                   (conj (fun H => Had' (eq_sym H)) (fun H => Hbd' (eq_sym H)))))).
-          assert (Hap_cd_mid : M.is_active_pair Nmid c d) by
-            (exact (M.splice_pres_pair N a b c d r Hwf_a Hap_a Hap_c Hdisj_ac)).
-          assert (Hf_cd_mid : M.fires Nmid c d s) by
-            (exact (M.splice_pres_fires N a b c d r s Hwf_a Hap_a Hap_c Hdisj_ac Hf_a Hf_c)).
-          assert (Hwf_Nmid_cd : M.well_formed Nmid_cd) by
-            (exact (M.splice_wf Nmid c d s Hwf_Nmid Hap_cd_mid Hf_cd_mid)).
-          assert (Hwf_ncd : M.well_formed Ncd) by
-            (exact (M.splice_wf N c d s Hwf_c Hap_c Hf_c)).
-          assert (Hap_ab_ncd : M.is_active_pair Ncd a b) by
-            (exact (M.splice_pres_pair N c d a b s Hwf_c Hap_c Hap_a Hdisj_ca)).
-          assert (Hf_ab_ncd : M.fires Ncd a b r) by
-            (exact (M.splice_pres_fires N c d a b s r Hwf_c Hap_c Hap_a Hdisj_ca Hf_c Hf_a)).
-          destruct (par_move_step_slide Ncd P2 S2' a b r Hwf_ncd Hap_ab_ncd Hf_ab_ncd Htail2)
-            as [P2' [S2'' [Hpm'' Hssi2]]].
-          assert (Hcomm : M.net_iso Nmid_cd Ncd_ab) by
-            (exact (M.step_commuting N a b c d r s Hwf Hap_a Hap_c Hdisj_ac Hf_a Hf_c)).
-          assert (Hinv : M.net_iso Ncd_ab Nmid_cd) by
-            (exact (M.net_iso_sym Nmid_cd Ncd_ab Hcomm Hwf_Nmid_cd)).
-          destruct (par_move_iso_transport Ncd_ab Nmid_cd P2' S2'' Hinv Hpm'')
-            as [P2'' [S2''' [Hpm''' Hiso'']]].
-          assert (Hdisj_cd_S2''' : pair_disjoint_from_list c d S2''') by
-            (exact (par_move_disjoint_from_spliced Nmid_cd P2'' S2''' c d
-                   (fun e f Hap_ef =>
-                      M.splice_kills_pair Nmid c d e f s Hwf_Nmid Hap_cd_mid Hf_cd_mid Hap_ef)
-                   Hpm''')).
-          assert (H2mark : par_move ((c,d) :: S2''') Nmid P2'') by
-            (exact (par_move_cons S2''' Nmid P2'' c d s Hwf_Nmid Hap_cd_mid Hf_cd_mid
-                   Hdisj_cd_S2''' Hpm''')).
-          destruct (IH1 Hwf_Nmid P2'' ((c,d) :: S2''') H2mark) as [P Hrest].
-          refine (existT _ P _).
-          split.
-          exact (fst Hrest).
-          set (Hwf_P2 := step_star_pres_wf N P2 Hwf
-                 (par_move_to_star ((c,d) :: S2') N P2
-                   (par_move_cons S2' N P2 c d s Hwf_c Hap_c Hf_c Hdisj_c Htail2))).
-          set (Hssi22 := step_star_iso_trans P2 P2' P2'' Hwf_P2 Hssi2
-                 (existT _ P2' (step_star_refl P2', Hiso''))).
-          exact (step_star_iso_trans P2 P2'' P Hwf_P2 Hssi22 (snd Hrest)).
-  Qed.
-
-  (** [step_star_to_par_move] — standardization: any [step_star] derivation
-      from [N] to [P] can be reorganized as a [par_move] (an ordered list of
-      pairwise-disjoint active pairs fired in sequence) from [N] to some net
-      [P'] isomorphic to [P]. This is the converse of [par_move_to_star] and
-      the bridge that lets [confluence] reduce to the parallel-moves lemma
-      [par_move_merge]. The induction absorbs one step at a time: the step's
-      fired pair is prepended to the mark reorganized from the remainder,
-      transported across the step's isomorphism, with the head-disjointness
-      guaranteed by the killing invariant ([par_move_disjoint_from_spliced]
-      + [M.splice_kills_pair]). *)
-  Lemma step_star_to_par_move (N P : M.Net) (Hwf : M.well_formed N)
-      (Hss : step_star N P) :
-    { S : list (M.id * M.id) &
-      { P' : M.Net & par_move S N P' * M.net_iso P P' } }.
-  Proof.
-    induction Hss as [| N0 N' P0 Hstep Hss2 IH].
-    - (* [step_star_refl]: the empty mark, [P' = N]. *)
-      refine (existT _ nil _).
-      refine (existT _ N _).
+        { exact (step_star_refl N1'). }
+        { exact (M.net_iso_refl N1' (star_iso_source N N1' H1 Hwf)). } }
+      { exact H1. }
+    - (* cons: N0 -> N' ->* P2. *)
+      assert (HwfN' : M.well_formed N').
+      { exact (M.step_pres_wf N0 N' Hstep). }
+      (* strong_confluence on the first step N0 -> N'. *)
+      destruct (strong_confluence N0 N1' Hwf H1 N' Hstep) as [P [HssN1P HssN'P]].
+      (* IH on the one-step reduct N' ->*~= P. *)
+      destruct (IH HwfN' P HssN'P) as [P' [HssPP' HssP2P']].
+      refine (existT _ P' _).
       refine (_, _).
-      exact (par_move_nil N).
-      exact (M.net_iso_refl N Hwf).
-    - (* [step_star_cons]: absorb the step [N0 -> N'] (firing ([a],[b]) with
-          [r]) by prepending ([a],[b]) to the mark reorganized from the
-          remainder [N' ~> P0]. *)
-      destruct (M.step_decomp N0 N' Hstep) as [r [a [b [Hiso Hprops]]]].
-      destruct Hprops as [HwfN Hap0].
-      destruct Hap0 as [Hap Hf].
-      set (Nsp := M.splice N0 a b r).
-      set (Hwf_Nsp := M.splice_wf N0 a b r HwfN Hap Hf).
-      set (Hwf_N' := M.net_iso_pres_wf Nsp N' Hiso Hwf_Nsp).
-      destruct (IH Hwf_N') as [S [P' [Hpm HisoP]]].
-      set (Hiso_rev := M.net_iso_sym Nsp N' Hiso Hwf_Nsp).
-      destruct (par_move_iso_transport N' Nsp P' S Hiso_rev Hpm)
-        as [P'' [S' [Hpm' Hiso']]].
-      set (Hdisj := par_move_disjoint_from_spliced Nsp P'' S' a b
-             (fun c d Hap_cd =>
-                M.splice_kills_pair N0 a b c d r HwfN Hap Hf Hap_cd)
-             Hpm').
-      refine (existT _ ((a,b) :: S') _).
-      refine (existT _ P'' _).
-      refine (_, _).
-      exact (par_move_cons S' N0 P'' a b r HwfN Hap Hf Hdisj Hpm').
-      exact (M.net_iso_trans P0 P' P'' HisoP Hiso').
+      { exact (step_star_iso_trans N1' P P' (star_iso_source N0 N1' H1 Hwf) HssN1P HssPP'). }
+      { exact HssP2P'. }
   Qed.
 
   (** [confluence] — the full confluence (Church-Rosser): two nets reachable
       from [N] (up to isomorphism) have a common reduct (up to isomorphism).
-      PROVED by the parallel-moves / standardization argument: each
-      [step_star_iso] is lifted to a [par_move] from [N] via
-      [step_star_to_par_move] (standardization), the two parallel moves are
-      merged to a common reduct [Q] by [par_move_merge] (the SN-free
-      Church-Rosser core, Lamping 1990), and the result is repacked back to
-      "up to isomorphism" via [step_star_iso_compat_source]. This is the
-      non-circular route: a naive peak-lemma induction on the two star
-      derivations is circular (after inducting on one derivation its source
-      diverges from the other's, and re-aligning them is itself a confluence
-      instance), whereas the parallel-moves merge interleaves the two
-      derivations using the commutation of disjoint pairs. *)
+      PROVED from [confluence_one_step] (the SN-free induction core, built on
+      [strong_confluence]): destruct the second [step_star_iso] into its
+      concrete target [P2] and isomorphism, apply [confluence_one_step] to get
+      a common reduct of [N1] and [P2], then transport across the isomorphism
+      to [N2]. *)
   Theorem confluence (N N1 N2 : M.Net) (Hwf : M.well_formed N)
       (H1 : step_star_iso N N1) (H2 : step_star_iso N N2) :
     { P : M.Net & step_star_iso N1 P * step_star_iso N2 P }.
   Proof.
-    destruct H1 as [P1s [Hss1 Hiso1]].
-    destruct H2 as [P2s [Hss2 Hiso2]].
-    (* Standardize both stars into par_moves from [N]. *)
-    destruct (step_star_to_par_move N P1s Hwf Hss1) as [S1 [P1p [Hpm1 Hiso1s]]].
-    destruct (step_star_to_par_move N P2s Hwf Hss2) as [S2 [P2p [Hpm2 Hiso2s]]].
-    (* Merge the two par_moves: a common reduct [Q]. *)
-    destruct (par_move_merge N P1p Hwf S1 Hpm1 P2p S2 Hpm2) as [Q [Hmq1 Hmq2]].
-    (* [Hmq1 : step_star_iso P1p Q], [Hmq2 : step_star_iso P2p Q]. *)
-    destruct Hmq1 as [X1 [Hss1p HisoQ1]].
-    destruct Hmq2 as [X2 [Hss2p HisoQ2]].
-    (* Well-formedness of the intermediate nets (for the iso symmetries and
-          the source-compatibility bridge). *)
-    set (Hwf_P1s := step_star_pres_wf N P1s Hwf Hss1).
-    set (Hwf_P1p := M.net_iso_pres_wf P1s P1p Hiso1s Hwf_P1s).
-    set (Hwf_P2s := step_star_pres_wf N P2s Hwf Hss2).
-    set (Hwf_P2p := M.net_iso_pres_wf P2s P2p Hiso2s Hwf_P2s).
-    (* [P1p] is isomorphic to [N1] (via [P1s]); transport the step_star to
-          [N1]. Similarly for [P2p] / [N2]. *)
-    set (Hiso_p1_n1 := M.net_iso_trans P1p P1s N1
-           (M.net_iso_sym P1s P1p Hiso1s Hwf_P1s) Hiso1).
-    set (Hiso_p2_n2 := M.net_iso_trans P2p P2s N2
-           (M.net_iso_sym P2s P2p Hiso2s Hwf_P2s) Hiso2).
-    destruct (step_star_iso_compat_source P1p N1 X1 Hwf_P1p Hiso_p1_n1 Hss1p)
-      as [Y1 [Hss1N HisoX1N]].
-    destruct (step_star_iso_compat_source P2p N2 X2 Hwf_P2p Hiso_p2_n2 Hss2p)
-      as [Y2 [Hss2N HisoX2N]].
-    (* Repack: [step_star_iso N1 Q] = [step_star N1 Y1] + [net_iso Y1 Q]. *)
-    refine (existT _ Q _).
+    destruct H2 as [P2 [Hss2 Hiso2]].
+    destruct (confluence_one_step N P2 Hwf Hss2 N1 H1) as [P [HssN1P HssP2P]].
+    (* [N2] is isomorphic to [P2] (Hiso2), so [N2] reaches [P2] in 0 steps
+          (up to iso). Rebuild [step_star_iso N N2] from [Hss2] + [Hiso2] to
+          get the well-formedness of [N2]. *)
+    set (HssNN2 := existT (fun P' => step_star N P' * M.net_iso P' N2) P2 (Hss2, Hiso2)).
+    assert (HssN2P2 : step_star_iso N2 P2).
+    { refine (existT _ N2 _). refine (_, _).
+      { exact (step_star_refl N2). }
+      { exact (M.net_iso_sym P2 N2 Hiso2 (step_star_pres_wf N P2 Hwf Hss2)). } }
+    refine (existT _ P _).
     refine (_, _).
-    refine (existT _ Y1 (Hss1N, M.net_iso_trans Y1 X1 Q HisoX1N HisoQ1)).
-    refine (existT _ Y2 (Hss2N, M.net_iso_trans Y2 X2 Q HisoX2N HisoQ2)).
+    { exact HssN1P. }
+    { exact (step_star_iso_trans N2 P2 P (star_iso_source N N2 HssNN2 Hwf) HssN2P2 HssP2P). }
   Qed.
 
   (** [nf_unique] — unique normal forms up to isomorphism: two normal forms

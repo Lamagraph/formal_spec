@@ -832,6 +832,23 @@ missing law flagged by the analysts; discharger `Rewrite.raw_splice_iso_compat`)
 
 ### B.3: Assemble `ListNet.v` (the concrete instance)
 
+> **DESIGN NOTE — confluence invariant restructured (2026-12-22).** B.3 hit a
+> BLOCKING finding: `splice_preserves_killing` (NetSig.v:185) is UNSOUND for
+> the concrete model (fully-proved counterexample — a pure-wire rule splice
+> materializes a new main--main link between retained agents, creating an
+> active pair absent from the source net). The confluence induction step
+> (`par_move_disjoint_from_spliced`, MakeMath.v:602-625) depends on this axiom
+> to maintain the invariant "no active pair touches `(a',b')`" through the
+> tail mark — but that invariant is NOT splice-stable. **User decision
+> (verbatim): "Restructure confluence invariant (Recommended)".** The fix:
+> replace the weak invariant with a STRONGER, splice-stable one — "no agent of
+> the current net has id `a'` or `b'`" (the "permanently dead" property, which
+> holds because fresh ids are minted strictly above the pre-splice net's max
+> agent id). This extends the interface (`has_agent`, `splice_reachable`,
+> `splice_ids_dead`) and removes the false axiom. See the Design Notes section
+> "B.3 BLOCKED (confluence invariant unsound, 2026-12-22)" for the full
+> finding, counterexample, and design.
+>
 > **DESIGN NOTE — scope reduced (2026-12-21).** Grep verified that **no module
 > outside `INet` uses the concrete math theorems** (`active_pairs_trichotomy`,
 > `step_commuting`, `raw_splice_iso_compat`, `step_iso_compat_*`,
@@ -1115,3 +1132,348 @@ The interface needs a different shape. Candidate options:
 
 ### Admitted Goals
 None introduced (no `.v` file created; working tree clean).
+
+## Design Notes — B.3 BLOCKED (confluence invariant unsound, 2026-12-22)
+
+### The `splice_preserves_killing` unsoundness (BLOCKING for B.3)
+
+- **Finding:** `splice_preserves_killing` (NetSig.v:185) is UNSOUND for the
+  concrete model. The axiom claims: if no active pair of `N` touches `(a,b)`,
+  and `(c,d)` is an active pair of `N` firing rule `s`, then splicing `(c,d)`
+  leaves `(a,b)` absent (no active pair of the result touches `(a,b)`).
+- **Counterexample (fully proved in the rocq-mcp session, state 7268):**
+  - Net `N0` (4 agents, all arity 1): agents `0,1,2,3` (labels `0,0,2,3`);
+    links `(2,0)–(3,0)` [the active pair to splice], `(2,1)–(0,0)`,
+    `(3,1)–(1,0)` [wire-boundary links].
+  - Rule `r0` (pure wire): LHS `(2,3)`, empty RHS, one wire joining boundary
+    positions 0 and 1.
+  - The splice of `(2,3)` with `r0` removes agents `2,3`, drops the two
+    wire-boundary links, and the rule's wire **materializes a new link between
+    their far endpoints `(0,0)` and `(1,0)`** — creating a brand-new active
+    pair `(0,1)` among *retained* agents.
+  - All four hypotheses hold (instantiated `a=0, b=4, c=2, d=3, s=r0`):
+    `well_formed N0` ✓, no active pair of `N0` touches `0`/`4` ✓ (only active
+    pair is `(2,3)`), `(2,3)` active in `N0` ✓, `r0` fires at `(2,3)` ✓ (under
+    a valid `System S0`). The conclusion FAILS: `splice_ap` proves `(0,1)` IS
+    active in the splice, and `0 = a`.
+  - The refutation is a checked lemma: `counterexample : ~(the law)`.
+- **Impact:** B.3 is blocked (it must discharge `splice_preserves_killing` for
+  the concrete instance, which is impossible — the law is false). B.2b's
+  confluence is unsound: `par_move_disjoint_from_spliced` (MakeMath.v:602-625)
+  uses this axiom as its induction step to propagate the invariant "no active
+  pair touches `(a',b')`" through a parallel move. The base case
+  (`splice_kills_pair`) is fine, but the induction step is exactly the false
+  claim. The confluence theorem "checks" only because the axiom is assumed.
+- **Root cause:** the law's reasoning ("the splice adds only fresh agents")
+  ignores that **wire materialization can create active pairs among retained
+  agents**. The invariant "no active pair touches `(a',b')`" is NOT
+  splice-stable.
+
+### User decision (verbatim)
+
+> [USER GUIDANCE]: "Restructure confluence invariant (Recommended)"
+
+### Design: replace the weak invariant with a splice-stable one
+
+The weak invariant "no active pair of the current net touches `(a',b')`" is
+NOT splice-stable (a wire-rule splice can create a new active pair among
+retained agents that touches `(a',b')`).
+
+The fix: replace it with a STRONGER, splice-stable invariant: **"no agent of
+the current net has id `a'` or `b'`"**. This IS splice-stable, because fresh
+ids are minted strictly above the pre-splice net's max agent id (and `a',b'`
+≤ that max, being agents of the pre-splice net). So `a',b'` are "permanently
+dead" after the splice: no future net in the derivation can have an agent with
+id `a'` or `b'`.
+
+**Interface changes (NetSig.v):**
+1. Add `has_agent : Net -> id -> Prop` (a predicate for "a is an agent of N").
+2. Add a `splice_reachable : Net -> Net -> Prop` inductive (captures "reachable
+   by a sequence of exact splices").
+3. Add a `splice_ids_dead` law: after splicing `(a,b)` from `N` (where `a,b`
+   are agents of `N`), no agent of any net reached from the result (by a
+   sequence of exact splices) has id `a` or `b`.
+4. REMOVE the false axiom `splice_preserves_killing`.
+
+**MakeMath.v changes:**
+- Replace `par_move_disjoint_from_spliced`'s use of `splice_preserves_killing`
+  with a proof using `splice_ids_dead`. The new invariant is "no agent of the
+  current net has id `a'` or `b'`", maintained by induction on the mark using
+  `splice_ids_dead`.
+
+**ListNet.v changes:**
+- Discharge the new `has_agent` parameter (by the concrete `has_agent`).
+- Discharge the new `splice_ids_dead` law (by the concrete fresh-id argument:
+  fresh ids are strictly above the pre-splice net's max agent id).
+- Remove the `Admitted` `splice_preserves_killing`.
+
+### The `splice_ids_dead` unsoundness (BLOCKING — second counterexample, 2026-12-22)
+
+- **Finding:** the "permanently dead" invariant (`splice_ids_dead`) is ALSO
+  UNSOUND for the concrete model. The design above assumed it is splice-stable
+  because "fresh ids are minted strictly above the pre-splice net's max agent
+  id, and `a',b'` ≤ that max". This is FALSE: the max agent id can DECREASE
+  under a splice (when the fired pair includes the max agent and the rule's
+  RHS is empty), so a LATER splice can re-mint a previously-dead id.
+- **Counterexample (fully computed in the rocq-mcp session, state 7483):**
+  - Label type `unit`, arity 1. Net `N0`: agents `0,1,2,3`; links
+    `(2,0)–(3,0)` [active pair spliced first], `(0,0)–(1,0)` [preserved].
+  - `r_empty`: LHS `(·,·)`, empty RHS. `s_one`: LHS `(·,·)`, RHS one agent id `0`.
+  - Step 1: `N1 = splice N0 2 3 r_empty`. Agents `{0,1}`; the link
+    `(0,0)–(1,0)` is preserved, so `(0,1)` is an active pair of `N1`.
+    `max_agent_id` DROPS from `3` to `1` (the fired pair included the max
+    agent `3`, and the empty RHS mints no fresh ids).
+  - Step 2: `N2 = splice N1 0 1 s_one`. The fresh id is
+    `max_agent_id N1 + 1 + 0 = 1 + 1 + 0 = 2`. So `N2` has agent `{2}` —
+    the id `2` (fired in step 1) REAPPEARS as a fresh agent.
+  - Computed: `nt_agents N1 = [0,1]`, `max_agent_id N1 = 1`,
+    `nt_agents N2 = [2]`, `max_agent_id N2 = 2`.
+- **Impact:** `splice_ids_dead` is false, so it CANNOT be discharged in
+  ListNet.v, and the confluence re-proof (MakeMath.v) that relies on it is
+  unsound. The interface redesign described above is based on a false premise.
+- **Root cause:** the fresh-id scheme `fresh_id A N x = max_agent_id A N + 1 + x`
+  keys off the CURRENT net's max, which is not monotone under splices. A
+  splice whose fired pair contains the current max agent and whose RHS is empty
+  lowers the max, so subsequent fresh ids can fall back onto previously-dead
+  ids.
+
+### Pure-math re-analysis (2026-12-22, per user direction)
+
+The standard interaction-net confluence proof (Danos–Regis-Gianas "strong
+confluence"; Huet's parallel moves / marking) rests on ONE structural fact,
+NOT a "dead ids" invariant:
+
+- **Redexes (active pairs) cannot overlap in a well-formed net**: two active
+  pairs sharing an agent are the SAME pair. This is the interface law
+  `M.pair_disjoint` (already present, discharged).
+- The companion law `M.splice_kills_pair` (NetSig.v:188, TRUE, discharged in
+  ListNet.v) says: every active pair of `splice N a b r` is disjoint from
+  `(a,b)`. Together these are the whole disjointness machinery the standard
+  proof needs.
+
+**Why the "permanently dead" invariant was the wrong tool:**
+`par_move_disjoint_from_spliced` (MakeMath.v:607) tries to show that a mark
+`S''` fired from a *sequence* of splices starting at `splice N' a' b' r'` is
+disjoint from `(a',b')`. `splice_kills_pair` covers only the FIRST net of the
+sequence; extending it to all later nets is exactly the false "permanently
+dead" claim (a later splice can re-mint `a'`/`b'`).
+
+### The `par_move_disjoint_from_spliced` falsity (BLOCKING — third counterexample, 2026-12-22)
+
+- **Finding:** the "local disjointness via `pair_disjoint`" direction (chosen
+  by the user) does NOT rescue the claim. The claim
+  `par_move_disjoint_from_spliced` itself is FALSE — not merely its proof via
+  `splice_ids_dead`. A mark fired from `splice N' a' b' r'` can contain a pair
+  that RE-MINTS and COLLIDES with `(a',b')`, so it is not disjoint from it.
+- **Counterexample (fully computed + proved in rocq-mcp, state 7586):**
+  - Label type `nat`, arity `fun _ => 0`. Net `N`: agents `0,1,2,3` (labels
+    `0,1,2,3`); links `(2,0)–(3,0)` [active pair `(2,3)`], `(0,0)–(1,0)`
+    [active pair `(0,1)`].
+  - `r23`: LHS `(2,3)`, empty RHS. `s01`: LHS `(0,1)`, RHS two agents `0,1`
+    linked `(0,0)–(1,0)`.
+  - Step 1: `M = raw_splice N 2 3 r23`. Computed `nt_agents M = [0,1]` (ids
+    `2,3` deleted; `max_agent_id` drops `3 -> 1`). `(0,1)` is an active pair
+    of `M`.
+  - Step 2: `K = raw_splice M 0 1 s01`. The RHS agents `0,1` are freshened to
+    `fresh_id M 0 = 2` and `fresh_id M 1 = 3`. Computed `nt_agents K =
+    [(2,0),(3,1)]`, `nt_links K = [(2,0),(3,0)]`. **Proved**
+    `is_active_pair K 2 3` (lemma `K'_active`): the id `2` (fired in step 1)
+    REAPPEARS and forms an active pair `(2,3)`.
+  - The mark `S = [(0,1), (2,3)]` is a valid `par_move` from `M` (head `(0,1)`
+    active at `M`, tail `(2,3)` active at `K`, disjoint). But
+    `pair_disjoint_from_list 2 3 S` is FALSE: the tail pair `(2,3)` is NOT
+    disjoint from the originally-fired pair `(2,3)`.
+- **Impact:** `par_move_disjoint_from_spliced` is false, so the four call
+  sites (MakeMath.v:674, 794, 910, 964) that use it to verify the
+  `par_move_cons` disjointness side-condition are unsound. The whole B.2b
+  confluence proof is unsound at a DEEPER level than the false axiom: the
+  `par_move` inductive itself admits marks with re-mint collisions.
+- **Root cause:** the `par_move` inductive (MakeMath.v:555) fires the mark's
+  pairs in SEQUENCE — each pair is an active pair of the net AFTER the
+  previous firings, not of the SOURCE net. This lets a later pair re-mint an
+  id that an earlier pair deleted, creating a collision. The STANDARD
+  parallel-moves proof never has this problem because its mark is a set of
+  redexes of the SAME (source) net, fired simultaneously; disjoint redexes
+  commute, so the firing order is irrelevant and no re-minting happens between
+  firings.
+
+### Synthesized fix (4-analyst re-analysis, 2026-12-22) — DROP `par_move`, use the bounded diamond
+
+Four parallel read-only analysts re-analyzed the route (reports in
+`tasks/proof_notes/69/b2b-confluence/analysis-{1,2,3,4}.md`). Three agree on
+the route; the fourth (design-gaps) objected that the `par_move` machinery is
+load-bearing and recommended a monotone fresh-id counter. **The objection is
+resolved in favor of dropping `par_move`:** it considered only the UNBOUNDED
+`diamond` (local confluence, which indeed does not imply confluence without
+SN) and missed that the BOUNDED `diamond_bounded` (MakeMath.v:431, `Qed`,
+currently dead code) is **strong confluence** — the one-step diamond with the
+common reduct reached in **≤ 1 step per side** (verified directly: same/swapped
+pair → 0 steps each; disjoint → exactly 1 step each). Strong confluence ⇒
+confluence holds **without SN**, so the `par_move` machinery is removable and
+**no killing invariant (hence no monotone counter) is needed**.
+
+**Decisions (consensus + verified):**
+- **KEEP the `fresh_id` scheme as-is** (statement-audit): it is correct for its
+  local purpose (axiom-free `fresh_id_notin_N`/`fresh_id_gt_max`/
+  `fresh_id_above_all`); a global counter is the wrong fix (513 references,
+  representation change, does not simplify confluence). The strong-confluence
+  route never needs a dead-id invariant.
+- **DELETE the parallel-moves machinery** (MakeMath.v:528-970):
+  `pair_disjoint_from_list`, `par_move`, `step_is_par_move`, `par_move_to_star`,
+  `par_move_disjoint_from_spliced` (the unsound one), `par_move_iso_transport`,
+  `par_move_step_slide`, `par_move_merge`, `step_star_to_par_move` (~400 lines).
+- **PROVE confluence via the bounded diamond** (the standard SN-free route):
+  1. `star_len_zero_is_refl` (NEW, trivial helper): `star_len N P H = 0 ->
+     H = step_star_refl N` (case-split a ≤1-step `dia_side` witness).
+  2. `strong_confluence` (NEW, the key lemma):
+     `step_star_iso N N1 -> M.step N N2 -> { P & step_star_iso N1 P *
+     step_star_iso N2 P }`. Single induction on the `step_star` derivation
+     (destructure the `step_star_iso` sigma first); the cons case applies
+     `diamond_bounded` to the peak and case-splits the ≤1-step witness
+     (0-step closes directly via `step_star_iso_trans`; 1-step uses the IH on
+     the strictly shorter tail). This is what BREAKS the circularity the prior
+     B.2b analysis hit: SC is a separate lemma, not an IH.
+  3. `confluence` (EXISTING theorem, statement UNCHANGED, proof REPLACED):
+     single induction on the other `step_star` derivation, applying
+     `strong_confluence` + IH. Repackage via `step_star_iso_trans` +
+     `step_star_iso_compat_source` + the inline "iso ⇒ star_iso"
+     (`{ N & step_star_refl N * iso }`).
+  - Uses NO new `M.law`; only `diamond_bounded` + the already-proved helpers
+    (`step_star_iso_trans`, `step_star_iso_compat_source`, `step_star_pres_wf`,
+    `star_iso_source`, `M.net_iso_{refl,sym,trans,pres_wf}`, `M.step_pres_wf`).
+  - `nf_unique` (MakeMath.v:1027) is already proved from `confluence` and keeps
+    checking automatically.
+- **CLEAN UP the interface** (all 4 analysts agree):
+  - REMOVE (false premise / non-compiling, uncommitted): `has_agent`,
+    `is_active_pair_has_agents`, `splice_reachable`, `splice_ids_dead`.
+  - REMOVE (committed, false, `Admitted` in ListNet.v:324):
+    `splice_preserves_killing`.
+  - REMOVE (unused in MakeMath.v): `step_preserves_pair`.
+  - KEEP the correct `net_iso_pres_fires` tightening (added `well_formed N1`
+    premise, NetSig.v:364-368; discharged in ListNet.v:466-487) — unrelated to
+    the dead-id premise.
+  - The now-orphaned single-splice `splice_kills_pair` (TRUE, proved) may stay
+    (harmless, potentially useful) or be pruned; decide at cleanup.
+- **KNOWN DEBT (out of scope for B.2b, carried by #69/#59):** `step_commuting`
+  is a Definition built on **Admitted** `sc_wl_block` (#59 S4, Commutation.v:
+  11127), so the one-step commutation — and hence confluence — is admitted at
+  that level until S4 is discharged. `orientation_symmetric_swap` is
+  `Admitted` in ListNet.v:540 (proof gap, not a soundness bug). Both are
+  inherited by the concrete `ListMath` instantiation; the INTERFACE theorem is
+  valid regardless.
+
+**Remaining work (actionable, pending user confirmation of the route):**
+- Prove `star_len_zero_is_refl` + `strong_confluence` + new `confluence` proof
+  in MakeMath.v (rocq-mcp; prototype `strong_confluence` first — the mixed
+  0/1-step cases are the delicate spot).
+- Delete the parallel-moves machinery; rewrite the stale doc comments (module
+  header, `diamond_bounded`, `star_len`).
+- Clean up NetSig.v (remove the dead-id cluster + `step_preserves_pair`);
+  remove the corresponding ListNet.v discharges.
+- ~~Prove `orientation_symmetric_swap` (ListNet.v:540, still Admitted).~~
+  **SUPERSEDED** — the statement is FALSE as stated; see the Design Notes
+  below (σ-invariance fix). The links subgoal is provable only after the
+  `orientation_symmetric` predicate is strengthened to carry the interface
+  half-swap invariance.
+- Quality gate: `dune build` + `rocqchk` + `rocqdoc`.
+
+## Design Notes — `orientation_symmetric_swap` FALSE as stated (σ-invariance fix, 2026-12-22)
+
+### The finding
+
+`orientation_symmetric_swap` (ListNet.v, the concrete discharge of the
+NetSig.v:332 axiom) is **FALSE as stated**. Its premise
+`orientation_symmetric r` is *label* symmetry only
+(`fst (ru_lhs r) = snd (ru_lhs r)`); it does **not** constrain the rule's
+interface `ru_conn`, which is what drives the splice's rewiring. The two
+splices `splice N a b r` and `splice N b a r` are isomorphic **iff** `ru_conn`
+is invariant under the boundary half-swap
+`σ(i) = if i < K then K+i else i-K` (where `K = Ar (fst (ru_lhs r))`).
+
+- **Counterexample** (4-analyst Phase-1, `tasks/proof_notes/69/
+  orientation_symmetric_swap/analysis-{1,2,3,4}.md`; Analyst 2's is
+  `vm_compute`-verified and independently re-checked): a well-formed net + an
+  orientation-symmetric rule with an *interleaved* interface → the two
+  splices' agent-pair port-pair multisets differ (a `net_iso` invariant), so
+  **no** agent renaming reconciles them. The statement is not merely hard —
+  it is false.
+- **Soundness impact:** `fires` (ListNet.v:80) and `step` (Step.v:74) check
+  only labels, `well_formed`, `is_active_pair`, `conn_valid`, `sys_rules` —
+  none constrain interface symmetry. So an asymmetric-interface rule fires at
+  both orientations (given `sys_rules α α = Some r`) and the diamond's swapped
+  case (MakeMath.v:327/:457) invokes the false axiom. Confluence rested on a
+  false axiom in the swapped subcase.
+
+### Root cause
+
+`orientation_symmetric` conflates two independent conditions:
+1. **Label symmetry** — `fst (ru_lhs r) = snd (ru_lhs r)` (the two LHS agents
+   share a label). Inferable from `fires` at both orientations
+   (`fires_swapped_symmetric`).
+2. **Interface half-swap invariance** — `ru_conn` is invariant under `σ`
+   (modulo endpoint order). **Not** inferable from `conn_valid` (which only
+   covers each boundary position and each RHS free port exactly once, with no
+   cross-half relation), nor from `well_formed`, `sys_sym`, or the label
+   symmetry. It is an **independent** constraint.
+
+With a normalized rule set (`sys_sym` ⇒ one rule per unordered pair, shared by
+both orientations), the rule `r` is the *same object* for `(a,b)` and `(b,a)`:
+same `ru_rhs`, same `ru_conn`. The only difference between the two splices is
+how the fixed interface is laid onto the boundary — a pure index remapping
+(`bound_port_of_pos`). The model performs this remapping computationally but
+never exploits the `σ`-relationship; without forcing `ru_conn` to be
+`σ`-invariant, the two `σ`-related viewings can land on different RHS ports.
+
+### User decision (verbatim)
+
+> "By INs definition, RHS of reduction rule for a |><| b and b |><| a MUST be
+> the same. It must be declared as meta level law."
+
+Confirmed: the meta-level law is that a rule whose two LHS labels coincide has
+a **half-swap-symmetric interface** — its wiring of the RHS into the net is the
+same in either orientation. Declared as a **system invariant**
+(`sys_half_sym`), so the diamond obtains it for free from the system (which is
+in scope there) rather than threading a per-rule hypothesis.
+
+### Design (Option A — strengthen `orientation_symmetric`)
+
+The σ-invariance is folded INTO the `orientation_symmetric` predicate (rather
+than a separate interface parameter), keeping the interface and the diamond
+unchanged:
+
+- **Agent.v** (new, before the Systems section): `half_swap K i`,
+  `sigma_endpoint`, `sigma_conn`, `canon_conn` (quotient endpoint order), and
+  `conn_half_sym A Ar r := Permutation (map (canon_conn ∘ sigma_conn K)
+  (ru_conn r)) (map canon_conn (ru_conn r))` with `K = Ar (fst (ru_lhs r))`.
+- **Agent.v** (`System` record): new field
+  `sys_half_sym : forall α β r, sys_rules α β = Some r ->
+  fst (ru_lhs r) = snd (ru_lhs r) -> conn_half_sym A sys_arity r`.
+- **ListNet.v**: `orientation_symmetric r` strengthened to
+  `fst (ru_lhs r) = snd (ru_lhs r) /\ conn_half_sym P.A Ar r`.
+  `fires_swapped_symmetric` now produces the conjunction (the `conn_half_sym`
+  conjunct from `sys_half_sym P.S`, extracting `sys_rules … = Some r` from
+  `fires`). `orientation_symmetric_swap` now has the σ-invariance available —
+  the links subgoal becomes provable (the crux, below).
+- **LambdaCalculus/Agents.v**: `lam_system` provides `sys_half_sym` (proved for
+  the three symmetric-LHS rules `rule_a_a`/`rule_d_d`/`rule_e_e`, all
+  `σ`-symmetric).
+- **NetSig.v**: doc comment for `orientation_symmetric` updated to the
+  strengthened meaning (Parameter signature unchanged — it stays abstract).
+- **MakeMath.v**: UNCHANGED — the diamond still calls
+  `M.orientation_symmetric_swap N a b r1 Hos` with
+  `Hos : M.orientation_symmetric r1`; the strengthened predicate now carries
+  the σ-invariance the swap needs.
+
+### The crux (links subgoal of `orientation_symmetric_swap`)
+
+After the canonical reduction (all `splice_links` elements are `mk_link`-
+canonical), the goal is
+`Permutation (splice_links a b r) (splice_links b a r)` under the strengthened
+`Hsym`. `splice_links a1 a2 r = P1 ++ P2 ++ P3` where P1 = rewired+filtered
+original links, P2 = freshened RHS links (order-independent), P3 =
+`wire_links`. Under `Hsym` (K = Ar(fst lhs) = Ar(snd lhs)),
+`rewire_endpoint a1 a2 r (a1,p)` → `rewire_at_bound (p-1) (a1,p)` but
+`rewire_endpoint a2 a1 r (a1,p)` → `rewire_at_bound (K+p-1) (a1,p)` — the
+position mismatch is the crux; it resolves iff `ru_conn` is `σ`-invariant.
+~6 splice lemmas rooted at `bound_port_of_pos_half_swap` (decomposition in
+`analysis-1.md` / `analysis-3.md`). Proved with rocq-mcp (the `proving` loop).

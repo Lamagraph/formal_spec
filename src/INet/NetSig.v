@@ -102,8 +102,11 @@ Module Type NetSig.
   Parameter fires : Net -> id -> id -> Rule -> Prop.
   (* Gates the swapped-orientation subcase of the confluence theorems: a rule
      is orientation-symmetric when swapping its two LHS agents leaves it
-     unchanged (its LHS is symmetric). The concrete instance defines it as
-     [fst (ru_lhs r) = snd (ru_lhs r)]. *)
+     unchanged — both its LHS labels and its interface wiring. The concrete
+     instance defines it as the label symmetry [fst (ru_lhs r) = snd
+     (ru_lhs r)] together with the interface's half-swap invariance (the
+     meta-level law that the rule wires its RHS into the net identically in
+     either orientation). *)
   Parameter orientation_symmetric : Rule -> Prop.
 
   (* ---- Operations ---- *)
@@ -174,24 +177,6 @@ Module Type NetSig.
        (Hf : fires N a b r),
        is_active_pair (splice N a b r) c d ->
        c <> a /\ c <> b /\ d <> a /\ d <> b.
-
-   (* Killing is stable under splicing: if no active pair of [N] touches
-      ([a],[b]) (i.e. ([a],[b]) is absent from [N]) and ([c],[d]) is an active
-      pair of [N], then splicing ([c],[d]) leaves ([a],[b]) absent: no active
-      pair of the result touches ([a],[b]). The splice removes ([c],[d]) and
-      adds only fresh agents, neither of which reintroduces ([a],[b]). This is
-      what lets the parallel-moves transport verify its disjointness
-      side-conditions by induction on the mark. *)
-   Axiom splice_preserves_killing :
-     forall (N : Net) (a b c d : id) (s : Rule)
-       (Hwf : well_formed N)
-       (Hnotab : forall (e f : id), is_active_pair N e f ->
-                 e <> a /\ e <> b /\ f <> a /\ f <> b)
-       (Hap_cd : is_active_pair N c d)
-       (Hf_cd : fires N c d s),
-       forall (e f : id),
-         is_active_pair (splice N c d s) e f ->
-         e <> a /\ e <> b /\ f <> a /\ f <> b.
 
   (* Splicing a rule that [fires] at ([a], [b]) on a well-formed net yields a
      well-formed net. Uses [fires] (which bundles the concrete rule-structure
@@ -314,9 +299,13 @@ Module Type NetSig.
      at their images in [N2] (the agents' labels are carried across the iso,
      and the rule is a function of the labels). Companion of
      [net_iso_pres_active_pair]; the instance derives it from the label
-     preservation of the iso plus the definition of [fires]. *)
+     preservation of the iso plus the definition of [fires]. The
+     [well_formed N1] hypothesis is load-bearing: carrying a label across the
+     iso requires [N1]'s agent ids to be unique (so the label of [a] is
+     well-defined and its image is unambiguous). *)
   Axiom net_iso_pres_fires :
     forall (N1 N2 : Net) (Hiso : net_iso N1 N2) (a b : id) (r : Rule),
+      well_formed N1 ->
       fires N1 a b r ->
       fires N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r.
 

@@ -466,5 +466,39 @@ Proof.
       * left. reflexivity.
 Qed.
 
+(** Every symmetric-LHS rule of [lam_system] has a half-swap-symmetric
+    interface. The three symmetric-LHS rules are [rule_a_a] / [rule_d_d]
+    (K=2, interface [(0,2),(1,3)], invariant under the half-swap
+    0<->2, 1<->3 up to endpoint order) and [rule_e_e] (K=0, empty interface).
+    The non-symmetric-LHS cases are vacuous (the [fst = snd] premise is
+    contradictory). *)
+Lemma lam_system_half_sym :
+  forall α β (r : Rule lam_agent),
+    lam_rules α β = Some r ->
+    fst (ru_lhs r) = snd (ru_lhs r) ->
+    conn_half_sym lam_agent lam_arity r.
+Proof.
+  intros α β r H Hs.
+  destruct α; destruct β; simpl in H; inversion H; subst.
+  - (* (A,A): rule_a_a — symmetric, K=2, conn [(0,2),(1,3)] σ-invariant. *)
+    simpl. cbn. exact (Permutation_refl _).
+  - (* (A,D): rule_a_d — non-symmetric LHS. *)
+    simpl in Hs. discriminate Hs.
+  - (* (A,E): rule_e_a — non-symmetric LHS. *)
+    simpl in Hs. discriminate Hs.
+  - (* (D,A): rule_a_d — non-symmetric LHS. *)
+    simpl in Hs. discriminate Hs.
+  - (* (D,D): rule_d_d — symmetric, K=2, conn [(0,2),(1,3)] σ-invariant. *)
+    simpl. cbn. exact (Permutation_refl _).
+  - (* (D,E): rule_e_d — non-symmetric LHS. *)
+    simpl in Hs. discriminate Hs.
+  - (* (E,A): rule_e_a — non-symmetric LHS. *)
+    simpl in Hs. discriminate Hs.
+  - (* (E,D): rule_e_d — non-symmetric LHS. *)
+    simpl in Hs. discriminate Hs.
+  - (* (E,E): rule_e_e — symmetric, K=0, empty interface. *)
+    simpl. cbn. exact (Permutation_refl _).
+Qed.
+
 Definition lam_system : System lam_agent :=
-  mkSystem lam_arity lam_rules lam_rules_sym lam_system_valid.
+  mkSystem lam_arity lam_rules lam_rules_sym lam_system_valid lam_system_half_sym.

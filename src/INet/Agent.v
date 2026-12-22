@@ -213,6 +213,52 @@ Proof.
 Qed.
 
 (**************************************************************************)
+(** ** Orientation symmetry of the interface (half-swap invariance) *)
+
+(** The boundary half-swap: for a rule whose two LHS agents share arity [K],
+    swapping the orientation ([a,b] -> [b,a]) exchanges the two halves of the
+    boundary, sending position [i] to [half_swap K i]. An involution on
+    [0 .. 2*K-1]. *)
+Definition half_swap (K i : nat) : nat :=
+  if Nat.ltb i K then K + i else i - K.
+
+(** Reindex one endpoint's boundary position by the half-swap, leaving
+    [EpAgent] ports untouched (port numbers are preserved). *)
+Definition sigma_endpoint (A : Type) (K : nat) (e : endpoint A) : endpoint A :=
+  match e with
+  | EpBound i => EpBound (half_swap K i)
+  | EpAgent p => EpAgent p
+  end.
+
+(** Reindex a connection's boundary positions by the half-swap. *)
+Definition sigma_conn (A : Type) (K : nat) (c : connection A) : connection A :=
+  let (e1, e2) := c in (sigma_endpoint A K e1, sigma_endpoint A K e2).
+
+(** Canonical form of a connection: a wire's two boundary positions are
+    ordered, and a hand-off is written [EpBound]-first. This quotients out the
+    irrelevant endpoint order so that the half-swap symmetry below compares
+    wirings, not their presentation. *)
+Definition canon_conn (A : Type) (c : connection A) : connection A :=
+  match c with
+  | (EpBound i, EpBound j) =>
+      if Nat.leb i j then (EpBound i, EpBound j) else (EpBound j, EpBound i)
+  | (EpAgent p, EpBound i) => (EpBound i, EpAgent p)
+  | _ => c
+  end.
+
+(** A rule's interface is [half-swap symmetric] when reindexing every
+    connection's boundary positions by the half-swap (with [K] the common
+    arity of the two LHS agents) leaves the interface unchanged up to
+    permutation (modulo endpoint order). This is exactly the condition under
+    which splicing the rule at ([a],[b]) and at ([b],[a]) yield isomorphic
+    nets: the two wirings are the same interface viewed through half-swap-
+    related indexings. *)
+Definition conn_half_sym (A : Type) (Ar : A -> nat) (r : Rule A) : Prop :=
+  let K := Ar (fst (ru_lhs r)) in
+  Permutation (map (fun c => canon_conn A (sigma_conn A K c)) (ru_conn r))
+              (map (canon_conn A) (ru_conn r)).
+
+(**************************************************************************)
 (** ** Systems *)
 
 (** An interaction system: an arity function on agent labels
@@ -227,7 +273,13 @@ Qed.
       looked up under: the RHS is well-formed under [sys_arity]; the
       declared interface ([ru_conn]) is a valid unified interface
       ([conn_valid] — it covers every boundary position and every RHS free
-      port exactly once); and the rule's LHS is that pair, in either order. *)
+      port exactly once); and the rule's LHS is that pair, in either order;
+     * [sys_half_sym] — every rule whose two LHS labels coincide has a
+       half-swap-symmetric interface ([conn_half_sym]): its wiring of the RHS
+       into the net is the same in either orientation, so firing it at
+       ([a],[b]) and at ([b],[a]) yields isomorphic nets. This is the
+       meta-level law that makes the swapped-orientation subcase of the
+       diamond sound. *)
 Record System (A : Type) := mkSystem {
   sys_arity : A -> nat;
   sys_rules : A -> A -> option (Rule A);
@@ -236,7 +288,11 @@ Record System (A : Type) := mkSystem {
               sys_rules α β = Some r ->
                 well_formed A sys_arity (ru_rhs r)
                 /\ conn_valid A sys_arity (ru_lhs r) (ru_rhs r) (ru_conn r)
-                /\ (ru_lhs r = (α, β) \/ ru_lhs r = (β, α))
+                /\ (ru_lhs r = (α, β) \/ ru_lhs r = (β, α));
+  sys_half_sym : forall α β (r : Rule A),
+                 sys_rules α β = Some r ->
+                 fst (ru_lhs r) = snd (ru_lhs r) ->
+                 conn_half_sym A sys_arity r
 }.
 
 (* [A] is recoverable from a [System], so make it implicit in the projections
@@ -247,7 +303,8 @@ Arguments sys_arity {A} _.
 Arguments sys_rules {A} _.
 Arguments sys_sym {A} _.
 Arguments sys_valid {A} _.
-Arguments mkSystem {A} _ _ _ _.
+Arguments sys_half_sym {A} _.
+Arguments mkSystem {A} _ _ _ _ _.
 
 (**************************************************************************)
 (** ** The validation conjuncts *)
