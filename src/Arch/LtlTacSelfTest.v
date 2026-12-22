@@ -106,4 +106,88 @@ Section LtlTacSelfTest.
     - lia.
     - exact Hphi.
   Qed.
+  (**************************************************************************)
+  (** ** The [ltl_auto] cascade suite (S3) *)
+
+  (** The [ltl_auto] driver (S3) closes each of the five temporal shapes
+      end-to-end, plus two edge cases (bound 0, assumption-closed). Each
+      statement is the same shape as the corresponding skeleton self-test
+      above, but is closed by [ltl_auto] alone (plus the one residual the
+      cascade leaves for the caller, where noted). *)
+
+  (** [ltl_auto] on [Always (fun k => P (tr k))]: the cascade runs
+      [ltl_always] (induction skeleton), then the base residual [P (tr 0)] =
+      [P s] is closed by [assumption] ([H0]); the step residual [P (tr (S k))]
+      (with [IH : P (tr k)]) is left for the caller — closed by exposing the
+      [iter] form and rewriting with [iter_comm] (per D6). *)
+  Lemma t_auto_always : Always (fun k => P (tr k)).
+  Proof.
+    ltl_auto.
+    - rewrite (iter_comm step k s).
+      exact (Hpres (tr k) IH).
+  Qed.
+
+  (** [ltl_auto] on [BAlways 3 (fun k => P (tr k) -> P (tr k))]: the cascade
+      runs [ltl_balways] (intros skeleton), then the residual [P (tr k) -> P
+      (tr k)] is closed by [assumption]. Fully closed by [ltl_auto]. *)
+  Lemma t_auto_balways : BAlways 3 (fun k => P (tr k) -> P (tr k)).
+  Proof.
+    ltl_auto.
+  Qed.
+
+  (** [ltl_auto] on [BEven 5 (fun k => P (tr k))] from a context [BEven 3 (fun
+      k => P (tr k))] hypothesis: the cascade runs [ltl_beven_try] (the
+      folded-form tactic, before any [ltl_simpl]), whose monotonicity attempt
+      applies [BEven_monotone] (3 <= 5 by [lia]). Fully closed by [ltl_auto]. *)
+  Lemma t_auto_beven (H : BEven 3 (fun k => P (tr k))) :
+    BEven 5 (fun k => P (tr k)).
+  Proof.
+    ltl_auto.
+  Qed.
+
+  (** [ltl_auto] on [BUntil 2 (fun i => P (tr i)) (fun i => Q (tr i)) k] from
+      [Q (tr k)]: the cascade runs [ltl_buntil_try] (the folded-form tactic),
+      whose [BUntil_S] rewrite gives the disjunction; [eauto] closes the
+      immediate branch via [assumption] on [HQk]. Fully closed by [ltl_auto]. *)
+  Lemma t_auto_buntil (k : nat) (HQk : Q (tr k)) :
+    BUntil 2 (fun i => P (tr i)) (fun i => Q (tr i)) k.
+  Proof.
+    ltl_auto.
+  Qed.
+
+  (** [ltl_auto] on [LeadsTo 3 (fun k => P (tr k)) (fun k => P (tr k))]: the
+      cascade runs [ltl_leadsto] (intros skeleton), leaving [exists j, k <= j
+      <= k + 3 /\ P (tr j)] with [Hphi : P (tr k)]; the reflexive witness
+      [j = k] is supplied by the caller ([eexists k; split; [ lia | exact Hphi
+      ]]). *)
+  Lemma t_auto_leadsto :
+    LeadsTo 3 (fun k => P (tr k)) (fun k => P (tr k)).
+  Proof.
+    ltl_auto.
+    eexists k.
+    split.
+    - lia.
+    - exact Hphi.
+  Qed.
+
+  (** Edge case: [ltl_auto] on [BUntil 0 (fun i => P (tr i)) (fun i => Q (tr
+      i)) k] from [Q (tr k)]: the bound is 0, so [ltl_buntil_try]'s [BUntil_S]
+      rewrite fails and [BUntil_0] succeeds (the goal becomes [Q (tr k)]);
+      [eauto] closes it via [assumption] on [HQk]. Fully closed by
+      [ltl_auto]. *)
+  Lemma t_edge_buntil0 (k : nat) (HQk : Q (tr k)) :
+    BUntil 0 (fun i => P (tr i)) (fun i => Q (tr i)) k.
+  Proof.
+    ltl_auto.
+  Qed.
+
+  (** Edge case: [ltl_auto] on a goal already in the context — the [assumption]
+      branch (first in the [repeat]) closes it before any skeleton work. Fully
+      closed by [ltl_auto]. *)
+  Lemma t_edge_assumption (H : Always (fun k => P (tr k))) :
+    Always (fun k => P (tr k)).
+  Proof.
+    ltl_auto.
+  Qed.
+
 End LtlTacSelfTest.

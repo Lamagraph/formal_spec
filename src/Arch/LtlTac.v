@@ -26,6 +26,12 @@
  *    a disjunction the caller branches on ([left] / [right]).
  *  * [ltl_leadsto] — recognize a [LeadsTo] goal (post-[ltl_simpl]), emit the
  *    [intros k Hphi; cbn] skeleton, leave the [exists j, …] residual.
+ *  * [ltl_beven_try] / [ltl_buntil_try] — the [ltl_beven] / [ltl_buntil]
+ *    bodies WITHOUT the [idtac] no-op fallback: they **fail** (not no-op) on
+ *    no-progress, so the [ltl_auto] cascade cannot shadow the [eauto] branches.
+ *  * [ltl_auto] — the cascade driver (the entry point): folded-form tactics →
+ *    [ltl_simpl] → the residual cascade ([assumption] / [lia] / the unfolded
+ *    skeletons / [eauto with ltl_db]).
  *
  * **Design decisions.**
  *  * **D2 — Skeleton/residual separation.** Each skeleton tactic recognizes a
@@ -53,6 +59,22 @@
  *    [ltl_buntil] do **not** call [ltl_simpl] (it would unfold the operator
  *    and break the law-rewrite); the S3 [ltl_auto] cascade must call them
  *    *before* a blanket [ltl_simpl].
+ *  * **D9 — Cascade order (S3).** [ltl_auto] tries the folded-form tactics
+ *    ([ltl_beven_try] / [ltl_buntil_try]) **before** any [ltl_simpl] (D7); the
+ *    unfolded-form skeletons run after, with [ltl_leadsto] / [ltl_balways]
+ *    **before** [ltl_always] (the [LeadsTo] / [BAlways] shapes are subsets of
+ *    the [Always] shape [forall k, ?body] — [ltl_always] would otherwise grab
+ *    them with the wrong [induction] skeleton; [ltl_always] carries a
+ *    [LeadsTo] guard as defense-in-depth, mirroring its [BAlways] guard).
+ *    [assumption] / [lia] run first in the [repeat] (close goals already in
+ *    context before any skeleton work).
+ *  * **D10 — [eauto] closes [exists] via the law set (S3).** The [eauto with
+ *    ltl_db] branch closes bounded-liveness ([BEven] / [exists]) goals via the
+ *    [ltl_db] hints ([BEven_S_split] et al. — [eauto] reduces [BEven (S n) φ]
+ *    to [BEven n φ \/ φ (S n)] repeatedly until it reaches a hypothesis), not
+ *    by direct context-witness search. This corrects the S1 pitfall that
+ *    conflated the Ltac pattern-matching limitation (S2: [H : ?φ ?w] does not
+ *    work for lambda waveforms) with [eauto]'s ability.
  *
  * **Honest limits.** This module is **not** a decision procedure or model
  * checker. It is **not** a substitute for the content: the [BEven] witness
@@ -75,8 +97,11 @@
  *  * [Create HintDb] is one word ([Create Hint Database] is a syntax error);
  *    [eauto with <db>] takes databases ([eauto using <db>] takes terms).
  *  * [eauto] does NOT rewrite non-equality goals via [Resolve] equality hints
- *    (verified FALSE by [dune build]) and does NOT close [exists] goals by
- *    context-witness search (only explicit [eexists w]).
+ *    (verified FALSE by [dune build]). It DOES close [exists] goals via the
+ *    [ltl_db] hints ([BEven_S_split] et al.) — see D10. (The S1 note that
+ *    "[eauto] does not close [exists] by witness search" conflated this with
+ *    the Ltac pattern-matching limitation: [H : ?φ ?w] does not work for
+ *    lambda waveforms — a separate mechanism, S2.)
  *  * A [fail 1] in a [match goal with] branch fires (it does not fall through
  *    to the next branch) — so the [ltl_always] BAlways guard is a plain
  *    ordered branch, no [tryif] wrapper needed.
@@ -107,6 +132,12 @@
  *  * [cbn] does not reduce [k + 0] ([plus] recurses on its first argument,
  *    [k], a variable) — so a [BUntil] goal with a zero bound keeps the [k + 0]
  *    form; [BUntil_0] is matched by the law-rewrite, not by [cbn].
+ *  * The [LeadsTo] shape ([forall k, φ k -> exists j, k <= j <= k + n /\ ψ
+ *    j]) is a **subset** of the [Always] shape ([forall k, ?body]) — so
+ *    [ltl_always] would grab a [LeadsTo] goal with the wrong [induction]
+ *    skeleton. [ltl_always] carries a [LeadsTo] guard (mirroring its
+ *    [BAlways] guard), and [ltl_auto] orders [ltl_leadsto] before
+ *    [ltl_always] (D9).
  *)
 
 Require Import LamaGraph.Arch.Ltl.
@@ -158,8 +189,11 @@ Require Import Stdlib.micromega.Lia.
      skeleton. Recognition (post-[ltl_simpl]): [|- forall k, ?body] (ANY body
      — the [?φ k] application-pattern is too restrictive: it misses [P (tr
      k)], [exists], [/\], [\/] bodies), EXCLUDING the [BAlways] shape
-     ([forall k, k <= n -> _]), which is guarded first with a distinct
-     failure message routing to [ltl_balways]. Skeleton: [intro k; induction
+     ([forall k, k <= n -> _]) and the [LeadsTo] shape ([forall k, ?body1 ->
+     exists j, k <= j <= k + ?n /\ ?body2]) — both are subsets of the
+     [Always] shape and are guarded first with distinct failure messages
+     routing to [ltl_balways] / [ltl_leadsto] respectively (D9). Skeleton:
+     [intro k; induction
      k as [| k IH]]. Residuals: base [?body[0/k]], step [?body[S k/k]] with
      [IH : ?body[k/k]] as a *hypothesis* (the caller closes the step residual
      — for a trace [tr k := iter step k s], via [unfold tr; cbn. rewrite
@@ -170,6 +204,8 @@ Require Import Stdlib.micromega.Lia.
    match goal with
    | |- forall k, k <= ?n -> _ =>
        fail 1 "ltl_always: goal is BAlways-shaped (k <= n -> _), use ltl_balways"
+   | |- forall k, ?body1 -> exists j, k <= j <= k + ?n /\ ?body2 =>
+       fail 1 "ltl_always: goal is LeadsTo-shaped (_ -> exists j, _), use ltl_leadsto"
    | |- forall k, ?body => intro k; induction k as [| k IH]
    | _ => fail 1 "ltl_always: goal is not of the form 'forall k, _'"
    end.
@@ -254,3 +290,69 @@ Require Import Stdlib.micromega.Lia.
        intros k Hphi; cbn
    | _ => fail 1 "ltl_leadsto: goal is not of the form 'forall k, φ k -> exists j, k <= j <= k + n /\ ψ j'"
    end.
+
+  (** [ltl_beven_try] — the [ltl_beven] body WITHOUT the [idtac] no-op
+      fallback. Recognition: [|- BEven ?n ?phi] (the **folded** form, per D7).
+      Attempts: (1) [assumption]; (2) monotonicity — a context [H : BEven ?nb
+      ?phi] (same predicate, smaller bound) → [refine (BEven_monotone _ _ _ _
+      H); lia]. **Fails** (not no-op) when neither applies — required so the
+      [ltl_auto] cascade cannot shadow the [eauto] branches on a [BEven] goal
+      the caller must supply a witness for (a no-op that *succeeds* in [first]
+      blocks later branches). *)
+ Ltac ltl_beven_try :=
+   match goal with
+   | |- BEven ?n ?phi =>
+       first
+       [ assumption
+       | match goal with
+         | H : BEven ?nb ?phi |- _ =>
+             refine (BEven_monotone _ _ _ _ H); lia
+         end
+       | fail 1
+       ]
+   | _ => fail 1
+   end.
+
+  (** [ltl_buntil_try] — the [ltl_buntil] body WITHOUT the [idtac] no-op
+      fallback. Recognition: [|- BUntil _ _ _ _] (the **folded** form, per
+      D7). Attempts: [rewrite (BUntil_S _ _ _ _)] (successor bound) then
+      [rewrite (BUntil_0 _ _ _)] (zero bound). **Fails** (not no-op) when the
+      bound is not a concrete numeral (a variable) — required so the [ltl_auto]
+      cascade cannot shadow the [eauto] branches. *)
+ Ltac ltl_buntil_try :=
+   match goal with
+   | |- BUntil _ _ _ _ =>
+       first
+       [ rewrite (BUntil_S _ _ _ _)
+       | rewrite (BUntil_0 _ _ _)
+       | fail 1
+       ]
+   | _ => fail 1
+   end.
+
+  (** [ltl_auto] — the cascade driver (the entry point for LTL proof
+      automation). Structure: (1) [try first [ ltl_beven_try | ltl_buntil_try
+      ]] — the **folded**-form tactics, tried **before** any [ltl_simpl]
+      unfolds the goal (D7); they are dead code inside the [repeat] (after
+      [ltl_simpl] unfolds, the folded form is gone), so they run once here.
+      (2) [repeat first [ … ]] — the residual cascade: [assumption] / [lia]
+      first (close goals already in context before any skeleton work); then
+      [ltl_simpl; first [ ltl_leadsto | ltl_balways | ltl_always ]] — the
+      **unfolded**-form skeletons, grouped so [ltl_simpl] backtracks as a unit
+      when the skeleton fails (letting [eauto] still see the folded form for
+      the [LeadsTo_refl] shortcut); [ltl_leadsto] before [ltl_always] (the
+      [LeadsTo] shape is a subset of the [Always] shape — D9); then [(cbn;
+      eauto with ltl_db)] / [(eauto with ltl_db)] — the residual discharge.
+      **Termination:** every branch either closes the goal, strictly reduces
+      the temporal structure (induction / intros / bound-rewrite), or fails —
+      no no-op branch (the [*_try] variants [fail 1], not [idtac]), so the
+      [repeat] cannot spin (Rocq 9.3 [repeat] also has no-op detection). *)
+ Ltac ltl_auto :=
+   try first [ ltl_beven_try | ltl_buntil_try ];
+   repeat first
+   [ assumption
+   | lia
+   | ltl_simpl; first [ ltl_leadsto | ltl_balways | ltl_always ]
+   | (cbn; eauto with ltl_db)
+   | (eauto with ltl_db)
+   ].
