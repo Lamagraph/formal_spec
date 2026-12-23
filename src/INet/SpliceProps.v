@@ -1,7 +1,7 @@
 (**
  * SpliceProps — the splice preservation laws.
  *
- * One concern: the laws about what [raw_splice] (in [Splice]) preserves —
+ * One concern: the laws about what [raw_splice] (in [RawSplice]) preserves —
  * well-formedness ([raw_splice_wf]), link-keeping
  * ([raw_splice_link_kept]), and the preservation of active pairs, labels,
  * and agents ([raw_splice_pres_pair], [raw_splice_pres_label],

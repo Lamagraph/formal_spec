@@ -42,7 +42,11 @@ src/
 │   ├── Net.v           #   the net data model (nets, well-formedness, interfaces, active pairs)
 │   ├── NetIso.v        #   the net isomorphism (equality up to renaming)
 │   ├── Freshen.v       #   fresh-id minting (fresh_id, freshen_pr, port_ref_eqb)
-│   ├── Splice.v        #   endpoint rewiring + the raw splice construction
+│   ├── Boundary.v      #   connection/boundary lookup (splice core, stage 1)
+│   ├── WireResolve.v   #   wire-endpoint resolution + link dedup (splice core, stage 2)
+│   ├── Rewire.v        #   endpoint rewiring (splice core, stage 3)
+│   ├── RawSplice.v     #   the raw_splice construction (splice core, stage 4)
+│   ├── Splice.v        #   the splice property sections (walk machinery + joint lemmas)
 │   ├── SpliceProps.v   #   the splice preservation laws (wf, links, pairs, labels)
 │   ├── Step.v          #   the step relation, its closure, and normal forms
 │   ├── Commutation.v   #   the commutation isomorphism witnesses (disjoint pairs)
