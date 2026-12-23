@@ -151,20 +151,20 @@ Module MakeLtlCu
   (** ** A complex property: the controller range fact as bounded safety *)
 
   (** **ltl_alloc12_range (bounded safety).** If the trace starts in
-      [CtlAlloc1] and **never** reaches [CtlReduce] within [n] cycles, then every
-      state in [0, n] is in [CtlAlloc1] or [CtlAlloc2]:
-      [phase (tr s 0) = CtlAlloc1 ->
+      [CtlAlloc] and **never** reaches [CtlReduce] within [n] cycles, then every
+      state in [0, n] is in [CtlAlloc]:
+      [phase (tr s 0) = CtlAlloc ->
        BAlways n (fun k => phase (tr s k) <> CtlReduce) ->
-       BAlways n (fun k => phase (tr s k) = CtlAlloc1 \/ phase (tr s k) =
-       CtlAlloc2)]. This is the [ctl_alloc12_range] range fact in LTL form
+       BAlways n (fun k => phase (tr s k) = CtlAlloc \/ phase (tr s k) =
+       CtlAlloc)]. This is the [ctl_alloc12_range] range fact in LTL form
       (bounded □) — a genuinely complex property (bounded, with a "never
       reaches" premise) — and the premises/conclusion are **definitionally** the
       same as [CU.ctl_alloc12_range] (since [phase (tr s k) = cu_ctl (iter step
       k s)]), so the proof is a direct delegation. *)
   Lemma ltl_alloc12_range (s : CU.t) (n : nat) :
-    phase (tr s 0) = CtlAlloc1 ->
+    phase (tr s 0) = CtlAlloc ->
     BAlways n (fun k => phase (tr s k) <> CtlReduce) ->
-    BAlways n (fun k => phase (tr s k) = CtlAlloc1 \/ phase (tr s k) = CtlAlloc2).
+    BAlways n (fun k => phase (tr s k) = CtlAlloc \/ phase (tr s k) = CtlAlloc).
   Proof.
     intros Hstart Hnoreduce.
     ltl_auto.

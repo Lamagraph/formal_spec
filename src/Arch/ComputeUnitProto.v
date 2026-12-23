@@ -12,6 +12,7 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Logic.Classical_Prop.
@@ -891,12 +892,17 @@ End MakeWriterSeam.
     protocol) or [Loaded (a1, a2)] (after, carrying the loaded pair). *)
 Inductive loader_rq_aux := NotLoaded | Loaded of nat * nat.
 
-(** The **reducer** requester's auxiliary state: [Waiting1 n] (before Alloc1,
-    carrying the requested size [n]), [Waiting2 (a1, n)] (between Alloc1 and
-    Alloc2, carrying the first base [a1] and the size [n]), [Ready (a1, n)]
-    (after both, carrying the first base [a1] and the size [n]). *)
+(** The **reducer** requester's auxiliary state (issue #76, generalized from
+    the two-alloc [Waiting1]/[Waiting2]/[Ready] to a variable count):
+    [Allocating (n, sizes)] — [n] is the number of agents allocated so far
+    (the progress counter), [sizes] the list of per-agent sizes still to
+    allocate (one per RHS agent, in order); [AllocDone n] — all agents
+    allocated, [n] the total count. The request pops the head of [sizes]; on
+    [AOk] the count is incremented and the size list shortened; when [sizes]
+    is empty the state is [AllocDone]. The allocated bases are tracked by the
+    composite machine (not here). *)
 Inductive reducer_rq_aux :=
-  Waiting1 of nat | Waiting2 of nat * nat | Ready of nat * nat.
+  Allocating of nat * list nat | AllocDone of nat.
 
 (** The **processor** requester's auxiliary state: [NotSaved (a1, a2)] (before
     the save protocol, carrying the boundary pair) or [Saved] (after). *)
@@ -983,51 +989,70 @@ End MakeLoaderRequester.
     [allocated_base] window. *)
 Module MakeReducerRequester (clk : ClockCfg).
 
-  (** The auxiliary state: [Waiting1 n] (before Alloc1, carrying the size
-      [n]), [Waiting2 (a1, n)] (between Alloc1 and Alloc2, carrying the first
-      base [a1] and the size [n]), [Ready (a1, n)] (after both, carrying the
-      first base [a1] and the size [n]). The reducer's machine state is carried
-      externally (by the controller / composite machine), not here. [t] is the
-      top-level [reducer_rq_aux] inductive (defined outside the module so its
+  (** The auxiliary state (issue #76, generalized from the two-alloc
+      [Waiting1]/[Waiting2]/[Ready] to a variable count): [Allocating (n,
+      sizes)] — [n] is the number of agents allocated so far (the progress
+      counter), [sizes] the list of per-agent sizes still to allocate (one per
+      RHS agent, in order); [AllocDone n] — all agents allocated, [n] the total
+      count. The per-agent allocated bases are tracked by the composite machine
+      (not here). The reducer's machine state is carried externally (by the
+      controller / composite machine), not here. [t] is the top-level
+      [reducer_rq_aux] inductive (defined outside the module so its
       constructors are accessible to the composite machine, S4). *)
   Definition t := reducer_rq_aux.
 
-  Definition step (s : t) : t := s.
+  (** [step] is the Moore per-cycle advance. It is the identity except that it
+      **finalizes** the transaction: when the size list is exhausted
+      ([Allocating (n, nil)]) the state moves to [AllocDone n] (the [ctl_alloc_done]
+      exit condition). This is needed because [consume] (which also finalizes)
+      is only invoked on a protocol [Done], which requires a pending request;
+      with an empty size list there is no request, so the finalize must happen
+      here. [req_stable] still holds: the finalizing state has [req = None]. *)
+  Definition step (s : t) : t :=
+    match s with
+    | Allocating (n, nil) => AllocDone n
+    | _ => s
+    end.
 
   Definition req (s : t) : option nat :=
     match s with
-    | Waiting1 n => Some n
-    | Waiting2 (_, n) => Some n
-    | Ready _ => None
+    | Allocating (_, size :: _) => Some size
+    | Allocating (_, nil) => None
+    | AllocDone _ => None
     end.
 
   Definition consume (s : t) (resp : AllocRes) : t :=
     match s, resp with
-    | Waiting1 n, Allocator.AOk a1 => Waiting2 (a1, n)
-    | Waiting1 n, Allocator.AOom => Waiting1 n
-    | Waiting2 (a1, n), Allocator.AOk _ => Ready (a1, n)
-    | Waiting2 (a1, n), Allocator.AOom => Waiting2 (a1, n)
-    | Ready (a1, n), _ => Ready (a1, n)
+    | Allocating (n, size :: sizes), Allocator.AOk _ => Allocating (S n, sizes)
+    | Allocating (n, size :: sizes), Allocator.AOom => Allocating (n, size :: sizes)
+    | Allocating (n, nil), _ => AllocDone n
+    | AllocDone n, _ => AllocDone n
     end.
 
   Definition progress (s : t) : nat :=
     match s with
-    | Waiting1 _ => 0
-    | Waiting2 _ => 1
-    | Ready _ => 2
+    | Allocating (n, _) => n
+    | AllocDone n => n
     end.
 
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
   Proof.
-    destruct s; simpl; intros H; try discriminate; reflexivity.
+    intros H.
+    destruct s as [p | n].
+    - destruct p as [n l]; destruct l as [sz |]; cbn.
+      + reflexivity.
+      + reflexivity.
+    - cbn in *. exfalso; apply H; reflexivity.
   Qed.
 
-  (** Window: the allocated base, exposed for the composite machine. *)
+  (** Window: the allocated base, exposed for the composite machine. In the
+      generalized (issue #76) requester the per-agent bases are tracked by the
+      composite machine, not here, so this window is [None] (the legacy
+      single-base window is superseded). *)
   Definition allocated_base (s : t) : option nat :=
     match s with
-    | Waiting1 _ => None
-    | Waiting2 _ => None
-    | Ready (a1, _) => Some a1
+    | Allocating _ => None
+    | AllocDone _ => None
     end.
 
 End MakeReducerRequester.
@@ -2792,10 +2817,15 @@ End ProtoFree.
 
 (** [ctl_phase] is the controller's finite-state machine phase. The
     transaction sequence (DECIDE-16) is:
-    [CtlIdle → CtlGet → CtlPrepare → CtlAlloc1 → CtlAlloc2 → CtlReduce →
-     CtlApply → CtlFree1 → CtlFree2 → CtlSave → CtlIdle]. *)
+    [CtlIdle → CtlGet → CtlPrepare → CtlAlloc → CtlReduce →
+     CtlApply → CtlFree1 → CtlFree2 → CtlSave → CtlIdle]. The [CtlAlloc]
+    phase (issue #76) is a **variable-count loop**: the alloc protocol runs
+    once per RHS agent (the protocol's [Done] phase auto-resets to
+    [CheckReady]), and the phase is exited when the requester's auxiliary
+    state reaches [AllocDone]. The [CtlFree1]/[CtlFree2] phases remain a fixed
+    two-step (the LHS is exactly the active pair). *)
 Inductive ctl_phase :=
-  | CtlIdle | CtlGet | CtlPrepare | CtlAlloc1 | CtlAlloc2
+  | CtlIdle | CtlGet | CtlPrepare | CtlAlloc
   | CtlReduce | CtlApply | CtlFree1 | CtlFree2 | CtlSave.
 
 (**************************************************************************)
@@ -2904,7 +2934,7 @@ Module MakeController (clk : ClockCfg)
       is in that protocol's phase.
         * [cu_ctl = CtlGet] → [cu_proto = PLGet _]
         * [cu_ctl] in {CtlIdle, CtlPrepare, CtlReduce, CtlApply} → [cu_proto = PLNone]
-        * [cu_ctl] in {CtlAlloc1, CtlAlloc2} → [cu_proto = PLAlloc _]
+        * [cu_ctl] in {CtlAlloc, CtlAlloc} → [cu_proto = PLAlloc _]
         * [cu_ctl] in {CtlFree1, CtlFree2} → [cu_proto = PLFree _]
         * [cu_ctl = CtlSave] → [cu_proto = PLSave _]
       This is the load-bearing property S4 / S5 rely on: S4 proves it is
@@ -2917,8 +2947,7 @@ Module MakeController (clk : ClockCfg)
     | CtlReduce,  PLNone    => True
     | CtlApply,   PLNone    => True
     | CtlGet,     PLGet _   => True
-    | CtlAlloc1,  PLAlloc _ => True
-    | CtlAlloc2,  PLAlloc _ => True
+    | CtlAlloc,   PLAlloc _ => True
     | CtlFree1,   PLFree _  => True
     | CtlFree2,   PLFree _  => True
     | CtlSave,    PLSave _  => True
@@ -2989,7 +3018,7 @@ Module MakeController (clk : ClockCfg)
     end.
 
   (** [ctl_prepare_done st] is [true] when the loader's [out] window is
-      populated (the pair is prepared — the [CtlPrepare → CtlAlloc1] transition
+      populated (the pair is prepared — the [CtlPrepare → CtlAlloc] transition
       condition). *)
   Definition ctl_prepare_done (st : cu_state) : bool :=
     match Loader.out (cu_load st) with
@@ -2997,23 +3026,15 @@ Module MakeController (clk : ClockCfg)
     | Some _ => true
     end.
 
-  (** [ctl_alloc1_done st] is [true] when the first [alloc] protocol has
-      completed: the alloc protocol's requester auxiliary state has moved past
-      [Waiting1] (i.e. [Waiting2 _] or [Ready _]) (the [CtlAlloc1 → CtlAlloc2]
-      transition condition). *)
-  Definition ctl_alloc1_done (st : cu_state) : bool :=
+  (** [ctl_alloc_done st] is [true] when the [alloc] protocol has allocated
+      every RHS agent: the alloc protocol's requester auxiliary state is
+      [AllocDone] (the [CtlAlloc → CtlReduce] transition condition, issue #76).
+      While the state is [Allocating _] the protocol keeps looping (its [Done]
+      phase auto-resets to [CheckReady] for the next agent). *)
+  Definition ctl_alloc_done (st : cu_state) : bool :=
     match alloc_aux st with
-    | Some a => 1 <=? PA.Rq.progress a
-    | None => false
-    end.
-
-  (** [ctl_alloc2_done st] is [true] when the second [alloc] protocol has
-      completed: the alloc protocol's requester auxiliary state is [Ready _]
-      (the [CtlAlloc2 → CtlReduce] transition condition). *)
-  Definition ctl_alloc2_done (st : cu_state) : bool :=
-    match alloc_aux st with
-    | Some a => 2 <=? PA.Rq.progress a
-    | None => false
+    | Some (AllocDone _) => true
+    | _ => false
     end.
 
   (** [ctl_reduce_done st] is [true] when the reducer's [done] window is
@@ -3052,9 +3073,8 @@ Module MakeController (clk : ClockCfg)
     match cu_ctl st with
     | CtlIdle    => if ctl_has_reducible_pair st then CtlGet else CtlIdle
     | CtlGet     => if ctl_get_done st then CtlPrepare else CtlGet
-    | CtlPrepare => if ctl_prepare_done st then CtlAlloc1 else CtlPrepare
-    | CtlAlloc1  => if ctl_alloc1_done st then CtlAlloc2 else CtlAlloc1
-    | CtlAlloc2  => if ctl_alloc2_done st then CtlReduce else CtlAlloc2
+    | CtlPrepare => if ctl_prepare_done st then CtlAlloc else CtlPrepare
+    | CtlAlloc   => if ctl_alloc_done st then CtlReduce else CtlAlloc
     | CtlReduce  => if ctl_reduce_done st then CtlApply else CtlReduce
     | CtlApply   => if ctl_apply_done st then CtlFree1 else CtlApply
     | CtlFree1   => if ctl_free1_done st then CtlFree2 else CtlFree1
@@ -3138,9 +3158,13 @@ Module MakeController (clk : ClockCfg)
 
   (** [init_alloc_proto st] is the initial joint state of the alloc protocol
       (entered from [CtlPrepare]): phase [CheckReady], aux state
-      [Waiting1 (alloc_size st)], snapshot = the allocator state. *)
+      [Allocating (0, [alloc_size st, alloc_size st])] (issue #76: the
+      per-agent size list is a **two-element** placeholder for now — two RHS
+      agents, each of size [alloc_size st]; A7 replaces it with the rule's
+      RHS-derived size list, one size per RHS agent), snapshot = the
+      allocator state. *)
   Definition init_alloc_proto (st : cu_state) : PA.state :=
-    (PA.CheckReady, Waiting1 (alloc_size st), cu_alloc st).
+    (PA.CheckReady, Allocating (0, alloc_size st :: alloc_size st :: nil), cu_alloc st).
 
   (** [init_free_proto st] is the initial joint state of the free protocol
       (entered from [CtlApply]): phase [CheckReady], aux state
@@ -3158,7 +3182,7 @@ Module MakeController (clk : ClockCfg)
   (** ** The drive step (S4) *)
 
   (** [cu_drive st] drives the **active** part for one cycle: for a protocol
-      phase ([CtlGet] / [CtlAlloc1] / [CtlAlloc2] / [CtlFree1] / [CtlFree2] /
+      phase ([CtlGet] / [CtlAlloc] / [CtlAlloc] / [CtlFree1] / [CtlFree2] /
       [CtlSave]) it applies the protocol's [pstep] (computing the next joint
       state + the responder-port input) and steps the responder part with that
       input (the other responder port is held idle); for a direct-drive phase
@@ -3181,15 +3205,10 @@ Module MakeController (clk : ClockCfg)
     | CtlPrepare, PLNone =>
         mkCuState CtlPrepare PLNone (cu_alloc st) (cu_stor st)
           (Loader.step (cu_load st)) (cu_red st) (cu_proc st)
-    | CtlAlloc1, (PLAlloc ast) =>
+    | CtlAlloc, (PLAlloc ast) =>
         let (ast', resp_in) := PA.pstep ast (cu_alloc st) in
         let alloc' := Alloc.step (cu_alloc st) resp_in None in
-        mkCuState CtlAlloc1 (PLAlloc ast') alloc' (cu_stor st)
-          (cu_load st) (cu_red st) (cu_proc st)
-    | CtlAlloc2, (PLAlloc ast) =>
-        let (ast', resp_in) := PA.pstep ast (cu_alloc st) in
-        let alloc' := Alloc.step (cu_alloc st) resp_in None in
-        mkCuState CtlAlloc2 (PLAlloc ast') alloc' (cu_stor st)
+        mkCuState CtlAlloc (PLAlloc ast') alloc' (cu_stor st)
           (cu_load st) (cu_red st) (cu_proc st)
     | CtlReduce, PLNone =>
         mkCuState CtlReduce PLNone (cu_alloc st) (cu_stor st) (cu_load st)
@@ -3226,7 +3245,7 @@ Module MakeController (clk : ClockCfg)
       initialized (the per-transaction input is derived from the previous
       phase's result); if the phase advances to a direct-drive phase, the
       protocol-local state is reset to [PLNone]; if the phase continues an
-      existing protocol ([CtlAlloc1 → CtlAlloc2], [CtlFree1 → CtlFree2]), the
+      existing protocol ([CtlAlloc → CtlAlloc], [CtlFree1 → CtlFree2]), the
       joint state is carried unchanged. If the phase does not advance (the
       completion condition is not met), the driven state is returned unchanged.
       The dependent part's machine-state initialization (the loader / reducer /
@@ -3250,18 +3269,12 @@ Module MakeController (clk : ClockCfg)
         else st'
     | CtlPrepare =>
         if ctl_prepare_done st'
-        then mkCuState CtlAlloc1 (PLAlloc (init_alloc_proto st'))
+        then mkCuState CtlAlloc (PLAlloc (init_alloc_proto st'))
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
                (cu_proc st')
         else st'
-    | CtlAlloc1 =>
-        if ctl_alloc1_done st'
-        then mkCuState CtlAlloc2 (cu_proto st')
-               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st')
-        else st'
-    | CtlAlloc2 =>
-        if ctl_alloc2_done st'
+    | CtlAlloc =>
+        if ctl_alloc_done st'
         then mkCuState CtlReduce PLNone
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
                (cu_proc st')

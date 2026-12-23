@@ -151,7 +151,7 @@ Open Scope bool_scope.
      let A0 := Ctrl.cu_alloc s in
      let A1 := fst (Alloc.alloc A0 1) in
      let A2 := fst (Alloc.alloc A1 1) in
-     19
+     20
      + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
      + Loader.cycle_bound (Ctrl.cu_load s)
      + Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step A0 None) (Some 1)
@@ -256,33 +256,29 @@ Open Scope bool_scope.
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone
-      | CtlAlloc1 =>
-          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
-          Ctrl.alloc_size s = 1 /\
-          Reducer.busy (Ctrl.cu_red s) = true /\
-          Processor.done (Ctrl.cu_proc s) = false /\
-          a1ok /\ a2ok /\
-          Reducer.done (Ctrl.cu_red s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s)
-      | CtlAlloc2 =>
-          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
-          snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom /\
-          Reducer.busy (Ctrl.cu_red s) = true /\
-          Processor.done (Ctrl.cu_proc s) = false /\
-          Reducer.done (Ctrl.cu_red s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-          Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          (exists (ast0 : Ctrl.PA.state) (p : nat * nat),
-            Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
-            snd (fst ast0) = Waiting2 p /\
-            snd p = 1 /\
-            fst (fst ast0) = Ctrl.PA.CheckReady)
+       | CtlAlloc =>
+           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+           Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+           Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
+           Reducer.busy (Ctrl.cu_red s) = true /\
+           Processor.done (Ctrl.cu_proc s) = false /\
+           a1ok /\
+           (Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) -> a2ok) /\
+           Reducer.done (Ctrl.cu_red s) = false /\
+           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+           (* The active protocol is the alloc protocol, in one of the two
+              entry shapes of the per-agent loop (issue #76): the **first**
+              entry (freshly initialized protocol, [alloc_size = 1]) or the
+              **second** entry (one agent allocated, aux [Allocating (1,
+              [1])], phase [CheckReady]). This excludes the stuck
+              [cu_ctl = CtlAlloc] / [cu_proto <> PLAlloc _] combinations
+              (which [cu_drive] leaves unchanged, so no reduction completes). *)
+           (Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) /\ Ctrl.alloc_size s = 1
+            \/ exists (ast0 : Ctrl.PA.state),
+                 Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
+                 snd (fst ast0) = Allocating (1, 1 :: nil) /\
+                 fst (fst ast0) = Ctrl.PA.CheckReady)
       | CtlReduce =>
           Reducer.busy (Ctrl.cu_red s) = true /\
           Reducer.done (Ctrl.cu_red s) = false /\

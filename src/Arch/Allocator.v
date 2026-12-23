@@ -701,7 +701,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       stabilizes the response). Combined with [corr_alloc] (which pins the
       state to [fst (alloc s n)] at the **handling** cycle), this ensures the
       state is correct at **every** cycle from the post-handling cycle
-      onward. Needed by the composite [unit_progress] proof: the CtlAlloc2
+      onward. Needed by the composite [unit_progress] proof: the CtlAlloc
       entry state is at a **later** cycle than the post-handling cycle, and
       the proof needs the state at the entry to equal the pure-core result
       state [fst (alloc s n)]. *)

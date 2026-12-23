@@ -1,657 +1,671 @@
-# Detailed Plan — Task #91: Strengthen the INet math core + split the monoliths
-
-**Task:** [#91](https://github.com/Lamagraph/formal_spec/issues/91)
-**Branch:** `feature/91-innet-strong-core`
-**Commit scope:** `91-S<n>`
-**Plan file:** `tasks/detailed_plan.md`
-
-## Context (read first)
-
-#69 built the representation-independent math layer: `NetSig` (interface) →
-`MakeMath (M : NetSig)` (math functor) → `ListNet (P : NetParam)` (concrete
-instance) → `ListMath := MakeMath ListNet`. It proved the **abstract**
-confluence (`diamond` → `strong_confluence` → `confluence` → `nf_unique`) over
-the interface. But two weaknesses remain:
-
-1. **The interface assumes high-level axioms.** `NetSig` carries `step_commuting`
-   (the one-step commutation), `splice_pres_fires`, and `step_iso_compat_l` as
-   *axioms*. The analyses show these are grounded in *basic* network/rule
-   properties, but the current interface is too poor to *state* those basic
-   facts (it hides the splice internals: rewire, freshening, wire materialization,
-   link structure). So the high-level facts must be assumed.
-2. **The concrete confluence rests on an admit.** The diamond's disjoint-pair
-   case uses the `step_commuting` axiom, whose concrete backing
-   (`Commutation.step_commuting`) ends in the admitted `sc_wl_block`
-   (Commutation.v:11127). So `ListMath.nf_unique` is *modulo* that admit.
-   Discharging it unblocks #67 S5b/S6.
-
-Additionally, the two concrete witness monoliths — `Splice.v` (≈10,940 lines)
-and `Commutation.v` (≈11,184 lines) — are hard to navigate and maintain.
-
-## Design decision (user-confirmed): **Option B now, Option C the goal**
-
-- **Option B (this task):** enrich `NetSig` with an *abstract* splice
-  decomposition (kept / fresh / wire blocks) + basic locality axioms, and
-  **derive** `step_commuting` / `splice_pres_fires` / `step_iso_compat_l` in
-  `MakeMath` from them. The interface stays representation-independent (no
-  lists / nats).
-- **Option C (end goal, flagged in `docs/design.md`):** expose the full splice
-  mechanics (the rewire operation + the commutation renaming) and *construct*
-  the isomorphism explicitly in `MakeMath`. Option B is the stepping stone.
-
-## Key analysis findings (grounding)
-
-- **`step_commuting` constructs** an iso `mkNetIso (comm_map …) sc_ni_agents
-  sc_ni_inj sc_ni_links`. The agent side (`sc_ni_agents`, `sc_ni_inj`) and the
-  kept/fresh link blocks (`canon_kept`, `canon_cfl1`, `canon_cfl2p`) are
-  **fully proved** from basic splice/rewire/freshness facts. The **only live
-  gap** is `sc_ni_links`'s wire block, `sc_wl_block` (admitted).
-- **`sc_wl_block`** (`Permutation (map canon_rename (cwl1s ++ wl2p)) (cwl2s ++
-  wl1p)`) reduces to the **wire-partner congruence** — "wire-endpoint resolution
-  is a congruence on the wire equivalence relation" — provable from the existing
-  `t_chain` machinery (Splice.v 6292–9308) + one small helper
-  (`t_chain_terminating_resolves_ho_handoff`). The other two admits
-  (`r2_partner_resolves`, `sc_wl_char`) are **dead code** (a superseded
-  strategy).
-- **5 `NetSig` axioms are dead** in `MakeMath` (never referenced):
-  `step_preserves_pair`, `splice_kills_pair`, `net_iso_pres_active_pair`,
-  `net_iso_pres_fires`, `splice_iso_compat` — artifacts of an abandoned
-  parallel-moves strategy.
-- **The basic facts** the commutation rests on (all already proved concretely
-  except the wire-partner congruence): splice agent/link decomposition
-  (definitional), fresh ids above the base max, rewire identity off the fired
-  agents, rewire preserves main-main / wire-bound tests, rewire fixes fresh ids,
-  the endpoint crux (`comm_map ∘ rw2e ∘ rw1e = rw1'e ∘ rw2'e`), the endpoint
-  bridge (`comm_map` commutes with the rewire), label preservation of disjoint
-  agents.
-
-## Execution order & subtask mapping
-
-| Sub | Title | Phase | Depends on |
-|-----|-------|-------|-----------|
-| S1  | Drop the 5 dead `NetSig` axioms + fix the interface doc | 1 | — |
-| S2  | Delete stdlib re-implementations + rename `link_eqb` (Splice.v) | 1 | — |
-| S3  | Move `max_agent_id` to Net.v + misc misplacement fixes | 1 | S2 |
-| S4  | Split Splice.v core (Boundary, WireResolve, Rewire, RawSplice) | 2 | S3 |
-| S5  | Split Splice.v lookup / validity / injectivity | 2 | S4 |
-| S6  | Split Splice.v wire props / separation / resolve-walk | 2 | S5 |
-| S7  | Split Splice.v half-swap + consolidate half-swap defs | 2 | S6 |
-| S8a | In-file reorg of Commutation.v — 5 cluster banners + extract Shift.v (stage 1) | 2 | S7 |
-| S8b | ~~Split Commutation.v Section into 5 files~~ **DEFERRED** (infeasible as clean reorg; see S8b note) | 2 | S8a |
-| S9  | Split Rewrite.v + SpliceProps.v + consolidate per-connection duality | 2 | S8a |
-| S10 | Design spike: enriched `NetSig` (Block type + params + basic axioms) | 3 | S9 |
-| S11 | Derive `step_commuting` in `MakeMath` (3-block permutation) | 3 | S10 |
-| S12 | Derive `splice_pres_fires` + `step_iso_compat_l` in `MakeMath` | 3 | S11 |
-| S13 | Update `ListNet` to discharge the basic axioms + flag Option C | 3 | S12 |
-| S14 | Prove the wire-partner congruence (concrete) | 4 | S13 |
-| S15 | Discharge `sc_wl_block` + verify concrete confluence trusted | 4 | S14 |
-
----
-
-### S1: Drop the 5 dead `NetSig` axioms + fix the interface doc [done] d6db4a1
-
-**Code:** `src/INet/NetSig.v` — remove the 5 axioms `step_preserves_pair`
-(:146), `splice_kills_pair` (:173), `net_iso_pres_active_pair` (:294),
-`net_iso_pres_fires` (:306), `splice_iso_compat` (:266). Remove their
-provenance lines from the header comment (:31, :42, :258–265). Update the
-header's law count (23 → 18).
-**Tests:** none — pure interface reduction. Verify `MakeMath.v` and
-`ListNet.v` still build (they do not reference the 5 axioms; confirmed by the
-axiom-usage analysis: 0 proof-body uses).
-**Docs:** Update the `NetSig.v` header: restate the laws against the actual
-SN-free strong-confluence route (the current doc describes an abandoned
-parallel-moves strategy). Update `docs/design.md`'s "16 interface laws" count
-to the new count.
-
-**Spec:**
-- Delete the 5 `Axiom` declarations + their doc comments + header provenance
-  lines.
-- Grep-confirm no reference remains: `grep -rn "step_preserves_pair\|
-  splice_kills_pair\|net_iso_pres_active_pair\|net_iso_pres_fires\|
-  splice_iso_compat" src/INet/` returns only the concrete definitions in
-  SpliceProps.v / Rewrite.v / NetIso.v (which stay — they are concrete lemmas,
-  not interface axioms) and no `M.<axiom>` use in MakeMath.v.
-- NOTE: `splice_kills_pair` is currently discharged *inline* in ListNet.v
-  (:219–306). Removing the interface axiom means removing that inline proof too
-  (the concrete fact, if still needed, becomes a standalone SpliceProps.v lemma
-  in S3).
-- `dune build` green.
-
-### S2: Delete stdlib re-implementations + rename `link_eqb` (Splice.v) [done] e57a886
-
-**Code:** `src/INet/Splice.v` — delete the re-implemented stdlib lemmas
-`in_app_l` (:8492), `in_app_r` (:8503), `in_app` (:8511), `in_cons_front`
-(:8525), `in_split_eq` (:8531), `in_map` (:8923), `existsb_true` (:3296),
-`cons_ne_nil` (:6380), `nat_eq_dec` (:8651); replace their uses with the
-`Stdlib.Lists.List` / `Stdlib.Arith.PeanoNat` versions. Rename
-`port_ref_pair_eqb` (:290) → `link_eqb` (it is on `port_ref * port_ref`, i.e.
-links).
-**Tests:** none — pure refactoring (the stdlib lemmas are definitionally the
-same). Verify the build.
-**Docs:** none (internal helpers).
-
-**Spec:**
-- For each deleted lemma, confirm the stdlib equivalent has the same statement
-  (e.g. `in_app : forall A (x : A) (l1 l2 : list A), In x (l1 ++ l2) <->
-  In x l1 \/ In x l2`); update call sites.
-- `nat_eq_dec` → `Nat.eq_dec` (note: the local one may have a specific
-  decidability instance; check usages before replacing).
-- Rename `port_ref_pair_eqb` → `link_eqb` everywhere (definition + uses).
-- `dune build` green.
-
-### S3: Move `max_agent_id` to Net.v + misc misplacement fixes [done] bf19631
-
-**Code:** Move `max_agent_id` (:199), `nat_le_trans` (:203),
-`list_max_upper_bound` (:211), `max_agent_id_notin` (:224),
-`agent_id_le_max_agent_id` (:240) from `NetIso.v` → `Net.v` (they are pure net
-facts, not iso facts). Move `filter_lookup_kept` (SpliceProps.v:1135) to a
-list-facts home (or make it `Local`). Make `splice_kills_pair` a standalone
-named lemma in `SpliceProps.v` (the concrete fact that `raw_splice` deletes the
-fired agents) — only if still referenced after S1. Fix the `Commutation.v`
-header inaccuracy (line 9 claims it develops `raw_splice_iso_compat`, which is
-in Rewrite.v). Remove the duplicate "main port used only by main link" banner
-in Splice.v (:718 / :750).
-**Tests:** none — pure reorganization. Verify the build.
-**Docs:** Update the `NetIso.v` / `Net.v` headers to reflect the move.
-
-**Spec:**
-- Move the 5 `max_agent_id` items to Net.v (after `well_formed`); update the
-  `Require` in NetIso.v if it no longer needs them.
-- `dune build` green.
-
----
-
-### S4: Split Splice.v core (Boundary, WireResolve, Rewire, RawSplice) [done] 6f62103
-
-**Code:** New files `src/INet/Boundary.v` (Splice.v :44–189: `bound_pos_of`,
-`conn_of_bound`, `handoff_port`, `wire_positions`, `far_endpoint`,
-`is_wire_bound_pos`, `wire_partner_of`, …), `src/INet/WireResolve.v` (:190–391:
-`resolve_wire_endpoint`, `resolve_wire_endpoint_ho`, `wire_link`,
-`remove_dup_links`, `wire_links`, `wire_link_canonical`), `src/INet/Rewire.v`
-(:392–456: `is_main_main_link`, `rewire_at_bound`, `rewire_endpoint`,
-`rewire_link`), `src/INet/RawSplice.v` (:457–514: `splice_agents`,
-`splice_links`, `raw_splice`). `Splice.v` keeps the remaining sections and
-`Require`s the new files.
-**Tests:** none — pure reorganization (no proof-content changes). Verify the
-build.
-**Docs:** Each new file gets a rocqdoc header stating its role and its place in
-the splice pipeline.
-
-**Spec:**
-- Cut the line ranges into the new files; add the `Require Import` lines
-  (Boundary ← Net, NetIso, Agent; WireResolve ← Boundary, Freshen, Agent;
-  Rewire ← Boundary, WireResolve, Agent; RawSplice ← Rewire, Freshen).
-- `Splice.v` `Require`s Boundary, WireResolve, Rewire, RawSplice.
-- Update `src/INet/dune` if it lists theories explicitly (it does not — it is a
-  single theory, so no dune change needed; build order is by `Require`).
-- `dune build` green; no lemma/definition renamed.
-
-### S5: Split Splice.v lookup / validity / injectivity [done] 1bba204
-
-**Code:** New files `src/INet/SpliceLookup.v` (:515–945: lookup/label/
-main-port/rewire-characterization lemmas), `src/INet/RewireValid.v`
-(:946–1699: connection-lookup facts + hand-off port uniqueness +
-`rewire_endpoint_valid`), `src/INet/RewireInj.v` (:1700–3270:
-distinct-links/shared-port lemmas incl. `rewire_endpoint_inj` :1832,
-`rewire_endpoint_neq_fresh_link_end` :2464, `rewire_endpoint_distinct_ends`
-:2602).
-**Tests:** none — pure reorganization. Verify the build.
-**Docs:** rocqdoc header per file.
-
-**Spec:** As S4 (cut ranges, add Requires, Splice.v requires the new files).
-Depends: SpliceLookup ← RawSplice, Rewire, Net, NetIso; RewireValid ←
-SpliceLookup, Rewire; RewireInj ← RewireValid.
-
-### S6: Split Splice.v wire props / separation / resolve-walk [done] b39cfa9
-
-**Code:** New files `src/INet/WireResolveProps.v` (:3271–4426: wire-component
-facts + reverse-resolution-chain lemmas), `src/INet/WireSeparation.v`
-(:4427–6291: wire-link endpoint-separation lemmas + counting helpers),
-`src/INet/ResolveWalk.v` (:6292–9308: `t_step`/`t_chain`/`t_last`/`drop_last`/
-`t_nodup`/`pos_of` + ~50 walk-descent lemmas).
-**Tests:** none — pure reorganization. Verify the build.
-**Docs:** rocqdoc header per file; note in `ResolveWalk.v` that the
-`t_chain` machinery is the concrete resolution-walk that Phase 4's
-wire-partner congruence builds on.
-
-**Spec:** As S4. Depends: WireResolveProps ← WireResolve, RewireValid;
-WireSeparation ← WireResolveProps; ResolveWalk ← WireSeparation, WireResolve.
-
-### S7: Split Splice.v half-swap + consolidate half-swap defs [done] 7bf03cd
-
-**Code:** New file `src/INet/HalfSwap.v` (:9309–10940: all
-half-swap/orientation-symmetry lemmas supporting
-`ListNet.orientation_symmetric_swap`, incl. `splice_links_P1_half_swap`,
-`wire_links_half_swap`, `splice_links_canonical`). Consolidate: move the
-half-swap *definitions* (`half_swap` :222, `sigma_endpoint` :227,
-`sigma_conn` :234, `canon_conn` :241, `conn_half_sym` :256) from `Agent.v` into
-`HalfSwap.v` (definitions travel with their theory), OR move the lemmas into
-Agent.v — pick the former (defs + theory together in HalfSwap.v).
-**Tests:** none — pure reorganization. Verify the build.
-**Docs:** rocqdoc header on HalfSwap.v stating it is the concrete discharge of
-`NetSig.orientation_symmetric` / `orientation_symmetric_swap`.
-
-**Spec:** As S4. Update `Agent.v` (remove the moved defs) and every file that
-`Require`s them (they now come via HalfSwap.v). `dune build` green.
-
-### S8a: In-file reorganization of Commutation.v (Stage 1 — make clusters portable) [done] 3b6cbcf
-
-**Goal:** Reorganize `src/INet/Commutation.v` *in-file* so the code is logically
-grouped into the five clusters and **prepared for splitting** — i.e. each
-cluster is *portable* (can be moved to its own file without breaking the
-cross-cluster lemma calls). Done in several build-checked steps (per user
-guidance). NO file moves yet.
-
-**The portability problem (why this stage exists):** the `Section Commutation`
-preamble declares its context variables *parenthesized* (explicit section
-arguments) plus propositional hypotheses. A lemma closed into another file's
-Section must have those arguments supplied at every cross-file call site (or the
-propositional ones become dangling metas). So the clusters must be made portable
-*before* the file split.
-
-**Steps (each build-checked; the exact portability mechanism — Modules vs.
-explicit-parameter re-statement — is chosen during execution and recorded in the
-commit body):**
-1. **Group into clusters.** Reorder/delineate the lemmas into the five clusters
-   (Agent 204–941, Link 942–3191, Crux 3192–4017, Resolve 4018–9868, Assemble
-   9869–11184) with clear top-level banners. Pure reordering + comments.
-2. **Make each cluster portable.** Adjust signatures / group into Modules so a
-   cluster's lemmas carry their context explicitly (the derived definitions
-   `sc_N1`/`sc_N2`/… are recomputed inside each cluster). Cross-cluster calls
-   supply the context. Proof *bodies* are unchanged (names are preserved); only
-   signatures and call sites are adjusted.
-3. **Verify portability.** Confirm each cluster is self-contained (its only
-   external dependencies are the earlier clusters' *public* lemmas, called with
-   the context supplied).
-
-**Tests:** none — reorganization. Gate: `dune build` green after every step.
-**Docs:** cluster banners; a header note that the file is staged for the S8b
-split.
-
-**Spec:** `dune build` green; the five clusters are delineated and portable; no
-proof-content (logical) changes. One commit: `refactor(91-S8a): reorganize
-Commutation.v into portable clusters (stage 1)`.
-
-### S8b: Split Commutation.v into files (Stage 2) — **DEFERRED**
-
-**Outcome of S8a (executed):** the top-level (pre-Section) content was extracted
-into `src/INet/Shift.v` (`shift`, `comm_map`, `fresh_id_above_all`,
-`splice_keep_keeps_fresh`); `Commutation.v` now `Require Export`s it (facade
-pattern, keeping `Rewrite.v`/`ListNet.v` resolving). The five clusters are
-delineated with top-level banners in `Commutation.v`.
-
-**Why the full Section split is deferred (not a clean reorg):** the
-`Section Commutation` preamble declares its context variables *parenthesized*
-(explicit section arguments) plus propositional hypotheses. Measured cross-cluster
-call volume is **~114 sites** (Link→later alone ≈78: `canon_rename`×24,
-`abcd_le_scM`×11, `sc_links_N2`×8, …). Supplying the ~15-arg context at each is
-untenable; Rocq **forbids Modules inside Sections** (verified: "Modules and
-Module Types are not allowed inside sections"); and record-bundling the context
-is a large proof-content change (re-state ~30 cross-cluster lemmas + ~114 call
-sites + field access throughout). So the Section stays in `Commutation.v`, now
-navigable via the five cluster banners.
-
-**Revisit condition:** if the record-bundling context (a `CommCtx` record passed
-as a single argument to the cross-cluster lemmas) is deemed worthwhile, S8b can
-resume from the S8a state (clusters already delineated, `Shift.v` already
-extracted). Until then, `Commutation.v` is the single Section file with cluster
-banners.
-
-### S9: Navigability for Rewrite.v + split SpliceProps.raw_splice_wf + per-connection consolidation [done] c79ac6a
-
-**REVISED (S8 lesson):** `Rewrite.v`'s `Section RawSpliceIso` (:53–2705) has the
-SAME structure as `Commutation.v`'s Section — `Variables (A : Type) (Ar : A ->
-nat) (Y X : Net A) (H : net_iso ...) (a b : nat) (r : Rule A) (Ha ...) (Hb ...)
-(HwfY ...)` (explicit section variables + propositional hypotheses). So it CANNOT
-be cleanly split into a separate file (same cross-file-context problem as S8b).
-The Section stays in `Rewrite.v`; we add cluster banners for navigability instead.
-
-**Code:**
-1. **Rewrite.v cluster banners.** Delineate the `Section RawSpliceIso` into its
-   logical parts (agent part :62–453, link part :454–2705, culminating in
-   `raw_splice_iso_compat` :2699) with top-level banners (as S8a did for
-   Commutation.v). Keep the step/iso-compat lemmas (`step_iso_compat_l` :2719,
-   `step_star_iso_tail` :2766, `step_star_iso_trans` :2796) in `Rewrite.v`.
-2. **Split `SpliceProps.v`'s `raw_splice_wf`** (:40–874) by `well_formed`
-   conjunct into `src/INet/SpliceWf.v` (a single lemma split by conjunct — no
-   Section-scope issue, so this is a clean move).
-3. **Consolidate the per-connection/flattened duality:** move `agent_ports_of`
-   (now in `RewireValid.v` post-S5) and `bound_seg` (now in `WireSeparation.v`
-   post-S6) into `Agent.v` next to `agent_flat`/`bound_flat`, with the flattened
-   forms as `flat_map` of them. VERIFY layering first (Agent.v is low-level; if
-   the move creates a cycle, skip this item and note it).
-
-**Tests:** none — pure reorganization. Verify the build.
-**Docs:** rocqdoc headers; update `docs/design.md` module layout for the new
-files.
-
-**Spec:** `dune build` green. Update `docs/design.md`'s INet module list. One
-commit: `refactor(91-S9): Rewrite.v cluster banners + split SpliceProps.raw_splice_wf + per-connection consolidation`.
-
----
-
-### S10: Design spike — enriched `NetSig` (Block type + params + basic axioms) [done] 9f56535
-
-**Code:** `src/INet/NetSig.v` — add the Option B enrichment:
-- `Parameter Block : Type.` (the abstract splice block; opaque).
-- `Parameter splice_decomp : Net -> id -> id -> Rule -> (Block * Block * Block).`
-  (kept, fresh, wire).
-- `Parameter splice_combine : Block -> Block -> Block -> Net.`
-- `Axiom splice_is_decomp : forall N a b r, splice N a b r =
-  splice_combine (fst (splice_decomp N a b r)) (fst (snd (splice_decomp N a b
-  r))) (snd (snd (splice_decomp N a b r))).`
-- Basic axioms: `kept_local`, `fresh_disjoint`, `rewire_identity_off_fired`,
-  `label_preservation`, `wire_partner_congruence` (exact statements refined in
-  this subtask's spike, grounded against the concrete lemmas catalogued in the
-  analysis).
-**Tests:** `ListNet.v` discharges each new parameter/axiom by `exact`-ing the
-corresponding concrete lemma (the concrete counterparts are already proved,
-except `wire_partner_congruence`, which is discharged by the still-admitted
-`r2_partner_resolves` for now — S14 proves it). Verify the build.
-**Docs:** rocqdoc on each new parameter/axiom stating the concrete lemma it is
-lifted from; a header note that this is Option B (Option C flagged).
-
-**Spec:**
-- The spike: state the 5 basic axioms precisely, checking each against the
-  concrete lemma it discharges (via `rocq_query` / `Print` on the concrete
-  lemma). The `Block` type is opaque in the interface (the concrete instance
-  defines it as the appropriate list/structure).
-- `kept_local`: the kept block of `splice N a b r` is the original structure
-  minus `(a,b)`, boundary-rewired; a disjoint pair `(c,d)` is untouched.
-- `fresh_disjoint`: the fresh block is disjoint from any disjoint pair `(c,d)`.
-- `rewire_identity_off_fired`: the boundary rewire is the identity off the
-  fired agents.
-- `label_preservation`: splicing at `(a,b)` preserves the labels of a disjoint
-  pair `(c,d)`.
-- `wire_partner_congruence`: wire-endpoint resolution is a congruence on the
-  wire equivalence relation (two wire-bound ports resolving to the same
-  endpoint have partners resolving to the same endpoint).
-- `dune build` green; `MakeMath` still builds (it does not yet use the new
-  axioms — S11 does).
-
-### S11: Derive `step_commuting` in `MakeMath` [done] 9f56535
-
-**Code:** `src/INet/MakeMath.v` — add `Theorem step_commuting` (the statement
-currently an axiom in NetSig, now a theorem) proved from the basic axioms: the
-two double-splices are isomorphic because the three blocks permute (kept equal
-up to the commutation renaming, fresh permuted, wires permuted via
-`wire_partner_congruence`). Remove the `step_commuting` axiom from `NetSig.v`.
-**Tests:** the proof itself (a checked proof is the verification). Verify
-`dune build` + `rocqchk`.
-**Docs:** rocqdoc on the theorem stating the 3-block permutation strategy.
-
-**Spec:**
-- This is the core proof of the task. Strategy: build the iso by showing the
-  agent blocks and link blocks correspond (the concrete witness is the
-  template — `comm_map` / `sc_ni_agents` / `sc_ni_inj` / `sc_ni_links`).
-- The wire block uses `wire_partner_congruence` (the one basic fact that was
-  the gap).
-- Use the `proving` skill (rocq-mcp) to develop the proof; ground every
-  `M.<axiom>` use against the interface.
-- `dune build` + `rocqchk` green; `Print Assumptions` on the new theorem shows
-  only the basic axioms (no `step_commuting` axiom).
-
-### S12: Derive `splice_pres_fires` + `step_iso_compat_l` in `MakeMath` [done] 9f56535
-
-**Code:** `src/INet/MakeMath.v` — add `Theorem splice_pres_fires` (from
-`label_preservation` + `fires_deterministic`) and `Theorem step_iso_compat_l`
-(from the splice decomposition + the basic facts). Remove both axioms from
-`NetSig.v`.
-**Tests:** the proofs themselves. Verify `dune build` + `rocqchk`.
-**Docs:** rocqdoc on each theorem.
-
-**Spec:**
-- `splice_pres_fires`: splicing at `(a,b)` preserves the firing of a disjoint
-  pair `(c,d)` with `r2` — because `label_preservation` keeps the labels and
-  `fires_deterministic` makes the rule a function of the labels.
-- `step_iso_compat_l`: a step is compatible with a source iso — decompose the
-  step, slide the splice across the iso via the decomposition, re-introduce.
-- `dune build` + `rocqchk` green.
-
-### S13: Update `ListNet` to discharge the basic axioms + flag Option C [done] ce31f99
-
-**Code:** `src/INet/ListNet.v` — ensure each new basic axiom (S10) is
-discharged by `exact`-ing the concrete lemma; the old high-level axioms
-(`step_commuting`, `splice_pres_fires`, `step_iso_compat_l`) are gone (now
-`MakeMath` theorems). `docs/design.md` — add the Option B decision + flag
-Option C as the end goal.
-**Tests:** none — wiring + docs. Verify `dune build` + `rocqchk` +
-`dune build @doc`.
-**Docs:** `docs/design.md`: update the "Representation-independent math layer"
-decision — the high-level facts are now *derived* (Option B); Option C (full
-mechanics, explicit iso construction) is the end goal.
-
-**Spec:**
-- Verify `ListMath.nf_unique`'s assumptions now flow from the basic axioms (the
-  `wire_partner_congruence` axiom is still backed by the admitted
-  `r2_partner_resolves` until S14).
-- `dune build` + `rocqchk` + `dune build @doc` green.
-
-### S14: Prove the wire-partner congruence (concrete)
-
-**Code:** `src/INet/CommResolve.v` (or the file holding `r2_partner_resolves`
-after S8) — prove `r2_partner_resolves` (the wire-partner congruence) from the
-`t_chain` machinery + the new helper `t_chain_terminating_resolves_ho_handoff`.
-Replace its `Admitted.` with the proof.
-**Tests:** the proof itself. Verify `dune build` + `rocqchk`.
-**Docs:** rocqdoc on the lemma stating the congruence property.
-
-**Spec:**
-- Per the strategy note (`tasks/proof_notes/59/S4/r2_partner_resolves-
-  strategy.md`): mirror argument + shared-terminal argument over the `t_chain`
-  machinery, plus the small helper `t_chain_terminating_resolves_ho_handoff`.
-- Use the `proving` skill (rocq-mcp) to develop the proof.
-- `dune build` + `rocqchk` green; `r2_partner_resolves` no longer admitted.
-
-### S15: Discharge `sc_wl_block` + verify concrete confluence trusted [done — `sc_wl_block` left admitted, tracked by #93; see Revision 3]
-
-**Code:** `src/INet/CommAssemble.v` — prove `sc_wl_block` (the wire-link
-permutation) via the refined strategy (per-connection wire-link bridges using
-the wire-partner congruence from S14 + `sc_far_endpoint` + `bridge_ep`).
-Replace its `Admitted.` with the proof. Remove the now-dead `sc_wl_char` and
-its dead dependents (`sc_far_endpoint_sym` if unused, the `cwl_comb` block).
-**Tests:** the proof itself + the final trust check: `Print Assumptions` on
-`ListMath.nf_unique` shows **no** `Admitted`/untrusted entries. Verify
-`dune build` + `rocqchk` + `dune build @doc`.
-**Docs:** Update the `CommAssemble.v` header (no longer "modulo
-`sc_wl_block`"); update `docs/design.md` (concrete confluence fully trusted;
-#67 S5b/S6 unblocked).
-
-**Spec:**
-- Per the proof plan embedded in Commutation.v (:11082–11124): decompose
-  `sc_wl_block` into per-connection wire-link bridges (A: r1 wires, B: r2
-  wires), each reducing to the wire-partner congruence (S14) +
-  `sc_far_endpoint` + `bridge_ep`; combine by `Permutation_app` /
-  `Permutation_app_comm`.
-- Delete the dead code (`sc_wl_char`, `sc_far_endpoint_sym` if unused,
-  `cwl_comb`/`cwl1_comb`/`cwl2_comb`).
-- Final gate: zero `Admitted`/`admit` in the INet stack; `rocqchk` clean;
-  `Print Assumptions ListMath.nf_unique` trusted.
-- `Closes #91` on this (last) subtask's commit.
-
-#### Proof Plan (synthesized from 4-analyst protocol, 2026-12-23)
-
-**Final statement:** `Permutation (map canon_rename (cwl1s ++ wl2p)) (cwl2s ++ wl1p)` (immutable).
-
-**Lemma decomposition (ordered, all `Local` in `Commutation.v` above `sc_wl_block`):**
-
-| # | Name | Group | Statement (sketch) | Strategy |
-|---|------|-------|--------------------|----------|
-| 1 | `crossing_r1` | G0-def | `link_incident_wire_bound A Ar c d r2 l` (named predicate) | Definition |
-| 2 | `crossing_r2` | G0-def | `link_incident_wire_bound A Ar a b r1 l` (named predicate) | Definition |
-| 3 | `wl1p_nc` / `wl1p_x` | G0-def | Connection-level partition of `wl1p` (two `flat_map`s restricted by `crossing_r1`, each deduped) | Definitions |
-| 4 | `sc_wl_partition` | G2 | `Permutation wl1p (wl1p_nc ++ wl1p_x)` | Complementary-filter split + `In_remove_dup_links` |
-| 5 | `bridge_ep_r1` | G1 | `(comm_map sc_M sc_M1 sc_M2 (fst (rw1e e)), snd (rw1e e)) = rw1'e e` for `e` outside `c d` | Mirror of `bridge_ep` with `cm_fresh1` |
-| 6 | `rename_reduce` | G1 | `map canon_rename cwl1s = map crw2' (filter P_cd wl1)` | `canon_rename_mk_link` + `bridge_ep` + `map_ptw_link` |
-| 7 | `bridge_r1_nc` | G2 | Per-connection: non-crossing r1 wire of `N`, rewired by `rw2'e`, = corresponding `sc_N2` materialized link | `sc_far_endpoint` (nc branch) + `wire_link_Some_char` + `bridge_ep` |
-| 8 | `bridge_r2_nc` | G2 | Per-connection: non-crossing r2 wire of `sc_N1`, renamed, = `crw1'` of `N` materialized link | `sc_far_endpoint_sym` (nc branch) + `bridge_ep_r1` |
-| 9 | `bridge_r2_x` | G2 | Per-connection: crossing r2 wire of `sc_N1`, renamed, = `canon_rename` of crossing r1 wire of `sc_N2` | `r2_partner_resolves` (S14) + `sc_far_endpoint_sym` (x branch) + `bridge_ep_r1` |
-| 10 | `sc_wl_A` | G3 | `Permutation (map canon_rename cwl1s) wl1p_nc` | `Permutation_map` + `bridge_r1_nc` + `rename_reduce` |
-| 11 | `sc_wl_B` | G3 | `Permutation (map canon_rename wl2p) (cwl2s ++ wl1p_x)` | Split `wl2p` into nc/x; `Permutation_app` |
-| 12 | `sc_wl_block` | G3 | The target | `rewrite map_app`; `Permutation_app` (A+B); `Permutation_app_comm`; `sc_wl_partition` |
-
-**Dependency graph:**
+# Detailed Plan — Task #65: `MakeComputeUnit` guardrail proofs
+
+## Context
+
+Task #65 implements the guardrail proofs for the compute unit: a real `cu_step`
+(drive the active part via the protocol channels each cycle), `unit_progress`,
+`one_step_soundness`, and a real `ComputeUnitSig` packaging (all three core laws
+proved, `init` made concrete). #66 (Mem-backed storage + the two extra
+components) is the merged prerequisite.
+
+**Standing user directive (#65):** preserve signatures (including the compute
+unit) as abstract as possible — the properties are guardrails, not an
+implementation proposal. No shared storage; the compute unit is combined from
+abstract modules; all memory operations go through the `Mem` signature
+(read/write).
+
+## Locked design decisions (user, 2026-12-07)
+
+The `Proto*` functors from #57 take the per-transaction values (storage/reader
+init states, reducer inputs, boundary pair) as **fixed packaging modules**
+(`S0Of` / `ReducerInit` / `AddrPair`). In a multi-transaction machine these
+values change every transaction and are only available at runtime, and Rocq
+module functors cannot take term parameters — so the `Proto*` functors cannot be
+instantiated per-transaction as-is. Two decisions resolve this:
+
+- **D1 — Generalize the `Proto*` functors.** The per-transaction values become
+  part of the **joint state** (not fixed packaging modules). The adapters'
+  `resp_valid` / `consume` key on the **transaction-start state** (a snapshot
+  carried in the joint state), not on a fixed `S0.s0`. The `MakeProtocol`
+  template is re-derived for the standalone `Proto*` functors (the `pprogress` /
+  `pcorrect` proofs are re-done). A `ProtoFree` is added (the free protocol: a
+  small aux-state requester presenting `Some (base, size)` twice + the existing
+  `MakeFreeResponder`).
+- **D2 — `pstep` takes the part state.** `cu_state` carries each **live** part
+  state **exactly once**. The `Proto*` joint state carries only the **protocol
+  phase + the requester aux state + the per-transaction snapshot** (a frozen
+  copy of the transaction-start part state — **not** the live part state).
+  `pstep` is a function of **(joint state, live part state)** that computes the
+  next joint state (and the input to present on the responder's port); `cu_step`
+  drives the part transitions **separately** (applying that input to the part's
+  `step`). No duplication of the live part state across protocols; the
+  storage/allocator state is reachable from two protocols only via the live
+  copy in `cu_state`.
+
+**Consequence for the adapters:** the `RequesterSig` adapters' `t` no longer
+*wraps* the part's machine state (e.g. the loader requester's `t` becomes
+`NotLoaded | Loaded` rather than `NotLoaded | Loaded of Loader.state`); the
+part's machine state lives in `cu_state` and is advanced/initialized by
+`cu_step`. The `ResponderSig` adapters' `resp_valid` keys on the snapshot
+(transaction-start part state) carried in the joint state.
+
+## Per-transaction values (the snapshot)
+
+| Protocol | Snapshot (per-transaction values) |
+|---|---|
+| `ProtoGet`  | storage state at tx-start + reader state at tx-start |
+| `ProtoAlloc`| allocator state at tx-start + reducer inputs `(pa1, pa2, n)` |
+| `ProtoSave` | storage state at tx-start + boundary pair `(a1, a2)` |
+| `ProtoFree` | allocator state at tx-start + `(base, size)` |
+
+The part-state entries are **frozen copies** taken when the transaction begins;
+the non-part-state entries (reducer inputs, boundary pair, `(base, size)`) are
+carried directly.
+
+## Subtasks
+
+Each subtask is an atomic increment that compiles under `dune build` (zero
+`Admitted`/`Abort`). Order respects the dependency chain.
+
+### S1 — Rework the adapters + generalize `ProtoGet` (establish the pattern) `[done]` bc64c46
+- Rework the `RequesterSig` adapters (`MakeLoaderRequester`,
+  `MakeReducerRequester`, `MakeProcessorRequester`): `t` no longer wraps the
+  part's machine state; `step` no longer advances it; `consume` transitions the
+  aux state **and exposes the transaction result** (the loaded pair / allocated
+  base / reduction inputs) so `cu_step` can initialize the dependent part in a
+  later subtask.
+- Rework the `ResponderSig` adapters (`MakeGetResponder`, `MakeAllocResponder`,
+  `MakeSaveResponder`, `MakeFreeResponder`): `resp_valid` keys on the
+  transaction-start snapshot (a parameter of the adapter / joint state), not a
+  fixed `S0.s0`. Drop the `S0 : S0Of _` packaging-module param.
+- Generalize **`ProtoGet`** (snapshot: storage state at tx-start + reader state
+  at tx-start): the per-transaction values are part of the joint state (drop the
+  `S0Of` packaging-module params); `pstep` takes the live part state as an
+  argument and returns the next joint state + the responder-port input. Re-prove
+  `pprogress` / `pcorrect` for `ProtoGet`. **This establishes the pattern** for
+  the other protocols.
+- **Gate:** `dune build` green. `ProtoAlloc` / `ProtoSave` still use the old
+  fixed-packaging form for this increment (reworked in S2); the `S0Of` /
+  `ReducerInit` / `AddrPair` packaging modules are kept until S2 drops them.
+
+### S2 — Generalize `ProtoAlloc` / `ProtoSave` + add `ProtoFree` `[done]` 177f9df
+- Generalize **`ProtoAlloc`** (snapshot: allocator state at tx-start + reducer
+  inputs `(pa1, pa2, n)`) and **`ProtoSave`** (snapshot: storage state at
+  tx-start + boundary pair `(a1, a2)`) following the `ProtoGet` pattern from S1.
+  Re-prove `pprogress` / `pcorrect` for each.
+- Add **`ProtoFree`** (snapshot: allocator state at tx-start + `(base, size)`):
+  a small aux-state requester (presents `Some (base, size)` twice, for Free1 and
+  Free2) + the existing `MakeFreeResponder`. Prove its `pprogress` / `pcorrect`.
+- Drop the now-unused `S0Of` / `ReducerInit` / `AddrPair` packaging modules (and
+  the old fixed-packaging `ProtoAlloc` / `ProtoSave`).
+- **Gate:** `dune build` green. All four `Proto*` functors are now generalized.
+
+### S3 — Rework `cu_state` to carry protocol-local state `[done]` ca5a885
+- Extend `cu_state` with the protocol-local state: the generalized `Proto*`
+  joint state for the **active** protocol (phase + requester aux + snapshot).
+  The live part states (`cu_alloc`, `cu_stor`, `cu_load`, `cu_red`, `cu_proc`,
+  `cu_mem`) are carried **once** each.
+- Update `cu_init` to initialize the protocol-local state (the controller starts
+  in `CtlIdle`; the active protocol's joint state is in its initial phase).
+- Replace the five `false`-placeholder completion predicates
+  (`ctl_get_done`, `ctl_alloc1_done`, `ctl_alloc2_done`, `ctl_free1_done`,
+  `ctl_free2_done`) with real definitions in terms of the protocol-local state
+  (the protocol phase reached `Done` / the aux state indicates completion).
+- **Gate:** `dune build` green. `cu_step` remains the phase-advance placeholder
+  for this increment.
+
+### S4 — Implement `cu_step` (drive the active part) `[done]` b3d18f0
+- `cu_step` drives the **active** part each cycle: for a protocol phase
+  (`CtlGet`, `CtlAlloc1`, `CtlAlloc2`, `CtlFree1`, `CtlFree2`, `CtlSave`) it
+  applies the generalized `pstep` (computing the next joint state + the
+  responder-port input) and steps the responder part with that input; for a
+  direct-drive phase (`CtlPrepare` loader, `CtlReduce` reducer, `CtlApply`
+  processor) it steps the part's own `step`.
+- On protocol completion, `cu_step` initializes the dependent part's machine
+  state from the transaction result (e.g. the get protocol completes → the
+  loader is initialized with the loaded pair + the current reader state; the
+  alloc protocol completes → the reducer is initialized with `(pa1, pa2, base)`;
+  the reduce protocol completes → the processor is initialized with the
+  reduction result + the current writer/storage state).
+- The controller phase advances via `ctl_next_phase` (unchanged).
+- **Gate:** `dune build` green. `step_ctl` (the phase-advance invariant) is
+  re-proved for the real `cu_step`.
+
+### S5 — Prove `unit_progress` `[done]` e404084
+- **Design decision (user, #65):** `unit_progress` is missing the
+  `rep_inv s N` precondition its two sibling laws (`one_step_soundness`,
+  `inv_preservation`) both carry. Without it the statement is **false** for
+  unreachable/stuck states (e.g. protocol in `CheckReady` while the storage
+  thinks a get is in flight — the fields are independent, so such a state is
+  constructible). Fix: keep `rep_inv` as the **pure representation invariant**
+  and add a **new** signature element `well_configured : t -> Prop` capturing
+  the **phase-aware part preconditions** (the entry condition for a
+  transaction). `unit_progress` gains the precondition
+  `rep_inv s N -> well_configured s -> has_reducible_pair s -> …`.
+- Statement: `forall (s : t) (N : Net reducer_cfg.A), rep_inv s N ->
+  well_configured s -> has_reducible_pair s -> exists (n : nat),
+  n <= global_cycle_bound s /\ completed_reduction s (iter step n s)`.
+- `well_configured s` is a **phase-aware** predicate: for each `cu_ctl s`
+  phase it asserts the part precondition that phase's `progress` lemma needs
+  (e.g. `CtlGet`/`CtlSave` → storage `in_flight = false`; `CtlAlloc1`/`2`,
+  `CtlFree1`/`2` → allocator `in_flight = false`; `CtlReduce` → reducer
+  `busy = true`; `CtlPrepare`/`CtlApply` → the loader/processor entry
+  preconditions; `CtlIdle` → the quiescent entry condition). Read each
+  per-part `progress` lemma's EXACT premise and mirror it. `well_configured`
+  is the **entry** condition — it need not be preserved by a single `step`
+  (stepping changes the phase and the parts' states); the proof tracks
+  progress with per-phase helpers instead.
+- **Definitions (DONE, uncommitted at `b3d18f0`+):** `well_configured`
+  (phase-aware, mirrors each part's `progress` premise), `completed_reduction`
+  (`cu_ctl s' = CtlIdle /\ s <> s'`), `global_cycle_bound` (sum of
+  per-transaction bounds), and the `unit_progress` statement (with the
+  `rep_inv s N -> well_configured s ->` preconditions) are all written in
+  `MakeComputeUnit.v` / `ComputeUnit.v`. Build green. **Only the proof remains.**
+- **Why the proof is hard (the crux):** the per-part `progress` lemmas
+  (`PG.pprogress`, `Loader.progress`, …) are stated about each part's **internal
+  state machine** (e.g. the protocol's `PQ` fixpoint, the loader's own `step`),
+  NOT about the composite `step`. So for each phase we need a **bridge lemma**
+  relating "n composite `step`s while in phase P" to "n iterations of P's part
+  state machine", then chain the bridges across the phase sequence
+  `CtlGet → CtlPrepare → CtlAlloc1 → CtlAlloc2 → CtlReduce → CtlApply →
+  CtlFree1 → CtlFree2 → CtlSave → CtlIdle`. Four whole-subtask subagent attempts
+  died on this (long proof, context exhaustion), so S5 is decomposed into the
+  atomic sub-steps below — **one fresh subagent each, sequential, depth 1**.
+- **Shared bridge fact (establish in S5a, reuse everywhere):** in a protocol
+  phase the composite drive steps the responder by `Resp.step (live) (resp_in)
+  None`, and the part's `PQ` threads its live state by `Resp.step (live)
+  (resp_in)` — the same `Resp.step`, so the composite responder trajectory
+  equals the `PQ` live-state trajectory. In a direct-drive phase the composite
+  drive steps the part by its own `step`, so the part trajectory is just
+  `iter (part.step) n`.
+
+#### S5a — Get-phase bridge + progress (the model for all protocol phases)
+
+**Status:** DONE (`0e6a54b`, `e825136`, `00b8ffc`).
+
+- **Bridge (DONE, `0e6a54b`):** `get_traj` fixpoint + `step_get_eval` + `get_bridge`.
+- **Helpers (DONE, `e825136`):** `get_traj_from_request`, `pg_aux` / `pg_is_loaded` /
+  `pg_is_loaded_mono`, `get_traj_S` / `PQ_S`, `get_traj_from_checkready`,
+  `get_stay_when_notloaded`, `first_true`.
+- **Groundwork (in worktree, uncommitted):**
+  - `ActivePairsStorage.v`: `idle_noop` + `idle_preserves_stored` (quiescent
+    idle-cycle conservation laws — the "no-out-of-thin-air" principle).
+  - `well_configured` CtlGet case: added `Ctrl.PS.Rp.in_flight (cu_stor s) = false`
+    (save-port quiescence, needed for the conservation law).
+  - `get_response_gpair`: from a quiescent storage with a reducible pair, the get
+    response at the post-CheckReady live storage is `GPair`.
+
+- **`get_progress` lemma (REMAINING — the active subtask):**
+  Statement:
+  ```
+  Lemma get_progress (s : t) :
+    well_configured s ->
+    Ctrl.cu_ctl s = CtlGet ->
+    Ctrl.cu_proto s = Ctrl.PLGet (Ctrl.init_get_proto s) ->
+    has_reducible_pair s ->
+    exists n,
+      n <= Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt) + 5
+      /\ Ctrl.cu_ctl (iter step n s) = CtlPrepare.
+  ```
+  **Proof recipe:**
+  1. `intros Hwc Hctl Hproto Hred.` Set `gst := Ctrl.init_get_proto s` (so
+     `Hproto : cu_proto s = PLGet gst`).
+  2. Extract quiescence from `Hwc`: `unfold well_configured in Hwc. cbn in Hwc.
+     rewrite Hctl in Hwc. cbn in Hwc. destruct Hwc as [Hidle [Hidle2 [Hsave_idle _]]].`
+     (`Hidle : in_flight (cu_stor s) = false`, `Hidle2 : in_flight (Rp.step (cu_stor s) None) = false`,
+     `Hsave_idle : PS.Rp.in_flight (cu_stor s) = false`.)
+  3. `Hreq : Rq.req NotLoaded = Some tt` (cbn).
+  4. `pose proof (Ctrl.PG.pprogress NotLoaded (Ctrl.cu_stor s) (Loader.rd_state (Ctrl.cu_load s))
+       (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) tt Hreq Hidle2) as Hprog.`
+     `destruct Hprog as [c [Hcb Hdone]].` (`Hcb : c <= cycle_bound (Rp.step (cu_stor s) None) (Some tt) + 1`,
+     `Hdone : PQ NotLoaded (cu_stor s) (rd_state) (Rp.step (cu_stor s) None) c` is Done.)
+  5. Define `P j := pg_is_loaded (fst (get_traj gst (Ctrl.cu_stor s) j))`.
+  6. Show `P (c + 2) = true`:
+     - `get_traj gst (cu_stor s) (c+2) = PQ NotLoaded (cu_stor s) (rd_state) (Rp.step (cu_stor s) None) (c+1)`
+       (by `get_traj_from_checkready`, since `gst = (CheckReady, NotLoaded, cu_stor s, rd_state)`
+       and `c+2 = S (c+1)`).
+     - `PQ (c+1) = pstep (PQ c)`; `PQ c` is Done (Hdone). Processing the Done sets the aux to
+       Loaded: if the aux at PQ c is NotLoaded, the response is `Rp.out (live at PQ c) (Some tt)`
+       = `get_res_of (Rp.step (cu_stor s) None)` (by `get_out_correct_on_traj`) = `GPair` (by
+       `get_response_gpair`), so `consume NotLoaded (GPair a1 a2) = Loaded (a1, a2)`; if the aux at
+       PQ c is Loaded, it stays Loaded. Either way the aux is Loaded at PQ (c+1).
+  7. `P 0 = false` (the aux is NotLoaded at step 0).
+  8. `Hmono : forall k, P k = true -> P (S k) = true` (by `pg_is_loaded_mono` + the `get_traj`
+     recurrence).
+  9. `pose proof (first_true P (c + 2) Hmono H0 Hloaded) as Hfirst.`
+     `destruct Hfirst as [m [Hm [Hpm Hj]]].` (`Hm : m <= c+2`, `Hpm : P m = true`,
+     `Hj : forall j, j < m -> P j = false`.)
+  10. By `get_stay_when_notloaded s gst (m-1) Hctl Hproto (fun j Hj => Hj j (by lia))`:
+      `forall j, j <= m-1 -> cu_ctl (iter step j s) = CtlGet`.
+  11. Show `cu_ctl (iter step m s) = CtlPrepare`:
+      - At step m-1 the controller is in CtlGet.
+      - `ctl_get_done (cu_drive (iter step (m-1) s)) = true` (since `P m = true`, the aux after
+        one pstep from step m-1's joint state is Loaded, so `1 <=? 1 = true`).
+      - By `step_get_eval`, `step (iter step (m-1) s) = mkCuState CtlPrepare …`.
+      - Hence `cu_ctl (iter step m s) = CtlPrepare`.
+  12. `exists m. split. { lia. (m <= c+2 <= cycle_bound + 3 <= cycle_bound + 5) } { … }.`
+
+  **Gate:** `dune build` green; `get_progress` proved (no `Admitted`). Commit
+  `feat(65-S5a): Get-phase progress lemma (get_progress) + storage idle-cycle laws`.
+
+#### S5b — Remaining protocol-phase bridges (by analogy with S5a)
+- Prove the **Alloc1 / Alloc2 / Free1 / Free2 / Save-phase** bridge + progress
+  lemmas by analogy with S5a (responder = allocator for Alloc/Free, storage for
+  Save; `PA.pprogress` / `PF.pprogress` / `PS.pprogress`). Note Alloc1→Alloc2
+  and Free1→Free2 **carry** the joint state (the protocol continues), so the
+  bridge spans both phases of a carried protocol.
+- **Gate:** `dune build` green; all lemmas proved. Commit `feat(65-S5b): …`.
+
+#### S5c — Direct-drive-phase bridges (Prepare / Reduce / Apply)
+- Prove the **Prepare / Reduce / Apply-phase** bridge + progress lemmas: while
+  the controller stays in the phase, the part (loader / reducer / processor)
+  state after n `step`s equals `iter (part.step) n` of the entry part state;
+  then the phase's `progress` lemma (`Loader.progress` / `Reducer.progress` /
+  `Processor.progress`) bounds the steps to the next phase.
+- **Gate:** `dune build` green; all lemmas proved. Commit `feat(65-S5c): …`.
+
+#### S5d — Prove `unit_progress` (chain the bridges)
+**Status:** IN PROGRESS. All 7 per-phase progress lemmas + `save_progress`
+proved; `well_configured` carry-through strengthening done (`4e0d227`);
+GAP-F endpoint strengthening done for `alloc1_progress` (`df267b9`) and
+`free1_progress` (`3f8e280`).
+
+**Status (2026-12-16):** All 7 per-phase progress lemmas + `save_progress`
+proved. Carry-through helpers H4/H8/H10/H11 merged (`55703ff`). Unified bridge
+`alloc_bridge_alloc12` (`560acfb`) + `in_flight_open_until_handling` (`4e29f99`)
++ `traj_alloc_shape` (`af7ae48`) committed. **Crux `alloc1_endpoint_alloc_state`
+DONE (`a40e2f1`):** G2 fixed (stabilize from `S k`, the quiescent post-handling
+state); added `alloc_result_quiescent` + `quiescent_no_response` laws; all 3
+gaps filled (Haux_pre induction, Hqf_all S-case via `iter_comm`, Hqa_m via 3rd
+conjunct + `m >= 2`).
+
+**Crux `alloc1_endpoint_alloc_state` (THE crux: `cu_alloc s4 = A1`):**
+skeleton in the working tree (UNCOMMITTED, +159 lines after `traj_alloc_shape`'s
+Qed at L6784). **Entry-premise design:** the crux carries the premise
+`(forall k, k < n -> cu_ctl (iter step k s) = CtlAlloc1)` pinning `n` to the
+first `CtlAlloc2` cycle (the controller leaves `CtlAlloc1` exactly when the aux
+passes `Waiting1`). This directly yields `traj_alloc_shape`'s Haux_pre premise
+(non-circularly, via the controller↔aux fact). **3 gaps remain** (2 `admit`s +
+1 probe `exact _.`):
+- **Gap 1 (Haux_pre, the `admit` in the `Haux_pre` assert, ~L6858):** prove
+  `forall k, k < n -> pa_aux (fst (alloc_traj ast0 A0 k)) = Waiting1 1` from
+  `Hentry` + the bridge + the controller↔aux fact (induction on `k`; the aux
+  advances Waiting1→Waiting2 only on a Done→CheckReady `consume` with `AOk`,
+  which sets `ctl_alloc1_done = true` → the controller leaves `CtlAlloc1` at
+  `S k'`, contradicting `Hentry (S k')`).
+- **Gap 2 (Hqf_all S-case, the probe `exact _.`, ~L6924):** the free-quiescence
+  forall-lemma's S-case. KEY: `iter` is a RIGHT-FOLD, so the S-case goal is
+  `in_flight_free (iter f j' (f A0))` (base `f A0`) while `IH` is
+  `in_flight_free (iter f j' A0)` (base `A0`). Fix: assert a local `iter_comm`
+  (`iter g k (g a) = g (iter g k a)`), `rewrite` the goal to left-fold, then
+  `exact (Alloc.idle_free_preserves_quiescence (iter f j' A0) (Some 1) IH)`.
+- **Gap 3 (Hqa_m, the `admit`, ~L6933):** prove `in_flight_alloc (iter f m A0)
+  = false` (the alloc in-flight clears at `m`, one step after the response at
+  `m-1`).
+
+**Remaining S5d subtasks (sequential, one fresh subagent each, depth 1):**
+- **S5d-1 [DONE `a40e2f1`]:** crux complete. G2 fixed (stabilize from `S k`);
+  added `alloc_result_quiescent` + `quiescent_no_response` laws (both user-
+  approved); all 3 gaps filled. Commit `feat(65-S5d): alloc1_endpoint_alloc_state
+  (crux) + G2 fix + quiescence laws`.
+- **S5d-2 [DONE `d4dfb11`]:** `alloc2_entry_oom_guard` (via `Ha2ok` + the
+  crux). Commit `feat(65-S5d): alloc2_entry_oom_guard`.
+- **S5d-3 [DONE `bb49d43`]:** carry-through helpers H2/H3 (via the crux +
+  `alloc_result_quiescent`) + H5/H6/H7 (simple `well_configured`-based one-liners
+  — each target phase already carries the exact quiescence conjunct). Commit
+  `feat(65-S5d): carry-through helpers H2-H7`.
+- **S5d-3b [DONE `089b1cb`]:** Strengthened `well_configured` with a
+  **phase↔proto consistency clause** per phase (rules out stuck states like
+  `CtlFree2`+`PLNone`, a fixed point of `step`). CtlAlloc2/CtlFree2 pin the
+  aux to `Waiting2 _`/`FreePending2 _` at `CheckReady`. **Finding:** the full
+  `well_configured` is **NOT** preserved by `step` (the CtlAlloc1/CtlFree1
+  phases span the protocol's Request/Wait cycles, during which the driven port
+  is legitimately in-flight, violating the quiescence conjuncts). This is
+  fine: `well_configured` is an **entry-state** invariant (established at
+  phase entries by the carry-through helpers), and the **step-level** invariant
+  is the separate `proto_consistent` (L2741) with `proto_consistent_preserved`
+  (L3530), which IS preserved per-step. User endorsed this split (2026-12-17).
+- **S5d-3c [DONE `5d58fee`]:** **Pinned** the CtlGet/CtlAlloc1/CtlFree1 proto
+  clauses to the **init proto** (`cu_proto s = PLGet (init_get_proto s)` etc.)
+  instead of re-stating the progress lemmas. Valid because at each phase entry
+  the controller re-initializes the active protocol to its init proto and the
+  driving phase leaves the relevant fields (`cu_alloc`/`cu_load`/`cu_red`)
+  unchanged, so `init_*_proto s_new = cu_proto s_new`. The pin is a
+  *strengthening* (implies the old existential), so no destruct-pattern
+  breakage (the proto conjunct was matched by a trailing `_`). The
+  `get_progress`/`alloc1_progress`/`free1_progress` lemmas keep their
+  init-proto premises; `well_configured s` now yields that premise directly.
+ - **S5d-4 [IN PROGRESS — PARENT-EXECUTES]:** `unit_progress` (10-case split
+   on `cu_ctl s`). **Parallel workers FAILED** (7 silent failures + 1
+   build-error skeleton); parent executes directly. Per-phase helpers:
+   CtlSave (`5374f3d`), CtlFree2 (`150559b`) DONE. CtlFree1 skeleton in tree
+   (`9dadeb6`+`6c8837c`+`6e0a46c`: 2 admits: carry-through + T1 chain).
+   **CtlApply skeleton** (`b26dcf0`→`68132b7`): bound + completed_reduction
+   DONE; carry-throughs to CtlFree1/CtlFree2 skeletoned (6 sub-admits:
+   Halloc_unchanged, proto, 2× PF in-flight, Halloc_s1/s2). CtlApply
+   `well_configured` strengthened with PA in-flight (`43e3b49`).
+   **STATUS (2026-12-18):** CtlSave/CtlFree2/CtlFree1/CtlApply/CtlReduce all
+   FULLY PROVEN. CtlAlloc2 (`baafa6e`+`a0c3ff1`): carry-through (well_configured
+   s1, 7 conjuncts) + completed_reduction DONE; helpers `alloc2_not_ready_at_1` +
+   `alloc2_ready_at_transition` DONE. CtlAlloc1 (`9736def`): skeleton + carry-through
+   7/10 (PA/PF quiescence + OOM + proto/existential via alloc2_entry_* +
+   ctl_alloc12_range); 3 red/proc admits + final suffix/bound deferred.
+   **BOUND STRATEGY (verified, applies to all early phases CtlAlloc2/CtlAlloc1/
+   CtlPrepare/CtlGet):** do NOT use `unit_progress_CtlReduce s1` (loose
+   `n2 <= global_cycle_bound s1`, re-counts spent alloc budgets). Instead chain the
+   5 per-phase PROGRESS lemmas from the CtlReduce entry (reduce_progress +
+   apply_to_free1 + free1_progress + free2_progress + save_progress) with TIGHT
+   bounds. Key facts: (a) alloc2 prefix `n <= CBA1 + 3` (CBA1 = PA cb of one alloc
+   from cu_alloc s); (b) cu_red/cu_proc preserved s->s1 so CBr'=CBr, CBa'=CBa;
+   (c) free budget monotone X'<=X (s1's allocator is ahead of s's). Total
+   `(CBA1+3)+(CBr+CBa+2*X+7) <= 19+CBg+CBp+CBA1+CBA2+CBr+CBa+2*X` since
+   `10 <= 19+CBg+CBp+CBA2`. **KEY REUSABLE PIECE:** a `reduce_suffix_tight` lemma
+   (from a CtlReduce entry, complete a reduction within `CBr+CBa+2*X+7`), adapted
+   from `unit_progress_CtlReduce`'s internal chaining. Remaining: build
+   `reduce_suffix_tight` -> CtlAlloc2 bound -> CtlAlloc1 (3 red/proc admits + bound)
+   -> CtlPrepare -> CtlGet -> CtlIdle -> assemble `unit_progress`.
+
+    **PARALLEL WORKERS — INCIDENT + FIX (2026-12-18):** first dispatch of 3
+    worktree workers FAILED. Root cause (investigated via rocq-mcp docs +
+    `rocq_diag`): the worktrees' `rocq_start` failed with "Required library
+    Agent matches several files" — the bare `Require Import Agent.` in
+    MakeComputeUnit.v relies on dune's library-relative resolution, which
+    rocq-mcp's `-R` load paths do NOT replicate (both Arch/Agent.vo and
+    INet/Agent.vo match the short name `Agent`). A stale pyrocq cache masked
+    it in the main repo until a `force_restart` exposed it systemically.
+    **FIX (committed `84bbbc1`):** qualify the import to
+    `Require Import LamaGraph.Arch.Agent.` (the INet agent is already imported
+    qualified at L61; consistent with the codebase). **Skills updated
+    (`b5ccc60`):** proving "Worktree setup" + "verify before proving";
+    proof-strategy Worker-protocol step 2 (verify worktree rocq-mcp before
+    proving) + refined Shared-MCP-backend note. Worktrees re-cut from
+    `84bbbc1`, built, and `rocq_start`-verified before re-dispatch.
+    **RE-DISPATCHED (2 workers, fresh verified worktrees):**
+    - **A** `wt-endpoint`: `alloc2_endpoint_alloc_state` (pins cu_alloc at the
+      CtlAlloc2->CtlReduce exit to one alloc ahead; yields X'<=X for the bound).
+    - **B** `wt-alloc1rp`: `step_preserves_red_proc_stor_in_alloc1` +
+      `alloc1_red_proc_stor_invariant_lt` + fills the 3 red/proc admits in
+      `unit_progress_CtlAlloc1` (prior draft at /tmp/unitB_draft.v: single-step
+      lemma likely correct, lt-invariant induction had a bug).
+    - **C** `unit_progress_CtlIdle` — DEFERRED TO LAST: the CtlIdle case is the
+
+    **STATUS (2026-12-18, post-fix):** **Unit B DONE inline** (committed
+    `f865b10`): `step_preserves_red_proc_stor_in_alloc1` +
+    `alloc1_red_proc_stor_invariant_lt` (TWO-premise, no endpoint — mirrors
+    the CtlAlloc2 analogue; the draft's 3-premise version broke the induction
+    because the IH's endpoint premise is false at n') + the 3 red/proc admits
+    in `unit_progress_CtlAlloc1` filled. (The subagent hit a hard model
+    context-window limit on the 15.5k-line file, so the parent did it inline.)
+    **Unit A still running** (wt-endpoint, `alloc2_endpoint_alloc_state`).
+    Critical path: Unit A -> CtlAlloc2 bound -> CtlAlloc1 bound -> CtlPrepare
+    -> CtlGet -> CtlIdle -> assemble unit_progress.
+      FULL pipeline (CtlIdle->CtlGet->...->CtlSave->CtlIdle); from CtlIdle WITH a
+      reducible pair, `step s` goes to CtlGet (ctl_next_phase L3063), and
+      `s <> s'` is via Loader.out stickiness. It DEPENDS on all other per-phase
+      lemmas, so it is done LAST, not as an independent unit.
+    Parent ingests each report (squash-merge worktree -> feature branch), then
+    finishes the CtlAlloc2 bound (reduce_suffix_tight + alloc2_endpoint_alloc_state
+    + arithmetic) and the CtlAlloc1 bound. Order: CtlAlloc2 -> CtlAlloc1 ->
+    CtlPrepare -> CtlGet -> CtlIdle (full pipeline) -> assemble unit_progress.
+
+     **STATUS (2026-12-18, reorg + context-economy):** subagent context-limit
+     blocker RESOLVED — the large-file context-economy workflow (committed
+     `0bdddfd`; `proving` skill "Large files") is pilot-validated (a subagent
+     worked the 15.7k-line file reading only ~39 lines). Reorg #71 (a)+(b) DONE:
+     `ComputeUnitProto.v` (3124 lines) split out of `MakeComputeUnit.v`
+     (15717->12629, flat same-theory; sub-theory rejected for theory-level
+     circular dep) + 6 region banners. (c) reorder + partial #68 deferred.
+     Branch `feature/71-arch-split` (carries #65 work + reorg), tip `04216dd`
+     (green). Crux `alloc2_endpoint_alloc_state` now being proved by a subagent
+     (fresh context + context-economy); critical path unchanged.
+  - **S5d-4 CtlAlloc2 design decision (user, 2026-12-17):** the CtlAlloc2
+    `well_configured` case is strengthened with `snd p = 1` (the size in
+    `Waiting2 (a1, n)` is pinned to `1`), matching the size-1 placeholder the rest
+    of the pipeline already assumes (a well-configured CtlAlloc2 is only reachable
+    from a well-configured CtlAlloc1, which forces `alloc_size = 1`). The real
+    (non-placeholder) agent size is a separate design change tracked in **#70**
+    (`AgentSizeSig`: abstract agent-size oracle, size by agent type tag). User
+    guidance (verbatim): *"agent description is just type tag. It muat be anuogh
+    to compute size of agent. Well, let option B for now. Create separated linked
+    issue on AgentSizeSig and move forward with placeholder."*
+- **S5d-5:** mark S5 `[done]` + hash; `python3 scripts/sync_plan_comment.py 65`.
+
+Full analysis in `/tmp/opencode/s5d_analysis.md`; OOM-guard + unit_progress
+design in `/tmp/opencode/oom_unit_progress_analysis.md`; crux proof sketch in
+`/tmp/opencode/alloc1_endpoint_proof_sketch.md`.
+
+- Prove `unit_progress` by case-splitting on `cu_ctl s` and chaining the
+  per-phase progress lemmas (S5a–S5c) across the phase sequence; the total
+  bound is `global_cycle_bound s` (the sum of the per-phase bounds, an upper
+  bound for the suffix starting at the current phase). Use
+  `proto_consistent_preserved` (S4) to maintain consistency and `step_ctl` (S4)
+  to track phase transitions.
+- **Gate:** `dune build` green; `unit_progress` proved (no `Admitted`). Commit
+  `feat(65-S5d): …`. Mark S5 `[done]` + hash; run
+  `python3 scripts/sync_plan_comment.py 65`.
+
+### S6 — Prove `one_step_soundness`
+- Statement: `forall (s s' : t) (N : Net reducer_cfg.A), rep_inv s N ->
+  has_reducible_pair s -> completed_reduction s s' -> exists (N' : Net
+  reducer_cfg.A) (w : Rewrite.step reducer_cfg.A reducer_cfg.S N N'), rep_inv
+  s' N'`.
+- Chain: the transaction completes → `corr_get` / `corr_prepare` / `corr_alloc`
+  / `corr_reduce` / `corr_apply` / `corr_free` pin each part's post-transaction
+  state to the pure-core result → the reducer's six local-refinement laws
+  characterize `reduce`'s output → the processor's `boundary_pairs_saved` /
+  `no_fabrication` bound what changed in memory/storage → `Mem.ryw` recovers the
+  written values across the trajectory → the composed net is `net_iso` to
+  `raw_splice` → `step_intro` (with `raw_splice_wf` for the wf premise and
+  `sys_valid_*` for the RHS premises) yields `w : Rewrite.step`.
+- `rep_inv` is refined from well-formedness-only to the real representation
+  invariant (the concrete net is `net_iso` to the abstract net `N`);
+  `inv_preservation` is re-proved for the real `cu_step` + `rep_inv`.
+- **Gate:** `dune build` green; `one_step_soundness` + `inv_preservation`
+  proved (no `Admitted`).
+
+#### S6 design gaps (analysis: `/tmp/opencode/s6_analysis.md`)
+**S6 is NOT startable as scoped.** Blocking gaps found by read-only analysis:
+- **G1 (REFRAMED 2026-12-16 — see S5.5a below):** the "well-configured"
+  state must be **detailed with fine-grained net-level initialization laws**
+  (scoped to time 0) that the proofs need — e.g. the input interaction net
+  is a single connected component, the network is correctly aligned in memory
+  (`rep_inv`), the active pairs are correctly saved — and we must prove the
+  resulting "consistent-enough" invariant is **preserved** across `cu_step`.
+  The per-transaction init in `cu_step` (threading `Loader.init` /
+  `Reducer.init` / `Processor.init` at the phase boundaries) is the *mechanism*
+  that makes preservation go through, not the deliverable. Does **not** block
+  S5d (`unit_progress` is one-shot; the first transaction is well-configured at
+  every phase entry) — it is a prerequisite for S6c (`one_step_soundness` /
+  `inv_preservation`).
+- **G2 (RESOLVED 2026-12-16 — see S6 design decisions below):** no concrete-net
+  reconstruction exists (no `concrete_net` / `decode_net` / `mem_represents`).
+  Resolved by the **component-law-first** approach (no monolithic decoder;
+  representation properties are component laws, composed at the net level).
+- **G3 (RESOLVED 2026-12-16 — see S6 design decisions below):** the processor
+  drives the **pure writer seam** `Wr` (state inside `cu_proc`), not the
+  clocked `Mem` (`cu_mem` is carried but never driven; the
+  `MakeRead/WriteResponder` adapters are defined but unused). Resolved by
+  **re-wiring the processor to the clocked `Mem`**.
+- **G4:** the three direct-drive correspondence laws are `init`-anchored
+  (not any-state), forcing a 10-way start-phase case split.
+- **G5:** the no-rule case (`reduce = None`) is not excluded; the orientation
+  fact (`ru_lhs r = (α, β)` with `a` first) is pinned nowhere — both needed
+  for `step_intro`.
+- **G6:** single-step part invariants (for the refined `inv_preservation`)
+  are missing.
+- **G7 (decision):** the refined `rep_inv` must hold mid-transaction
+  ("in-flux" nets) ⇒ must be phase-aware / staged.
+#### S6 design decisions (user, 2026-12-16) — RESOLVE G2 / G3 + sequencing
+- **G2 RESOLVED — component-law-first (no monolithic decoder).** Representation
+  properties are expressed as **laws of the respective components** (e.g. "the
+  reducer's core step performs exactly the rule application", "the processor's
+  writes are exactly the RHS agents", "the allocator's live region is the net's
+  agent ids"); the net-level soundness **composes** those component laws (the
+  existing `corr_*` + the reducer's six local-refinement laws + the processor's
+  `nodes_written` / `rewire_applied` / `boundary_pairs_saved` /
+  `no_fabrication`). **No** monolithic `concrete_net` / `mem_represents`. Only
+  where a concrete-implementation fact is genuinely required and not derivable
+  abstractly is it **pinned as a compute-unit law** (a `Parameter` in
+  `ComputeUnitSig` each implementation must prove) — a developer guardrail,
+  never the main path. **Abstract first:** if it can be proved abstractly, it
+  must be.
+- **G3 RESOLVED — re-wire the processor to the clocked `Mem`.** The processor's
+  writes go through the `Mem` signature (via the existing `MakeWriteResponder`);
+  `cu_mem` is driven in `CtlApply`; `Mem.ryw` applies. Changes the processor
+  component contract + re-proofs.
+- **Sequencing RESOLVED (CORRECTED 2026-12-16).** G1 does **not** block S5d
+  (`unit_progress` is one-shot; the first transaction is well-configured at
+  every phase entry). Corrected order: S5d-1..3 (crux, oom-guard, carry-through
+  — DONE) → S5d-4 (`unit_progress`, machine-level `well_configured` only)
+  → S5d-5 (mark S5 done) → S6a (G2/G7: per-component representation laws +
+  refined phase-aware `rep_inv` + G3 re-wire) → **S5.5a (reframed G1: detail
+  the "well-configured" state with fine-grained net-level init laws + prove
+  preservation across `cu_step`)** → S6b (net-composition lemma from the
+  component laws) → S6c (`one_step_soundness` + re-proved
+  `inv_preservation`, using the detailed well-configured state).
+- **Guardrail-shape RESOLVED (2026-12-16) — swappable decodes, never concrete
+  encodings.** A compute-unit guardrail `Parameter` must be a **round-trip over
+  swappable decode `Parameter`s**, never named in terms of concrete encoding
+  `Definition`s. The `encode_faithful` guardrail therefore has two conjuncts,
+  both "the word the processor emits, read back by the reader's decode, gives
+  the right content": the **node** conjunct round-trips over
+  `MemoryReaderSig.decode` (a `Parameter`); the **rewire** conjunct round-trips
+  over a **new port-field decode `Parameter`** (`PfDecode.decode : D -> option
+  (port_field P)`, added to the reader seam, mirroring `decode`) — **not** the
+  concrete `pack_pf_main` / `pack_pf_aux` `Definition`s. *Why:* the bit-layout
+  is an implementation detail that may change; naming it would force the
+  guardrail statement to be re-stated on every re-encoding. Over the swappable
+  decode the statement is stable (only the implementation re-proves it), and it
+  asks for exactly what soundness needs (written words decode to the reduced
+  net's contents) without pinning the bit layout. User guidance (verbatim):
+  *"We must not pin concrete encoding-decoding. It may be changed. But we can
+  request particular properties that are necessary to prove declared compute
+  unit properties."*
+
+- **AgentSizeSig wiring (G7 prerequisite, 2026-12-21).** `AgentSizeSig` is
+  **not** fully wired: it is pinned on `ComputeUnitSig` but the controller
+  hardcodes the size-1 oracle (`AgentSizeOne.size tt`) in `alloc_size` /
+  `free_target`; the concrete oracles (`AgentSizeOne`, `AgentSizeImpl`) are to
+  be **removed** for fully-abstract guardrails. The oracle + a tag function
+  (`agent_tag : A -> agent_size.agent_type`, Option 2) are threaded through the
+  stack, and the **processor** (which has the full RHS) is the component that
+  queries the oracle for each RHS agent's size. User guidance (verbatim):
+   *"I'm confused. Why you say about TWO RHS agents? LHS is an exactly two
+   agents: active pair. RHS is an abitrary net that preserve some laws
+   (interface preservation, etc). ReductionResultProcessor gets full reduction
+   result (rule RHS) and handles it. So This component has all necessary
+   information to manage allocations (it has RHS and can request sizi of each
+   agent in RHS via AgentSizeSig). Isn't it? What else required for correct
+   allocations handling? One you may need is an upper buond of total RHS size
+   to predict maximal nuber of cicles to write reduction result. It must be
+   derivable from reductions rules set."*
+
+#### S6a — Alloc/free generalization (issue #76, G7 prerequisite)
+The alloc/free protocol is hardcoded to **two uniform allocs** (requester aux
+state `Waiting1 n | Waiting2 (a1,n) | Ready (a1,n)`, progress `0→1→2`; spine
+`CtlAlloc1→CtlAlloc2` / `CtlFree1→CtlFree2`). Sound only under the size-1
+oracle. The **RHS is an arbitrary net** (variable agent count, per-agent
+sizes), so the protocol must allocate **one block per RHS agent** (each sized
+by `AgentSizeSig`) and free one block per LHS agent.
+
+**Design.** The alloc requester aux state carries the **list of per-agent
+sizes** (from the rule's `ru_rhs` labels via `agent_tag` + `agent_size.size`)
+and the **list of allocated bases**: `Allocating of list nat * list nat |
+AllocDone of list nat`; `req` pops the next size, `consume` appends the base
+on `AOk`, done when the size list is empty. Free is analogous. Phase enum:
+`CtlAlloc1|CtlAlloc2`→`CtlAlloc`, `CtlFree1|CtlFree2`→`CtlFree` (the per-agent
+index lives in the protocol aux state). `ctl_next_phase`/`cu_drive`/`cu_step`
+loop the protocol per agent (reset + advance on a completed run; exit when the
+size list is exhausted). `alloc_size`/`free_target` become per-index oracle
+sizing (size list built at `init_*_proto` from the rule). `well_configured`
+alloc/free entry conjuncts reworked for the loop.
+
+**Atomic subtasks** (green build at the A10 gate; A1–A8 keep the *machine*
+compiling, the ~600 proof references are reworked in A9/A10):
+- **A1** generalize the alloc requester aux state (`reducer_rq_aux`) + `req`/`consume`/`progress`.
+- **A2** generalize the free requester aux state + `req`/`consume`/`progress`.
+- **A3** phase enum: `CtlAlloc1|CtlAlloc2`→`CtlAlloc`, `CtlFree1|CtlFree2`→`CtlFree`.
+- **A4** rework `ctl_next_phase` (loop per agent).
+- **A5** rework `cu_drive` (one protocol run per agent).
+- **A6** rework `cu_step` (init + reset the protocol state per agent).
+- **A7** rework `alloc_size`/`free_target` (per-index oracle sizing; size list from the rule).
+- **A8** rework `well_configured` (alloc/free entry conjuncts).
+- **A9** re-prove `unit_progress` (per-phase progress lemmas for the loop).
+- **A10** re-prove `inv_preservation` (per-phase invariant lemmas for the loop).
+
+#### Proof Plan — `alloc_traj_ready_quiescent` (issue #76, A1/A9)
+
+**Final statement** (updated with the missing alloc-port premise):
+```coq
+Lemma alloc_traj_ready_quiescent (ast0 : Inf.Ctrl.PA.state) (A0 : Alloc.t) (n : nat) :
+  n > 1 ->
+  Alloc.in_flight_free A0 = false ->
+  Alloc.in_flight_alloc A0 = false ->
+  Inf.pa_is_allocdone (fst (Inf.alloc_traj ast0 A0 n)) = true ->
+  (forall k, k < n -> Inf.pa_is_allocdone (fst (Inf.alloc_traj ast0 A0 k)) = false) ->
+  Alloc.in_flight_alloc (snd (Inf.alloc_traj ast0 A0 n)) = false.
 ```
-G0-defs (1-3) ──────────────────────────────────────────────────────────────┐
-G1: bridge_ep_r1 (5), rename_reduce (6) ───────────────────────────────────┤
-G2: sc_wl_partition (4), bridge_r1_nc (7), bridge_r2_nc (8), bridge_r2_x (9) ──┤
-G3: sc_wl_A (10), sc_wl_B (11) ────────────────────────────────────────────┤
-G3: sc_wl_block (12) ──────────────────────────────────────────────────────┘
-```
 
-**Independent groups (for parallel workers):**
-- Wave 1 (parallel): #4, #5, #6, #7, #8, #9 (all independent given G0-defs)
-- Wave 2 (parallel): #10, #11
-- Wave 3 (serial): #12
+**Key findings (4-analyst synthesis):**
+- Statement is TRUE; the missing `in_flight_alloc A0 = false` premise is a
+  precision fix (Analyst 2: no counterexample; Analyst 3: counter-scenario
+  without the premise).
+- The stuck subgoal (`in_flight_alloc A_n1 = false` in CheckReady/`Allocating
+  (k, nil)`) is provable by **mirroring the Done-case sibling** (lines
+  1630–1683): pin the predecessor at step `n-2` to phase `Done`, extract
+  `Hreq`/`Hout`/`Hfree_n2`, derive `in_flight_alloc A_n2 = true` by
+  contraposed `quiescent_no_response`, then `in_flight_alloc A_n1 = false`
+  by conjunct 3 of `in_flight_alloc_consistent` (Analyst 1).
+- `Rq.step` never yields `Allocating (k, nil)` — only `Rq.consume` in a
+  `Done` step produces it (Analyst 1, key structural fact).
+- The `sizes = sz :: _` subcase is a contradiction: `Rq.step` is identity on
+  non-nil lists, so `pa_is_allocdone = false`, contradicting `Hauxn`.
+- Stale doc comment (said `pa_is_ready`, should say `pa_is_allocdone`) —
+  FIXED.
+- Stale `Done`-branch destruct (3 constructors vs actual 2) — needs fix.
 
-**Revision 2 (2026-12-23, post-`bridge_ep_r1`):**
-- **#5 `bridge_ep_r1` DONE** (commit `cf076f0`). NOT a direct mirror of
-  `bridge_ep`: the wire / no-connection case for `a b` ports needs
-  `a <= sc_M1 /\ b <= sc_M1` (added as a premise). Unlike `c d` (which survive
-  the r1 splice and are fixed by `cm_fixes_cd`), `a b` are removed by it, so
-  they are not automatically in the `comm_map` identity block. Helper
-  `handoff_in_rhs` added (the `In` premise `cm_fresh1` needs).
-  **Open:** the (B)-side call sites (#8, #9) must establish `a <= sc_M1 /\
-  b <= sc_M1` (or show the `a b` wire/no-connection case is unreachable there).
-- **#6 `rename_reduce` refined:** `wl1_ends_in_N` shows wl1 endpoints are either
-  *ports of N* or *fresh handoff targets of r1*. The port-of-N case closes via
-  `bridge_ep`; the fresh-handoff case needs a companion (the endpoint is
-  `fresh_id A N i`, and `comm_map` sends it to `fresh_id A sc_N2 i` via
-  `cm_fresh1` — but `rw2e`/`rw2'e` fix it, so the goal is
-  `canon_rename (fresh_id A N i, p) = (fresh_id A N i, p)` which is FALSE; the
-  correct target is the sc_N2-fresh port). Re-derive the exact per-endpoint
-  statement before proving.
-- **Worker dispatch (Wave 1):** 4 parallel worktree workers, one per G2 lemma
-  (#4 `sc_wl_partition`, #7 `bridge_r1_nc`, #8 `bridge_r2_nc`, #9
-  `bridge_r2_x`). #6 `rename_reduce` is done by the parent in parallel (it is
-  G1, not G2, and is the prerequisite for #10 `sc_wl_A`).
+**Per-branch strategy:**
+| Branch | Strategy |
+|--------|----------|
+| CheckReady / `Allocating (k, sz :: _)` | Contradiction: `Rq.step` identity ⇒ `pa_is_allocdone = false` ≠ `Hauxn`. |
+| CheckReady / `Allocating (k, nil)` | Mirror Done-case sibling: pin pred to `Done`, window laws. |
+| CheckReady / `AllocDone _` | Contradiction with `Haux_n1`. |
+| Request / Wait | Contradiction: aux unchanged, not `AllocDone`. |
+| Done | Already proved (stale destruct needs 2-ctor fix). |
 
-**Worker dispatch (ACTIVE, 2026-12-23):** 4 `general` subagents launched, each
-in an isolated worktree (built green at `cf076f0`), proving via rocq-mcp:
+**Proof aids:**
+- `Alloc.quiescent_no_response` (contraposed) + `in_flight_alloc_consistent`
+  conjunct 3 = the window-closing pair.
+- `Inf.alloc_traj_S` + `let_pair_eq` + `injection` = trajectory connection.
+- `Alloc.idle_alloc_preserves_quiescence` = quiescence propagation.
+- `Hfree` (free port idle) = from `Inf.in_flight_free_idle_alloc_traj`.
+- The Done-case sibling (lines 1630–1683) is the template.
 
-| Worker | Lemma | Worktree | Session |
-|--------|-------|----------|---------|
-| A | `sc_wl_partition` (#4) | `/tmp/opencode/wt-s15-partition` | `ses_d5c939e07ffefKYi1z2y06khKw` |
-| B | `bridge_r1_nc` (#7) | `/tmp/opencode/wt-s15-r1nc` | `ses_d5c939e06ffe43N9BA3Ryn2DZH` |
-| C | `bridge_r2_nc` (#8) | `/tmp/opencode/wt-s15-r2nc` | `ses_d5c923062ffe1OY7qs1o93CUZ1` |
-| D | `bridge_r2_x` (#9, crux) | `/tmp/opencode/wt-s15-r2x` | `ses_d5c92305fffe1zBXP1NKDfWHPD` |
+### S7 — Finalize the `ComputeUnitSig` guardrails
+**Scope correction (user, verbatim):** "S7 looks strange. … We did not plan
+implememnation of compute unit. At the current step we must create guardrails
+for components developers. So just signatures and proofs of properties."
+- Finalize the `ComputeUnitSig` **signature** (the abstract guardrail
+  contract for component developers): the three core laws
+  (`unit_progress`, `one_step_soundness`, `inv_preservation`) plus the
+  supporting definitions (`rep_inv`, `well_configured`,
+  `completed_reduction`, `global_cycle_bound`, `has_reducible_pair`).
+- Prove the properties tying the signature to `MakeComputeUnit` (the
+  concrete machine satisfies the guardrails).
+- **No concrete `init`, no instance packaging** (deferred to a future
+  implementation task).
+- **Gate:** `dune build` green; the signature + tying proofs check.
 
-Each reports `STATUS / LEMMA / REFINED / PROOF / INSERTED_AT / HELPERS_USED /
-BUILD / NOTES` (C and D also report `HABM1_RESOLUTION`). Parent ingests each
-lemma into the main tree at its designated anchor, then assembles G3.
+### S8 — Build green + docs
+- Full quality gate: `dune build` (zero `Admitted`/`Abort`), `rocqchk` clean,
+  `dune build @doc` (the two pre-existing `Memory.v` warnings are acceptable).
+- Update the module-header docs in `MakeComputeUnit.v` (the `cu_state` /
+  `cu_step` / `ComputeUnitSig` comments that describe the placeholders) and
+  `docs/design.md` (record the D1 / D2 decisions).
+- **Gate:** quality gate green. `Closes #65` as a standalone line in this
+  subtask's commit (the only commit carrying it).
 
-- **#6 `rename_reduce` RE-DERIVATION (parent, pre-dispatch analysis):** the
-  naive statement `map canon_rename cwl1s = map crw2' (filter P_cd wl1)` is
-  **FALSE** for fresh-handoff endpoints. A wl1 endpoint is either a port of N
-  (`wl1_ends_in_N`) or a fresh handoff target `freshen_pr A N pr =
-  (fresh_id A N i, p)`. For the latter, `rw2e`/`rw2'e` both fix it (not a c/d
-  bound port), but `comm_map` sends `fresh_id A N i` to `fresh_id A sc_N2 i`
-  (middle branch, via `cm_fresh1`), so `canon_rename (crw2 l) ≠ crw2' l`.
-  **Consequence:** `sc_wl_A` should NOT route through a `crw2'`-targeted
-  `rename_reduce`; it goes directly through `bridge_r1_nc` (per-connection:
-  `canon_rename (crw2 l) = l'` where `l'` is the sc_N2 materialization), lifted
-  over the non-crossing connections. The exact `sc_wl_A` decomposition (and
-  whether a corrected `rename_reduce` helper is still wanted) is finalized via
-  rocq-mcp after the workers land (no pyrocq contention while they run).
-
-**Revision 3 (2026-12-23, FINAL DECISION — `sc_wl_block` left admitted,
-tracked by #93):** All 4 parallel workers failed (A silent, B token-limit, C
-admitted its lemma, D BLOCKED with a detailed report). The parent took over and
-cracked the setup for the partition-disjointness fact (extracted the two r1
-connections + their crossing/materialization facts), but the crux in BOTH the
-partition-disjointness and the crossing-bridge (`bridge_r2_x`) reduces to the
-same **walk-level cross-resolution commutation** that does not yet exist in the
-file:
-  (1) *Partition disjointness:* two r1 connections materializing the *same*
-      link in `sc_N2` must have the *same* `N`-crossing status. The step
-      relating the `sc_N2` wire-resolution to the `N` wire-resolution is a
-      major lemma (not yet confirmed true — if false, the connection-level
-      partition is the wrong decomposition).
-  (2) *Crossing bridge:* the `sc_N1` r2-resolution of an r1-jumped port
-      equals (up to `canon_rename`) the `sc_N2` r1-resolution of the r1
-      partner. `r2_partner_resolves` (S14) is N-resolution-only and does not
-      lift to the `sc_N1`/`sc_N2` resolutions (Worker D's report: the r2-walk
-      terminates at an r1-wire-bound but not r2-wire-bound N-terminal, leaving
-      no r2-wire-bound port to feed it).
-
-Per task guidance, `sc_wl_block` is **left `Admitted`** (flagged with a
-`KNOWN GAP` comment in `Commutation.v`) and tracked by **issue #93**. The
-lambda-calculus INet roundtrip is the intended source of concrete-net insight
-for discharging it. **Deferred to a follow-up** (not this subtask): the dead
-code removal below (`sc_wl_char` + `comb_*` web + `cwl_comb` block) — the build
-is green with it in place, and the roundtrip is the priority. `sc_far_endpoint_sym`
-stays (it is a proven lemma the (B)-side bridges would use once #93 lands).
-
-**Key risks:**
-- OQ-1: Partition at connection level (not link level) to avoid lifting subtlety.
-- OQ-2: `bridge_r2_x` is the crux (crossing case); prime Phase-3 escalation candidate.
-- OQ-3: Dedup multiplicity — connection-level partition handles it.
-- OQ-4: `sc_far_endpoint_sym` (910 lines) is needed for (B); keep if used, delete otherwise.
-
-**Dead code to remove (same subtask):**
-- `sc_wl_char` (:9115) + helper band (:5993–6250)
-- `comb_*` web (:970–9114, ~216 items, ~8k lines)
-- `cwl_comb` block (:11121–11157)
-- `sc_far_endpoint_sym` — decide at integration (keep if (B) uses it)
-
-**Rejected alternatives:**
-- `cwl_comb` common-target strategy: refuted by `probe-wire-bridge.md` (hand-off terminals).
-- Link-level partition: lifting subtlety (two connections can materialize the same link with different crossing status).
-
----
-
-## Design Notes (discovered during planning)
-
-### Option B vs. Option C
-
-- **Option B (this task):** the interface exposes an *opaque* `Block` type + the
-  splice decomposition + 5 basic locality axioms. `MakeMath` derives the
-  high-level facts by a block-permutation argument. The interface stays
-  representation-independent (no lists/nats).
-- **Option C (end goal):** the interface exposes the full splice mechanics (the
-  rewire operation + the commutation renaming + the net's agent/link structure)
-  and `MakeMath` *constructs* the iso explicitly. Stronger, but a richer / less
-  abstract interface. Option B is the stepping stone; the `Block` abstraction
-  is the seam where Option C would refine it into the concrete mechanics.
-
-### The wire-partner congruence is the single missing basic fact
-
-The commutation's wire block (`sc_wl_block`) is the only live gap. It reduces to
-the wire-partner congruence ("resolution is a congruence on the wire
-equivalence relation"), which is a genuine property of the rule/wire structure
-(provable from the `t_chain` machinery + one helper). This is the fact that
-Option B elevates to an interface axiom and Phase 4 proves concretely.
-
-### Dead code to remove
-
-`r2_partner_resolves` (becomes LIVE in S14 — it is the wire-partner
-congruence), `sc_wl_char` (dead, superseded strategy — remove in S15),
-`sc_far_endpoint_sym` (check usage — remove if dead in S15), the `cwl_comb`
-block (dead — remove in S15).
-
-### S8 two-staged split (user guidance, 2026-12-23)
-
-> [USER GUIDANCE]: "Try two staged splitting. First stage: in-file code
-> reorganization. Reorganize code such that it will bw logically grouped and
-> prepared for splitting into several parts. It may be done in several steps:
-> code moving and isgnatures ajuxtment, grouping into sections/modules. Each
-> time you can check that hothing broken. Second stage: splitting into files."
-
-**Why the one-shot 6-file split failed (root cause):** `Commutation.v` is one
-giant `Section Commutation` whose preamble declares the context variables
-*parenthesized* — `Variable (A : Type) (Ar : A -> nat) (N : Net A) (a b c d :
-nat) (r1 r2 : Rule A).` — so they are **explicit** section arguments (this is
-by design: `ListNet.v` supplies all of them explicitly when it calls
-`step_commuting`). Within the single Section that is fine (the variables are in
-scope by name). But once a lemma is closed into a *separate* file's Section,
-its explicit section arguments must be **supplied at every cross-file call
-site**; making them implicit instead leaves the *propositional* hypotheses
-(`Hwf`, `Hap_ab`, …) as dangling metavariables. Hence a byte-identical split is
-impossible — the split requires signature/call-site adjustment, which is exactly
-what the two-staged approach schedules: do the adjustment **in-file** (where the
-section scope is intact and every step is build-checkable), *then* split.
-
-**The five logical clusters** (already in order in the file): Agent (204–941),
-Link (942–3191), Crux (3192–4017), Resolve (4018–9868), Assemble (9869–11184).
-Dependency DAG: Agent ← Link ← Crux ← Resolve ← Assemble (each later cluster
-uses earlier clusters' lemmas).
+## Commit format
+- Subtasks: `feat(65-S<n>): …`; fixes: `fix(65): …`.
+- `Closes #65` as a standalone line in **exactly one** commit (S8's).
+- Merge to `dev` is fast-forward (no merge commits).

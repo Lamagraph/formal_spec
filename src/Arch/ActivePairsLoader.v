@@ -452,7 +452,7 @@ Module Type LoaderSig (clk : ClockCfg) (cfg : LoaderParams) (rd : MemoryReaderSi
       -> out (step s) <> None]). Equivalently (by [in_flight_consistent]), the
       [in_flight] window, once cleared, stays cleared. This is the form the
       Prepare-phase progress argument uses: the controller's
-      [CtlPrepare -> CtlAlloc1] transition is gated on [out (Loader.step
+      [CtlPrepare -> CtlAlloc] transition is gated on [out (Loader.step
       (cu_load st))], so the first step at which [out] becomes populated is
       the step at which the transition fires, and it cannot fire earlier. *)
   Parameter out_sticky : forall (s : state),
