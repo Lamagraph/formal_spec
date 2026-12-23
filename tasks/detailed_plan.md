@@ -169,7 +169,7 @@ in #76).
 
 ---
 
-## S6: Remove `LtlCu.v` (LTL utilization, part 1)
+## S6: Remove `LtlCu.v` (LTL utilization, part 1) [done] `1d571e3`
 
 **Code:** Delete `src/Arch/LtlCu.v` (the `MakeLtlCu` functor + the LTL
 rephrasings `ltl_inv_preservation` / `ltl_unit_progress` / `ltl_alloc12_range`
@@ -190,14 +190,54 @@ deferred / not in the tree). No dune manifest change (dune auto-discovers).
   required in the tree.
 - `dune build` green; 0 admits; `grep -rn LtlCu src/` returns nothing.
 
+## S7: Deduplicate the iteration helpers + factor the `completed_reduction` block
+
+**Code:** In `src/Arch/MakeComputeUnit.v`:
+1. Eliminate the ~50 redundant local `assert (iter_S : …) { … }` /
+   `assert (iter_comm : …) { … }` / `assert (iter_add : …) { … }` blocks that
+   re-prove `Inf.iter_S`/`Inf.iter_comm` (already proven in `Infra.v:5493/5502`,
+   aliased at the top of the module, :121–124). Replace each use of the local
+   `iter_S`/`iter_comm`/`iter_add` with the top-level `Inf.iter_S`/`Inf.iter_comm`
+   (or the module-level aliases).
+2. Factor the ~27 repeated `unfold completed_reduction` + two-conjunct-split +
+   `discriminate` blocks into a small helper tactic (e.g. `cr_split`) and use it
+   at each site.
+**Tests:** none — pure refactoring (the build is the gate; every touched proof
+must still go through unchanged in content).
+**Docs:** update any doc comment that references the local re-asserts; note the
+dedup in the module header.
+**Spec:**
+- The local `assert` blocks shadow the top-level `Inf.iter_S`/`Inf.iter_comm`
+  lemmas and re-prove them; eliminating them saves ~150–200 lines.
+- The repeated `completed_reduction` blocks become one helper tactic.
+- `dune build` green; 0 admits; no proof content changes (the dedup must not
+  alter what is proved).
+
+## S8: LTL prototype — estimate the pros of the temporal machinery
+
+**Code:** A **prototype experiment** (a clearly-marked scratch module, e.g.
+`src/Arch/LtlPrototype.v`, or a marked section) that takes ONE existing proof
+(pick the best candidate — `ctl_alloc12_range` or a `unit_progress_Ctl*`
+lemma), (a) applies the S7 dedup, (b) re-states it in LTL form, (c) proves it
+with the `ltl_auto`/`ctl_auto` cascade + the dedup. Measure the code size
+(native vs prototype) and readability.
+**Tests:** the prototype must compile (the LTL-rephrased + automated proof goes
+through).
+**Docs:** a short report (on the task issue) comparing native vs prototype:
+line count, proof structure, maintenance burden — estimating whether the LTL
+machinery is worth adopting.
+**Spec:**
+- This is a **measurement**, not a commitment: it estimates the pros of LTL
+  utilization so the user can decide whether to adopt it.
+- The prototype is disposable (kept as a reference or discarded after the
+  report); it is NOT part of the delivered spec.
+- Report the findings; the user decides the next step.
+
 ## Deferred (detail before execution)
 
 - **Single composition point** — make `MakeComputeUnit` the single, readable
   top-to-bottom composition point; clarify the `MakeComputeUnit` / `Infra` /
-  `MakeController` relationship. *(larger; detail after S6)*
+  `MakeController` relationship. *(larger; detail after S8)*
 - **File splitting** — split the monolithic `Infra.v` (≈9927 lines) and
   `MakeComputeUnit.v` (≈6516 lines) into one-concern-per-module files. *(larger;
-  detail after S6)*
-- **LTL utilization (part 2)** — where the LTL/CTL/CTL* automation genuinely
-  simplifies/automates an existing proof (not rephrases it), apply it. *(detail
-  after S6)*
+  detail after S8)*
