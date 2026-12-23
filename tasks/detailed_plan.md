@@ -313,7 +313,7 @@ from its own `Core.MakeCore` instantiation). `Infra.v` unchanged (deleted in S18
 **Tests:** none — pure extraction.
 **Spec:** self-contained functor; lemmas verbatim; `dune build` green; 0 admits.
 
-## S12: Extract `MakeInfraFree` (C3, verbatim)
+## S12: Extract `MakeInfraFree` (C3, verbatim) [done] `da74cad`
 
 **Code:** New file `src/Arch/InfraFree.v` — sub-functor `MakeInfraFree` holding
 C3 (FREE: `free_traj`, `free_traj_S`, `PF_PQ_S`, `pf_*`), moved verbatim.
