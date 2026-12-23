@@ -502,11 +502,9 @@ composite's trajectory *by construction* via the `reg_en` phase-enable gating �
 trivial definitional equalities). Only `inv_preservation` **survives**
 (re-expressed as an `Always` law over the composite trace).
 
-**Ordering:** `S21 → S22 → {S23, S24, S25, S26, S27} → S28 → S29 → S30`.
-S21–S22 are the shared foundations (parallelizable with nothing); S23–S27 are
-independent signature conversions (parallelizable); S28 is the separate
-behavioral change; S29 (connector) depends on all signatures; S30 (global law)
-depends on the connector. **Critical path:** `S21 → S22 → S29 → S30`.
+**Ordering:** `S21 → S22 → S22b → S31 → S32 → S33 → S34 → S35 → S29 → S30`;
+S27 and S28 are independent (any time after S22b). **Critical path:**
+`S21 → S22 → S22b → S31 → S29 → S30`.
 
 ## S21: Gated-trajectory foundations in `Rtl`/`Util` [done] `825f1ed`
 
@@ -524,7 +522,7 @@ that let a `reg_en`-gated waveform be reasoned about as an `iter` trajectory:
 **Spec:** `dune build` green; 0 admits; every new lemma proved by induction on
 the cycle count only (no component content).
 
-## S22: The folded-law pattern in one signature (pilot: `ReducerSig`)
+## S22: The folded-law pattern in one signature (pilot: `ReducerSig`) [done] `d18f309`
 
 **Code:** In `src/Arch/Reducer.v`, add to `ReducerSig` (keeping the existing
 `step`/`done`/`cycle_bound`/`progress` Parameters):
@@ -543,6 +541,24 @@ the cycle count only (no component content).
 (c) `LtlTac` recognizer fires on the folded shape (verified in a throwaway
 `Check`/self-test line, then removed). `dune build` green; 0 admits.
 
+## S22b: Domain tactics layered on `LtlTac`
+
+**Code:** In `src/Arch/LtlTac.v`, add the small set of **content-equipped
+domain tactics** the phase-law replacements (S23–S27) need — each a thin
+combinator over existing `Ltl` lemmas, never a re-proof:
+- `ltl_enable`: phase-enable gating — from a `reg_en` state waveform and an
+  enable held `true` on `[0, k)`, rewrite the state at `k` via
+  `reg_en_all_true` (S21) to the ungated trajectory.
+- `ltl_sticky`: monotone/sticky predicate propagation — from `P` at cycle `k`
+  and a step-preservation hypothesis, extend `P` to all later cycles (the
+  `done_sticky` / `out_sticky` pattern).
+- `ltl_first`: first-hit pinning — from `BEven` + `BAlways` of `~P` before the
+  witness, pin the witness as the first `P` cycle (the `first_true` /
+  first-Done pattern in `InfraProgress`).
+**Tests:** extend `LtlTacSelfTest.v` with one self-test per tactic.
+**Spec:** `dune build` green; 0 admits; each tactic is a combinator over
+`Ltl`/`LtlTac` lemmas only (no duplicated `iter` bookkeeping).
+
 ## S23: Sig/clock conversion — `LoaderSig` + `MemoryReaderSig` (seam)
 
 **Code:** As S22, for `MemoryReaderSig` (add the `clk : ClockCfg` param first —
@@ -552,7 +568,8 @@ waveform + folded `LeadsTo` law). No concrete implementation exists in-tree,
 so no implementation proofs to update.
 **Tests:** none.
 **Spec:** `dune build` green; 0 admits; all instantiations of
-`MemoryReaderSig`/`LoaderSig` updated for the new `clk` param.
+`MemoryReaderSig`/`LoaderSig` updated for the new `clk` param; no unfolded
+`get_progress` remains.
 
 ## S24: Sig/clock conversion — `ReductionResultProcessorSig` + `MemoryWriterSig` (seam)
 
@@ -561,7 +578,7 @@ through `ReductionResultProcessorSig`) and
 `ReductionResultProcessorSig` (`state`/`init`/`step`/`done`/`cycle_bound`/
 `progress` → waveform + folded `LeadsTo` law).
 **Tests:** none.
-**Spec:** `dune build` green; 0 admits.
+**Spec:** `dune build` green; 0 admits; no unfolded `apply_to_free1` remains.
 
 ## S25: Sig/clock conversion — `AllocatorSig`
 
@@ -571,7 +588,8 @@ completion within `cycle_bound`). Read `Allocator.v` first to pick the exact
 request/response predicates (the folded law's `φ`/`ψ` must match what
 `InfraProgress`/`InfraAlloc`/`InfraFree` currently prove via `pprogress`).
 **Tests:** none.
-**Spec:** `dune build` green; 0 admits.
+**Spec:** `dune build` green; 0 admits; no unfolded `*_progress` remains in
+`InfraProgress`.
 
 ## S26: Sig/clock conversion — `ActivePairsStorageSig`
 
@@ -579,13 +597,15 @@ request/response predicates (the folded law's `φ`/`ψ` must match what
 `cycle_bound`/`progress` → waveform + folded `LeadsTo` law for the save
 window).
 **Tests:** none.
-**Spec:** `dune build` green; 0 admits.
+**Spec:** `dune build` green; 0 admits; no unfolded `save_progress` remains.
 
 ## S27: Sig/clock conversion — `MemSig`
 
 **Code:** As S22, for `MemSig`: waveform over `t` + folded `LeadsTo` law for
 the memory port. **Hard constraint preserved:** `Mem` stays an abstract
 `MemSig` param everywhere; no compute-unit ↔ `Mem` dependency is introduced.
+**Phase-law replacement:** none — `Mem` has no phase lemma of its own; its
+folded law feeds the S23/S24 seam conversions.
 **Tests:** none.
 **Spec:** `dune build` green; 0 admits; `grep` confirms no new `Mem`
 instantiation in the compute-unit layer.
@@ -605,19 +625,77 @@ arguments (`pa_aux_sizes_one`, `alloc_size = 1`) to the `RhsShape` lookup.
 **Spec:** **behavioral change** — flagged in the commit message; `dune build`
 green; 0 admits; `AgentSize` oracle no longer consulted for alloc sizes.
 
+## S31: `ChannelSig` + generic `MakeChannel`
+
+**Code:** New file `src/Arch/ChannelSig.v` (name it `ChannelSig.v` — distinct
+from the unused bit-serial `Channel.v`):
+- `Module Type ChannelSig (clk : ClockCfg) (p : ProtocolParams)
+  (Req : RequesterSig p) (Resp : ResponderSig p)`: `state` (paired
+  `Req.t * Resp.t`), `init`, `step`, `out`, `cycle_bound`, `sig_state`
+  (via `unfold`, S22 pattern), `progress_sig` (folded `LeadsTo`: request
+  presented at cycle 0 → response within `cycle_bound`), `correct`
+  (response matches request).
+- `Module MakeChannel (clk) (p) (Req) (Resp) : ChannelSig clk p Req Resp`:
+  `state := Req.t * Resp.t`;
+  `step (rq, rs) := (Req.step rq, Resp.step rs (Req.req rq))`;
+  `progress_sig` / `correct` proved **once**, from the generic
+  `PQ` / `pprogress` / `pcorrect` in `Protocol.v`. No migration, no behavior
+  change: the controller is untouched.
+**Tests:** none — the build is the gate.
+**Spec:** `dune build` green; 0 admits; `MakeChannel`'s proofs use only
+`Protocol.v`'s generic machinery (no per-channel clones); respects locked
+decision 2 (channels are instantiated in the connector; the signature is
+abstract, no circularity).
+
+## S32: Migrate the Get channel (PG → `MakeChannel`)
+
+**Code:** Instantiate `MakeChannel` for the Get protocol in the connector;
+re-prove `get_progress` (InfraGet) in folded form over the composite `sig`
+trace from the channel `progress_sig` via the S22b domain tactics; delete the
+PG specialization and `get_bridge` (and their call sites).
+**Tests:** none — the build is the gate.
+**Spec:** `dune build` green; 0 admits; no `get_bridge` / PG specialization
+remains; folded `get_progress` proved via `ltl_*` tactics.
+
+## S33: Migrate the Alloc channel (PA → `MakeChannel`)
+
+**Code:** As S32, for the Alloc protocol: `MakeChannel` instance;
+re-prove `alloc1_progress` / `alloc2_progress` (InfraProgress) folded;
+delete the PA specialization and `alloc_bridge`.
+**Tests:** none — the build is the gate.
+**Spec:** `dune build` green; 0 admits; no `alloc_bridge` / PA specialization
+remains.
+
+## S34: Migrate the Save channel (PS → `MakeChannel`)
+
+**Code:** As S32, for the Save protocol: `MakeChannel` instance;
+re-prove `save_progress` (InfraStayProg) folded; delete the PS specialization
+and `save_bridge`.
+**Tests:** none — the build is the gate.
+**Spec:** `dune build` green; 0 admits; no `save_bridge` / PS specialization
+remains.
+
+## S35: Migrate the Free channel (PF → `MakeChannel`)
+
+**Code:** As S32, for the Free protocol: `MakeChannel` instance;
+re-prove `free1_progress` / `free2_progress` (InfraProgress) folded; delete
+the PF specialization and `free1_bridge` / `free2_bridge`.
+**Tests:** none — the build is the gate.
+**Spec:** `dune build` green; 0 admits; no `free*_bridge` / PF specialization
+remains.
+
 ## S29: The connector — single wiring point, controller + protocols kept
 
 **Code:** Rework `Core.v`/`ComputeUnitProto.v` (the connector) into the single
-documented composition point: phase → `reg_en` enables for each part,
-outputs → completion inputs, data-flow edges (loader → prepare → alloc →
-reduce → apply → free → save). Controller FSM + PG/PA/PS/PF protocol FSMs
-**stay here** (decision 2 — no extraction). The part trajectories become the
-composite trajectory **by construction** (definitional equalities via
-`reg_en` gating, S21): delete the 8 bridge lemmas from `InfraBridge.v`
-(`get_bridge`/`alloc_bridge`/`free1_bridge`/`free2_bridge`/`save_bridge`/
-`prepare_bridge`/`reduce_bridge`/`apply_bridge`) and their call sites in
-`InfraProgress`/`CU*`; `inv_preservation` survives, re-expressed as an
-`Always` law over the composite trace.
+documented composition point: instantiate the 4 `MakeChannel` channels
+(S32–S35) + phase → `reg_en` enables for each part, outputs → completion
+inputs, data-flow edges (loader → prepare → alloc → reduce → apply → free →
+save). Controller FSM + protocol FSMs **stay here** as `MakeChannel`
+instances (decision 2 — no extraction). The remaining bridges
+(`prepare_bridge`/`reduce_bridge`/`apply_bridge`) are replaced by the
+connector's wiring (trajectories by construction via `reg_en` gating, S21);
+`inv_preservation` survives, re-expressed as an `Always` law over the
+composite trace.
 **Tests:** none — the build is the gate (every deleted bridge's call sites
 must be replaced by the definitional equality, not by a new proof).
 **Spec:** `dune build` green; 0 admits; `grep` confirms no `*_bridge` lemmas
@@ -630,11 +708,11 @@ in folded form:
 `LeadsTo (global_cycle_bound s) (fun k => phase k = CtlGet)
   (fun k => phase k = CtlIdle)`
 over the composite trace, and prove it as a `LeadsTo_trans` chain over the
-local folded laws (S22–S27, connector enables from S29) — each link discharged
-by `ltl_leadsto`/`ltl_balways`/`ltl_beven` (or a small content-equipped domain
-tactic layered on `LtlTac` for the enable-gating step). Retire the unfolded
-`unit_progress` assembly as the primary form (keep it only if it remains the
-source of the local laws' bounds).
+local folded laws (channel `progress_sig` from S31–S35, part `progress_sig`
+from S22–S27, connector enables from S29) — each link discharged by
+`ltl_leadsto`/`ltl_balways`/`ltl_beven` and the S22b domain tactics. Retire
+the unfolded `unit_progress` assembly as the primary form (keep it only if it
+remains the source of the local laws' bounds).
 **Tests:** none — the build is the gate.
 **Spec:** acceptance criterion from the phase header: global law in folded
 temporal form, proved by `LeadsTo_trans` over local laws with `LtlTac` firing;

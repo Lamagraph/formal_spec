@@ -148,7 +148,10 @@
  *    [ltl_always] (D9).
  *)
 
+Require Import Stdlib.Arith.PeanoNat.
 Require Import LamaGraph.Arch.Ltl.
+Require Import LamaGraph.Arch.Rtl.
+Require Import LamaGraph.Arch.Util.
 Require Import Stdlib.micromega.Lia.
 
  (**************************************************************************)
@@ -365,3 +368,95 @@ Require Import Stdlib.micromega.Lia.
    | (cbn; eauto with ltl_db)
    | (eauto with ltl_db)
    ].
+
+ (**************************************************************************)
+ (** ** Domain tactics (issue #92, S22b) *)
+
+ (** The **content-equipped domain tactics** layered on [LtlTac] for the
+     phase-law replacements (S32–S35): thin combinators over [Ltl] / [Rtl]
+     lemmas, never re-proofs. Each carries one piece of *content* the
+     skeleton tactics deliberately leave to the caller (the enable fact, the
+     preservation hypothesis, the witness) and fails with a message when
+     that content is absent. *)
+
+ (** [sticky_iter]: a predicate holding at cycle [k] on the [iter] trajectory
+     and preserved by one [step] holds at every later cycle [k + n]. The
+     [done_sticky] / [out_sticky] pattern, proved once by induction on [n]. *)
+ Lemma sticky_iter (A : Type) (step : A -> A) (P : A -> Prop) (s : A)
+     (k n : nat) :
+   P (iter step k s) -> (forall x, P x -> P (step x)) ->
+   P (iter step (k + n) s).
+ Proof.
+   intros HP Hpres. induction n as [|n IH].
+   - rewrite Nat.add_0_r. exact HP.
+   - replace (k + S n) with (S (k + n)) by lia.
+     rewrite (iter_S _ step (k + n) s).
+     rewrite (iter_comm _ step (k + n) s).
+     apply Hpres. exact IH.
+ Qed.
+
+ (** [BEven_first]: from a bounded hit of a boolean predicate, extract the
+     **first** hit (the witness with all earlier cycles [false]). The
+     [first_true] / first-[Done] pattern, proved once by induction on the
+     bound (shifting the predicate when cycle 0 is [false]). *)
+ Lemma BEven_first (n : nat) (P : nat -> bool) :
+   BEven n (fun k => P k = true) ->
+   exists m, m <= n /\ P m = true /\ (forall j, j < m -> P j = false).
+ Proof.
+   revert P. induction n as [|n IH]; intros P H; unfold BEven in H.
+   - destruct H as [k [Hk HP]]. assert (k = 0) by lia. subst k.
+     exists 0. split; [lia|]. split; [exact HP|]. intros j Hj. lia.
+   - destruct (P 0) eqn:HP0.
+     + exists 0. split; [lia|]. split; [exact HP0|]. intros j Hj. lia.
+     + assert (Hshift : BEven n (fun j => P (S j) = true)).
+       { destruct H as [k [Hk HP]]. destruct k as [|k'];
+         [rewrite HP0 in HP; discriminate|].
+         exists k'. split; [lia|]. exact HP. }
+       destruct (IH (fun j => P (S j)) Hshift) as [m [Hm [HPm Hfirst]]].
+       exists (S m). split; [lia|]. split; [exact HPm|].
+       intros j Hj. destruct j as [|j']; [exact HP0|]. apply Hfirst. lia.
+ Qed.
+
+ (** [ltl_enable] — phase-enable gating. Recognition: a [reg_en _ _ _ (S k)]
+     in the goal. Skeleton: [rewrite reg_en_spec], then discharge the enable
+     from a context hypothesis [en k = true] (take: the input [s k]) or
+     [en k = false] (hold: the previous value). Fails when no enable fact
+     is in context — the caller supplies it (the connector's enable lemma). *)
+ Ltac ltl_enable :=
+   match goal with
+   | |- context [@reg_en ?A0 ?a0 ?en ?s (S ?k)] =>
+       rewrite reg_en_spec;
+       match goal with
+       | H : en k = true |- _ => rewrite H
+       | H : en k = false |- _ => rewrite H
+       | _ => fail 1 "ltl_enable: no 'en k = true/false' hypothesis in context"
+       end
+   | _ => fail 1 "ltl_enable: goal has no reg_en _ _ _ (S _)"
+   end.
+
+ (** [ltl_sticky] — sticky/monotone propagation on an [iter] trajectory.
+     Recognition: goal [?P (iter ?step ?k1 ?s0)] with a hypothesis
+     [?P (iter ?step ?k0 ?s0)] and [?k0 <= ?k1] in context. Skeleton:
+     [replace k1 with (k0 + (k1 - k0))], then [apply sticky_iter] and
+     [assumption] for the preservation hypothesis. Fails when the start
+     fact or the bound is absent. *)
+ Ltac ltl_sticky :=
+   match goal with
+   | Hk : ?pr (@iter ?A0 ?st ?k0 ?s0), Hkj : ?k0 <= ?k1
+     |- ?pr (@iter ?A0 ?st ?k1 ?s0) =>
+       replace k1 with (k0 + (k1 - k0)) by lia;
+       apply (sticky_iter A0 st pr s0 k0 (k1 - k0) Hk); assumption
+   | _ => fail 1 "ltl_sticky: need Hk : P (iter step k s) and Hkj : k <= j, plus a preservation hypothesis"
+   end.
+
+ (** [ltl_first] — first-hit pinning. Recognition: a [BEven ?n (fun k =>
+     ?P0 k = true)] hypothesis. Destructs it into the first witness
+     [m] with [Hm : m <= n], [Hpm : P0 m = true], and
+     [Hfirst : forall j, j < m -> P0 j = false] via [BEven_first]. Fails
+     when no [BEven] hypothesis is in context. *)
+ Ltac ltl_first :=
+   match goal with
+   | H : BEven ?n0 (fun k => ?P0 k = true) |- _ =>
+       destruct (BEven_first n0 P0 H) as [m [Hm [Hpm Hfirst]]]
+   | _ => fail 1 "ltl_first: no BEven hypothesis in context"
+   end.

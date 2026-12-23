@@ -16,6 +16,7 @@
  *)
 
 Require Import LamaGraph.Arch.Ltl.
+Require Import LamaGraph.Arch.Rtl.
 Require Import LamaGraph.Arch.LtlTac.
 Require Import LamaGraph.Arch.Util.
 Require Import LamaGraph.Arch.Tactics.
@@ -189,6 +190,35 @@ Section LtlTacSelfTest.
     Always (fun k => P (tr k)).
   Proof.
     ltl_auto.
+  Qed.
+
+  (** [ltl_enable] (take): with [en k = true] in context, [reg_en _ _ _ (S k)]
+      rewrites to the input [sig_in k]. *)
+  Lemma t_ltl_enable_take (a0 : t) (en : Rtl.sig bool) (sig_in : Rtl.sig t)
+      (k : nat) (Hen : en k = true) :
+    reg_en a0 en sig_in (S k) = sig_in k.
+  Proof. ltl_enable. reflexivity. Qed.
+
+  (** [ltl_enable] (hold): with [en k = false] in context, [reg_en _ _ _
+      (S k)] rewrites to the previous value. *)
+  Lemma t_ltl_enable_hold (a0 : t) (en : Rtl.sig bool) (sig_in : Rtl.sig t)
+      (k : nat) (Hen : en k = false) :
+    reg_en a0 en sig_in (S k) = reg_en a0 en sig_in k.
+  Proof. ltl_enable. reflexivity. Qed.
+
+  (** [ltl_sticky]: from [Hk : P (iter step k s)] and [Hkj : k <= j],
+      [P (iter step j s)] follows via [sticky_iter] + [Hpres]. *)
+  Lemma t_ltl_sticky (k j : nat) (Hkj : k <= j) (Hk : P (iter step k s)) :
+    P (iter step j s).
+  Proof. ltl_sticky. Qed.
+
+  (** [ltl_first]: a [BEven] hit destructs into the first witness with all
+      earlier cycles [false]. *)
+  Lemma t_ltl_first (B : nat -> bool) (n : nat)
+      (H : BEven n (fun k => B k = true)) :
+    exists m, m <= n /\ B m = true /\ (forall j, j < m -> B j = false).
+  Proof.
+    ltl_first. exists m. split; [exact Hm|]. split; [exact Hpm|]. exact Hfirst.
   Qed.
 
 End LtlTacSelfTest.
