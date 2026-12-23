@@ -234,7 +234,7 @@ Agent.v — pick the former (defs + theory together in HalfSwap.v).
 **Spec:** As S4. Update `Agent.v` (remove the moved defs) and every file that
 `Require`s them (they now come via HalfSwap.v). `dune build` green.
 
-### S8a: In-file reorganization of Commutation.v (Stage 1 — make clusters portable)
+### S8a: In-file reorganization of Commutation.v (Stage 1 — make clusters portable) [done] 3b6cbcf
 
 **Goal:** Reorganize `src/INet/Commutation.v` *in-file* so the code is logically
 grouped into the five clusters and **prepared for splitting** — i.e. each
@@ -297,23 +297,36 @@ resume from the S8a state (clusters already delineated, `Shift.v` already
 extracted). Until then, `Commutation.v` is the single Section file with cluster
 banners.
 
-### S9: Split Rewrite.v + SpliceProps.v + consolidate per-connection duality
+### S9: Navigability for Rewrite.v + split SpliceProps.raw_splice_wf + per-connection consolidation [done] c79ac6a
 
-**Code:** Split `Rewrite.v`'s `Section RawSpliceIso` (:53–2705, culminating in
-`raw_splice_iso_compat` :2699) into `src/INet/RawSpliceIso.v` (agent part
-:62–453 + link part :454–2705); keep the step/iso-compat lemmas
-(`step_iso_compat_l` :2719, `step_star_iso_tail` :2766, `step_star_iso_trans`
-:2796) in `Rewrite.v`. Split `SpliceProps.v`'s `raw_splice_wf` (:40–874) by
-`well_formed` conjunct into `src/INet/SpliceWf.v`. Consolidate the
-per-connection/flattened duality: define `agent_ports_of` (Splice.v:1180) and
-`bound_seg` (Splice.v:4523) in `Agent.v` next to `agent_flat`/`bound_flat`
-(with the flattened forms as `flat_map` of them).
+**REVISED (S8 lesson):** `Rewrite.v`'s `Section RawSpliceIso` (:53–2705) has the
+SAME structure as `Commutation.v`'s Section — `Variables (A : Type) (Ar : A ->
+nat) (Y X : Net A) (H : net_iso ...) (a b : nat) (r : Rule A) (Ha ...) (Hb ...)
+(HwfY ...)` (explicit section variables + propositional hypotheses). So it CANNOT
+be cleanly split into a separate file (same cross-file-context problem as S8b).
+The Section stays in `Rewrite.v`; we add cluster banners for navigability instead.
+
+**Code:**
+1. **Rewrite.v cluster banners.** Delineate the `Section RawSpliceIso` into its
+   logical parts (agent part :62–453, link part :454–2705, culminating in
+   `raw_splice_iso_compat` :2699) with top-level banners (as S8a did for
+   Commutation.v). Keep the step/iso-compat lemmas (`step_iso_compat_l` :2719,
+   `step_star_iso_tail` :2766, `step_star_iso_trans` :2796) in `Rewrite.v`.
+2. **Split `SpliceProps.v`'s `raw_splice_wf`** (:40–874) by `well_formed`
+   conjunct into `src/INet/SpliceWf.v` (a single lemma split by conjunct — no
+   Section-scope issue, so this is a clean move).
+3. **Consolidate the per-connection/flattened duality:** move `agent_ports_of`
+   (now in `RewireValid.v` post-S5) and `bound_seg` (now in `WireSeparation.v`
+   post-S6) into `Agent.v` next to `agent_flat`/`bound_flat`, with the flattened
+   forms as `flat_map` of them. VERIFY layering first (Agent.v is low-level; if
+   the move creates a cycle, skip this item and note it).
+
 **Tests:** none — pure reorganization. Verify the build.
 **Docs:** rocqdoc headers; update `docs/design.md` module layout for the new
 files.
 
-**Spec:** As S4. Update `docs/design.md`'s INet module list to include all the
-new files from S4–S9. `dune build` green.
+**Spec:** `dune build` green. Update `docs/design.md`'s INet module list. One
+commit: `refactor(91-S9): Rewrite.v cluster banners + split SpliceProps.raw_splice_wf + per-connection consolidation`.
 
 ---
 
