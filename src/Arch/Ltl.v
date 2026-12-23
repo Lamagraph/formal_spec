@@ -126,6 +126,15 @@ Open Scope nat_scope.
  Definition LeadsTo (n : nat) (φ ψ : Rtl.sig Prop) : Prop :=
    forall k, φ k -> exists j, k <= j <= k + n /\ ψ j.
 
+  (** [Wait φ ψ k]: the **wait** (weak until, [W]) operator — from cycle [k],
+      either [φ] holds **forever** (at every cycle [i >= k]) or [φ] holds
+      **until** [ψ] (some [j >= k] with [ψ j] and [φ] on [[k, j)]). The weak
+      counterpart of [Until]: [ψ] is allowed to never hold, in which case [φ]
+      must hold forever. The concrete form of coq-cds4ltl's [p W q ≈ □ p ∨ p U
+      q] (see the module header for the reference). *)
+  Definition Wait (φ ψ : Rtl.sig Prop) : Rtl.sig Prop :=
+    fun k => (forall i, k <= i -> φ i) \/ Until φ ψ k.
+
  (**************************************************************************)
  (** ** LTL laws (concrete — discharged by induction / case analysis on [nat]) *)
 
@@ -368,6 +377,14 @@ Open Scope nat_scope.
    - exact Hφk.
  Qed.
 
+  (** [Wait_def]: the definition unfolded — [Wait φ ψ k] is exactly "forever
+      from [k]" or "until [ψ] from [k]". *)
+  Lemma Wait_def (φ ψ : Rtl.sig Prop) (k : nat) :
+    Wait φ ψ k <-> (forall i, k <= i -> φ i) \/ Until φ ψ k.
+  Proof.
+    unfold Wait. reflexivity.
+  Qed.
+
  (**************************************************************************)
  (** ** Notation ([ltl_scope]) *)
 
@@ -415,3 +432,9 @@ Open Scope nat_scope.
  (** [n ◇≤ φ] — [BEven n φ] (bounded liveness: [φ] within [n] cycles). *)
  Notation "n ◇≤ φ" := (BEven n φ)
    (at level 80, format "n ◇≤ φ") : ltl_scope.
+
+  (** [φ 'W' ψ] — [Wait φ ψ] (the wait / weak until; [W] is single-quote
+      escaped because a bare letter is an identifier, not a symbol — mirroring
+      [φ 'U' ψ]). *)
+  Notation "φ 'W' ψ" := (Wait φ ψ)
+    (at level 90, right associativity, format "φ W ψ") : ltl_scope.
