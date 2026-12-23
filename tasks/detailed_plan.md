@@ -304,7 +304,7 @@ original content is deleted only in S18).
   `MakeComputeUnit.v` — a genuine S7 leftover).
 - `dune build` green; 0 admits.
 
-## S11: Extract `MakeInfraGet` (C2, verbatim)
+## S11: Extract `MakeInfraGet` (C2, verbatim) [done] `bf9857f`
 
 **Code:** New file `src/Arch/InfraGet.v` — sub-functor `MakeInfraGet` (same 15
 params) holding C2 (GET: `get_traj`, `get_bridge`, `get_traj_S`, `PQ_S`,
