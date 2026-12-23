@@ -1,44 +1,42 @@
 (**
- * MakeComputeUnit — the composition functor.
+ * MakeComputeUnit — the top-level composition functor.
  *
- * This module defines the **role adapters** — [ResponderSig] adapters (one per
- * 2-port part × driven port: the driven port is exposed, the other port is
- * held idle) and [RequesterSig] adapters (one per requesting part) — and the
- * **protocol instantiations** ([ProtoGet] / [ProtoAlloc] / [ProtoSave] /
- * [ProtoFree]) that wire them into the [Protocol] machinery.
+ * This module is the **single composition point** of the compute unit: the
+ * functor [MakeComputeUnit] takes the six part modules (inhabiting their
+ * Sigs) + the two seams + the two active-pairs components (the active-pairs
+ * allocator + memory) and constructs the composite machine. It does **not**
+ * hold the role adapters or the protocol instantiations — the actual wiring
+ * (the four protocols [ProtoGet] / [ProtoAlloc] / [ProtoSave] / [ProtoFree],
+ * the controller FSM, the composite state [cu_state], and the per-cycle
+ * drivers [cu_drive] / [cu_step]) lives in [MakeController]
+ * ([ComputeUnitProto.v:2844]).
  *
- * **The [resp_valid] choice (D1).** Each [ResponderSig] adapter's
- * [resp_valid] / [correct] take a **snapshot** argument [s0] — the part's
- * state at the **start of the transaction**. On the held-request trajectory
- * from [s0], the response is the pure core's result applied to [s0]. This is
- * provable from [corr_*] + [stable_*] (D1) and is useful in the guardrail
- * proof: [pcorrect] applied to this adapter gives [resp = snd (pure_core s0
- * r)] — exactly the relation the guardrail proof needs. The snapshot is
- * carried in the **joint state** of the protocol (the per-transaction values
- * live there, not in the adapter), so the adapter itself is a plain functor
- * over the part.
+ * **The composition map (top to bottom).** The single composition point, in
+ * four steps:
+ *   1. **Instantiate the shared core.** [Inf] is the [MakeInfra] functor
+ *      ([Infra.v]) over the part Sigs; it instantiates [MakeCore] ([Core.v]),
+ *      which instantiates [MakeController] ([ComputeUnitProto.v:2844]), which
+ *      instantiates the four protocols.
+ *   2. **Re-export the core interface.** The local aliases expose the core's
+ *      opaque state [t], the initial state [init], the status window
+ *      [status], the phase-aware entry condition [well_configured], the
+ *      auxiliary predicates ([has_reducible_pair], [completed_reduction]),
+ *      the global bound [global_cycle_bound], the representation invariant
+ *      [rep_inv], and the generic iteration helpers ([iter_S] / [iter_comm]);
+ *      the per-cycle transition is used as [Inf.step].
+ *   3. **Discharge the nine [unit_progress_Ctl*] lemmas.** A bounded-liveness
+ *      lemma for each controller phase ([CtlIdle], [CtlGet], [CtlPrepare],
+ *      [CtlAlloc], [CtlReduce], [CtlApply], [CtlFree1], [CtlFree2],
+ *      [CtlSave]): from a well-configured state in the phase, one completed
+ *      reduction lands within [global_cycle_bound].
+ *   4. **Assemble [unit_progress].** The final law dispatches on the
+ *      controller phase to the nine per-phase lemmas.
  *
- * **The [RequesterSig] adapters.** The auxiliary state [t] tracks the
- * requester's protocol phase (which request is outstanding, what has been
- * received); it does **not** wrap the part's machine state — the part state is
- * carried externally (by the controller / composite machine). [step] is the
- * identity on [t]; [consume] transitions the auxiliary state on the response
- * and exposes the result through a **window** (an extra [Definition] outside
- * the [RequesterSig] interface). The per-transaction inputs the [req] needs
- * (the requested size [n] for the alloc requester, the boundary pair for the
- * save requester, the [(base, size)] for the free requester) are carried in
- * the auxiliary state (D1 / D2: they are not part states, so carrying them in
- * the aux state does not violate D2).
- *
- * **The protocols.** All four ([ProtoGet] / [ProtoAlloc] / [ProtoSave] /
- * [ProtoFree]) are **generalized** (D1): the per-transaction values (the
- * part-state snapshots at transaction start) live in the joint state, and
- * [pstep] takes the **live** responder state as a separate argument (D2);
- * each [pprogress] / [pcorrect] is re-derived for the generalized functor.
- *
- * **Layering.** [MakeComputeUnit] sits in the [Arch] layer, above the part
- * Sigs it is parameterized by. It [Require Import]s the part Sigs +
- * [Protocol] + [Util] + Rocq Stdlib. Arch→Arch, a valid downward dependency.
+ * **Organization (issue #92).** This file is being reorganized into a single,
+ * readable composition point: the per-phase concerns are being split into
+ * one-concern-per-file sub-functors (S10–S20), so this file becomes a thin
+ * composition and the composition map above stays the single source of truth
+ * for the wiring.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.

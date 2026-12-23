@@ -190,7 +190,7 @@ deferred / not in the tree). No dune manifest change (dune auto-discovers).
   required in the tree.
 - `dune build` green; 0 admits; `grep -rn LtlCu src/` returns nothing.
 
-## S7: Deduplicate the iteration helpers + factor the `completed_reduction` block
+## S7: Deduplicate the iteration helpers + factor the `completed_reduction` block [done] `fd2ba3c`
 
 **Code:** In `src/Arch/MakeComputeUnit.v`:
 1. Eliminate the ~50 redundant local `assert (iter_S : …) { … }` /
@@ -213,31 +213,235 @@ dedup in the module header.
 - `dune build` green; 0 admits; no proof content changes (the dedup must not
   alter what is proved).
 
-## S8: LTL prototype — estimate the pros of the temporal machinery
+## S8: LTL prototype — estimate the pros of the temporal machinery [done] (disposable)
 
-**Code:** A **prototype experiment** (a clearly-marked scratch module, e.g.
-`src/Arch/LtlPrototype.v`, or a marked section) that takes ONE existing proof
-(pick the best candidate — `ctl_alloc12_range` or a `unit_progress_Ctl*`
-lemma), (a) applies the S7 dedup, (b) re-states it in LTL form, (c) proves it
-with the `ltl_auto`/`ctl_auto` cascade + the dedup. Measure the code size
-(native vs prototype) and readability.
-**Tests:** the prototype must compile (the LTL-rephrased + automated proof goes
-through).
-**Docs:** a short report (on the task issue) comparing native vs prototype:
-line count, proof structure, maintenance burden — estimating whether the LTL
-machinery is worth adopting.
+**Code:** A **prototype experiment** (a clearly-marked scratch module,
+`src/Arch/LtlPrototype.v`) that takes ONE existing proof (`unit_progress_CtlGet`),
+(a) applies the S7 dedup, (b) re-states it in LTL form, (c) proves it with the
+`ltl_auto` cascade + the dedup. Measure the code size (native vs prototype).
+**Result (lower-bound, on the current monolithic encoding):** Arm A (native FO +
+domain macros) = 48 lines; Arm B (LTL + `ltl_auto`) = 49 lines (+2.1%).
+`ltl_auto` is a **no-op** on the `BEven (global_cycle_bound s) (fun k => …)`
+goal — it absorbs none of the content (witness, bound arithmetic,
+`completed_reduction` discrimination, `well_configured` re-establishment are
+100% manual in both arms). **This is a lower-bound measurement on the current
+encoding, NOT a verdict on LTL for the target sig/clock design** (see the
+correction on #92: the monolithic `iter step n s` encoding hides the temporal
+structure; the sig/clock decomposition makes it first-class). Scratch file
+removed; nothing committed.
+
+---
+
+# Organization phase (single composition point + file splitting)
+
+**Goal:** make the code modular and readable (build stays green at each step)
+so the sig/clock decomposition (next phase) is a contained rewrite of
+already-organized code. **Pure organization — no proof-content changes.**
+
+**Functor-splitting mechanic (the key risk-reducer):** each concern becomes a
+sub-functor over the *same 15 params* that re-establishes the identical local
+aliases (`t`/`step`/`Ctrl`/…), so the lemmas move **verbatim** (no reference
+rewrites, no proof edits). The top-level `MakeInfra` becomes a thin composition
+with one re-export `Definition` per moved lemma — so `MakeComputeUnit.v`'s
+**1,613 `Inf.<name>` references stay unchanged**. No dune edits (rocq-dune
+compiles in topological order, verified).
+
+**Instantiation chain (current):** `MakeController` ← `Core.v:73` (`Ctrl`) ←
+`MakeCore` ← `Infra.v:67` (`Core`) ← `MakeInfra` ← `MakeComputeUnit.v:111`
+(`Inf`). `MakeComputeUnit` is instantiated nowhere (uninstantiated library
+functor). The wiring is actually in `MakeController` (`ComputeUnitProto.v:2844`),
+three levels deep.
+
+**`Infra.v` concerns (12):** C1 core aliases + basic props (41–255); C2 GET
+(256–1474); C3 FREE (1509–2441); C4 ALLOC/PA (2442–3362, 4117–4339); C5 SAVE +
+eval (3363–3547); C6 bridges (4340–5011); C7 `inv_preservation` +
+prepare/reduce/apply bridges (5012–5461); C8 iteration helpers (5493–5516); C9
+stays + small progress (5462–6448); C10 big progress (6449–9183); C11
+entry/quiescence (9184–9530); C12 step-preservation (9531–9928).
+**`MakeComputeUnit.v` concerns (4, linear):** M1 composition+aliases+tactics
+(97–176); M2 `ctl_forward`+`ctl_alloc12_range` (179–356); M3 the nine
+`unit_progress_Ctl*` + ~30 helpers (357–6390); M4 the `unit_progress` assembly
+(6391–6425).
+
+**Definitional-equality risk (flagged):** a lemma in concern X that `rewrite`s a
+lemma from concern Y now sees Y's module-qualified `Core`/aliases vs. the
+top-level ones. They are **definitionally equal** (both reduce to the same
+`MakeController` term), so it *mostly* works, but Coq's `rewrite` can be finicky
+about module qualifiers. **Highest-risk sites:** the big progress lemmas (C10)
+and the MCU `unit_progress_Ctl*` proofs. **Mitigation:** per-lemma `change` to
+the common normal form or qualified `rewrite` — local, build-time-detected, no
+proof-content change.
+
+## S9: Fix the stale `MakeComputeUnit.v` header + add a composition map
+
+**Code:** Rewrite the stale `MakeComputeUnit.v` header (lines 1–42) that wrongly
+claims *that* file holds the role adapters / protocol instantiations — they are
+in `ComputeUnitProto.v` (`MakeController`). Add a **composition map** documenting
+the single top-to-bottom composition point: (1) instantiate the shared core
+`Inf`, (2) re-export the core interface, (3) discharge the nine
+`unit_progress_Ctl*`, (4) assemble `unit_progress`. **Docs only** — no code
+change.
+**Tests:** none (comment-only; the build is trivially green).
 **Spec:**
-- This is a **measurement**, not a commitment: it estimates the pros of LTL
-  utilization so the user can decide whether to adopt it.
-- The prototype is disposable (kept as a reference or discarded after the
-  report); it is NOT part of the delivered spec.
-- Report the findings; the user decides the next step.
+- The header accurately describes the composition flow.
+- The composition map names the four steps and points to `MakeController`
+  (`ComputeUnitProto.v:2844`) as the actual wiring.
+- `dune build` green; 0 admits.
 
-## Deferred (detail before execution)
+## S10: Extract `MakeInfraCore` (C1 + C8)
 
-- **Single composition point** — make `MakeComputeUnit` the single, readable
-  top-to-bottom composition point; clarify the `MakeComputeUnit` / `Infra` /
-  `MakeController` relationship. *(larger; detail after S8)*
-- **File splitting** — split the monolithic `Infra.v` (≈9927 lines) and
-  `MakeComputeUnit.v` (≈6516 lines) into one-concern-per-module files. *(larger;
-  detail after S8)*
+**Code:** New file `src/Arch/InfraCore.v` — a self-contained sub-functor
+`MakeInfraCore` (same 15 params) holding C1 (core aliases + basic props:
+`step_ctl`, `cu_drive_preserves_consistent`, `proto_consistent_preserved`) + C8
+(iteration helpers `iter_S`, `iter_comm`, **and a new top-level `iter_add`**).
+`Infra.v` is **unchanged** in this subtask (the extraction is additive; the
+original content is deleted only in S18).
+**Tests:** none — pure extraction (the build is the gate).
+**Spec:**
+- `MakeInfraCore` is a self-contained functor (depends only on `Core` + part
+  Sigs).
+- `iter_add` is now a top-level lemma (fixes the 16 local re-asserts in
+  `MakeComputeUnit.v` — a genuine S7 leftover).
+- `dune build` green; 0 admits.
+
+## S11: Extract `MakeInfraGet` (C2, verbatim)
+
+**Code:** New file `src/Arch/InfraGet.v` — sub-functor `MakeInfraGet` (same 15
+params) holding C2 (GET: `get_traj`, `get_bridge`, `get_traj_S`, `PQ_S`,
+`get_progress`, `pg_*`), moved **verbatim** (re-establishes the local aliases
+from its own `Core.MakeCore` instantiation). `Infra.v` unchanged (deleted in S18).
+**Tests:** none — pure extraction.
+**Spec:** self-contained functor; lemmas verbatim; `dune build` green; 0 admits.
+
+## S12: Extract `MakeInfraFree` (C3, verbatim)
+
+**Code:** New file `src/Arch/InfraFree.v` — sub-functor `MakeInfraFree` holding
+C3 (FREE: `free_traj`, `free_traj_S`, `PF_PQ_S`, `pf_*`), moved verbatim.
+`Infra.v` unchanged (deleted in S18).
+**Tests:** none — pure extraction.
+**Spec:** self-contained functor; lemmas verbatim; `dune build` green; 0 admits.
+
+## S13: Extract `MakeInfraAlloc` (C4, both PA blocks reunited)
+
+**Code:** New file `src/Arch/InfraAlloc.v` — sub-functor `MakeInfraAlloc`
+holding C4 (ALLOC/PA: `pa_aux`, `alloc_traj_S`, `PA_PQ_S`, `pa_*` — the two
+blocks at 2442–3362 and 4117–4339 **reunited** in one file), moved verbatim.
+`Infra.v` unchanged (deleted in S18).
+**Tests:** none — pure extraction.
+**Spec:** self-contained functor; lemmas verbatim; `dune build` green; 0 admits.
+
+## S14: Extract `MakeInfraSave` (C5, verbatim)
+
+**Code:** New file `src/Arch/InfraSave.v` — sub-functor `MakeInfraSave` holding
+C5 (SAVE + eval: `save_traj`, `step_*_eval`, `traj_alloc_shape`), moved verbatim.
+`Infra.v` unchanged (deleted in S18).
+**Tests:** none — pure extraction.
+**Spec:** self-contained functor; lemmas verbatim; `dune build` green; 0 admits.
+
+## S15: Extract `MakeInfraBridge` (C6 + C7, verbatim)
+
+**Code:** New file `src/Arch/InfraBridge.v` — sub-functor `MakeInfraBridge`
+holding C6 (bridges: `alloc_bridge`, `free1/2_bridge`, `save_bridge`, endpoints)
++ C7 (`inv_preservation` + prepare/reduce/apply bridges + `step_*_eval`), moved
+verbatim. Needs the C2–C5 trajectories (requires `InfraGet`/`InfraFree`/
+`InfraAlloc`/`InfraSave`).
+**Tests:** none — pure extraction.
+**Spec:** self-contained functor; lemmas verbatim; `dune build` green; 0 admits.
+
+## S16: Extract `MakeInfraStayProg` (C9) + `MakeInfraProgress` (C10)
+
+**Code:** New files `src/Arch/InfraStayProg.v` (sub-functor `MakeInfraStayProg`,
+C9: stays + small progress) and `src/Arch/InfraProgress.v` (sub-functor
+`MakeInfraProgress`, C10: big progress `alloc1/2_progress`, `free1/2_progress`,
+`free1/2_stay_when_pending`), moved verbatim. **Highest definitional-equality
+risk** (most cross-concern `rewrite`s) — mitigate with per-lemma `change` /
+qualified `rewrite` if the build gate flags it.
+**Tests:** none — pure extraction.
+**Spec:** self-contained functors; lemmas verbatim; `dune build` green; 0 admits.
+
+## S17: Extract `MakeInfraEntry` (C11) + `MakeInfraStepPres` (C12)
+
+**Code:** New files `src/Arch/InfraEntry.v` (sub-functor `MakeInfraEntry`, C11:
+entry/quiescence) and `src/Arch/InfraStepPres.v` (sub-functor
+`MakeInfraStepPres`, C12: step-preservation `cu_drive_preserves_ctl`,
+`step_preserves_*`), moved verbatim.
+**Tests:** none — pure extraction.
+**Spec:** self-contained functors; lemmas verbatim; `dune build` green; 0 admits.
+
+## S18: Rewrite `Infra.v` as a thin composition + re-export aliases
+
+**Code:** Rewrite `Infra.v` as a thin composition (~150 lines): instantiate each
+sub-functor (`MakeInfraCore`, `MakeInfraGet`, …, `MakeInfraStepPres`) and add
+**one re-export `Definition` per moved lemma**, so `MakeComputeUnit.v`'s 1,613
+`Inf.<name>` references are **unchanged**. Delete the moved content from
+`Infra.v`. **Critical gate** — `MakeComputeUnit.v` must compile unchanged.
+**Tests:** none — pure reorganization (the build is the gate).
+**Spec:**
+- `Infra.v` is a thin composition (~150 lines) + re-export aliases.
+- `MakeComputeUnit.v` compiles **unchanged** (the re-export aliases cover every
+  `Inf.<name>` reference).
+- `dune build` green; 0 admits.
+
+## S19: Dedup the iteration-helper re-asserts (finish S7)
+
+**Code:** Now that `iter_S`/`iter_comm`/`iter_add` are top-level (in
+`MakeInfraCore`, S10), eliminate the 28 `assert (iter_S)` + 39 `assert
+(iter_comm)` in `Infra*.v` and the 16 `assert (iter_add)` in `MakeComputeUnit.v`
+(the file-ordering artifacts that S7 could not finish because the top-level
+definitions were defined late / `iter_add` did not exist).
+**Tests:** none — pure dedup (every touched proof still goes through).
+**Spec:** 0 remaining `assert (iter_S|iter_comm|iter_add)`; `dune build` green;
+0 admits; no proof-content change.
+
+## S20: Split `MakeComputeUnit.v` per-phase
+
+**Code:** Split `MakeComputeUnit.v` per-phase into 9 new `CU*.v` files (one per
+`unit_progress_Ctl*` phase) + `CUHelpers.v` (the ~30 shared helpers), each a
+sub-functor over the same 15 params. `MakeComputeUnit.v` becomes a thin
+composition (~200 lines) + re-export aliases. The final `unit_progress`
+assembly (M4) stays in `MakeComputeUnit.v`. **Split into S20a/S20b if it exceeds
+one session.**
+**Tests:** none — pure reorganization (the build is the gate).
+**Spec:**
+- 9 `CU*.v` + `CUHelpers.v` + thin `MakeComputeUnit.v` composition.
+- The final `unit_progress` compiles; `dune build` green; 0 admits.
+
+**Ordering:** `S9 → S10 → {S11,S12,S13,S14} → S15 → S16 → S17 → S18 → S19 →
+S20`. Parallelizable after S10: S11–S14 and S17. Critical path: `S10 → S15 →
+S16 → S18 → S19 → S20`.
+
+---
+
+# Sig/clock decomposition phase (deferred — detail after Organization)
+
+**Goal:** decompose the monolithic compute-unit into CLaSH-idiomatic
+sig/clock-equipped modules so the behavioral properties become **inherently
+temporal** and the `Ltl`/`LtlTac` layer (currently self-test-only) becomes the
+**proof medium**. **LTL incorporation is a hard driver** (user directive): the
+signal types and property forms are chosen so the `LtlTac` recognizers *match*
+(folded `LeadsTo`/`BAlways`/`BEven` form over `Rtl.sig (Prop)`, never the
+unfolded `exists n, n <= bound` form that made S8 a no-op).
+
+**Acceptance criterion:** after the refactor, the representative liveness/safety
+properties are (a) stated over component signals in **folded temporal form**,
+and (b) proved with the `Ltl`/`LtlTac` layer — or a small set of
+content-equipped domain tactics layered on it — as the **proof medium**:
+`ltl_leadsto`/`ltl_balways`/`ltl_beven` fire on the shapes, and the global law
+is discharged by `LeadsTo_trans` over the local `LeadsTo` hypotheses (real work,
+not a no-op). A decomposition that leaves any representative law in the unfolded
+form, or that proves the global law by hand-`iter` bookkeeping instead of
+`LeadsTo_trans`, **fails** this criterion.
+
+**Shape (from the scope investigation):** each component (Loader / Reducer /
+Processor / RhsShape / Controller) gets a sig/clock interface — named signals
+(`Rtl.sig` waveforms), a gated step (`Rtl.reg_en` on its phase-enable), and its
+local `progress` law re-stated in folded `LeadsTo` form over its own signals.
+The composition is a single wiring point (phase → enables, outputs → completion
+inputs, data-flow edges); the global law is `LeadsTo (global_cycle_bound s)
+(phase = CtlGet) (phase = CtlIdle)` proved by a `LeadsTo_trans` chain over the
+local laws. The clock tree is one global master clock with phase-enable gating
+(the current time-multiplexed design made explicit). The local content (each
+component's witness / per-phase progress) stays manual — its right home is a
+small set of **content-equipped domain tactics** layered on `LtlTac`.
+
+*(Detail the atomic subtasks after the Organization phase lands.)*
