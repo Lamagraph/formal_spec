@@ -330,21 +330,38 @@ blocks at 2442–3362 and 4117–4339 **reunited** in one file), moved verbatim.
 **Tests:** none — pure extraction.
 **Spec:** self-contained functor; lemmas verbatim; `dune build` green; 0 admits.
 
-## S14: Extract `MakeInfraSave` (C5, verbatim)
+## S14: Extract `MakeInfraSave` (C5, verbatim) [done] `bf3e81b`
 
 **Code:** New file `src/Arch/InfraSave.v` — sub-functor `MakeInfraSave` holding
 C5 (SAVE + eval: `save_traj`, `step_*_eval`, `traj_alloc_shape`), moved verbatim.
 `Infra.v` unchanged (deleted in S18).
+**Note (S15):** `traj_alloc_shape` is a C4 lemma (not C5) and was relocated to
+`InfraAlloc.v` in S15 (its C4 home); `InfraSave` no longer holds it or depends
+on `InfraAlloc`.
 **Tests:** none — pure extraction.
 **Spec:** self-contained functor; lemmas verbatim; `dune build` green; 0 admits.
 
 ## S15: Extract `MakeInfraBridge` (C6 + C7, verbatim)
 
 **Code:** New file `src/Arch/InfraBridge.v` — sub-functor `MakeInfraBridge`
-holding C6 (bridges: `alloc_bridge`, `free1/2_bridge`, `save_bridge`, endpoints)
-+ C7 (`inv_preservation` + prepare/reduce/apply bridges + `step_*_eval`), moved
-verbatim. Needs the C2–C5 trajectories (requires `InfraGet`/`InfraFree`/
-`InfraAlloc`/`InfraSave`).
+holding C6 (bridges: `alloc_bridge`, `free1/2_bridge`, `save_bridge`, endpoints
+`alloc1_endpoint_alloc_state` / `alloc2_entry_oom_guard`) + C7
+(`inv_preservation` + prepare/reduce/apply bridges + `step_*_eval`), moved
+verbatim (modulo mechanical module-alias qualification of cross-concern
+references). Needs the C3–C5 trajectories (requires `InfraFree`/`InfraAlloc`/
+`InfraSave`; `InfraGet` NOT needed — no `get_traj` refs).
+**Non-convertible module projections.** Each C6 bridge is stated over its
+trajectory's sub-functor (`alloc_bridge`/`alloc1_endpoint_alloc_state`/
+`alloc2_entry_oom_guard` over `IA.*`, `free1/2_bridge` over `IF.*`,
+`save_bridge` over `IS.*`). The C5 `step_alloc_eval`/`step_free1_eval`/
+`step_free2_eval` are re-proven **locally** over `IA`/`IF` (the `IS` copies are
+over `IS.t`, not convertible to `IA.t`/`IF.t`).
+**`traj_alloc_shape` moved to `InfraAlloc` (C4 home).** The C4 shape lemma was
+misplaced in `InfraSave` (S14); it is a C4 lemma (references `alloc_traj`,
+`pa_aux`, `alloc_traj_from_checkready`, `pa_pq_no_done_before_impl_initial_aux`,
+`PA_PQ_S`), so it was relocated to `InfraAlloc.v` (stated over IA's own local
+aliases, unqualified) and removed from `InfraSave.v` (unused within IS).
+`MakeInfraBridge` references it via its own `IA` module alias.
 **Tests:** none — pure extraction.
 **Spec:** self-contained functor; lemmas verbatim; `dune build` green; 0 admits.
 
@@ -443,5 +460,38 @@ local laws. The clock tree is one global master clock with phase-enable gating
 (the current time-multiplexed design made explicit). The local content (each
 component's witness / per-phase progress) stays manual — its right home is a
 small set of **content-equipped domain tactics** layered on `LtlTac`.
+
+**Design decisions (locked with the user, 2026-12-23):**
+1. **LTL incorporation: FULL.** Component signatures expose the state as a
+   `Rtl.sig` waveform AND state the local `progress` laws in the **folded
+   `LeadsTo` form**. The `Ltl`/`LtlTac` layer fires on the **local** laws; the
+   global law is a `LeadsTo_trans` chain over them. (Not the "minimal" option —
+   the user's standing directive that LTL incorporation is a hard requirement.)
+2. **Controller FSM + the 4 protocol handshake FSMs (PG/PA/PS/PF): KEEP IN THE
+   CONNECTOR.** Not extracted as components — extracting creates a circular
+   dependency in the wiring (controller ↔ parts, protocol ↔ responder). The
+   connector is the single, documented composition point (not "thin" in the
+   strict CLaSH sense, but readable top-to-bottom).
+3. **RhsShape: WIRE IT IN.** The LHS→RHS-sizes lookup feeds the alloc protocol's
+   size derivation (replacing the direct `AgentSize` oracle). This is a
+   **behavioral change** → a **separate subtask** (not part of the
+   pure-Organization phase).
+
+**Signature interface changes (consequence of decision 1):** all 9 component /
+seam signatures (`LoaderSig`/`ReducerSig`/`ReductionResultProcessorSig`/
+`RhsShapeSig`/`AllocatorSig`/`ActivePairsStorageSig`/`MemSig`/`MemoryReaderSig`/
+`MemoryWriterSig`) expose the state as a `Rtl.sig` waveform + the local law in
+the folded `LeadsTo` form; the 2 seams (`MemoryReaderSig`/`MemoryWriterSig`)
+also gain a `clk : ClockCfg` param. `AgentSizeSig`/`AgentTag`/
+`ComputeUnitContext` are **resources** (not components) — unchanged, passed to
+the composition.
+
+**The bridges' fate (consequence of the connector's `reg_en` wiring):** the 8
+trajectory-equivalence bridges (`get_bridge`/`alloc_bridge`/`free1_bridge`/
+`free2_bridge`/`save_bridge`/`prepare_bridge`/`reduce_bridge`/`apply_bridge`)
+are **replaced** by the connector's wiring (the part's trajectory is the
+composite's trajectory *by construction* via the `reg_en` phase-enable gating →
+trivial definitional equalities). Only `inv_preservation` **survives**
+(re-expressed as an `Always` law over the composite trace).
 
 *(Detail the atomic subtasks after the Organization phase lands.)*
