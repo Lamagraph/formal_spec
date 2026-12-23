@@ -83,14 +83,23 @@ Therefore **S1–S4 and S5a (λ-side normalization theory) are independent** of 
 confluence; **S5b (λ↔IN correspondence + `sem_pres`) and S6 (examples)** require
 `net_NF` uniqueness and are **blocked until #59 S4 is committed**.
 
-**#59 S4 progress (unblocking):** in progress — see #59's plan
-(`tasks/detailed_plan.md`, S4 "Admitted goals") for the full detail. Current
-state: the Hnore (no-reentry) argument and the **J2 bound** (`length cdW ≤
-sc_bb2 - m`) are proven (no admits); the **J1 bound is the open crux**, and this
-session found an **off-by-one** in the refined budget (the J1+J2 bounds sum to
-one more than the budget `comb_walk (n' + sc_bb2 - m) esc = W` allows; closing it
-needs a strict inequality, either `|abW| ≤ n'` or `|cdW| ≤ sc_bb2 - m - 1`).
-S5b/S6 remain blocked until S4 is committed.
+**#59 S4 status (2026-12-23, post-#91):** #59's S4 concrete confluence is now
+**committed** — its last admit, `sc_wl_block` (the wire-link commutation block),
+was the target of #91 S15. A focused attempt (parent + 4 parallel workers)
+cracked the setup but both the partition-disjointness and the crossing-bridge
+reduce to a walk-level cross-resolution commutation that does not yet exist; per
+task guidance `sc_wl_block` is **left `Admitted`** (flagged `KNOWN GAP` in
+`Commutation.v`) and tracked by **issue #93**. Consequence for #67: S5b/S6 are
+**unblocked to proceed** (the confluence is committed), but any `sem_pres` /
+example that routes through `sc_wl_block` is **untrusted** until #93 is
+discharged. The concrete nets produced here are the intended source of insight
+for #93.
+
+**Working strategy (user-directed):** drive S5b/S6 to produce **real net
+examples** (encode a λ-term, reduce the net, decode) and use the concrete
+geometry to investigate the `sc_wl_block` gap (#93). `net_NF` (the IN normal
+form) does not exist yet — defining it + proving uniqueness (via the now-committed
+confluence) is the first S5b piece.
 
 ## Execution order & subtask mapping
 
