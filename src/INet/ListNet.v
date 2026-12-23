@@ -39,7 +39,6 @@
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.Sorting.Permutation.
 Require Import Stdlib.Bool.Bool.
-Require Import Stdlib.micromega.Lia.
 Require Import Coq.Logic.FunctionalExtensionality.
 Require Import Net.
 Require Import NetIso.
@@ -134,26 +133,6 @@ Module ListNet (P : NetParam) : NetSig.
     exact (LamaGraph.INet.Step.step_pres_wf P.A P.S N N' H).
   Qed.
 
-  (** Reducing one active pair leaves every other active pair intact, up to the
-      isomorphism by which the reduction's target represents the splice. The
-      preserved pair in [N'] is ([iso_map ... c], [iso_map ... d]) =
-      ([ni_map Hiso c], [ni_map Hiso d]). Discharged by
-      [LamaGraph.INet.SpliceProps.step_preserves_pair]. *)
-  Lemma step_preserves_pair :
-    forall (N N' : Net) (a b c d : id) (r : Rule)
-      (Hiso : net_iso (splice N a b r) N')
-      (Hwf : well_formed N)
-      (Hap_ab : is_active_pair N a b)
-      (Hap_cd : is_active_pair N c d)
-      (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d),
-      is_active_pair N' (iso_map (splice N a b r) N' Hiso c)
-                        (iso_map (splice N a b r) N' Hiso d).
-  Proof.
-    intros N N' a b c d r Hiso Hwf Hap_ab Hap_cd Hdisj.
-    exact (LamaGraph.INet.SpliceProps.step_preserves_pair P.A P.S N N' a b c d r
-           Hiso Hwf Hap_ab Hap_cd Hdisj).
-  Qed.
-
   (** Reducing an active pair leaves every other active pair intact, at the
       concrete ids (no isomorphism needed). Discharged by
       [LamaGraph.INet.SpliceProps.raw_splice_pres_pair]. *)
@@ -211,94 +190,6 @@ Module ListNet (P : NetParam) : NetSig.
     destruct Hf2 as [Hr2 [Hc2 [Hol3 [Hol4 Hs2]]]].
     exact (LamaGraph.INet.Commutation.step_commuting P.A Ar N a b c d r1 r2
            Hwf Hap_ab Hap_cd Hdisj Hr1 Hr2 Hc1 Hc2 Hol1 Hol2 Hol3 Hol4).
-  Qed.
-
-  (** Splicing at ([a],[b]) removes ([a],[b]): every active pair of the result
-      is disjoint from ([a],[b]). Discharged by the concrete fact that
-      [raw_splice] deletes the fired agents. *)
-  Lemma splice_kills_pair :
-    forall (N : Net) (a b c d : id) (r : Rule)
-      (Hwf : well_formed N)
-      (Hap : is_active_pair N a b)
-      (Hf : fires N a b r),
-      is_active_pair (splice N a b r) c d ->
-      c <> a /\ c <> b /\ d <> a /\ d <> b.
-  Proof.
-    intros N a b c d r Hwf Hap Hf Hacd.
-    destruct Hap as [Hneq [Haa [Hba Hablink]]].
-    set (Pf := fun p : nat * P.A => andb (negb (Nat.eqb (fst p) a)) (negb (Nat.eqb (fst p) b))).
-    set (fresh := fun p : nat * P.A => (fresh_id P.A N (fst p), snd p)).
-    (* The fired agents [a] and [b] are not agents of the splice: the
-       [raw_splice_pres_agent] permutation puts the splice's agents in the
-       filter (which drops [a] and [b]) plus the freshened RHS block (whose
-       ids sit strictly above every agent id of [N], in particular above
-       [a] and [b]). *)
-    assert (Hnoa : ~ has_agent P.A (raw_splice P.A Ar N a b r) a).
-    {
-      intro H.
-      unfold has_agent in H.
-      destruct (agent_label P.A (raw_splice P.A Ar N a b r) a) as [la|] eqn:Hlook.
-      - assert (Hin : List.In (a, la) (nt_agents (raw_splice P.A Ar N a b r))).
-        { exact (LamaGraph.INet.Net.agent_label_Some_In P.A (raw_splice P.A Ar N a b r) a la Hlook). }
-        assert (Hperm : Permutation (List.app (filter Pf (nt_agents N)) (map fresh (nt_agents (ru_rhs r))))
-                                  (nt_agents (raw_splice P.A Ar N a b r))).
-        { change (filter Pf (nt_agents N)) with (filter (fun p : nat * P.A => andb (negb (Nat.eqb (fst p) a)) (negb (Nat.eqb (fst p) b))) (nt_agents N)).
-          change (map fresh (nt_agents (ru_rhs r))) with (map (fun p : nat * P.A => (fresh_id P.A N (fst p), snd p)) (nt_agents (ru_rhs r))).
-          exact (LamaGraph.INet.SpliceProps.raw_splice_pres_agent P.A Ar N a b r). }
-        apply (Permutation_in _ (Permutation_sym Hperm)) in Hin.
-        apply (proj1 (List.in_app_iff _ _ (a, la))) in Hin.
-        destruct Hin as [Hin|Hin].
-        + (* [a] is in the filter: but the filter drops [a]. *)
-          apply (proj1 (List.filter_In Pf (a, la) (nt_agents N))) in Hin as [Hin' Hq].
-          unfold Pf in Hq. simpl in Hq.
-          apply (proj1 (andb_true_iff _ _)) in Hq.
-          destruct Hq as [Hq1 _].
-          apply (proj1 (negb_true_iff _)) in Hq1.
-          assert (Htt : Nat.eqb a a = true). { exact (proj2 (PeanoNat.Nat.eqb_eq a a) eq_refl). }
-          rewrite Htt in Hq1. discriminate Hq1.
-        + (* [a] is a freshened RHS id: but fresh ids are above [a]. *)
-          apply (proj1 (List.in_map_iff fresh (nt_agents (ru_rhs r)) (a, la))) in Hin as [p [Hpeq Hpin]].
-          injection Hpeq as Hfa Hla'.
-          assert (Hgt : fresh_id P.A N (fst p) > a). { exact (LamaGraph.INet.Commutation.fresh_id_above_all P.A N (fst p) a Haa). }
-          rewrite Hfa in Hgt. lia.
-      - apply H. reflexivity.
-    }
-    assert (Hnob : ~ has_agent P.A (raw_splice P.A Ar N a b r) b).
-    {
-      intro H.
-      unfold has_agent in H.
-      destruct (agent_label P.A (raw_splice P.A Ar N a b r) b) as [la|] eqn:Hlook.
-      - assert (Hin : List.In (b, la) (nt_agents (raw_splice P.A Ar N a b r))).
-        { exact (LamaGraph.INet.Net.agent_label_Some_In P.A (raw_splice P.A Ar N a b r) b la Hlook). }
-        assert (Hperm : Permutation (List.app (filter Pf (nt_agents N)) (map fresh (nt_agents (ru_rhs r))))
-                                  (nt_agents (raw_splice P.A Ar N a b r))).
-        { change (filter Pf (nt_agents N)) with (filter (fun p : nat * P.A => andb (negb (Nat.eqb (fst p) a)) (negb (Nat.eqb (fst p) b))) (nt_agents N)).
-          change (map fresh (nt_agents (ru_rhs r))) with (map (fun p : nat * P.A => (fresh_id P.A N (fst p), snd p)) (nt_agents (ru_rhs r))).
-          exact (LamaGraph.INet.SpliceProps.raw_splice_pres_agent P.A Ar N a b r). }
-        apply (Permutation_in _ (Permutation_sym Hperm)) in Hin.
-        apply (proj1 (List.in_app_iff _ _ (b, la))) in Hin.
-        destruct Hin as [Hin|Hin].
-        + (* [b] is in the filter: but the filter drops [b]. *)
-          apply (proj1 (List.filter_In Pf (b, la) (nt_agents N))) in Hin as [Hin' Hq].
-          unfold Pf in Hq. simpl in Hq.
-          apply (proj1 (andb_true_iff _ _)) in Hq.
-          destruct Hq as [_ Hq2].
-          apply (proj1 (negb_true_iff _)) in Hq2.
-          assert (Htt : Nat.eqb b b = true). { exact (proj2 (PeanoNat.Nat.eqb_eq b b) eq_refl). }
-          rewrite Htt in Hq2. discriminate Hq2.
-        + (* [b] is a freshened RHS id: but fresh ids are above [b]. *)
-          apply (proj1 (List.in_map_iff fresh (nt_agents (ru_rhs r)) (b, la))) in Hin as [p [Hpeq Hpin]].
-          injection Hpeq as Hfb Hla'.
-          assert (Hgt : fresh_id P.A N (fst p) > b). { exact (LamaGraph.INet.Commutation.fresh_id_above_all P.A N (fst p) b Hba). }
-          rewrite Hfb in Hgt. lia.
-      - apply H. reflexivity.
-    }
-    destruct Hacd as [Hcdneq [Hca [Hda Hcdlink]]].
-    split; [ | split; [ | split; [ | ]]].
-    - intro Hca_a. subst c. apply Hnoa. exact Hca.
-    - intro Hca_b. subst c. apply Hnob. exact Hca.
-    - intro Hda_a. subst d. apply Hnoa. exact Hda.
-    - intro Hda_b. subst d. apply Hnob. exact Hda.
   Qed.
 
   (** The two active pairs are the same, swapped, or disjoint — as a
@@ -380,20 +271,6 @@ Module ListNet (P : NetParam) : NetSig.
     exact (LamaGraph.INet.Rewrite.step_iso_compat_l P.A P.S N1 N2 M Hiso H).
   Qed.
 
-  (** Splicing is compatible with isomorphism of the SOURCE net. Discharged by
-      [LamaGraph.INet.Rewrite.raw_splice_iso_compat]. *)
-  Lemma splice_iso_compat :
-    forall (N1 N2 : Net) (Hiso : net_iso N1 N2) (a b : id) (r : Rule)
-      (Hwf : well_formed N1)
-      (Hap : is_active_pair N1 a b),
-      net_iso (splice N1 a b r)
-              (splice N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r).
-  Proof.
-    intros N1 N2 Hiso a b r Hwf Hap.
-    exact (LamaGraph.INet.Rewrite.raw_splice_iso_compat P.A Ar N1 N2 Hiso a b r
-           (proj1 (proj2 Hap)) (proj1 (proj2 (proj2 Hap))) Hwf).
-  Qed.
-
   (** [net_iso] is an equivalence on well-formed nets. Discharged by
       [LamaGraph.INet.NetIso.net_iso_reflexive / net_iso_symmetric /
       net_iso_transitive]. *)
@@ -425,43 +302,6 @@ Module ListNet (P : NetParam) : NetSig.
   Proof.
     intros N1 N2 Hiso Hwf.
     exact (LamaGraph.INet.NetIso.net_iso_pres_wf P.A Ar N1 N2 Hiso Hwf).
-  Qed.
-
-  (** [net_iso] preserves active pairs. Discharged by
-      [LamaGraph.INet.NetIso.net_iso_pres_active_pair]. *)
-  Lemma net_iso_pres_active_pair :
-    forall (N1 N2 : Net) (Hiso : net_iso N1 N2) (a b : id),
-      is_active_pair N1 a b ->
-      is_active_pair N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b).
-  Proof.
-    intros N1 N2 Hiso a b Hap.
-    exact (LamaGraph.INet.NetIso.net_iso_pres_active_pair P.A Ar N1 N2 Hiso a b Hap).
-  Qed.
-
-  (** [net_iso] preserves firing: a rule that fires at ([a],[b]) in [N1] fires
-      at their images in [N2]. Derived from the label preservation of the iso
-      plus the definition of [fires]. *)
-  Lemma net_iso_pres_fires :
-    forall (N1 N2 : Net) (Hiso : net_iso N1 N2) (a b : id) (r : Rule),
-      well_formed N1 ->
-      fires N1 a b r ->
-      fires N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r.
-  Proof.
-    intros N1 N2 Hiso a b r Hwf Hf.
-    destruct Hf as [Hrhs [Hconn [Hol_a [Hol_b Hsys]]]].
-    refine (conj Hrhs (conj Hconn (conj _ (conj _ Hsys)))).
-    - assert (Haa : has_agent P.A N1 a).
-      { unfold has_agent. rewrite Hol_a. discriminate. }
-      assert (Hlab : agent_label P.A N2 (iso_map N1 N2 Hiso a) = agent_label P.A N1 a).
-      { change (iso_map N1 N2 Hiso a) with (ni_map Hiso a).
-        exact (LamaGraph.INet.NetIso.net_iso_label P.A Ar N1 N2 Hiso Hwf a Haa). }
-      rewrite Hlab. exact Hol_a.
-    - assert (Hba : has_agent P.A N1 b).
-      { unfold has_agent. rewrite Hol_b. discriminate. }
-      assert (Hlab : agent_label P.A N2 (iso_map N1 N2 Hiso b) = agent_label P.A N1 b).
-      { change (iso_map N1 N2 Hiso b) with (ni_map Hiso b).
-        exact (LamaGraph.INet.NetIso.net_iso_label P.A Ar N1 N2 Hiso Hwf b Hba). }
-      rewrite Hlab. exact Hol_b.
   Qed.
 
   (** Determinism: the rule fired at a physical pair (in either orientation)

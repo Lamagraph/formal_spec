@@ -5,8 +5,12 @@
  * independent math layer (MakeMath) is proved over. It carries the
  * structural predicates, the operations ([splice], [step]), and the LAWS
  * (axioms) that the math theorems (trichotomy, diamond, confluence,
- * nf_unique) require. The concrete list instance (ListNet) discharges each
- * law by [exact]-ing the concrete lemma it is lifted from.
+ * nf_unique) require. The confluence theorems are proved by the SN-free
+ * strong-confluence route (see [MakeMath]: [diamond_bounded],
+ * [strong_confluence], [confluence_one_step], and [confluence]); the laws
+ * below are exactly that route's requirements. The concrete list instance
+ * (ListNet) discharges each law by [exact]-ing the concrete lemma it is
+ * lifted from.
  *
  * The interface is SELF-CONTAINED: the laws reference only the interface's
  * own components ([Net]/[id]/[port]/[Rule]/[well_formed]/[is_active_pair]/
@@ -28,8 +32,6 @@
  * - [pair_disjoint]       <- LamaGraph.INet.Net.pair_disjoint
  * - [is_active_pair_sym]  <- LamaGraph.INet.Step.is_active_pair_sym
  * - [step_pres_wf]        <- LamaGraph.INet.Step.step_pres_wf
- * - [step_preserves_pair] <- LamaGraph.INet.SpliceProps.step_preserves_pair
- *                           (uses [iso_map])
  * - [splice_pres_pair]    <- LamaGraph.INet.SpliceProps.raw_splice_pres_pair
  * - [splice_wf]           <- LamaGraph.INet.SpliceProps.raw_splice_wf
  *                           (uses [fires])
@@ -138,21 +140,6 @@ Module Type NetSig.
     forall (N N' : Net),
       step N N' -> well_formed N'.
 
-  (* Reducing one active pair ([a], [b]) leaves every other active pair
-     ([c], [d]) intact, up to the isomorphism by which the reduction's target
-     [N'] represents the splice of [N] at ([a], [b]) with [r]. The preserved
-     pair in [N'] is ([iso_map ... c], [iso_map ... d]). Uses [iso_map].
-     Lifted from LamaGraph.INet.SpliceProps.step_preserves_pair. *)
-  Axiom step_preserves_pair :
-    forall (N N' : Net) (a b c d : id) (r : Rule)
-      (Hiso : net_iso (splice N a b r) N')
-      (Hwf : well_formed N)
-      (Hap_ab : is_active_pair N a b)
-      (Hap_cd : is_active_pair N c d)
-      (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d),
-      is_active_pair N' (iso_map (splice N a b r) N' Hiso c)
-                        (iso_map (splice N a b r) N' Hiso d).
-
   (* Reducing an active pair ([a], [b]) leaves every OTHER active pair
      ([c], [d]) intact, at the concrete ids (no isomorphism needed). Lifted
      from LamaGraph.INet.SpliceProps.raw_splice_pres_pair. *)
@@ -163,20 +150,6 @@ Module Type NetSig.
       (Hap_cd : is_active_pair N c d)
       (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d),
       is_active_pair (splice N a b r) c d.
-
-   (* Splicing at ([a],[b]) removes ([a],[b]): every active pair of the result
-      is disjoint from ([a],[b]). The splice deletes the fired agents and adds
-      only fresh ones, so no surviving active pair touches ([a],[b]). This is
-      the single law that lets the parallel-moves transport / step-slide verify
-      their disjointness side-conditions. Lifted from the concrete fact that
-      [raw_splice] deletes the fired agents. *)
-   Axiom splice_kills_pair :
-     forall (N : Net) (a b c d : id) (r : Rule)
-       (Hwf : well_formed N)
-       (Hap : is_active_pair N a b)
-       (Hf : fires N a b r),
-       is_active_pair (splice N a b r) c d ->
-       c <> a /\ c <> b /\ d <> a /\ d <> b.
 
   (* Splicing a rule that [fires] at ([a], [b]) on a well-formed net yields a
      well-formed net. Uses [fires] (which bundles the concrete rule-structure
@@ -252,24 +225,6 @@ Module Type NetSig.
     forall (N1 N2 M : Net),
       net_iso N1 N2 -> step N1 M -> step N2 M.
 
-  (* Splicing is compatible with isomorphism of the SOURCE net: splicing [N1]
-     at ([a],[b]) with [r] is isomorphic to splicing the isomorphic net [N2]
-     at the images of ([a],[b]) under the iso, with [r]. This is the
-     single-splice analogue of [step_commuting]; it is what lets the pairwise
-     [step_commuting] be composed into the set-sized commutation ("one step
-     commutes with the simultaneous firing of a set of disjoint pairs, up to
-     renaming") that the parallel-moves confluence argument drives on. Without
-     it, chaining pairwise commutations is impossible: each pairwise move
-     changes the base net, and relating splices at the two base nets requires
-     sliding an iso past a further splice — exactly this law. Lifted from
-     [LamaGraph.INet.Rewrite.raw_splice_iso_compat]. *)
-  Axiom splice_iso_compat :
-    forall (N1 N2 : Net) (Hiso : net_iso N1 N2) (a b : id) (r : Rule)
-      (Hwf : well_formed N1)
-      (Hap : is_active_pair N1 a b),
-      net_iso (splice N1 a b r)
-              (splice N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r).
-
   (* [net_iso] is an equivalence on well-formed nets: reflexive, symmetric
      (the source must be well-formed), and transitive. Lifted from
      [LamaGraph.INet.NetIso.net_iso_reflexive / net_iso_symmetric /
@@ -287,28 +242,6 @@ Module Type NetSig.
      build isomorphisms on. *)
   Axiom net_iso_pres_wf :
     forall (N1 N2 : Net), net_iso N1 N2 -> well_formed N1 -> well_formed N2.
-  (* [net_iso] preserves active pairs: the images of an active pair of [N1]
-     form an active pair of [N2]. Needed by the parallel-moves transport
-     (carrying a marked move across an iso renames its fired pairs). Lifted
-     from [LamaGraph.INet.NetIso.net_iso_pres_active_pair]. *)
-  Axiom net_iso_pres_active_pair :
-    forall (N1 N2 : Net) (Hiso : net_iso N1 N2) (a b : id),
-      is_active_pair N1 a b ->
-      is_active_pair N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b).
-  (* [net_iso] preserves firing: a rule that fires at ([a],[b]) in [N1] fires
-     at their images in [N2] (the agents' labels are carried across the iso,
-     and the rule is a function of the labels). Companion of
-     [net_iso_pres_active_pair]; the instance derives it from the label
-     preservation of the iso plus the definition of [fires]. The
-     [well_formed N1] hypothesis is load-bearing: carrying a label across the
-     iso requires [N1]'s agent ids to be unique (so the label of [a] is
-     well-defined and its image is unambiguous). *)
-  Axiom net_iso_pres_fires :
-    forall (N1 N2 : Net) (Hiso : net_iso N1 N2) (a b : id) (r : Rule),
-      well_formed N1 ->
-      fires N1 a b r ->
-      fires N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r.
-
 
   (* Determinism: the rule fired at a physical pair (in either orientation) is
      unique. If two rules fire at ([a],[b]) and ([c],[d]) and the two pairs are

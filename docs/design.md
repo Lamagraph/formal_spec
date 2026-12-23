@@ -144,7 +144,8 @@ subtask, and at review — live in the design-principles family:
 - **Representation-independent math layer (task #69).** The INet math is split
   into a representation-independent core and a concrete instance. `NetSig.v` is
   a module type carrying the structural predicates, the operations (`splice`,
-  `step`), and the LAWS (16 interface laws: 7 original + 9 confluence-support).
+  `step`), and the LAWS (18 interface laws; 5 dead axioms from an abandoned
+  parallel-moves confluence strategy were removed in #91).
   `MakeMath.v` is the math FUNCTOR over a `NetSig` instance: it proves the
   trichotomy and the three confluence theorems (one-step diamond, confluence,
   unique normal forms) using ONLY the `M` laws — it never references lists,
