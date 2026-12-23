@@ -365,7 +365,7 @@ aliases, unqualified) and removed from `InfraSave.v` (unused within IS).
 **Tests:** none — pure extraction.
 **Spec:** self-contained functor; lemmas verbatim; `dune build` green; 0 admits.
 
-## S16: Extract `MakeInfraStayProg` (C9) + `MakeInfraProgress` (C10)
+## S16: Extract `MakeInfraStayProg` (C9) + `MakeInfraProgress` (C10) [done] `50fd6ca`
 
 **Code:** New files `src/Arch/InfraStayProg.v` (sub-functor `MakeInfraStayProg`,
 C9: stays + small progress) and `src/Arch/InfraProgress.v` (sub-functor
