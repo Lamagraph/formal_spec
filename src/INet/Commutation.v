@@ -11203,6 +11203,34 @@ Section Commutation.
        - [wl2] (r2 wire link): the "crossing" case — [e] is the far endpoint of
          an [r2]-wire-bound port; [f] is that [r2]-wire-bound port and the [r2]
          wire partner chain must be walked. This is the remaining work. *)
+  (* --- S15 scaffolding: crossing predicate and wl1p partition --- *)
+
+  (* An r1 wire connection [c] is "crossing" when its materialized link in [N]
+     is dropped from [cwl1s] (the [c d] main link, or incident to a [c d]
+     wire-bound port). This is the negation of the [cwl1s] filter. *)
+  Local Definition is_crossing_r1_conn (cc : connection A) : bool :=
+    match wire_link A Ar N a b r1 cc with
+    | None => false
+    | Some l => is_main_main_link c d l
+                || link_incident_wire_bound A Ar c d r2 l
+    end.
+
+  (* The raw (pre-dedup) partition of [wl1p] by crossing status. *)
+  Local Definition wl1p_raw_nc :=
+    flat_map (fun cc : connection A =>
+      match is_crossing_r1_conn cc, wire_link A Ar sc_N2 a b r1 cc with
+      | false, Some l => l :: nil
+      | _, _ => nil
+      end) (ru_conn r1).
+  Local Definition wl1p_raw_x :=
+    flat_map (fun cc : connection A =>
+      match is_crossing_r1_conn cc, wire_link A Ar sc_N2 a b r1 cc with
+      | true, Some l => l :: nil
+      | _, _ => nil
+      end) (ru_conn r1).
+  Local Definition wl1p_nc := remove_dup_links wl1p_raw_nc.
+  Local Definition wl1p_x  := remove_dup_links wl1p_raw_x.
+
   Local Lemma sc_wl_block :
     Permutation (map canon_rename (cwl1s ++ wl2p)) (cwl2s ++ wl1p).
   Admitted.

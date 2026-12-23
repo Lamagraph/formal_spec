@@ -469,6 +469,57 @@ its dead dependents (`sc_far_endpoint_sym` if unused, the `cwl_comb` block).
   `Print Assumptions ListMath.nf_unique` trusted.
 - `Closes #91` on this (last) subtask's commit.
 
+#### Proof Plan (synthesized from 4-analyst protocol, 2026-12-23)
+
+**Final statement:** `Permutation (map canon_rename (cwl1s ++ wl2p)) (cwl2s ++ wl1p)` (immutable).
+
+**Lemma decomposition (ordered, all `Local` in `Commutation.v` above `sc_wl_block`):**
+
+| # | Name | Group | Statement (sketch) | Strategy |
+|---|------|-------|--------------------|----------|
+| 1 | `crossing_r1` | G0-def | `link_incident_wire_bound A Ar c d r2 l` (named predicate) | Definition |
+| 2 | `crossing_r2` | G0-def | `link_incident_wire_bound A Ar a b r1 l` (named predicate) | Definition |
+| 3 | `wl1p_nc` / `wl1p_x` | G0-def | Connection-level partition of `wl1p` (two `flat_map`s restricted by `crossing_r1`, each deduped) | Definitions |
+| 4 | `sc_wl_partition` | G2 | `Permutation wl1p (wl1p_nc ++ wl1p_x)` | Complementary-filter split + `In_remove_dup_links` |
+| 5 | `bridge_ep_r1` | G1 | `(comm_map sc_M sc_M1 sc_M2 (fst (rw1e e)), snd (rw1e e)) = rw1'e e` for `e` outside `c d` | Mirror of `bridge_ep` with `cm_fresh1` |
+| 6 | `rename_reduce` | G1 | `map canon_rename cwl1s = map crw2' (filter P_cd wl1)` | `canon_rename_mk_link` + `bridge_ep` + `map_ptw_link` |
+| 7 | `bridge_r1_nc` | G2 | Per-connection: non-crossing r1 wire of `N`, rewired by `rw2'e`, = corresponding `sc_N2` materialized link | `sc_far_endpoint` (nc branch) + `wire_link_Some_char` + `bridge_ep` |
+| 8 | `bridge_r2_nc` | G2 | Per-connection: non-crossing r2 wire of `sc_N1`, renamed, = `crw1'` of `N` materialized link | `sc_far_endpoint_sym` (nc branch) + `bridge_ep_r1` |
+| 9 | `bridge_r2_x` | G2 | Per-connection: crossing r2 wire of `sc_N1`, renamed, = `canon_rename` of crossing r1 wire of `sc_N2` | `r2_partner_resolves` (S14) + `sc_far_endpoint_sym` (x branch) + `bridge_ep_r1` |
+| 10 | `sc_wl_A` | G3 | `Permutation (map canon_rename cwl1s) wl1p_nc` | `Permutation_map` + `bridge_r1_nc` + `rename_reduce` |
+| 11 | `sc_wl_B` | G3 | `Permutation (map canon_rename wl2p) (cwl2s ++ wl1p_x)` | Split `wl2p` into nc/x; `Permutation_app` |
+| 12 | `sc_wl_block` | G3 | The target | `rewrite map_app`; `Permutation_app` (A+B); `Permutation_app_comm`; `sc_wl_partition` |
+
+**Dependency graph:**
+```
+G0-defs (1-3) ──────────────────────────────────────────────────────────────┐
+G1: bridge_ep_r1 (5), rename_reduce (6) ───────────────────────────────────┤
+G2: sc_wl_partition (4), bridge_r1_nc (7), bridge_r2_nc (8), bridge_r2_x (9) ──┤
+G3: sc_wl_A (10), sc_wl_B (11) ────────────────────────────────────────────┤
+G3: sc_wl_block (12) ──────────────────────────────────────────────────────┘
+```
+
+**Independent groups (for parallel workers):**
+- Wave 1 (parallel): #4, #5, #6, #7, #8, #9 (all independent given G0-defs)
+- Wave 2 (parallel): #10, #11
+- Wave 3 (serial): #12
+
+**Key risks:**
+- OQ-1: Partition at connection level (not link level) to avoid lifting subtlety.
+- OQ-2: `bridge_r2_x` is the crux (crossing case); prime Phase-3 escalation candidate.
+- OQ-3: Dedup multiplicity — connection-level partition handles it.
+- OQ-4: `sc_far_endpoint_sym` (910 lines) is needed for (B); keep if used, delete otherwise.
+
+**Dead code to remove (same subtask):**
+- `sc_wl_char` (:9115) + helper band (:5993–6250)
+- `comb_*` web (:970–9114, ~216 items, ~8k lines)
+- `cwl_comb` block (:11121–11157)
+- `sc_far_endpoint_sym` — decide at integration (keep if (B) uses it)
+
+**Rejected alternatives:**
+- `cwl_comb` common-target strategy: refuted by `probe-wire-bridge.md` (hand-off terminals).
+- Link-level partition: lifting subtlety (two connections can materialize the same link with different crossing status).
+
 ---
 
 ## Design Notes (discovered during planning)
