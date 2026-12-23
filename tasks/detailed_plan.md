@@ -593,6 +593,33 @@ compiling, the ~600 proof references are reworked in A9/A10):
 - **A9** re-prove `unit_progress` (per-phase progress lemmas for the loop).
 - **A10** re-prove `inv_preservation` (per-phase invariant lemmas for the loop).
 
+**A7 design (user-confirmed, 2026-12-23).** The per-agent RHS sizes come from a
+**new component** — the **RHS-shape part** (`RhsShape`) — not a function bolted
+onto the processor. The rule set is a **compute-unit design parameter** (not an
+oracle); the component is a **stateful machine** (like loader/reducer/processor),
+abstract with strong guardrails. It takes a **LHS→RHS-sizes map** as a
+**signature parameter** (the map is derived at the composition from `sys_rules`
++ `agent_size` + `agent_tag`), is driven in **CtlPrepare** (after the loader
+populates the LHS), and emits the RHS sizes (per-agent list + total) directly.
+The allocator's `init_alloc_proto` reads `RhsShape.out` for the per-agent size
+list; `global_cycle_bound` sums the per-agent alloc bounds (bounded via
+`rsi_total` × `size_bound`).
+
+**Two pushes** (green checkpoint each):
+- **A7a — the RhsShape component** [done]. New module `src/Arch/RhsShape.v`: the
+  `RhsSizesInfo` record (`rsi_per_agent : list nat`, `rsi_total : nat`), the
+  `RhsShapeParams` module type (carries `A : Type`), the `RhsShapeSig` abstract
+  signature (stateful machine: `state`/`init`/`step`/`out`/`cycle_bound`/
+  `progress`, with `rhs_map : A*A -> option RhsSizesInfo` as a Sig parameter;
+  guardrails `total_is_sum` + `sizes_positive`), and a concrete `MakeRhsShape`
+  instance. Gate: `dune build` green, `rocqchk` clean.
+- **A7b — rewire the alloc protocol onto RhsShape.** Thread `RhsShape` through
+  `MakeController`/`MakeInfra`/`MakeComputeUnit`; rework `alloc_size`/
+  `init_alloc_proto` to read `RhsShape.out`; rework `global_cycle_bound` (sum
+  the per-agent alloc bounds) and `well_configured` (the CtlAlloc disjunction +
+  `a1ok`/`a2ok`); re-prove the 9 size-1-specialized lemmas + the size-1 helper
+  cluster; remove `AgentSizeOne`/`AgentSizeImpl`. Gate: full quality gate green.
+
 #### Proof Plan — `alloc_traj_ready_quiescent` (issue #76, A1/A9)
 
 **Final statement** (updated with the missing alloc-port premise):

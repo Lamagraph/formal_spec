@@ -1,0 +1,187 @@
+(**
+ * RhsShape — the RHS-shape part (issue #76, A7a).
+ *
+ * This module is the **RHS-shape component**: a stateful machine that, given
+ * the normalized LHS (the two LHS agent labels), emits the **RHS sizes** (the
+ * per-agent size list + the total). It is a **part** of the compute unit (like
+ * the loader / reducer / processor): an **abstract signature**
+ * ([RhsShapeSig]) with strong guardrails, and a **concrete instance**
+ * ([MakeRhsShape]).
+ *
+ * **Design (user-confirmed, 2026-12-23).** The reduction-rule set is a
+ * **compute-unit design parameter** (not an oracle). The component takes a
+ * **LHS→RHS-sizes map** as a **signature parameter** ([rhs_map]); the map is
+ * derived at the composition from the rule table ([sys_rules]) + the agent-size
+ * oracle ([agent_size]) + the tag function ([agent_tag]). The component is
+ * driven in **CtlPrepare** (after the loader populates the LHS) and emits the
+ * RHS sizes (per-agent list + total) directly. The allocator's
+ * [init_alloc_proto] reads [RhsShape.out] for the per-agent size list;
+ * [global_cycle_bound] sums the per-agent alloc bounds (bounded via
+ * [rsi_total] × [size_bound]).
+ *
+ * **Layering.** [RhsShape] is a **leaf** in [Arch]: it requires only Stdlib +
+ * [LamaGraph.Arch.ClockDomain]. It does **not** depend on [INet] (the map is a
+ * parameter, so the rule table is not needed here). It sits at the same layer
+ * as the other parts ([LoaderSig], [ReducerSig],
+ * [ReductionResultProcessorSig]).
+ *)
+
+Require Import Stdlib.Lists.List.
+Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.micromega.Lia.
+Require Import LamaGraph.Arch.ClockDomain.
+Require Import LamaGraph.Arch.Util.
+
+(**************************************************************************)
+(** ** The RHS-sizes info record *)
+
+(** [RhsSizesInfo] is the **RHS-sizes info**: the per-agent size list (one
+    size per RHS agent, in [ru_rhs] order) and the total size (the sum of the
+    per-agent sizes). It is the output payload of the [RhsShape] component. *)
+Record RhsSizesInfo := mkRhsSizesInfo {
+  rsi_per_agent : list nat
+; rsi_total     : nat
+}.
+
+(** [total_is_sum i] holds iff the total size is the sum of the per-agent
+    sizes. *)
+Definition total_is_sum (i : RhsSizesInfo) : Prop :=
+  rsi_total i = list_sum (rsi_per_agent i).
+
+(** [sizes_positive i] holds iff every per-agent size is positive. *)
+Definition sizes_positive (i : RhsSizesInfo) : Prop :=
+  forall n, In n (rsi_per_agent i) -> 0 < n.
+
+(**************************************************************************)
+(** ** The component parameters *)
+
+(** [RhsShapeParams] is the **parameter module** for the [RhsShape] component:
+    it carries the label type [A] (the LHS / RHS agent label type). *)
+Module Type RhsShapeParams.
+  Parameter A : Type.
+End RhsShapeParams.
+
+(**************************************************************************)
+(** ** The LHS→sizes map (a design parameter, wrapped for module binding) *)
+
+(** [RhsMap A] packages the **LHS→RHS-sizes map** (a design parameter derived
+    at the composition from the rule table + oracle + tag). It is wrapped in a
+    module type so it can be passed as a module binder (function types cannot
+    appear directly in a module binder). *)
+Module Type RhsMap (cfg : RhsShapeParams).
+  Parameter rhs_map : cfg.A * cfg.A -> option RhsSizesInfo.
+End RhsMap.
+
+(** [RhsMapLaws A rm] packages the **guardrail premises** on the [rhs_map]:
+    the total is the sum of the per-agent sizes, and every size is positive.
+    These are premises on the design parameter (the composition discharges
+    them from the rule table + oracle guardrails). *)
+Module Type RhsMapLaws (cfg : RhsShapeParams) (rm : RhsMap cfg).
+  Parameter total_is_sum_law : forall lhs,
+    match rm.rhs_map lhs with
+    | Some info => total_is_sum info
+    | None => True
+    end.
+  Parameter sizes_positive_law : forall lhs,
+    match rm.rhs_map lhs with
+    | Some info => sizes_positive info
+    | None => True
+    end.
+End RhsMapLaws.
+
+(**************************************************************************)
+(** ** The abstract signature *)
+
+(** [RhsShapeSig clk cfg] is the **abstract RHS-shape component**: a stateful
+    machine that, given the LHS label pair (of label type [cfg.A]), looks up
+    the [rhs_map] and emits the RHS sizes. The [rhs_map] is a **signature
+    parameter** (the LHS→RHS-sizes map, derived at the composition from the
+    rule table + oracle + tag). The guardrails ([total_is_sum_law],
+    [sizes_positive_law]) constrain the machine's output. *)
+Module Type RhsShapeSig (clk : ClockCfg) (cfg : RhsShapeParams).
+  (** The LHS→RHS-sizes map (a design parameter). *)
+  Parameter rhs_map : cfg.A * cfg.A -> option RhsSizesInfo.
+  (** The machine's state. *)
+  Parameter state : Type.
+  (** The initial state. *)
+  Parameter init : state.
+  (** The per-cycle transition: [step s lhs] advances the machine by one cycle,
+      consuming the LHS input [lhs] ([None] = no input this cycle). *)
+  Parameter step : state -> option (cfg.A * cfg.A) -> state.
+  (** The output window: the RHS sizes for the last input ([None] = no output
+      yet). *)
+  Parameter out : state -> option RhsSizesInfo.
+  (** The uniform bound on the cycles to produce the output. *)
+  Parameter cycle_bound : state -> option (cfg.A * cfg.A) -> nat.
+  (** The progress law: if the map has a value for [lhs], the machine reaches
+      it within [cycle_bound] cycles. *)
+  Parameter progress : forall (s : state) (lhs : cfg.A * cfg.A),
+    (exists info, rhs_map lhs = Some info) ->
+    exists n, n <= cycle_bound s (Some lhs) /\
+      out (iter (fun s' => step s' (Some lhs)) n s) = rhs_map lhs.
+  (** Guardrail: the total size is the sum of the per-agent sizes (when the
+      output is populated). *)
+  Parameter total_is_sum_law : forall (s : state),
+    match out s with
+    | Some info => total_is_sum info
+    | None => True
+    end.
+  (** Guardrail: every per-agent size is positive (when the output is
+      populated). *)
+  Parameter sizes_positive_law : forall (s : state),
+    match out s with
+    | Some info => sizes_positive info
+    | None => True
+    end.
+End RhsShapeSig.
+
+(**************************************************************************)
+(** ** The concrete instance *)
+
+(** [MakeRhsShape] is the **concrete RHS-shape component**: a trivial 1-cycle
+    lookup machine. The state is the last LHS input; [step] stores the input;
+    [out] looks up the [rhs_map]. The guardrails are discharged from the
+    premises on [rhs_map] (the [laws] module). *)
+Module MakeRhsShape (clk : ClockCfg) (cfg : RhsShapeParams)
+    (rm : RhsMap cfg) (laws : RhsMapLaws cfg rm)
+    : RhsShapeSig clk cfg.
+  Definition rhs_map := rm.rhs_map.
+  Definition state := option (cfg.A * cfg.A).
+  Definition init : state := None.
+  Definition step (s : state) (lhs : option (cfg.A * cfg.A)) : state := lhs.
+  Definition out (s : state) : option RhsSizesInfo :=
+    match s with
+    | Some lhs => rhs_map lhs
+    | None => None
+    end.
+  Definition cycle_bound (s : state) (lhs : option (cfg.A * cfg.A)) : nat := 1.
+  Lemma progress : forall (s : state) (lhs : cfg.A * cfg.A),
+    (exists info, rhs_map lhs = Some info) ->
+    exists n, n <= cycle_bound s (Some lhs) /\
+      out (iter (fun s' => step s' (Some lhs)) n s) = rhs_map lhs.
+  Proof.
+    intros s lhs Hsome. exists 1. split.
+    - cbn. unfold cycle_bound. lia.
+    - cbn. reflexivity.
+  Qed.
+  Lemma total_is_sum_law : forall (s : state),
+    match out s with
+    | Some info => total_is_sum info
+    | None => True
+    end.
+  Proof.
+    intros s. destruct s as [lhs |].
+    - cbn. exact (laws.total_is_sum_law lhs).
+    - cbn. trivial.
+  Qed.
+  Lemma sizes_positive_law : forall (s : state),
+    match out s with
+    | Some info => sizes_positive info
+    | None => True
+    end.
+  Proof.
+    intros s. destruct s as [lhs |].
+    - cbn. exact (laws.sizes_positive_law lhs).
+    - cbn. trivial.
+  Qed.
+End MakeRhsShape.
