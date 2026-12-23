@@ -769,14 +769,15 @@ Module MakeReaderSeam (clk : ClockCfg) (ctx : ComputeUnitContext)
   End Rd.
 End MakeReaderSeam.
 
-(** [WriterSeamData clk mem_cfg Mem] bundles the **term** parameters the
-    writer seam needs beyond the [Mem]: the label type [A], the encoding [P],
-    and the pure [write] op (the [Mem] implementation's set op) together with
-    its [write_correct] / [write_local] laws. A [Module] functor cannot take
-    term parameters, so they are bundled in a module the functor receives. *)
-Module Type WriterSeamData (clk : ClockCfg) (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
-  Parameter A : Type.
-  Parameter P : EncParams.
+(** [WriterSeamData clk ctx mem_cfg Mem] bundles the **term** parameters the
+    writer seam needs beyond the [Mem] and the shared context [ctx]: the pure
+    [write] op (the [Mem] implementation's set op) together with its
+    [write_correct] / [write_local] laws. The label type [A] and the encoding
+    [P] come from the **shared compute-unit context** [ctx] (Option C, task
+    #92). A [Module] functor cannot take term parameters, so they are bundled
+    in a module the functor receives. *)
+Module Type WriterSeamData (clk : ClockCfg) (ctx : ComputeUnitContext)
+    (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
   Parameter write : Mem.t -> nat -> mem_cfg.D -> Mem.t.
   Parameter write_correct : forall (s : Mem.t) (a : nat) (d : mem_cfg.D),
     Mem.mem (write s a d) a = d.
@@ -784,22 +785,22 @@ Module Type WriterSeamData (clk : ClockCfg) (mem_cfg : MemCfg) (Mem : MemSig clk
     b <> a -> Mem.mem (write s a d) b = Mem.mem s b.
 End WriterSeamData.
 
-Module MakeWriterSeam (clk : ClockCfg) (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg)
-    (Data : WriterSeamData clk mem_cfg Mem).
+Module MakeWriterSeam (clk : ClockCfg) (ctx : ComputeUnitContext)
+    (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg)
+    (Data : WriterSeamData clk ctx mem_cfg Mem).
 
   (** The processor configuration, with the word type [D] unified to the
-      memory's word type [mem_cfg.D]. **Unfiltered** (no [: ProcessorParams]
-      constraint) so that [Pcfg.D] stays **transparent** (definitionally
+      memory's word type [mem_cfg.D]. **Unfiltered** (no [: ProcessorParams
+      ctx] constraint) so that [Pcfg.D] stays **transparent** (definitionally
       [mem_cfg.D]); a filtered module would make [Pcfg.D] opaque and break the
-      conversion with [Mem.mem]. Rocq checks [Pcfg] satisfies [ProcessorParams]
-      at the use site. *)
+      conversion with [Mem.mem]. Rocq checks [Pcfg] satisfies [ProcessorParams
+      ctx] at the use site. The label type and the encoding come from the
+      shared context [ctx] (Option C, task #92). *)
   Module Pcfg.
-    Definition A := Data.A.
-    Definition P := Data.P.
     Definition D := mem_cfg.D.
   End Pcfg.
 
-  Module Wr : MemoryWriterSig Pcfg.
+  Module Wr : MemoryWriterSig ctx Pcfg.
     Definition t := Mem.t.
     Definition mem (s : t) (a : nat) : Pcfg.D := Mem.mem s a.
 
@@ -2849,8 +2850,8 @@ Module MakeController (clk : ClockCfg)
     (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig ctx loader_cfg)
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
-    (Processor : ReductionResultProcessorSig clk proc_cfg Wr
+    (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig ctx proc_cfg)
+    (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
 

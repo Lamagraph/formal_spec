@@ -107,7 +107,7 @@ the params-module doc comments to say `A`/`P` come from the context.
   the composition stays parametric, so no unification is required yet.
 - `dune build` green; 0 admits.
 
-### S3: Migrate the Loader to the context
+### S3: Migrate the Loader to the context [done] `cc0dea4`
 
 **Code:**
 - `ActivePairsLoader.v`: `LoaderParams (ctx : ComputeUnitContext)` — drop the

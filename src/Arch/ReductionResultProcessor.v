@@ -65,6 +65,7 @@
  * same level as [Allocator] / [Reducer] / [ActivePairsStorage]. It
  * [Require Import]s [ClockDomain] (for [ClockCfg]), [Util] (for [iter]),
  * [Agent] (for [PreparedAgent] and [EncParams] / [port_field]),
+ * [ComputeUnitContext] (for the shared label type [A] and encoding [P]),
  * [LamaGraph.INet.Net] (for [port_ref]), [Allocator] (for [RegionCfg] /
  * [AllocatorSig]), [Mem] (for [MemCfg] / [MemSig]), and [ActivePairsStorage]
  * (for [ActivePairsStorageSig] / [save_pair] / [SaveRes]). Dependency
@@ -94,6 +95,7 @@ Require Import Stdlib.Sorting.Permutation.
 Require Import ClockDomain.
 Require Import Util.
 Require Import Agent.
+Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.INet.Net.
 Require Import Allocator.
 Require Import Mem.
@@ -105,19 +107,17 @@ Open Scope list_scope.
 (**************************************************************************)
 (** ** Processor configuration *)
 
-(** [ProcessorParams] packages the term parameters of the processor: the
-    **label type** [A], the **encoding** [P], and the **memory-form
-    write-data** [D] (the asymmetric word type the writer accepts).
-    * It is a **module type** (rather than a record) because
-      [ReductionResultProcessorSig] is parameterized by it, and Rocq
-      module-type parameters must be module types. *)
-Module Type ProcessorParams.
-  (** The **label type** (the agent label). *)
-  Parameter A : Type.
-
-  (** The **encoding** (the port-field encoding parameters). *)
-  Parameter P : EncParams.
-
+(** [ProcessorParams ctx] packages the **local** parameter of the processor
+    interface: the **memory-form write-data** [D] (the asymmetric word type
+    the writer accepts). The label type [A] and the encoding [P] come from
+    the **shared compute-unit context** [ctx] ([ComputeUnitContext], Option C,
+    task #92) — shared by construction with the other components, not carried
+    here. It is a **module type** (rather than a record) because
+    [ReductionResultProcessorSig] is parameterized by it, and Rocq
+    module-type parameters must be module types. A concrete configuration is
+    a module providing the parameter, e.g. [Module MyCfg : ProcessorParams
+    MyCtx. Definition D := .... End MyCfg.]. *)
+Module Type ProcessorParams (ctx : ComputeUnitContext).
   (** The **memory-form (asymmetric) write-data**: the word type the writer
       accepts. The processor hands the writer already-re-encoded data
       (DECIDE-P2). *)
@@ -127,11 +127,13 @@ End ProcessorParams.
 (**************************************************************************)
 (** ** The writer seam *)
 
-(** [MemoryWriterSig cfg] is the **pure "write addr+data as-is"** seam
+(** [MemoryWriterSig ctx cfg] is the **pure "write addr+data as-is"** seam
     (DECIDE-P2): opaque [t] + a window [mem] + [write], carrying the
     **write contract** (the two laws [write_correct], [write_local]).
     **No structural encoding or conversion** in the writer — it writes the
-    data as-is.
+    data as-is. The label type [ctx.A] and the encoding [ctx.P] come from the
+    **shared compute-unit context** [ctx] (Option C, task #92); [cfg]
+    contributes the word type [cfg.D].
     * [mem s a] is the **word stored at address [a]** in the state [s]. It is
       the window into the opaque state [t] (used by the contract laws to
       observe the written state).
@@ -141,7 +143,7 @@ End ProcessorParams.
       synchronous operation); a concrete [MemoryWriterSig] instance is a
       future task — it can be built on the clocked [MemSig] or a simpler
       register file. The processor depends only on the pure seam. *)
-Module Type MemoryWriterSig (cfg : ProcessorParams).
+Module Type MemoryWriterSig (ctx : ComputeUnitContext) (cfg : ProcessorParams ctx).
   Parameter t : Type.
   Parameter mem : t -> nat -> cfg.D.
   Parameter write : t -> nat -> cfg.D -> t.
@@ -229,28 +231,33 @@ Inductive ApplyRes := AApplied | AOom.
 (**************************************************************************)
 (** ** The processor interface *)
 
-(** [ReductionResultProcessorSig clk cfg wr ap_alloc_cfg ap_alloc ap_mem_cfg
-    ap_mem st] is the **abstract reduction-result processor** for the clock
-    domain [clk.dom], the configuration [cfg] (the label type [cfg.A], the
-    encoding [cfg.P], the write-data [cfg.D]), the writer [wr], and the
-    active-pairs storage [st] (backed by the active-pairs allocator
-    [ap_alloc] / region [ap_alloc_cfg] and the active-pairs memory [ap_mem] /
-    configuration [ap_mem_cfg]): one interface, swappable internals. An
-    implementation provides the **pure helpers** (the encoding + the boundary
-    detector), the **pure core** ([apply]) and proofs of the six contract
-    laws, and the **machine** (DECIDE-P5): the opaque state [state], the
-    operations [init] / [step], the windows [done] / [wr_state] / [st_state]
-    / [res] / [cycle_bound], and the proof of the [progress] law. The
-    concrete write strategy, the encoding, and the boundary detection are
-    implementation details — they are how an implementation discharges the
-    contract, not part of it.
+(** [ReductionResultProcessorSig clk ctx cfg wr ap_alloc_cfg ap_alloc
+    ap_mem_cfg ap_mem st] is the **abstract reduction-result processor** for
+    the clock domain [clk.dom], the shared compute-unit context [ctx] (the
+    label type [ctx.A], the encoding [ctx.P]), the configuration [cfg] (the
+    write-data [cfg.D]), the writer [wr], and the active-pairs storage [st]
+    (backed by the active-pairs allocator [ap_alloc] / region [ap_alloc_cfg]
+    and the active-pairs memory [ap_mem] / configuration [ap_mem_cfg]): one
+    interface, swappable internals. An implementation provides the **pure
+    helpers** (the encoding + the boundary detector), the **pure core**
+    ([apply]) and proofs of the six contract laws, and the **machine**
+    (DECIDE-P5): the opaque state [state], the operations [init] / [step],
+    the windows [done] / [wr_state] / [st_state] / [res] / [cycle_bound], and
+    the proof of the [progress] law. The concrete write strategy, the
+    encoding, and the boundary detection are implementation details — they
+    are how an implementation discharges the contract, not part of it.
     * [clk : ClockCfg] is a **module-type parameter** (A4): every inhabitant
       is clock-parametrized by [clk.dom : ClockDomain]. It is unused in the
       signature body — it pins the clock domain on the interface, mirroring
       [ReducerSig] / [AllocatorSig] / [ActivePairsStorageSig].
-    * [cfg : ProcessorParams] packages the label type, the encoding, and the
-      write-data (DECIDE-P2/P3).
-    * [wr : MemoryWriterSig cfg] is the **writer** the processor drives
+    * [ctx : ComputeUnitContext] is the **shared compute-unit context**
+      (Option C, task #92): the label type [ctx.A] and the encoding [ctx.P]
+      are shared by construction with the other components of the compute
+      unit — the composition instantiates the context once and passes it to
+      every component.
+    * [cfg : ProcessorParams ctx] packages the write-data (DECIDE-P2/P3); the
+      label type and the encoding come from [ctx].
+    * [wr : MemoryWriterSig ctx cfg] is the **writer** the processor drives
       (DECIDE-P2): the processor threads the writer's state [wr.t] through
       [apply] and the machine.
     * [ap_alloc_cfg : RegionCfg] / [ap_alloc : AllocatorSig clk ap_alloc_cfg]
@@ -272,8 +279,8 @@ Inductive ApplyRes := AApplied | AOom.
       declarations (types, operations, and the law statements) are all
       [Parameter]s — an implementing module supplies the definitions and the
       proofs. *)
-Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
-    (wr : MemoryWriterSig cfg)
+Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitContext)
+    (cfg : ProcessorParams ctx) (wr : MemoryWriterSig ctx cfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
     (st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
@@ -288,7 +295,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
       The **exact** word layout is an implementation detail; the contract
       constrains the **addresses** (Law 2) and the **faithfulness** is
       discharged by the implementation. *)
-  Parameter enc_nodes : list (nat * PreparedAgent cfg.A cfg.P) -> list (nat * cfg.D).
+  Parameter enc_nodes : list (nat * PreparedAgent ctx.A ctx.P) -> list (nat * cfg.D).
 
   (** [enc_rewire rewires] is the **rewire encoding**: the list of (address,
       word) pairs for the rewiring (the new endpoint written at the old
@@ -299,14 +306,14 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
 
   (** [encode d] is the **whole encoding**: the concatenation of the node and
       rewire encodings (Law 1 pins this). *)
-  Parameter encode : ApplyDesc cfg.A cfg.P -> list (nat * cfg.D).
+  Parameter encode : ApplyDesc ctx.A ctx.P -> list (nat * cfg.D).
 
   (** [new_boundary_pairs d] is the **boundary detector** (DECIDE-P4): the
       newly-created active pairs — main-port→main-port links among the result
       agents (detected on the *symmetric* form, where the main port carries
       its target), deduped, excluding pairs already present in the storage.
       Both addresses of each pair are available for storage. *)
-  Parameter new_boundary_pairs : ApplyDesc cfg.A cfg.P -> list (nat * nat).
+  Parameter new_boundary_pairs : ApplyDesc ctx.A ctx.P -> list (nat * nat).
 
   (**************************************************************************)
   (** ** Pure core (A1) *)
@@ -316,7 +323,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
       writer state, the final storage state, and the response. It is a single
       pure, time-free operation (A1: no state, no clock). The per-cycle
       trajectory is the **machine** below, not the core. *)
-  Parameter apply : wr.t -> st.t -> ApplyDesc cfg.A cfg.P -> wr.t * st.t * ApplyRes.
+  Parameter apply : wr.t -> st.t -> ApplyDesc ctx.A ctx.P -> wr.t * st.t * ApplyRes.
 
   (**************************************************************************)
   (** ** The contract — the six laws *)
@@ -326,7 +333,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
       per-kind encodings (no fabrication, no loss at the concatenation level).
       (The wire encoding is gone — P10: the wires are unified with the
       rewiring, so [enc_rewire] covers them.) *)
-  Parameter encode_correct : forall (d : ApplyDesc cfg.A cfg.P),
+  Parameter encode_correct : forall (d : ApplyDesc ctx.A ctx.P),
     encode d = enc_nodes (ad_nodes d) ++ enc_rewire (ad_rewire d).
 
   (** **Law 2 — nodes_written.** Every (address, word) pair in the node
@@ -334,10 +341,10 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
       placed at the nodes' concrete ids (the **addresses** are correct; the
       **words** — the faithful re-encoding — are discharged by the
       implementation). *)
-  Parameter nodes_written : forall (nodes : list (nat * PreparedAgent cfg.A cfg.P))
+  Parameter nodes_written : forall (nodes : list (nat * PreparedAgent ctx.A ctx.P))
         (a : nat) (w : cfg.D),
     In (a, w) (enc_nodes nodes)
-    -> exists id : nat, exists pa : PreparedAgent cfg.A cfg.P, In (id, pa) nodes /\ a = id.
+    -> exists id : nat, exists pa : PreparedAgent ctx.A ctx.P, In (id, pa) nodes /\ a = id.
 
   (** **Law 3 — rewire_applied.** Every (address, word) pair in the rewire
       encoding is at the address of an old endpoint of a rewire in the delta:
@@ -363,7 +370,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
       (On [AOom], some saves were dropped — the [l] in the no-fabrication
       clause is then a proper sub-multiset of [new_boundary_pairs d].) *)
   Parameter boundary_pairs_saved : forall (wr0 : wr.t) (st0 : st.t)
-        (d : ApplyDesc cfg.A cfg.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+        (d : ApplyDesc ctx.A ctx.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
     apply wr0 st0 d = (wr', st', res)
     -> (exists (l : list (nat * nat)),
           Permutation (st.stored st') (st.stored st0 ++ l)
@@ -381,7 +388,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
       last-occurrence semantics over the opaque [write] and is pinned by the
       implementation, not the signature.) *)
   Parameter no_fabrication : forall (wr0 : wr.t) (st0 : st.t)
-        (d : ApplyDesc cfg.A cfg.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+        (d : ApplyDesc ctx.A ctx.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
     apply wr0 st0 d = (wr', st', res)
     -> forall a, wr.mem wr' a = wr.mem wr0 a
                  \/ In (a, wr.mem wr' a) (encode d).
@@ -399,7 +406,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
       pairs to save, the response is [AApplied]. The region-full condition is
       named once in [AllocatorSig.region_full]. *)
   Parameter oom_only_on_save : forall (wr0 : wr.t) (st0 : st.t)
-        (d : ApplyDesc cfg.A cfg.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+        (d : ApplyDesc ctx.A ctx.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
     apply wr0 st0 d = (wr', st', res)
     -> (res = AOom -> ap_alloc.region_full (fst st'))
        /\ (new_boundary_pairs d = nil -> res = AApplied).
@@ -420,7 +427,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
       initial writer state [wr0], and the initial storage state [st0]. The
       delta and the initial states are **baked into** the state, so [step]
       needs no per-cycle input (Moore, DECIDE-P5). *)
-  Parameter init : ApplyDesc cfg.A cfg.P -> wr.t -> st.t -> state.
+  Parameter init : ApplyDesc ctx.A ctx.P -> wr.t -> st.t -> state.
 
   (** [step s] advances the machine by **one cycle**: the next state after
       [s]. It is the per-cycle transition (A2: state changes only by an
@@ -482,7 +489,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (cfg : ProcessorParams)
       **fully applied** the delta ([done = true]), and at [k] the [wr_state] /
       [st_state] / [res] windows equal the pure core [apply wr0 st0 d]'s three
       results (**propositional equality**). *)
-  Parameter corr_apply : forall (d : ApplyDesc cfg.A cfg.P) (wr0 : wr.t) (st0 : st.t),
+  Parameter corr_apply : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
     exists k, k <= cycle_bound (init d wr0 st0) /\
       match apply wr0 st0 d with
       | (wr', st', ares) =>

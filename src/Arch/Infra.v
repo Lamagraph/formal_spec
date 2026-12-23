@@ -48,8 +48,8 @@ Open Scope bool_scope.
      (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig ctx loader_cfg)
      (Loader : LoaderSig clk ctx loader_cfg Rd)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-     (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
-     (Processor : ReductionResultProcessorSig clk proc_cfg Wr
+     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig ctx proc_cfg)
+     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
 
