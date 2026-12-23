@@ -10639,3 +10639,302 @@ Proof.
     + (* no far endpoint: both None *)
       simpl. reflexivity.
 Qed.
+
+(** Canonical form is idempotent: applying [canon] twice gives the same
+    result as applying it once. *)
+Lemma canon_idempotent (A : Type) (c : connection A) :
+  canon_conn A (canon_conn A c) = canon_conn A c.
+Proof.
+  destruct c as [e1 e2].
+  destruct e1 as [i | p].
+  - (* e1 = EpBound i *)
+    destruct e2 as [j | q].
+    + (* (EpBound i, EpBound j) *)
+      unfold canon_conn. simpl.
+      destruct (i <=? j) eqn:Hle.
+      * (* i <= j: resolve the if via Hle, both sides reduce to (EpBound i, EpBound j) *)
+        cbn. rewrite Hle. cbn. reflexivity.
+      * (* i > j: canon c = (EpBound j, EpBound i), a fixed point of canon *)
+        cbn.
+        assert (Hlt : j < i). { apply (proj1 (Nat.leb_gt i j)); exact Hle. }
+        assert (Hji : j <=? i = true). { apply (proj2 (Nat.leb_le j i)); lia. }
+        rewrite Hji. cbn. reflexivity.
+    + (* (EpBound i, EpAgent q): canon c = c *)
+      simpl. reflexivity.
+  - (* e1 = EpAgent p *)
+    destruct e2 as [j | q].
+    + (* (EpAgent p, EpBound j): canon c = (EpBound j, EpAgent p) *)
+      simpl. reflexivity.
+    + (* (EpAgent p, EpAgent q): canon c = c *)
+      simpl. reflexivity.
+Qed.
+
+(** A wire link is invariant under the half-swap of the orientation, up to
+    canonical form of the connection: the positions are half-swapped
+    ([wire_positions_sigma_canon]), the bound ports at the half-swapped
+    positions are the same ([bound_port_of_pos_half_swap]), the resolved
+    endpoints are the same ([resolve_wire_endpoint_ho_half_swap]), and the
+    link is commutative ([mk_link_comm]). *)
+Lemma wire_link_sigma_canon (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
+      (Hlabel : fst (ru_lhs r) = snd (ru_lhs r))
+      (Hvalid : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
+      (Hsym : conn_half_sym A Ar r)
+      (c : connection A)
+      (Hpos : forall i j, wire_positions A c = Some (i, j) ->
+               i < 2 * Ar (fst (ru_lhs r)) /\ j < 2 * Ar (fst (ru_lhs r))) :
+  wire_link A Ar N a1 a2 r c =
+  wire_link A Ar N a2 a1 r (canon_conn A (sigma_conn A (Ar (fst (ru_lhs r))) c)).
+Proof.
+  set (K := Ar (fst (ru_lhs r))).
+  assert (Haa : Ar (snd (ru_lhs r)) = K). { unfold K. rewrite Hlabel. reflexivity. }
+  unfold wire_link.
+  destruct (wire_positions A c) as [[i j]|] eqn:Hwp.
+  - (* LHS: wire_positions A c = Some (i, j) *)
+    destruct (wire_positions A (canon_conn A (sigma_conn A K c))) as [[i' j']|] eqn:Hwp2.
+    + (* RHS: wire_positions A (canon (sigma c)) = Some (i', j') *)
+      (* c = (EpBound i, EpBound j) *)
+      assert (Hceq : c = (EpBound i, EpBound j)).
+      { unfold wire_positions in Hwp.
+        destruct c as [e1 e2]; destruct e1; destruct e2; simpl in Hwp; try discriminate Hwp.
+        injection Hwp. intros. subst. reflexivity. }
+      subst c.
+      set (cs := canon_conn A (sigma_conn A K (EpBound i, EpBound j))).
+      (* The positions (i', j') are the half-swapped positions of (i, j), up to order. *)
+      assert (Hpos' : (i' = half_swap K i /\ j' = half_swap K j) \/
+                     (i' = half_swap K j /\ j' = half_swap K i)).
+      { exact (wire_positions_sigma_canon A K (EpBound i, EpBound j) cs
+                i j i' j' Hwp Hwp2
+                (eq_sym (canon_idempotent A (sigma_conn A K (EpBound i, EpBound j))))). }
+      assert (Hposij : i < 2*K /\ j < 2*K). { exact (Hpos i j Hwp). }
+      destruct Hpos' as [Hpos1|Hpos2].
+      * (* (i', j') = (hs i, hs j): same order *)
+        destruct Hpos1 as [Hi' Hj']. subst i' j'.
+        assert (Hfa : Ar (fst (ru_lhs r)) = K). { unfold K. reflexivity. }
+        rewrite Hfa, Haa.
+        assert (Hbi : bound_port_of_pos K K a2 a1 (half_swap K i) = bound_port_of_pos K K a1 a2 i).
+        { exact (bound_port_of_pos_half_swap K a1 a2 i (proj1 Hposij)). }
+        assert (Hbj : bound_port_of_pos K K a2 a1 (half_swap K j) = bound_port_of_pos K K a1 a2 j).
+        { exact (bound_port_of_pos_half_swap K a1 a2 j (proj2 Hposij)). }
+        assert (Hri : resolve_wire_endpoint_ho A Ar N a2 a1 r (K + K) (bound_port_of_pos K K a1 a2 i) =
+                      resolve_wire_endpoint_ho A Ar N a1 a2 r (K + K) (bound_port_of_pos K K a1 a2 i)).
+        { symmetry. exact (resolve_wire_endpoint_ho_half_swap A Ar N a1 a2 r Hlabel Hvalid Hsym (K + K) (bound_port_of_pos K K a1 a2 i)). }
+        assert (Hrj : resolve_wire_endpoint_ho A Ar N a2 a1 r (K + K) (bound_port_of_pos K K a1 a2 j) =
+                      resolve_wire_endpoint_ho A Ar N a1 a2 r (K + K) (bound_port_of_pos K K a1 a2 j)).
+        { symmetry. exact (resolve_wire_endpoint_ho_half_swap A Ar N a1 a2 r Hlabel Hvalid Hsym (K + K) (bound_port_of_pos K K a1 a2 j)). }
+        rewrite Hbi, Hbj, Hri, Hrj.
+        reflexivity.
+      * (* (i', j') = (hs j, hs i): swapped order *)
+        destruct Hpos2 as [Hi' Hj']. subst i' j'.
+        assert (Hfa : Ar (fst (ru_lhs r)) = K). { unfold K. reflexivity. }
+        rewrite Hfa, Haa.
+        assert (Hbj : bound_port_of_pos K K a2 a1 (half_swap K j) = bound_port_of_pos K K a1 a2 j).
+        { exact (bound_port_of_pos_half_swap K a1 a2 j (proj2 Hposij)). }
+        assert (Hbi : bound_port_of_pos K K a2 a1 (half_swap K i) = bound_port_of_pos K K a1 a2 i).
+        { exact (bound_port_of_pos_half_swap K a1 a2 i (proj1 Hposij)). }
+        assert (Hrj : resolve_wire_endpoint_ho A Ar N a2 a1 r (K + K) (bound_port_of_pos K K a1 a2 j) =
+                      resolve_wire_endpoint_ho A Ar N a1 a2 r (K + K) (bound_port_of_pos K K a1 a2 j)).
+        { symmetry. exact (resolve_wire_endpoint_ho_half_swap A Ar N a1 a2 r Hlabel Hvalid Hsym (K + K) (bound_port_of_pos K K a1 a2 j)). }
+        assert (Hri : resolve_wire_endpoint_ho A Ar N a2 a1 r (K + K) (bound_port_of_pos K K a1 a2 i) =
+                      resolve_wire_endpoint_ho A Ar N a1 a2 r (K + K) (bound_port_of_pos K K a1 a2 i)).
+        { symmetry. exact (resolve_wire_endpoint_ho_half_swap A Ar N a1 a2 r Hlabel Hvalid Hsym (K + K) (bound_port_of_pos K K a1 a2 i)). }
+        rewrite Hbj, Hbi, Hrj, Hri.
+        simpl.
+        (* Now both sides are matches on the same two resolves, but in swapped order. *)
+        destruct (resolve_wire_endpoint_ho A Ar N a1 a2 r (K + K) (bound_port_of_pos K K a1 a2 i)) as [qi|].
+        ** destruct (resolve_wire_endpoint_ho A Ar N a1 a2 r (K + K) (bound_port_of_pos K K a1 a2 j)) as [qj|].
+          *** simpl. rewrite mk_link_comm. reflexivity.
+          *** simpl. reflexivity.
+        ** destruct (resolve_wire_endpoint_ho A Ar N a1 a2 r (K + K) (bound_port_of_pos K K a1 a2 j)) as [qj|].
+          *** simpl. reflexivity.
+          *** simpl. reflexivity.
+    + (* RHS: wire_positions A (canon (sigma c)) = None *)
+      (* Impossible: c is a wire, so canon (sigma c) is also a wire. *)
+      assert (Hw : is_wire_conn A c = true).
+      { destruct (is_wire_conn A c) eqn:Hwic.
+        - reflexivity.
+        - apply (proj2 (wire_positions_none_iff_is_wire A c)) in Hwic.
+          rewrite Hwic in Hwp. discriminate Hwp. }
+      assert (Hw2 : is_wire_conn A (canon_conn A (sigma_conn A K c)) = true).
+      { rewrite (is_wire_conn_canon A (sigma_conn A K c)).
+        rewrite (is_wire_conn_sigma A K c).
+        rewrite Hw. reflexivity. }
+      apply (proj1 (wire_positions_none_iff_is_wire A (canon_conn A (sigma_conn A K c)))) in Hwp2.
+      rewrite Hw2 in Hwp2. simpl in Hwp2. discriminate Hwp2.
+  - (* LHS: wire_positions A c = None *)
+    assert (Hnw : is_wire_conn A c = false).
+    { exact (proj1 (wire_positions_none_iff_is_wire A c) Hwp). }
+    assert (Hnw2 : is_wire_conn A (canon_conn A (sigma_conn A K c)) = false).
+    { rewrite (is_wire_conn_canon A (sigma_conn A K c)).
+      rewrite (is_wire_conn_sigma A K c).
+      rewrite Hnw. reflexivity. }
+    assert (Hwp2 : wire_positions A (canon_conn A (sigma_conn A K c)) = None).
+    { exact (proj2 (wire_positions_none_iff_is_wire A (canon_conn A (sigma_conn A K c))) Hnw2). }
+    rewrite Hwp2. simpl. reflexivity.
+Qed.
+
+(** [remove_dup_links] produces a list with no duplicates: each distinct link
+    appears at most once in the result. *)
+Lemma NoDup_remove_dup_links (ls : list (port_ref * port_ref)) :
+  NoDup (remove_dup_links ls).
+Proof.
+  induction ls as [|h t IH]; simpl.
+  - apply NoDup_nil.
+  - set (E := existsb (fun y : port_ref * port_ref => port_ref_pair_eqb h y) (remove_dup_links t)).
+    change (NoDup (if E then remove_dup_links t else h :: remove_dup_links t)).
+    destruct E eqn:HEx.
+    + (* h dropped as a duplicate: result = remove_dup_links t *)
+      exact IH.
+    + (* h kept: result = h :: remove_dup_links t *)
+      apply NoDup_cons.
+      * (* h not in remove_dup_links t *)
+        intro Hhin.
+        assert (Htrue : existsb (fun y : port_ref * port_ref => port_ref_pair_eqb h y) (remove_dup_links t) = true).
+        { apply (proj2 (existsb_exists (fun y : port_ref * port_ref => port_ref_pair_eqb h y) (remove_dup_links t))).
+          exists h. split; [exact Hhin | apply (proj2 (port_ref_pair_eqb_spec h h)); reflexivity]. }
+        change (E = true) in Htrue.
+        rewrite Htrue in HEx.
+        discriminate HEx.
+      * exact IH.
+Qed.
+
+(** Deduplication is stable under Permutation: two lists that are permutations
+    deduplicate to lists that are permutations (each keeps one representative per
+    equality class, and permutations have the same classes). *)
+Lemma remove_dup_links_permutation (l1 l2 : list (port_ref * port_ref)) :
+  Permutation l1 l2 -> Permutation (remove_dup_links l1) (remove_dup_links l2).
+Proof.
+  intro HP.
+  apply NoDup_Permutation.
+  - exact (NoDup_remove_dup_links l1).
+  - exact (NoDup_remove_dup_links l2).
+  - intro x. split.
+    + intro H. apply (In_remove_dup_links x l1) in H.
+      apply (Permutation_in x HP) in H.
+      apply (In_In_remove_dup_links x l2). exact H.
+    + intro H. apply (In_remove_dup_links x l2) in H.
+      apply (Permutation_in x (Permutation_sym HP)) in H.
+      apply (In_In_remove_dup_links x l1). exact H.
+Qed.
+
+(** [flat_map] respects pointwise equality on the elements of the list: if [f]
+    and [g] agree on every element of [l], then [flat_map f l = flat_map g l]. *)
+Lemma flat_map_ext_In (A B : Type) (f g : A -> list B) (l : list A) :
+  (forall a, In a l -> f a = g a) -> flat_map f l = flat_map g l.
+Proof.
+  intro Hfg. induction l as [|h t IH]; simpl.
+  - reflexivity.
+  - assert (Hh : f h = g h). { apply Hfg. exact (or_introl eq_refl). }
+    rewrite Hh.
+    apply (f_equal (fun x : list B => g h ++ x)).
+    apply IH.
+    intro a. intro Hat.
+    apply Hfg. exact (or_intror Hat).
+Qed.
+
+(** The wire links are invariant under the orientation swap, up to Permutation:
+    the [flat_map] over [ru_conn r] is reindexed by [σ] pointwise
+    ([wire_link_sigma_canon]), the [σ]-reindexed connection list is permuted with
+    the canonical one ([conn_half_sym]), canonicalization preserves each link
+    ([wire_link_canon_inv]), and deduplication is Permutation-stable
+    ([remove_dup_links_permutation]). *)
+Lemma wire_links_half_swap (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
+      (Hlabel : fst (ru_lhs r) = snd (ru_lhs r))
+      (Hvalid : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
+      (Hsym : conn_half_sym A Ar r) :
+  Permutation (wire_links A Ar N a1 a2 r) (wire_links A Ar N a2 a1 r).
+Proof.
+  set (K := Ar (fst (ru_lhs r))).
+  set (f1 := fun c : connection A => match wire_link A Ar N a1 a2 r c with None => nil | Some l => l :: nil end).
+  set (f2 := fun c : connection A => match wire_link A Ar N a2 a1 r c with None => nil | Some l => l :: nil end).
+  set (sg := fun c : connection A => canon_conn A (sigma_conn A K c)).
+  change (Permutation (remove_dup_links (flat_map f1 (ru_conn r))) (remove_dup_links (flat_map f2 (ru_conn r)))).
+  apply (remove_dup_links_permutation (flat_map f1 (ru_conn r)) (flat_map f2 (ru_conn r))).
+  (* H1: flat_map f1 (ru_conn r) = flat_map f2 (map sg (ru_conn r)) *)
+  assert (H1 : flat_map f1 (ru_conn r) = flat_map f2 (map sg (ru_conn r))).
+  { assert (H1a : flat_map f1 (ru_conn r) = flat_map (fun c => f2 (sg c)) (ru_conn r)).
+    { apply (flat_map_ext_In _ _ f1 (fun c => f2 (sg c)) (ru_conn r)).
+      intro c. intro Hc_in.
+      (* The wire positions of c lie in the boundary range (conn_valid). *)
+      assert (Hpos_c : forall i j, wire_positions A c = Some (i, j) -> i < 2*K /\ j < 2*K).
+      { intro i. intro j. intro Hwp.
+        assert (Hcc : conn_contains_bound A c i = true /\ conn_contains_bound A c j = true).
+        { exact (wire_positions_contains A c i j Hwp). }
+        assert (Hi : i < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))).
+        { exact (conn_pos_in_range A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid c Hc_in i (proj1 Hcc)). }
+        assert (Hj : j < Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))).
+        { exact (conn_pos_in_range A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) Hvalid c Hc_in j (proj2 Hcc)). }
+        assert (Hsum : Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r)) = 2*K).
+        { unfold K. rewrite Hlabel. lia. }
+        rewrite Hsum in Hi, Hj.
+        split; assumption. }
+      change (match wire_link A Ar N a1 a2 r c with None => nil | Some l => l :: nil end =
+              match wire_link A Ar N a2 a1 r (sg c) with None => nil | Some l => l :: nil end).
+      rewrite (wire_link_sigma_canon A Ar N a1 a2 r Hlabel Hvalid Hsym c Hpos_c).
+      reflexivity. }
+    rewrite H1a.
+    exact (flat_map_comp _ _ _ f2 sg (ru_conn r)). }
+  (* H3: flat_map f2 (map (canon_conn A) (ru_conn r)) = flat_map f2 (ru_conn r) *)
+  assert (H3 : flat_map f2 (map (canon_conn A) (ru_conn r)) = flat_map f2 (ru_conn r)).
+  { rewrite <- (flat_map_comp _ _ _ f2 (canon_conn A) (ru_conn r)).
+    apply (flat_map_ext_In _ _ (fun c => f2 (canon_conn A c)) f2 (ru_conn r)).
+    intro c. intro Hc_in.
+    change (match wire_link A Ar N a2 a1 r (canon_conn A c) with None => nil | Some l => l :: nil end =
+            match wire_link A Ar N a2 a1 r c with None => nil | Some l => l :: nil end).
+    rewrite (wire_link_canon_inv A Ar N a2 a1 r c).
+    reflexivity. }
+  (* H2: the sigma-reindexed and canonical connection lists give permuted flat_maps *)
+  assert (H2 : Permutation (flat_map f2 (map sg (ru_conn r))) (flat_map f2 (map (canon_conn A) (ru_conn r)))).
+  { exact (Permutation_flat_map f2 Hsym). }
+  rewrite H1, <- H3.
+  exact H2.
+Qed.
+
+(** Every link produced by [splice_links] is already in canonical ([mk_link])
+    orientation — the first two segments are built from [mk_link] and the wire
+    segment is canonical ([wire_link_canonical]) — so re-canonicalizing the list
+    is the identity. *)
+Lemma splice_links_canonical (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) :
+  map (fun l => mk_link (fst l) (snd l)) (splice_links A Ar N a1 a2 r) = splice_links A Ar N a1 a2 r.
+Proof.
+  rewrite <- map_id.
+  apply (map_ext_in (fun l => mk_link (fst l) (snd l)) (fun l => l) (splice_links A Ar N a1 a2 r)).
+  intro l. intro Hl.
+  unfold splice_links in Hl.
+  set (P1 := map (fun l => mk_link (fst (rewire_link A Ar N a1 a2 r l)) (snd (rewire_link A Ar N a1 a2 r l))) (filter (fun l => negb (is_main_main_link a1 a2 l) && negb (link_incident_wire_bound A Ar a1 a2 r l)) (nt_links N))).
+  set (P2 := map (fun l => mk_link (freshen_pr A N (fst l)) (freshen_pr A N (snd l))) (nt_links (ru_rhs r))).
+  set (P3 := wire_links A Ar N a1 a2 r).
+  change (In l (P1 ++ P2 ++ P3)) in Hl.
+  apply (in_app l P1 (P2 ++ P3)) in Hl.
+  destruct Hl as [Hl1 | Hl23].
+  - (* In l P1: l = mk_link _ _ for some rewired link *)
+    apply (in_map (fun l' => mk_link (fst (rewire_link A Ar N a1 a2 r l')) (snd (rewire_link A Ar N a1 a2 r l'))) (filter (fun l => negb (is_main_main_link a1 a2 l) && negb (link_incident_wire_bound A Ar a1 a2 r l)) (nt_links N)) l) in Hl1.
+    destruct Hl1 as [l' [Hl'in Hleq]].
+    subst l.
+    exact (mk_link_idempotent (fst (rewire_link A Ar N a1 a2 r l')) (snd (rewire_link A Ar N a1 a2 r l'))).
+  - (* In l (P2 ++ P3) *)
+    apply (in_app l P2 P3) in Hl23.
+    destruct Hl23 as [Hl2 | Hl3].
+    + (* In l P2: l = mk_link _ _ for some freshened RHS link *)
+      apply (in_map (fun l' => mk_link (freshen_pr A N (fst l')) (freshen_pr A N (snd l'))) (nt_links (ru_rhs r)) l) in Hl2.
+      destruct Hl2 as [l' [Hl'in Hleq]].
+      subst l.
+      exact (mk_link_idempotent (freshen_pr A N (fst l')) (freshen_pr A N (snd l'))).
+    + (* In l P3: l is a materialized wire link, hence canonical *)
+      unfold P3 in Hl3.
+      set (L := flat_map (fun c => match wire_link A Ar N a1 a2 r c with None => nil | Some l' => l' :: nil end) (ru_conn r)).
+      change (In l (remove_dup_links L)) in Hl3.
+      apply (In_remove_dup_links l L) in Hl3.
+      apply (proj1 (in_flat_map (fun c => match wire_link A Ar N a1 a2 r c with None => nil | Some l' => l' :: nil end) (ru_conn r) l)) in Hl3.
+      destruct Hl3 as [c [Hc Hwc]].
+      assert (Hwl : wire_link A Ar N a1 a2 r c = Some l).
+      { change (In l (match wire_link A Ar N a1 a2 r c with None => nil | Some l' => l' :: nil end)) in Hwc.
+        destruct (wire_link A Ar N a1 a2 r c) as [l'|].
+        - simpl in Hwc.
+          destruct Hwc as [Hleq | Hnil].
+          + subst l. reflexivity.
+          + inversion Hnil.
+        - simpl in Hwc. inversion Hwc. }
+      exact (eq_sym (wire_link_canonical A Ar N a1 a2 r c l Hwl)).
+Qed.
+
+
