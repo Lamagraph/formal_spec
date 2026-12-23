@@ -385,6 +385,54 @@ Open Scope nat_scope.
     unfold Wait. reflexivity.
   Qed.
 
+  (** [Until_Wait]: the strong until is a special case of the weak wait — if
+      [φ] holds until [ψ] from [k], then [φ] waits for [ψ] from [k]
+      (the until branch of the disjunction). *)
+  Lemma Until_Wait (φ ψ : Rtl.sig Prop) (k : nat) :
+    Until φ ψ k -> Wait φ ψ k.
+  Proof.
+    intro H. right. exact H.
+  Qed.
+
+  (** [Wait_perpetuity]: if [φ] holds forever from [k], then [φ] waits for
+      [ψ] from [k] (the forever branch of the disjunction). *)
+  Lemma Wait_perpetuity (φ ψ : Rtl.sig Prop) (k : nat) :
+    (forall i, k <= i -> φ i) -> Wait φ ψ k.
+  Proof.
+    intro H. left. exact H.
+  Qed.
+
+  (** [Wait_now]: if [ψ] holds at [k], then [φ] waits for [ψ] from [k]
+      (the until branch is satisfied immediately — reuses [Until_now]). *)
+  Lemma Wait_now (φ ψ : Rtl.sig Prop) (k : nat) :
+    ψ k -> Wait φ ψ k.
+  Proof.
+    intro H. right. apply Until_now. exact H.
+  Qed.
+
+  (** [Wait_implies]: if [φ] waits for [ψ] from [k], then [φ] or [ψ]
+      holds at [k] — the forever branch gives [φ k]; the until branch gives
+      [ψ k] when the witness is [k], else [φ k] from the [φ]-range. *)
+  Lemma Wait_implies (φ ψ : Rtl.sig Prop) (k : nat) :
+    Wait φ ψ k -> φ k \/ ψ k.
+  Proof.
+    intro H. destruct H as [Hforever|Huntil].
+    - left. apply Hforever. lia.
+    - destruct Huntil as [j [Hkj [Hψj Hφu]]].
+      assert (Hcase : j = k \/ S k <= j). { lia. }
+      destruct Hcase as [Hjk|HSkj].
+      + right. subst j. exact Hψj.
+      + left. apply Hφu. lia.
+  Qed.
+
+  (** [Always_Wait]: if [φ] holds everywhere, then [φ] waits for [ψ]
+      everywhere (the forever branch, restricted to [i >= k]). *)
+  Lemma Always_Wait (φ ψ : Rtl.sig Prop) :
+    Always φ -> forall k, Wait φ ψ k.
+  Proof.
+    intros H k. left. intros i Hi. apply H.
+  Qed.
+
  (**************************************************************************)
  (** ** Notation ([ltl_scope]) *)
 
