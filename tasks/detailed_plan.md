@@ -115,7 +115,7 @@ concrete LTL (and not an abstract one)" paragraph (after the sentence ending
 - The notation mirrors `φ 'U' ψ` (level 90, right assoc, single-quote-escaped
   `W`).
 
-### S2: the 5 core `wait` laws
+### S2: the 5 core `wait` laws [done — e4db9a5]
 
 **Code:** `src/Arch/Ltl.v` — the 5 law `Lemma`s (`Until_Wait`,
 `Wait_perpetuity`, `Wait_now`, `Wait_implies`, `Always_Wait`) with proofs, each
