@@ -272,7 +272,7 @@ and the MCU `unit_progress_Ctl*` proofs. **Mitigation:** per-lemma `change` to
 the common normal form or qualified `rewrite` — local, build-time-detected, no
 proof-content change.
 
-## S9: Fix the stale `MakeComputeUnit.v` header + add a composition map
+## S9: Fix the stale `MakeComputeUnit.v` header + add a composition map [done] `2186e7b`
 
 **Code:** Rewrite the stale `MakeComputeUnit.v` header (lines 1–42) that wrongly
 claims *that* file holds the role adapters / protocol instantiations — they are
