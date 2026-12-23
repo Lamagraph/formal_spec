@@ -3955,7 +3955,7 @@ Section Commutation.
   (* CLUSTER 4/5 — RESOLVE: the combined-resolution / resolution-walk
      machinery ([comb_resolve], [comb_walk], [sc_walk]), the far-endpoint
      characterization ([sc_far_endpoint]), and the wire-partner congruence
-     ([r2_partner_resolves], admitted until S14). Uses CRUX + LINK + AGENT. *)
+     ([r2_partner_resolves]). Uses CRUX + LINK + AGENT. *)
   (**************************************************************************)
 
   (* The [r2] wire resolution of a port [f] in [N], bounded by [sc_bb2] steps.
@@ -4941,7 +4941,135 @@ Section Commutation.
         (Hresbj: resolve_wire_endpoint_ho A Ar N a1 a2 r (Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))) bj = Some qj)
         (Hnot_fresh : ~ is_fresh_handoff_target A Ar N r qi) :
     resolve_wire_endpoint_ho A Ar N a1 a2 r (Ar (fst (ru_lhs r)) + Ar (snd (ru_lhs r))) fp = Some qj.
-  Proof. admit. Admitted.
+  Proof.
+    set (aa := Ar (fst (ru_lhs r))).
+    set (ab := Ar (snd (ru_lhs r))).
+    set (n  := aa + ab).
+    change (resolve_wire_endpoint_ho A Ar N a1 a2 r n f  = Some qi) in Hresf.
+    change (resolve_wire_endpoint_ho A Ar N a1 a2 r n bi = Some qi) in Hresbi.
+    change (resolve_wire_endpoint_ho A Ar N a1 a2 r n bj = Some qj) in Hresbj.
+    change (resolve_wire_endpoint_ho A Ar N a1 a2 r n fp = Some qj).
+    destruct (resolve_ho_gives_t_chain A Ar N a1 a2 r Hconn n f qi Hresf)
+      as [tl1 [bterm1 [Hc1r [Hlast1 Hfe1_or]]]].
+    destruct (resolve_ho_gives_t_chain A Ar N a1 a2 r Hconn n bi qi Hresbi)
+      as [tl2 [bterm2 [Hc2r [Hlast2 Hfe2_or]]]].
+    destruct Hfe1_or as [Hfe1p|Hho1].
+    { destruct Hfe2_or as [Hfe2p|Hho2].
+      { (* plain/plain: continue with main proof *)
+        assert (Hterm : bterm1 = bterm2).
+        { apply (far_endpoint_same_far_eq A Ar N Hwf bterm1 bterm2 qi
+                 (proj1 Hfe1p) (proj1 Hfe2p)). }
+        subst bterm2.
+        destruct (t_chain_common_terminal A Ar N a1 a2 r aa ab Hneq Hwf Hconn
+                 f bi (f :: tl1) (bi :: tl2) Hc1r Hc2r bterm1 Hlast1 Hlast2)
+          as [Hfwd|Hrev].
+        { (* Case FWD: bi lies on a t_chain from f *)
+          destruct Hfwd as [l [Hcl Hbiin]].
+          assert (Hwb_all : forall x, In x l -> is_wire_bound_pos A Ar a1 a2 r x = true).
+          { apply (t_chain_elems_wire_bound A Ar N a1 a2 r aa ab Hneq Hconn f l Hcl Hwbf). }
+          assert (Hbound : forall x, In x l -> is_bound_port aa ab a1 a2 x = true).
+          { intros x Hx. apply (wire_bound_implies_bound A Ar a1 a2 r x).
+            apply Hwb_all. exact Hx. }
+          assert (Hwire : forall x, In x l -> wire_partner_of A Ar a1 a2 r x <> None).
+          { intros x Hx. apply (wire_bound_pos_has_partner A Ar a1 a2 r x).
+            apply Hwb_all. exact Hx. }
+          destruct (t_step_mirror_reach A Ar N a1 a2 r aa ab Hneq Hwf Hconn
+                     f bi l Hcl Hbiin Hbound Hwire)
+            as [pu [pv [l' [Hwpu [Hwpv [Hcl' Hpuin]]]]]].
+          rewrite Hwpf in Hwpu. injection Hwpu as Hfpu. subst pu.
+          rewrite Hwpbi in Hwpv. injection Hwpv as Hbiv. subst pv.
+          apply (t_chain_on_resolves_ho A Ar N a1 a2 r n bj fp qj l' Hcl' Hpuin Hresbj).
+        }
+        { (* Case REV: f lies on a t_chain from bi *)
+          destruct Hrev as [l [Hcl Hfin]].
+          assert (Hwb_all : forall x, In x l -> is_wire_bound_pos A Ar a1 a2 r x = true).
+          { apply (t_chain_elems_wire_bound A Ar N a1 a2 r aa ab Hneq Hconn bi l Hcl Hwbbi). }
+          assert (Hbound : forall x, In x l -> is_bound_port aa ab a1 a2 x = true).
+          { intros x Hx. apply (wire_bound_implies_bound A Ar a1 a2 r x).
+            apply Hwb_all. exact Hx. }
+          assert (Hwire : forall x, In x l -> wire_partner_of A Ar a1 a2 r x <> None).
+          { intros x Hx. apply (wire_bound_pos_has_partner A Ar a1 a2 r x).
+            apply Hwb_all. exact Hx. }
+          destruct (t_step_mirror_reach A Ar N a1 a2 r aa ab Hneq Hwf Hconn
+                     bi f l Hcl Hfin Hbound Hwire)
+            as [pu [pv [l' [Hwpu [Hwpv [Hcl' Hpuin]]]]]].
+          rewrite Hwpbi in Hwpu. injection Hwpu as Hbipu. subst pu.
+          rewrite Hwpf in Hwpv. injection Hwpv as Hfpv. subst pv.
+          assert (Hwbf' : is_wire_bound_pos A Ar a1 a2 r fp = true).
+          { exact (wire_partner_preserves_wire_bound A Ar a1 a2 r Hneq Hconn f fp Hwbf Hwpf). }
+          assert (Hwbbj : is_wire_bound_pos A Ar a1 a2 r bj = true).
+          { exact (wire_partner_preserves_wire_bound A Ar a1 a2 r Hneq Hconn bi bj Hwbbi Hwpbi). }
+          destruct (resolve_ho_gives_t_chain A Ar N a1 a2 r Hconn n bj qj Hresbj)
+            as [tlb [btb [Hcbj [Hlastbj Hfebj_or]]]].
+          assert (Hstepbtb : t_step A Ar N a1 a2 r aa ab btb = None).
+          { destruct Hfebj_or as [Hpl|Hho].
+            - unfold t_step. unfold aa, ab. rewrite (proj1 Hpl). simpl.
+              rewrite (proj2 Hpl). simpl. reflexivity.
+            - destruct Hho as [fh [ih [ch [ph Hbody3]]]].
+              destruct Hbody3 as [Hfef Hrest3].
+              destruct Hrest3 as [Hibh Hrest3].
+              destruct Hrest3 as [Hwph Hrest3].
+              destruct Hrest3 as [Hbph Hrest3].
+              destruct Hrest3 as [Hcbh Hrest3].
+              destruct Hrest3 as [Hcinh Hrest3].
+              destruct Hrest3 as [Hhoph Hqh].
+              unfold t_step. unfold aa, ab. rewrite Hfef. simpl.
+              rewrite Hibh, Hwph. reflexivity. }
+          destruct (t_chain_reach_terminating A Ar N a1 a2 r aa ab
+                     fp bj l' (bj :: tlb) btb
+                     Hcl' Hpuin Hcbj Hlastbj Hstepbtb)
+            as [lfp [Hclfp [Hlastfp Hstepfp]]].
+          assert (Hlenfp : length lfp <= n).
+          { apply (t_chain_terminating_len_bound A Ar N a1 a2 r aa ab Hneq Hconn
+                   fp lfp btb Hclfp Hlastfp Hstepfp Hwbf'). }
+          assert (Hlenbj : length (bj :: tlb) <= n).
+          { apply (t_chain_terminating_len_bound A Ar N a1 a2 r aa ab Hneq Hconn
+                   bj (bj :: tlb) btb Hcbj Hlastbj Hstepbtb Hwbbj). }
+          destruct Hfebj_or as [Hpl|Hho].
+          - apply (t_chain_terminating_resolves_ho A Ar N a1 a2 r n fp btb lfp qj
+                   Hclfp Hlastfp Hstepfp (proj1 Hpl) (proj2 Hpl) Hlenfp).
+          - destruct Hho as [fh [ih [ch [ph Hbody4]]]].
+            destruct Hbody4 as [Hfef Hrest4].
+            destruct Hrest4 as [Hibh Hrest4].
+            destruct Hrest4 as [Hwph Hrest4].
+            destruct Hrest4 as [Hbph Hrest4].
+            destruct Hrest4 as [Hcbh Hrest4].
+            destruct Hrest4 as [Hcinh Hrest4].
+            destruct Hrest4 as [Hhoph Hqh].
+            assert (Hresfp : resolve_wire_endpoint_ho A Ar N a1 a2 r n fp = Some (freshen_pr A N ph)).
+            { apply (t_chain_terminating_resolves_ho_handoff A Ar N a1 a2 r n fp btb lfp
+                     fh ih ch ph Hclfp Hlastfp Hstepfp Hfef Hibh Hwph Hbph Hcbh Hcinh Hhoph Hlenfp). }
+            rewrite <- Hqh in Hresfp.
+            exact Hresfp.
+        }
+      }
+      { (* plain/hand-off: contradiction *)
+        case Hho2 as [f2 [i2 [c2 [p2 Hbody2]]]].
+        destruct Hbody2 as [Hfe2f Hrest2].
+        destruct Hrest2 as [Hib2 Hrest2].
+        destruct Hrest2 as [Hwp2 Hrest2].
+        destruct Hrest2 as [Hbp2 Hrest2].
+        destruct Hrest2 as [Hcb2 Hrest2].
+        destruct Hrest2 as [Hcin2 Hrest2].
+        destruct Hrest2 as [Hho2p Hq2].
+        exfalso. apply Hnot_fresh.
+        eexists p2. split.
+        - eexists c2. split; auto.
+        - auto. } }
+    { (* hand-off: contradiction *)
+      case Hho1 as [f1 [i1 [c1 [p1 Hbody1]]]].
+      destruct Hbody1 as [Hfe1f Hrest1].
+      destruct Hrest1 as [Hib1 Hrest1].
+      destruct Hrest1 as [Hwp1 Hrest1].
+      destruct Hrest1 as [Hbp1 Hrest1].
+      destruct Hrest1 as [Hcb1 Hrest1].
+      destruct Hrest1 as [Hcin1 Hrest1].
+      destruct Hrest1 as [Hho1p Hq1].
+      exfalso. apply Hnot_fresh.
+      eexists p1. split.
+      - eexists c1. split; auto.
+      - auto. }
+  Qed.
 
   (* The far endpoint of a port [p] of [N] outside [c d], in [sc_N2], is the
      [r2]-absorbed image of its far endpoint in [N]: if the far endpoint [f] is

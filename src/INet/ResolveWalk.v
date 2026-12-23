@@ -2799,6 +2799,66 @@ Proof.
     exact (IHIH1 n0 Hlen' Hlast').
 Qed.
 
+(** A hand-off-aware resolution walk from a port [b] that terminates at a
+    HAND-OFF terminal [t] (far endpoint [f] bound, no wire partner, hand-off
+    port [p]) and fits in [n] steps computes to [Some (freshen_pr A N p)].
+    Mirror of [t_chain_terminating_resolves_ho] for the hand-off terminal kind. *)
+Lemma t_chain_terminating_resolves_ho_handoff (A : Type) (Ar : A -> nat) (N : Net A)
+      (a1 a2 : nat) (r : Rule A) (n : nat)
+      (b t : port_ref) (l : list port_ref)
+      (f : port_ref) (i : nat) (c : connection A) (p : port_ref)
+      (Hc : t_chain A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) b l)
+      (Hlast : t_last l = Some t)
+      (Hstep : t_step A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) t = None)
+      (Hfe : far_endpoint A N t = Some f)
+      (Hib : is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 f = true)
+      (Hwp : wire_partner_of A Ar a1 a2 r f = None)
+      (Hbp : bound_pos_of (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 f = Some i)
+      (Hcb : conn_of_bound A (ru_conn r) i = Some c)
+      (Hcin : In c (ru_conn r))
+      (Hho : handoff_port A c = Some p)
+      (Hlen : length l <= n) :
+  resolve_wire_endpoint_ho A Ar N a1 a2 r n b = Some (freshen_pr A N p).
+Proof.
+  generalize dependent Hlast.
+  generalize dependent Hlen.
+  generalize dependent n.
+  induction Hc as [|b1 l1 Hs Hc1 IH1]; intros n Hlen Hlast.
+  - (* l = b :: nil; t = b; need n >= 1 *)
+    assert (Hn : n <> 0). { intro Hn0. subst n. simpl in Hlen. lia. }
+    destruct n as [|n0].
+    { exfalso. apply Hn. reflexivity. }
+    simpl.
+    assert (Htb : t = b).
+    { unfold t_last in Hlast. simpl in Hlast.
+      destruct t as [ta tp]. destruct b as [ba bp].
+      inversion Hlast. subst ta tp. reflexivity. }
+    subst t.
+    rewrite Hfe. simpl.
+    rewrite Hib. simpl.
+    rewrite Hwp. simpl.
+    rewrite Hbp. simpl.
+    rewrite Hcb. simpl.
+    rewrite Hho. simpl.
+    reflexivity.
+  - (* l = b1 :: l1 :: Hs; IH is IHIH1 (auto-named) *)
+    assert (Hlast' : t_last (l1 :: Hs) = Some t).
+    { rewrite (t_last_cons b1 (l1 :: Hs) (cons_ne_nil l1 Hs)) in Hlast. exact Hlast. }
+    assert (HnS : exists n0, n = S n0 /\ length (l1 :: Hs) <= n0).
+    { destruct n as [|n0].
+      { exfalso. simpl in Hlen. lia. }
+      { exists n0. split. { reflexivity. } { simpl. simpl in Hlen. lia. } } }
+    destruct HnS as [n0 [Hn Hlen']]. subst n.
+    simpl.
+    pose proof (t_step_Some_char A Ar N a1 a2 r
+               (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) b1 l1 Hc1) as Hchar.
+    destruct Hchar as [e [Hfeb [Hib' Hwp']]].
+    rewrite Hfeb. simpl.
+    rewrite Hib'. simpl.
+    rewrite Hwp'. simpl.
+    exact (IHIH1 n0 Hlen' Hlast').
+Qed.
+
 (** If [b2] lies on a t_chain from [b1], and [b2] has a terminating t_chain
     ending at [t2], then [b1] has a terminating t_chain ending at the same
     [t2]: the walk from [b1] reaches [b2] and then follows the same
