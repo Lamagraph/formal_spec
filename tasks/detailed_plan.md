@@ -146,7 +146,7 @@ with a rocqdoc comment (statement + one-line "why it holds").
 - `Always_Wait`: `intros H k. left. intros i Hi. apply H.` (`Always φ` =
   `forall i, φ i`, restricted to `i >= k`).
 
-### S3: full quality gate
+### S3: full quality gate [done — gate PASS: dune build + rocqchk + dune build @doc all green; no new axioms; fixed the Wait comment bracket (d0f6c84)]
 
 **Code:** none (verification only).
 
