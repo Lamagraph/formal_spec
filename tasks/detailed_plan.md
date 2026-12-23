@@ -87,7 +87,7 @@ and `Commutation.v` (≈11,184 lines) — are hard to navigate and maintain.
 
 ---
 
-### S1: Drop the 5 dead `NetSig` axioms + fix the interface doc
+### S1: Drop the 5 dead `NetSig` axioms + fix the interface doc [done] d6db4a1
 
 **Code:** `src/INet/NetSig.v` — remove the 5 axioms `step_preserves_pair`
 (:146), `splice_kills_pair` (:173), `net_iso_pres_active_pair` (:294),
@@ -116,7 +116,7 @@ to the new count.
   in S3).
 - `dune build` green.
 
-### S2: Delete stdlib re-implementations + rename `link_eqb` (Splice.v)
+### S2: Delete stdlib re-implementations + rename `link_eqb` (Splice.v) [done] e57a886
 
 **Code:** `src/INet/Splice.v` — delete the re-implemented stdlib lemmas
 `in_app_l` (:8492), `in_app_r` (:8503), `in_app` (:8511), `in_cons_front`
@@ -138,7 +138,7 @@ same). Verify the build.
 - Rename `port_ref_pair_eqb` → `link_eqb` everywhere (definition + uses).
 - `dune build` green.
 
-### S3: Move `max_agent_id` to Net.v + misc misplacement fixes
+### S3: Move `max_agent_id` to Net.v + misc misplacement fixes [done] bf19631
 
 **Code:** Move `max_agent_id` (:199), `nat_le_trans` (:203),
 `list_max_upper_bound` (:211), `max_agent_id_notin` (:224),
