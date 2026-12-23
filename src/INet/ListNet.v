@@ -404,7 +404,7 @@ Module ListNet (P : NetParam) : NetSig.
         rewrite H1, H2. reflexivity. }
       assert (Hcrux : Permutation (LamaGraph.INet.RawSplice.splice_links P.A Ar N a b r) (LamaGraph.INet.RawSplice.splice_links P.A Ar N b a r)).
       { unfold LamaGraph.INet.RawSplice.splice_links.
-        rewrite (LamaGraph.INet.Splice.splice_links_P1_half_swap P.A Ar N a b r Hlabel Hvalid Hsym2).
+        rewrite (LamaGraph.INet.HalfSwap.splice_links_P1_half_swap P.A Ar N a b r Hlabel Hvalid Hsym2).
         set (P1ba := map (fun l => mk_link (fst (rewire_link P.A Ar N b a r l)) (snd (rewire_link P.A Ar N b a r l))) (filter (fun l => negb (is_main_main_link b a l) && negb (link_incident_wire_bound P.A Ar b a r l)) (nt_links N))).
         set (P2 := map (fun l => mk_link (freshen_pr P.A N (fst l)) (freshen_pr P.A N (snd l))) (nt_links (ru_rhs r))).
         set (P3ab := wire_links P.A Ar N a b r).
@@ -414,11 +414,11 @@ Module ListNet (P : NetParam) : NetSig.
         - exact (Permutation_refl _).
         - refine (@Permutation_app _ P2 P3ab P2 P3ba _ _).
           + exact (Permutation_refl _).
-          + exact (LamaGraph.INet.Splice.wire_links_half_swap P.A Ar N a b r Hlabel Hvalid Hsym2). }
+          + exact (LamaGraph.INet.HalfSwap.wire_links_half_swap P.A Ar N a b r Hlabel Hvalid Hsym2). }
       (* [map M] is the identity on the LHS splice_links list (it is canonical). *)
       assert (Hcanon_ab : map M (LamaGraph.INet.RawSplice.splice_links P.A Ar N a b r) = LamaGraph.INet.RawSplice.splice_links P.A Ar N a b r).
       { rewrite (map_ext M (fun l => mk_link (fst l) (snd l)) Hmap_eq (LamaGraph.INet.RawSplice.splice_links P.A Ar N a b r)).
-        exact (LamaGraph.INet.Splice.splice_links_canonical P.A Ar N a b r). }
+        exact (LamaGraph.INet.HalfSwap.splice_links_canonical P.A Ar N a b r). }
       rewrite Hcanon_ab.
       exact Hcrux.
    Qed.
