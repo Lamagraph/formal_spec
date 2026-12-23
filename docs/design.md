@@ -153,25 +153,37 @@ subtask, and at review — live in the design-principles family:
   `orientation_symmetric` condition (the two splices are isomorphic) — strictly
   weaker than `distinct_lhs`, and satisfied by the λ-calculus (its `δ⊗δ` rule's
   RHS is symmetric under swapping the two interface halves).
-- **Representation-independent math layer (task #69).** The INet math is split
-  into a representation-independent core and a concrete instance. `NetSig.v` is
-  a module type carrying the structural predicates, the operations (`splice`,
-  `step`), and the LAWS (18 interface laws; 5 dead axioms from an abandoned
-  parallel-moves confluence strategy were removed in #91).
-  `MakeMath.v` is the math FUNCTOR over a `NetSig` instance: it proves the
-  trichotomy and the three confluence theorems (one-step diamond, confluence,
-  unique normal forms) using ONLY the `M` laws — it never references lists,
-  `Nat.eqb`, or any concrete encoding. `ListNet.v` is the concrete LIST instance
-  of `NetSig`: it assembles the split concrete modules (Net, Agent, NetIso,
-  Freshen, Splice, SpliceProps, Commutation, Step) and discharges each law by
-  `exact`-ing the concrete lemma. *Why:* the math theorems are proved once, over
-  the interface, and any future representation reuses them by instantiating
-  `MakeMath` — the proof content is decoupled from the encoding. **The three
-  confluence theorems are now PROVED** (B.2b): the one-step diamond, confluence,
-  and unique normal forms hold over the interface, with the swapped-orientation
-  subcase discharged by `orientation_symmetric_swap` (splicing a symmetric-LHS
-  rule at `(a,b)` is isomorphic to splicing at `(b,a)`), proved concretely in
-  `ListNet.v` via the σ-invariance of the splice machinery. *Functor shape:*
+- **Representation-independent math layer (tasks #69, #91).** The INet math is
+  split into a representation-independent core and a concrete instance.
+  `NetSig.v` is a module type carrying the structural predicates, the operations
+  (`splice`, `step`), and the LAWS. As of #91 (Refined Option B), the interface
+  carries an **abstract splice-block decomposition** (`Block`, `splice_decomp`,
+  `splice_combine`, `splice_is_decomp`, `carries`, `splice_block_iso`,
+  `commutation_blocks_correspond`) plus basic iso-preservation axioms
+  (`splice_iso_compat`, `net_iso_pres_active_pair`, `net_iso_pres_fires`,
+  `is_active_pair_has_agents`). The former high-level axioms `step_commuting`
+  and `step_iso_compat_l` are **DERIVED** in `MakeMath` from these basic facts;
+  `splice_pres_fires` remains a basic locality axiom. `MakeMath.v` is the math
+  FUNCTOR over a `NetSig` instance: it proves the trichotomy, the derived
+  `step_commuting` / `step_iso_compat_l`, and the three confluence theorems
+  (one-step diamond, confluence, unique normal forms) using ONLY the `M` laws —
+  it never references lists, `Nat.eqb`, or any concrete encoding. `ListNet.v`
+  is the concrete LIST instance of `NetSig`: it assembles the split concrete
+  modules (Net, Agent, NetIso, Freshen, Splice, SpliceProps, Commutation, Step)
+  and discharges each law by `exact`-ing the concrete lemma (the block
+  decomposition is wired with `Block := list (nat * P.A) * list (port_ref *
+  port_ref)`; `splice_block_iso` is proved; `commutation_blocks_correspond` is
+  admitted pending the discharge of `sc_wl_block` in S14/S15). *Why:* the math
+  theorems are proved once, over the interface, and any future representation
+  reuses them by instantiating `MakeMath` — the proof content is decoupled from
+  the encoding. **The three confluence theorems are now PROVED** (B.2b): the
+  one-step diamond, confluence, and unique normal forms hold over the interface,
+  with the swapped-orientation subcase discharged by `orientation_symmetric_swap`
+  (splicing a symmetric-LHS rule at `(a,b)` is isomorphic to splicing at
+  `(b,a)`), proved concretely in `ListNet.v` via the σ-invariance of the splice
+  machinery. *Option C (end goal):* expose the full splice mechanics (the rewire
+  operation + the commutation renaming) and *construct* the isomorphism
+  explicitly in `MakeMath`. Option B is the stepping stone. *Functor shape:*
   `ListNet` is a functor over a parameter module `NetParam` (packaging
   `A : Type` + `S : System A`), because Coq modules cannot be parameterized by
   values (`Module ListNet (A : Type) (S : System A)` is ill-formed) and cannot
