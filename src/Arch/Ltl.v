@@ -19,6 +19,17 @@
  * the **semantics is the model**, so the lemmas are trivial and the operators
  * double as a **specification language** for the hardware properties (safety,
  * bounded liveness, response).
+ * The representative of the abstract/axiomatic approach is
+ * [coq-cds4ltl](https://github.com/jwiegley/coq-cds4ltl/tree/master/src) —
+ * a calculational deductive system for LTL following Warford, Vega and
+ * Staley, "A Calculational Deductive System for Linear Temporal Logic"
+ * (<https://dl.acm.org/doi/10.1145/3387109>). It proves ~254 formula
+ * equivalences *in the logic itself* over an abstract [next]/[until] with a
+ * setoid equality. It is a **reference** (a source of potentially useful
+ * LTL theorems), not a dependency: its theorems are stated over the abstract
+ * operators and would need a bridge to our concrete [Rtl.sig (Prop)]
+ * semantics to reuse, and it has no **bounded** operators (the ones that
+ * matter for cycle-bounded hardware liveness).
  *
  * **Bounded fragment.** Hardware liveness is inherently **cycle-bounded** (a
  * circuit either responds within a bounded number of cycles or it is broken),
