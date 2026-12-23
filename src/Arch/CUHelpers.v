@@ -1,0 +1,707 @@
+Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.micromega.Lia.
+Require Import Stdlib.Bool.Bool.
+Require Import Stdlib.Logic.Classical_Prop.
+Require Import LamaGraph.Basics.
+Require Import ClockDomain.
+Require Import Util.
+Require Import LamaGraph.Arch.Tactics.
+Require Import LamaGraph.Arch.Agent.
+Require Import Allocator.
+Require Import ActivePairsStorage.
+Require Import ActivePairsLoader.
+Require Import Reducer.
+Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import ReductionResultProcessor.
+Require Import Mem.
+Require Import AgentSizeSig.
+Require Import Protocol.
+Require Import ComputeUnit.
+Require Import LamaGraph.INet.Net.
+Require Import LamaGraph.INet.Agent.
+Require Import ComputeUnitProto.
+Require Import Core.
+Require Import Infra.
+
+
+Open Scope nat_scope.
+Open Scope bool_scope.
+
+Module MakeHelpers
+    (clk : ClockCfg)
+    (ctx : ComputeUnitContext)
+    (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
+    (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
+    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig ctx loader_cfg)
+    (Loader : LoaderSig clk ctx loader_cfg Rd)
+    (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
+    (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig ctx proc_cfg)
+    (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
+                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+    (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)
+    (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
+         ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
+         proc_cfg Wr Processor agent_size agent_tag).
+
+
+
+   Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
+     unfold Inf.Core.well_configured;
+     first [ rewrite Hctl | unfold s1; rewrite Hctl ];
+     simpl;
+     repeat split.
+
+   Tactic Notation "cr_split" :=
+     unfold Inf.Core.completed_reduction;
+     split.
+
+  Definition phase_next (p : ctl_phase) : ctl_phase :=
+    match p with
+    | CtlIdle => CtlGet
+    | CtlGet => CtlPrepare
+    | CtlPrepare => CtlAlloc
+    | CtlAlloc => CtlReduce
+    | CtlReduce => CtlApply
+    | CtlApply => CtlFree1
+    | CtlFree1 => CtlFree2
+    | CtlFree2 => CtlSave
+    | CtlSave => CtlIdle
+    end.
+
+  Lemma ctl_forward (s : Inf.t) :
+    Inf.Ctrl.cu_ctl (Inf.step s) = Inf.Ctrl.cu_ctl s \/
+    Inf.Ctrl.cu_ctl (Inf.step s) = phase_next (Inf.Ctrl.cu_ctl s).
+  Proof.
+    rewrite (Inf.step_ctl s).
+    unfold Inf.Ctrl.ctl_next_phase.
+    destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s)) eqn:Hctl.
+    - destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlIdle).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlIdle).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlGet).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlGet).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlPrepare).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlPrepare).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlAlloc).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlAlloc).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlReduce).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlReduce).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlApply).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlApply).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlFree1).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlFree1).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - destruct (Inf.Ctrl.ctl_free2_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
+      + right. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlFree2).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+      + left. cbn.
+        assert (Hs : Inf.Ctrl.cu_ctl s = CtlFree2).
+        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+        rewrite Hs. cbn. reflexivity.
+    - right. cbn.
+      assert (Hs : Inf.Ctrl.cu_ctl s = CtlSave).
+      { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+      rewrite Hs. cbn. reflexivity.
+  Qed.
+
+  Lemma ctl_alloc12_range (s : Inf.t) (n : nat) :
+    Inf.Ctrl.cu_ctl s = CtlAlloc ->
+    (forall k, k <= n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) <> CtlReduce) ->
+    forall k, k <= n ->
+      Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc \/
+      Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc.
+  Proof.
+    induction n as [| n IH].
+    - (* n = 0: k = 0, so cu_ctl (iter step 0 s) = cu_ctl s = CtlAlloc. *)
+      intros H1 H2 k Hk.
+      assert (Heq : k = 0). { lia. }
+      subst k.
+      cbn.
+      left. exact H1.
+    - (* n = S n *)
+      intros H1 H2 k Hk.
+      (* Hk : k <= S n *)
+      (* H2 restricted to the window [j <= n]. *)
+      assert (H2n : forall j, j <= n -> Inf.Ctrl.cu_ctl (iter Inf.step j s) <> CtlReduce).
+      { intros j Hj. apply H2. lia. }
+      assert (Hnn : n <= n). { lia. }
+      assert (Hcase : k <= n \/ k = S n). { lia. }
+      destruct Hcase as [Hkn|Hkeq].
+      + (* k <= n: apply IH *)
+        exact (IH H1 H2n k Hkn).
+      + (* k = S n *)
+        subst k.
+        rewrite (iter_S _ Inf.step n s).
+        rewrite (iter_comm _ Inf.step n s).
+        (* goal: cu_ctl (step (iter step n s)) = CtlAlloc \/ CtlAlloc *)
+        destruct (ctl_forward (iter Inf.step n s)) as [Hstay|Hadv].
+        * (* stay: cu_ctl (step (iter step n s)) = cu_ctl (iter step n s) *)
+          rewrite Hstay.
+          exact (IH H1 H2n n Hnn).
+        * (* advance: = phase_next (cu_ctl (iter step n s)) *)
+          rewrite Hadv.
+          destruct (IH H1 H2n n Hnn) as [Ha|Hb];
+            [ (* cu_ctl (iter step n s) = CtlAlloc: next is CtlReduce *)
+              exfalso;
+              apply (H2 (S n));
+              [ lia
+              | rewrite (iter_S _ Inf.step n s);
+                rewrite (iter_comm _ Inf.step n s);
+                rewrite Hadv;
+                rewrite Ha;
+                cbn;
+                reflexivity ]
+            | (* = CtlAlloc: next is CtlReduce *)
+              exfalso;
+              apply (H2 (S n));
+              [ lia
+              | rewrite (iter_S _ Inf.step n s);
+                rewrite (iter_comm _ Inf.step n s);
+                rewrite Hadv;
+                rewrite Hb;
+                cbn;
+                reflexivity ] ].
+  Qed.
+
+  Definition phase_rank (p : ctl_phase) : nat :=
+    match p with
+    | CtlGet => 0
+    | CtlPrepare => 1
+    | CtlAlloc => 2
+    | CtlReduce => 3
+    | CtlApply => 4
+    | CtlFree1 => 5
+    | CtlFree2 => 6
+    | CtlSave => 7
+    | CtlIdle => 8
+    end.
+
+  Lemma rank_step_bound (s : Inf.t) :
+    phase_rank (Inf.Ctrl.cu_ctl (Inf.step s)) <= phase_rank (Inf.Ctrl.cu_ctl s) + 1.
+  Proof.
+    pose proof (ctl_forward s) as Hfwd.
+    destruct Hfwd as [Hstay | Hnext].
+    - rewrite Hstay. lia.
+    - rewrite Hnext.
+      destruct (Inf.Ctrl.cu_ctl s) eqn:Hctl.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+  Qed.
+
+  Lemma rank_step_mono (s : Inf.t) :
+    Inf.Ctrl.cu_ctl s <> CtlIdle ->
+    phase_rank (Inf.Ctrl.cu_ctl (Inf.step s)) >= phase_rank (Inf.Ctrl.cu_ctl s).
+  Proof.
+    intro Hne_idle.
+    pose proof (ctl_forward s) as Hfwd.
+    destruct Hfwd as [Hstay | Hnext].
+    - rewrite Hstay. lia.
+    - rewrite Hnext.
+      destruct (Inf.Ctrl.cu_ctl s) eqn:Hctl.
+      + exfalso. apply Hne_idle. reflexivity.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+      + cbn. lia.
+  Qed.
+
+  Lemma mono_le (r : nat -> nat) (j n' : nat) :
+    (forall k, k < n' -> r (k + 1) >= r k) ->
+    j <= n' -> r j <= r n'.
+  Proof.
+    intros Hmono.
+    induction n' as [| n'' IHn'].
+    - intros Hjle.
+      assert (Hj0 : j = 0). { lia. }
+      rewrite Hj0.
+      reflexivity.
+    - intros Hjle.
+      assert (Hcase : j <= n'' \/ j = S n''). { lia. }
+      destruct Hcase as [Hjle' | HjS].
+      + assert (Hih : r j <= r n'').
+        { apply IHn'.
+          - intros k Hk. apply Hmono. lia.
+          - exact Hjle'. }
+        assert (Hmono_s : r n'' <= r (S n'')).
+        { assert (Hlt : n'' < S n''). { lia. }
+          pose proof (Hmono n'' Hlt) as Hms.
+          assert (Heq : n'' + 1 = S n''). { lia. }
+          rewrite Heq in Hms.
+          exact Hms. }
+        exact (Nat.le_trans _ (r n'') _ Hih Hmono_s).
+      + rewrite HjS.
+        reflexivity.
+  Qed.
+
+  Lemma rank_ivt (r : nat -> nat) (n : nat) :
+    r 0 = 0 ->
+    r n >= 2 ->
+    (forall j, j < n -> r (j + 1) <= r j + 1) ->
+    (forall j, j < n -> r (j + 1) >= r j) ->
+    exists q, 0 < q /\ q <= n /\ r q = 2 /\ (forall j, j < q -> r j <> 2).
+  Proof.
+    intros Hr0 Hr2 Hstep Hmono.
+    induction n as [| n' IH].
+    - rewrite Hr0 in Hr2. lia.
+    - assert (Hcase : r n' >= 2 \/ r n' < 2). { lia. }
+      destruct Hcase as [Hge | Hlt].
+      + (* r n' >= 2: the IH hits 2 in [1, n'], which is within [1, S n']. *)
+        assert (lt_n_S : forall j, j < n' -> j < S n'). { intros j Hj. lia. }
+        pose proof (IH Hge (fun j Hj => Hstep j (lt_n_S j Hj))
+          (fun j Hj => Hmono j (lt_n_S j Hj))) as HIH.
+        destruct HIH as [q Hq].
+        exists q.
+        now (repeat split;
+          [exact (proj1 Hq) | lia | exact (proj1 (proj2 (proj2 Hq))) |
+           exact (proj2 (proj2 (proj2 Hq)))]).
+      + (* r n' < 2 (i.e. r n' <= 1): the last step lands exactly on 2. *)
+        assert (Hrn : r (S n') = 2).
+        { assert (Hle : r (S n') <= r n' + 1).
+          { assert (HltS : n' < S n'). { lia. }
+            pose proof (Hstep n' HltS) as Htmp.
+            assert (Heq : n' + 1 = S n'). { lia. }
+            rewrite Heq in Htmp.
+            exact Htmp. }
+          assert (Hlt2 : r n' <= 1). { lia. }
+          lia. }
+        assert (Hmono_j_all : forall j, j < S n' -> r j <> 2).
+        { intros j Hj Hcontra.
+          assert (Hjle : j <= n'). { lia. }
+          assert (Hmono_weak : forall k, k < n' -> r (k + 1) >= r k).
+          { intros k Hk. apply Hmono. lia. }
+          assert (Hmono_j : r j <= r n').
+          { exact (mono_le r j n' Hmono_weak Hjle). }
+          lia. }
+        exists (S n').
+        now (repeat split; [lia | lia | exact Hrn | exact Hmono_j_all]).
+  Qed.
+
+
+  (** [phase_rank_2_is_alloc1]: [CtlAlloc] is the unique phase of rank [2]. *)
+  Lemma phase_rank_2_is_alloc1 (p : ctl_phase) :
+    phase_rank p = 2 -> p = CtlAlloc.
+  Proof.
+    intro H.
+    destruct p; cbn in H; try discriminate; auto.
+  Qed.
+
+  Lemma first_of (P : nat -> Prop) (n : nat) :
+    (exists k, k <= n /\ P k) ->
+    exists k, k <= n /\ P k /\ (forall j, j < k -> ~ P j).
+  Proof.
+    intro H.
+    induction n as [| n' IH].
+    - destruct H as [k Hk].
+      destruct k as [| k'].
+      + exists 0.
+        now (repeat split; [lia | exact (proj2 Hk) | intros j Hj; lia]).
+      + exfalso.
+        destruct Hk as [Hkle _].
+        lia.
+    - destruct H as [k Hk].
+      destruct k as [| k'].
+      + exists 0.
+        now (repeat split; [lia | exact (proj2 Hk) | intros j Hj; lia]).
+      + destruct Hk as [Hkle Hp].
+        assert (Hk'le : k' <= n'). { lia. }
+        destruct (classic (exists k, k <= n' /\ P k)) as [Hexists | Hnexists].
+        * pose proof (IH Hexists) as HIH.
+          destruct HIH as [k Hk].
+          exists k.
+          now (repeat split; [lia | exact (proj1 (proj2 Hk)) | exact (proj2 (proj2 Hk))]).
+        * exists (S n').
+          assert (HPsn' : P (S n')).
+          {
+            assert (Hnot : ~(S k' <= n')).
+            {
+              intro Hle.
+              apply Hnexists.
+              exists (S k').
+              split; auto.
+            }
+            assert (Hk'Sn' : S k' = S n'). { lia. }
+            rewrite <- Hk'Sn'.
+            exact Hp.
+          }
+          assert (HnoP : forall j, j < S n' -> ~ P j).
+          {
+            intros j Hj Hcontra.
+            assert (Hjle : j <= n'). { lia. }
+            apply Hnexists.
+            exists j.
+            split; auto.
+          }
+          now (repeat split; [lia | exact HPsn' | exact HnoP]).
+  Qed.
+
+
+  (** [iter_sticky]: a predicate preserved by [f] is preserved by [iter f n]. *)
+  Lemma iter_sticky (f : Inf.t -> Inf.t) (P : Inf.t -> Prop) (a : Inf.t) (n : nat) :
+    P a -> (forall x, P x -> P (f x)) -> P (iter f n a).
+  Proof.
+    intros HP Hstep.
+    induction n as [| n' IH].
+    - cbn. exact HP.
+    - cbn.
+      rewrite (iter_comm _ f n' a).
+      apply (Hstep (iter f n' a)).
+      exact IH.
+  Qed.
+
+  Lemma apply_alloc_invariant (s : Inf.t) (n : nat) :
+    Inf.Ctrl.cu_ctl s = CtlApply ->
+    (forall k, k <= n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlApply) ->
+    Inf.Ctrl.cu_alloc (iter Inf.step n s) = Inf.Ctrl.cu_alloc s.
+  Proof.
+    generalize s as s0.
+    induction n as [| n' IH].
+    - intros s0 Hctl Hstay. cbn. reflexivity.
+    - intros s0 Hctl Hstay.
+      (* n = S n'. *)
+      simpl.
+      (* Goal: cu_alloc (iter step n' (step s0)) = cu_alloc s0 *)
+      (* Apply IH to step s0. *)
+      assert (Hctl_step : Inf.Ctrl.cu_ctl (Inf.step s0) = CtlApply).
+      { cbn in Hstay.
+        assert (H1 : 1 <= S n'). { lia. }
+        exact (Hstay 1 H1). }
+      assert (Hstay_step : forall k, k <= n' ->
+        Inf.Ctrl.cu_ctl (iter Inf.step k (Inf.step s0)) = CtlApply).
+      { intros k Hk.
+        assert (Hk' : k + 1 <= S n'). { lia. }
+        pose proof (Hstay (k + 1) Hk') as Hk''.
+        assert (Hadd : k + 1 = S k). { lia. }
+        rewrite Hadd in Hk''.
+        cbn in Hk''.
+        exact Hk''. }
+      pose proof (IH (Inf.step s0) Hctl_step Hstay_step) as Halloc_step.
+      (* Halloc_step : cu_alloc (iter step n' (step s0)) = cu_alloc (step s0). *)
+      assert (Halloc_one : Inf.Ctrl.cu_alloc (Inf.step s0) = Inf.Ctrl.cu_alloc s0).
+      { exact (Inf.step_preserves_alloc_in_apply s0 Hctl). }
+      rewrite Halloc_step.
+      rewrite Halloc_one.
+      reflexivity.
+  Qed.
+
+  Lemma apply_alloc_invariant_lt (s : Inf.t) (n : nat) :
+    Inf.Ctrl.cu_ctl s = CtlApply ->
+    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlApply) ->
+    Inf.Ctrl.cu_alloc (iter Inf.step n s) = Inf.Ctrl.cu_alloc s.
+  Proof.
+    intros Hctl Hstay.
+    induction n as [| n' IH].
+    - cbn. reflexivity.
+    - (* n = S n'. *)
+      assert (Hstay' : forall k, k < n' ->
+        Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlApply).
+      { intros k Hk.
+        apply Hstay. lia. }
+      pose proof (IH Hstay') as Halloc'.
+      (* Halloc' : cu_alloc (iter step n' s) = cu_alloc s. *)
+      assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlApply).
+      { apply Hstay. lia. }
+      assert (Hone : Inf.Ctrl.cu_alloc (Inf.step (iter Inf.step n' s)) =
+                   Inf.Ctrl.cu_alloc (iter Inf.step n' s)).
+      { exact (Inf.step_preserves_alloc_in_apply (iter Inf.step n' s) Hctln'). }
+      (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
+      assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
+      { rewrite (iter_S _ Inf.step n' s).
+        rewrite (iter_comm _ Inf.step n' s).
+        reflexivity. }
+      rewrite Hiter_S.
+      rewrite Hone.
+      exact Halloc'.
+  Qed.
+
+  Lemma free1_exit_alloc_eq_traj (s : Inf.t) (frst0 : Inf.Ctrl.PF.state) (n : nat) :
+    Inf.Ctrl.cu_ctl s = CtlFree1 ->
+    Inf.Ctrl.cu_proto s = Inf.Ctrl.PLFree frst0 ->
+    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlFree1) ->
+    0 < n ->
+    Inf.Ctrl.cu_alloc (iter Inf.step n s) = snd (Inf.free_traj frst0 (Inf.Ctrl.cu_alloc s) n).
+  Proof.
+    intros Hctl Hproto Hstay Hnpos.
+    assert (Hstay_le : forall k, k <= n - 1 -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlFree1).
+    { intros k Hk.
+      assert (Hklt : k < n). { lia. }
+      exact (Hstay k Hklt). }
+    pose proof (Inf.free1_bridge s frst0 (n - 1) Hctl Hproto Hstay_le) as Hbridge.
+    repeat (rewrite let_pair_eq in Hbridge).
+    cbn in Hbridge.
+    destruct Hbridge as [Hproto_mid Halloc_mid].
+    assert (Hadd : S (n - 1) = n). { lia. }
+    assert (Hsn_step : iter Inf.step n s = Inf.step (iter Inf.step (n - 1) s)).
+    { assert (Hlhs : iter Inf.step n s = iter Inf.step (S (n - 1)) s).
+      { f_equal. symmetry. exact Hadd. }
+      rewrite Hlhs.
+      rewrite (iter_S _ Inf.step (n - 1) s).
+      rewrite (iter_comm _ Inf.step (n - 1) s).
+      reflexivity. }
+    rewrite Hsn_step.
+    assert (Hctl_sm : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlFree1).
+    { exact (Hstay_le (n - 1) (le_n (n - 1))). }
+    (* [cu_alloc (step st)] = [cu_alloc (cu_drive st)]: in every branch of
+       [cu_step] the [cu_alloc] field is [cu_alloc (cu_drive st)]. Evaluated
+       via [step_free1_eval] (robust: avoids the fragile [step]/[cu_step]
+       unfold + let-zeta in this goal). *)
+    assert (Halloc_step : Inf.Ctrl.cu_alloc (Inf.step (iter Inf.step (n - 1) s)) =
+                         Inf.Ctrl.cu_alloc (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))).
+    { assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)) = CtlFree1).
+      { unfold Inf.Ctrl.cu_drive.
+        rewrite Hctl_sm.
+        rewrite Hproto_mid.
+        cbn.
+        repeat (rewrite let_pair_eq).
+        cbn.
+        reflexivity. }
+      rewrite (Inf.step_free1_eval (iter Inf.step (n - 1) s) Hph).
+      destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))).
+      - simpl. reflexivity.
+      - reflexivity. }
+    rewrite Halloc_step.
+    unfold Inf.Ctrl.cu_drive.
+    rewrite Hctl_sm.
+    rewrite Hproto_mid.
+    cbn.
+    repeat (rewrite let_pair_eq).
+    cbn.
+    rewrite Halloc_mid.
+    (* Bridge via [snd (F (S (n-1)))], where [F k := free_traj frst0 (cu_alloc s) k]:
+       LHS = snd (F (S (n-1))) by [free_traj_S] + [PF.Rp.step]; and
+       snd (F (S (n-1))) = snd (F n) by [Hadd : S (n-1) = n]. *)
+    transitivity (snd (Inf.free_traj frst0 (Inf.Ctrl.cu_alloc s) (S (n - 1)))).
+    - (* LHS = snd (F (S (n-1))): expand the RHS via [free_traj_S]. *)
+      rewrite (Inf.free_traj_S frst0 (Inf.Ctrl.cu_alloc s) (n - 1)).
+      cbn.
+      repeat (rewrite let_pair_eq).
+      cbn.
+      unfold Inf.Ctrl.PF.Rp.step.
+      reflexivity.
+    - (* snd (F (S (n-1))) = snd (F n): by [Hadd]. *)
+      rewrite Hadd.
+      reflexivity.
+  Qed.
+
+  Lemma free1_stay_until_exit (s : Inf.t) (frst0 : Inf.Ctrl.PF.state) (t : nat * nat) (n : nat) :
+    Inf.Ctrl.cu_ctl s = CtlFree1 ->
+    Inf.Ctrl.cu_proto s = Inf.Ctrl.PLFree frst0 ->
+    fst (fst frst0) = Inf.Ctrl.PF.CheckReady ->
+    Inf.pf_aux frst0 = FreePending t ->
+    Alloc.in_flight_alloc (Inf.Ctrl.cu_alloc s) = false ->
+    Alloc.in_flight_free (Inf.Ctrl.cu_alloc s) = false ->
+    (forall k, k <= n ->
+       Inf.Ctrl.PF.Rq.req (Inf.pf_aux (fst (Inf.free_traj frst0 (Inf.Ctrl.cu_alloc s) k))) = Some t) ->
+    0 < n ->
+    fst (fst (fst (Inf.free_traj frst0 (Inf.Ctrl.cu_alloc s) n))) = Inf.Ctrl.PF.CheckReady ->
+    Inf.pf_aux (fst (Inf.free_traj frst0 (Inf.Ctrl.cu_alloc s) n)) = FreePending2 t ->
+    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlFree1).
+  Proof.
+    intros Hctl Hproto Hph0 Haux0 Halloc0 Hfree0 Hreq Hpos Hphn Hauxn.
+    (* Step 1: the aux is [FreePending] at step [n-1] (the first free ack is
+       consumed at the transition [n-1 -> n]). *)
+    pose proof (Inf.free_traj_fp2_checkready_first_ack t frst0 (Inf.Ctrl.cu_alloc s) n
+               Hph0 Haux0 Halloc0 Hfree0 Hreq Hpos Hphn Hauxn) as Hfp.
+    (* Hfp : pf_aux (fst (free_traj frst0 (cu_alloc s) (n - 1))) = FreePending t.
+       [FreePending] has progress 0, hence [pf_is_pending2] is [false]. *)
+    assert (Hpend_false :
+           Inf.pf_is_pending2 (fst (Inf.free_traj frst0 (Inf.Ctrl.cu_alloc s) (n - 1))) = false).
+    {
+      unfold Inf.pf_is_pending2.
+      rewrite Hfp.
+      cbn.
+      reflexivity.
+    }
+    (* Step 2: the aux is [FreePending] for every step [j <= n-1] (backward
+       propagation along the trajectory). *)
+    pose proof (Inf.pf_is_pending2_backward frst0 (Inf.Ctrl.cu_alloc s) (n - 1) Hpend_false)
+      as Hback.
+    (* Hback : forall j, j <= n - 1 ->
+                pf_is_pending2 (fst (free_traj frst0 (cu_alloc s) j)) = false. *)
+    (* Step 3: the machine stays in [CtlFree1] while the aux is [FreePending]. *)
+    pose proof (Inf.free1_stay_when_pending s frst0 (n - 1) Hctl Hproto Hback) as Hstay.
+    (* Hstay : forall j, j <= n - 1 -> cu_ctl (iter step j s) = CtlFree1.
+       [j <= n - 1] is [j < n] (with [0 < n]). *)
+    intros k Hk.
+    apply Hstay.
+    lia.
+  Qed.
+
+  Lemma pstep_req_held_freepending (frst : Inf.Ctrl.PF.state) (alloc : Alloc.t)
+      (FT : nat * nat) :
+    Inf.pf_aux frst = FreePending FT ->
+      Inf.Ctrl.PF.Rq.req (Inf.pf_aux (fst (Inf.Ctrl.PF.pstep frst alloc))) = Some FT.
+  Proof.
+    intros Haux.
+    destruct frst as [[ph aux] alloc0].
+    cbn in Haux.
+    subst aux.
+    destruct FT as [b0 sz0].
+    destruct ph.
+    - (* CheckReady: aux_next = Rq.step (FreePending (b0, sz0)) = FreePending (b0, sz0). *)
+      cbn.
+      repeat (rewrite let_pair_eq).
+      cbn.
+      reflexivity.
+    - (* Request: aux_next = Rq.step (FreePending (b0, sz0)) = FreePending (b0, sz0). *)
+      cbn.
+      repeat (rewrite let_pair_eq).
+      cbn.
+      reflexivity.
+    - (* Wait: aux_next = Rq.step (FreePending (b0, sz0)) = FreePending (b0, sz0). *)
+      cbn.
+      repeat (rewrite let_pair_eq).
+      cbn.
+      reflexivity.
+    - (* Done: aux_next = Rq.consume (FreePending (b0, sz0)) s (if ack) or FreePending (b0, sz0). *)
+      cbn.
+      repeat (rewrite let_pair_eq).
+      cbn.
+      destruct (Inf.Ctrl.PF.Rp.out alloc (Some (b0, sz0))) as [s |].
+      + (* ack: aux_next = FreePending2 (b0, sz0). *)
+        cbn.
+        reflexivity.
+      + (* no ack: aux_next = FreePending (b0, sz0). *)
+        cbn.
+        reflexivity.
+  Qed.
+
+  Lemma req_held_along_free_traj (s1 : Inf.t) (n2 : nat)
+      (Hfirst_pend2 : forall k, k < n2 ->
+         Inf.pf_is_pending2 (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) k)) = false) :
+    forall k, k <= n2 ->
+      Inf.Ctrl.PF.Rq.req (Inf.pf_aux (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) k)))
+      = Some (Inf.Ctrl.free_target s1).
+  Proof.
+    set (FT := Inf.Ctrl.free_target s1).
+    change (forall k, k <= n2 ->
+             Inf.Ctrl.PF.Rq.req (Inf.pf_aux (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) k)))
+             = Some FT).
+    induction n2 as [| n2' IH].
+    - (* n2 = 0: k = 0; aux_0 = FreePending FT. *)
+      intros k Hk.
+      assert (Hk0 : k = 0). { lia. }
+      subst k.
+      change (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) 0)
+        with ((Inf.Ctrl.init_free_proto s1), (Inf.Ctrl.cu_alloc s1)).
+      change (Inf.Ctrl.init_free_proto s1)
+        with (Inf.Ctrl.PF.CheckReady, FreePending FT, Inf.Ctrl.cu_alloc s1).
+      destruct FT as [b0 sz0].
+      cbn.
+      reflexivity.
+    - (* n2 = S n2': k <= S n2' splits into k <= n2' or k = S n2'. *)
+      intros k Hk.
+      assert (Hprem : forall j, j < n2' ->
+               Inf.pf_is_pending2 (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) j)) = false).
+      { intros j Hj. apply Hfirst_pend2. lia. }
+      assert (Hk_split : k <= n2' \/ k = S n2'). { lia. }
+      destruct Hk_split as [Hkle | Hkeq].
+      + (* k <= n2': by IH. *)
+        exact (IH Hprem k Hkle).
+      + (* k = S n2': one pstep from n2'. *)
+        subst k.
+        rewrite (Inf.free_traj_S (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n2').
+        repeat (rewrite let_pair_eq).
+        cbn.
+        (* Goal: Rq.req (pf_aux (fst (PF.pstep (fst (free_traj ... n2'))
+             (snd (free_traj ... n2'))))) = Some FT. *)
+        assert (Haux_n2' : Inf.pf_aux (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n2'))
+                           = FreePending FT).
+        {
+          destruct (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n2')
+            as [[[ph1 aux1] A1pf] A1] eqn:HT1.
+          assert (Hreq_n2' : Inf.Ctrl.PF.Rq.req (Inf.pf_aux (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n2'))) = Some FT).
+          { exact (IH Hprem n2' (le_n n2')). }
+          rewrite HT1 in Hreq_n2'.
+          cbn in Hreq_n2'.
+          assert (Hnot_pend2 : Inf.pf_is_pending2 (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n2')) = false).
+          { apply Hfirst_pend2. lia. }
+          rewrite HT1 in Hnot_pend2.
+          cbn in Hnot_pend2.
+          cbn.
+          (* Goal: aux1 = FreePending FT.
+             Hreq_n2' : Rq.req aux1 = Some FT.
+             Hnot_pend2 : pf_is_pending2 ((ph1, aux1), A1pf) = false. *)
+          destruct aux1 as [b_sz | b_sz2 |].
+          + (* FreePending b_sz: show b_sz = FT. *)
+            destruct b_sz as [b1 sz1].
+            cbn in Hreq_n2'.
+            injection Hreq_n2'.
+            intros Hpair.
+            rewrite Hpair.
+            reflexivity.
+          + (* FreePending2 b_sz2: contradicts Hnot_pend2. *)
+            cbn in Hnot_pend2.
+            discriminate Hnot_pend2.
+          + (* Freed: contradicts Hreq_n2'. *)
+            cbn in Hreq_n2'.
+            discriminate Hreq_n2'.
+        }
+        exact (pstep_req_held_freepending
+               (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n2'))
+               (snd (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n2'))
+               FT Haux_n2').
+  Qed.
+
+End MakeHelpers.

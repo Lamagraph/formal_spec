@@ -48,7 +48,7 @@ Section LtlTacSelfTest.
     ltl_always.
     - exact H0.
     - unfold tr; cbn.
-      rewrite (iter_comm step k s).
+      rewrite (iter_comm _ step k s).
       exact (Hpres (tr k) IH).
   Qed.
 
@@ -124,7 +124,7 @@ Section LtlTacSelfTest.
   Lemma t_auto_always : Always (fun k => P (tr k)).
   Proof.
     ltl_auto.
-    - rewrite (iter_comm step k s).
+    - rewrite (iter_comm _ step k s).
       exact (Hpres (tr k) IH).
   Qed.
 

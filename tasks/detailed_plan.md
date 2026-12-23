@@ -399,7 +399,7 @@ sub-functor (`MakeInfraCore`, `MakeInfraGet`, …, `MakeInfraStepPres`) and add
   `Inf.<name>` reference).
 - `dune build` green; 0 admits.
 
-## S19: Dedup the iteration-helper re-asserts (finish S7)
+## S19: Dedup the iteration-helper re-asserts (finish S7) [done] `4a61cff`
 
 **Code:** Now that `iter_S`/`iter_comm`/`iter_add` are top-level (in
 `MakeInfraCore`, S10), eliminate the 28 `assert (iter_S)` + 39 `assert

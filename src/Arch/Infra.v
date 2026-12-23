@@ -708,3 +708,33 @@ Module MakeInfra
   Qed.
 
 End MakeInfra.
+
+(**************************************************************************)
+(** ** [InfraSig]: the signature of [MakeInfra] *)
+
+(** The signature of the [MakeInfra] instantiation, so the per-phase
+    [CU*] sub-functors (issue #92, S20) can take a single shared [Inf]
+    instance as a parameter instead of re-instantiating [MakeInfra] (which
+    would give each phase a distinct, non-convertible [Inf.step] / [Inf.Ctrl]
+    instance under bound functor parameters — the S18 trap). The [CU*]
+    functors take [(Inf : InfraSig ...)] and state their lemmas over the
+    passed-in [Inf]; [MakeComputeUnit] instantiates [MakeInfra] once and
+    passes the same instance to every [CU*] functor. *)
+Module Type InfraSig
+    (clk : ClockCfg)
+    (ctx : ComputeUnitContext)
+    (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
+    (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
+    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig ctx loader_cfg)
+    (Loader : LoaderSig clk ctx loader_cfg Rd)
+    (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
+    (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig ctx proc_cfg)
+    (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
+                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+    (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
+  Include (MakeInfra clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
+    ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr
+    Processor agent_size agent_tag).
+End InfraSig.
