@@ -288,7 +288,7 @@ change.
   (`ComputeUnitProto.v:2844`) as the actual wiring.
 - `dune build` green; 0 admits.
 
-## S10: Extract `MakeInfraCore` (C1 + C8)
+## S10: Extract `MakeInfraCore` (C1 + C8) [done] `b478e57`
 
 **Code:** New file `src/Arch/InfraCore.v` — a self-contained sub-functor
 `MakeInfraCore` (same 15 params) holding C1 (core aliases + basic props:
