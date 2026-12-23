@@ -330,7 +330,7 @@ commit: `refactor(91-S9): Rewrite.v cluster banners + split SpliceProps.raw_spli
 
 ---
 
-### S10: Design spike — enriched `NetSig` (Block type + params + basic axioms)
+### S10: Design spike — enriched `NetSig` (Block type + params + basic axioms) [done] 9f56535
 
 **Code:** `src/INet/NetSig.v` — add the Option B enrichment:
 - `Parameter Block : Type.` (the abstract splice block; opaque).
@@ -369,7 +369,7 @@ lifted from; a header note that this is Option B (Option C flagged).
 - `dune build` green; `MakeMath` still builds (it does not yet use the new
   axioms — S11 does).
 
-### S11: Derive `step_commuting` in `MakeMath`
+### S11: Derive `step_commuting` in `MakeMath` [done] 9f56535
 
 **Code:** `src/INet/MakeMath.v` — add `Theorem step_commuting` (the statement
 currently an axiom in NetSig, now a theorem) proved from the basic axioms: the
@@ -391,7 +391,7 @@ up to the commutation renaming, fresh permuted, wires permuted via
 - `dune build` + `rocqchk` green; `Print Assumptions` on the new theorem shows
   only the basic axioms (no `step_commuting` axiom).
 
-### S12: Derive `splice_pres_fires` + `step_iso_compat_l` in `MakeMath`
+### S12: Derive `splice_pres_fires` + `step_iso_compat_l` in `MakeMath` [done] 9f56535
 
 **Code:** `src/INet/MakeMath.v` — add `Theorem splice_pres_fires` (from
 `label_preservation` + `fires_deterministic`) and `Theorem step_iso_compat_l`
@@ -408,7 +408,7 @@ up to the commutation renaming, fresh permuted, wires permuted via
   step, slide the splice across the iso via the decomposition, re-introduce.
 - `dune build` + `rocqchk` green.
 
-### S13: Update `ListNet` to discharge the basic axioms + flag Option C
+### S13: Update `ListNet` to discharge the basic axioms + flag Option C [done] ce31f99
 
 **Code:** `src/INet/ListNet.v` — ensure each new basic axiom (S10) is
 discharged by `exact`-ing the concrete lemma; the old high-level axioms
