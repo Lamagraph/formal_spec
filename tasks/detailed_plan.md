@@ -321,7 +321,7 @@ C3 (FREE: `free_traj`, `free_traj_S`, `PF_PQ_S`, `pf_*`), moved verbatim.
 **Tests:** none — pure extraction.
 **Spec:** self-contained functor; lemmas verbatim; `dune build` green; 0 admits.
 
-## S13: Extract `MakeInfraAlloc` (C4, both PA blocks reunited)
+## S13: Extract `MakeInfraAlloc` (C4, both PA blocks reunited) [done] `6a2907c`
 
 **Code:** New file `src/Arch/InfraAlloc.v` — sub-functor `MakeInfraAlloc`
 holding C4 (ALLOC/PA: `pa_aux`, `alloc_traj_S`, `PA_PQ_S`, `pa_*` — the two
