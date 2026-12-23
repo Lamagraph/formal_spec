@@ -128,10 +128,11 @@ Open Scope nat_scope.
 
   (** [Wait φ ψ k]: the **wait** (weak until, [W]) operator — from cycle [k],
       either [φ] holds **forever** (at every cycle [i >= k]) or [φ] holds
-      **until** [ψ] (some [j >= k] with [ψ j] and [φ] on [[k, j)]). The weak
-      counterpart of [Until]: [ψ] is allowed to never hold, in which case [φ]
-      must hold forever. The concrete form of coq-cds4ltl's [p W q ≈ □ p ∨ p U
-      q] (see the module header for the reference). *)
+      **until** [ψ] (some [j >= k] with [ψ j] and [φ] at every [i] with
+      [k <= i < j]). The weak counterpart of [Until]: [ψ] is allowed to never
+      hold, in which case [φ] must hold forever. The concrete form of
+      coq-cds4ltl's [p W q ≈ □ p ∨ p U q] (see the module header for the
+      reference). *)
   Definition Wait (φ ψ : Rtl.sig Prop) : Rtl.sig Prop :=
     fun k => (forall i, k <= i -> φ i) \/ Until φ ψ k.
 
