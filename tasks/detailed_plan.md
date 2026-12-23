@@ -94,7 +94,7 @@ concrete LTL (and not an abstract one)" paragraph (after the sentence ending
 - Match the existing header style (asterisk-comment block, `[bracketed]` code
   refs, the same line-wrap width).
 
-### S1: `Wait` definition + `Wait_def` + notation
+### S1: `Wait` definition + `Wait_def` + notation [done — df54d42]
 
 **Code:** `src/Arch/Ltl.v`:
 - `Definition Wait (φ ψ : Rtl.sig Prop) : Rtl.sig Prop := fun k => (forall i, k <= i -> φ i) \/ Until φ ψ k.` (with a rocqdoc comment stating the "or forever / until" meaning + the coq-cds4ltl correspondence).
