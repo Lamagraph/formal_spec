@@ -147,7 +147,7 @@ the params-module doc comments to say `A`/`P` come from the context.
   `A`/`P` by construction.
 - `dune build` green; 0 admits.
 
-### S5: Migrate RhsShape to the context (eliminate `RhsShapeParams`)
+### S5: Migrate RhsShape to the context (eliminate `RhsShapeParams`) [done] `73627c3`
 
 **Code:**
 - `RhsShape.v`: delete `RhsShapeParams` (it only carried `A`).
@@ -163,32 +163,41 @@ in #76).
 - RhsShape no longer carries its own `A`; it takes the shared context.
 - `dune build` green; 0 admits.
 
-**Phase 1 done when S1–S5 are committed and `dune build` is green.**
+**Phase 1 complete** (S1–S5 committed; `dune build` green). All four components
+(loader, reducer, processor, rhs-shape) share `A`/`P` by construction via
+`ComputeUnitContext`.
 
 ---
 
-## Phase 2 — single composition point *(sketch — detail before execution)*
+## S6: Remove `LtlCu.v` (LTL utilization, part 1)
 
-### S6: Single composition point
-**Goal:** make `MakeComputeUnit` the single, readable top-to-bottom composition
-point; clarify the `MakeComputeUnit` / `Infra` / `MakeController` relationship
-so the wiring is inspectable in one place (CLaSH "single composition point").
-**Detail after Phase 1** (the structure is clearer once the context is in).
+**Code:** Delete `src/Arch/LtlCu.v` (the `MakeLtlCu` functor + the LTL
+rephrasings `ltl_inv_preservation` / `ltl_unit_progress` / `ltl_alloc12_range`
++ `tr_S`). Update the doc comments in `Ltl.v`, `LtlTac.v`, and
+`LtlTacSelfTest.v` that reference `[LtlCu]` (they describe it as the
+compute-unit application; reword to say the compute-unit application is
+deferred / not in the tree). No dune manifest change (dune auto-discovers).
+**Tests:** none — pure refactoring (file deletion + doc comments).
+**Docs:** the doc-comment updates ARE the documentation; verify no dangling
+`[LtlCu]` references remain (`grep -rn LtlCu src/` returns nothing).
+**Spec:**
+- `LtlCu` is the "rephrase existing lemmas in LTL form" pattern — a #83
+  non-goal (a re-statement, not a simplification). It is uninstantiated
+  (`MakeLtlCu` has no call sites) and its lemmas are referenced only in doc
+  comments, so removal is safe.
+- `MakeComputeUnit` remains a valid (uninstantiated) functor — a library
+  component the concrete composition will instantiate; no instantiation is
+  required in the tree.
+- `dune build` green; 0 admits; `grep -rn LtlCu src/` returns nothing.
 
-## Phase 3 — file splitting *(sketch — detail before execution)*
+## Deferred (detail before execution)
 
-### S7+: One concern per module
-**Goal:** split the monolithic `Infra.v` (≈9927 lines) and `MakeComputeUnit.v`
-(≈6516 lines) into smaller, one-concern-per-module files (the `docs/design.md`
-"one concern per module" rule). Preserve the dependency direction.
-**Detail after Phase 2.**
-
-## Phase 4 — LTL utilization *(sketch — detail before execution)*
-
-### S?: Remove `LtlCu.v`; use the temporal machinery
-**Goal:** remove `src/Arch/LtlCu.v` (the "rephrase existing lemmas in LTL form"
-pattern — a #83 non-goal; confirmed uninstantiated, its lemmas referenced only
-in doc comments). Update the doc comments in `Ltl.v` / `LtlTac.v` /
-`LtlTacSelfTest.v` that reference it. Where the LTL/CTL/CTL* automation
-genuinely simplifies/automates an existing proof (not rephrases it), apply it.
-**Detail after Phase 3.**
+- **Single composition point** — make `MakeComputeUnit` the single, readable
+  top-to-bottom composition point; clarify the `MakeComputeUnit` / `Infra` /
+  `MakeController` relationship. *(larger; detail after S6)*
+- **File splitting** — split the monolithic `Infra.v` (≈9927 lines) and
+  `MakeComputeUnit.v` (≈6516 lines) into one-concern-per-module files. *(larger;
+  detail after S6)*
+- **LTL utilization (part 2)** — where the LTL/CTL/CTL* automation genuinely
+  simplifies/automates an existing proof (not rephrases it), apply it. *(detail
+  after S6)*

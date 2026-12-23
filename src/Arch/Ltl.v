@@ -36,7 +36,8 @@
  * so this layer emphasizes the **bounded** operators ([BAlways], [BEven],
  * [BUntil], [LeadsTo]) alongside the unbounded ones. The bounded operators are
  * the ones the co-processor's [unit_progress] (bounded liveness) and
- * [inv_preservation] (safety) laws instantiate (see [LtlCu]).
+ * [inv_preservation] (safety) laws instantiate (their LTL re-expression is the
+ * compute-unit application, deferred — not yet in the tree).
  *
  * **Layering.** [Ltl] sits in the **[Arch] layer**, directly above [Rtl] (the
  * waveform model it builds on) and [Util] (for [iter], the trace-of-a-step
@@ -44,12 +45,14 @@
  * temporal layer over any [Rtl.sig t] trace, reusable by any transition system
  * in the [Arch] layer (the compute unit, the datapath, the memory). The
  * compute-unit application (the trace, the predicate liftings, the
- * re-expressed laws) lives in [LtlCu], which depends on this module.
+ * re-expressed laws) is deferred — not yet in the tree; when added it will
+ * depend on this module.
  *
  * **Naming.** The waveform type is written [Rtl.sig] (qualified) throughout,
  * because the unqualified name [sig] is shadowed by the standard-library sigma
  * type [Corelib.Init.Specif.sig] in modules with a broad import closure (e.g.
- * [LtlCu]); qualifying keeps this layer robust to its consumers' imports.
+ * the compute-unit application, once it is in the tree); qualifying keeps this
+ * layer robust to its consumers' imports.
  *
  * **Notation.** The [ltl_scope] (delimiter [ltls]) provides the classical
  * LTL glyphs: [□ φ], [◇ φ], [◯ φ], [φ U ψ], and the bound-first bounded
@@ -59,8 +62,8 @@
  *
  * **Scope.** This module is the **operator + law + notation** layer only.
  * It encodes no specific transition system; the application to the compute
- * unit is [LtlCu], and the proof automation over the law set is [LtlTac]
- * (task #79).
+ * unit is deferred (not yet in the tree), and the proof automation over the
+ * law set is [LtlTac] (task #79).
  *)
 
 Require Import Stdlib.Arith.PeanoNat.

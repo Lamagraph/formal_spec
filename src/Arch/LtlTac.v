@@ -3,10 +3,11 @@
  *
  * This module provides **tactics** for automating the mechanical
  * bookkeeping of LTL goals (the skeleton/residual separation, per D2). It
- * sits directly on [Ltl] (the operator + law + notation layer) and below
- * [LtlCu] (the compute-unit application). It knows **nothing** about the
- * compute unit (D3): the tactics recognize temporal goal shapes and emit
- * first-order residuals; the residuals are discharged by the caller (or by
+ * sits directly on [Ltl] (the operator + law + notation layer); the
+ * compute-unit application (which would sit above it) is deferred — not yet
+ * in the tree. It knows **nothing** about the compute unit (D3): the tactics
+ * recognize temporal goal shapes and emit first-order residuals; the residuals
+ * are discharged by the caller (or by
  * [ltl_auto]'s cascade, S3) using the hint database [ltl_db] (seeded with
  * the [Ltl] laws) plus consumer-registered lemmas.
  *
@@ -40,15 +41,16 @@
  *    does not recognize the shape **fails with a message** — it never silently
  *    does nothing.
  *  * **D3 — Hint-DB contract.** [ltl_db] is created here and seeded with the
- *    [Ltl] laws. Consumers register their own lemmas (S4: [LtlCu] registers
- *    the compute-unit lemmas). [ltl_auto]'s cascade (S3) uses [eauto with
- *    ltl_db].
+ *    [Ltl] laws. Consumers register their own lemmas (the compute-unit
+ *    application, once in the tree, will register the compute-unit lemmas).
+ *    [ltl_auto]'s cascade (S3) uses [eauto with ltl_db].
  *  * **D4 — Cascade order (S3).** The [eauto] branches do NOT rewrite via
  *    [Resolve] equality hints (verified FALSE by [dune build]) — the
  *    trace-step residual needs an explicit step-law rewrite (D6).
  *  * **D6 — Step-residual closing.** [ltl_always] is argument-free (pure
  *    skeleton/residual); the step residual is closed by the caller via an
- *    explicit rewrite (e.g. [rewrite (tr_S s k).]).
+ *    explicit rewrite (e.g. the trace-step law, rewriting the trace at the
+ *    successor cycle to [step] applied to the trace at the current cycle).
  *  * **D7 — Recognition form follows the skeleton.** Each tactic recognizes
  *    the form its *skeleton* needs: [ltl_always] / [ltl_balways] /
  *    [ltl_leadsto] recognize the **unfolded** core form (post-[ltl_simpl] —
@@ -86,13 +88,13 @@
  * definition like [global_cycle_bound s]) enough to apply a premise-carrying
  * hint whose conclusion is the unfolded form — so a goal that is *convertible*
  * to a registered lemma's conclusion may still need an explicit [exact] (the
- * [LtlCu] [ltl_unit_progress] case, S4).
+ * compute-unit progress-law case, S4).
  *
  * **Layering.** [LtlTac] sits in the **[Arch] layer**, directly above [Ltl]
- * (the temporal layer it automates) and below [LtlCu] (the compute-unit
- * application). It depends on **no** [Arch] component above [Ltl] — it is a
- * generic automation layer over any [Ltl] goal, reusable by any transition
- * system in the [Arch] layer.
+ * (the temporal layer it automates); the compute-unit application (which
+ * would sit above it) is deferred — not yet in the tree. It depends on **no**
+ * [Arch] component above [Ltl] — it is a generic automation layer over any
+ * [Ltl] goal, reusable by any transition system in the [Arch] layer.
  *
  * **Implementation notes (Rocq 9.3 pitfalls discovered while building
  * these).**
@@ -154,8 +156,9 @@ Require Import Stdlib.micromega.Lia.
 
  (** The [ltl_db] hint database: the [Ltl] laws, registered for [eauto with
      ltl_db] (S3's [ltl_auto] cascade). Consumers register their own lemmas
-     (S4: [LtlCu] registers the compute-unit lemmas). [Create HintDb] is one
-     word in Rocq 9.3; [eauto with <db>] (not [using]) takes databases. *)
+     (the compute-unit application, once in the tree, will register the
+     compute-unit lemmas). [Create HintDb] is one word in Rocq 9.3; [eauto
+     with <db>] (not [using]) takes databases. *)
  Create HintDb ltl_db.
  Hint Resolve BEven_0 BEven_S_split BAlways_BEven_duality Always_BAlways
    BAlways_Always BAlways_conj BAlways_S BAlways_weaken BEven_monotone
@@ -220,7 +223,7 @@ Require Import Stdlib.micromega.Lia.
      skeleton. Recognition (post-[ltl_simpl]): [|- forall k, k <= ?n ->
      ?body] (ANY body after the implication). Skeleton: [intros k Hk; cbn].
      Residual: [?body] with [Hk : k <= n] (the caller discharges it — for the
-     S4 [ltl_alloc12_range] target, via [eauto with ltl_db] once
+     compute-unit alloc-range target, via [eauto with ltl_db] once
      [CU.ctl_alloc12_range] is registered). Fails with a message on a
      non-matching shape (D2). *)
  Ltac ltl_balways :=

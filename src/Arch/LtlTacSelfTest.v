@@ -7,7 +7,8 @@
  * (recognition, skeleton, residuals) without depending on the compute unit.
  * The statements use the **LTL-operator form** (not the pre-unfolded
  * [forall] form) so the self-tests exercise the full [ltl_simpl] unfolding
- * pipeline, matching the real [LtlCu] targets.
+ * pipeline, matching the shape of the compute-unit targets (the compute-unit
+ * application is deferred — not yet in the tree).
  *
  * Negative behavior (a tactic fails on a non-matching shape) is verified
  * interactively during development, not committed as a test (Coq has no
