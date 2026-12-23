@@ -1889,7 +1889,7 @@ Section RawSpliceIso.
 
   (* [existsb = true] (resp. [false]) is characterized by the existence
      (resp. absence) of a witness; the [true] direction is the global
-     [existsb_true]. *)
+     [existsb_exists]. *)
   Local Lemma existsb_true_conv (P : port_ref * port_ref -> bool) (l : list (port_ref * port_ref)) :
     (exists x, In x l /\ P x = true) -> existsb P l = true.
   Proof.
@@ -1919,13 +1919,13 @@ Section RawSpliceIso.
         * exact (IH Hf x Hx).
   Qed.
 
-  (* [port_ref_pair_eqb] reflects equality. *)
-  Local Lemma port_ref_pair_eqb_true (x y : port_ref * port_ref) :
-    port_ref_pair_eqb x y = true -> x = y.
+  (* [link_eqb] reflects equality. *)
+  Local Lemma link_eqb_true (x y : port_ref * port_ref) :
+    link_eqb x y = true -> x = y.
   Proof.
     intros Ht.
     destruct x as [[x1 u1] [x2 u2]]; destruct y as [[y1 v1] [y2 v2]].
-    unfold port_ref_pair_eqb, port_ref_eqb in Ht.
+    unfold link_eqb, port_ref_eqb in Ht.
     simpl in Ht.
     destruct (Nat.eqb x1 y1) eqn:H1; destruct (Nat.eqb x2 y2) eqn:H2;
     destruct (Nat.eqb u1 v1) eqn:H3; destruct (Nat.eqb u2 v2) eqn:H4;
@@ -1937,10 +1937,10 @@ Section RawSpliceIso.
     reflexivity.
   Qed.
 
-  Local Lemma port_ref_pair_eqb_refl (x : port_ref * port_ref) :
-    port_ref_pair_eqb x x = true.
+  Local Lemma link_eqb_refl (x : port_ref * port_ref) :
+    link_eqb x x = true.
   Proof.
-    unfold port_ref_pair_eqb, port_ref_eqb.
+    unfold link_eqb, port_ref_eqb.
     destruct x as [[x1 u1] [x2 u2]].
     simpl.
     assert (H1 : Nat.eqb x1 x1 = true). { apply (proj2 (Nat.eqb_eq x1 x1)). reflexivity. }
@@ -1954,28 +1954,28 @@ Section RawSpliceIso.
 
   (* Deduplication keeps a representative of every element present. *)
   Local Lemma remove_dup_links_In (x : port_ref * port_ref) (L : list (port_ref * port_ref)) :
-    In x L -> exists y, In y (remove_dup_links L) /\ port_ref_pair_eqb x y = true.
+    In x L -> exists y, In y (remove_dup_links L) /\ link_eqb x y = true.
   Proof.
     induction L as [|h t IH]; intros HIn.
     - inversion HIn.
-    - set (E := existsb (fun y => port_ref_pair_eqb h y) (remove_dup_links t)).
+    - set (E := existsb (fun y => link_eqb h y) (remove_dup_links t)).
       change (exists y, In y (if E then remove_dup_links t else h :: remove_dup_links t)
-                   /\ port_ref_pair_eqb x y = true).
+                   /\ link_eqb x y = true).
       destruct E eqn:HE.
       + (* [h] is a duplicate in [remove_dup_links t] *)
-        change (exists y, In y (remove_dup_links t) /\ port_ref_pair_eqb x y = true).
+        change (exists y, In y (remove_dup_links t) /\ link_eqb x y = true).
         destruct HIn as [Hx | Hx].
         * subst x.
-          apply (existsb_true (fun y => port_ref_pair_eqb h y) (remove_dup_links t)) in HE.
+          apply (proj1 (existsb_exists (fun y => link_eqb h y) (remove_dup_links t))) in HE.
           exact HE.
         * apply IH in Hx.
           exact Hx.
       + (* [h] is kept *)
-        change (exists y, In y (h :: remove_dup_links t) /\ port_ref_pair_eqb x y = true).
+        change (exists y, In y (h :: remove_dup_links t) /\ link_eqb x y = true).
         destruct HIn as [Hx | Hx].
         * subst h.
           exists x.
-          split; [exact (or_introl eq_refl) | exact (port_ref_pair_eqb_refl x)].
+          split; [exact (or_introl eq_refl) | exact (link_eqb_refl x)].
         * apply IH in Hx.
           destruct Hx as [y [Hy Hyeq]].
           exists y.
@@ -2411,23 +2411,23 @@ Section RawSpliceIso.
   Proof.
     induction L as [|h t IH]; simpl.
     - apply Permutation_refl.
-    - set (E := existsb (fun y => port_ref_pair_eqb h y) (remove_dup_links t)).
+    - set (E := existsb (fun y => link_eqb h y) (remove_dup_links t)).
       change (Permutation (map F (if E then remove_dup_links t else h :: remove_dup_links t))
                      (remove_dup_links (map F (h :: t)))).
       destruct E eqn:HE.
       + (* [h] is a duplicate in [remove_dup_links t]: so is [F h] in
             [remove_dup_links (map F t)]. *)
         simpl.
-        assert (Hdup : existsb (fun y => port_ref_pair_eqb (F h) y) (remove_dup_links (map F t)) = true).
-        { apply (existsb_true (fun y => port_ref_pair_eqb h y) (remove_dup_links t)) in HE.
+        assert (Hdup : existsb (fun y => link_eqb (F h) y) (remove_dup_links (map F t)) = true).
+        { apply (proj1 (existsb_exists (fun y => link_eqb h y) (remove_dup_links t))) in HE.
           destruct HE as [y [Hy Hyh]].
-          apply (port_ref_pair_eqb_true h y) in Hyh. subst y.
+          apply (link_eqb_true h y) in Hyh. subst y.
           apply (In_remove_dup_links h t) in Hy.
           assert (HIn : In (F h) (map F t)).
           { apply (In_map F t h). exact Hy. }
           apply (remove_dup_links_In (F h) (map F t)) in HIn.
           destruct HIn as [y' [Hy' Hy'eq]].
-          apply (existsb_true_conv (fun y => port_ref_pair_eqb (F h) y) (remove_dup_links (map F t))).
+          apply (existsb_true_conv (fun y => link_eqb (F h) y) (remove_dup_links (map F t))).
           exists y'.
           split; [exact Hy' | exact Hy'eq]. }
         rewrite Hdup.
@@ -2437,15 +2437,15 @@ Section RawSpliceIso.
             (any collision would, by injectivity, put [h] in [t], contradicting
             [HE]). *)
         simpl.
-        assert (Hnodup : existsb (fun y => port_ref_pair_eqb (F h) y) (remove_dup_links (map F t)) = false).
-        { destruct (existsb (fun y => port_ref_pair_eqb (F h) y) (remove_dup_links (map F t))) eqn:Hsb.
+        assert (Hnodup : existsb (fun y => link_eqb (F h) y) (remove_dup_links (map F t)) = false).
+        { destruct (existsb (fun y => link_eqb (F h) y) (remove_dup_links (map F t))) eqn:Hsb.
           + (* [F h] is a duplicate in [remove_dup_links (map F t)]: any such
                 collision would, by injectivity, put [h] in [t], contradicting
                 [HE]. *)
             rename Hsb into Ht.
-            apply (existsb_true (fun y => port_ref_pair_eqb (F h) y) (remove_dup_links (map F t))) in Ht.
+            apply (proj1 (existsb_exists (fun y => link_eqb (F h) y) (remove_dup_links (map F t)))) in Ht.
             destruct Ht as [y [Hy Hy'eq]].
-            apply (port_ref_pair_eqb_true (F h) y) in Hy'eq. subst y.
+            apply (link_eqb_true (F h) y) in Hy'eq. subst y.
             apply (In_remove_dup_links (F h) (map F t)) in Hy.
             apply (In_map_inv F t (F h)) in Hy.
             destruct Hy as [z [Hz HzF]].
@@ -2453,10 +2453,10 @@ Section RawSpliceIso.
             subst z.
             apply (remove_dup_links_In h t) in Hz.
             destruct Hz as [yd [Hyd Hydeq]].
-            apply (port_ref_pair_eqb_true h yd) in Hydeq. subst yd.
-            pose proof (existsb_false (fun y => port_ref_pair_eqb h y) (remove_dup_links t) HE h Hyd) as Hf.
+            apply (link_eqb_true h yd) in Hydeq. subst yd.
+            pose proof (existsb_false (fun y => link_eqb h y) (remove_dup_links t) HE h Hyd) as Hf.
             simpl in Hf.
-            rewrite (port_ref_pair_eqb_refl h) in Hf.
+            rewrite (link_eqb_refl h) in Hf.
             discriminate Hf.
           + (* [F h] is not a duplicate. *)
             reflexivity. }

@@ -7852,8 +7852,8 @@ Section Commutation.
     pose proof (map_inj_nodup (pos_of aa' ab' c d) L Htn Hposinj) as Hmapnodup.
     assert (Hmaprange : forall x, In x (map (pos_of aa' ab' c d) L) -> x < aa' + ab').
     { intros x Hx.
-      apply in_map in Hx.
-      destruct Hx as [y [Hy Hyf]].
+      apply (proj1 (in_map_iff (pos_of aa' ab' c d) L x)) in Hx.
+      destruct Hx as [y [Hyf Hy]].
       destruct (Hpos y Hy) as [iy [Hpy Hiy]].
       rewrite <- Hyf.
       unfold pos_of.
@@ -7907,8 +7907,8 @@ Section Commutation.
     pose proof (map_inj_nodup (pos_of aa' ab' a b) L Htn Hposinj) as Hmapnodup.
     assert (Hmaprange : forall x, In x (map (pos_of aa' ab' a b) L) -> x < aa' + ab').
     { intros x Hx.
-      apply in_map in Hx.
-      destruct Hx as [y [Hy Hyf]].
+      apply (proj1 (in_map_iff (pos_of aa' ab' a b) L x)) in Hx.
+      destruct Hx as [y [Hyf Hy]].
       destruct (Hpos y Hy) as [iy [Hpy Hiy]].
       rewrite <- Hyf.
       unfold pos_of.

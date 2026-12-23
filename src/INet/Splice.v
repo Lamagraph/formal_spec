@@ -287,17 +287,17 @@ Definition wire_link (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : R
   end.
 
 (** Boolean equality on pairs of port references (componentwise). *)
-Definition port_ref_pair_eqb (l1 l2 : port_ref * port_ref) : bool :=
+Definition link_eqb (l1 l2 : port_ref * port_ref) : bool :=
   andb (port_ref_eqb (fst l1) (fst l2)) (port_ref_eqb (snd l1) (snd l2)).
 
 (** [remove_dup_links ls] removes duplicate links from [ls] (keeping the first
-    occurrence), using [port_ref_pair_eqb] for equality. *)
+    occurrence), using [link_eqb] for equality. *)
 Fixpoint remove_dup_links (ls : list (port_ref * port_ref)) : list (port_ref * port_ref) :=
   match ls with
   | nil => nil
   | x :: xs =>
       let rest := remove_dup_links xs in
-      if existsb (fun y => port_ref_pair_eqb x y) rest then rest else x :: rest
+      if existsb (fun y => link_eqb x y) rest then rest else x :: rest
   end.
 
 (** Deduplication only removes elements, never adds them: anything present in
@@ -307,7 +307,7 @@ Lemma In_remove_dup_links (x : port_ref * port_ref) (ls : list (port_ref * port_
 Proof.
   induction ls as [|h t IH]; intro H.
   - inversion H.
-  - set (E := existsb (fun y : port_ref * port_ref => port_ref_pair_eqb h y) (remove_dup_links t)).
+  - set (E := existsb (fun y : port_ref * port_ref => link_eqb h y) (remove_dup_links t)).
     change (In x (if E then remove_dup_links t else h :: remove_dup_links t)) in H.
     destruct E eqn:HEx.
     + (* h dropped as a duplicate: H : In x (remove_dup_links t) *)
@@ -3291,30 +3291,15 @@ Proof.
     + exact (proj2 (Nat.eqb_eq p p) eq_refl).
 Qed.
 
-(** [existsb P l = true] yields a witness of [l] satisfying [P]. (Stdlib
-    ships no [existsb_true_iff].) *)
-Lemma existsb_true {X : Type} (P : X -> bool) (l : list X) :
-  existsb P l = true -> exists x, In x l /\ P x = true.
-Proof.
-  induction l as [|h t IH]; simpl; intros Ht.
-  - inversion Ht.
-  - destruct (P h) eqn:Hp.
-    + exists h. split; [exact (or_introl eq_refl) | exact Hp].
-    + apply IH in Ht.
-      destruct Ht as [x [Hx Hpx]].
-      exists x.
-      split; [right; exact Hx | exact Hpx].
-Qed.
-
-(** [port_ref_pair_eqb] reflects equality on links. *)
-Lemma port_ref_pair_eqb_spec (x y : port_ref * port_ref) :
-  port_ref_pair_eqb x y = true <-> x = y.
+(** [link_eqb] reflects equality on links. *)
+Lemma link_eqb_spec (x y : port_ref * port_ref) :
+  link_eqb x y = true <-> x = y.
 Proof.
   split.
   - (* true -> equal *)
     intros Ht.
     destruct x as [[x1 u1] [x2 u2]]; destruct y as [[y1 v1] [y2 v2]].
-    unfold port_ref_pair_eqb, port_ref_eqb in Ht.
+    unfold link_eqb, port_ref_eqb in Ht.
     simpl in Ht.
     destruct (Nat.eqb x1 y1) eqn:H1; destruct (Nat.eqb x2 y2) eqn:H2;
     destruct (Nat.eqb u1 v1) eqn:H3; destruct (Nat.eqb u2 v2) eqn:H4;
@@ -3328,7 +3313,7 @@ Proof.
     intros H.
     rewrite <- H.
     destruct x as [[x1 u1] [x2 u2]].
-    unfold port_ref_pair_eqb, port_ref_eqb.
+    unfold link_eqb, port_ref_eqb.
     simpl.
     assert (Ha : Nat.eqb x1 x1 = true). { apply (proj2 (Nat.eqb_eq x1 x1)). reflexivity. }
     assert (Hb : Nat.eqb u1 u1 = true). { apply (proj2 (Nat.eqb_eq u1 u1)). reflexivity. }
@@ -3346,17 +3331,17 @@ Lemma In_In_remove_dup_links (x : port_ref * port_ref) (ls : list (port_ref * po
 Proof.
   induction ls as [|h t IH]; intro H.
   - inversion H.
-  - set (E := existsb (fun y : port_ref * port_ref => port_ref_pair_eqb h y) (remove_dup_links t)).
+  - set (E := existsb (fun y : port_ref * port_ref => link_eqb h y) (remove_dup_links t)).
     change (In x (if E then remove_dup_links t else h :: remove_dup_links t)).
     destruct E eqn:HE.
     + (* [h] duplicates a kept element *)
       change (In x (remove_dup_links t)).
       destruct H as [Hx|Hx].
       * subst x.
-        apply (existsb_true (fun y : port_ref * port_ref => port_ref_pair_eqb h y)
-                            (remove_dup_links t)) in HE.
+        apply (proj1 (existsb_exists (fun y : port_ref * port_ref => link_eqb h y)
+                                     (remove_dup_links t))) in HE.
         destruct HE as [y [Hy Hhy]].
-        apply (proj1 (port_ref_pair_eqb_spec h y)) in Hhy.
+        apply (proj1 (link_eqb_spec h y)) in Hhy.
         rewrite <- Hhy in Hy.
         exact Hy.
       * apply IH in Hx.
@@ -6376,10 +6361,14 @@ Proof.
   - simpl. reflexivity.
 Qed.
 
-(** A cons is never the empty list. *)
+(** A cons is never the empty list. Kept as a one-line wrapper: Stdlib only
+    ships the opposite direction ([nil_cons : nil <> x :: l]), and the forward
+    direction is what [t_last_cons] and [comb_walk_head] consume as a term
+    argument at dozens of call sites. *)
 Lemma cons_ne_nil (x : port_ref) (tl : list port_ref) : x :: tl <> nil.
 Proof.
-  intro H. inversion H.
+  intro H.
+  exact (@nil_cons _ x tl (eq_sym H)).
 Qed.
 
 (** The list without its last element (empty when the input has at most one
@@ -8486,62 +8475,6 @@ Proof.
     }
 Qed.
 
-(* ============ In-over-app lemmas (general list facts) ============ *)
-
-(** Membership is preserved when appending to the right. *)
-Lemma in_app_l {A : Type} (x : A) (l1 l2 : list A) : In x l1 -> In x (l1 ++ l2).
-Proof.
-  induction l1 as [|h tl1 IHl1]; intros H.
-  - simpl. inversion H.
-  - simpl.
-    destruct H as [Hh|Hhtl].
-    + left. subst x. reflexivity.
-    + right. apply IHl1. exact Hhtl.
-Qed.
-
-(** Membership is preserved when appending to the left. *)
-Lemma in_app_r {A : Type} (x : A) (l1 l2 : list A) : In x l2 -> In x (l1 ++ l2).
-Proof.
-  induction l1 as [|h tl1 IHl1]; intros H.
-  - simpl. exact H.
-  - simpl. right. apply IHl1. exact H.
-Qed.
-
-(** Membership in an append decomposes into the two halves. *)
-Lemma in_app {A : Type} (x : A) (l1 l2 : list A) : In x (l1 ++ l2) -> In x l1 \/ In x l2.
-Proof.
-  induction l1 as [|h tl1 IHl1]; intros H.
-  - simpl. right. exact H.
-  - simpl.
-    destruct H as [Hh|Hhtl].
-    + left. left. subst x. reflexivity.
-    + apply IHl1 in Hhtl. destruct Hhtl as [Hh1|Hh2].
-      { left. right. exact Hh1. }
-      { right. exact Hh2. }
-Qed.
-
-(** Membership is preserved when consing to the front: [In x (a :: l)]
-    unfolds to [a = x \/ In x l], whose second disjunct is the hypothesis. *)
-Lemma in_cons_front {A : Type} (x a : A) (l : list A) : In x l -> In x (a :: l).
-Proof.
-  intro H. simpl. right. exact H.
-Qed.
-
-(** A member of [l] splits [l] around its first occurrence. *)
-Lemma in_split_eq {A : Type} (x : A) (l : list A) (Hx : In x l) :
-  exists l1 l2, l = l1 ++ x :: l2.
-Proof.
-  induction l as [|h tl IHl].
-  - inversion Hx.
-  - destruct Hx as [Hhx|Hhtl].
-    + (* x = h *)
-      subst x. exists nil. exists tl. simpl. reflexivity.
-    + (* In x tl *)
-      apply IHl in Hhtl. destruct Hhtl as [l1 [l2 Heq]].
-      exists (h :: l1). exists l2.
-      rewrite Heq. simpl. reflexivity.
-Qed.
-
 (** No-duplicates predicate on a list, built without assuming decidable
     equality on the element type. [tn_cons] requires the new head to be absent
     from the tail, so every element of the list is pairwise distinct. Polymorphic
@@ -8565,14 +8498,14 @@ Proof.
     apply (tn_cons h (tl1 ++ l2)).
     { (* ~ In h (tl1 ++ l2) *)
       intro Hh.
-      pose proof (in_app h tl1 l2 Hh) as Hhapp.
+      pose proof (in_app_or tl1 l2 h Hh) as Hhapp.
       destruct Hhapp as [Hh1|Hh2].
       { exact (Hnh Hh1). }
       { apply (Hdisj h).
         { simpl. left. reflexivity. }
         { exact Hh2. } } }
     { apply (IHl1 Htl1' Hl2).
-      { intros x Hx. apply Hdisj. apply in_cons_front. exact Hx. } }
+      { intros x Hx. apply Hdisj. apply in_cons. exact Hx. } }
 Qed.
 
 (** [t_nodup] over an append implies [t_nodup] on both halves and disjointness. *)
@@ -8596,7 +8529,7 @@ Proof.
       { (* ~ In h tl1 *)
         intro Hh.
         apply Hnh.
-        apply in_app_l.
+        apply in_or_app. left.
         exact Hh. }
       { exact Htl1. } }
     { split.
@@ -8608,7 +8541,7 @@ Proof.
           subst x.
           intro Hh.
           apply Hnh.
-          apply in_app_r.
+          apply in_or_app. right.
           exact Hh. }
         { (* In x tl1 *)
           intro Hx2.
@@ -8633,10 +8566,10 @@ Proof.
     { intros y Hy.
       intro Hyx.
       apply (Hdisj y Hy).
-      apply in_cons_front.
+      apply in_cons.
       exact Hyx. }
   - intro Ha.
-    pose proof (in_app a tl1 tl2 Ha) as Haapp.
+    pose proof (in_app_or tl1 tl2 a Ha) as Haapp.
     destruct Haapp as [Ha1|Ha2].
     { apply (Hdisj a Ha1).
       simpl. left. reflexivity. }
@@ -8644,16 +8577,6 @@ Proof.
 Qed.
 
 (* ============ counting ============ *)
-
-(** Decidable equality on [nat] as a sum type, for use with [In_dec]. Built
-    from [Nat.eqb]; the [eqn:] equality is what [Nat.eqb_eq]/[Nat.eqb_neq]
-    consume. *)
-Definition nat_eq_dec (x y : nat) : {x = y} + {x <> y}.
-Proof.
-  destruct (Nat.eqb x y) eqn:H.
-  - left. apply (proj1 (Nat.eqb_eq x y)). exact H.
-  - right. apply (proj1 (Nat.eqb_neq x y)). exact H.
-Qed.
 
 (** A [t_nodup] list of naturals all strictly below [n] has length at most
     [n]: its elements are distinct members of the [n]-element range
@@ -8684,7 +8607,7 @@ Proof.
         assert (Hrange' : forall x, In x tl -> x < m).
         { intros x Hx.
           assert (HxSm : x < S m).
-          { apply (Hrange x). apply in_cons_front. exact Hx. }
+          { apply (Hrange x). apply in_cons. exact Hx. }
           assert (Hxm : x <> m).
           { intro H. subst x. apply Hnh. exact Hx. }
           lia. }
@@ -8697,9 +8620,9 @@ Proof.
         { assert (HhSm : h < S m).
           { apply (Hrange h). left. reflexivity. }
           lia. }
-        destruct (In_dec (fun x y => nat_eq_dec x y) m tl) as [Hmin|Hmnot].
+        destruct (In_dec Nat.eq_dec m tl) as [Hmin|Hmnot].
         + (* m in tl: swap h and m *)
-          apply in_split_eq in Hmin.
+          apply in_split in Hmin.
           destruct Hmin as [tl1 [tl2 Hsplit]].
           (* tl = tl1 ++ m :: tl2 *)
           pose proof (t_nodup_split_rem m tl Htl tl1 tl2 Hsplit) as Hrem.
@@ -8711,10 +8634,10 @@ Proof.
               intro Hh.
               apply Hnh.
               rewrite Hsplit.
-              pose proof (in_app h tl1 tl2 Hh) as Hhapp.
+              pose proof (in_app_or tl1 tl2 h Hh) as Hhapp.
               destruct Hhapp as [Hh1|Hh2].
-              { apply in_app_l. exact Hh1. }
-              { apply in_app_r. apply in_cons_front. exact Hh2. } }
+              { apply in_or_app. left. exact Hh1. }
+              { apply in_or_app. right. apply in_cons. exact Hh2. } }
             { exact Hremtn. } }
           assert (Hmrange : forall x, In x (h :: tl1 ++ tl2) -> x < m).
           { intros x Hx.
@@ -8722,12 +8645,12 @@ Proof.
             { subst x. exact Hhlt. }
             { assert (Hxltl : In x tl).
               { rewrite Hsplit.
-                pose proof (in_app x tl1 tl2 Hxrest) as Hxapp.
+                pose proof (in_app_or tl1 tl2 x Hxrest) as Hxapp.
                 destruct Hxapp as [Hx1|Hx2].
-                { apply in_app_l. exact Hx1. }
-                { apply in_app_r. apply in_cons_front. exact Hx2. } }
+                { apply in_or_app. left. exact Hx1. }
+                { apply in_or_app. right. apply in_cons. exact Hx2. } }
               assert (HxSm : x < S m).
-              { apply (Hrange x). apply in_cons_front. exact Hxltl. }
+              { apply (Hrange x). apply in_cons. exact Hxltl. }
               assert (Hxm : x <> m).
               { intro H. subst x. apply Hremnotin. exact Hxrest. }
               lia. } }
@@ -8746,7 +8669,7 @@ Proof.
           assert (Hrange' : forall x, In x tl -> x < m).
           { intros x Hx.
             assert (HxSm : x < S m).
-            { apply (Hrange x). apply in_cons_front. exact Hx. }
+            { apply (Hrange x). apply in_cons. exact Hx. }
             assert (Hxm : x <> m).
             { intro H. subst x. apply Hmnot. exact Hx. }
             lia. }
@@ -8919,22 +8842,6 @@ Definition pos_of (aa ab : nat) (a1 a2 : nat) (e : port_ref) : nat :=
   | Some i => i
   end.
 
-(** Membership in a mapped list lifts to membership in the source list. *)
-Lemma in_map {A B : Type} (f : A -> B) (l : list A) (b : B) :
-  In b (map f l) -> exists a, In a l /\ f a = b.
-Proof.
-  induction l as [|h tl IHl]; intros H.
-  - simpl in H. inversion H.
-  - simpl in H.
-    destruct H as [Hh|Hhtl].
-    + exists h. split.
-      { left. reflexivity. }
-      { rewrite <- Hh. reflexivity. }
-    + apply IHl in Hhtl. destruct Hhtl as [a [Ha Ha']].
-      exists a. split.
-      { right. exact Ha. }
-      { exact Ha'. }
-Qed.
 
 (** An injective-on-[l] map preserves [t_nodup]. *)
 Lemma map_inj_nodup {A B : Type} (f : A -> B) (l : list A) (Htn : t_nodup l)
@@ -8948,8 +8855,8 @@ Proof.
     apply (tn_cons (f h) (map f tl)).
     { (* ~ In (f h) (map f tl) *)
       intro Hfh.
-      apply in_map in Hfh.
-      destruct Hfh as [y [Hy Hyf]].
+      apply (proj1 (in_map_iff f tl (f h))) in Hfh.
+      destruct Hfh as [y [Hyf Hy]].
       assert (Hyh : y <> h).
       { intro H. subst y. apply Hnh. exact Hy. }
       assert (Hyin : In y (h :: tl)). { right. exact Hy. }
@@ -9020,8 +8927,8 @@ Proof.
   pose proof (map_inj_nodup (pos_of aa' ab' a1 a2) l Hnodup Hposinj) as Hmapnodup.
   assert (Hmaprange : forall x, In x (map (pos_of aa' ab' a1 a2) l) -> x < aa' + ab').
   { intros x Hx.
-    apply in_map in Hx.
-    destruct Hx as [y [Hy Hyf]].
+    apply (proj1 (in_map_iff (pos_of aa' ab' a1 a2) l x)) in Hx.
+    destruct Hx as [y [Hyf Hy]].
     destruct (Hpos y Hy) as [iy [Hpy Hiy]].
     rewrite <- Hyf.
     unfold pos_of.
@@ -10779,7 +10686,7 @@ Lemma NoDup_remove_dup_links (ls : list (port_ref * port_ref)) :
 Proof.
   induction ls as [|h t IH]; simpl.
   - apply NoDup_nil.
-  - set (E := existsb (fun y : port_ref * port_ref => port_ref_pair_eqb h y) (remove_dup_links t)).
+  - set (E := existsb (fun y : port_ref * port_ref => link_eqb h y) (remove_dup_links t)).
     change (NoDup (if E then remove_dup_links t else h :: remove_dup_links t)).
     destruct E eqn:HEx.
     + (* h dropped as a duplicate: result = remove_dup_links t *)
@@ -10788,9 +10695,9 @@ Proof.
       apply NoDup_cons.
       * (* h not in remove_dup_links t *)
         intro Hhin.
-        assert (Htrue : existsb (fun y : port_ref * port_ref => port_ref_pair_eqb h y) (remove_dup_links t) = true).
-        { apply (proj2 (existsb_exists (fun y : port_ref * port_ref => port_ref_pair_eqb h y) (remove_dup_links t))).
-          exists h. split; [exact Hhin | apply (proj2 (port_ref_pair_eqb_spec h h)); reflexivity]. }
+        assert (Htrue : existsb (fun y : port_ref * port_ref => link_eqb h y) (remove_dup_links t) = true).
+        { apply (proj2 (existsb_exists (fun y : port_ref * port_ref => link_eqb h y) (remove_dup_links t))).
+          exists h. split; [exact Hhin | apply (proj2 (link_eqb_spec h h)); reflexivity]. }
         change (E = true) in Htrue.
         rewrite Htrue in HEx.
         discriminate HEx.
@@ -10904,19 +10811,19 @@ Proof.
   set (P2 := map (fun l => mk_link (freshen_pr A N (fst l)) (freshen_pr A N (snd l))) (nt_links (ru_rhs r))).
   set (P3 := wire_links A Ar N a1 a2 r).
   change (In l (P1 ++ P2 ++ P3)) in Hl.
-  apply (in_app l P1 (P2 ++ P3)) in Hl.
+  apply (in_app_or P1 (P2 ++ P3) l) in Hl.
   destruct Hl as [Hl1 | Hl23].
   - (* In l P1: l = mk_link _ _ for some rewired link *)
-    apply (in_map (fun l' => mk_link (fst (rewire_link A Ar N a1 a2 r l')) (snd (rewire_link A Ar N a1 a2 r l'))) (filter (fun l => negb (is_main_main_link a1 a2 l) && negb (link_incident_wire_bound A Ar a1 a2 r l)) (nt_links N)) l) in Hl1.
-    destruct Hl1 as [l' [Hl'in Hleq]].
+    apply (proj1 (in_map_iff (fun l' => mk_link (fst (rewire_link A Ar N a1 a2 r l')) (snd (rewire_link A Ar N a1 a2 r l'))) (filter (fun l => negb (is_main_main_link a1 a2 l) && negb (link_incident_wire_bound A Ar a1 a2 r l)) (nt_links N)) l)) in Hl1.
+    destruct Hl1 as [l' [Hleq Hl'in]].
     subst l.
     exact (mk_link_idempotent (fst (rewire_link A Ar N a1 a2 r l')) (snd (rewire_link A Ar N a1 a2 r l'))).
   - (* In l (P2 ++ P3) *)
-    apply (in_app l P2 P3) in Hl23.
+    apply (in_app_or P2 P3 l) in Hl23.
     destruct Hl23 as [Hl2 | Hl3].
     + (* In l P2: l = mk_link _ _ for some freshened RHS link *)
-      apply (in_map (fun l' => mk_link (freshen_pr A N (fst l')) (freshen_pr A N (snd l'))) (nt_links (ru_rhs r)) l) in Hl2.
-      destruct Hl2 as [l' [Hl'in Hleq]].
+      apply (proj1 (in_map_iff (fun l' => mk_link (freshen_pr A N (fst l')) (freshen_pr A N (snd l'))) (nt_links (ru_rhs r)) l)) in Hl2.
+      destruct Hl2 as [l' [Hleq Hl'in]].
       subst l.
       exact (mk_link_idempotent (freshen_pr A N (fst l')) (freshen_pr A N (snd l'))).
     + (* In l P3: l is a materialized wire link, hence canonical *)
