@@ -58,21 +58,24 @@ Open Scope bool_scope.
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig ctx proc_cfg)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
-     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
+     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)
+     (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
+       ap_mem_cfg ApMem Stor
+       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+       agent_size agent_tag).
 
-   (** [Core] is the shared core (issue #71): the controller FSM alias
+   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
        global bound ([global_cycle_bound]), the representation invariant
        ([rep_inv]), and the phase-aware entry condition ([well_configured]).
-       It is factored into [Core] so the per-phase [unit_progress]
-       modules can share it without duplication; the local aliases below keep
-       the phase lemmas' references unchanged. *)
-   Module Core := Core.MakeCore clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-     ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag.
+       It is **threaded as a [CoreSig] parameter** (the same [Core.MakeCore]
+       instance as [Infra]'s local aliases, passed in by [Infra]), so this
+       sub-functor's [Ctrl] / [t] / [step] references are the *same* module
+       instance as [Infra]'s — the re-export [rewrite]s in [MakeComputeUnit]
+       match syntactically. The local aliases below re-establish the same
+       names from the parameter. *)
 
    Module Ctrl := Core.Ctrl.
 

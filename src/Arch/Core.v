@@ -46,6 +46,188 @@ Require Import ComputeUnitProto.
 Open Scope nat_scope.
 Open Scope bool_scope.
 
+(** [CoreSig] is the **interface** of the shared core ([MakeCore]): the
+    controller FSM ([Ctrl]) plus the opaque composite state ([t]) and its
+    local aliases ([init] / [step] / [status] / [has_reducible_pair] /
+    [completed_reduction] / [global_cycle_bound] / [rep_inv] /
+    [well_configured]).
+
+    [Ctrl]'s interface is obtained by [Include]-ing the [MakeController]
+    instantiation (so the four protocol sub-modules [PG] / [PA] / [PS] /
+    [PF] and the [cu_state] record / [cu_drive] / [cu_step] exports come
+    along verbatim, without re-enumerating them). The local aliases are
+    declared as [Parameter]s (the [MakeCore] implementation supplies them as
+    [Definition]s / [Parameter]s).
+
+    **Why a module type (issue #92 S18).** The Organization-phase
+    sub-functors ([MakeInfraGet] / [MakeInfraFree] / …) must share a
+    **single** [Core.MakeCore] instance, or their [Ctrl] / [t] / [step]
+    projections are distinct, non-convertible module instances and the
+    re-export [rewrite]s in [MakeComputeUnit] cannot match. Coq forbids
+    using a functor application as a module type, so [CoreSig] is the
+    explicit interface the sub-functors take as a [Core] parameter; [Infra]
+    instantiates [MakeCore] once and passes that instance to every
+    sub-functor. *)
+Module Type CoreSig
+    (clk : ClockCfg)
+    (ctx : ComputeUnitContext)
+    (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
+    (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
+    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig ctx loader_cfg)
+    (Loader : LoaderSig clk ctx loader_cfg Rd)
+    (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
+    (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig ctx proc_cfg)
+    (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
+                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+    (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
+
+  (** [Ctrl] is the controller FSM ([MakeController]) over the six parts. *)
+  Module Ctrl.
+    Include (MakeController clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
+      ap_mem_cfg ApMem Stor
+      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+      agent_size agent_tag).
+  End Ctrl.
+
+  (** [t] is the opaque composite state: the [Ctrl] state. It is a
+      [Definition] (not a [Parameter]) so it stays definitionally
+      [Ctrl.cu_state] — the sub-functors pass [t] values to [Ctrl.*]
+      functions directly. *)
+  Definition t : Type := Ctrl.cu_state.
+  Parameter init : t.
+  Definition step (s : t) : t := Ctrl.cu_step s.
+  Definition status (s : t) : cu_status :=
+    match Ctrl.cu_ctl s with
+    | CtlIdle => CuIdle
+    | _ => CuReducing
+    end.
+  Definition has_reducible_pair (s : t) : Prop :=
+    Ctrl.ctl_has_reducible_pair s = true.
+  Definition completed_reduction (s s' : t) : Prop :=
+    Ctrl.cu_ctl s' = CtlIdle /\ s <> s'.
+  Definition global_cycle_bound (s : t) : nat :=
+    let A0 := Ctrl.cu_alloc s in
+    let A1 := fst (Alloc.alloc A0 1) in
+    let A2 := fst (Alloc.alloc A1 1) in
+    20
+    + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
+    + Loader.cycle_bound (Ctrl.cu_load s)
+    + Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step A0 None) (Some 1)
+    + Ctrl.PA.Rp.cycle_bound A1 (Some 1)
+    + Reducer.cycle_bound (Ctrl.cu_red s)
+    + Processor.cycle_bound (Ctrl.cu_proc s)
+    + Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))
+    + Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0)).
+  Definition rep_inv (s : t) (N : Net ctx.A) : Prop :=
+    well_formed ctx.A (sys_arity (reducer_cfg.S)) N.
+  (** [well_configured] is the phase-aware entry condition. It is a
+      [Definition] (not a [Parameter]) so the sub-functors can [unfold] it
+      (the [MakeCore] implementation restates this exact body). *)
+  Definition well_configured (s : t) : Prop :=
+    let a1ok :=
+          snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom in
+    let a2ok :=
+          snd (Alloc.alloc (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) 1)
+          <> Allocator.AOom in
+    match Ctrl.cu_ctl s with
+    | CtlIdle =>
+        Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
+        Loader.out (Ctrl.cu_load s) = None /\
+        Reducer.busy (Ctrl.cu_red s) = true /\
+        Processor.done (Ctrl.cu_proc s) = false /\
+        a1ok /\ a2ok /\
+        Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
+        Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+        Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
+        Reducer.done (Ctrl.cu_red s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+        Ctrl.cu_proto s = Ctrl.PLNone
+    | CtlGet =>
+        Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
+        Ctrl.PG.Rp.in_flight (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) = false /\
+        Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
+        Loader.out (Ctrl.cu_load s) = None /\
+        Reducer.busy (Ctrl.cu_red s) = true /\
+        Processor.done (Ctrl.cu_proc s) = false /\
+        a1ok /\ a2ok /\
+        Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+        Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
+        Reducer.done (Ctrl.cu_red s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+        Ctrl.cu_proto s = Ctrl.PLGet (Ctrl.init_get_proto s)
+    | CtlPrepare =>
+        Loader.out (Ctrl.cu_load s) = None /\
+        Reducer.busy (Ctrl.cu_red s) = true /\
+        Processor.done (Ctrl.cu_proc s) = false /\
+        a1ok /\ a2ok /\
+        Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+        Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
+        Reducer.done (Ctrl.cu_red s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+        Ctrl.cu_proto s = Ctrl.PLNone
+     | CtlAlloc =>
+         Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+         Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
+         Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
+         Reducer.busy (Ctrl.cu_red s) = true /\
+         Processor.done (Ctrl.cu_proc s) = false /\
+         a1ok /\
+         (Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) -> a2ok) /\
+         Reducer.done (Ctrl.cu_red s) = false /\
+         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+         Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+         (* The active protocol is the alloc protocol, in one of the two
+            entry shapes of the per-agent loop (issue #76): the **first**
+            entry (freshly initialized protocol, [alloc_size = 1]) or the
+            **second** entry (one agent allocated, aux [Allocating (1,
+            [1])], phase [CheckReady]). This excludes the stuck
+            [cu_ctl = CtlAlloc] / [cu_proto <> PLAlloc _] combinations
+            (which [cu_drive] leaves unchanged, so no reduction completes). *)
+         (Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) /\ Ctrl.alloc_size s = 1
+          \/ exists (ast0 : Ctrl.PA.state),
+               Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
+               snd (fst ast0) = Allocating (1, 1 :: nil) /\
+               fst (fst ast0) = Ctrl.PA.CheckReady)
+    | CtlReduce =>
+        Reducer.busy (Ctrl.cu_red s) = true /\
+        Reducer.done (Ctrl.cu_red s) = false /\
+        Processor.done (Ctrl.cu_proc s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+        Ctrl.cu_proto s = Ctrl.PLNone /\
+        Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false
+    | CtlApply =>
+        Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        Processor.done (Ctrl.cu_proc s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+        Ctrl.cu_proto s = Ctrl.PLNone
+    | CtlFree1 =>
+        Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+        Ctrl.cu_proto s = Ctrl.PLFree (Ctrl.init_free_proto s)
+    | CtlFree2 =>
+        Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+        (exists (frst0 : Ctrl.PF.state) (p : nat * nat),
+          Ctrl.cu_proto s = Ctrl.PLFree frst0 /\
+          snd (fst frst0) = FreePending2 p /\
+          fst (fst frst0) = Ctrl.PF.CheckReady)
+    | CtlSave =>
+        Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
+        Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false
+    end.
+End CoreSig.
+
  Module MakeCore
      (clk : ClockCfg)
      (ctx : ComputeUnitContext)
@@ -59,7 +241,11 @@ Open Scope bool_scope.
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig ctx proc_cfg)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
-     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
+     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)
+     : CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
+       ap_mem_cfg ApMem Stor
+       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+       agent_size agent_tag.
 
    (** [Ctrl] is the controller FSM (S5) over the six parts: it provides the
        composite state [cu_state], the initial-state factory [cu_init], the

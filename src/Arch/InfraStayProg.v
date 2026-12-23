@@ -105,21 +105,24 @@ Module MakeInfraStayProg
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig ctx proc_cfg)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
-     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
+     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)
+     (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
+       ap_mem_cfg ApMem Stor
+       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+       agent_size agent_tag).
 
-   (** [Core] is the shared core (issue #71): the controller FSM alias
+   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
        global bound ([global_cycle_bound]), the representation invariant
        ([rep_inv]), and the phase-aware entry condition ([well_configured]).
-       It is factored into [Core] so the per-phase [unit_progress]
-       modules can share it without duplication; the local aliases below keep
-       the phase lemmas' references unchanged. *)
-   Module Core := Core.MakeCore clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-     ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag.
+       It is **threaded as a [CoreSig] parameter** (the same [Core.MakeCore]
+       instance as [Infra]'s local aliases, passed in by [Infra]), so this
+       sub-functor's [Ctrl] / [t] / [step] references are the *same* module
+       instance as [Infra]'s — the re-export [rewrite]s in [MakeComputeUnit]
+       match syntactically. The local aliases below re-establish the same
+       names from the parameter. *)
 
    Module Ctrl := Core.Ctrl.
 
@@ -145,7 +148,7 @@ Module MakeInfraStayProg
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag.
+     agent_size agent_tag Core.
 
    (** [IG] is the GET/PG sub-functor ([MakeInfraGet]) instantiated over the
        *same* parameters, re-establishing the C2 [first_true] helper used by
@@ -154,7 +157,7 @@ Module MakeInfraStayProg
    Module IG := MakeInfraGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag.
+     agent_size agent_tag Core.
 
 
    (** [step_ctl]: one [step] advances the controller phase to
@@ -171,7 +174,7 @@ Module MakeInfraStayProg
    Lemma step_ctl (s : IB.t) :
      IB.Ctrl.cu_ctl (IB.step s) = IB.Ctrl.ctl_next_phase (IB.Ctrl.cu_drive s).
    Proof.
-     unfold IB.step, IB.Core.step, IB.Ctrl.cu_step, IB.Ctrl.ctl_next_phase.
+     unfold IB.step, Core.step, IB.Ctrl.cu_step, IB.Ctrl.ctl_next_phase.
      destruct (IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive s)) eqn:Hph.
      - destruct (IB.Ctrl.ctl_has_reducible_pair (IB.Ctrl.cu_drive s)) eqn:Hh.
        + cbn. reflexivity.
@@ -369,7 +372,7 @@ Module MakeInfraStayProg
    Proof.
      intros Hwc Hctl Hproto.
      (* Extract Loader.out (cu_load s) = None from well_configured. *)
-     unfold IB.well_configured, IB.Core.well_configured in Hwc.
+     unfold IB.well_configured, Core.well_configured in Hwc.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
@@ -605,7 +608,7 @@ Module MakeInfraStayProg
    Proof.
      intros Hwc Hctl Hproto.
      (* Extract the CtlReduce preconditions from well_configured. *)
-     unfold IB.well_configured, IB.Core.well_configured in Hwc.
+     unfold IB.well_configured, Core.well_configured in Hwc.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
@@ -956,7 +959,7 @@ Module MakeInfraStayProg
       (* LHS = PLFree (init_free_proto (cu_drive st)).
          RHS = PLFree (init_free_proto (step st)).
          Unfold step st to mkCuState ... and reduce. *)
-      unfold IB.step, IB.Core.step.
+      unfold IB.step, Core.step.
       cbn.
       reflexivity.
     Qed.

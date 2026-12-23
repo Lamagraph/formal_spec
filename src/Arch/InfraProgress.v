@@ -107,21 +107,24 @@ Module MakeInfraProgress
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig ctx proc_cfg)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
-     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
+     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)
+     (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
+       ap_mem_cfg ApMem Stor
+       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+       agent_size agent_tag).
 
-   (** [Core] is the shared core (issue #71): the controller FSM alias
+   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
        global bound ([global_cycle_bound]), the representation invariant
        ([rep_inv]), and the phase-aware entry condition ([well_configured]).
-       It is factored into [Core] so the per-phase [unit_progress]
-       modules can share it without duplication; the local aliases below keep
-       the phase lemmas' references unchanged. *)
-   Module Core := Core.MakeCore clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-     ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag.
+       It is **threaded as a [CoreSig] parameter** (the same [Core.MakeCore]
+       instance as [Infra]'s local aliases, passed in by [Infra]), so this
+       sub-functor's [Ctrl] / [t] / [step] references are the *same* module
+       instance as [Infra]'s — the re-export [rewrite]s in [MakeComputeUnit]
+       match syntactically. The local aliases below re-establish the same
+       names from the parameter. *)
 
    Module Ctrl := Core.Ctrl.
 
@@ -145,7 +148,7 @@ Module MakeInfraProgress
    Module ISP := MakeInfraStayProg clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag.
+     agent_size agent_tag Core.
 
    (** [IB] is the BRIDGE sub-functor ([MakeInfraBridge]) instantiated over
        the *same* parameters, re-establishing the C6/C7 bridge and
@@ -157,7 +160,7 @@ Module MakeInfraProgress
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag.
+     agent_size agent_tag Core.
 
 
    (** [pf_phase_checkready_after_done]: the free-protocol analogue of
@@ -290,7 +293,7 @@ Module MakeInfraProgress
       set (ast0 := ISP.IB.IA.Ctrl.init_alloc_proto s).
       change (ISP.IB.IA.Ctrl.PLAlloc (ISP.IB.IA.Ctrl.init_alloc_proto s)) with (ISP.IB.IA.Ctrl.PLAlloc ast0) in Hproto.
       (* Extract the quiescence facts from well_configured (CtlAlloc case: 11 conjuncts). *)
-      unfold ISP.IB.IA.well_configured, ISP.IB.IA.Core.well_configured in Hwc.
+      unfold ISP.IB.IA.well_configured, Core.well_configured in Hwc.
       rewrite Hctl in Hwc.
       cbn in Hwc.
       destruct Hwc as [Hidle [Hidle2 [Hidle_free [Hred_busy [Hbusy [Hpd [Ha2ok [Ha1ok [Hred_done [Hpf1 _]]]]]]]]]].
@@ -1170,7 +1173,7 @@ Module MakeInfraProgress
     Proof.
       intros Hwc Hctl Hproto Haux0 Hphase.
       (* Extract the quiescence facts from well_configured (CtlAlloc case: 6 conjuncts). *)
-      unfold ISP.IB.IA.well_configured, ISP.IB.IA.Core.well_configured in Hwc.
+      unfold ISP.IB.IA.well_configured, Core.well_configured in Hwc.
       rewrite Hctl in Hwc.
       cbn in Hwc.
       destruct Hwc as [Hidle [Hidle2 [Hidle_free [Hred_busy [Hbusy [Hpd [Ha2ok [Ha1ok [Hred_done [Hpf1 _]]]]]]]]]].
@@ -1877,7 +1880,7 @@ Module MakeInfraProgress
      set (frst0 := IB.IF.Ctrl.init_free_proto s).
      change (IB.IF.Ctrl.PLFree (IB.IF.Ctrl.init_free_proto s)) with (IB.IF.Ctrl.PLFree frst0) in Hproto.
      (* Extract the quiescence facts from well_configured (CtlFree1 case: 2 conjuncts). *)
-     unfold IB.IF.well_configured, IB.IF.Core.well_configured in Hwc.
+     unfold IB.IF.well_configured, Core.well_configured in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
      destruct Hwc as [Hpa Hrest].
@@ -2534,7 +2537,7 @@ Module MakeInfraProgress
    Proof.
      intros Hwc Hctl Hproto Haux0 Hphase.
      (* Extract the quiescence facts from well_configured (CtlFree2 case: 2 conjuncts). *)
-     unfold IB.IF.well_configured, IB.IF.Core.well_configured in Hwc.
+     unfold IB.IF.well_configured, Core.well_configured in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
      destruct Hwc as [Hidle [Hidle2 _]].

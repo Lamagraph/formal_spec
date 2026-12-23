@@ -376,7 +376,7 @@ qualified `rewrite` if the build gate flags it.
 **Tests:** none — pure extraction.
 **Spec:** self-contained functors; lemmas verbatim; `dune build` green; 0 admits.
 
-## S17: Extract `MakeInfraEntry` (C11) + `MakeInfraStepPres` (C12)
+## S17: Extract `MakeInfraEntry` (C11) + `MakeInfraStepPres` (C12) [done] `82561c2`
 
 **Code:** New files `src/Arch/InfraEntry.v` (sub-functor `MakeInfraEntry`, C11:
 entry/quiescence) and `src/Arch/InfraStepPres.v` (sub-functor

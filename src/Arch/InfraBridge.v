@@ -100,21 +100,24 @@ Module MakeInfraBridge
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig ctx proc_cfg)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
-     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
+     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)
+     (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
+       ap_mem_cfg ApMem Stor
+       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+       agent_size agent_tag).
 
-   (** [Core] is the shared core (issue #71): the controller FSM alias
+   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
        global bound ([global_cycle_bound]), the representation invariant
        ([rep_inv]), and the phase-aware entry condition ([well_configured]).
-       It is factored into [Core] so the per-phase [unit_progress]
-       modules can share it without duplication; the local aliases below keep
-       the phase lemmas' references unchanged. *)
-   Module Core := Core.MakeCore clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-     ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag.
+       It is **threaded as a [CoreSig] parameter** (the same [Core.MakeCore]
+       instance as [Infra]'s local aliases, passed in by [Infra]), so this
+       sub-functor's [Ctrl] / [t] / [step] references are the *same* module
+       instance as [Infra]'s — the re-export [rewrite]s in [MakeComputeUnit]
+       match syntactically. The local aliases below re-establish the same
+       names from the parameter. *)
 
    Module Ctrl := Core.Ctrl.
 
@@ -137,7 +140,7 @@ Module MakeInfraBridge
    Module IF := MakeInfraFree clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag.
+     agent_size agent_tag Core.
 
    (** [IA] is the ALLOC/PA sub-functor ([MakeInfraAlloc]) instantiated over
        the *same* parameters, re-establishing the C4 alloc-protocol trajectory
@@ -148,7 +151,7 @@ Module MakeInfraBridge
    Module IA := MakeInfraAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag.
+     agent_size agent_tag Core.
 
    (** [IS] is the SAVE/PS sub-functor ([MakeInfraSave]) instantiated over the
        *same* parameters, re-establishing the C5 save-protocol trajectory
@@ -161,7 +164,7 @@ Module MakeInfraBridge
    Module IS := MakeInfraSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag.
+     agent_size agent_tag Core.
 
 
  (**************************************************************************)
@@ -186,7 +189,7 @@ Module MakeInfraBridge
        else IA.Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold IA.step, IA.Core.step.
+     unfold IA.step, Core.step.
      unfold IA.Ctrl.cu_step.
      cbv zeta.
      rewrite Hph.
@@ -324,7 +327,7 @@ Module MakeInfraBridge
      set (f := fun s' : Alloc.t => Alloc.step s' (Some 1) None).
      set (ast0 := IA.Ctrl.init_alloc_proto s).
      intros Hwc Hctl Hproto Hsz1 Hrange Hentry Hctln Hproto_n Hauxn Hphn Haux_pre.
-     unfold IA.well_configured, IA.Core.well_configured in Hwc.
+     unfold IA.well_configured, Core.well_configured in Hwc.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
@@ -547,7 +550,7 @@ Module MakeInfraBridge
      (* Save a copy of well_configured for the crux (destruct consumes Hwc). *)
      assert (Hwc_copy : IA.well_configured s). { exact Hwc. }
      (* Destruct well_configured (CtlAlloc) to get Ha2ok. *)
-     unfold IA.well_configured, IA.Core.well_configured in Hwc.
+     unfold IA.well_configured, Core.well_configured in Hwc.
      cbn in Hwc.
      rewrite Hctl in Hwc.
      cbn in Hwc.
@@ -584,7 +587,7 @@ Module MakeInfraBridge
        else IF.Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold IF.step, IF.Core.step.
+     unfold IF.step, Core.step.
      unfold IF.Ctrl.cu_step.
      cbv zeta.
      rewrite Hph.
@@ -719,7 +722,7 @@ Module MakeInfraBridge
        else IF.Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold IF.step, IF.Core.step.
+     unfold IF.step, Core.step.
      unfold IF.Ctrl.cu_step.
      cbv zeta.
      rewrite Hph.
