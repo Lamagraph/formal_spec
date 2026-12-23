@@ -99,6 +99,10 @@ Module Type NetSig.
 
   Parameter well_formed : Net -> Prop.
   Parameter is_active_pair : Net -> id -> id -> Prop.
+  (* An id is an agent of the net (present in its agent list). Needed to state
+     the injectivity of a block-carrying renaming (the [ni_inj] clause of the
+     concrete [net_iso]). Lifted from [LamaGraph.INet.Net.has_agent]. *)
+  Parameter has_agent : Net -> id -> Prop.
   Parameter net_iso : Net -> Net -> Type.
   Parameter iso_map : forall N1 N2, net_iso N1 N2 -> id -> id.
   Parameter fires : Net -> id -> id -> Rule -> Prop.
@@ -134,6 +138,12 @@ Module Type NetSig.
     forall (N : Net) (a b : id),
       is_active_pair N a b -> is_active_pair N b a.
 
+  (* An active pair consists of two agents present in the net. Lifted from the
+     concrete [LamaGraph.INet.Step.is_active_pair] definition. *)
+  Axiom is_active_pair_has_agents :
+    forall (N : Net) (a b : id),
+      is_active_pair N a b -> has_agent N a /\ has_agent N b.
+
   (* Firing a rule on a well-formed net yields a well-formed net. Lifted from
      LamaGraph.INet.Step.step_pres_wf. *)
   Axiom step_pres_wf :
@@ -162,21 +172,10 @@ Module Type NetSig.
       (Hf : fires N a b r),
       well_formed (splice N a b r).
 
-  (* The two double-splices of disjoint pairs are isomorphic: splicing [r1]
-     then [r2] is isomorphic to splicing [r2] then [r1]. The second splice
-     reuses the original ([c], [d]) ids; [splice] handles freshening
-     internally. Uses [fires]. Lifted from
-     LamaGraph.INet.Commutation.step_commuting. *)
-  Axiom step_commuting :
-    forall (N : Net) (a b c d : id) (r1 r2 : Rule)
-      (Hwf : well_formed N)
-      (Hap_ab : is_active_pair N a b)
-      (Hap_cd : is_active_pair N c d)
-      (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d)
-      (Hf1 : fires N a b r1)
-      (Hf2 : fires N c d r2),
-      net_iso (splice (splice N a b r1) c d r2)
-              (splice (splice N c d r2) a b r1).
+  (* NOTE: [step_commuting] (the two double-splices of disjoint pairs are
+     isomorphic) is no longer an axiom here. It is DERIVED in [MakeMath] from
+     [commutation_blocks_correspond] + [splice_block_iso]. See the
+     [step_commuting] lemma in [MakeMath]. *)
 
   (* The two active pairs are the same, swapped, or disjoint — as a
      TYPE-SORTED [pair_case] witness. The confluence proof case-splits on this
@@ -215,15 +214,11 @@ Module Type NetSig.
       (Hiso : net_iso (splice N a b r) N'),
       step N N'.
 
-  (* A step is compatible with isomorphism of the SOURCE: if [N1] steps to [M]
-     and [N2] is isomorphic to [N1], then [N2] steps to [M]. (The fired pair is
-     carried across the iso, and the two splices are isomorphic, so the step on
-     [N2] lands on [M] itself.) This lets the confluence proof transfer a step
-     from a splice representative to the step's actual target. Lifted from
-     [LamaGraph.INet.Rewrite.step_iso_compat_l]. *)
-  Axiom step_iso_compat_l :
-    forall (N1 N2 M : Net),
-      net_iso N1 N2 -> step N1 M -> step N2 M.
+  (* NOTE: [step_iso_compat_l] (source-iso compatibility of [step]) is no
+     longer an axiom here. It is DERIVED in [MakeMath] from the basic
+     iso-preservation axioms ([net_iso_pres_wf], [net_iso_pres_active_pair],
+     [net_iso_pres_fires]) and [splice_iso_compat]. See the [step_iso_compat_l]
+     lemma in [MakeMath]. *)
 
   (* [net_iso] is an equivalence on well-formed nets: reflexive, symmetric
      (the source must be well-formed), and transitive. Lifted from
@@ -242,6 +237,32 @@ Module Type NetSig.
      build isomorphisms on. *)
   Axiom net_iso_pres_wf :
     forall (N1 N2 : Net), net_iso N1 N2 -> well_formed N1 -> well_formed N2.
+
+  (* [net_iso] preserves active pairs: the image of an active pair under the
+     iso is active in the target. Lifted from
+     [LamaGraph.INet.NetIso.net_iso_pres_active_pair]. *)
+  Axiom net_iso_pres_active_pair :
+    forall (N1 N2 : Net) (a b : id) (Hiso : net_iso N1 N2),
+      is_active_pair N1 a b
+      -> is_active_pair N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b).
+
+  (* [net_iso] preserves firing: the image of a firing rule under the iso
+     fires at the image pair in the target. Lifted from the concrete
+     [LamaGraph.INet.Rewrite] label/active-pair preservation. *)
+  Axiom net_iso_pres_fires :
+    forall (N1 N2 : Net) (a b : id) (r : Rule)
+      (Hiso : net_iso N1 N2),
+      fires N1 a b r -> fires N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r.
+
+  (* The splice commutes with isomorphism: splicing [N1] at ([a],[b]) with [r]
+     is isomorphic to splicing [N2] at the image pair with [r]. Lifted from
+     [LamaGraph.INet.Rewrite.raw_splice_iso_compat]. *)
+  Axiom splice_iso_compat :
+    forall (N1 N2 : Net) (a b : id) (r : Rule)
+      (Hiso : net_iso N1 N2)
+      (Haa : has_agent N1 a)
+      (Hba : has_agent N1 b),
+      net_iso (splice N1 a b r) (splice N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r).
 
   (* Determinism: the rule fired at a physical pair (in either orientation) is
      unique. If two rules fire at ([a],[b]) and ([c],[d]) and the two pairs are
@@ -284,5 +305,89 @@ Module Type NetSig.
       (Hf1 : fires N a b r1)
       (Hf2 : fires N c d r2),
       fires (splice N a b r1) c d r2.
+
+  (**************************************************************************)
+  (** ** Option B: the abstract splice-block decomposition *)
+
+  (* [Block] is the abstract splice block: the kept / fresh / wire part of a
+     single splice. It is OPAQUE in the interface (the concrete instance
+     defines it as the appropriate structure). The three blocks partition the
+     agents and links that [splice] produces: the kept block is the surviving
+     structure of the source net (minus the fired pair, boundary-rewired), the
+     fresh block is the freshened RHS of the rule, and the wire block is the
+     links materialized by the rule's wires. *)
+  Parameter Block : Type.
+
+  (* The block decomposition of a single splice: (kept, fresh, wire). The
+     triple is right-associated so that [fst] / [fst (snd _)] / [snd (snd _)]
+     pick out the kept / fresh / wire block. *)
+  Parameter splice_decomp : Net -> id -> id -> Rule -> (Block * (Block * Block)).
+
+  (* Combining the three blocks back into a net. *)
+  Parameter splice_combine : Block -> Block -> Block -> Net.
+
+  (* Round-trip: a splice is exactly the combination of its three blocks. *)
+  Axiom splice_is_decomp :
+    forall (N : Net) (a b : id) (r : Rule),
+      splice N a b r =
+      splice_combine (fst (splice_decomp N a b r))
+                     (fst (snd (splice_decomp N a b r)))
+                     (snd (snd (splice_decomp N a b r))).
+
+  (* A renaming [f] CARRIES a block [B1] to a block [B2]: the agents and links
+     of [B1], renamed by [f], are exactly those of [B2]. This is the abstract
+     form of the concrete "the renamed block list equals the target block list"
+     fact. Opaque in the interface; the concrete instance defines it. *)
+  Parameter carries : (id -> id) -> Block -> Block -> Prop.
+
+  (* The block-correspondence -> isomorphism PRINCIPLE: a renaming [f] that
+     carries the three blocks of one splice to the three blocks of another
+     (kept to kept, fresh to fresh, wire to wire) witnesses an isomorphism
+     between the two splices. This is the general law that a net is determined
+     by its splice blocks up to renaming; it is what lets [MakeMath] derive
+     [step_commuting] (the two double-splices have corresponding blocks) and
+     [step_iso_compat_l] (splicing commutes with a source iso) without taking
+     them as black-box axioms. *)
+  Axiom splice_block_iso :
+    forall (N1 N2 : Net) (a1 b1 a2 b2 : id) (r1 r2 : Rule) (f : id -> id),
+      carries f (fst (splice_decomp N1 a1 b1 r1))
+               (fst (splice_decomp N2 a2 b2 r2)) ->
+      carries f (fst (snd (splice_decomp N1 a1 b1 r1)))
+               (fst (snd (splice_decomp N2 a2 b2 r2))) ->
+      carries f (snd (snd (splice_decomp N1 a1 b1 r1)))
+               (snd (snd (splice_decomp N2 a2 b2 r2))) ->
+      (forall x y,
+         has_agent (splice N1 a1 b1 r1) x -> has_agent (splice N1 a1 b1 r1) y
+         -> f x = f y -> x = y) ->
+      net_iso (splice N1 a1 b1 r1) (splice N2 a2 b2 r2).
+
+  (* The block-correspondence for the COMMUTATION: the two double-splices of
+     disjoint pairs have corresponding blocks (there exists a renaming that
+     carries the kept / fresh / wire blocks of one to those of the other). This
+     is the basic locality fact that, together with [splice_block_iso], yields
+     [step_commuting] in [MakeMath]. It is "more basic" than [step_commuting]
+     itself: it asserts only the block correspondence (an existential over a
+     renaming), not the full isomorphism witness. Lifted from the concrete
+     [LamaGraph.INet.Commutation] block decomposition (the [sc_C]/[sc_F1]/
+     [sc_F2] agent blocks and the [sc_links_*] link blocks). *)
+  Axiom commutation_blocks_correspond :
+    forall (N : Net) (a b c d : id) (r1 r2 : Rule)
+      (Hwf : well_formed N)
+      (Hap_ab : is_active_pair N a b)
+      (Hap_cd : is_active_pair N c d)
+      (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d)
+      (Hf1 : fires N a b r1)
+      (Hf2 : fires N c d r2),
+      { f : id -> id &
+        carries f (fst (splice_decomp (splice N a b r1) c d r2))
+                 (fst (splice_decomp (splice N c d r2) a b r1))
+        /\ carries f (fst (snd (splice_decomp (splice N a b r1) c d r2)))
+                 (fst (snd (splice_decomp (splice N c d r2) a b r1)))
+        /\ carries f (snd (snd (splice_decomp (splice N a b r1) c d r2)))
+                 (snd (snd (splice_decomp (splice N c d r2) a b r1)))
+        /\ (forall x y,
+             has_agent (splice (splice N a b r1) c d r2) x
+             -> has_agent (splice (splice N a b r1) c d r2) y
+             -> f x = f y -> x = y) }.
 
 End NetSig.

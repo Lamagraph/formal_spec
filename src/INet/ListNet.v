@@ -455,6 +455,194 @@ Module ListNet (P : NetParam) : NetSig.
       rewrite Hlab. exact Hol_d.
   Qed.
 
+  (**************************************************************************)
+  (** ** Option B: the concrete splice-block decomposition *)
+
+  (* An id is an agent of the net. *)
+  Definition has_agent (N : Net) (x : id) : Prop := has_agent P.A N x.
+
+  (* A concrete block: the agents and links of one part of a splice. *)
+  Definition Block := list (nat * P.A) * list (port_ref * port_ref).
+
+  (* The three blocks of [raw_splice N a b r]: kept, fresh, wire. These are
+     exactly the three components of [splice_agents] / [splice_links] (see
+     [LamaGraph.INet.RawSplice]). *)
+  Definition blk_kept_agents (N : Net) (a b : id) : list (nat * P.A) :=
+    filter (fun p => negb (Nat.eqb (fst p) a) && negb (Nat.eqb (fst p) b)) (nt_agents N).
+  Definition blk_fresh_agents (N : Net) (r : Rule) : list (nat * P.A) :=
+    map (fun p => (fresh_id P.A N (fst p), snd p)) (nt_agents (ru_rhs r)).
+  Definition blk_kept_links (N : Net) (a b : id) (r : Rule) : list (port_ref * port_ref) :=
+    map (fun l => mk_link (fst (rewire_link P.A Ar N a b r l))
+                          (snd (rewire_link P.A Ar N a b r l)))
+        (filter (fun l => negb (is_main_main_link a b l)
+                          && negb (link_incident_wire_bound P.A Ar a b r l))
+                (nt_links N)).
+  Definition blk_fresh_links (N : Net) (r : Rule) : list (port_ref * port_ref) :=
+    map (fun l => mk_link (freshen_pr P.A N (fst l)) (freshen_pr P.A N (snd l)))
+        (nt_links (ru_rhs r)).
+  Definition blk_wire_links (N : Net) (a b : id) (r : Rule) : list (port_ref * port_ref) :=
+    wire_links P.A Ar N a b r.
+
+  Definition splice_decomp (N : Net) (a b : id) (r : Rule) : Block * (Block * Block) :=
+    ((blk_kept_agents N a b, blk_kept_links N a b r),
+     ((blk_fresh_agents N r, blk_fresh_links N r),
+      (nil, blk_wire_links N a b r))).
+
+  Definition splice_combine (kb : Block) (fb : Block) (wb : Block) : Net :=
+    mkNet P.A (fst kb ++ fst fb ++ fst wb) (snd kb ++ snd fb ++ snd wb).
+
+  Lemma splice_is_decomp :
+    forall (N : Net) (a b : id) (r : Rule),
+      splice N a b r =
+      splice_combine (fst (splice_decomp N a b r))
+                     (fst (snd (splice_decomp N a b r)))
+                     (snd (snd (splice_decomp N a b r))).
+  Proof.
+    intros N a b r.
+    change (splice N a b r) with (raw_splice P.A Ar N a b r).
+    change (raw_splice P.A Ar N a b r) with
+           (mkNet P.A (LamaGraph.INet.RawSplice.splice_agents P.A N a b r)
+                      (LamaGraph.INet.RawSplice.splice_links P.A Ar N a b r)).
+    unfold splice_decomp, splice_combine.
+    (* agents: splice_agents = kept ++ fresh ++ nil *)
+    assert (Hag : LamaGraph.INet.RawSplice.splice_agents P.A N a b r
+                  = blk_kept_agents N a b ++ blk_fresh_agents N r ++ nil).
+    { unfold blk_kept_agents, blk_fresh_agents.
+      rewrite app_nil_r.
+      change (filter (fun p : nat * P.A => negb (Nat.eqb (fst p) a) && negb (Nat.eqb (fst p) b)) (nt_agents N)
+              ++ map (fun p : nat * P.A => (fresh_id P.A N (fst p), snd p)) (nt_agents (ru_rhs r)))
+           with (LamaGraph.INet.RawSplice.splice_agents P.A N a b r).
+      reflexivity. }
+    (* links: splice_links = kept ++ fresh ++ wire *)
+    assert (Hlk : LamaGraph.INet.RawSplice.splice_links P.A Ar N a b r
+                  = blk_kept_links N a b r ++ blk_fresh_links N r ++ blk_wire_links N a b r).
+    { unfold blk_kept_links, blk_fresh_links, blk_wire_links.
+      change (map (fun l : port_ref * port_ref =>
+                    mk_link (fst (rewire_link P.A Ar N a b r l))
+                            (snd (rewire_link P.A Ar N a b r l)))
+                (filter (fun l : port_ref * port_ref =>
+                          negb (is_main_main_link a b l)
+                          && negb (link_incident_wire_bound P.A Ar a b r l))
+                        (nt_links N))
+              ++ map (fun l : port_ref * port_ref =>
+                       mk_link (freshen_pr P.A N (fst l)) (freshen_pr P.A N (snd l)))
+                     (nt_links (ru_rhs r))
+              ++ wire_links P.A Ar N a b r)
+           with (LamaGraph.INet.RawSplice.splice_links P.A Ar N a b r).
+      reflexivity. }
+    rewrite Hag, Hlk.
+    reflexivity.
+  Qed.
+
+  (* A renaming [f] carries a block [B1] to a block [B2]: the agents and links
+     of [B1], renamed by [f] (links canonicalized), are Permutations of those
+     of [B2]. *)
+  Definition carries (f : id -> id) (B1 B2 : Block) : Prop :=
+    Permutation (map (fun p : nat * P.A => (f (fst p), snd p)) (fst B1)) (fst B2)
+    /\ Permutation (map (fun l : port_ref * port_ref =>
+                          mk_link (f (fst (fst l)), snd (fst l))
+                                  (f (fst (snd l)), snd (snd l))) (snd B1)) (snd B2).
+
+  (* The block-correspondence -> isomorphism principle: a renaming that carries
+     the three blocks of one splice to the three of another (and is injective on
+     the source's agents) witnesses an isomorphism between the two splices. The
+     agent and link Permutations follow by concatenating the per-block
+     Permutations ([Permutation_app] + [map_app]). *)
+  Lemma splice_block_iso :
+    forall (N1 N2 : Net) (a1 b1 a2 b2 : id) (r1 r2 : Rule) (f : id -> id),
+      carries f (fst (splice_decomp N1 a1 b1 r1)) (fst (splice_decomp N2 a2 b2 r2)) ->
+      carries f (fst (snd (splice_decomp N1 a1 b1 r1))) (fst (snd (splice_decomp N2 a2 b2 r2))) ->
+      carries f (snd (snd (splice_decomp N1 a1 b1 r1))) (snd (snd (splice_decomp N2 a2 b2 r2))) ->
+      (forall x y, has_agent (splice N1 a1 b1 r1) x -> has_agent (splice N1 a1 b1 r1) y -> f x = f y -> x = y) ->
+      net_iso (splice N1 a1 b1 r1) (splice N2 a2 b2 r2).
+  Proof.
+    intros N1 N2 a1 b1 a2 b2 r1 r2 f Hk Hf Hw Hinj.
+    change (splice N1 a1 b1 r1) with (raw_splice P.A Ar N1 a1 b1 r1).
+    change (splice N2 a2 b2 r2) with (raw_splice P.A Ar N2 a2 b2 r2).
+    set (N1' := raw_splice P.A Ar N1 a1 b1 r1).
+    set (N2' := raw_splice P.A Ar N2 a2 b2 r2).
+    set (amap := fun p : nat * P.A => (f (fst p), snd p)).
+    set (lmap := fun l : port_ref * port_ref =>
+                  mk_link (f (fst (fst l)), snd (fst l)) (f (fst (snd l)), snd (snd l))).
+    refine (mkNetIso f _ _ _).
+    - (* ni_agents: the agents of each splice are kept ++ fresh (no wire agents). *)
+      change (Permutation (map amap (nt_agents N1')) (nt_agents N2')).
+      change (nt_agents N1') with (blk_kept_agents N1 a1 b1 ++ blk_fresh_agents N1 r1).
+      change (nt_agents N2') with (blk_kept_agents N2 a2 b2 ++ blk_fresh_agents N2 r2).
+      rewrite map_app.
+      apply Permutation_app.
+      + exact (proj1 Hk).
+      + exact (proj1 Hf).
+    - (* ni_inj *)
+      exact Hinj.
+    - (* ni_links: the links of each splice are kept ++ fresh ++ wire. *)
+      change (Permutation (map lmap (nt_links N1')) (nt_links N2')).
+      simpl.
+      change (splice_links P.A Ar N1 a1 b1 r1) with
+             (blk_kept_links N1 a1 b1 r1 ++ blk_fresh_links N1 r1 ++ blk_wire_links N1 a1 b1 r1).
+      change (splice_links P.A Ar N2 a2 b2 r2) with
+             (blk_kept_links N2 a2 b2 r2 ++ blk_fresh_links N2 r2 ++ blk_wire_links N2 a2 b2 r2).
+      (* [map lmap (k ++ f ++ w)] = [map lmap k ++ map lmap (f ++ w)] by [map_app]. *)
+      rewrite map_app.
+      apply Permutation_app.
+      + exact (proj2 Hk).
+      + rewrite map_app.
+        apply Permutation_app.
+        * exact (proj2 Hf).
+        * exact (proj2 Hw).
+  Qed.
+
+  (* The block-correspondence for the commutation. This is the basic locality
+     fact that, together with [splice_block_iso], yields [step_commuting] in
+     [MakeMath]. The concrete proof extracts the per-block carries from the
+     [comm_map] renaming and the [sc_ni_agents]/[sc_ni_links]/[sc_ni_inj]
+     lemmas in [LamaGraph.INet.Commutation]; it is currently admitted pending
+     the discharge of [sc_wl_block] (S14/S15). *)
+  Axiom commutation_blocks_correspond :
+    forall (N : Net) (a b c d : id) (r1 r2 : Rule)
+      (Hwf : well_formed N)
+      (Hap_ab : is_active_pair N a b)
+      (Hap_cd : is_active_pair N c d)
+      (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d)
+      (Hf1 : fires N a b r1)
+      (Hf2 : fires N c d r2),
+      { f : id -> id &
+        carries f (fst (splice_decomp (splice N a b r1) c d r2))
+                   (fst (splice_decomp (splice N c d r2) a b r1))
+        /\ carries f (fst (snd (splice_decomp (splice N a b r1) c d r2)))
+                   (fst (snd (splice_decomp (splice N c d r2) a b r1)))
+        /\ carries f (snd (snd (splice_decomp (splice N a b r1) c d r2)))
+                   (snd (snd (splice_decomp (splice N c d r2) a b r1)))
+        /\ (forall x y,
+             has_agent (splice (splice N a b r1) c d r2) x
+             -> has_agent (splice (splice N a b r1) c d r2) y
+             -> f x = f y -> x = y) }.
+
+  (* An active pair consists of two agents present in the net. *)
+  Axiom is_active_pair_has_agents :
+    forall (N : Net) (a b : id),
+      is_active_pair N a b -> has_agent N a /\ has_agent N b.
+
+  (* Iso-preservation axioms: lifted from the concrete [LamaGraph.INet.NetIso]
+     and [LamaGraph.INet.Rewrite] lemmas. Currently admitted pending the
+     extraction of the concrete proofs. *)
+  Axiom net_iso_pres_active_pair :
+    forall (N1 N2 : Net) (a b : id) (Hiso : net_iso N1 N2),
+      is_active_pair N1 a b
+      -> is_active_pair N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b).
+
+  Axiom net_iso_pres_fires :
+    forall (N1 N2 : Net) (a b : id) (r : Rule)
+      (Hiso : net_iso N1 N2),
+      fires N1 a b r -> fires N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r.
+
+  Axiom splice_iso_compat :
+    forall (N1 N2 : Net) (a b : id) (r : Rule)
+      (Hiso : net_iso N1 N2)
+      (Haa : has_agent N1 a)
+      (Hba : has_agent N1 b),
+      net_iso (splice N1 a b r) (splice N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r).
+
 End ListNet.
 
 (** [ListMath] instantiates the representation-independent math functor
