@@ -5,8 +5,10 @@
  * the normalized LHS (the two LHS agent labels), emits the **RHS sizes** (the
  * per-agent size list + the total). It is a **part** of the compute unit (like
  * the loader / reducer / processor): an **abstract signature**
- * ([RhsShapeSig]) with strong guardrails, and a **concrete instance**
- * ([MakeRhsShape]).
+ * ([RhsShapeSig]) with strong guardrails. Like every other part, it has **no
+ * concrete instance in this tree** — concrete instances are downstream
+ * developers' job (they prove the signature's guardrails); the spec stays
+ * abstract (guardrails, not an implementation proposal, `docs/design.md`).
  *
  * **Design (user-confirmed, 2026-12-23).** The reduction-rule set is a
  * **compute-unit design parameter** (not an oracle). The component takes a
@@ -136,54 +138,3 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
     | None => True
     end.
 End RhsShapeSig.
-
-(**************************************************************************)
-(** ** The concrete instance *)
-
-(** [MakeRhsShape] is the **concrete RHS-shape component**: a trivial 1-cycle
-    lookup machine. The state is the last LHS input; [step] stores the input;
-    [out] looks up the [rhs_map]. The guardrails are discharged from the
-    premises on [rhs_map] (the [laws] module). *)
-Module MakeRhsShape (clk : ClockCfg) (ctx : ComputeUnitContext)
-    (rm : RhsMap ctx) (laws : RhsMapLaws ctx rm)
-    : RhsShapeSig clk ctx.
-  Definition rhs_map := rm.rhs_map.
-  Definition state := option (ctx.A * ctx.A).
-  Definition init : state := None.
-  Definition step (s : state) (lhs : option (ctx.A * ctx.A)) : state := lhs.
-  Definition out (s : state) : option RhsSizesInfo :=
-    match s with
-    | Some lhs => rhs_map lhs
-    | None => None
-    end.
-  Definition cycle_bound (s : state) (lhs : option (ctx.A * ctx.A)) : nat := 1.
-  Lemma progress : forall (s : state) (lhs : ctx.A * ctx.A),
-    (exists info, rhs_map lhs = Some info) ->
-    exists n, n <= cycle_bound s (Some lhs) /\
-      out (iter (fun s' => step s' (Some lhs)) n s) = rhs_map lhs.
-  Proof.
-    intros s lhs Hsome. exists 1. split.
-    - cbn. unfold cycle_bound. lia.
-    - cbn. reflexivity.
-  Qed.
-  Lemma total_is_sum_law : forall (s : state),
-    match out s with
-    | Some info => total_is_sum info
-    | None => True
-    end.
-  Proof.
-    intros s. destruct s as [lhs |].
-    - cbn. exact (laws.total_is_sum_law lhs).
-    - cbn. trivial.
-  Qed.
-  Lemma sizes_positive_law : forall (s : state),
-    match out s with
-    | Some info => sizes_positive info
-    | None => True
-    end.
-  Proof.
-    intros s. destruct s as [lhs |].
-    - cbn. exact (laws.sizes_positive_law lhs).
-    - cbn. trivial.
-  Qed.
-End MakeRhsShape.
