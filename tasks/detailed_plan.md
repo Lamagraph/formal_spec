@@ -494,4 +494,222 @@ composite's trajectory *by construction* via the `reg_en` phase-enable gating �
 trivial definitional equalities). Only `inv_preservation` **survives**
 (re-expressed as an `Always` law over the composite trace).
 
-*(Detail the atomic subtasks after the Organization phase lands.)*
+**The bridges' fate (consequence of the connector's `reg_en` wiring):** the 8
+trajectory-equivalence bridges (`get_bridge`/`alloc_bridge`/`free1_bridge`/
+`free2_bridge`/`save_bridge`/`prepare_bridge`/`reduce_bridge`/`apply_bridge`)
+are **replaced** by the connector's wiring (the part's trajectory is the
+composite's trajectory *by construction* via the `reg_en` phase-enable gating →
+trivial definitional equalities). Only `inv_preservation` **survives**
+(re-expressed as an `Always` law over the composite trace).
+
+**Ordering:** `S21 → S22 → {S23, S24, S25, S26, S27} → S28 → S29 → S30`.
+S21–S22 are the shared foundations (parallelizable with nothing); S23–S27 are
+independent signature conversions (parallelizable); S28 is the separate
+behavioral change; S29 (connector) depends on all signatures; S30 (global law)
+depends on the connector. **Critical path:** `S21 → S22 → S29 → S30`.
+
+## S21: Gated-trajectory foundations in `Rtl`/`Util` [done] `825f1ed`
+
+**Code:** In `src/Arch/Rtl.v` (+ `src/Arch/Util.v` if needed), add the lemmas
+that let a `reg_en`-gated waveform be reasoned about as an `iter` trajectory:
+- `reg_en_iter` : if `en k = true` for all `k < n`, then
+  `reg_en a0 en s n = iter (fun a => s (pred ...))` — stated precisely against
+  the actual `reg_en`/`unfold` definitions (read `Rtl.v` first; the gated
+  step reads `s k` at cycle `k`, so the trajectory form is a shifted `iter`).
+- `sig_iter` : `fun k => iter step k s0` is the `sig` of the ungated register
+  (`reg_init`/`unfold`) from `s0` — the bridge between the `iter` world
+  (existing proofs) and the `sig` world (new signatures).
+- `sig_const_step` / `en_true` helpers as needed by S22.
+**Tests:** none — pure lemmas (build is the gate).
+**Spec:** `dune build` green; 0 admits; every new lemma proved by induction on
+the cycle count only (no component content).
+
+## S22: The folded-law pattern in one signature (pilot: `ReducerSig`)
+
+**Code:** In `src/Arch/Reducer.v`, add to `ReducerSig` (keeping the existing
+`step`/`done`/`cycle_bound`/`progress` Parameters):
+- `sig_state : Rtl.sig state` (the state waveform from `init`) — as a
+  `Parameter` with `sig_state 0 = init` and
+  `sig_state (S k) = step (sig_state k)` laws (or a single `sig_state_unfold`
+  law proved from `unfold`).
+- `progress_sig : LeadsTo (cycle_bound init) (fun _ => busy (sig_state 0) = true)
+  (fun k => done (sig_state k) = true)` — the folded form of `progress`.
+  Prove it *from* `progress` (witness transport via S21) inside the signature
+  file as a `Lemma` deriving `progress_sig` from the `progress` Parameter —
+  no signature change to `progress` itself.
+**Tests:** none — pilot only.
+**Spec:** pattern frozen for S23–S27: (a) waveform Parameter + unfold law,
+(b) folded `LeadsTo` law derived from the existing unfolded `progress`,
+(c) `LtlTac` recognizer fires on the folded shape (verified in a throwaway
+`Check`/self-test line, then removed). `dune build` green; 0 admits.
+
+## S23: Sig/clock conversion — `LoaderSig` + `MemoryReaderSig` (seam)
+
+**Code:** As S22, for `MemoryReaderSig` (add the `clk : ClockCfg` param first —
+ripple through `LoaderSig`'s `rd` param and all instantiations) and
+`LoaderSig` (`state`/`init`/`step`/`out`/`cycle_bound`/`progress` →
+waveform + folded `LeadsTo` law). No concrete implementation exists in-tree,
+so no implementation proofs to update.
+**Tests:** none.
+**Spec:** `dune build` green; 0 admits; all instantiations of
+`MemoryReaderSig`/`LoaderSig` updated for the new `clk` param.
+
+## S24: Sig/clock conversion — `ReductionResultProcessorSig` + `MemoryWriterSig` (seam)
+
+**Code:** As S22, for `MemoryWriterSig` (add `clk : ClockCfg` param; ripple
+through `ReductionResultProcessorSig`) and
+`ReductionResultProcessorSig` (`state`/`init`/`step`/`done`/`cycle_bound`/
+`progress` → waveform + folded `LeadsTo` law).
+**Tests:** none.
+**Spec:** `dune build` green; 0 admits.
+
+## S25: Sig/clock conversion — `AllocatorSig`
+
+**Code:** As S22, for `AllocatorSig`: waveform over `t` from `init` + folded
+`LeadsTo` laws for the alloc/free responder behaviour (`alloc_out`/`free_out`
+completion within `cycle_bound`). Read `Allocator.v` first to pick the exact
+request/response predicates (the folded law's `φ`/`ψ` must match what
+`InfraProgress`/`InfraAlloc`/`InfraFree` currently prove via `pprogress`).
+**Tests:** none.
+**Spec:** `dune build` green; 0 admits.
+
+## S26: Sig/clock conversion — `ActivePairsStorageSig`
+
+**Code:** As S22, for `ActivePairsStorageSig` (`state`/`init`/`step`/`out`/
+`cycle_bound`/`progress` → waveform + folded `LeadsTo` law for the save
+window).
+**Tests:** none.
+**Spec:** `dune build` green; 0 admits.
+
+## S27: Sig/clock conversion — `MemSig`
+
+**Code:** As S22, for `MemSig`: waveform over `t` + folded `LeadsTo` law for
+the memory port. **Hard constraint preserved:** `Mem` stays an abstract
+`MemSig` param everywhere; no compute-unit ↔ `Mem` dependency is introduced.
+**Tests:** none.
+**Spec:** `dune build` green; 0 admits; `grep` confirms no new `Mem`
+instantiation in the compute-unit layer.
+
+## S28: Wire in `RhsShape` (separate behavioral change)
+
+**Code:** Thread `RhsShapeSig` (abstract signature only — no concrete instance
+in this tree, consistent with every other part) through
+`ComputeUnitContext`/`MakeInfra`/`MakeComputeUnit` (and the `CU*` functors)
+so the alloc protocol's size derivation reads `RhsShapeSig.out` (LHS → RHS
+sizes) instead of the direct `AgentSize` oracle. This is the A7b wiring
+(issue #76), re-derived on the post-Organization arch (the pre-refactor stash
+is stale); `MakeRhsShape` was removed as dead code (see #76 comment). Update `InfraAlloc`/`InfraProgress`/`CUAlloc` size-1
+arguments (`pa_aux_sizes_one`, `alloc_size = 1`) to the `RhsShape` lookup.
+**Tests:** none (no concrete instance in-tree to test against; the
+`RhsMapLaws` guardrails are discharged by downstream implementations).
+**Spec:** **behavioral change** — flagged in the commit message; `dune build`
+green; 0 admits; `AgentSize` oracle no longer consulted for alloc sizes.
+
+## S29: The connector — single wiring point, controller + protocols kept
+
+**Code:** Rework `Core.v`/`ComputeUnitProto.v` (the connector) into the single
+documented composition point: phase → `reg_en` enables for each part,
+outputs → completion inputs, data-flow edges (loader → prepare → alloc →
+reduce → apply → free → save). Controller FSM + PG/PA/PS/PF protocol FSMs
+**stay here** (decision 2 — no extraction). The part trajectories become the
+composite trajectory **by construction** (definitional equalities via
+`reg_en` gating, S21): delete the 8 bridge lemmas from `InfraBridge.v`
+(`get_bridge`/`alloc_bridge`/`free1_bridge`/`free2_bridge`/`save_bridge`/
+`prepare_bridge`/`reduce_bridge`/`apply_bridge`) and their call sites in
+`InfraProgress`/`CU*`; `inv_preservation` survives, re-expressed as an
+`Always` law over the composite trace.
+**Tests:** none — the build is the gate (every deleted bridge's call sites
+must be replaced by the definitional equality, not by a new proof).
+**Spec:** `dune build` green; 0 admits; `grep` confirms no `*_bridge` lemmas
+remain; connector readable top-to-bottom (one wiring section).
+
+## S30: Global law via `LeadsTo_trans` (acceptance criterion)
+
+**Code:** In `MakeComputeUnit.v` (or a new `CUGLOBAL.v`), state the global law
+in folded form:
+`LeadsTo (global_cycle_bound s) (fun k => phase k = CtlGet)
+  (fun k => phase k = CtlIdle)`
+over the composite trace, and prove it as a `LeadsTo_trans` chain over the
+local folded laws (S22–S27, connector enables from S29) — each link discharged
+by `ltl_leadsto`/`ltl_balways`/`ltl_beven` (or a small content-equipped domain
+tactic layered on `LtlTac` for the enable-gating step). Retire the unfolded
+`unit_progress` assembly as the primary form (keep it only if it remains the
+source of the local laws' bounds).
+**Tests:** none — the build is the gate.
+**Spec:** acceptance criterion from the phase header: global law in folded
+temporal form, proved by `LeadsTo_trans` over local laws with `LtlTac` firing;
+`dune build` green; 0 admits; `rocqchk` + `dune build @doc` clean.
+
+---
+
+## Design Notes (S18 Blocked — 2026-12-23)
+
+**Blocked Subtask:** S18 (rewrite `Infra.v` as a thin composition + re-export
+aliases). `MakeComputeUnit.v` does **not** compile unchanged under the
+re-export plan.
+
+**Root Cause (empirically confirmed via rocq-mcp).** The re-export plan relies
+on the S16 finding that cross-path module projections become convertible "with
+concrete closed args." That convertibility holds only when the functor
+arguments are **concrete/closed**. But `MakeComputeUnit` is itself a **functor**
+(uninstantiated library functor — its parameters `clk`/`ctx`/… are **bound**
+during compilation). So during the compilation of `MakeComputeUnit.v`, the
+sub-functor module instances are **not** convertible:
+
+- `Goal (eq_refl : Ctrl.PF.state = IF.Ctrl.PF.state).` →
+  `Error: cannot unify "Ctrl.PF.state" and "IF.Ctrl.PF.state"`.
+- `Goal (eq_refl : Ctrl.cu_state = IPS.Ctrl.cu_state).` →
+  `Error: cannot unify "Ctrl.cu_state" and "IPS.Ctrl.cu_state"`.
+
+(each sub-functor re-instantiates `Core.MakeCore` over the *bound* params, so
+`IC.Ctrl` / `IF.Ctrl` / `IPS.Ctrl` / … are distinct, non-convertible module
+instances in the functor body).
+
+**Why the `rewrite`s break.** Coq's `rewrite` matcher is not full
+convertibility — it is syntactic matching up to weak normalization, and it does
+not equate distinct module-instance projections. The 8 lemmas that
+`MakeComputeUnit.v` uses under `rewrite` therefore fail: the re-export's LHS
+carries the *sub-functor's* path (e.g. `Inf.IF.free_traj`, `Inf.IA.alloc_traj`,
+`Inf.IA.Ctrl.PA.PQ`) while the goal carries the *top-level* alias
+(e.g. `Inf.free_traj`, `Inf.alloc_traj`, `Inf.Ctrl.PA.PQ`). Convertible, but not
+syntactically matched → `Error: Found no subterm matching …`.
+
+**Unresolved `Inf.<name>` references (the `rewrite`-used lemmas):**
+`Inf.alloc_traj_S` (×32), `Inf.cu_drive_preserves_ctl` (×25), `Inf.PA_PQ_S`
+(×4), `Inf.step_ctl` (×2), `Inf.free_traj_S` (×2), `Inf.step_free1_eval` (×1),
+`Inf.step_alloc_eval` (×1), `Inf.save_progress` (×1).
+
+**Approaches tried:**
+1. Bare `Definition <name> := <sub>.<name>.` re-exports → `rewrite` fails
+   (module-qualifier mismatch; confirmed for `Inf.step_ctl`).
+2. Explicit-statement `Lemma <name> … := exact (<sub>.<name> …).` re-stated over
+   `Infra.v`'s local aliases → works **only** for lemmas living in
+   `MakeInfraCore` (`IC`), whose `Ctrl`/`step`/`t` are the *same* module
+   instance as the local aliases (`Inf.step_ctl` fixed this way). Fails for
+   every lemma in a *different* sub-functor: `exact (IF.free_traj_S frst0 …)` →
+   `Error: The term "frst0" has type "Ctrl.PF.state" while it is expected to
+   have type "IF.Ctrl.PF.state"` (distinct module instances, not convertible in
+   the functor body).
+
+**Correct Design (the fix that makes the re-export plan viable).** The
+sub-functors must **share a single `Core.MakeCore` instantiation** instead of
+each re-instantiating it. Concretely: thread the already-instantiated core
+module (its `Ctrl`/`t`/`step`/…) as an **extra functor parameter** into
+`MakeInfraGet`/`MakeInfraFree`/`MakeInfraAlloc`/`MakeInfraSave`/
+`MakeInfraBridge`/`MakeInfraStayProg`/`MakeInfraProgress`/`MakeInfraEntry`/
+`MakeInfraStepPres` (drop their internal `Module Core := Core.MakeCore …` +
+local-alias re-establishment, and use the passed-in core's aliases). Then every
+sub-functor's `Ctrl`/`t`/`step` is the *same* module instance as `MakeInfra`'s
+local aliases, the re-export LHSes become syntactically identical to the goal
+subterms, and the `rewrite`s go through — `MakeComputeUnit.v` compiles
+unchanged. This is a mechanical (but wide) change across the 9 non-core
+sub-functor files created in S11–S17.
+
+**Remaining Work:**
+- Add a `(core : <core module type>)` parameter to the 9 non-core sub-functors;
+  replace their internal `Core.MakeCore` instantiation + local aliases with the
+  passed-in core's aliases; update their internal cross-references.
+- Re-run S18 (thin composition + re-exports) on top.
+- `dune build` green; `MakeComputeUnit.v` unchanged; 0 admits.
+
+**Admitted Goals:** none.

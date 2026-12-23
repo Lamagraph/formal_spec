@@ -148,8 +148,11 @@
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
+Require Import Stdlib.micromega.Lia.
 Require Import ClockDomain.
 Require Import Util.
+Require Import Rtl.
+Require Import Ltl.
 Require Import Agent.
 Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.INet.Agent.
@@ -413,6 +416,54 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
       predicate on the state). *)
   Parameter progress : forall (s : state),
     busy s = true -> exists n, n <= cycle_bound s /\ done (iter step n s) = true.
+
+  (**************************************************************************)
+  (** ** The [sig] waveform and the folded progress law (issue #92, S22) *)
+
+  (** [sig_state s] is the **state waveform** of the reducer from the start
+      state [s]: the [Rtl.sig] trajectory of the input-independent step
+      [fun st _ => step st] driven by the constant [tt] input — a named
+      instance of the one sequential primitive [unfold] (A2/A3). It is a
+      [Definition] over the [step] [Parameter], so every implementation
+      inherits the waveform; the guardrail is the unfold law below. *)
+  Definition sig_state (s : state) : Rtl.sig state :=
+    unfold s (fun st _ => step st) (sig_const tt).
+
+  (** The waveform is the [iter] trajectory: [sig_state s k = iter step k s]
+      (via [sig_iter], S21). This is what lets the folded law below be
+      discharged from the unfolded [progress] [Parameter]. *)
+  Lemma sig_state_iter : forall (s : state) (k : nat),
+    sig_state s k = iter step k s.
+  Proof. intros s k. unfold sig_state. apply sig_iter. Qed.
+
+  (** The base unfold law: the waveform starts at [s]. *)
+  Lemma sig_state_0 : forall (s : state), sig_state s 0 = s.
+  Proof. intro s. rewrite sig_state_iter. reflexivity. Qed.
+
+  (** The step unfold law: the waveform advances by one [step] per cycle. *)
+  Lemma sig_state_step : forall (s : state) (k : nat),
+    sig_state s (S k) = step (sig_state s k).
+  Proof.
+    intros s k. rewrite !sig_state_iter.
+    rewrite (iter_S _ step k s). rewrite (iter_comm _ step k s). reflexivity.
+  Qed.
+
+  (** **progress_sig.** The **folded** form of [progress]: from a busy start
+      state [s], the [done] window holds at some cycle within [cycle_bound s]
+      on the [sig_state] waveform — stated as a [LeadsTo] over [Rtl.sig Prop]
+      (triggered at cycle [0] by [busy s = true]), so the [Ltl]/[LtlTac] layer
+      fires on it (S30's global law is a [LeadsTo_trans] chain over these local
+      laws). Derived from the unfolded [progress] [Parameter] via
+      [sig_state_iter] — no new guardrail is imposed on implementations. *)
+  Lemma progress_sig : forall (s : state), busy s = true ->
+    LeadsTo (cycle_bound s)
+      (fun k => k = 0 /\ busy s = true)
+      (fun k => done (sig_state s k) = true).
+  Proof.
+    intros s Hbusy. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    destruct (progress s Hbusy) as [n [Hn Hdone]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hdone.
+  Qed.
 
   (** [done_sticky]: once [done] is [true], it stays [true] under [step]
       (handling is latched: a handled pair stays handled). This makes the
