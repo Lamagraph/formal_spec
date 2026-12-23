@@ -11110,6 +11110,142 @@ Section Commutation.
         exact (cm_fixes_agent x He Hea Heb Hxcn Hxdn).
   Qed.
 
+  (* A hand-off port of a connection of [r1] is an agent of [ru_rhs r1]: the
+     hand-off port is in the agent-flat of the connections, which permutes to
+     the interface of [ru_rhs r1]; freeness then pins it to an RHS agent. This
+     is the [In] premise [cm_fresh1] needs. *)
+  Local Lemma handoff_in_rhs (i : nat) (hc : connection A)
+          (Hhc : conn_of_bound A (ru_conn r1) i = Some hc)
+          (pr : port_ref) (Hhp : handoff_port A hc = Some pr) :
+    In (fst pr) (map fst (nt_agents (ru_rhs r1))).
+  Proof.
+    assert (Hfind : In hc (ru_conn r1) /\ conn_contains_bound A hc i = true).
+    { unfold conn_of_bound in Hhc.
+      exact (find_some (fun c' : connection A => conn_contains_bound A c' i) (ru_conn r1) Hhc). }
+    assert (Hflat : In pr (agent_flat A (ru_conn r1))).
+    { exact (handoff_port_in_agent_flat A (ru_conn r1) hc pr (proj1 Hfind) Hhp). }
+    assert (Hin : In pr (interface A Ar (ru_rhs r1))).
+    { apply (Permutation_in pr (conn_valid_agent A Ar (ru_lhs r1) (ru_rhs r1) (ru_conn r1) Hc1)).
+      exact Hflat. }
+    assert (Hfree : is_free A Ar (ru_rhs r1) pr).
+    { exact (interface_free A Ar (ru_rhs r1) Hr1 pr Hin). }
+    destruct Hfree as [la [Hal _]].
+    apply (proj2 (in_map_iff fst (nt_agents (ru_rhs r1)) (fst pr))).
+    exists (fst pr, la).
+    split.
+    - reflexivity.
+    - exact (agent_label_Some_In A (ru_rhs r1) (fst pr) la Hal).
+  Qed.
+
+  (* The r1 mirror of [bridge_ep]: [canon_rename] commutes with the r1 rewire,
+     comparing the rewire relative to [N] ([rw1e]) against the rewire relative
+     to [sc_N2] ([rw1'e]). The two rewires agree everywhere except the hand-off
+     case, where they differ only in the freshening base ([fresh_id A N] vs
+     [fresh_id A sc_N2]); [comm_map] exactly performs that shift ([cm_fresh1]).
+     Off [a b] both rewires are the identity and [comm_map] fixes the id
+     ([cm_fixes_agent]). The extra premise [a <= sc_M1 /\ b <= sc_M1] covers the
+     wire / no-connection case for [a b] ports (where both rewires keep the port
+     and [comm_map] must fix the [a b] id): unlike [c d] in [bridge_ep], the
+     [a b] agents are removed by the r1 splice, so they are not automatically in
+     the identity block. *)
+  Local Lemma bridge_ep_r1 (e : port_ref) (He : has_agent A N (fst e))
+          (Hec : fst e <> c) (Hed : fst e <> d)
+          (HabM1 : a <= sc_M1 /\ b <= sc_M1) :
+    (comm_map sc_M sc_M1 sc_M2 (fst (rw1e e)), snd (rw1e e)) = rw1'e e.
+  Proof.
+    destruct e as [x p].
+    simpl in He, Hec, Hed.
+    unfold rw1e, rw1'e, rewire_endpoint.
+    destruct (Nat.eqb x a) eqn:Hxa.
+    - (* e is an [a] port *)
+      apply (proj1 (Nat.eqb_eq x a)) in Hxa. subst x.
+      destruct (Nat.leb 1 p && Nat.leb p (Ar (fst (ru_lhs r1)))) eqn:Hr.
+      { (* in range *)
+        unfold rewire_at_bound.
+        destruct (conn_of_bound A (ru_conn r1) (p - 1)) as [hc|] eqn:Hcb.
+        { destruct (handoff_port A hc) as [pr|] eqn:Hhp.
+          { (* hand-off: [rw1e] freshens in [N], [rw1'e] freshens in [sc_N2] *)
+            destruct pr as [ia pa].
+            unfold freshen_pr.
+            change ((comm_map sc_M sc_M1 sc_M2 (fresh_id A N ia), pa)
+                   = (fresh_id A sc_N2 ia, pa)).
+            f_equal.
+            exact (cm_fresh1 ia (handoff_in_rhs (p - 1) hc Hcb (ia, pa) Hhp)). }
+          { (* wire / no hand-off: both rewires keep the port, [cm] fixes [a] *)
+            simpl.
+            change ((comm_map sc_M sc_M1 sc_M2 a, p) = (a, p)).
+            f_equal.
+            apply cm_id. apply nat_le_min.
+            - exact (abcd_le_scM a He).
+            - exact (proj1 HabM1). } }
+        { (* no connection: kept unchanged, [cm] fixes [a] *)
+          simpl.
+          change ((comm_map sc_M sc_M1 sc_M2 a, p) = (a, p)).
+          f_equal.
+          apply cm_id. apply nat_le_min.
+          - exact (abcd_le_scM a He).
+          - exact (proj1 HabM1). }
+      }
+      { (* out of range: kept unchanged, [cm] fixes [a] *)
+        simpl.
+        change ((comm_map sc_M sc_M1 sc_M2 a, p) = (a, p)).
+        f_equal.
+        apply cm_id. apply nat_le_min.
+        - exact (abcd_le_scM a He).
+        - exact (proj1 HabM1).
+      }
+    - (* e is not an [a] port *)
+      destruct (Nat.eqb x b) eqn:Hxb.
+      + (* e is a [b] port *)
+        apply (proj1 (Nat.eqb_eq x b)) in Hxb. subst x.
+        destruct (Nat.leb 1 p && Nat.leb p (Ar (snd (ru_lhs r1)))) eqn:Hr.
+        { (* in range *)
+          unfold rewire_at_bound.
+          destruct (conn_of_bound A (ru_conn r1) (Ar (fst (ru_lhs r1)) + (p - 1))) as [hc|] eqn:Hcb.
+          { destruct (handoff_port A hc) as [pr|] eqn:Hhp.
+            { (* hand-off *)
+              destruct pr as [ia pa].
+              unfold freshen_pr.
+              change ((comm_map sc_M sc_M1 sc_M2 (fresh_id A N ia), pa)
+                     = (fresh_id A sc_N2 ia, pa)).
+              f_equal.
+              exact (cm_fresh1 ia (handoff_in_rhs (Ar (fst (ru_lhs r1)) + (p - 1)) hc Hcb (ia, pa) Hhp)). }
+            { (* wire / no hand-off *)
+              simpl.
+              change ((comm_map sc_M sc_M1 sc_M2 b, p) = (b, p)).
+              f_equal.
+              apply cm_id. apply nat_le_min.
+              - exact (abcd_le_scM b He).
+              - exact (proj2 HabM1). } }
+          { (* no connection *)
+            simpl.
+            change ((comm_map sc_M sc_M1 sc_M2 b, p) = (b, p)).
+            f_equal.
+            apply cm_id. apply nat_le_min.
+            - exact (abcd_le_scM b He).
+            - exact (proj2 HabM1). }
+        }
+        { (* out of range *)
+          simpl.
+          change ((comm_map sc_M sc_M1 sc_M2 b, p) = (b, p)).
+          f_equal.
+          apply cm_id. apply nat_le_min.
+          - exact (abcd_le_scM b He).
+          - exact (proj2 HabM1).
+        }
+      + (* e is neither [a] nor [b]: both rewires fix it, [cm] fixes the id *)
+        assert (Hxan : x <> a).
+        { intro Heq. apply (proj2 (Nat.eqb_eq x a)) in Heq.
+          rewrite Hxa in Heq. discriminate Heq. }
+        assert (Hxbn : x <> b).
+        { intro Heq. apply (proj2 (Nat.eqb_eq x b)) in Heq.
+          rewrite Hxb in Heq. discriminate Heq. }
+        simpl.
+        change ((comm_map sc_M sc_M1 sc_M2 x, p) = (x, p)).
+        f_equal.
+        exact (cm_fixes_agent x He Hxan Hxbn Hec Hed).
+  Qed.
+
   (* --- The wire block: the materialized wire links commute --- *)
 
   (* The **combined** wire link of [N] for a wire connection [cc] of rule [r]
