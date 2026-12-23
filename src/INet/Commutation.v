@@ -11367,6 +11367,67 @@ Section Commutation.
   Local Definition wl1p_nc := remove_dup_links wl1p_raw_nc.
   Local Definition wl1p_x  := remove_dup_links wl1p_raw_x.
 
+  (**************************************************************************)
+  (* #93 crux infrastructure — walk-level cross-resolution commutation.
+     These lemmas build the crossing bridge [bridge_r2_x] that discharges
+     [sc_wl_block]; see tasks/proof_notes/93/S1/proof-plan.md. *)
+  (**************************************************************************)
+
+  (* An [r1]-wire-bound port is an [a b] port, hence (by [Hdisj]) not a [c d]
+     port, so it is not an [r2]-wire-bound port. (Mirror of [sc_f_not_r1wb].) *)
+  Local Lemma sc_f_not_r2wb (f : port_ref) (Hwb : is_wire_bound_pos A Ar a b r1 f = true) :
+    is_wire_bound_pos A Ar c d r2 f = false.
+  Proof.
+    destruct f as [fx fp].
+    apply (is_wire_bound_pos_ab (fx, fp)) in Hwb.
+    simpl in Hwb.
+    destruct Hwb as [Hfa|Hfb].
+    - subst fx.
+      unfold is_wire_bound_pos.
+      destruct (bound_pos_of (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d (a, fp)) as [i|] eqn:Hbp.
+      { destruct (Nat.eqb a c) eqn:Hac.
+        { apply (proj1 (Nat.eqb_eq a c)) in Hac. exfalso. apply (proj1 Hdisj). exact Hac. }
+        destruct (Nat.eqb a d) eqn:Had.
+        { apply (proj1 (Nat.eqb_eq a d)) in Had. exfalso. apply (proj1 (proj2 Hdisj)). exact Had. }
+        unfold bound_pos_of in Hbp. rewrite Hac, Had in Hbp. simpl in Hbp. discriminate Hbp. }
+      { reflexivity. }
+    - subst fx.
+      unfold is_wire_bound_pos.
+      destruct (bound_pos_of (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d (b, fp)) as [i|] eqn:Hbp.
+      { destruct (Nat.eqb b c) eqn:Hbc.
+        { apply (proj1 (Nat.eqb_eq b c)) in Hbc. exfalso. apply (proj1 (proj2 (proj2 Hdisj))). exact Hbc. }
+        destruct (Nat.eqb b d) eqn:Hbd.
+        { apply (proj1 (Nat.eqb_eq b d)) in Hbd. exfalso. apply (proj2 (proj2 (proj2 Hdisj))). exact Hbd. }
+        unfold bound_pos_of in Hbp. rewrite Hbc, Hbd in Hbp. simpl in Hbp. discriminate Hbp. }
+      { reflexivity. }
+  Qed.
+
+  (* One [r1]-step of the [sc_N2] resolution of [p] (outside [c d]): the
+     [sc_N2] far-endpoint is the [r2_jump] of the [N] far-endpoint [f] when [f]
+     is [r2]-wire-bound (the crossing branch), else the rewired [f]. (Step form
+     of [sc_far_endpoint].) *)
+  Local Lemma scN2_step (p : port_ref) (Hp : has_agent A N (fst p))
+        (Hpc : fst p <> c) (Hpd : fst p <> d)
+        (f : port_ref) (Hfe : far_endpoint A N p = Some f) :
+    far_endpoint A sc_N2 p =
+      if is_wire_bound_pos A Ar c d r2 f then r2_jump f else Some (rw2'e f).
+  Proof.
+    rewrite (sc_far_endpoint p Hp Hpc Hpd).
+    rewrite Hfe. simpl. reflexivity.
+  Qed.
+
+  (* Mirror of [scN2_step] for the [sc_N1] [r2]-resolution (step form of
+     [sc_far_endpoint_sym]). *)
+  Local Lemma scN1_step (p : port_ref) (Hp : has_agent A N (fst p))
+        (Hpa : fst p <> a) (Hpb : fst p <> b)
+        (f : port_ref) (Hfe : far_endpoint A N p = Some f) :
+    far_endpoint A sc_N1 p =
+      if is_wire_bound_pos A Ar a b r1 f then r1_jump f else Some (rw1e f).
+  Proof.
+    rewrite (sc_far_endpoint_sym p Hp Hpa Hpb).
+    rewrite Hfe. simpl. reflexivity.
+  Qed.
+
   (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
      The wire-link commutation block. The intended decomposition (see the
      PROOF PLAN comment above and tasks/detailed_plan.md) splits [wl1p] into a
