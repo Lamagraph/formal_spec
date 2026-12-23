@@ -49,7 +49,10 @@ src/
 │   ├── SpliceLookup.v  #   lookup/label/main-port/rewire-characterization facts
 │   ├── RewireValid.v   #   connection-lookup + hand-off-port-uniqueness + rewire-validity
 │   ├── RewireInj.v     #   distinct-links / rewire-injectivity facts
-│   ├── Splice.v        #   the splice property sections (walk machinery + joint lemmas)
+│   ├── WireResolveProps.v # wire-component facts + reverse-resolution-chain lemmas
+│   ├── WireSeparation.v   # wire-link endpoint-separation + counting helpers
+│   ├── ResolveWalk.v      # the t_chain resolution-walk machinery
+│   ├── Splice.v        #   the orientation-symmetry / half-swap invariance
 │   ├── SpliceProps.v   #   the splice preservation laws (wf, links, pairs, labels)
 │   ├── Step.v          #   the step relation, its closure, and normal forms
 │   ├── Commutation.v   #   the commutation isomorphism witnesses (disjoint pairs)
