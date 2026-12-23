@@ -14,7 +14,8 @@
  * downward). Keeping [Rtl] at the bottom lets those modules be restructured on
  * top of it without introducing a cycle. The waveform algebra, sequential core,
  * and FSM primitives use only the Rocq core; [ClockDomain] is pulled in by the
- * clock-domain-placement stage ([Actor]/[actor_at], [sig_gated]).
+ * clock-domain-placement stage ([Actor]/[actor_at], [sig_gated]), and [Util]
+ * (Stdlib-only) supplies [iter] for the [sig]/[iter] bridge lemmas below.
  *
  * **Design decisions** (recorded here because the rendered code is the
  * specification):
@@ -46,6 +47,8 @@
  *)
 
 Require Import ClockDomain.
+Require Import Util.
+Require Import Stdlib.micromega.Lia.
 
 (**************************************************************************)
 (** ** The waveform algebra *)
@@ -248,6 +251,64 @@ Lemma reg_en_spec (A : Type) (a0 : A) (en : sig bool) (s : sig A) (k : nat) :
   reg_en a0 en s (S k) = if en k then s k else reg_en a0 en s k.
 Proof.
   reflexivity.
+Qed.
+
+(**************************************************************************)
+(** ** The [sig]/[iter] bridge (issue #92, S21) *)
+
+(** [unfold] over a **constant** input is the [iter] trajectory of the
+    input-specialized step: unfolding [next] driven by the constant waveform
+    [sig_const b] is the same as iterating [fun st => next st b]. This is the
+    bridge between the waveform world ([unfold]/[sig]) and the [iter] world
+    the component [progress] laws are stated in; it is what lets a folded
+    [LeadsTo] law over a [sig] state waveform be discharged from the unfolded
+    [exists n, n <= cycle_bound /\ ...] [progress] form (S22+). Induction on
+    the cycle count, commuting one step past the iterated prefix ([iter_comm]). *)
+Lemma unfold_const_input (A B : Type) (a0 : A) (next : A -> B -> A) (b : B)
+    (k : nat) :
+  unfold a0 next (sig_const b) k = iter (fun st => next st b) k a0.
+Proof.
+  induction k as [|k IH].
+  - reflexivity.
+  - simpl. rewrite IH. cbn.
+    rewrite (iter_comm _ (fun st => next st b) k a0). reflexivity.
+Qed.
+
+(** [sig_iter]: the [unfold] trajectory of an input-independent step
+    [fun st _ => step st] driven by the constant [tt] input is exactly the
+    [iter step] trajectory from [s0] — the [sig] form of the [iter] progress
+    laws. *)
+Lemma sig_iter (A : Type) (step : A -> A) (s0 : A) (k : nat) :
+  unfold s0 (fun st _ => step st) (sig_const tt) k = iter step k s0.
+Proof.
+  apply (unfold_const_input A unit s0 (fun st _ => step st) tt k).
+Qed.
+
+(** The **take** case of the gated register: when the enable is [true] at
+    cycle [k], the register captures the input [s k] at cycle [S k]. *)
+Lemma reg_en_take (A : Type) (a0 : A) (en : sig bool) (s : sig A) (k : nat) :
+  en k = true -> reg_en a0 en s (S k) = s k.
+Proof. intros H. rewrite reg_en_spec, H. reflexivity. Qed.
+
+(** The **hold** case of the gated register: when the enable is [false] at
+    cycle [k], the register keeps its previous value at cycle [S k]. *)
+Lemma reg_en_hold (A : Type) (a0 : A) (en : sig bool) (s : sig A) (k : nat) :
+  en k = false -> reg_en a0 en s (S k) = reg_en a0 en s k.
+Proof. intros H. rewrite reg_en_spec, H. reflexivity. Qed.
+
+(** The gated register with the enable held [true] on every cycle below [k]
+    is the **delayed input**: at cycle [k] (for [k > 0]) it holds [s (k - 1)]
+    — the [reg_en] reading of [s] at the previous cycle. This is the form the
+    connector's phase-enable gating is stated in (S29): a part whose enable is
+    held sees its input waveform delayed by one cycle, and a part whose
+    enable drops holds its state. *)
+Lemma reg_en_all_true (A : Type) (a0 : A) (en : sig bool) (s : sig A)
+    (k : nat) :
+  (forall j, j < k -> en j = true) -> 0 < k -> reg_en a0 en s k = s (k - 1).
+Proof.
+  intros Hen Hpos. destruct k as [|k']; [lia|].
+  rewrite reg_en_spec. rewrite (Hen k' ltac:(lia)).
+  replace (S k' - 1) with k' by lia. reflexivity.
 Qed.
 
 (**************************************************************************)

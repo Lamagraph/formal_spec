@@ -410,7 +410,7 @@ definitions were defined late / `iter_add` did not exist).
 **Spec:** 0 remaining `assert (iter_S|iter_comm|iter_add)`; `dune build` green;
 0 admits; no proof-content change.
 
-## S20: Split `MakeComputeUnit.v` per-phase
+## S20: Split `MakeComputeUnit.v` per-phase [done] `9949431`
 
 **Code:** Split `MakeComputeUnit.v` per-phase into 9 new `CU*.v` files (one per
 `unit_progress_Ctl*` phase) + `CUHelpers.v` (the ~30 shared helpers), each a
