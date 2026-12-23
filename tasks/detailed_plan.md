@@ -76,9 +76,9 @@ and `Commutation.v` (≈11,184 lines) — are hard to navigate and maintain.
 | S5  | Split Splice.v lookup / validity / injectivity | 2 | S4 |
 | S6  | Split Splice.v wire props / separation / resolve-walk | 2 | S5 |
 | S7  | Split Splice.v half-swap + consolidate half-swap defs | 2 | S6 |
-| S8a | In-file reorg of Commutation.v — make the 5 clusters portable (stage 1) | 2 | S7 |
-| S8b | Split Commutation.v into Shift/CommAgents/CommLinks/CommCrux/CommResolve/CommAssemble (stage 2) | 2 | S8a |
-| S9  | Split Rewrite.v + SpliceProps.v + consolidate per-connection duality | 2 | S8b |
+| S8a | In-file reorg of Commutation.v — 5 cluster banners + extract Shift.v (stage 1) | 2 | S7 |
+| S8b | ~~Split Commutation.v Section into 5 files~~ **DEFERRED** (infeasible as clean reorg; see S8b note) | 2 | S8a |
+| S9  | Split Rewrite.v + SpliceProps.v + consolidate per-connection duality | 2 | S8a |
 | S10 | Design spike: enriched `NetSig` (Block type + params + basic axioms) | 3 | S9 |
 | S11 | Derive `step_commuting` in `MakeMath` (3-block permutation) | 3 | S10 |
 | S12 | Derive `splice_pres_fires` + `step_iso_compat_l` in `MakeMath` | 3 | S11 |
@@ -272,27 +272,30 @@ split.
 proof-content (logical) changes. One commit: `refactor(91-S8a): reorganize
 Commutation.v into portable clusters (stage 1)`.
 
-### S8b: Split Commutation.v into files (Stage 2)
+### S8b: Split Commutation.v into files (Stage 2) — **DEFERRED**
 
-**Goal:** Move each portable cluster (from S8a) into its own file. New files:
-`src/INet/Shift.v` (top-level pre-Section: `shift`, `comm_map`,
-`fresh_id_above_all`, `splice_keep_keeps_fresh`), `src/INet/CommAgents.v`,
-`src/INet/CommLinks.v`, `src/INet/CommCrux.v`, `src/INet/CommResolve.v`,
-`src/INet/CommAssemble.v`. `Commutation.v` becomes a facade (header +
-`Require`/`Export` of the six), keeping `LamaGraph.INet.Commutation.step_commuting`
-resolving for `ListNet.v`.
+**Outcome of S8a (executed):** the top-level (pre-Section) content was extracted
+into `src/INet/Shift.v` (`shift`, `comm_map`, `fresh_id_above_all`,
+`splice_keep_keeps_fresh`); `Commutation.v` now `Require Export`s it (facade
+pattern, keeping `Rewrite.v`/`ListNet.v` resolving). The five clusters are
+delineated with top-level banners in `Commutation.v`.
 
-**Tests:** none — pure reorganization. Gate: `dune build` green after each file.
-**Docs:** rocqdoc header per file; `CommAssemble.v` header notes it is the
-concrete discharge of `NetSig.step_commuting` (modulo `sc_wl_block` until S15).
-Update `docs/design.md` INet layout tree.
+**Why the full Section split is deferred (not a clean reorg):** the
+`Section Commutation` preamble declares its context variables *parenthesized*
+(explicit section arguments) plus propositional hypotheses. Measured cross-cluster
+call volume is **~114 sites** (Link→later alone ≈78: `canon_rename`×24,
+`abcd_le_scM`×11, `sc_links_N2`×8, …). Supplying the ~15-arg context at each is
+untenable; Rocq **forbids Modules inside Sections** (verified: "Modules and
+Module Types are not allowed inside sections"); and record-bundling the context
+is a large proof-content change (re-state ~30 cross-cluster lemmas + ~114 call
+sites + field access throughout). So the Section stays in `Commutation.v`, now
+navigable via the five cluster banners.
 
-**Spec:** As S4 (cut ranges, add Requires, facade Exports, qualified-ref check
-`Commutation\.<moved-name>\b`). Depends: Shift ← Freshen, RawSplice, Agent;
-CommAgents ← Shift, RawSplice, SpliceProps, NetIso; CommLinks ← CommAgents,
-Rewire, WireResolve; CommCrux ← CommLinks; CommResolve ← CommCrux, ResolveWalk,
-WireResolve; CommAssemble ← CommResolve, CommAgents, WireResolve. One commit:
-`refactor(91-S8b): split Commutation.v into Shift/CommAgents/CommLinks/CommCrux/CommResolve/CommAssemble (stage 2)`.
+**Revisit condition:** if the record-bundling context (a `CommCtx` record passed
+as a single argument to the cross-cluster lemmas) is deemed worthwhile, S8b can
+resume from the S8a state (clusters already delineated, `Shift.v` already
+extracted). Until then, `Commutation.v` is the single Section file with cluster
+banners.
 
 ### S9: Split Rewrite.v + SpliceProps.v + consolidate per-connection duality
 

@@ -29,6 +29,7 @@ Require Import Splice.
 Require Import SpliceProps.
 Require Import LamaGraph.INet.Agent.
 Require Import Step.
+Require Export Shift.
 
 (* [Net] opens [type_scope] globally, and that opens transitively here. In
    Rocq 9.3 the notation [/\] is declared only in [type_scope], so it must
@@ -39,85 +40,6 @@ Require Import Step.
    [type_scope]. The product type [*] is unaffected: it appears in a type
    position, where it is interpreted as [prod] regardless of the open scopes. *)
 Open Scope nat_scope.
-
-(**************************************************************************)
-(** ** Disjoint-pair commutation *)
-
-(** [shift a b x] is the signed translation [x + (a - b)] computed in [nat]:
-    it adds [a - b] when [a >= b] and subtracts [b - a] otherwise. The two
-    double-splices in [step_commuting] freshen the same RHS relative to
-    different base maxima, so the corresponding agents differ by a possibly
-    negative shift; [shift] makes that translation total. *)
-Definition shift (a b x : nat) : nat :=
-  if Nat.leb b a then x + (a - b) else x - (b - a).
-
-(** The renaming witnessing [step_commuting]. With
-    [M = max_agent_id N], [M1 = max_agent_id (raw_splice N a b r1)],
-    [M2 = max_agent_id (raw_splice N c d r2)] (the maxima range over the agent
-    ids, so the identity block covers every agent id of the relevant net), the
-    agents of
-    [raw_splice (raw_splice N a b r1) c d r2] split into three id-disjoint
-    blocks: the common agents of [N] (ids [<= min M M1]), the freshened
-    [r1]-RHS agents (ids in [(min M M1, M1]], present only when [M1 > M]),
-    and the freshened [r2]-RHS agents (ids [> M1]). The map is the identity
-    on the common block, shifts the [r1]-RHS block by [M2 - M] (landing it on
-    the [r1]-RHS block of the other order), and shifts the [r2]-RHS block by
-    [M - M1] (landing it on the [r2]-RHS block of the other order). *)
-Definition comm_map (M M1 M2 : nat) (x : nat) : nat :=
-  if Nat.leb x (Nat.min M M1) then x
-  else if Nat.leb x M1 then shift M2 M x
-  else shift M M1 x.
-
-(** A freshened id of [N] is strictly greater than every agent id of [N]
-    (each agent id is [<= max_agent_id A N < fresh_id A N x]). *)
-Lemma fresh_id_above_all (A : Type) (N : Net A) (x y : nat) :
-  has_agent A N y -> fresh_id A N x > y.
-Proof.
-  intros Hy.
-  specialize (agent_id_le_max_agent_id A N y Hy) as Hle.
-  unfold fresh_id.
-  lia.
-Qed.
-
-(** Filtering the freshened RHS agents of [r] (relative to [N]) by "id not in
-    {[c, d]}\" keeps them all: every freshened id is above every agent id of
-    [N], in particular above [c] and [d]. *)
-Lemma splice_keep_keeps_fresh (A : Type) (N : Net A) (c d : nat) (r : Rule A)
-      (Hc : has_agent A N c) (Hd : has_agent A N d) :
-  filter (fun p : nat * A => negb (Nat.eqb (fst p) c) && negb (Nat.eqb (fst p) d))
-      (map (fun p => (fresh_id A N (fst p), snd p)) (nt_agents (ru_rhs r)))
-  = map (fun p => (fresh_id A N (fst p), snd p)) (nt_agents (ru_rhs r)).
-Proof.
-  set (P := fun p : nat * A => negb (Nat.eqb (fst p) c) && negb (Nat.eqb (fst p) d)).
-  set (L := map (fun p => (fresh_id A N (fst p), snd p)) (nt_agents (ru_rhs r))).
-  assert (Hext : filter P L = filter (fun _ : nat * A => true) L).
-  { apply (filter_ext_in P (fun _ : nat * A => true) L).
-    intros p Hp.
-    apply (proj1 (in_map_iff (fun q : nat * A => (fresh_id A N (fst q), snd q))
-           (nt_agents (ru_rhs r)) p)) in Hp.
-    destruct Hp as [q [Hpq Hq]].
-    subst p.
-    change (negb (Nat.eqb (fresh_id A N (fst q)) c) && negb (Nat.eqb (fresh_id A N (fst q)) d) = true).
-    apply (proj2 (andb_true_iff _ _)); split.
-    - apply (proj2 (negb_true_iff _)).
-      destruct (Nat.eqb (fresh_id A N (fst q)) c) eqn:Hb.
-      + exfalso.
-        apply (proj1 (Nat.eqb_eq (fresh_id A N (fst q)) c)) in Hb.
-        assert (Hgt : fresh_id A N (fst q) > c).
-        { exact (fresh_id_above_all A N (fst q) c Hc). }
-        rewrite <- Hb in Hgt. lia.
-      + reflexivity.
-    - apply (proj2 (negb_true_iff _)).
-      destruct (Nat.eqb (fresh_id A N (fst q)) d) eqn:Hb.
-      + exfalso.
-        apply (proj1 (Nat.eqb_eq (fresh_id A N (fst q)) d)) in Hb.
-        assert (Hgt : fresh_id A N (fst q) > d).
-        { exact (fresh_id_above_all A N (fst q) d Hd). }
-        rewrite <- Hb in Hgt. lia.
-      + reflexivity. }
-  rewrite Hext.
-  apply filter_true.
-Qed.
 
 (**************************************************************************)
 (** ** Disjoint-pair commutation: the isomorphism witness *)
@@ -199,6 +121,13 @@ Section Commutation.
   Local Definition sc_F2  := map (fun p => (fresh_id A N (fst p), snd p)) (nt_agents (ru_rhs r2)).
   Local Definition sc_F1p := map (fun p => (fresh_id A sc_N2 (fst p), snd p)) (nt_agents (ru_rhs r1)).
   Local Definition sc_F2p := map (fun p => (fresh_id A sc_N1 (fst p), snd p)) (nt_agents (ru_rhs r2)).
+
+  (**************************************************************************)
+  (* CLUSTER 1/5 — AGENT: decomposition of the double-splices' agent lists
+     into the common / [r1]-RHS / [r2]-RHS blocks, the [comm_map] renaming on
+     those blocks, and the [ni_agents] permutation + [ni_inj] injectivity.
+     Self-contained: uses only the preamble. Used by every later cluster. *)
+  (**************************************************************************)
 
   (* [Nat.min sc_M sc_M1] is bounded by each argument. *)
   Local Lemma sc_min_le_l : Nat.min sc_M sc_M1 <= sc_M.
@@ -937,6 +866,12 @@ Section Commutation.
   (* the kept block of [sc_N21] (the crux: the endpoint correspondence) and     *)
   (* swaps the two fresh blocks.                                                *)
   (* ========================================================================== *)
+
+  (**************************************************************************)
+  (* CLUSTER 2/5 — LINK: the link-side setup (rewire maps [rw1]/[rw2'], fresh
+     and wire link blocks), the rewire-preservation lemmas, and the [ni_links]
+     block decompositions [sc_links_N1/N2/N12/N21]. Uses the AGENT cluster. *)
+  (**************************************************************************)
 
   (* Rename both endpoints of a link by [comm_map]. *)
   Local Definition cm_pair_link (l : port_ref * port_ref) : port_ref * port_ref :=
@@ -3186,7 +3121,11 @@ Section Commutation.
     exact Hcx.
   Qed.
 
-  (* --- The crux: renaming commutes with the two rewirings on kept links --- *)
+  (**************************************************************************)
+  (* CLUSTER 3/5 — CRUX: the endpoint-level characterization — renaming
+     commutes with the two rewirings on kept links ([crux_ep], [sc_crux]).
+     Uses the AGENT + LINK clusters. *)
+  (**************************************************************************)
 
   (* Endpoint-level versions of the four rewire maps. *)
   Local Definition rw1e  (e : port_ref) : port_ref := rewire_endpoint A Ar N a b r1 e.
@@ -4011,6 +3950,13 @@ Section Commutation.
   Qed.
 
   (* --- Wire-link characterization --- *)
+
+  (**************************************************************************)
+  (* CLUSTER 4/5 — RESOLVE: the combined-resolution / resolution-walk
+     machinery ([comb_resolve], [comb_walk], [sc_walk]), the far-endpoint
+     characterization ([sc_far_endpoint]), and the wire-partner congruence
+     ([r2_partner_resolves], admitted until S14). Uses CRUX + LINK + AGENT. *)
+  (**************************************************************************)
 
   (* The [r2] wire resolution of a port [f] in [N], bounded by [sc_bb2] steps.
      Uses the hand-off-aware resolver, matching the materialized wire links
@@ -9863,6 +9809,13 @@ Section Commutation.
       { (* [far_endpoint sc_N2 p = None]: contradicts [H] *)
         simpl in H. discriminate H. } }
   Admitted.
+
+  (**************************************************************************)
+  (* CLUSTER 5/5 — ASSEMBLE: the [canon_*] link-block lemmas, the
+     wire-link permutation ([sc_wl_block], admitted until S15), and the final
+     [ni_links] assembly + the [step_commuting] witness. Uses all earlier
+     clusters. This is the concrete discharge of [NetSig.step_commuting]. *)
+  (**************************************************************************)
 
   (* [canon_rename] commutes with [mk_link]: renaming both endpoints and
      re-canonicalizing is the same as canonicalizing the renamed endpoints. *)
