@@ -341,7 +341,7 @@ on `InfraAlloc`.
 **Tests:** none — pure extraction.
 **Spec:** self-contained functor; lemmas verbatim; `dune build` green; 0 admits.
 
-## S15: Extract `MakeInfraBridge` (C6 + C7, verbatim)
+## S15: Extract `MakeInfraBridge` (C6 + C7, verbatim) [done] `70e6203`
 
 **Code:** New file `src/Arch/InfraBridge.v` — sub-functor `MakeInfraBridge`
 holding C6 (bridges: `alloc_bridge`, `free1/2_bridge`, `save_bridge`, endpoints
