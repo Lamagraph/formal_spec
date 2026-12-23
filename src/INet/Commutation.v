@@ -11367,8 +11367,28 @@ Section Commutation.
   Local Definition wl1p_nc := remove_dup_links wl1p_raw_nc.
   Local Definition wl1p_x  := remove_dup_links wl1p_raw_x.
 
+  (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
+     The wire-link commutation block. The intended decomposition (see the
+     PROOF PLAN comment above and tasks/detailed_plan.md) splits [wl1p] into a
+     non-crossing part [wl1p_nc] (paired with [cwl1s]) and a crossing part
+     [wl1p_x] (paired with [wl2p]), via per-connection bridges built from
+     [bridge_ep] / [bridge_ep_r1] + [sc_far_endpoint(_sym)].
+     Two deep geometric facts block the discharge (both reduce to a
+     *walk-level cross-resolution commutation* that does not yet exist in the
+     file):
+       (1) the [wl1p_nc] / [wl1p_x] partition is disjoint — i.e. two r1
+           connections materializing the same link in [sc_N2] have the same
+           [N]-crossing status; and
+       (2) the crossing bridge [bridge_r2_x] — the [sc_N1] r2-resolution of an
+           r1-jumped port equals (up to [canon_rename]) the [sc_N2] r1-resolution
+           of the r1 partner. [r2_partner_resolves] (S14) is N-resolution-only
+           and does not lift to the [sc_N1]/[sc_N2] resolutions.
+     Left [Admitted] deliberately (per task guidance) so the lambda-calculus
+     INet roundtrip can proceed; the roundtrip's concrete nets are the intended
+     source of insight for discharging this. *)
   Local Lemma sc_wl_block :
     Permutation (map canon_rename (cwl1s ++ wl2p)) (cwl2s ++ wl1p).
+  Proof.
   Admitted.
 
   (* --- The [ni_links] field --- *)

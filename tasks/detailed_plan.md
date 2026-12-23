@@ -443,7 +443,7 @@ Replace its `Admitted.` with the proof.
 - Use the `proving` skill (rocq-mcp) to develop the proof.
 - `dune build` + `rocqchk` green; `r2_partner_resolves` no longer admitted.
 
-### S15: Discharge `sc_wl_block` + verify concrete confluence trusted
+### S15: Discharge `sc_wl_block` + verify concrete confluence trusted [done — `sc_wl_block` left admitted, tracked by #93; see Revision 3]
 
 **Code:** `src/INet/CommAssemble.v` — prove `sc_wl_block` (the wire-link
 permutation) via the refined strategy (per-connection wire-link bridges using
@@ -503,6 +503,84 @@ G3: sc_wl_block (12) ───────────────────�
 - Wave 1 (parallel): #4, #5, #6, #7, #8, #9 (all independent given G0-defs)
 - Wave 2 (parallel): #10, #11
 - Wave 3 (serial): #12
+
+**Revision 2 (2026-12-23, post-`bridge_ep_r1`):**
+- **#5 `bridge_ep_r1` DONE** (commit `cf076f0`). NOT a direct mirror of
+  `bridge_ep`: the wire / no-connection case for `a b` ports needs
+  `a <= sc_M1 /\ b <= sc_M1` (added as a premise). Unlike `c d` (which survive
+  the r1 splice and are fixed by `cm_fixes_cd`), `a b` are removed by it, so
+  they are not automatically in the `comm_map` identity block. Helper
+  `handoff_in_rhs` added (the `In` premise `cm_fresh1` needs).
+  **Open:** the (B)-side call sites (#8, #9) must establish `a <= sc_M1 /\
+  b <= sc_M1` (or show the `a b` wire/no-connection case is unreachable there).
+- **#6 `rename_reduce` refined:** `wl1_ends_in_N` shows wl1 endpoints are either
+  *ports of N* or *fresh handoff targets of r1*. The port-of-N case closes via
+  `bridge_ep`; the fresh-handoff case needs a companion (the endpoint is
+  `fresh_id A N i`, and `comm_map` sends it to `fresh_id A sc_N2 i` via
+  `cm_fresh1` — but `rw2e`/`rw2'e` fix it, so the goal is
+  `canon_rename (fresh_id A N i, p) = (fresh_id A N i, p)` which is FALSE; the
+  correct target is the sc_N2-fresh port). Re-derive the exact per-endpoint
+  statement before proving.
+- **Worker dispatch (Wave 1):** 4 parallel worktree workers, one per G2 lemma
+  (#4 `sc_wl_partition`, #7 `bridge_r1_nc`, #8 `bridge_r2_nc`, #9
+  `bridge_r2_x`). #6 `rename_reduce` is done by the parent in parallel (it is
+  G1, not G2, and is the prerequisite for #10 `sc_wl_A`).
+
+**Worker dispatch (ACTIVE, 2026-12-23):** 4 `general` subagents launched, each
+in an isolated worktree (built green at `cf076f0`), proving via rocq-mcp:
+
+| Worker | Lemma | Worktree | Session |
+|--------|-------|----------|---------|
+| A | `sc_wl_partition` (#4) | `/tmp/opencode/wt-s15-partition` | `ses_d5c939e07ffefKYi1z2y06khKw` |
+| B | `bridge_r1_nc` (#7) | `/tmp/opencode/wt-s15-r1nc` | `ses_d5c939e06ffe43N9BA3Ryn2DZH` |
+| C | `bridge_r2_nc` (#8) | `/tmp/opencode/wt-s15-r2nc` | `ses_d5c923062ffe1OY7qs1o93CUZ1` |
+| D | `bridge_r2_x` (#9, crux) | `/tmp/opencode/wt-s15-r2x` | `ses_d5c92305fffe1zBXP1NKDfWHPD` |
+
+Each reports `STATUS / LEMMA / REFINED / PROOF / INSERTED_AT / HELPERS_USED /
+BUILD / NOTES` (C and D also report `HABM1_RESOLUTION`). Parent ingests each
+lemma into the main tree at its designated anchor, then assembles G3.
+
+- **#6 `rename_reduce` RE-DERIVATION (parent, pre-dispatch analysis):** the
+  naive statement `map canon_rename cwl1s = map crw2' (filter P_cd wl1)` is
+  **FALSE** for fresh-handoff endpoints. A wl1 endpoint is either a port of N
+  (`wl1_ends_in_N`) or a fresh handoff target `freshen_pr A N pr =
+  (fresh_id A N i, p)`. For the latter, `rw2e`/`rw2'e` both fix it (not a c/d
+  bound port), but `comm_map` sends `fresh_id A N i` to `fresh_id A sc_N2 i`
+  (middle branch, via `cm_fresh1`), so `canon_rename (crw2 l) ≠ crw2' l`.
+  **Consequence:** `sc_wl_A` should NOT route through a `crw2'`-targeted
+  `rename_reduce`; it goes directly through `bridge_r1_nc` (per-connection:
+  `canon_rename (crw2 l) = l'` where `l'` is the sc_N2 materialization), lifted
+  over the non-crossing connections. The exact `sc_wl_A` decomposition (and
+  whether a corrected `rename_reduce` helper is still wanted) is finalized via
+  rocq-mcp after the workers land (no pyrocq contention while they run).
+
+**Revision 3 (2026-12-23, FINAL DECISION — `sc_wl_block` left admitted,
+tracked by #93):** All 4 parallel workers failed (A silent, B token-limit, C
+admitted its lemma, D BLOCKED with a detailed report). The parent took over and
+cracked the setup for the partition-disjointness fact (extracted the two r1
+connections + their crossing/materialization facts), but the crux in BOTH the
+partition-disjointness and the crossing-bridge (`bridge_r2_x`) reduces to the
+same **walk-level cross-resolution commutation** that does not yet exist in the
+file:
+  (1) *Partition disjointness:* two r1 connections materializing the *same*
+      link in `sc_N2` must have the *same* `N`-crossing status. The step
+      relating the `sc_N2` wire-resolution to the `N` wire-resolution is a
+      major lemma (not yet confirmed true — if false, the connection-level
+      partition is the wrong decomposition).
+  (2) *Crossing bridge:* the `sc_N1` r2-resolution of an r1-jumped port
+      equals (up to `canon_rename`) the `sc_N2` r1-resolution of the r1
+      partner. `r2_partner_resolves` (S14) is N-resolution-only and does not
+      lift to the `sc_N1`/`sc_N2` resolutions (Worker D's report: the r2-walk
+      terminates at an r1-wire-bound but not r2-wire-bound N-terminal, leaving
+      no r2-wire-bound port to feed it).
+
+Per task guidance, `sc_wl_block` is **left `Admitted`** (flagged with a
+`KNOWN GAP` comment in `Commutation.v`) and tracked by **issue #93**. The
+lambda-calculus INet roundtrip is the intended source of concrete-net insight
+for discharging it. **Deferred to a follow-up** (not this subtask): the dead
+code removal below (`sc_wl_char` + `comb_*` web + `cwl_comb` block) — the build
+is green with it in place, and the roundtrip is the priority. `sc_far_endpoint_sym`
+stays (it is a proven lemma the (B)-side bridges would use once #93 lands).
 
 **Key risks:**
 - OQ-1: Partition at connection level (not link level) to avoid lifting subtlety.
