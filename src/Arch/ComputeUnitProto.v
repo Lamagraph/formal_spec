@@ -1308,10 +1308,6 @@ Module ProtoGet (clk : ClockCfg)
         Rq.req reqc = Some r /\
         snd (PQ rq stor0 rd0 live_stor c) = iter f c live_stor).
     (* Helper: iter commutes with one step. *)
-    assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-             iter g k (g a) = g (iter g k a)).
-    { intros A g k a.
-      revert a. induction k; intros a; cbn; auto. }
     (* PREFIX: if no earlier cycle is Done, then at cycle c the protocol is
        either Done or in the handshake (Request/Wait with the held request). *)
     assert (PREFIX : forall c, (forall c', c' < c -> ~ is_done c') ->
@@ -1745,10 +1741,6 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
          Rq.req reqc = Some r /\
          snd (PQ rq alloc0 live_alloc c) = iter f c live_alloc).
      (* Helper: iter commutes with one step. *)
-     assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-              iter g k (g a) = g (iter g k a)).
-     { intros A g k a.
-       revert a. induction k; intros a; cbn; auto. }
      (* PREFIX: if no earlier cycle is Done, then at cycle c the protocol is
         either Done or in the handshake (Request/Wait with the held request). *)
      assert (PREFIX : forall c, (forall c', c' < c -> ~ is_done c') ->
@@ -2180,10 +2172,6 @@ Module ProtoSave (clk : ClockCfg)
         Rq.req reqc = Some r /\
         snd (PQ rq stor0 live_stor c) = iter f c live_stor).
     (* Helper: iter commutes with one step. *)
-    assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-             iter g k (g a) = g (iter g k a)).
-    { intros A g k a.
-      revert a. induction k; intros a; cbn; auto. }
     (* PREFIX: if no earlier cycle is Done, then at cycle c the protocol is
        either Done or in the handshake (Request/Wait with the held request). *)
     assert (PREFIX : forall c, (forall c', c' < c -> ~ is_done c') ->
@@ -2482,10 +2470,6 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
          Rq.req reqc = Some r /\
          snd (PQ rq alloc0 live_alloc c) = iter f c live_alloc).
      (* Helper: iter commutes with one step. *)
-     assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-              iter g k (g a) = g (iter g k a)).
-     { intros A g k a.
-       revert a. induction k; intros a; cbn; auto. }
      (* PREFIX: if no earlier cycle is Done, then at cycle c the protocol is
         either Done or in the handshake (Request/Wait with the held request). *)
      assert (PREFIX : forall c, (forall c', c' < c -> ~ is_done c') ->

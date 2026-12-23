@@ -264,12 +264,6 @@ Open Scope bool_scope.
               forall j, 1 <= j -> j <= r -> Alloc.in_flight_alloc (iter f j A0) = true).
      { intros r Hnot j Hj1 Hjr.
        (* Local iter laws (the global ones are defined later in the file). *)
-       assert (iter_S : forall (A : Type) (g : A -> A) (n : nat) (a : A),
-                iter g (S n) a = iter g n (g a)).
-       { intros. reflexivity. }
-       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-                iter g k (g a) = g (iter g k a)).
-       { intros A g k a. revert a. induction k; intros a; cbn; auto. }
        induction j as [| j' IHj]; intros.
        - (* j = 0: contradicts Hj1 : 1 <= 0. *)
          exfalso. lia.

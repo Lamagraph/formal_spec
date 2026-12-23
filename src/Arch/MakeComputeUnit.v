@@ -109,9 +109,9 @@ Open Scope bool_scope.
    Module Inf := Infra.MakeInfra clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag.
 
 
-   (** Local aliases for the core type/predicate names + generic iteration helpers (issue #71).
-       [iter_S] / [iter_comm] are the top-level [Inf.iter_S] / [Inf.iter_comm] lemmas,
-       used directly by the proofs (no local re-asserts — dedup, #92 S7). **)
+   (** Local aliases for the core type/predicate names. The generic iteration
+       helpers [iter_S] / [iter_comm] / [iter_add] are the [Util] lemmas,
+       used directly by the proofs (no local re-asserts — dedup, #92 S7/S19). **)
    Definition t := Inf.t.
    Definition init : t := Inf.init.
    Definition status (s : t) : cu_status := Inf.Core.status s.
@@ -120,8 +120,6 @@ Open Scope bool_scope.
    Definition completed_reduction (s s' : t) : Prop := Inf.Core.completed_reduction s s'.
    Definition global_cycle_bound (s : t) : nat := Inf.Core.global_cycle_bound s.
    Definition rep_inv (s : t) (N : Net ctx.A) : Prop := Inf.Core.rep_inv s N.
-   Definition iter_S := Inf.iter_S.
-   Definition iter_comm := Inf.iter_comm.
 
    (* [wc_reestablish s1 Hctl] : BEGIN the re-establishment of
        [well_configured s1] by unfolding the predicate, specializing to the
@@ -1062,10 +1060,7 @@ Open Scope bool_scope.
         rewrite Hiter.
         (* iter step (n1 + n2 + n3) s = iter step n3 (iter step (n1 + n2) s) = iter step n3 s2 = s3. *)
         assert (Hiter2 : iter Inf.step (n1 + n2 + n3) s = s3).
-        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
-            iter f (m + n') a = iter f n' (iter f m a)).
-          { intros A f m n' a.
-            revert a. induction m; intros a; cbn; auto. }
+        {
           rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
           rewrite (iter_add _ Inf.step n1 n2 s).
           change (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s))) with (iter Inf.step n3 s2).
@@ -1080,10 +1075,7 @@ Open Scope bool_scope.
         rewrite Hctl in Hctl_eq.
         rewrite Hiter in Hctl_eq.
         assert (Hiter2 : iter Inf.step (n1 + n2 + n3) s = s3).
-        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
-            iter f (m + n') a = iter f n' (iter f m a)).
-          { intros A f m n' a.
-            revert a. induction m; intros a; cbn; auto. }
+        {
           rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
           rewrite (iter_add _ Inf.step n1 n2 s).
           change (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s))) with (iter Inf.step n3 s2).
@@ -1312,10 +1304,7 @@ Open Scope bool_scope.
       + (* cu_ctl (iter step (n1 + n2 + 1) s) = CtlIdle. *)
         rewrite Hiter.
         assert (Hiter2 : iter Inf.step (n1 + n2) s = iter Inf.step n2 (iter Inf.step n1 s)).
-        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
-            iter f (m + n') a = iter f n' (iter f m a)).
-          { intros A f m n' a.
-            revert a. induction m; intros a; cbn; auto. }
+        {
           rewrite (iter_add _ Inf.step n1 n2 s).
           reflexivity. }
         rewrite Hiter2.
@@ -1331,10 +1320,7 @@ Open Scope bool_scope.
         rewrite Hctl in Hctl_eq.
         rewrite Hiter in Hctl_eq.
         assert (Hiter2 : iter Inf.step (n1 + n2) s = iter Inf.step n2 (iter Inf.step n1 s)).
-        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
-            iter f (m + n') a = iter f n' (iter f m a)).
-          { intros A f m n' a.
-            revert a. induction m; intros a; cbn; auto. }
+        {
           rewrite (iter_add _ Inf.step n1 n2 s).
           reflexivity. }
         rewrite Hiter2 in Hctl_eq.
@@ -2748,10 +2734,7 @@ Open Scope bool_scope.
         rewrite Hiter.
         (* iter step (n1 + n2 + n3 + n4) s = iter step n4 (iter step (n1 + n2 + n3) s) = iter step n4 s3 = s4. *)
         assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
-        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
-            iter f (m + n') a = iter f n' (iter f m a)).
-          { intros A f m n' a.
-            revert a. induction m; intros a; cbn; auto. }
+        {
           rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
           rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
           rewrite (iter_add _ Inf.step n1 n2 s).
@@ -2767,10 +2750,7 @@ Open Scope bool_scope.
         rewrite Hctl in Hctl_eq.
         rewrite Hiter in Hctl_eq.
         assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
-        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
-            iter f (m + n') a = iter f n' (iter f m a)).
-          { intros A f m n' a.
-            revert a. induction m; intros a; cbn; auto. }
+        {
           rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
           rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
           rewrite (iter_add _ Inf.step n1 n2 s).
@@ -3039,10 +3019,7 @@ Open Scope bool_scope.
         rewrite Hiter.
         (* iter step (n1 + n2 + n3 + n4) s = iter step n4 (iter step (n1 + n2 + n3) s) = iter step n4 s3 = s4. *)
         assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
-        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
-            iter f (m + n') a = iter f n' (iter f m a)).
-          { intros A f m n' a.
-            revert a. induction m; intros a; cbn; auto. }
+        {
           rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
           rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
           rewrite (iter_add _ Inf.step n1 n2 s).
@@ -3058,10 +3035,7 @@ Open Scope bool_scope.
         rewrite Hctl in Hctl_eq.
         rewrite Hiter in Hctl_eq.
         assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
-        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
-            iter f (m + n') a = iter f n' (iter f m a)).
-          { intros A f m n' a.
-            revert a. induction m; intros a; cbn; auto. }
+        {
           rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
           rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
           rewrite (iter_add _ Inf.step n1 n2 s).
@@ -4407,9 +4381,7 @@ Open Scope bool_scope.
         unfold completed_reduction, Inf.Core.completed_reduction in Hcomp.
         destruct Hcomp as [Hidle _].
         assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
-        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
-            iter f (m + n') a = iter f n' (iter f m a)).
-          { intros A f m n' a. revert a. induction m; intros a; cbn; auto. }
+        {
           rewrite (iter_add _ Inf.step n n2 s).
           change (iter Inf.step n2 (iter Inf.step n s)) with (iter Inf.step n2 s1).
           reflexivity. }
@@ -4420,9 +4392,7 @@ Open Scope bool_scope.
         unfold completed_reduction, Inf.Core.completed_reduction in Hcomp.
         destruct Hcomp as [Hidle _].
         assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
-        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A),
-            iter f (m + n') a = iter f n' (iter f m a)).
-          { intros A f m n' a. revert a. induction m; intros a; cbn; auto. }
+        {
           rewrite (iter_add _ Inf.step n n2 s).
           change (iter Inf.step n2 (iter Inf.step n s)) with (iter Inf.step n2 s1).
           reflexivity. }
@@ -4925,8 +4895,7 @@ Open Scope bool_scope.
       lia.
     - (* completed_reduction s (iter step (n + n2 + n3) s). *)
       assert (Hiter : iter Inf.step (n + n2 + n3) s = iter Inf.step n3 s2).
-      { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A), iter f (m + n') a = iter f n' (iter f m a)).
-        { intros A f m n' a. revert a. induction m; intros a; cbn; auto. }
+      {
         rewrite (iter_add _ Inf.step (n + n2) n3 s).
         rewrite (iter_add _ Inf.step n n2 s).
         change (iter Inf.step n s) with s1.
@@ -5037,8 +5006,7 @@ Open Scope bool_scope.
       lia.
     - (* completed_reduction s (iter step (n + n2) s) *)
       assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
-      { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A), iter f (m + n') a = iter f n' (iter f m a)).
-        { intros A f m n' a. revert a. induction m; intros a; cbn; auto. }
+      {
         rewrite (iter_add _ Inf.step n n2 s).
         change (iter Inf.step n s) with s1.
         reflexivity. }
@@ -5137,8 +5105,7 @@ Open Scope bool_scope.
       lia.
     - (* completed_reduction s (iter step (n + n2) s) *)
       assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
-      { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A), iter f (m + n') a = iter f n' (iter f m a)).
-        { intros A f m n' a. revert a. induction m; intros a; cbn; auto. }
+      {
         rewrite (iter_add _ Inf.step n n2 s).
         change (iter Inf.step n s) with s1.
         reflexivity. }
@@ -5444,8 +5411,7 @@ Open Scope bool_scope.
         lia.
       + (* completed_reduction s (iter step (n + n2 + n3) s). *)
         assert (Hiter : iter Inf.step (n + n2 + n3) s = iter Inf.step n3 s2).
-        { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A), iter f (m + n') a = iter f n' (iter f m a)).
-          { intros A f m n' a. revert a. induction m; intros a; cbn; auto. }
+        {
           rewrite (iter_add _ Inf.step (n + n2) n3 s).
           rewrite (iter_add _ Inf.step n n2 s).
           change (iter Inf.step n s) with s1.
@@ -5601,8 +5567,7 @@ Open Scope bool_scope.
       lia.
     - (* completed_reduction s (iter step (n+n2) s). *)
       assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
-      { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A), iter f (m + n') a = iter f n' (iter f m a)).
-        { intros A f m n' a. revert a. induction m; intros a; cbn; auto. }
+      {
         rewrite (iter_add _ Inf.step n n2 s).
         change (iter Inf.step n s) with s1.
         reflexivity. }
@@ -6191,8 +6156,7 @@ Open Scope bool_scope.
   Proof.
     intros Hle Hout.
     assert (Hiter : iter Inf.step n s1 = iter Inf.step (n - q) (iter Inf.step q s1)).
-    { assert (iter_add : forall (A : Type) (f : A -> A) (m n' : nat) (a : A), iter f (m + n') a = iter f n' (iter f m a)).
-      { intros A f m n' a. revert a. induction m; intros a; cbn; auto. }
+    {
       assert (Hn : n = q + (n - q)). { lia. }
       rewrite Hn at 1.
       rewrite (iter_add _ Inf.step q (n - q) s1).
@@ -6228,8 +6192,8 @@ Open Scope bool_scope.
     { assert (HqS : q = S (q - 1)). { lia. }
       rewrite HqS at 1.
       transitivity (iter Inf.step (q - 1) (Inf.step s1)).
-      - exact (Inf.iter_S _ Inf.step (q - 1) s1).
-      - exact (Inf.iter_comm _ Inf.step (q - 1) s1). }
+      - exact (iter_S _ Inf.step (q - 1) s1).
+      - exact (iter_comm _ Inf.step (q - 1) s1). }
     (* Minimality of q gives the previous step is not CtlAlloc. *)
     assert (Hqminus1_lt_q : q - 1 < q). { lia. }
     assert (Hne_alloc1 : Inf.Ctrl.cu_ctl (iter Inf.step (q - 1) s1) <> CtlAlloc).

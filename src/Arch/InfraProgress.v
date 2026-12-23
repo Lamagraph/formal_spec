@@ -420,10 +420,7 @@ Module MakeInfraProgress
               unfold ISP.IB.IA.Ctrl.PA.Rp.out.
               change (iter f (S c') live0) with
                      (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) (S c') live0).
-              assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                       iter f (S n') a = iter f n' (f a)).
-              { intros. reflexivity. }
-              rewrite (ISP.iter_S _ (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0).
+              rewrite (iter_S _ (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0).
               rewrite Hstable.
               exact Hr_prev.
             + (* None: contradicts Hr_prev (the response is Some r_prev at c'). *)
@@ -460,17 +457,11 @@ Module MakeInfraProgress
             cbn.
             rewrite Hr_prev.
             cbn.
-            assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                     iter f (S n') a = iter f n' (f a)).
-            { intros. reflexivity. }
-            assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                     iter h k (h a) = h (iter h k a)).
-            { intros A h k a. revert a. induction k; intros a; cbn; auto. }
             assert (HliveS : ISP.IB.IA.Ctrl.PA.Rp.step live_prev (Some 1) = iter f (S c') live0).
             { change (ISP.IB.IA.Ctrl.PA.Rp.step live_prev (Some 1)) with (f live_prev).
               rewrite Hlive.
-              rewrite (ISP.iter_S _ f c' live0).
-              rewrite (ISP.iter_comm _ f c' live0).
+              rewrite (iter_S _ f c' live0).
+              rewrite (iter_comm _ f c' live0).
               reflexivity. }
             rewrite HliveS.
             rewrite Hout_c.
@@ -636,9 +627,6 @@ Module MakeInfraProgress
             repeat (rewrite let_pair_eq).
             cbn.
             reflexivity. }
-          assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                   iter h k (h a) = h (iter h k a)).
-          { intros A h k a. revert a. induction k; intros a; cbn; auto. }
           pose proof (ISP.IB.step_alloc_eval (iter ISP.IB.IA.step (m - 1) s) Hph) as Hsae.
           split.
           { (* B: cu_ctl (iter step m s) = CtlAlloc. The CtlAlloc [else] branch of
@@ -646,7 +634,7 @@ Module MakeInfraProgress
                [cu_ctl (cu_drive (iter step (m-1) s)) = CtlAlloc] (= [Hph]). *)
             rewrite HmS.
             cbn.
-            rewrite (ISP.iter_comm _ ISP.IB.IA.step (m - 1) s).
+            rewrite (iter_comm _ ISP.IB.IA.step (m - 1) s).
             rewrite Hsae.
             rewrite Hdone_drive.
             cbn.
@@ -743,7 +731,7 @@ Module MakeInfraProgress
             eexists (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) m)).
             split.
             { (* cu_proto (iter step m s) = PLAlloc (fst (alloc_traj ... m)). *)
-              rewrite HmS. cbn. rewrite (ISP.iter_comm _ ISP.IB.IA.step (m - 1) s).
+              rewrite HmS. cbn. rewrite (iter_comm _ ISP.IB.IA.step (m - 1) s).
               rewrite Hsae. rewrite Hdone_drive. cbn.
               rewrite Hproto_drive.
               (* Bridge the let form back to the fixpoint form (m-1 is not a
@@ -799,10 +787,7 @@ Module MakeInfraProgress
               unfold ISP.IB.IA.Ctrl.PA.Rp.out.
               change (iter f (S c') live0) with
                      (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) (S c') live0).
-              assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                       iter f (S n') a = iter f n' (f a)).
-              { intros. reflexivity. }
-              rewrite (ISP.iter_S _ (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0).
+              rewrite (iter_S _ (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0).
               rewrite Hstable.
               exact Hr_prev.
             + exfalso.
@@ -832,17 +817,11 @@ Module MakeInfraProgress
             cbn.
             rewrite Hr_prev.
             cbn.
-            assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                     iter f (S n') a = iter f n' (f a)).
-            { intros. reflexivity. }
-            assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                     iter h k (h a) = h (iter h k a)).
-            { intros A h k a. revert a. induction k; intros a; cbn; auto. }
             assert (HliveS : ISP.IB.IA.Ctrl.PA.Rp.step live_prev (Some 1) = iter f (S c') live0).
             { change (ISP.IB.IA.Ctrl.PA.Rp.step live_prev (Some 1)) with (f live_prev).
               rewrite Hlive.
-              rewrite (ISP.iter_S _ f c' live0).
-              rewrite (ISP.iter_comm _ f c' live0).
+              rewrite (iter_S _ f c' live0).
+              rewrite (iter_comm _ f c' live0).
               reflexivity. }
             rewrite HliveS.
             rewrite Hout_c.
@@ -999,9 +978,6 @@ Module MakeInfraProgress
             repeat (rewrite let_pair_eq).
             cbn.
             reflexivity. }
-          assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                   iter h k (h a) = h (iter h k a)).
-          { intros A h k a. revert a. induction k; intros a; cbn; auto. }
           pose proof (ISP.IB.step_alloc_eval (iter ISP.IB.IA.step (m - 1) s) Hph) as Hsae.
           split.
           { (* B: cu_ctl (iter step m s) = CtlAlloc. The CtlAlloc [else] branch of
@@ -1009,7 +985,7 @@ Module MakeInfraProgress
                [cu_ctl (cu_drive (iter step (m-1) s)) = CtlAlloc] (= [Hph]). *)
             rewrite HmS.
             cbn.
-            rewrite (ISP.iter_comm _ ISP.IB.IA.step (m - 1) s).
+            rewrite (iter_comm _ ISP.IB.IA.step (m - 1) s).
             rewrite Hsae.
             rewrite Hdone_drive.
             cbn.
@@ -1106,7 +1082,7 @@ Module MakeInfraProgress
             eexists (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) m)).
             split.
             { (* cu_proto (iter step m s) = PLAlloc (fst (alloc_traj ... m)). *)
-              rewrite HmS. cbn. rewrite (ISP.iter_comm _ ISP.IB.IA.step (m - 1) s).
+              rewrite HmS. cbn. rewrite (iter_comm _ ISP.IB.IA.step (m - 1) s).
               rewrite Hsae. rewrite Hdone_drive. cbn.
               rewrite Hproto_drive.
               (* Bridge the let form back to the fixpoint form (m-1 is not a
@@ -1284,10 +1260,7 @@ Module MakeInfraProgress
               unfold ISP.IB.IA.Ctrl.PA.Rp.out.
               change (iter f (S c') live0) with
                      (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) (S c') live0).
-              assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                       iter f (S n') a = iter f n' (f a)).
-              { intros. reflexivity. }
-              rewrite (ISP.iter_S _ (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0).
+              rewrite (iter_S _ (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0).
               rewrite Hstable.
               exact Hr_prev.
             + (* None: contradicts Hr_prev (the response is Some r_prev at c'). *)
@@ -1324,17 +1297,11 @@ Module MakeInfraProgress
             cbn.
             rewrite Hr_prev.
             cbn.
-            assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                     iter f (S n') a = iter f n' (f a)).
-            { intros. reflexivity. }
-            assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                     iter h k (h a) = h (iter h k a)).
-            { intros A h k a. revert a. induction k; intros a; cbn; auto. }
             assert (HliveS : ISP.IB.IA.Ctrl.PA.Rp.step live_prev (Some 1) = iter f (S c') live0).
             { change (ISP.IB.IA.Ctrl.PA.Rp.step live_prev (Some 1)) with (f live_prev).
               rewrite Hlive.
-              rewrite (ISP.iter_S _ f c' live0).
-              rewrite (ISP.iter_comm _ f c' live0).
+              rewrite (iter_S _ f c' live0).
+              rewrite (iter_comm _ f c' live0).
               reflexivity. }
             rewrite HliveS.
             rewrite Hout_c.
@@ -1465,13 +1432,10 @@ Module MakeInfraProgress
             repeat (rewrite let_pair_eq).
             cbn.
             reflexivity. }
-          assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                   iter h k (h a) = h (iter h k a)).
-          { intros A h k a. revert a. induction k; intros a; cbn; auto. }
           pose proof (ISP.IB.step_alloc_eval (iter ISP.IB.IA.step (m - 1) s) Hph) as Hsae.
           rewrite HmS.
           cbn.
-          rewrite (ISP.iter_comm _ ISP.IB.IA.step (m - 1) s).
+          rewrite (iter_comm _ ISP.IB.IA.step (m - 1) s).
           rewrite Hsae.
           rewrite Hdone_drive.
           cbn.
@@ -1506,10 +1470,7 @@ Module MakeInfraProgress
               unfold ISP.IB.IA.Ctrl.PA.Rp.out.
               change (iter f (S c') live0) with
                      (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) (S c') live0).
-              assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                       iter f (S n') a = iter f n' (f a)).
-              { intros. reflexivity. }
-              rewrite (ISP.iter_S _ (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0).
+              rewrite (iter_S _ (fun s' : Alloc.t => Alloc.step s' (Some 1) None) c' live0).
               rewrite Hstable.
               exact Hr_prev.
             + exfalso.
@@ -1540,17 +1501,11 @@ Module MakeInfraProgress
             cbn.
             rewrite Hr_prev.
             cbn.
-            assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                     iter f (S n') a = iter f n' (f a)).
-            { intros. reflexivity. }
-            assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                     iter h k (h a) = h (iter h k a)).
-            { intros A h k a. revert a. induction k; intros a; cbn; auto. }
             assert (HliveS : ISP.IB.IA.Ctrl.PA.Rp.step live_prev (Some 1) = iter f (S c') live0).
             { change (ISP.IB.IA.Ctrl.PA.Rp.step live_prev (Some 1)) with (f live_prev).
               rewrite Hlive.
-              rewrite (ISP.iter_S _ f c' live0).
-              rewrite (ISP.iter_comm _ f c' live0).
+              rewrite (iter_S _ f c' live0).
+              rewrite (iter_comm _ f c' live0).
               reflexivity. }
             rewrite HliveS.
             rewrite Hout_c.
@@ -1676,13 +1631,10 @@ Module MakeInfraProgress
             repeat (rewrite let_pair_eq).
             cbn.
             reflexivity. }
-          assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                   iter h k (h a) = h (iter h k a)).
-          { intros A h k a. revert a. induction k; intros a; cbn; auto. }
           pose proof (ISP.IB.step_alloc_eval (iter ISP.IB.IA.step (m - 1) s) Hph) as Hsae.
           rewrite HmS.
           cbn.
-          rewrite (ISP.iter_comm _ ISP.IB.IA.step (m - 1) s).
+          rewrite (iter_comm _ ISP.IB.IA.step (m - 1) s).
           rewrite Hsae.
           rewrite Hdone_drive.
           cbn.
@@ -1772,8 +1724,8 @@ Module MakeInfraProgress
            repeat (rewrite let_pair_eq).
            cbn.
            reflexivity. }
-         rewrite (ISP.iter_S _ IB.IF.step k' s).
-         rewrite (ISP.iter_comm _ IB.IF.step k' s).
+         rewrite (iter_S _ IB.IF.step k' s).
+         rewrite (iter_comm _ IB.IF.step k' s).
          rewrite (IB.step_free1_eval (iter IB.IF.step k' s) Hph).
          rewrite Hnotdone.
          cbn.
@@ -1845,8 +1797,8 @@ Module MakeInfraProgress
            repeat (rewrite let_pair_eq).
            cbn.
            reflexivity. }
-         rewrite (ISP.iter_S _ IB.IF.step k' s).
-         rewrite (ISP.iter_comm _ IB.IF.step k' s).
+         rewrite (iter_S _ IB.IF.step k' s).
+         rewrite (iter_comm _ IB.IF.step k' s).
          rewrite (IB.step_free2_eval (iter IB.IF.step k' s) Hph).
          rewrite Hnotdone.
          cbn.
@@ -2032,17 +1984,11 @@ Module MakeInfraProgress
            unfold IB.IF.Ctrl.PF.Rp.out.
            rewrite Hout_prev.
            cbn.
-           assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                    iter f (S n') a = iter f n' (f a)).
-           { intros. reflexivity. }
-           assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                    iter h k (h a) = h (iter h k a)).
-           { intros A h k a. revert a. induction k; intros a; cbn; auto. }
            assert (HliveS : IB.IF.Ctrl.PF.Rp.step live_prev (Some (IB.IF.Ctrl.free_target s)) = iter f (S c') live0).
            { change (IB.IF.Ctrl.PF.Rp.step live_prev (Some (IB.IF.Ctrl.free_target s))) with (f live_prev).
              rewrite Hlive.
-             rewrite (ISP.iter_S _ f c' live0).
-             rewrite (ISP.iter_comm _ f c' live0).
+             rewrite (iter_S _ f c' live0).
+             rewrite (iter_comm _ f c' live0).
              reflexivity. }
            rewrite HliveS.
            rewrite Hout_c.
@@ -2132,9 +2078,6 @@ Module MakeInfraProgress
            repeat (rewrite let_pair_eq).
            cbn.
            reflexivity. }
-         assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                  iter h k (h a) = h (iter h k a)).
-         { intros A h k a. revert a. induction k; intros a; cbn; auto. }
          pose proof (IB.step_free1_eval (iter IB.IF.step (m - 1) s) Hph) as Hsfe.
          split.
          { assert (Hmid : S c' + 2 <= CB0 + 3).
@@ -2148,7 +2091,7 @@ Module MakeInfraProgress
          { (* B: cu_ctl (iter step m s) = CtlFree2. *)
            rewrite HmS.
            cbn.
-           rewrite (ISP.iter_comm _ IB.IF.step (m - 1) s).
+           rewrite (iter_comm _ IB.IF.step (m - 1) s).
            rewrite Hsfe.
            rewrite Hdone_drive.
            cbn.
@@ -2210,7 +2153,7 @@ Module MakeInfraProgress
            eexists t.
            split.
            { (* cu_proto (iter step m s) = PLFree (fst (free_traj ... m)). *)
-             rewrite HmS. cbn. rewrite (ISP.iter_comm _ IB.IF.step (m - 1) s).
+             rewrite HmS. cbn. rewrite (iter_comm _ IB.IF.step (m - 1) s).
              rewrite Hsfe. rewrite Hdone_drive. cbn.
              rewrite Hproto_drive.
              (* Bridge the let form back to the fixpoint form (m-1 is not a
@@ -2301,17 +2244,11 @@ Module MakeInfraProgress
            unfold IB.IF.Ctrl.PF.Rp.out.
            rewrite Hout_prev.
            cbn.
-           assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                    iter f (S n') a = iter f n' (f a)).
-           { intros. reflexivity. }
-           assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                    iter h k (h a) = h (iter h k a)).
-           { intros A h k a. revert a. induction k; intros a; cbn; auto. }
            assert (HliveS : IB.IF.Ctrl.PF.Rp.step live_prev (Some (IB.IF.Ctrl.free_target s)) = iter f (S c') live0).
            { change (IB.IF.Ctrl.PF.Rp.step live_prev (Some (IB.IF.Ctrl.free_target s))) with (f live_prev).
              rewrite Hlive.
-             rewrite (ISP.iter_S _ f c' live0).
-             rewrite (ISP.iter_comm _ f c' live0).
+             rewrite (iter_S _ f c' live0).
+             rewrite (iter_comm _ f c' live0).
              reflexivity. }
            rewrite HliveS.
            rewrite Hout_c.
@@ -2399,9 +2336,6 @@ Module MakeInfraProgress
            repeat (rewrite let_pair_eq).
            cbn.
            reflexivity. }
-         assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                  iter h k (h a) = h (iter h k a)).
-         { intros A h k a. revert a. induction k; intros a; cbn; auto. }
          pose proof (IB.step_free1_eval (iter IB.IF.step (m - 1) s) Hph) as Hsfe.
          split.
          { assert (Hmid : S c' + 2 <= CB0 + 3).
@@ -2415,7 +2349,7 @@ Module MakeInfraProgress
          { (* B: cu_ctl (iter step m s) = CtlFree2. *)
            rewrite HmS.
            cbn.
-           rewrite (ISP.iter_comm _ IB.IF.step (m - 1) s).
+           rewrite (iter_comm _ IB.IF.step (m - 1) s).
            rewrite Hsfe.
            rewrite Hdone_drive.
            cbn.
@@ -2477,7 +2411,7 @@ Module MakeInfraProgress
            eexists t.
            split.
            { (* cu_proto (iter step m s) = PLFree (fst (free_traj ... m)). *)
-             rewrite HmS. cbn. rewrite (ISP.iter_comm _ IB.IF.step (m - 1) s).
+             rewrite HmS. cbn. rewrite (iter_comm _ IB.IF.step (m - 1) s).
              rewrite Hsfe. rewrite Hdone_drive. cbn.
              rewrite Hproto_drive.
              (* Bridge the let form back to the fixpoint form (m-1 is not a
@@ -2682,17 +2616,11 @@ Module MakeInfraProgress
            unfold IB.IF.Ctrl.PF.Rp.out.
            rewrite Hout_prev.
            cbn.
-           assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                    iter f (S n') a = iter f n' (f a)).
-           { intros. reflexivity. }
-           assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                    iter h k (h a) = h (iter h k a)).
-           { intros A h k a. revert a. induction k; intros a; cbn; auto. }
            assert (HliveS : IB.IF.Ctrl.PF.Rp.step live_prev (Some (t)) = iter f (S c') live0).
            { change (IB.IF.Ctrl.PF.Rp.step live_prev (Some (t))) with (f live_prev).
              rewrite Hlive.
-             rewrite (ISP.iter_S _ f c' live0).
-             rewrite (ISP.iter_comm _ f c' live0).
+             rewrite (iter_S _ f c' live0).
+             rewrite (iter_comm _ f c' live0).
              reflexivity. }
            rewrite HliveS.
            rewrite Hout_c.
@@ -2798,13 +2726,10 @@ Module MakeInfraProgress
            repeat (rewrite let_pair_eq).
            cbn.
            reflexivity. }
-         assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                  iter h k (h a) = h (iter h k a)).
-         { intros A h k a. revert a. induction k; intros a; cbn; auto. }
          pose proof (IB.step_free2_eval (iter IB.IF.step (m - 1) s) Hph) as Hsfe.
          rewrite HmS.
          cbn.
-         rewrite (ISP.iter_comm _ IB.IF.step (m - 1) s).
+         rewrite (iter_comm _ IB.IF.step (m - 1) s).
          rewrite Hsfe.
          rewrite Hdone_drive.
          cbn.
@@ -2859,17 +2784,11 @@ Module MakeInfraProgress
            unfold IB.IF.Ctrl.PF.Rp.out.
            rewrite Hout_prev.
            cbn.
-           assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                    iter f (S n') a = iter f n' (f a)).
-           { intros. reflexivity. }
-           assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                    iter h k (h a) = h (iter h k a)).
-           { intros A h k a. revert a. induction k; intros a; cbn; auto. }
            assert (HliveS : IB.IF.Ctrl.PF.Rp.step live_prev (Some (t)) = iter f (S c') live0).
            { change (IB.IF.Ctrl.PF.Rp.step live_prev (Some (t))) with (f live_prev).
              rewrite Hlive.
-             rewrite (ISP.iter_S _ f c' live0).
-             rewrite (ISP.iter_comm _ f c' live0).
+             rewrite (iter_S _ f c' live0).
+             rewrite (iter_comm _ f c' live0).
              reflexivity. }
            rewrite HliveS.
            rewrite Hout_c.
@@ -2966,13 +2885,10 @@ Module MakeInfraProgress
            repeat (rewrite let_pair_eq).
            cbn.
            reflexivity. }
-         assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                  iter h k (h a) = h (iter h k a)).
-         { intros A h k a. revert a. induction k; intros a; cbn; auto. }
          pose proof (IB.step_free2_eval (iter IB.IF.step (m - 1) s) Hph) as Hsfe.
          rewrite HmS.
          cbn.
-         rewrite (ISP.iter_comm _ IB.IF.step (m - 1) s).
+         rewrite (iter_comm _ IB.IF.step (m - 1) s).
          rewrite Hsfe.
          rewrite Hdone_drive.
          cbn.

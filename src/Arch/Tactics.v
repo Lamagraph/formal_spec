@@ -146,15 +146,6 @@ Tactic Notation "pair_proj_eq" ident(h) ident(hf) ident(hs) :=
   f h hf hs.
 
 (* ------------------------------------------------------------------ *)
-(* The shared iter_comm lemma (was re-proved inline >=3 times).       *)
-(* ------------------------------------------------------------------ *)
-Lemma iter_comm {A : Type} (g : A -> A) (k : nat) (a : A) :
-  iter g k (g a) = g (iter g k a).
-Proof.
-  revert a. induction k; intros a; cbn; auto.
-Qed.
-
-(* ------------------------------------------------------------------ *)
 (* wc_close s1 p1 … pN : close ONE open conjunct. Try [assumption];   *)
 (* then apply the preservation facts ONE AT A TIME in ANY ORDER —     *)
 (* each [rewrite pi] is followed by retrying the closer on the        *)

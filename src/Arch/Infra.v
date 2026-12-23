@@ -176,21 +176,6 @@ Module MakeInfra
   Proof.
     exact (IC.proto_consistent_preserved s).
   Qed.
-  Lemma iter_comm (A : Type) (f : A -> A) (k : nat) (a : A) :
-    iter f k (f a) = f (iter f k a).
-  Proof.
-    exact (IC.iter_comm A f k a).
-  Qed.
-  Lemma iter_S (A : Type) (f : A -> A) (n : nat) (a : A) :
-    iter f (S n) a = iter f n (f a).
-  Proof.
-    exact (IC.iter_S A f n a).
-  Qed.
-  Lemma iter_add (A : Type) (f : A -> A) (m n' : nat) (a : A) :
-    iter f (m + n') a = iter f n' (iter f m a).
-  Proof.
-    exact (IC.iter_add A f m n' a).
-  Qed.
 
   (** C2 — [MakeInfraGet]: the GET protocol. *)
   Lemma step_get_eval (st : t) :

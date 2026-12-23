@@ -385,7 +385,7 @@ entry/quiescence) and `src/Arch/InfraStepPres.v` (sub-functor
 **Tests:** none — pure extraction.
 **Spec:** self-contained functors; lemmas verbatim; `dune build` green; 0 admits.
 
-## S18: Rewrite `Infra.v` as a thin composition + re-export aliases
+## S18: Rewrite `Infra.v` as a thin composition + re-export aliases [done] `20b281b`
 
 **Code:** Rewrite `Infra.v` as a thin composition (~150 lines): instantiate each
 sub-functor (`MakeInfraCore`, `MakeInfraGet`, …, `MakeInfraStepPres`) and add

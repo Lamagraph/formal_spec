@@ -304,12 +304,6 @@ Module MakeInfraEntry
      rewrite HnS in Halloc1.
      rewrite HnS.
      (* [iter] recursion laws (top-level, matching the [get_traj] pattern). *)
-     assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-              iter f (S n') a = iter f n' (f a)).
-     { intros. reflexivity. }
-     assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-              iter g k (g a) = g (iter g k a)).
-     { intros A g k a. revert a. induction k; intros a; cbn; auto. }
      (* iter IB.step (S (n-1)) s = IB.step (iter IB.step (n-1) s). *)
      assert (Hiter : iter IB.step (S (n - 1)) s = IB.step (iter IB.step (n - 1) s)).
      { rewrite (iter_S _ IB.step (n - 1) s).

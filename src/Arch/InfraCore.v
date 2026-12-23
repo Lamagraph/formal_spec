@@ -11,9 +11,6 @@
  *   [completed_reduction], [global_cycle_bound], [rep_inv],
  *   [well_configured]) and the basic properties of the composite machine
  *   ([step_ctl], [cu_drive_preserves_consistent], [proto_consistent_preserved]).
- * - **C8 — the generic iteration helpers.** [iter_S], [iter_comm], and
- *   [iter_add] — the laws relating [iter] to [S], to one extra application of
- *   [f], and to [nat] addition.
  *
  * **Why a separate module.** [MakeInfraCore] re-establishes the *identical*
  * local aliases from its *own* [Core.MakeCore] instantiation, so the C1
@@ -23,11 +20,8 @@
  * the part Sigs (the same parameters as [MakeInfra]) and depends only on
  * [Core] — a leaf in the Organization-phase dependency graph.
  *
- * **[iter_add] is now a top-level lemma.** Previously [iter_add] was defined
- * nowhere at top level; the 16 local [assert (iter_add : …)] blocks in
- * [MakeComputeUnit] each re-proved it. Hoisting it here (alongside
- * [iter_comm] / [iter_S]) fixes that S7 leftover — S19 dedups the local
- * asserts against this lemma.
+ * The generic iteration helpers ([iter_S], [iter_comm], [iter_add]) live in
+ * [Util], next to [iter] itself.
  *
  * **Temporary duplication.** This subtask is *additive*: the C1 / C8 content
  * still lives in [Infra] until S18 deletes it. The two copies are in distinct
@@ -264,33 +258,6 @@ Module MakeInfraCore
   (**************************************************************************)
   (** ** Generic iteration helpers *)
 
-  (** [iter_comm]: [iter f k (f a) = f (iter f k a)] — commuting one [f]
-      past [k] iterations of [f]. Relates [f (iter f k a)] to
-      [iter f (S k) a] in the per-phase progress arguments. *)
-  Lemma iter_comm (A : Type) (f : A -> A) (k : nat) (a : A) :
-    iter f k (f a) = f (iter f k a).
-  Proof.
-    revert a. induction k; intros a; cbn; auto.
-  Qed.
 
-  (** [iter_S]: [iter f (S n) a = iter f n (f a)] (the [iter] recursion law).
-      Together with [iter_comm], normalizes [iter f (S n) a] to
-      [f (iter f n a)]. *)
-  Lemma iter_S (A : Type) (f : A -> A) (n : nat) (a : A) :
-    iter f (S n) a = iter f n (f a).
-  Proof.
-    intros. reflexivity.
-  Qed.
-
-  (** [iter_add]: [iter f (m + n') a = iter f n' (iter f m a)] — splitting
-      [m + n'] iterations of [f] into [m] iterations followed by [n'].
-      Previously re-proved by 16 local [assert (iter_add : …)] blocks in
-      [MakeComputeUnit]; now a top-level lemma (issue #92, S10) so those
-      asserts can be deduped against it (S19). *)
-  Lemma iter_add (A : Type) (f : A -> A) (m n' : nat) (a : A) :
-    iter f (m + n') a = iter f n' (iter f m a).
-  Proof.
-    revert a. induction m; intros a; cbn; auto.
-  Qed.
 
 End MakeInfraCore.

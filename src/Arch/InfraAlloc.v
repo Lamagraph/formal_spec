@@ -1347,10 +1347,7 @@ Open Scope bool_scope.
            rewrite Hresp.
            rewrite HIH.
            unfold Ctrl.PA.Rp.step.
-           assert (iter_comm_local : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-                    iter g k (g a) = g (iter g k a)).
-           { intros A g k a. revert a. induction k; intros a; cbn; auto. }
-           rewrite (iter_comm_local _ f j' A0).
+           rewrite (iter_comm _ f j' A0).
            reflexivity. }
        (* The PQ allocator at c_done = iter f c_done A0 (handshake step). *)
         assert (Halloc_cd : snd (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 c_done) = iter f c_done A0).
@@ -1406,10 +1403,7 @@ Open Scope bool_scope.
           rewrite Hresp.
           rewrite Halloc_c'.
           unfold Ctrl.PA.Rp.step.
-          assert (iter_comm_local : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-                   iter g k (g a) = g (iter g k a)).
-          { intros A g k a. revert a. induction k; intros a; cbn; auto. }
-          rewrite (iter_comm_local _ f (c_done - 1) A0).
+          rewrite (iter_comm _ f (c_done - 1) A0).
           reflexivity. }
        (* The response at c_done is AOk a1' (corr_alloc + OOM + stability). *)
        pose proof (Alloc.corr_alloc A0 1) as Hcorr.

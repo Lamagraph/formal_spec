@@ -474,6 +474,30 @@ Fixpoint iter {A : Type} (f : A -> A) (n : nat) (a : A) : A :=
   | S n' => iter f n' (f a)
   end.
 
+(** [iter_S]: [iter f (S n) a = iter f n (f a)] (the [iter] recursion law).
+    Together with [iter_comm], normalizes [iter f (S n) a] to [f (iter f n a)]. *)
+Lemma iter_S (A : Type) (f : A -> A) (n : nat) (a : A) :
+  iter f (S n) a = iter f n (f a).
+Proof.
+  intros. reflexivity.
+Qed.
+
+(** [iter_comm]: [iter f k (f a) = f (iter f k a)] — commuting one [f] past
+    [k] iterations of [f]. *)
+Lemma iter_comm (A : Type) (f : A -> A) (k : nat) (a : A) :
+  iter f k (f a) = f (iter f k a).
+Proof.
+  revert a. induction k; intros a; cbn; auto.
+Qed.
+
+(** [iter_add]: [iter f (m + n') a = iter f n' (iter f m a)] — splitting
+    [m + n'] iterations of [f] into [m] iterations followed by [n']. *)
+Lemma iter_add (A : Type) (f : A -> A) (m n' : nat) (a : A) :
+  iter f (m + n') a = iter f n' (iter f m a).
+Proof.
+  revert a. induction m; intros a; cbn; auto.
+Qed.
+
 (* [list_elemb P l] is the boolean "some element of [l] satisfies [P]". The
    elements are (start_word, k, arity) triples — the elements of [in_alloc]. *)
 Fixpoint list_elemb (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) : bool :=

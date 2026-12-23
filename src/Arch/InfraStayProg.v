@@ -241,23 +241,7 @@ Module MakeInfraStayProg
      reflexivity.
    Qed.
 
-    (** [iter_comm]: [iter f k (f a) = f (iter f k a)] — commuting one [f]
-        past [k] iterations of [f]. Relates [f (iter f k a)] to
-        [iter f (S k) a] in the per-phase progress arguments. *)
-    Lemma iter_comm (A : Type) (f : A -> A) (k : nat) (a : A) :
-      iter f k (f a) = f (iter f k a).
-    Proof.
-      revert a. induction k; intros a; cbn; auto.
-    Qed.
 
-    (** [iter_S]: [iter f (S n) a = iter f n (f a)] (the [iter] recursion law).
-        Together with [iter_comm], normalizes [iter f (S n) a] to
-        [f (iter f n a)]. *)
-    Lemma iter_S (A : Type) (f : A -> A) (n : nat) (a : A) :
-      iter f (S n) a = iter f n (f a).
-    Proof.
-      intros. reflexivity.
-    Qed.
 
    (** [prepare_stay_when_notdone]: while the loader's [out] window stays
        [None] along the [Loader.step] trajectory (for all steps [j <= k]),
@@ -835,13 +819,7 @@ Module MakeInfraStayProg
         unfold P.
         assert (Hiter : Processor.done (iter Processor.step (S k) (IB.Ctrl.cu_proc s))
                      = Processor.done (Processor.step (iter Processor.step k (IB.Ctrl.cu_proc s)))).
-        { assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-            iter f (S n') a = iter f n' (f a)).
-          { intros. reflexivity. }
-          assert (iter_comm : forall (A : Type) (g : A -> A) (kk : nat) (a : A),
-            iter g kk (g a) = g (iter g kk a)).
-          { intros A g kk a.
-            revert a. induction kk; intros a; cbn; auto. }
+        {
           rewrite (iter_S _ Processor.step k (IB.Ctrl.cu_proc s)).
           rewrite (iter_comm _ Processor.step k (IB.Ctrl.cu_proc s)).
           reflexivity. }
@@ -906,10 +884,6 @@ Module MakeInfraStayProg
           { rewrite HmS at 1. reflexivity. }
           rewrite Hrhs.
           cbn.
-          assert (iter_comm : forall (A : Type) (g : A -> A) (kk : nat) (a : A),
-            iter g kk (g a) = g (iter g kk a)).
-          { intros A g kk a.
-            revert a. induction kk; intros a; cbn; auto. }
           rewrite (iter_comm _ Processor.step (m - 1) (IB.Ctrl.cu_proc s)).
           reflexivity. }
         rewrite HstepS.
@@ -919,13 +893,6 @@ Module MakeInfraStayProg
       assert (Hmstep : iter IB.step m s = IB.step st).
       { assert (HmS : m = S (m - 1)). { lia. }
         rewrite HmS.
-        assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-          iter f (S n') a = iter f n' (f a)).
-        { intros. reflexivity. }
-        assert (iter_comm : forall (A : Type) (g : A -> A) (kk : nat) (a : A),
-          iter g kk (g a) = g (iter g kk a)).
-        { intros A g kk a.
-          revert a. induction kk; intros a; cbn; auto. }
         rewrite (iter_S _ IB.step (m - 1) s).
         rewrite (iter_comm _ IB.step (m - 1) s).
         reflexivity. }

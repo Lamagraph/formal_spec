@@ -250,13 +250,6 @@ Module MakeInfraBridge
           the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
           [cbn] does not syntactically iota-reduce this nested-recursive
           [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                iter f (S n') a = iter f n' (f a)).
-       { intros. reflexivity. }
-       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-                iter g k (g a) = g (iter g k a)).
-       { intros A g k a.
-         revert a. induction k; intros a; cbn; auto. }
        rewrite (iter_S _ IA.step n' s).
        rewrite (iter_comm _ IA.step n' s).
        (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
@@ -395,15 +388,9 @@ Module MakeInfraBridge
        (* rewrite HmS also rewrote m inside m-1 on the RHS; fix it. *)
        assert (Hsub : S (m - 1) - 1 = m - 1). { lia. }
        rewrite Hsub.
-       assert (iter_S_local : forall (A : Type) (g : A -> A) (n : nat) (a : A),
-                iter g (S n) a = iter g n (g a)).
-       { intros. reflexivity. }
-       assert (iter_comm_local : forall (A : Type) (g : A -> A) (k2 : nat) (a : A),
-                iter g k2 (g a) = g (iter g k2 a)).
-       { intros A g k2 a. revert a. induction k2; intros a; cbn; auto. }
-       rewrite (iter_S_local Alloc.t
+       rewrite (iter_S Alloc.t
                   (fun s' : Alloc.t => Alloc.step s' (Some 1) None) (m - 1) A0).
-       rewrite (iter_comm_local Alloc.t
+       rewrite (iter_comm Alloc.t
                   (fun s' : Alloc.t => Alloc.step s' (Some 1) None) (m - 1) A0).
        reflexivity.
      }
@@ -439,10 +426,7 @@ Module MakeInfraBridge
        induction j as [| j' IH].
        - cbn. exact Hidle_free.
        - cbn.
-         assert (iter_comm_local : forall (A : Type) (g : A -> A) (k2 : nat) (a : A),
-                  iter g k2 (g a) = g (iter g k2 a)).
-         { intros A g k2 a. revert a. induction k2; intros a; cbn; auto. }
-         rewrite (iter_comm_local Alloc.t
+         rewrite (iter_comm Alloc.t
                     (fun s' : Alloc.t => Alloc.step s' (Some 1) None) j' A0).
          exact (Alloc.idle_free_preserves_quiescence
                   (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) j' A0)
@@ -501,10 +485,7 @@ Module MakeInfraBridge
          (* Hstable2 : iter f k A0 = iter f (m-1) (f A0) (simpl iota-reduced the
               S (m-1) in the RHS). Rewrite the RHS to iter f m A0 via iter_comm
               + Hiter_m. *)
-         assert (iter_comm_local : forall (A : Type) (g : A -> A) (k2 : nat) (a : A),
-                  iter g k2 (g a) = g (iter g k2 a)).
-         { intros A g k2 a. revert a. induction k2; intros a; cbn; auto. }
-         rewrite (iter_comm_local Alloc.t
+         rewrite (iter_comm Alloc.t
                     (fun s' : Alloc.t => Alloc.step s' (Some 1) None) (m - 1) A0)
            in Hstable2.
          rewrite <- Hiter_m in Hstable2.
@@ -648,13 +629,6 @@ Module MakeInfraBridge
           the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
           [cbn] does not syntactically iota-reduce this nested-recursive
           [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                iter f (S n') a = iter f n' (f a)).
-       { intros. reflexivity. }
-       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-                iter g k (g a) = g (iter g k a)).
-       { intros A g k a.
-         revert a. induction k; intros a; cbn; auto. }
        rewrite (iter_S _ IF.step n' s).
        rewrite (iter_comm _ IF.step n' s).
        (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
@@ -783,13 +757,6 @@ Module MakeInfraBridge
           the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
           [cbn] does not syntactically iota-reduce this nested-recursive
           [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                iter f (S n') a = iter f n' (f a)).
-       { intros. reflexivity. }
-       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-                iter g k (g a) = g (iter g k a)).
-       { intros A g k a.
-         revert a. induction k; intros a; cbn; auto. }
        rewrite (iter_S _ IF.step n' s).
        rewrite (iter_comm _ IF.step n' s).
        (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
@@ -898,13 +865,6 @@ Module MakeInfraBridge
        (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
           n' s)] (the same state, via the [iter] recursion laws) so it
           matches [Hidle]. *)
-       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                iter f (S n') a = iter f n' (f a)).
-       { intros. reflexivity. }
-       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-                iter g k (g a) = g (iter g k a)).
-       { intros A g k a.
-         revert a. induction k; intros a; cbn; auto. }
        rewrite (iter_S _ IS.step n' s) in HstayS.
        rewrite (iter_comm _ IS.step n' s) in HstayS.
        (* [step_save_eval]: [step (iter step n' s)] is the [CtlIdle] state,
@@ -1017,13 +977,6 @@ Module MakeInfraBridge
           applies [step] to [s] FIRST, then commutes). Rewritten with
           lemmas, not [cbn]: plain [cbn] does not syntactically iota-reduce
           this nested-recursive [iter] in Rocq 9.3. *)
-       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                iter f (S n') a = iter f n' (f a)).
-       { intros. reflexivity. }
-       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-                iter g k (g a) = g (iter g k a)).
-       { intros A g k a.
-         revert a. induction k; intros a; cbn; auto. }
        rewrite (iter_S _ step n' s).
        rewrite (iter_comm _ step n' s).
        repeat (rewrite let_pair_eq).
@@ -1160,13 +1113,6 @@ Module MakeInfraBridge
          repeat (rewrite let_pair_eq).
          cbn.
          reflexivity. }
-       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                iter f (S n') a = iter f n' (f a)).
-       { intros. reflexivity. }
-       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-                iter g k (g a) = g (iter g k a)).
-       { intros A g k a.
-         revert a. induction k; intros a; cbn; auto. }
        rewrite (iter_S _ step n' s).
        rewrite (iter_comm _ step n' s).
        repeat (rewrite let_pair_eq).
@@ -1303,13 +1249,6 @@ Module MakeInfraBridge
          repeat (rewrite let_pair_eq).
          cbn.
          reflexivity. }
-       assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                iter f (S n') a = iter f n' (f a)).
-       { intros. reflexivity. }
-       assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-                iter g k (g a) = g (iter g k a)).
-       { intros A g k a.
-         revert a. induction k; intros a; cbn; auto. }
        rewrite (iter_S _ step n' s).
        rewrite (iter_comm _ step n' s).
        repeat (rewrite let_pair_eq).

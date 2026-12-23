@@ -357,11 +357,6 @@ Open Scope nat_scope.
           Req.req reqc = Some r /\ respc = iter f c resp).
 
       (* iter_comm: iter g k (g a) = g (iter g k a), for any endofunction g. *)
-      assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-        iter g k (g a) = g (iter g k a)).
-      { intros A g k. induction k as [| k' IH].
-        - intros a. simpl. reflexivity.
-        - intros a. simpl. now rewrite (IH (g a)). }
 
       (* P_succ: P (S k) = pstep (P k). *)
       assert (P_succ : forall k : nat, P (S k) = pstep (P k)).

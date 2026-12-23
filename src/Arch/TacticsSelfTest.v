@@ -55,7 +55,7 @@ Lemma t_iter_comm :
   iter (fun x : nat => x + 1) n ((fun x : nat => x + 1) n)
     = (fun x : nat => x + 1) (iter (fun x : nat => x + 1) n n).
 Proof.
-  exact (iter_comm (fun x : nat => x + 1) n n).
+  exact (iter_comm _ (fun x : nat => x + 1) n n).
 Qed.
 
 (* wc_close: close ONE open conjunct — [assumption], then the preservation

@@ -191,13 +191,6 @@ Open Scope bool_scope.
            the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
            [cbn] does not syntactically iota-reduce this nested-recursive
            [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-        assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                 iter f (S n') a = iter f n' (f a)).
-        { intros. reflexivity. }
-        assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-                 iter g k (g a) = g (iter g k a)).
-        { intros A g k a.
-          revert a. induction k; intros a; cbn; auto. }
         rewrite (iter_S _ step n' s).
         rewrite (iter_comm _ step n' s).
         (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
@@ -461,13 +454,6 @@ Open Scope bool_scope.
          (* Normalize [iter step (S k') s] to [step (iter step k' s)] (the
             [iter] recursion laws; plain [cbn] does not iota-reduce this
             nested-recursive [iter] in Rocq 9.3). *)
-         assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                  iter f (S n') a = iter f n' (f a)).
-         { intros. reflexivity. }
-         assert (iter_comm : forall (A : Type) (g : A -> A) (k : nat) (a : A),
-                  iter g k (g a) = g (iter g k a)).
-         { intros A g k a.
-           revert a. induction k; intros a; cbn; auto. }
          rewrite (iter_S _ step k' s).
          rewrite (iter_comm _ step k' s).
          (* step (iter step k' s) = cu_drive (iter step k' s) (stays in CtlGet):
@@ -1007,13 +993,6 @@ Open Scope bool_scope.
                  consume NotLoaded s if Rp.out (Rp.step live_prev (Some tt))
                  (Some tt) = Some s, else NotLoaded. Show the live storage at
                  S c' is iter f (S c') live0. *)
-              assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                       iter f (S n') a = iter f n' (f a)).
-              { intros. reflexivity. }
-              assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                       iter h k (h a) = h (iter h k a)).
-              { intros A h k a.
-                revert a. induction k; intros a; cbn; auto. }
               assert (HliveS : Ctrl.PG.Rp.step live_prev (Some tt) = iter f (S c') live0).
               { change (Ctrl.PG.Rp.step live_prev (Some tt)) with (f live_prev).
                 rewrite Hlive.
@@ -1111,9 +1090,6 @@ Open Scope bool_scope.
                 repeat (rewrite let_pair_eq).
                 cbn.
                 reflexivity. }
-              assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                       iter h k (h a) = h (iter h k a)).
-              { intros A h k a. revert a. induction k; intros a; cbn; auto. }
               pose proof (step_get_eval (iter step (m - 1) s) Hph) as Hsge.
               rewrite HmS.
               cbn.
@@ -1196,13 +1172,6 @@ Open Scope bool_scope.
                  consume NotLoaded s if Rp.out (Rp.step live_prev (Some tt))
                  (Some tt) = Some s, else NotLoaded. Show the live storage at
                  S c' is iter f (S c') live0. *)
-              assert (iter_S : forall (A : Type) (f : A -> A) (n' : nat) (a : A),
-                       iter f (S n') a = iter f n' (f a)).
-              { intros. reflexivity. }
-              assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                       iter h k (h a) = h (iter h k a)).
-              { intros A h k a.
-                revert a. induction k; intros a; cbn; auto. }
               assert (HliveS : Ctrl.PG.Rp.step live_prev (Some tt) = iter f (S c') live0).
               { change (Ctrl.PG.Rp.step live_prev (Some tt)) with (f live_prev).
                 rewrite Hlive.
@@ -1293,9 +1262,6 @@ Open Scope bool_scope.
                 repeat (rewrite let_pair_eq).
                 cbn.
                 reflexivity. }
-              assert (iter_comm : forall (A : Type) (h : A -> A) (k : nat) (a : A),
-                       iter h k (h a) = h (iter h k a)).
-              { intros A h k a. revert a. induction k; intros a; cbn; auto. }
               pose proof (step_get_eval (iter step (m - 1) s) Hph) as Hsge.
               rewrite HmS.
               cbn.
