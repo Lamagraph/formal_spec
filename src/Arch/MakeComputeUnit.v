@@ -101,8 +101,8 @@ Open Scope bool_scope.
      (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
      (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
      (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-     (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
-     (Loader : LoaderSig clk loader_cfg Rd)
+     (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig ctx loader_cfg)
+     (Loader : LoaderSig clk ctx loader_cfg Rd)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
      (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
      (Processor : ReductionResultProcessorSig clk proc_cfg Wr

@@ -682,40 +682,40 @@ End MakeWriteResponder.
     as a parameter together with its [write_correct] / [write_local] laws —
     the [Mem] implementation supplies it. *)
 
-(** [ReaderSeamData mem_cfg] bundles the **term** parameters the reader seam
-    needs beyond the [Mem]: the label type [A], the encoding [P], the
-    orientation order [le], and the swappable [decode] (over the memory's word
-    type [mem_cfg.D]). A [Module] functor cannot take term parameters, so they
-    are bundled in a module the functor receives. *)
-Module Type ReaderSeamData (mem_cfg : MemCfg).
-  Parameter A : Type.
-  Parameter P : EncParams.
-  Parameter le : A -> A -> bool.
-  Parameter decode : mem_cfg.D -> option (PreparedAgent A P).
+(** [ReaderSeamData ctx mem_cfg] bundles the **term** parameters the reader
+    seam needs beyond the [Mem] and the shared context [ctx]: the orientation
+    order [le] (on [ctx.A]) and the swappable [decode] (over the memory's word
+    type [mem_cfg.D], decoding to [PreparedAgent ctx.A ctx.P]). The label type
+    [A] and the encoding [P] come from the **shared compute-unit context**
+    [ctx] (Option C, task #92). A [Module] functor cannot take term
+    parameters, so they are bundled in a module the functor receives. *)
+Module Type ReaderSeamData (ctx : ComputeUnitContext) (mem_cfg : MemCfg).
+  Parameter le : ctx.A -> ctx.A -> bool.
+  Parameter decode : mem_cfg.D -> option (PreparedAgent ctx.A ctx.P).
 End ReaderSeamData.
 
-Module MakeReaderSeam (clk : ClockCfg) (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg)
-    (Data : ReaderSeamData mem_cfg).
+Module MakeReaderSeam (clk : ClockCfg) (ctx : ComputeUnitContext)
+    (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg)
+    (Data : ReaderSeamData ctx mem_cfg).
 
   (** The loader configuration, with the word type [D] unified to the memory's
-      word type [mem_cfg.D]. **Unfiltered** (no [: LoaderParams] constraint) so
-      that [Lcfg.D] stays **transparent** (definitionally [mem_cfg.D]); a
-      filtered module would make [Lcfg.D] opaque and break the conversion with
-      [Mem.mem]. Rocq checks [Lcfg] satisfies [LoaderParams] at the use site. *)
+      word type [mem_cfg.D]. **Unfiltered** (no [: LoaderParams ctx]
+      constraint) so that [Lcfg.D] stays **transparent** (definitionally
+      [mem_cfg.D]); a filtered module would make [Lcfg.D] opaque and break the
+      conversion with [Mem.mem]. Rocq checks [Lcfg] satisfies [LoaderParams
+      ctx] at the use site. *)
   Module Lcfg.
-    Definition A := Data.A.
-    Definition P := Data.P.
     Definition le := Data.le.
     Definition D := mem_cfg.D.
   End Lcfg.
 
-  Module Rd : MemoryReaderSig Lcfg.
+  Module Rd : MemoryReaderSig ctx Lcfg.
     Definition t := Mem.t.
     Definition mem (s : t) (a : nat) : Lcfg.D := Mem.mem s a.
-    Definition decode (w : Lcfg.D) : option (PreparedAgent Lcfg.A Lcfg.P) := Data.decode w.
+    Definition decode (w : Lcfg.D) : option (PreparedAgent ctx.A ctx.P) := Data.decode w.
 
     (** The pure read: read the word at [a], decode it. It changes no state. *)
-    Definition read (s : t) (a : nat) : t * option (PreparedAgent Lcfg.A Lcfg.P) :=
+    Definition read (s : t) (a : nat) : t * option (PreparedAgent ctx.A ctx.P) :=
       (s, Data.decode (Mem.mem s a)).
 
     (**************************************************************************)
@@ -925,7 +925,8 @@ Inductive free_rq_aux :=
     the loaded pair); the loader's machine state is carried externally (by the
     controller / composite machine), not here. The loaded pair is exposed
     through the [loaded_pair] window. *)
-Module MakeLoaderRequester (clk : ClockCfg) (loader_cfg : LoaderParams).
+Module MakeLoaderRequester (clk : ClockCfg) (ctx : ComputeUnitContext)
+    (loader_cfg : LoaderParams ctx).
 
   (** The auxiliary state: [NotLoaded] (before the get protocol) or [Loaded]
       (after, carrying the loaded pair). The loader's machine state is carried
@@ -1197,11 +1198,12 @@ End MakeFreeRequester.
     module alias ([:=] body), so the requester / responder functor applications
     are bound to nested modules. *)
 Module ProtoGet (clk : ClockCfg)
+    (ctx : ComputeUnitContext)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
-    (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg).
-  Module Rq := MakeLoaderRequester clk loader_cfg.
+    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig ctx loader_cfg).
+  Module Rq := MakeLoaderRequester clk ctx loader_cfg.
   Module Rp := MakeGetResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor.
 
   Inductive phase := CheckReady | Request | Wait | Done.
@@ -2844,8 +2846,8 @@ Module MakeController (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
-    (Loader : LoaderSig clk loader_cfg Rd)
+    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig ctx loader_cfg)
+    (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
     (Processor : ReductionResultProcessorSig clk proc_cfg Wr
@@ -2861,7 +2863,7 @@ Module MakeController (clk : ClockCfg)
       state + the per-transaction snapshot) and its [pstep] (which takes the
       joint state **and** the live responder state, per D2). The composite
       machine (S4) drives the active part via these [pstep]s. *)
-  Module PG := ProtoGet clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd.
+  Module PG := ProtoGet clk ctx ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd.
   Module PA := ProtoAlloc clk alloc_cfg Alloc.
   Module PS := ProtoSave clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor.
   Module PF := ProtoFree clk alloc_cfg Alloc.

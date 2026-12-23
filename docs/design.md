@@ -361,6 +361,19 @@ subtask, and at review — live in the design-principles family:
   unblocking S5d-4. User guidance (2026-12-17, verbatim): *"agent description is just
   type tag. It muat be anuogh to compute size of agent. Well, let option B for now.
   Create separated linked issue on AgentSizeSig and move forward with placeholder."*
+- **Shared label type via a context module (Option C, task #92).** The compute
+  unit's components (loader, reducer, processor, rhs-shape) all operate over the
+  same label type `A` and the same encoding `P`. Rather than each component
+  carrying its own `A`/`P` projection and the composition relying on the caller
+  to keep them consistent ("share by proof"), a single `ComputeUnitContext`
+  module carries `A` and `P` once, and each component's params module is
+  parameterized by it. The composition instantiates the context once and passes
+  it to every component, so `A`/`P` are shared **by construction** (the same
+  term), not by proof. *Why:* CLaSH-idiomatic composition (the CLaSH analysis,
+  `tasks/clash_analysis/SUMMARY.md`): "one type `A`; both components are
+  polymorphic in it; the composition instantiates both with the same `A`." This
+  is the foundation for the highly-modular, transparent architecture (task #92)
+  and makes the RhsShape `A` wiring (task #76, A7b) share `A` by construction.
 
 ## Open questions
 

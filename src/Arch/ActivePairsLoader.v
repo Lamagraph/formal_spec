@@ -59,11 +59,13 @@
  * of the [out] window.
  *
  * **Layering.** [ActivePairsLoader] sits in the **[Arch] layer**, above
- * [Agent] (for [PreparedAgent] and [EncParams]), and beside [Reducer] /
+ * [Agent] (for [PreparedAgent] and [EncParams]) and [ComputeUnitContext]
+ * (for the shared label type [A] and encoding [P]), and beside [Reducer] /
  * [Allocator] / [ActivePairsStorage]. It [Require Import]s [ClockDomain]
- * (for [ClockCfg]), [Util] (for [iter]), and [Agent] (for [PreparedAgent]
- * and [EncParams]). It is **region-agnostic** (no [Layout], no [Memory]
- * bundle) — it reasons about bare addresses and decoded agents.
+ * (for [ClockCfg]), [Util] (for [iter]), [Agent] (for [PreparedAgent] and
+ * [EncParams]), and [ComputeUnitContext] (for the shared context). It is
+ * **region-agnostic** (no [Layout], no [Memory] bundle) — it reasons about
+ * bare addresses and decoded agents.
  *
  * **The contract (three laws).** Every implementation of [LoaderSig] must
  * prove the three laws:
@@ -117,38 +119,37 @@ Require Import Stdlib.Arith.PeanoNat.
 Require Import ClockDomain.
 Require Import Util.
 Require Import Agent.
+Require Import LamaGraph.Arch.ComputeUnitContext.
 
 Open Scope nat_scope.
 
 (**************************************************************************)
 (** ** The loader configuration *)
 
-(** [LoaderParams] packages the four parameters of the loader interface:
-    the label type [A], the encoding [P], the orientation order [le], and the
-    **memory-form word type** [D] (the word type the reader's [mem] window
-    exposes and [decode] consumes — mirroring [ProcessorParams.D] /
-    [MemCfg.D]). It is a **module type** (rather than a record) because
-    [LoaderSig] is parameterized by it, and Rocq module-type parameters must
-    be module types (a module type cannot be parameterized directly by terms
-    such as [A : Type]). A concrete configuration is a module providing the
-    four parameters, e.g. [Module MyCfg : LoaderParams. Definition A := nat.
-    Definition P := .... Definition le := Nat.leb. Definition D := ....
-    End MyCfg.].
+(** [LoaderParams ctx] packages the two **local** parameters of the loader
+    interface: the orientation order [le] (on the context's label type
+    [ctx.A]) and the **memory-form word type** [D] (the word type the
+    reader's [mem] window exposes and [decode] consumes — mirroring
+    [ProcessorParams.D] / [MemCfg.D]). The label type [A] and the encoding
+    [P] come from the **shared compute-unit context** [ctx]
+    ([ComputeUnitContext], Option C, task #92) — shared by construction with
+    the other components, not carried here. It is a **module type** (rather
+    than a record) because [LoaderSig] is parameterized by it, and Rocq
+    module-type parameters must be module types (a module type cannot be
+    parameterized directly by terms such as [le : ctx.A -> ctx.A -> bool]).
+    A concrete configuration is a module providing the two parameters, e.g.
+    [Module MyCfg : LoaderParams MyCtx. Definition le := .... Definition D
+    := .... End MyCfg.].
     * [le] is a **reflexive** order (a preorder): [le a a = true], so that
       **same-type pairs are orientable in either order** — there is **no
       tie-break** (DECIDE-L4: the order among equal types is irrelevant to
       the reducer, which absorbs symmetry).
     * [D] is a **swappable parameter** (implementation-detail-free): the
       reader's contract is stated over [D] without fixing the encoding. *)
-Module Type LoaderParams.
-  (** The label type. *)
-  Parameter A : Type.
-
-  (** The encoding. *)
-  Parameter P : EncParams.
-
-  (** The orientation order on the label type (reflexive; DECIDE-L4). *)
-  Parameter le : A -> A -> bool.
+Module Type LoaderParams (ctx : ComputeUnitContext).
+  (** The orientation order on the context's label type [ctx.A] (reflexive;
+      DECIDE-L4). *)
+  Parameter le : ctx.A -> ctx.A -> bool.
 
   (** The **memory-form word type**: the word type the reader's [mem] window
       exposes and [decode] consumes (mirrors [ProcessorParams.D] /
@@ -160,7 +161,7 @@ End LoaderParams.
 (**************************************************************************)
 (** ** The memory reader seam *)
 
-(** [MemoryReaderSig cfg] is the **read contract** the memory reader must
+(** [MemoryReaderSig ctx cfg] is the **read contract** the memory reader must
     meet for the loader to consume it (DECIDE-L3): the reader's **opaque
     state** [t], the **memory window** [mem], the **swappable decode**
     function [decode], the **pure read** operation [read], and the two laws
@@ -168,7 +169,9 @@ End LoaderParams.
     (like [ActivePairsStorageSig]); its **machine** (the per-cycle
     trajectory) is a separate deferred task — this module type is the
     **seam** the loader is parameterized by, keeping the loader decoupled
-    from the not-yet-specified reader.
+    from the not-yet-specified reader. The label type [ctx.A] and the
+    encoding [ctx.P] come from the **shared compute-unit context** [ctx]
+    (Option C, task #92); [cfg] contributes the word type [cfg.D].
     * [mem s a] is the **word stored at address [a]** in the state [s] — the
       window into the opaque state [t] (the single source of truth for the
       contents).
@@ -179,7 +182,7 @@ End LoaderParams.
       [s], returning the updated state together with the result:
       * [(s', Some pa)] — success: the word at [a] decoded to [pa];
       * [(_, None)] — failure: the word at [a] did not decode to an agent. *)
-Module Type MemoryReaderSig (cfg : LoaderParams).
+Module Type MemoryReaderSig (ctx : ComputeUnitContext) (cfg : LoaderParams ctx).
   (** [t] is the reader's **opaque state** (the memory contents plus any
       in-flight read metadata the implementation owns). *)
   Parameter t : Type.
@@ -193,13 +196,13 @@ Module Type MemoryReaderSig (cfg : LoaderParams).
       [w], or [None] if [w] does not decode to an agent. It is a **swappable
       parameter** (the encoding is an implementation detail; the contract is
       encoding-agnostic). *)
-  Parameter decode : cfg.D -> option (PreparedAgent cfg.A cfg.P).
+  Parameter decode : cfg.D -> option (PreparedAgent ctx.A ctx.P).
 
   (** [read s a] **reads** the agent at address [a] from the reader state [s],
       returning the updated state together with the result:
       * [(s', Some pa)] — success: the word at [a] decoded to [pa];
       * [(_, None)] — failure: the word at [a] did not decode to an agent. *)
-  Parameter read : t -> nat -> t * option (PreparedAgent cfg.A cfg.P).
+  Parameter read : t -> nat -> t * option (PreparedAgent ctx.A ctx.P).
 
   (**************************************************************************)
   (** ** The clocked port (the per-cycle trajectory) *)
@@ -274,27 +277,30 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
 (**************************************************************************)
 (** ** The active-pairs loader interface *)
 
-(** [LoaderSig clk cfg rd] is the **abstract active-pairs loader** for the
-    clock domain [clk.dom], the configuration [cfg] (the label type [cfg.A],
-    the encoding [cfg.P], the orientation order [cfg.le]), and the memory
-    reader [rd]: one interface, swappable internals. An implementation
-    provides the **pure core** — the single pure operation [prepare] and
-    proofs of the three contract laws — and the **machine** (DECIDE-L5): the
-    opaque state [state], the operations [init] / [step], the windows [out] /
-    [rd_state] / [cycle_bound], and the proof of the [progress] law. The
-    concrete load strategy is an implementation detail — it is how an
-    implementation discharges the contract, not part of it.
+(** [LoaderSig clk ctx cfg rd] is the **abstract active-pairs loader** for
+    the clock domain [clk.dom], the shared context [ctx] (the label type
+    [ctx.A], the encoding [ctx.P]), the configuration [cfg] (the orientation
+    order [cfg.le]), and the memory reader [rd]: one interface, swappable
+    internals. An implementation provides the **pure core** — the single pure
+    operation [prepare] and proofs of the three contract laws — and the
+    **machine** (DECIDE-L5): the opaque state [state], the operations [init]
+    / [step], the windows [out] / [rd_state] / [cycle_bound], and the proof of
+    the [progress] law. The concrete load strategy is an implementation detail
+    — it is how an implementation discharges the contract, not part of it.
     * [clk : ClockCfg] is a **module-type parameter** (A4): every inhabitant
       is clock-parametrized by [clk.dom : ClockDomain]; it is the same
       [ClockDomain] threaded through the [Rtl] sequential primitives (unfold,
       reg_init, fsm_at). It is unused in the signature body — it pins the
       clock domain on the interface (every inhabitant is clock-parametrized),
       mirroring [ReducerSig] / [AllocatorSig] / [ActivePairsStorageSig].
-    * [cfg : LoaderParams] packages the label type, the encoding, the
-      orientation order (DECIDE-L4), and the memory-form word type [cfg.D].
-    * [rd : MemoryReaderSig cfg] is the **memory reader** the loader drives
-      (DECIDE-L3): the loader threads the reader's state [rd.t] through
-      [prepare] and the machine.
+    * [ctx : ComputeUnitContext] is the **shared compute-unit context**
+      (Option C, task #92): the label type [ctx.A] and the encoding [ctx.P]
+      shared by construction with the other components.
+    * [cfg : LoaderParams ctx] packages the orientation order (DECIDE-L4)
+      and the memory-form word type [cfg.D].
+    * [rd : MemoryReaderSig ctx cfg] is the **memory reader** the loader
+      drives (DECIDE-L3): the loader threads the reader's state [rd.t]
+      through [prepare] and the machine.
     * The **pure core is kept** (A1: [prepare] stays pure and time-free); the
       **machine is added** (the per-cycle trajectory, A1/A2). The machine
       state is **local** (the loading phase + in-flight data — the address
@@ -304,7 +310,8 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
       declarations (types, operations, and the law statements) are all
       [Parameter]s — an implementing module supplies the definitions and the
       proofs. *)
-Module Type LoaderSig (clk : ClockCfg) (cfg : LoaderParams) (rd : MemoryReaderSig cfg).
+Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
+    (cfg : LoaderParams ctx) (rd : MemoryReaderSig ctx cfg).
 
   (** [prepare s (a1, a2)] is the **load + orient**: it reads the two agents
       at addresses [a1] and [a2] through the reader (threading the reader
@@ -317,7 +324,7 @@ Module Type LoaderSig (clk : ClockCfg) (cfg : LoaderParams) (rd : MemoryReaderSi
       The load strategy (two-phase, pipelined, ...) is an implementation
       detail; the contract is the three laws below. *)
   Parameter prepare : rd.t -> (nat * nat)
-                   -> rd.t * option (PreparedAgent cfg.A cfg.P * PreparedAgent cfg.A cfg.P).
+                   -> rd.t * option (PreparedAgent ctx.A ctx.P * PreparedAgent ctx.A ctx.P).
 
   (**************************************************************************)
   (** ** The contract — the three laws *)
@@ -337,7 +344,7 @@ Module Type LoaderSig (clk : ClockCfg) (cfg : LoaderParams) (rd : MemoryReaderSi
       at [a2], or [pa1] the one loaded at [a2] and [pa2] the one loaded at
       [a1]. No fabrication, no loss. *)
   Parameter prepare_correct : forall (s : rd.t) (a1 a2 : nat)
-        (pa1 pa2 : PreparedAgent cfg.A cfg.P),
+        (pa1 pa2 : PreparedAgent ctx.A ctx.P),
     snd (prepare s (a1, a2)) = Some (pa1, pa2) ->
       (snd (rd.read s a1) = Some pa1 /\
          snd (rd.read (fst (rd.read s a1)) a2) = Some pa2)
@@ -352,7 +359,7 @@ Module Type LoaderSig (clk : ClockCfg) (cfg : LoaderParams) (rd : MemoryReaderSi
       is no tie-break; the order among equal types is irrelevant to the
       reducer, which absorbs symmetry. *)
   Parameter prepare_oriented : forall (s : rd.t) (a1 a2 : nat)
-        (pa1 pa2 : PreparedAgent cfg.A cfg.P),
+        (pa1 pa2 : PreparedAgent ctx.A ctx.P),
     snd (prepare s (a1, a2)) = Some (pa1, pa2)
     -> cfg.le (pa_label pa1) (pa_label pa2) = true.
 
@@ -385,7 +392,7 @@ Module Type LoaderSig (clk : ClockCfg) (cfg : LoaderParams) (rd : MemoryReaderSi
       **handled**, [None] otherwise. [PrepareRes] distinguishes "**handled**"
       (a response value) from "**not handled yet**" ([None]). (DECIDE-L5,
       mirrors the storage's [GetRes].) *)
-  Parameter out : state -> option (PrepareRes cfg.A cfg.P).
+  Parameter out : state -> option (PrepareRes ctx.A ctx.P).
 
   (** [rd_state s] is the **reader state** threaded through the loader's
       machine state [s]: the final reader state the load has reached. It is
@@ -425,10 +432,10 @@ Module Type LoaderSig (clk : ClockCfg) (cfg : LoaderParams) (rd : MemoryReaderSi
     exists k, k <= cycle_bound (init (a1, a2) rs) /\
       match prepare rs (a1, a2) with
       | (rs', Some (pa1, pa2)) =>
-          out (iter step k (init (a1, a2) rs)) = Some (PPair cfg.A cfg.P pa1 pa2) /\
+          out (iter step k (init (a1, a2) rs)) = Some (PPair ctx.A ctx.P pa1 pa2) /\
           rd_state (iter step k (init (a1, a2) rs)) = rs'
       | (rs', None) =>
-          out (iter step k (init (a1, a2) rs)) = Some (PFail cfg.A cfg.P) /\
+          out (iter step k (init (a1, a2) rs)) = Some (PFail ctx.A ctx.P) /\
           rd_state (iter step k (init (a1, a2) rs)) = rs'
       end.
 

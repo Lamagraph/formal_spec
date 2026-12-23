@@ -61,8 +61,8 @@ Module MakeLtlCu
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
     (storage : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (loader_cfg : LoaderParams) (rd : MemoryReaderSig loader_cfg)
-    (loader : LoaderSig clk loader_cfg rd)
+    (loader_cfg : LoaderParams ctx) (rd : MemoryReaderSig ctx loader_cfg)
+    (loader : LoaderSig clk ctx loader_cfg rd)
     (reducer_cfg : ReducerParams ctx) (reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams) (wr : MemoryWriterSig proc_cfg)
     (processor : ReductionResultProcessorSig clk proc_cfg wr
