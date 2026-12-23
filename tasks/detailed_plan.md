@@ -830,7 +830,7 @@ missing law flagged by the analysts; discharger `Rewrite.raw_splice_iso_compat`)
   stays faithful; no theorem statement was weakened.
 - Do NOT touch `ListNet.v` (B.3 owns it).
 
-### B.3: Assemble `ListNet.v` (the concrete instance)
+### B.3: Assemble `ListNet.v` (the concrete instance) [done] aa52fff
 
 > **DESIGN NOTE — confluence invariant restructured (2026-12-22).** B.3 hit a
 > BLOCKING finding: `splice_preserves_killing` (NetSig.v:185) is UNSOUND for
@@ -970,10 +970,12 @@ inhabited. Gate is `dune build` green.
   all 16 interface laws (7 original + 9 confluence-support) by `exact`-ing the
   concrete lemmas, with `orientation_symmetric := fun r => fst (ru_lhs r) = snd
   (ru_lhs r)`.
-- **State (2026-12-21):** interface finalized (`bfaa8af`); the concrete
-  `ListNet.v` body (the 7 original law discharges) is salvaged at
-  `/tmp/opencode/ListNet.v.body_reference` for B.3 to reuse; the 3 confluence
-  theorems are still `Admitted` in `MakeMath.v` (B.2b proves them).
+- **State (2026-12-23):** B.1–B.3 all done. The 3 confluence theorems
+  (diamond/confluence/nf_unique) are **proved** over the interface (`MakeMath.v`,
+  B.2b); the concrete `ListNet.v` instance discharges all 16 laws, including the
+  last crux `orientation_symmetric_swap` (the links subgoal, proved via the
+  σ-invariance of the splice machinery — `aa52fff`). Only B.4 (docs + quality
+  gate) remains.
 - **The admits move with their host lemma.** The 5 `Admitted.` + 13 `admit.` in
   `Rewrite.v` (the deferred #59 S4 work) are never touched; they end up in
   `Rewrite.v` (the RawSpliceIso WIP module) after A2.7. Do NOT remove or weaken
@@ -1531,3 +1533,14 @@ parallel workers — the only independent set {2,3,5} shares one file).
 `wire_link_canonical` (:338), `bound_pos_of_a1/_a2` (:1053/1068),
 `bound_port_of_pos_inj` (:3423), `mk_link_idempotent/_comm` (Net.v:483/450);
 Stdlib `Permutation_app/_trans/_map/_sym/_eq/_fequal/_cons/_nil`.
+
+**Lemma 5 sub-decomposition (as proved).** `wire_links_half_swap` (5) was
+proved via five σ-invariance helpers (all in `Splice.v`): `canon_idempotent`
+(canonical form is idempotent), `wire_link_sigma_canon` (a wire link is
+invariant up to canonical form under the half-swap), `NoDup_remove_dup_links`
+(dedup is NoDup), `remove_dup_links_permutation` (dedup is Permutation-stable),
+and `flat_map_ext_In` (pointwise `flat_map` congruence on list elements). The
+LINKS assembly (6) additionally uses `splice_links_canonical` (every
+`splice_links` link is already canonical, so the `mkNetIso` canonicalizing map
+is the identity) and bridges the goal's re-associated map `M` to
+`mk_link (fst l) (snd l)` via `map_ext` (pair-eta).

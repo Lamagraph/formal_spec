@@ -38,10 +38,18 @@ direction acyclic and pointing downward:
 src/
 ├── Basics.v            # shared imports, notations, foundational lemmas (leaf)
 ├── INet/               # the interaction-net model (abstract semantics)
-│   ├── Agent.v         #   agents and their rewrite rules
-│   ├── Net.v           #   the net data model (nets, well-formedness, interfaces)
+│   ├── Agent.v         #   interaction systems: arities and rule tables (Rule, System)
+│   ├── Net.v           #   the net data model (nets, well-formedness, interfaces, active pairs)
 │   ├── NetIso.v        #   the net isomorphism (equality up to renaming)
-│   └── Rewrite.v       #   the rewrite relation + its basic properties
+│   ├── Freshen.v       #   fresh-id minting (fresh_id, freshen_pr, port_ref_eqb)
+│   ├── Splice.v        #   endpoint rewiring + the raw splice construction
+│   ├── SpliceProps.v   #   the splice preservation laws (wf, links, pairs, labels)
+│   ├── Step.v          #   the step relation, its closure, and normal forms
+│   ├── Commutation.v   #   the commutation isomorphism witnesses (disjoint pairs)
+│   ├── Rewrite.v       #   the raw-splice isomorphism (WIP model-fix, #59 S4)
+│   ├── NetSig.v        #   the representation-independent net interface (module type)
+│   ├── MakeMath.v      #   the representation-independent math core (functor over NetSig)
+│   └── ListNet.v       #   the concrete list instance of NetSig (discharges the laws)
 ├── LambdaCalculus/     # the (a, d, e) interaction system for the untyped λ-calculus
 │   ├── Huet/           #   vendored: Huet's untyped λ-calculus (de Bruijn, confluence + unique NF)
 │   ├── Agents.v        #   the (a, d, e) agents + 6 interaction rules, a System of the INet model
@@ -107,7 +115,10 @@ subtask, and at review — live in the design-principles family:
   stated modulo it, so the hard commutation lemma is an *isomorphism to
   exhibit* (no canonicalization function). The label type `A : Type`, the arity
   function `Ar : A -> nat`, and the rule table are parameters: every theorem is
-  `forall (A : Type) (S : System A), …`.
+  `forall (A : Type) (S : System A), …`. As of #69 the math layer (trichotomy +
+  confluence) is **representation-independent**: proved over the `NetSig`
+  interface (`MakeMath.v`) and instantiated by the concrete list instance
+  (`ListNet.v`) — see the "Representation-independent math layer" decision below.
 - **Library survey (task #9).** Per "adopt, don't reinvent", no existing
   Rocq/Coq interaction-net formalization was found, so the model is built on
   **Stdlib only** (no new opam dependencies): `ReflTransCl` (`→*`),
@@ -130,6 +141,28 @@ subtask, and at review — live in the design-principles family:
   `orientation_symmetric` condition (the two splices are isomorphic) — strictly
   weaker than `distinct_lhs`, and satisfied by the λ-calculus (its `δ⊗δ` rule's
   RHS is symmetric under swapping the two interface halves).
+- **Representation-independent math layer (task #69).** The INet math is split
+  into a representation-independent core and a concrete instance. `NetSig.v` is
+  a module type carrying the structural predicates, the operations (`splice`,
+  `step`), and the LAWS (16 interface laws: 7 original + 9 confluence-support).
+  `MakeMath.v` is the math FUNCTOR over a `NetSig` instance: it proves the
+  trichotomy and the three confluence theorems (one-step diamond, confluence,
+  unique normal forms) using ONLY the `M` laws — it never references lists,
+  `Nat.eqb`, or any concrete encoding. `ListNet.v` is the concrete LIST instance
+  of `NetSig`: it assembles the split concrete modules (Net, Agent, NetIso,
+  Freshen, Splice, SpliceProps, Commutation, Step) and discharges each law by
+  `exact`-ing the concrete lemma. *Why:* the math theorems are proved once, over
+  the interface, and any future representation reuses them by instantiating
+  `MakeMath` — the proof content is decoupled from the encoding. **The three
+  confluence theorems are now PROVED** (B.2b): the one-step diamond, confluence,
+  and unique normal forms hold over the interface, with the swapped-orientation
+  subcase discharged by `orientation_symmetric_swap` (splicing a symmetric-LHS
+  rule at `(a,b)` is isomorphic to splicing at `(b,a)`), proved concretely in
+  `ListNet.v` via the σ-invariance of the splice machinery. *Functor shape:*
+  `ListNet` is a functor over a parameter module `NetParam` (packaging
+  `A : Type` + `S : System A`), because Coq modules cannot be parameterized by
+  values (`Module ListNet (A : Type) (S : System A)` is ill-formed) and cannot
+  live in a Section.
 - **Normalizable ⇒ SN is an open conjecture (task #9).** That normalizable
   nets are strongly normalizable is *not* proved. It is
   false for the general model (the λ/Ω loop needs duplication, a same-label
