@@ -11428,6 +11428,547 @@ Section Commutation.
     rewrite Hfe. simpl. reflexivity.
   Qed.
 
+  (* The [r1]-segment of the combined walk from an [r1]-wire-bound start [p]:
+     the maximal prefix following [r1] wire partners (the same step condition
+     as [t_step] for [r1]). (Mirror of [r2seg].) *)
+  Local Fixpoint r1seg (n : nat) (p : port_ref) : list port_ref :=
+    match n with
+    | 0 => nil
+    | S n' =>
+        match far_endpoint A N p with
+        | None => p :: nil
+        | Some e =>
+            if is_wire_bound_pos A Ar a b r1 e then
+              match wire_partner_of A Ar a b r1 e with
+              | None => p :: nil
+              | Some e' => p :: r1seg n' e'
+              end
+            else p :: nil
+        end
+    end.
+
+  (* Prepending [f'] to the [r1]-segment [r1seg n e1'] (a [t_chain] from [e1'])
+     yields a [t_chain] from [f'], provided [t_step f' = Some e1']. (Mirror of
+     [r2seg_tc_cons].) *)
+  Local Lemma r1seg_tc_cons (aa1 ab1 : nat) (f' e1' : port_ref) (l : list port_ref)
+      (Hstep : t_step A Ar N a b r1 aa1 ab1 f' = Some e1')
+      (Htc : t_chain A Ar N a b r1 aa1 ab1 e1' l) :
+    t_chain A Ar N a b r1 aa1 ab1 f' (f' :: l).
+  Proof.
+    inversion Htc.
+    { (* [tc_base]: [l = e1' :: nil]. *)
+      apply (tc_cons A Ar N a b r1 aa1 ab1 f' e1' nil).
+      { exact Hstep. }
+      { exact (tc_base A Ar N a b r1 aa1 ab1 e1'). } }
+    { (* [tc_cons]: [l = e1' :: b' :: tl]. *)
+      apply (tc_cons A Ar N a b r1 aa1 ab1 f' e1' (b' :: tl)).
+      { exact Hstep. }
+      { apply (tc_cons A Ar N a b r1 aa1 ab1 e1' b' tl).
+        { exact H. }
+        { exact H0. } } }
+  Qed.
+
+  (* If [bs] is [r2]-wire-bound and the walk [comb_walk n bs] is non-empty, then
+     the head of the [r2]-wire-bound filter of that walk is [bs] itself: [bs] is
+     the first element of the walk and it passes the filter. (Mirror of
+     [filter_comb_walk_head_is_start].) *)
+  Local Lemma filter_comb_walk_head_is_start_r2 (n : nat) (bs : port_ref)
+    (Hwb : is_wire_bound_pos A Ar c d r2 bs = true)
+    (Hnl : comb_walk n bs <> nil) :
+    exists h tl, filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk n bs) = h :: tl
+    /\ h = bs.
+  Proof.
+    generalize dependent bs.
+    induction n as [|n' IH].
+    { (* [n = 0]: [comb_walk 0 bs = nil], contradicting [Hnl]. *)
+      intros bs Hwb Hnl.
+      assert (Hnil : comb_walk 0 bs = nil). { cbn. reflexivity. }
+      contradiction Hnl. }
+    { (* [n = S n']: [comb_walk (S n') bs = bs :: rest]. *)
+      intros bs Hwb Hnl.
+      assert (Hdecomp : exists rest, comb_walk (S n') bs = bs :: rest).
+      { cbn.
+        destruct (far_endpoint A N bs) as [fe|].
+        { destruct (is_wire_bound_pos A Ar a b r1 fe) eqn:Hfe_r1.
+          { destruct (wire_partner_of A Ar a b r1 fe) as [fe'|].
+            { exists (comb_walk n' fe'). reflexivity. }
+            { exists nil. reflexivity. } }
+          { destruct (is_wire_bound_pos A Ar c d r2 fe) eqn:Hfe_r2.
+            { destruct (wire_partner_of A Ar c d r2 fe) as [fe'|].
+              { exists (comb_walk n' fe'). reflexivity. }
+              { exists nil. reflexivity. } }
+            { exists nil. reflexivity. } } }
+        { exists nil. reflexivity. } }
+      destruct Hdecomp as [rest Hdecomp].
+      assert (Hfilter : filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk (S n') bs)
+                   = bs :: filter (fun x => is_wire_bound_pos A Ar c d r2 x) rest).
+      { rewrite Hdecomp. cbn. rewrite Hwb. simpl. reflexivity. }
+      exists bs, (filter (fun x => is_wire_bound_pos A Ar c d r2 x) rest).
+      split.
+      { rewrite Hfilter. reflexivity. }
+      { reflexivity. } }
+  Qed.
+
+  (* If [e] is [r2]-boundary ([is_bound_port c d]), then [e] is not [r1]-boundary
+     ([is_bound_port a b]): a port sits at a single agent, and [c]/[d] are
+     distinct from [a]/[b]. (Mirror of [sc_bound_r1_not_r2bound].) *)
+  Local Lemma sc_bound_r2_not_r1bound (e : port_ref)
+      (Hbp : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = true) :
+    is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e = false.
+  Proof.
+    unfold is_bound_port.
+    destruct (bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e) as [i1|] eqn:Hbp1.
+    { (* [e] r1-bound at position [i1]. *)
+      unfold is_bound_port in Hbp.
+      destruct (bound_pos_of (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e) as [i2|] eqn:Hbp2.
+      { pose proof (bound_pos_agent (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e i1 Hbp1) as Hag1.
+        pose proof (bound_pos_agent (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e i2 Hbp2) as Hag2.
+        destruct Hag1 as [Hfa|Hfb].
+        { destruct Hag2 as [Hfc|Hfd].
+          { exfalso. apply (proj1 Hdisj). rewrite <- Hfa. exact Hfc. }
+          { exfalso. apply (proj1 (proj2 Hdisj)). rewrite <- Hfa. exact Hfd. } }
+        { destruct Hag2 as [Hfc|Hfd].
+          { exfalso. apply (proj1 (proj2 (proj2 Hdisj))). rewrite <- Hfb. exact Hfc. }
+          { exfalso. apply (proj2 (proj2 (proj2 Hdisj))). rewrite <- Hfb. exact Hfd. } } }
+      { simpl in Hbp. discriminate Hbp. } }
+    { (* [e] not r1-bound. *)
+      reflexivity. }
+  Qed.
+
+  (* Strengthened [r1seg_terminating]: the terminal far endpoint [f0] of the
+     [r1]-segment [r1seg n' f'] is [r2]-wire-bound, and its [r2]-partner is
+     [h0] (the first [r2]-wire-bound port of the combined walk [comb_walk n' f']).
+     The r1-segment is the r1-prefix of the combined walk; since the combined
+     walk reaches an r2-wb port and no r1-segment port is r2-wb, the walk must
+     switch to r2 exactly at [f0]. (Mirror of [r2seg_terminating_r1].) *)
+  Local Lemma r1seg_terminating_r2 (n' : nat) (f' : port_ref)
+      (Hf'_r1wb : is_wire_bound_pos A Ar a b r1 f' = true)
+      (h0 : port_ref) (tl0 : list port_ref)
+      (Hhead : filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk n' f') = h0 :: tl0) :
+    exists t2 f0,
+      t_chain A Ar N a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) f' (r1seg n' f')
+      /\ t_last (r1seg n' f') = Some t2
+      /\ t_step A Ar N a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) t2 = None
+      /\ far_endpoint A N t2 = Some f0
+      /\ is_wire_bound_pos A Ar c d r2 f0 = true
+      /\ wire_partner_of A Ar c d r2 f0 = Some h0.
+  Proof.
+    set (aa1 := Ar (fst (ru_lhs r1))).
+    set (ab1 := Ar (snd (ru_lhs r1))).
+    set (TC1 := fun (w : port_ref) (l : list port_ref) =>
+                 t_chain A Ar N a b r1 aa1 ab1 w l).
+    set (ST1 := fun (w : port_ref) =>
+                 t_step A Ar N a b r1 aa1 ab1 w).
+    revert f' Hf'_r1wb h0 tl0 Hhead.
+    induction n' as [|n'' IH].
+    { (* [n' = 0]: [comb_walk 0 f' = nil], filter = nil, contradicts [h0 :: tl0]. *)
+      intros f' Hf'_r1wb h0 tl0 Hhead.
+      assert (Hnil : comb_walk 0 f' = nil). { cbn. reflexivity. }
+      rewrite Hnil in Hhead. simpl in Hhead. discriminate Hhead. }
+    { (* [n' = S n''] *)
+      intros f' Hf'_r1wb h0 tl0 Hhead.
+      assert (Hf'_not_r2wb : is_wire_bound_pos A Ar c d r2 f' = false).
+      { exact (sc_f_not_r2wb f' Hf'_r1wb). }
+      destruct (far_endpoint A N f') as [e1|] eqn:Hfe.
+      { (* [far_endpoint N f' = Some e1] *)
+        destruct (is_wire_bound_pos A Ar c d r2 e1) eqn:He1_r2.
+        { (* [e1 r2-wb]: the r1-segment is just [f']; [t2 = f'], [f0 = e1]. *)
+          assert (Hseg : r1seg (S n'') f' = f' :: nil).
+          { cbn. rewrite Hfe. cbn. rewrite (sc_f_not_r1wb e1 He1_r2). cbn. reflexivity. }
+          exists f', e1.
+          split. { rewrite Hseg. exact (tc_base A Ar N a b r1 aa1 ab1 f'). }
+          split. { rewrite Hseg. simpl. reflexivity. }
+          split.
+          { (* [t_step N a b r1 f' = None]: [e1] is r2-wb, hence not r1-bound. *)
+            change (t_step A Ar N a b r1 aa1 ab1 f' = None).
+            unfold t_step. rewrite Hfe. cbn.
+            assert (He1_r2bound : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e1 = true).
+            { exact (wire_bound_implies_bound A Ar c d r2 e1 He1_r2). }
+            assert (He1_not_r1bound : is_bound_port aa1 ab1 a b e1 = false).
+            { exact (sc_bound_r2_not_r1bound e1 He1_r2bound). }
+            rewrite He1_not_r1bound. cbn. reflexivity. }
+          split. { exact Hfe. }
+          split. { exact He1_r2. }
+          (* [wire_partner_of c d r2 e1 = Some h0]. *)
+          { (* [comb_walk (S n'') f' = f' :: comb_walk n'' e1'] where [e1' = r2-partner of e1]. *)
+            destruct (wire_partner_of A Ar c d r2 e1) as [e1'|] eqn:Hwp_e1.
+            { assert (Hcw : comb_walk (S n'') f' = f' :: comb_walk n'' e1').
+              { rewrite (comb_walk_step n'' f').
+                assert (Hnext : comb_next f' = Some e1').
+                { unfold comb_next. rewrite Hfe. cbn.
+                  rewrite (sc_f_not_r1wb e1 He1_r2). cbn. rewrite He1_r2. cbn. rewrite Hwp_e1. cbn. reflexivity. }
+                rewrite Hnext. cbn. reflexivity. }
+              assert (Hfilter : filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk (S n'') f')
+                           = filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk n'' e1')).
+              { rewrite Hcw. cbn. rewrite Hf'_not_r2wb. simpl. reflexivity. }
+              rewrite Hfilter in Hhead.
+              assert (He1'_r2wb : is_wire_bound_pos A Ar c d r2 e1' = true).
+              { exact (wire_partner_preserves_wire_bound A Ar c d r2 (proj1 Hap_cd) Hc2 e1 e1' He1_r2 Hwp_e1). }
+              assert (Hwalk_nonnil : comb_walk n'' e1' <> nil).
+              { intro Hnil. rewrite Hnil in Hhead. simpl in Hhead. discriminate Hhead. }
+              pose proof (filter_comb_walk_head_is_start_r2 n'' e1' He1'_r2wb Hwalk_nonnil) as Hhead2.
+              destruct Hhead2 as [h Hhead2c].
+              destruct Hhead2c as [tl Hconj].
+              destruct Hconj as [Hh_eq Hh_bs].
+              rewrite Hh_eq in Hhead.
+              injection Hhead as Hh_h0 Hh_tl.
+              rewrite Hh_bs in Hh_h0.
+              rewrite Hh_h0. reflexivity. }
+            { (* [no r2 partner]: [comb_walk (S n'') f' = f' :: nil], filter = nil, contradiction. *)
+              assert (Hcw : comb_walk (S n'') f' = f' :: nil).
+              { rewrite (comb_walk_step n'' f').
+                assert (Hnext : comb_next f' = None).
+                { unfold comb_next. rewrite Hfe. cbn.
+                  rewrite (sc_f_not_r1wb e1 He1_r2). cbn. rewrite He1_r2. cbn. rewrite Hwp_e1. cbn. reflexivity. }
+                rewrite Hnext. cbn. reflexivity. }
+              assert (Hfilter : filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk (S n'') f') = nil).
+              { rewrite Hcw. cbn. rewrite Hf'_not_r2wb. simpl. reflexivity. }
+              rewrite Hfilter in Hhead. simpl in Hhead. discriminate Hhead. } } }
+        { (* [e1 not r2-wb] *)
+          destruct (is_wire_bound_pos A Ar a b r1 e1) eqn:He1_r1.
+          { (* [e1 r1-wb]: the r1-segment continues; [r1seg (S n'') f' = f' :: r1seg n'' e1']. *)
+            destruct (wire_partner_of A Ar a b r1 e1) as [e1'|] eqn:Hwp_e1.
+            { (* [e1' = r1-partner of e1] *)
+              assert (Hseg : r1seg (S n'') f' = f' :: r1seg n'' e1').
+              { cbn. rewrite Hfe. cbn. rewrite He1_r1. cbn. rewrite Hwp_e1. cbn. reflexivity. }
+              assert (He1'_r1wb : is_wire_bound_pos A Ar a b r1 e1' = true).
+              { exact (wire_partner_preserves_wire_bound A Ar a b r1 (proj1 Hap_ab) Hc1 e1 e1' He1_r1 Hwp_e1). }
+              assert (Hfilter : filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk (S n'') f')
+                           = filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk n'' e1')).
+              { assert (Hcw : comb_walk (S n'') f' = f' :: comb_walk n'' e1').
+                { cbn. rewrite Hfe. cbn. rewrite He1_r1. cbn. rewrite Hwp_e1. cbn. reflexivity. }
+                rewrite Hcw. cbn. rewrite Hf'_not_r2wb. simpl. reflexivity. }
+              rewrite Hfilter in Hhead.
+              pose proof (IH e1' He1'_r1wb h0 tl0 Hhead) as HIH.
+              destruct HIH as [t2 [f0 [Htc2 [Hlast2 [Hstep2 [Hfe2 [Hf0_r2wb Hf0_partner]]]]]]].
+              exists t2, f0.
+              split.
+              { (* [TC1 f' (f' :: r1seg n'' e1')] by [r1seg_tc_cons]. *)
+                rewrite Hseg.
+                assert (Hstep : t_step A Ar N a b r1 aa1 ab1 f' = Some e1').
+                { simpl. unfold t_step. rewrite Hfe. cbn.
+                  assert (He1_r1bound : is_bound_port aa1 ab1 a b e1 = true).
+                  { exact (wire_bound_implies_bound A Ar a b r1 e1 He1_r1). }
+                  rewrite He1_r1bound. cbn. rewrite Hwp_e1. cbn. reflexivity. }
+                exact (r1seg_tc_cons aa1 ab1 f' e1' (r1seg n'' e1') Hstep Htc2). }
+              split.
+              { (* [t_last (f' :: r1seg n'' e1') = Some t2] *)
+                rewrite Hseg.
+                assert (Hne : r1seg n'' e1' <> nil).
+                { intro H.
+                  rewrite H in Htc2.
+                  pose proof (t_chain_nonempty A Ar N a b r1 aa1 ab1 e1' nil Htc2) as Hnm.
+                  apply Hnm. reflexivity. }
+                assert (Hlast_cons : t_last (f' :: r1seg n'' e1') = t_last (r1seg n'' e1')).
+                { exact (t_last_cons f' (r1seg n'' e1') Hne). }
+                rewrite Hlast_cons. exact Hlast2. }
+              split. { exact Hstep2. }
+              split. { exact Hfe2. }
+              split. { exact Hf0_r2wb. }
+              exact Hf0_partner. }
+            { (* [no r1 partner]: [comb_walk (S n'') f' = f' :: nil], filter = nil, contradiction. *)
+              assert (Hcw : comb_walk (S n'') f' = f' :: nil).
+              { cbn. rewrite Hfe. cbn. rewrite He1_r1. cbn.
+                rewrite Hwp_e1. cbn. reflexivity. }
+              assert (Hfilter : filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk (S n'') f') = nil).
+              { rewrite Hcw. cbn. rewrite Hf'_not_r2wb. simpl. reflexivity. }
+              rewrite Hfilter in Hhead. simpl in Hhead. discriminate Hhead. } }
+          { (* [e1 neither r2 nor r1 wb]: [comb_walk (S n'') f' = f' :: nil], filter = nil, contradiction. *)
+            assert (Hcw : comb_walk (S n'') f' = f' :: nil).
+            { cbn. rewrite Hfe. cbn. rewrite He1_r1. cbn. rewrite He1_r2. cbn. reflexivity. }
+            assert (Hfilter : filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk (S n'') f') = nil).
+            { rewrite Hcw. cbn. rewrite Hf'_not_r2wb. simpl. reflexivity. }
+            rewrite Hfilter in Hhead. simpl in Hhead. discriminate Hhead. } } }
+      { (* [far_endpoint N f' = None]: [comb_walk (S n'') f' = f' :: nil], filter = nil, contradiction. *)
+        assert (Hcw : comb_walk (S n'') f' = f' :: nil).
+        { cbn. rewrite Hfe. cbn. reflexivity. }
+        assert (Hfilter : filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk (S n'') f') = nil).
+        { rewrite Hcw. cbn. rewrite Hf'_not_r2wb. simpl. reflexivity. }
+        rewrite Hfilter in Hhead. simpl in Hhead. discriminate Hhead. } }
+  Qed.
+
+  (* The r2-wire-bound (c/d) ports visited by the combined walk [comb_walk B p],
+     in order, form a [t_chain] from their first element on [sc_N1]. An r1
+     diversion is collapsed to the single r2 step that [sc_far_endpoint_sym] /
+     [r1_jump] perform, and [rw1e] is the identity on c/d ports, so
+     consecutive r2-wb ports are r2-successors on [sc_N1]. (Mirror of
+     [comb_walk_r1_tchain].) *)
+  Local Lemma comb_walk_r2_tchain (B : nat) :
+    forall (p : port_ref) (l : list port_ref),
+      l = filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk B p) ->
+        l = nil \/ exists h tl, l = h :: tl /\
+          t_chain A Ar sc_N1 c d r2 (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) h (h :: tl).
+  Proof.
+    set (aa2 := Ar (fst (ru_lhs r2))).
+    set (ab2 := Ar (snd (ru_lhs r2))).
+    set (TC := fun (h : port_ref) (ll : list port_ref) =>
+                t_chain A Ar sc_N1 c d r2 aa2 ab2 h ll).
+    (* [rw1e] is the identity on an [r2]-boundary port (a [c]/[d] port). *)
+    assert (Hrw_id : forall (f : port_ref),
+              is_wire_bound_pos A Ar c d r2 f = true -> rw1e f = f).
+    { intros f Hfwb.
+      destruct f as [fx fp].
+      destruct (bound_pos_of (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d (fx, fp)) as [i|] eqn:Hbp.
+      { (* [(fx,fp)] is bound: a c/d port, so its agent is neither [a] nor [b]. *)
+        assert (Hfbd : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d (fx, fp) = true).
+        { unfold is_bound_port. rewrite Hbp. simpl. reflexivity. }
+        destruct (r2bound_cd_port (fx, fp) Hfbd) as [Hfc|Hfd2].
+        { (* [fx = c] *)
+          assert (Hfx_a : fx <> a). { intro H. apply (proj1 Hdisj). exact (eq_trans (eq_sym H) Hfc). }
+          assert (Hfx_b : fx <> b). { intro H. apply (proj1 (proj2 (proj2 Hdisj))). exact (eq_trans (eq_sym H) Hfc). }
+          unfold rw1e.
+          exact (rewire_endpoint_fixed_net N a b r1 fx fp Hfx_a Hfx_b). }
+        { (* [fx = d] *)
+          assert (Hfx_a : fx <> a). { intro H. apply (proj1 (proj2 Hdisj)). exact (eq_trans (eq_sym H) Hfd2). }
+          assert (Hfx_b : fx <> b). { intro H. apply (proj2 (proj2 (proj2 Hdisj))). exact (eq_trans (eq_sym H) Hfd2). }
+          unfold rw1e.
+          exact (rewire_endpoint_fixed_net N a b r1 fx fp Hfx_a Hfx_b). } }
+      { (* [(fx,fp)] not bound: contradicts [is_wire_bound_pos = true]. *)
+        assert (Hwbf : is_wire_bound_pos A Ar c d r2 (fx, fp) = false).
+        { unfold is_wire_bound_pos. rewrite Hbp. simpl. reflexivity. }
+        rewrite Hwbf in Hfwb. discriminate Hfwb. } }
+    induction B as [|n' IH].
+    { (* [B = 0]: [comb_walk 0 p = nil], so [l = filter ... nil = nil]. *)
+      intros p l Hl.
+      left.
+      subst l. cbn. simpl. reflexivity. }
+    { (* [B = S n'] *)
+      intros p l Hl.
+      destruct (far_endpoint A N p) as [f|] eqn:Hfe.
+      { (* [far_endpoint N p = Some f] *)
+        destruct (is_wire_bound_pos A Ar c d r2 f) eqn:Hfc.
+        { (* [f] r2-wb: an r2 step. *)
+          destruct (wire_partner_of A Ar c d r2 f) as [f'|] eqn:Hwp.
+          { (* [f' = r2 partner of f]: [comb_walk (S n') p = p :: comb_walk n' f']. *)
+            assert (Hcw : comb_walk (S n') p = p :: comb_walk n' f').
+            { rewrite (comb_walk_step n' p).
+              assert (Hnext : comb_next p = Some f').
+              { unfold comb_next. rewrite Hfe. cbn.
+                rewrite (sc_f_not_r1wb f Hfc). cbn. rewrite Hfc. cbn. rewrite Hwp. cbn. reflexivity. }
+              rewrite Hnext. cbn. reflexivity. }
+            subst l. rewrite Hcw.
+            destruct (is_wire_bound_pos A Ar c d r2 p) eqn:Hpb.
+            { (* [p] r2-wb: [l = p :: filter ... (comb_walk n' f')]. *)
+              simpl. rewrite Hpb. simpl.
+              assert (HIM : filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk n' f') = nil
+                          \/ exists h tl, filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk n' f') = h :: tl
+                             /\ TC h (h :: tl)).
+              { apply (IH f' (filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk n' f'))). reflexivity. }
+              destruct HIM as [HMnil | Hex].
+              { (* [filter = nil]: [l = p :: nil]. *)
+                right. exists p, nil. split.
+                { rewrite HMnil. simpl. reflexivity. }
+                { exact (tc_base A Ar sc_N1 c d r2 aa2 ab2 p). } }
+              { (* [filter = h0 :: tl0 /\ TC h0 (h0 :: tl0)]: [l = p :: h0 :: tl0]. *)
+                destruct Hex as [h0 Hex2].
+                destruct Hex2 as [tl0 Hconj].
+                destruct Hconj as [Hhtl Htc].
+                right. exists p, (h0 :: tl0). split.
+                { rewrite Hhtl. simpl. reflexivity. }
+                { (* [TC p (p :: h0 :: tl0)] by [tc_cons]: need [t_step sc_N1 p = Some h0]. *)
+                  apply (tc_cons A Ar sc_N1 c d r2 aa2 ab2 p h0 tl0).
+                  { (* [t_step sc_N1 p = Some h0]: show [t_step sc_N1 p = Some f'] and [h0 = f']. *)
+                    (* [p] r2-wb: [fst p = c \/ fst p = d], [has_agent], [<> a], [<> b]. *)
+                    assert (Hpb_bd : is_bound_port aa2 ab2 c d p = true).
+                    { exact (wire_bound_implies_bound A Ar c d r2 p Hpb). }
+                    assert (Hpecd : fst p = c \/ fst p = d). { exact (r2bound_cd_port p Hpb_bd). }
+                    assert (Hage : has_agent A N (fst p)).
+                    { unfold has_agent.
+                      destruct Hpecd as [Hpc_|Hpd_].
+                      { rewrite Hpc_. rewrite Hol3. intro Hc. discriminate Hc. }
+                      { rewrite Hpd_. rewrite Hol4. intro Hc. discriminate Hc. } }
+                    assert (Hpa : fst p <> a).
+                    { destruct Hpecd as [Hpc_|Hpd_].
+                      { rewrite Hpc_. intro H. apply (proj1 Hdisj). exact (eq_sym H). }
+                      { rewrite Hpd_. intro H. apply (proj1 (proj2 Hdisj)). exact (eq_sym H). } }
+                    assert (Hpb2 : fst p <> b).
+                    { destruct Hpecd as [Hpc_|Hpd_].
+                      { rewrite Hpc_. intro H. apply (proj1 (proj2 (proj2 Hdisj))). exact (eq_sym H). }
+                      { rewrite Hpd_. intro H. apply (proj2 (proj2 (proj2 Hdisj))). exact (eq_sym H). } }
+                    (* [f] r2-wb, so not r1-wb (disjoint rules). *)
+                    assert (Hf_not_r1wb : is_wire_bound_pos A Ar a b r1 f = false).
+                    { exact (sc_f_not_r1wb f Hfc). }
+                    (* [far_endpoint sc_N1 p = Some f] (rw1e is identity on r2-wb f). *)
+                    assert (Hfe2 : far_endpoint A sc_N1 p = Some f).
+                    { pose proof (sc_far_endpoint_sym p Hage Hpa Hpb2) as HfeN_eq.
+                      rewrite HfeN_eq.
+                      rewrite Hfe. rewrite Hf_not_r1wb. simpl.
+                      rewrite (Hrw_id f Hfc). simpl. reflexivity. }
+                    (* [t_step sc_N1 p = Some f']. *)
+                    assert (Hstep_p : t_step A Ar sc_N1 c d r2 aa2 ab2 p = Some f').
+                    { unfold t_step.
+                      rewrite Hfe2.
+                      assert (Hf_bd : is_bound_port aa2 ab2 c d f = true).
+                      { exact (wire_bound_implies_bound A Ar c d r2 f Hfc). }
+                      rewrite Hf_bd. simpl.
+                      rewrite Hwp. simpl. reflexivity. }
+                    (* [h0 = f']: the head of [filter ... (comb_walk n' f')] is [f'],
+                       since [f'] is r2-wb and is the head of the non-nil walk. *)
+                    assert (Hh0 : h0 = f').
+                    { (* [f'] is r2-wb (partner of r2-wb [f]). *)
+                      assert (Hf'_wb : is_wire_bound_pos A Ar c d r2 f' = true).
+                      { exact (wire_partner_preserves_wire_bound A Ar c d r2 (proj1 Hap_cd) Hc2 f f' Hfc Hwp). }
+                      (* [comb_walk n' f'] is non-nil (its filter is [h0 :: tl0]). *)
+                      assert (Hwalk_nonnil : comb_walk n' f' <> nil).
+                      { intro Hnil. rewrite Hnil in Hhtl. simpl in Hhtl. discriminate Hhtl. }
+                      (* The head of the filter is [f']. *)
+                      pose proof (filter_comb_walk_head_is_start_r2 n' f' Hf'_wb Hwalk_nonnil) as Hhead.
+                      destruct Hhead as [h Hhead2].
+                      destruct Hhead2 as [tl Hconj].
+                      destruct Hconj as [Hh_eq Hh_bs].
+                      rewrite Hh_eq in Hhtl.
+                      injection Hhtl as Hh_h0 Hh_tl.
+                      rewrite Hh_bs in Hh_h0.
+                      exact (eq_sym Hh_h0). }
+                    rewrite Hh0.
+                    exact Hstep_p. }
+                  { exact Htc. } } } }
+            { (* [p] not r2-wb: [l = filter ... (comb_walk n' f')]. *)
+              simpl. rewrite Hpb. simpl.
+              apply (IH f' (filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk n' f'))).
+              reflexivity. } }
+          { (* [no r2 partner]: [comb_walk (S n') p = p :: nil]. *)
+            assert (Hcw : comb_walk (S n') p = p :: nil).
+            { rewrite (comb_walk_step n' p).
+              assert (Hnext : comb_next p = None).
+              { unfold comb_next. rewrite Hfe. cbn.
+                rewrite (sc_f_not_r1wb f Hfc). cbn. rewrite Hfc. cbn. rewrite Hwp. cbn. reflexivity. }
+              rewrite Hnext. cbn. reflexivity. }
+            subst l. rewrite Hcw.
+            destruct (is_wire_bound_pos A Ar c d r2 p) eqn:Hpb.
+            { right. exists p, nil. split.
+              { simpl. rewrite Hpb. simpl. reflexivity. }
+              { exact (tc_base A Ar sc_N1 c d r2 aa2 ab2 p). } }
+            { left.
+              simpl. rewrite Hpb. simpl. reflexivity. } } }
+        { (* [f] not r2-wb *)
+          destruct (is_wire_bound_pos A Ar a b r1 f) eqn:Hfb.
+          { (* [f] r1-wb: an r1 diversion (B1). *)
+            destruct (wire_partner_of A Ar a b r1 f) as [f'|] eqn:Hwp2.
+            { (* [f' = r1 partner of f]: [comb_walk (S n') p = p :: comb_walk n' f']. *)
+              assert (Hcw : comb_walk (S n') p = p :: comb_walk n' f').
+              { rewrite (comb_walk_step n' p).
+                assert (Hnext : comb_next p = Some f').
+                { unfold comb_next. rewrite Hfe. cbn.
+                  rewrite Hfb. cbn. rewrite Hwp2. cbn. reflexivity. }
+                rewrite Hnext. cbn. reflexivity. }
+              subst l. rewrite Hcw.
+              destruct (is_wire_bound_pos A Ar c d r2 p) eqn:Hpb.
+              { (* [p] r2-wb: [l = p :: filter ... (comb_walk n' f')]. *)
+                simpl. rewrite Hpb. simpl.
+                assert (HIM : filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk n' f') = nil
+                            \/ exists h tl, filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk n' f') = h :: tl
+                               /\ TC h (h :: tl)).
+                { apply (IH f' (filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk n' f'))). reflexivity. }
+                destruct HIM as [HMnil | Hex].
+                { (* [filter = nil]: [l = p :: nil]. *)
+                  right. exists p, nil. split.
+                  { rewrite HMnil. simpl. reflexivity. }
+                  { exact (tc_base A Ar sc_N1 c d r2 aa2 ab2 p). } }
+                { (* [filter = h0 :: tl0 /\ TC h0 (h0 :: tl0)]: [l = p :: h0 :: tl0]. *)
+                  destruct Hex as [h0 Hex2].
+                  destruct Hex2 as [tl0 Hconj].
+                  destruct Hconj as [Hhtl Htc].
+                  right. exists p, (h0 :: tl0). split.
+                  { rewrite Hhtl. simpl. reflexivity. }
+                  { (* [TC p (p :: h0 :: tl0)] by [tc_cons]: need [t_step sc_N1 p = Some h0]. *)
+                    apply (tc_cons A Ar sc_N1 c d r2 aa2 ab2 p h0 tl0).
+                    { (* [t_step sc_N1 p = Some h0]: the r1 diversion collapses to an r2 step. *)
+                      (* [p] r2-wb: [fst p = c \/ fst p = d], [has_agent], [<> a], [<> b]. *)
+                      assert (Hpb_bd : is_bound_port aa2 ab2 c d p = true).
+                      { exact (wire_bound_implies_bound A Ar c d r2 p Hpb). }
+                      assert (Hpecd : fst p = c \/ fst p = d). { exact (r2bound_cd_port p Hpb_bd). }
+                      assert (Hage : has_agent A N (fst p)).
+                      { unfold has_agent.
+                        destruct Hpecd as [Hpc_|Hpd_].
+                        { rewrite Hpc_. rewrite Hol3. intro Hc. discriminate Hc. }
+                        { rewrite Hpd_. rewrite Hol4. intro Hc. discriminate Hc. } }
+                      assert (Hpa : fst p <> a).
+                      { destruct Hpecd as [Hpc_|Hpd_].
+                        { rewrite Hpc_. intro H. apply (proj1 Hdisj). exact (eq_sym H). }
+                        { rewrite Hpd_. intro H. apply (proj1 (proj2 Hdisj)). exact (eq_sym H). } }
+                      assert (Hpb2 : fst p <> b).
+                      { destruct Hpecd as [Hpc_|Hpd_].
+                        { rewrite Hpc_. intro H. apply (proj1 (proj2 (proj2 Hdisj))). exact (eq_sym H). }
+                        { rewrite Hpd_. intro H. apply (proj2 (proj2 (proj2 Hdisj))). exact (eq_sym H). } }
+                      (* [far_endpoint sc_N1 p = r1_jump f = r1res f']. *)
+                      pose proof (sc_far_endpoint_sym p Hage Hpa Hpb2) as HfeN_eq.
+                      unfold t_step.
+                      rewrite HfeN_eq.
+                      rewrite Hfe. rewrite Hfb. simpl.
+                      unfold r1_jump. rewrite Hwp2. simpl.
+                      (* [f'] is r1-wb (r1 partner of r1-wb [f]). *)
+                      assert (Hf'_r1wb : is_wire_bound_pos A Ar a b r1 f' = true).
+                      { exact (wire_partner_preserves_wire_bound A Ar a b r1 (proj1 Hap_ab) Hc1 f f' Hfb Hwp2). }
+                      (* The r1-segment [r1seg n' f'] is a terminating r1 t_chain from [f']
+                         whose terminal far endpoint [f0] is r2-wb with r2-partner [h0]. *)
+                      pose proof (r1seg_terminating_r2 n' f' Hf'_r1wb h0 tl0 Hhtl) as Hseg_term.
+                      destruct Hseg_term as [t2 [f0 [Htc2 [Hlast2 [Hstep2 [Hfe2 [Hf0_r2wb Hf0_partner]]]]]]].
+                      (* [f0] is r2-wb, hence r2-bound and not r1-bound. *)
+                      assert (Hf0_r2bound : is_bound_port aa2 ab2 c d f0 = true).
+                      { exact (wire_bound_implies_bound A Ar c d r2 f0 Hf0_r2wb). }
+                      assert (Hf0_not_r1bound : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b f0 = false).
+                      { exact (sc_bound_r2_not_r1bound f0 Hf0_r2bound). }
+                      (* [length (r1seg n' f') <= sc_bb1]. *)
+                      pose proof (t_chain_terminating_len_bound A Ar N a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1)))
+                                 (proj1 Hap_ab) Hc1 f' (r1seg n' f') t2 Htc2 Hlast2 Hstep2 Hf'_r1wb) as Hlen2.
+                      (* [r1res f' = Some f0]. *)
+                      pose proof (t_chain_terminating_resolves_ho A Ar N a b r1 sc_bb1 f' t2 (r1seg n' f') f0
+                                 Htc2 Hlast2 Hstep2 Hfe2 Hf0_not_r1bound Hlen2) as Hr1res.
+                      unfold r1res. rewrite Hr1res. simpl.
+                      (* [f0] is r2-bound with r2-partner [h0]. *)
+                      rewrite Hf0_r2bound. simpl.
+                      exact Hf0_partner. }
+                    { exact Htc. } } } }
+              { (* [p] not r2-wb: [l = filter ... (comb_walk n' f')]. *)
+                simpl. rewrite Hpb. simpl.
+                apply (IH f' (filter (fun x => is_wire_bound_pos A Ar c d r2 x) (comb_walk n' f'))).
+                reflexivity. } }
+            { (* [no r1 partner]: [comb_walk (S n') p = p :: nil]. *)
+              assert (Hcw : comb_walk (S n') p = p :: nil).
+              { rewrite (comb_walk_step n' p).
+                assert (Hnext : comb_next p = None).
+                { unfold comb_next. rewrite Hfe. cbn.
+                  rewrite Hfb. cbn. rewrite Hwp2. cbn. reflexivity. }
+                rewrite Hnext. cbn. reflexivity. }
+              subst l. rewrite Hcw.
+              destruct (is_wire_bound_pos A Ar c d r2 p) eqn:Hpb.
+              { right. exists p, nil. split.
+                { simpl. rewrite Hpb. simpl. reflexivity. }
+                { exact (tc_base A Ar sc_N1 c d r2 aa2 ab2 p). } }
+              { left.
+                simpl. rewrite Hpb. simpl. reflexivity. } } }
+          { (* [f] not r1-wb: [comb_walk (S n') p = p :: nil]. *)
+            assert (Hcw : comb_walk (S n') p = p :: nil).
+            { rewrite (comb_walk_step n' p).
+              assert (Hnext : comb_next p = None).
+              { unfold comb_next. rewrite Hfe. cbn.
+                rewrite Hfb. cbn. rewrite Hfc. cbn. reflexivity. }
+              rewrite Hnext. cbn. reflexivity. }
+            subst l. rewrite Hcw.
+            destruct (is_wire_bound_pos A Ar c d r2 p) eqn:Hpb.
+            { right. exists p, nil. split.
+              { simpl. rewrite Hpb. simpl. reflexivity. }
+              { exact (tc_base A Ar sc_N1 c d r2 aa2 ab2 p). } }
+            { left.
+              simpl. rewrite Hpb. simpl. reflexivity. } } } }
+      { (* [far_endpoint N p = None]: [comb_walk (S n') p = p :: nil]. *)
+        assert (Hcw : comb_walk (S n') p = p :: nil).
+        { rewrite (comb_walk_step n' p).
+          assert (Hnext : comb_next p = None).
+          { unfold comb_next. rewrite Hfe. cbn. reflexivity. }
+          rewrite Hnext. cbn. reflexivity. }
+        subst l. rewrite Hcw.
+        destruct (is_wire_bound_pos A Ar c d r2 p) eqn:Hpb.
+        { (* [p] r2-wb: [l = p :: nil]. *)
+          right. exists p, nil. split.
+          { simpl. rewrite Hpb. simpl. reflexivity. }
+          { exact (tc_base A Ar sc_N1 c d r2 aa2 ab2 p). } }
+        { (* [p] not r2-wb: [l = nil]. *)
+          left.
+          simpl. rewrite Hpb. simpl. reflexivity. } } }
+  Qed.
+
   (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
      The wire-link commutation block. The intended decomposition (see the
      PROOF PLAN comment above and tasks/detailed_plan.md) splits [wl1p] into a
