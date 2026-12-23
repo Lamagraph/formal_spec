@@ -3,9 +3,9 @@
  *
  * Defines nets as graphs of agents joined by links: the [Net] record, the
  * [well_formed] predicate, free ports and the net interface, active pairs,
- * and [WfNet], the subtype of well-formed nets. The up-to-renaming
- * isomorphism [net_iso] under which every reduction result in this theory
- * is stated lives in [NetIso].
+ * the agent-id bound [max_agent_id] and its lemmas, and [WfNet], the subtype
+ * of well-formed nets. The up-to-renaming isomorphism [net_iso] under which
+ * every reduction result in this theory is stated lives in [NetIso].
  *
  * This module is the bottom of the [INet] stack in the {@ docs/design.md}
  * layout: it depends on nothing inside [INet] and is depended on by
@@ -768,6 +768,43 @@ Proof.
   exact (agent_label_lookup_Some_In A a (nt_agents N) la Hal).
 Qed.
 
+(** If [a] occurs among the ids of [l], the lookup finds some label for it. *)
+Lemma agent_label_In_map (A : Type) (a : nat) (l : list (nat * A)) :
+  In a (map fst l) -> agent_label_lookup A a l <> None.
+Proof.
+  induction l as [| (id, lbl) rest IH]; intros H.
+  - simpl in H. inversion H.
+  - simpl in H. destruct H as [H|H].
+    + subst a.
+      unfold agent_label_lookup.
+      assert (Hb : Nat.eqb id id = true) by (apply (proj2 (Nat.eqb_eq id id)); reflexivity).
+      rewrite Hb. simpl. intro Heq. discriminate Heq.
+    + destruct (Nat.eqb id a) eqn:Hb.
+      * unfold agent_label_lookup.
+        rewrite Hb. simpl. intro Heq. discriminate Heq.
+      * unfold agent_label_lookup.
+        rewrite Hb. simpl. apply IH. exact H.
+Qed.
+
+(** [has_agent] is membership of the id in the agent list. *)
+Lemma has_agent_In (A : Type) (N : Net A) (a : nat) :
+  has_agent A N a <-> In a (map fst (nt_agents N)).
+Proof.
+  unfold has_agent, agent_label.
+  split.
+  - intros H.
+    assert (Hpos : exists la, agent_label_lookup A a (nt_agents N) = Some la).
+    { destruct (agent_label_lookup A a (nt_agents N)) as [la|].
+      + exists la. reflexivity.
+      + exfalso. apply H. reflexivity. }
+    destruct Hpos as [la Hal].
+    apply (In_map fst (nt_agents N) (a, la)).
+    exact (agent_label_Some_In A N a la Hal).
+  - intros H.
+    apply agent_label_In_map.
+    exact H.
+Qed.
+
 (** The free ports of one agent are distinct: the port numbers
     [0 .. Ar alpha] are distinct, filtering preserves that, and pairing with
     [a] is injective. *)
@@ -823,6 +860,62 @@ Proof.
         split; [reflexivity | exact Hagent]. }
       apply (free_ports_of_disjoint A Ar N a a' alpha alpha' Hne pr) in Hin as Hcontra.
       exact (Hcontra Hfree').
+Qed.
+
+(**************************************************************************)
+(** ** Agent id bounds *)
+
+(** The largest agent id occurring in [N]'s agent list; [max_agent_id A N + 1]
+    is therefore an id that is not an agent of [N]. Used, e.g., to define the
+    inverse of an isomorphism map outside the agent sets ([NetIso]). *)
+Definition max_agent_id (A : Type) (N : Net A) : nat :=
+  list_max (map fst (nt_agents N)).
+
+(** Transitivity of [<=] on [nat]. *)
+Lemma nat_le_trans (a b c : nat) : a <= b -> b <= c -> a <= c.
+Proof.
+  intros H1 H2. induction H2 as [|c' Hc' IH].
+  - exact H1.
+  - apply (le_S a c'). exact IH.
+Qed.
+
+(** An element of a list is at most its [list_max]. *)
+Lemma list_max_upper_bound (l : list nat) (x : nat) :
+  In x l -> x <= list_max l.
+Proof.
+  induction l as [|h t IH]; intros Hx.
+  - simpl in Hx. inversion Hx.
+  - simpl in Hx. destruct Hx as [Hx|Hx].
+    + subst x. simpl. apply Nat.le_max_l.
+    + apply (nat_le_trans x (list_max t) (list_max (h :: t))).
+      * apply IH. exact Hx.
+      * simpl. apply Nat.le_max_r.
+Qed.
+
+(** [max_agent_id A N + 1] is not an agent id of [N]. *)
+Lemma max_agent_id_notin (A : Type) (N : Net A) :
+  ~ has_agent A N (max_agent_id A N + 1).
+Proof.
+  intros H.
+  apply (proj1 (has_agent_In A N (max_agent_id A N + 1))) in H.
+  specialize (list_max_upper_bound (map fst (nt_agents N)) (max_agent_id A N + 1) H) as Hle.
+  unfold max_agent_id in Hle.
+  exfalso. lia.
+Qed.
+
+(** Every agent id of [N] is [<= max_agent_id A N]: agent ids are elements of
+    the agent-id list, and [list_max] bounds every element of its list. This is
+    the bound that freshening ([fresh_id] in [Rewrite]) and the
+    join-isomorphism boundaries use: a freshened id must avoid every agent id
+    of [N], and the identity range of a join isomorphism must cover every agent
+    id of [N]. *)
+Lemma agent_id_le_max_agent_id (A : Type) (N : Net A) (a : nat) :
+  has_agent A N a -> a <= max_agent_id A N.
+Proof.
+  intros Ha.
+  apply (proj1 (has_agent_In A N a)) in Ha.
+  unfold max_agent_id.
+  apply (list_max_upper_bound (map fst (nt_agents N)) a Ha).
 Qed.
 
 (**************************************************************************)

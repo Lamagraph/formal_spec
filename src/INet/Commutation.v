@@ -5,9 +5,9 @@
  * One concern: the law that two disjoint active pairs may fire in either
  * order, together with the explicit isomorphism witnessing it. This module
  * develops the commutation machinery — the signed translation [shift], the
- * witnessing renaming [comm_map], the one-step commutation [step_commuting],
- * and the [comb_resolve]/[raw_splice_iso_compat] support — the law that the
- * representation-independent signature [NetSig] will abstract.
+ * witnessing renaming [comm_map], the one-step commutation witness
+ * [step_commuting], and the combined-resolution helper [comb_resolve] — the
+ * law that the representation-independent signature [NetSig] will abstract.
  *
  * This module sits in the middle of the [INet] stack in the
  * {@ docs/design.md} layout: it depends on [Step] (and through it on

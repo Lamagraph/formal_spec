@@ -6,7 +6,7 @@
  * ([raw_splice_link_kept]), and the preservation of active pairs, labels,
  * and agents ([raw_splice_pres_pair], [raw_splice_pres_label],
  * [raw_splice_pres_agent]) — together with the step-level form
- * ([step_preserves_pair]) and the list helper [filter_lookup_kept].
+ * ([step_preserves_pair]).
  *
  * These are the concrete proofs of the splice-preservation laws that the
  * [NetSig] interface will require (task #69, B.1).
@@ -1132,7 +1132,7 @@ Qed.
 
 (* Helper: filtering a list by a predicate that keeps every occurrence of
    [p] does not change the lookup of [p]. Used by [raw_splice_pres_label]. *)
-Lemma filter_lookup_kept (A : Type) (p : nat) (l : list (nat * A)) (P : (nat * A) -> bool)
+Local Lemma filter_lookup_kept (A : Type) (p : nat) (l : list (nat * A)) (P : (nat * A) -> bool)
       (Hkeep : forall la, P (p, la) = true) :
   agent_label_lookup A p (filter P l) = agent_label_lookup A p l.
 Proof.

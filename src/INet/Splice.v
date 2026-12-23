@@ -746,8 +746,6 @@ Proof.
     try reflexivity
   ).
 Qed.
-(**************************************************************************)
-(** ** The main port is used only by the main link *)
 
 (** In a well-formed net with active pair ([a1], [a2]), the only link ending at
     a main port of the pair — [(a1, 0)] or [(a2, 0)] — is the main–main link.
