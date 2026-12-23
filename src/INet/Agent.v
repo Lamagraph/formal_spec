@@ -91,33 +91,41 @@ Arguments mkRule {A} _ _ _.
 (**************************************************************************)
 (** ** Interface validity: [conn_valid] *)
 
+(** The boundary positions carried by a single [connection] (the per-connection
+    segment that [bound_flat] flattens). *)
+Definition bound_seg (A : Type) (c : connection A) : list nat :=
+  match c with
+  | (e1, e2) =>
+      match e1, e2 with
+      | EpBound i1, EpBound i2 => i1 :: i2 :: nil
+      | EpBound i1, EpAgent _ => i1 :: nil
+      | EpAgent _, EpBound i2 => i2 :: nil
+      | _, _ => nil
+      end
+  end.
+
 (** The flattened list of all [EpBound] endpoints in [conn], in connection
     order (a wire contributes its two boundary positions, a hand-off its one). *)
 Definition bound_flat (A : Type) (conn : list (connection A)) : list nat :=
-  flat_map (fun c =>
-    match c with
-    | (e1, e2) =>
-        match e1, e2 with
-        | EpBound i, EpBound j => i :: j :: nil
-        | EpBound i, EpAgent _ => i :: nil
-        | EpAgent _, EpBound j => j :: nil
-        | _, _ => nil
-        end
-    end) conn.
+  flat_map (bound_seg A) conn.
+
+(** The agent ports carried by a single [connection] (0, 1, or 2): the
+    per-connection segment that [agent_flat] flattens. *)
+Definition agent_ports_of (A : Type) (c : connection A) : list port_ref :=
+  match c with
+  | (e1, e2) =>
+      match e1, e2 with
+      | EpAgent p, EpAgent q => p :: q :: nil
+      | EpAgent p, EpBound _ => p :: nil
+      | EpBound _, EpAgent q => q :: nil
+      | _, _ => nil
+      end
+  end.
 
 (** The flattened list of all [EpAgent] endpoints in [conn], in connection
     order (a hand-off contributes its one RHS port). *)
 Definition agent_flat (A : Type) (conn : list (connection A)) : list port_ref :=
-  flat_map (fun c =>
-    match c with
-    | (e1, e2) =>
-        match e1, e2 with
-        | EpAgent p, EpAgent q => p :: q :: nil
-        | EpAgent p, EpBound _ => p :: nil
-        | EpBound _, EpAgent q => q :: nil
-        | _, _ => nil
-        end
-    end) conn.
+  flat_map (agent_ports_of A) conn.
 
 (** [conn_valid A Ar lhs rhs conn] holds when the connection list [conn] is a
     valid **unified interface** for the rule with LHS [lhs] and RHS [rhs]:

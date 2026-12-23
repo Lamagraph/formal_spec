@@ -268,19 +268,6 @@ Qed.
 (**************************************************************************)
 (** ** Hand-off port uniqueness *)
 
-(** The agent ports carried by a single [connection] (0, 1, or 2): the
-    per-connection segment that [agent_flat] flattens. *)
-Definition agent_ports_of (A : Type) (c : connection A) : list port_ref :=
-  match c with
-  | (e1, e2) =>
-      match e1, e2 with
-      | EpAgent p, EpAgent q => p :: q :: nil
-      | EpAgent p, EpBound _ => p :: nil
-      | EpBound _, EpAgent q => q :: nil
-      | _, _ => nil
-      end
-  end.
-
 (** [agent_flat] is the flattening of [agent_ports_of] over the connections. *)
 Lemma agent_flat_unfold (A : Type) (conn : list (connection A)) :
   agent_flat A conn = flat_map (agent_ports_of A) conn.

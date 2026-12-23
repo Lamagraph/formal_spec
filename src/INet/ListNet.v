@@ -154,7 +154,7 @@ Module ListNet (P : NetParam) : NetSig.
       ([well_formed (ru_rhs r)], [conn_valid ...], the two [agent_label]
       equalities, the [sys_rules] lookup) to supply the concrete lemma's
       premises; [ru_lhs r] is destructed to witness [ru_lhs r = (alpha, beta)].
-      Discharged by [LamaGraph.INet.SpliceProps.raw_splice_wf]. *)
+      Discharged by [LamaGraph.INet.SpliceWf.raw_splice_wf]. *)
   Lemma splice_wf :
     forall (N : Net) (a b : id) (r : Rule)
       (Hwf : well_formed N)
@@ -164,7 +164,7 @@ Module ListNet (P : NetParam) : NetSig.
   Proof.
     intros N a b r Hwf Hap Hf.
     destruct Hf as [Hrhs [Hconn [Hol_a [Hol_b Hsys]]]].
-    refine (LamaGraph.INet.SpliceProps.raw_splice_wf P.A Ar N a b r
+    refine (LamaGraph.INet.SpliceWf.raw_splice_wf P.A Ar N a b r
            (fst (ru_lhs r)) (snd (ru_lhs r)) Hol_a Hol_b _ Hwf Hap Hrhs Hconn).
     destruct (ru_lhs r). reflexivity.
   Qed.

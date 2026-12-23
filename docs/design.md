@@ -54,7 +54,8 @@ src/
 │   ├── ResolveWalk.v      # the t_chain resolution-walk machinery
 │   ├── HalfSwap.v        #   the orientation-symmetry / half-swap invariance lemmas
 │   ├── Splice.v          #   facade re-exporting the split splice modules
-│   ├── SpliceProps.v     #   the splice preservation laws (wf, links, pairs, labels)
+│   ├── SpliceWf.v        #   the well_formed preservation for raw_splice
+│   ├── SpliceProps.v     #   the splice preservation laws (links, pairs, labels)
 │   ├── Step.v          #   the step relation, its closure, and normal forms
 │   ├── Commutation.v   #   the commutation isomorphism witnesses (disjoint pairs)
 │   ├── Rewrite.v       #   the raw-splice isomorphism (WIP model-fix, #59 S4)

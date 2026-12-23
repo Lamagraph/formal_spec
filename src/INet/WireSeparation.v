@@ -139,35 +139,10 @@ Proof.
         discriminate Hb2.
 Qed.
 
-(** The boundary positions carried by a single [connection] (the per-connection
-    segment that [bound_flat] flattens). *)
-Definition bound_seg (A : Type) (c : connection A) : list nat :=
-  match c with
-  | (e1, e2) =>
-      match e1, e2 with
-      | EpBound i1, EpBound i2 => i1 :: i2 :: nil
-      | EpBound i1, EpAgent _ => i1 :: nil
-      | EpAgent _, EpBound i2 => i2 :: nil
-      | _, _ => nil
-      end
-  end.
-
 (** [bound_flat] is the flattening of [bound_seg] over the connection list. *)
 Lemma bound_flat_unfold_seg (A : Type) (conn : list (connection A)) :
   bound_flat A conn = flat_map (bound_seg A) conn.
 Proof.
-  unfold bound_flat.
-  change (flat_map (fun c : connection A =>
-    match c with
-    | (e1, e2) =>
-        match e1, e2 with
-        | EpBound i1, EpBound i2 => i1 :: i2 :: nil
-        | EpBound i1, EpAgent _ => i1 :: nil
-        | EpAgent _, EpBound i2 => i2 :: nil
-        | _, _ => nil
-        end
-    end) conn
-    = flat_map (bound_seg A) conn).
   reflexivity.
 Qed.
 

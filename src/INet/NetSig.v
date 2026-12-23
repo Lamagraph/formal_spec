@@ -33,7 +33,7 @@
  * - [is_active_pair_sym]  <- LamaGraph.INet.Step.is_active_pair_sym
  * - [step_pres_wf]        <- LamaGraph.INet.Step.step_pres_wf
  * - [splice_pres_pair]    <- LamaGraph.INet.SpliceProps.raw_splice_pres_pair
- * - [splice_wf]           <- LamaGraph.INet.SpliceProps.raw_splice_wf
+ * - [splice_wf]           <- LamaGraph.INet.SpliceWf.raw_splice_wf
  *                           (uses [fires])
  * - [step_commuting]      <- LamaGraph.INet.Commutation.step_commuting
  *                           (uses [fires])
@@ -154,7 +154,7 @@ Module Type NetSig.
   (* Splicing a rule that [fires] at ([a], [b]) on a well-formed net yields a
      well-formed net. Uses [fires] (which bundles the concrete rule-structure
      and orientation premises). Lifted from
-     LamaGraph.INet.SpliceProps.raw_splice_wf. *)
+     LamaGraph.INet.SpliceWf.raw_splice_wf. *)
   Axiom splice_wf :
     forall (N : Net) (a b : id) (r : Rule)
       (Hwf : well_formed N)

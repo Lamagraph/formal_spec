@@ -56,6 +56,15 @@ Section RawSpliceIso.
             (Ha : has_agent A Y a) (Hb : has_agent A Y b)
             (HwfY : well_formed A Ar Y).
 
+  (**************************************************************************)
+  (* CLUSTER 1/2 — AGENT: the witnessing renaming [rs_map] (=[ni_map H] on the
+     surviving agents, =[shift] from base [M] to [Mx] on the freshened RHS
+     block), the spliced nets [rsY]/[rsX], and the agent-block lemmas — the
+     [ni_agents] permutation ([rs_ni_agents]) and the [ni_inj] injectivity
+     ([rs_ni_inj]) — culminating in the agent-side isomorphism.
+     Self-contained: uses only the preamble. Used by the LINK cluster. *)
+  (**************************************************************************)
+
   (* The base maxima range over the agent ids: the [ni_map H] branch of
      [rs_map] must cover every agent id of [Y], and the freshened RHS block
      sits strictly above [max_agent_id Y]. *)
@@ -445,9 +454,14 @@ Section RawSpliceIso.
       reflexivity.
   Qed.
 
-  (* ========================================================================== *)
-  (* Link-level machinery for the [ni_links] field.                             *)
-  (* ========================================================================== *)
+  (**************************************************************************)
+  (* CLUSTER 2/2 — LINK: the link-level machinery for the [ni_links] field —
+     the rewire maps ([rwYe]/[rwXe]), the endpoint/link renamings ([H_ep]/
+     [G_link]/[H_link]), the endpoint- and wire-partner characterizations,
+     the link-block decompositions, and the wire-resolution lemmas —
+     culminating in [rs_ni_links] and the final [raw_splice_iso_compat].
+     Uses the AGENT cluster. *)
+  (**************************************************************************)
 
   (* Rewiring one endpoint of a kept link of [Y] (resp. [X]) by the splice at
      [a, b] (resp. at the images [ma, mb]). *)
