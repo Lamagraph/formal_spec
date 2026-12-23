@@ -46,6 +46,9 @@ src/
 │   ├── WireResolve.v   #   wire-endpoint resolution + link dedup (splice core, stage 2)
 │   ├── Rewire.v        #   endpoint rewiring (splice core, stage 3)
 │   ├── RawSplice.v     #   the raw_splice construction (splice core, stage 4)
+│   ├── SpliceLookup.v  #   lookup/label/main-port/rewire-characterization facts
+│   ├── RewireValid.v   #   connection-lookup + hand-off-port-uniqueness + rewire-validity
+│   ├── RewireInj.v     #   distinct-links / rewire-injectivity facts
 │   ├── Splice.v        #   the splice property sections (walk machinery + joint lemmas)
 │   ├── SpliceProps.v   #   the splice preservation laws (wf, links, pairs, labels)
 │   ├── Step.v          #   the step relation, its closure, and normal forms
