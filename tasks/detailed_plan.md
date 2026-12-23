@@ -76,8 +76,9 @@ and `Commutation.v` (≈11,184 lines) — are hard to navigate and maintain.
 | S5  | Split Splice.v lookup / validity / injectivity | 2 | S4 |
 | S6  | Split Splice.v wire props / separation / resolve-walk | 2 | S5 |
 | S7  | Split Splice.v half-swap + consolidate half-swap defs | 2 | S6 |
-| S8  | Split Commutation.v (Shift, CommAgents, CommLinks, CommCrux, CommResolve, CommAssemble) | 2 | S7 |
-| S9  | Split Rewrite.v + SpliceProps.v + consolidate per-connection duality | 2 | S8 |
+| S8a | In-file reorg of Commutation.v — make the 5 clusters portable (stage 1) | 2 | S7 |
+| S8b | Split Commutation.v into Shift/CommAgents/CommLinks/CommCrux/CommResolve/CommAssemble (stage 2) | 2 | S8a |
+| S9  | Split Rewrite.v + SpliceProps.v + consolidate per-connection duality | 2 | S8b |
 | S10 | Design spike: enriched `NetSig` (Block type + params + basic axioms) | 3 | S9 |
 | S11 | Derive `step_commuting` in `MakeMath` (3-block permutation) | 3 | S10 |
 | S12 | Derive `splice_pres_fires` + `step_iso_compat_l` in `MakeMath` | 3 | S11 |
@@ -160,7 +161,7 @@ in Splice.v (:718 / :750).
 
 ---
 
-### S4: Split Splice.v core (Boundary, WireResolve, Rewire, RawSplice)
+### S4: Split Splice.v core (Boundary, WireResolve, Rewire, RawSplice) [done] 6f62103
 
 **Code:** New files `src/INet/Boundary.v` (Splice.v :44–189: `bound_pos_of`,
 `conn_of_bound`, `handoff_port`, `wire_positions`, `far_endpoint`,
@@ -185,7 +186,7 @@ the splice pipeline.
   single theory, so no dune change needed; build order is by `Require`).
 - `dune build` green; no lemma/definition renamed.
 
-### S5: Split Splice.v lookup / validity / injectivity
+### S5: Split Splice.v lookup / validity / injectivity [done] 1bba204
 
 **Code:** New files `src/INet/SpliceLookup.v` (:515–945: lookup/label/
 main-port/rewire-characterization lemmas), `src/INet/RewireValid.v`
@@ -201,7 +202,7 @@ distinct-links/shared-port lemmas incl. `rewire_endpoint_inj` :1832,
 Depends: SpliceLookup ← RawSplice, Rewire, Net, NetIso; RewireValid ←
 SpliceLookup, Rewire; RewireInj ← RewireValid.
 
-### S6: Split Splice.v wire props / separation / resolve-walk
+### S6: Split Splice.v wire props / separation / resolve-walk [done] b39cfa9
 
 **Code:** New files `src/INet/WireResolveProps.v` (:3271–4426: wire-component
 facts + reverse-resolution-chain lemmas), `src/INet/WireSeparation.v`
@@ -216,7 +217,7 @@ wire-partner congruence builds on.
 **Spec:** As S4. Depends: WireResolveProps ← WireResolve, RewireValid;
 WireSeparation ← WireResolveProps; ResolveWalk ← WireSeparation, WireResolve.
 
-### S7: Split Splice.v half-swap + consolidate half-swap defs
+### S7: Split Splice.v half-swap + consolidate half-swap defs [done] 7bf03cd
 
 **Code:** New file `src/INet/HalfSwap.v` (:9309–10940: all
 half-swap/orientation-symmetry lemmas supporting
@@ -233,29 +234,65 @@ Agent.v — pick the former (defs + theory together in HalfSwap.v).
 **Spec:** As S4. Update `Agent.v` (remove the moved defs) and every file that
 `Require`s them (they now come via HalfSwap.v). `dune build` green.
 
-### S8: Split Commutation.v (6 files)
+### S8a: In-file reorganization of Commutation.v (Stage 1 — make clusters portable)
 
-**Code:** New files: `src/INet/Shift.v` (:44–139: `shift`, `comm_map`,
-`fresh_id_above_all`, `splice_keep_keeps_fresh`), `src/INet/CommAgents.v`
-(:140–941: setup + agent block decomposition + agent mapping + map
-injectivity, `sc_ni_agents` :526, `sc_ni_inj` :868), `src/INet/CommLinks.v`
-(:942–3191: link setup + rewire preservation ~90 lemmas + `sc_links_N1/N2/
-N12/N21`), `src/INet/CommCrux.v` (:3192–4017: `crux_conn_handoff` :3293,
-`crux_ep` :3360, `sc_crux` :3997), `src/INet/CommResolve.v` (:4018–9868:
-`comb_resolve`/`comb_walk`/`sc_walk` machinery + `sc_far_endpoint` :5006 +
-`sc_wl_char` :9041), `src/INet/CommAssemble.v` (:9869–11184: `canon_*` lemmas,
-`sc_far_endpoint_sym` :10000, `bridge_ep` :10952, `sc_wl_block` :11125,
-`sc_ni_links` :11153, `step_commuting` :11181).
-**Tests:** none — pure reorganization. Verify the build.
+**Goal:** Reorganize `src/INet/Commutation.v` *in-file* so the code is logically
+grouped into the five clusters and **prepared for splitting** — i.e. each
+cluster is *portable* (can be moved to its own file without breaking the
+cross-cluster lemma calls). Done in several build-checked steps (per user
+guidance). NO file moves yet.
+
+**The portability problem (why this stage exists):** the `Section Commutation`
+preamble declares its context variables *parenthesized* (explicit section
+arguments) plus propositional hypotheses. A lemma closed into another file's
+Section must have those arguments supplied at every cross-file call site (or the
+propositional ones become dangling metas). So the clusters must be made portable
+*before* the file split.
+
+**Steps (each build-checked; the exact portability mechanism — Modules vs.
+explicit-parameter re-statement — is chosen during execution and recorded in the
+commit body):**
+1. **Group into clusters.** Reorder/delineate the lemmas into the five clusters
+   (Agent 204–941, Link 942–3191, Crux 3192–4017, Resolve 4018–9868, Assemble
+   9869–11184) with clear top-level banners. Pure reordering + comments.
+2. **Make each cluster portable.** Adjust signatures / group into Modules so a
+   cluster's lemmas carry their context explicitly (the derived definitions
+   `sc_N1`/`sc_N2`/… are recomputed inside each cluster). Cross-cluster calls
+   supply the context. Proof *bodies* are unchanged (names are preserved); only
+   signatures and call sites are adjusted.
+3. **Verify portability.** Confirm each cluster is self-contained (its only
+   external dependencies are the earlier clusters' *public* lemmas, called with
+   the context supplied).
+
+**Tests:** none — reorganization. Gate: `dune build` green after every step.
+**Docs:** cluster banners; a header note that the file is staged for the S8b
+split.
+
+**Spec:** `dune build` green; the five clusters are delineated and portable; no
+proof-content (logical) changes. One commit: `refactor(91-S8a): reorganize
+Commutation.v into portable clusters (stage 1)`.
+
+### S8b: Split Commutation.v into files (Stage 2)
+
+**Goal:** Move each portable cluster (from S8a) into its own file. New files:
+`src/INet/Shift.v` (top-level pre-Section: `shift`, `comm_map`,
+`fresh_id_above_all`, `splice_keep_keeps_fresh`), `src/INet/CommAgents.v`,
+`src/INet/CommLinks.v`, `src/INet/CommCrux.v`, `src/INet/CommResolve.v`,
+`src/INet/CommAssemble.v`. `Commutation.v` becomes a facade (header +
+`Require`/`Export` of the six), keeping `LamaGraph.INet.Commutation.step_commuting`
+resolving for `ListNet.v`.
+
+**Tests:** none — pure reorganization. Gate: `dune build` green after each file.
 **Docs:** rocqdoc header per file; `CommAssemble.v` header notes it is the
 concrete discharge of `NetSig.step_commuting` (modulo `sc_wl_block` until S15).
+Update `docs/design.md` INet layout tree.
 
-**Spec:** As S4. The `Section Commutation` (one giant section) is split across
-the files; each file opens its own section with the shared variables/hypotheses
-(re-declared or imported). Depends: Shift ← Freshen, RawSplice, Agent;
+**Spec:** As S4 (cut ranges, add Requires, facade Exports, qualified-ref check
+`Commutation\.<moved-name>\b`). Depends: Shift ← Freshen, RawSplice, Agent;
 CommAgents ← Shift, RawSplice, SpliceProps, NetIso; CommLinks ← CommAgents,
 Rewire, WireResolve; CommCrux ← CommLinks; CommResolve ← CommCrux, ResolveWalk,
-WireResolve; CommAssemble ← CommResolve, CommAgents, WireResolve.
+WireResolve; CommAssemble ← CommResolve, CommAgents, WireResolve. One commit:
+`refactor(91-S8b): split Commutation.v into Shift/CommAgents/CommLinks/CommCrux/CommResolve/CommAssemble (stage 2)`.
 
 ### S9: Split Rewrite.v + SpliceProps.v + consolidate per-connection duality
 
@@ -446,3 +483,30 @@ Option B elevates to an interface axiom and Phase 4 proves concretely.
 congruence), `sc_wl_char` (dead, superseded strategy — remove in S15),
 `sc_far_endpoint_sym` (check usage — remove if dead in S15), the `cwl_comb`
 block (dead — remove in S15).
+
+### S8 two-staged split (user guidance, 2026-12-23)
+
+> [USER GUIDANCE]: "Try two staged splitting. First stage: in-file code
+> reorganization. Reorganize code such that it will bw logically grouped and
+> prepared for splitting into several parts. It may be done in several steps:
+> code moving and isgnatures ajuxtment, grouping into sections/modules. Each
+> time you can check that hothing broken. Second stage: splitting into files."
+
+**Why the one-shot 6-file split failed (root cause):** `Commutation.v` is one
+giant `Section Commutation` whose preamble declares the context variables
+*parenthesized* — `Variable (A : Type) (Ar : A -> nat) (N : Net A) (a b c d :
+nat) (r1 r2 : Rule A).` — so they are **explicit** section arguments (this is
+by design: `ListNet.v` supplies all of them explicitly when it calls
+`step_commuting`). Within the single Section that is fine (the variables are in
+scope by name). But once a lemma is closed into a *separate* file's Section,
+its explicit section arguments must be **supplied at every cross-file call
+site**; making them implicit instead leaves the *propositional* hypotheses
+(`Hwf`, `Hap_ab`, …) as dangling metavariables. Hence a byte-identical split is
+impossible — the split requires signature/call-site adjustment, which is exactly
+what the two-staged approach schedules: do the adjustment **in-file** (where the
+section scope is intact and every step is build-checkable), *then* split.
+
+**The five logical clusters** (already in order in the file): Agent (204–941),
+Link (942–3191), Crux (3192–4017), Resolve (4018–9868), Assemble (9869–11184).
+Dependency DAG: Agent ← Link ← Crux ← Resolve ← Assemble (each later cluster
+uses earlier clusters' lemmas).
