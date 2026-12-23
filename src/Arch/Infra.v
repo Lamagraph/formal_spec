@@ -24,6 +24,7 @@ Require Import Allocator.
 Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
 Require Import Reducer.
+Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
@@ -39,13 +40,14 @@ Open Scope bool_scope.
 
  Module MakeInfra
      (clk : ClockCfg)
+     (ctx : ComputeUnitContext)
      (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
      (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
      (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
      (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
      (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
      (Loader : LoaderSig clk loader_cfg Rd)
-     (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
+     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
      (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
      (Processor : ReductionResultProcessorSig clk proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
@@ -62,7 +64,7 @@ Open Scope bool_scope.
        It is factored into [Core] so the per-phase [unit_progress]
        modules can share it without duplication; the local aliases below keep
        the phase lemmas' references unchanged. *)
-   Module Core := Core.MakeCore clk alloc_cfg Alloc ap_alloc_cfg ApAlloc
+   Module Core := Core.MakeCore clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
      agent_size agent_tag.
@@ -76,7 +78,7 @@ Open Scope bool_scope.
    Definition has_reducible_pair (s : t) : Prop := Core.has_reducible_pair s.
    Definition completed_reduction (s s' : t) : Prop := Core.completed_reduction s s'.
    Definition global_cycle_bound (s : t) : nat := Core.global_cycle_bound s.
-   Definition rep_inv (s : t) (N : Net reducer_cfg.A) : Prop := Core.rep_inv s N.
+   Definition rep_inv (s : t) (N : Net ctx.A) : Prop := Core.rep_inv s N.
    Definition well_configured (s : t) : Prop := Core.well_configured s.
 
 
@@ -5007,8 +5009,8 @@ Open Scope bool_scope.
        hypothesis directly. (When [rep_inv] is refined to include the
        allocator/storage consistency conditions, this proof will require
        showing that those conditions are preserved by [step].) *)
-   Lemma inv_preservation (s : t) (N : Net reducer_cfg.A) :
-     rep_inv s N -> exists (N' : Net reducer_cfg.A), rep_inv (step s) N'.
+   Lemma inv_preservation (s : t) (N : Net ctx.A) :
+     rep_inv s N -> exists (N' : Net ctx.A), rep_inv (step s) N'.
    Proof.
      intros Href. exists N. exact Href.
    Qed.

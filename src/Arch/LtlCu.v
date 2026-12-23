@@ -42,6 +42,7 @@ Require Import Allocator.
 Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
 Require Import Reducer.
+Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
@@ -55,13 +56,14 @@ Open Scope nat_scope.
 
 Module MakeLtlCu
     (clk : ClockCfg)
+    (ctx : ComputeUnitContext)
     (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
     (storage : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
     (loader_cfg : LoaderParams) (rd : MemoryReaderSig loader_cfg)
     (loader : LoaderSig clk loader_cfg rd)
-    (reducer_cfg : ReducerParams) (reducer : ReducerSig clk reducer_cfg)
+    (reducer_cfg : ReducerParams ctx) (reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams) (wr : MemoryWriterSig proc_cfg)
     (processor : ReductionResultProcessorSig clk proc_cfg wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem storage)
@@ -71,7 +73,7 @@ Module MakeLtlCu
   (** [CU] is the composite machine (the [MakeComputeUnit] instantiation): its
       opaque state [t], per-cycle [step], the auxiliary predicates, and the two
       temporal laws ([unit_progress], [Inf.inv_preservation]). *)
-  Module CU := MakeComputeUnit clk alloc_cfg Alloc ap_alloc_cfg ApAlloc
+  Module CU := MakeComputeUnit clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem storage loader_cfg rd loader reducer_cfg reducer
     proc_cfg wr processor agent_size agent_tag.
 
@@ -121,9 +123,9 @@ Module MakeLtlCu
       well-formedness-only [rep_inv] the proof is degenerate — [rep_inv] ignores
       its state argument — but the structure (induction + [inv_preservation] +
       [tr_S]) is exactly what the refined [rep_inv] will need.) *)
-  Lemma ltl_inv_preservation (s : CU.t) (N0 : Net reducer_cfg.A) :
+  Lemma ltl_inv_preservation (s : CU.t) (N0 : Net ctx.A) :
     CU.rep_inv s N0 ->
-    Always (fun k => exists (N : Net reducer_cfg.A), CU.rep_inv (tr s k) N).
+    Always (fun k => exists (N : Net ctx.A), CU.rep_inv (tr s k) N).
   Proof.
     intro Hrep.
     ltl_auto.

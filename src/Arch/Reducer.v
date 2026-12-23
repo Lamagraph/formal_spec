@@ -91,7 +91,8 @@
  *
  * **Layering.** [Reducer] sits in [Arch] (the concrete layer). It depends on
  * [LamaGraph.INet.Net], [LamaGraph.INet.Agent], [LamaGraph.Arch.Agent],
- * [LamaGraph.Arch.ClockDomain], and [LamaGraph.Arch.Util]. This is the
+ * [LamaGraph.Arch.ClockDomain], [LamaGraph.Arch.ComputeUnitContext], and
+ * [LamaGraph.Arch.Util]. This is the
  * correct dependency direction (Arch → INet; Arch → Arch). Unlike the
  * allocator, it is **not** Stdlib-only.
  *
@@ -150,6 +151,7 @@ Require Import Stdlib.Lists.List.
 Require Import ClockDomain.
 Require Import Util.
 Require Import Agent.
+Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.Net.
 
@@ -199,30 +201,30 @@ Arguments mkReductionResult {A P} _ _.
 (**************************************************************************)
 (** ** The reducer configuration and interface *)
 
-(** [ReducerParams] packages the three parameters of the reducer interface:
-    the label type [A], the interaction system [S], and the encoding [P]. It is
-    a **module type** (rather than a record) because [ReducerSig] is
-    parameterized by it, and Rocq module-type parameters must be module types
-    (a module type cannot be parameterized directly by terms such as
-    [A : Type]). Renamed from [ReducerCfg] (DECIDE-R9) to kill the name
-    collision with [Datapath]'s concrete [ReducerCfg A] record. A concrete
-    configuration is a module providing the three parameters, e.g.
-    [Module MyCfg : ReducerParams. Definition A := nat. Definition S := ....
-    Definition P := .... End MyCfg.]. *)
-Module Type ReducerParams.
-  (** The label type. *)
-  Parameter A : Type.
-
-  (** The interaction system. *)
-  Parameter S : System A.
-
-  (** The encoding. *)
-  Parameter P : EncParams.
+(** [ReducerParams ctx] packages the reducer-specific parameter of the
+    reducer interface: the interaction system [S] (over the label type
+    [ctx.A]). The label type [A] and the encoding [P] come from the shared
+    compute-unit context [ctx] ([ComputeUnitContext]) — they are **not**
+    projections of this module (Option C, task #92: the composition
+    instantiates the context once and passes it to every component, so
+    [A]/[P] are shared by construction). It is a **module type** (rather than
+    a record) because [ReducerSig] is parameterized by it, and Rocq
+    module-type parameters must be module types (a module type cannot be
+    parameterized directly by terms such as [A : Type]). Renamed from
+    [ReducerCfg] (DECIDE-R9) to kill the name collision with [Datapath]'s
+    concrete [ReducerCfg A] record. A concrete configuration is a module
+    providing the parameter, e.g. [Module MyCtx : ComputeUnitContext.
+    Definition A := nat. Definition P := .... End MyCtx.] followed by
+    [Module MyCfg : ReducerParams MyCtx. Definition S := .... End MyCfg.]. *)
+Module Type ReducerParams (ctx : ComputeUnitContext).
+  (** The interaction system (over the context's label type [ctx.A]). *)
+  Parameter S : System ctx.A.
 End ReducerParams.
 
-(** [ReducerSig clk cfg] is the **abstract reducer** for the clock domain
-    [clk.dom] and the configuration [cfg] (the label type [cfg.A], the
-    interaction system [cfg.S], and the encoding [cfg.P]): one interface,
+(** [ReducerSig clk ctx cfg] is the **abstract reducer** for the clock domain
+    [clk.dom], the shared compute-unit context [ctx] (the label type [ctx.A]
+    and the encoding [ctx.P]), and the configuration [cfg] (the interaction
+    system [cfg.S] over [ctx.A]): one interface,
     swappable internals. An implementation provides the **pure core** — the
     single pure operation [reduce] and proofs of the six contract laws (the
     **local refinement**, DECIDE-R7) — and the **machine** (DECIDE-R8): the
@@ -234,6 +236,11 @@ End ReducerParams.
       is clock-parametrized by [clk.dom : ClockDomain]; it is the same
       [ClockDomain] threaded through the [Rtl] sequential primitives (unfold,
       reg_init, fsm_at).
+    * [ctx : ComputeUnitContext] is the **shared compute-unit context**
+      (Option C, task #92): the label type [ctx.A] and the encoding [ctx.P]
+      are shared by construction with the other components of the compute
+      unit — the composition instantiates the context once and passes it to
+      every component.
     * The **pure core is kept** (A1: [reduce] stays pure and time-free); the
       **machine is added** (the per-cycle trajectory, A1/A2/A3). The machine
       state is **local** (phase + in-flight data), **not** global — the
@@ -245,7 +252,7 @@ End ReducerParams.
       declarations (types, operations, and the law statements) are all
       [Parameter]s — an implementing module supplies the definitions and the
       proofs. *)
-Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
+Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : ReducerParams ctx).
 
   (** [reduce pa1 pa2 ba] is the **reduction**: it accepts the two prepared
       agents (the oriented active pair) and the pre-allocated agent range base
@@ -253,9 +260,9 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
       rule's RHS) — and returns the result. [None] on no-rule (or an
       insufficient range). (The wire range base [bw] is gone — P10: the wires
       are unified with the rewiring, so there is no separate wire range.) *)
-  Parameter reduce : PreparedAgent cfg.A cfg.P -> PreparedAgent cfg.A cfg.P
+  Parameter reduce : PreparedAgent ctx.A ctx.P -> PreparedAgent ctx.A ctx.P
                -> nat
-               -> option (ReductionResult cfg.A cfg.P).
+               -> option (ReductionResult ctx.A ctx.P).
 
   (**************************************************************************)
   (** ** The contract — the six laws *)
@@ -263,22 +270,22 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
   (** **Law 1 — reduce_rule.** If [reduce pa1 pa2 ba] succeeds, then a rule
       exists for the two labels: there is an [r] with
       [sys_rules cfg.S (pa_label pa1) (pa_label pa2)] = [Some r]. *)
-  Parameter reduce_rule : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat)
-        (res : ReductionResult cfg.A cfg.P),
+  Parameter reduce_rule : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat)
+        (res : ReductionResult ctx.A ctx.P),
     reduce pa1 pa2 ba = Some res ->
-      exists r : Rule cfg.A, sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r.
+      exists r : Rule ctx.A, sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r.
 
   (** **Law 2 — result_nodes.** If the rule for the pair is [r] and
       [reduce pa1 pa2 ba] succeeds with [res], then the nodes are the RHS
       agents: the same count, the same **labels** in order (read off the full
       agents via [pa_label]), distinct ids, and ids in the agent range
       [ba <= i < ba + n_agents] (where [n_agents] is the number of RHS agents). *)
-  Parameter result_nodes : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat)
-        (res : ReductionResult cfg.A cfg.P) (r : Rule cfg.A),
+  Parameter result_nodes : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat)
+        (res : ReductionResult ctx.A ctx.P) (r : Rule ctx.A),
     sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
     reduce pa1 pa2 ba = Some res ->
       length (rr_nodes res) = length (nt_agents (ru_rhs r)) /\
-      map (fun p : nat * PreparedAgent cfg.A cfg.P => pa_label (snd p)) (rr_nodes res)
+      map (fun p : nat * PreparedAgent ctx.A ctx.P => pa_label (snd p)) (rr_nodes res)
         = map snd (nt_agents (ru_rhs r)) /\
       NoDup (map fst (rr_nodes res)) /\
       forall p, In p (rr_nodes res) -> ba <= fst p /\ fst p < ba + length (rr_nodes res).
@@ -288,12 +295,12 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
       ports of the two prepared agents, in boundary order. (The old→new pairs
       are those whose old endpoint is in [connected_boundary]; the new→new
       pairs' first endpoints — new agents — are filtered out.) *)
-  Parameter rewire_old : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat)
-        (res : ReductionResult cfg.A cfg.P),
+  Parameter rewire_old : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat)
+        (res : ReductionResult ctx.A ctx.P),
     reduce pa1 pa2 ba = Some res ->
-      filter (fun e : port_ref => inb_port_ref e (connected_boundary cfg.A cfg.P pa1 pa2))
+      filter (fun e : port_ref => inb_port_ref e (connected_boundary ctx.A ctx.P pa1 pa2))
              (map fst (rr_rewire res))
-        = connected_boundary cfg.A cfg.P pa1 pa2.
+        = connected_boundary ctx.A ctx.P pa1 pa2.
 
   (** **Law 4 — rewire_new.** If the rule for the pair is [r] and
       [reduce pa1 pa2 ba] succeeds with [res], then the **old→new** pairs' new
@@ -302,13 +309,13 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
       in order, and their agent ids lie in the agent range
       [ba <= i < ba + n_agents]. (The old→new pairs are those whose old
       endpoint is in [connected_boundary].) *)
-  Parameter rewire_new : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat)
-        (res : ReductionResult cfg.A cfg.P) (r : Rule cfg.A),
+  Parameter rewire_new : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat)
+        (res : ReductionResult ctx.A ctx.P) (r : Rule ctx.A),
     sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
     reduce pa1 pa2 ba = Some res ->
-      let onb := connected_boundary cfg.A cfg.P pa1 pa2 in
+      let onb := connected_boundary ctx.A ctx.P pa1 pa2 in
       let o2n := filter (fun p : port_ref * port_ref => inb_port_ref (fst p) onb) (rr_rewire res) in
-        map port_of (map snd o2n) = map port_of (agent_flat cfg.A (ru_conn r)) /\
+        map port_of (map snd o2n) = map port_of (agent_flat ctx.A (ru_conn r)) /\
         forall e, In e (map snd o2n) ->
           ba <= agent_of e /\ agent_of e < ba + length (nt_agents (ru_rhs r)).
 
@@ -319,10 +326,10 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
       exactly the endpoint paired with [(id, i)] in [rr_rewire] (in either
       order), and disconnected otherwise. This is what lets the composition's
       soundness proof reconstruct the connections. *)
-  Parameter result_ports : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat)
-        (res : ReductionResult cfg.A cfg.P),
+  Parameter result_ports : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat)
+        (res : ReductionResult ctx.A ctx.P),
     reduce pa1 pa2 ba = Some res ->
-      forall (id : nat) (pa : PreparedAgent cfg.A cfg.P) (i : nat),
+      forall (id : nat) (pa : PreparedAgent ctx.A ctx.P) (i : nat),
         In (id, pa) (rr_nodes res) -> i < length (pa_ports pa) ->
           match aux_target (nth i (pa_ports pa) (mkPortField false 0 0 0)) with
           | Some z => In ((id, i), z) (rr_rewire res) \/ In (z, (id, i)) (rr_rewire res)
@@ -339,11 +346,11 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
       in [connected_boundary]. This law states the structural properties
       **without** referencing the math model's wires — the math-model cleanup is
       a separate task.) *)
-  Parameter rewire_wires : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat)
-        (res : ReductionResult cfg.A cfg.P) (r : Rule cfg.A),
+  Parameter rewire_wires : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat)
+        (res : ReductionResult ctx.A ctx.P) (r : Rule ctx.A),
     sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
     reduce pa1 pa2 ba = Some res ->
-      let onb := connected_boundary cfg.A cfg.P pa1 pa2 in
+      let onb := connected_boundary ctx.A ctx.P pa1 pa2 in
       let n2n := filter (fun p : port_ref * port_ref => negb (inb_port_ref (fst p) onb)) (rr_rewire res) in
         (forall p, In p n2n ->
            ba <= agent_of (fst p) /\ agent_of (fst p) < ba + length (nt_agents (ru_rhs r)) /\
@@ -367,7 +374,7 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
       and the range base are **baked into** the state, so [step] needs no
       per-cycle input. (The wire range base [bw] is gone — P10: the wires are
       unified with the rewiring, so there is no separate wire range.) *)
-  Parameter init : PreparedAgent cfg.A cfg.P -> PreparedAgent cfg.A cfg.P
+  Parameter init : PreparedAgent ctx.A ctx.P -> PreparedAgent ctx.A ctx.P
                -> nat -> state.
 
   (** [step s] advances the machine by **one cycle**: the next state after
@@ -388,7 +395,7 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
       otherwise (still in flight, or the pair was kept/pushed-back on
       no-rule). It is the window that ties the machine's output to the pure
       core [reduce] (the correspondence law is added in S5). *)
-  Parameter result : state -> option (ReductionResult cfg.A cfg.P).
+  Parameter result : state -> option (ReductionResult ctx.A ctx.P).
 
   (** [cycle_bound s] is the **uniform bound** on the number of cycles to
       [done], computable from the state [s]. *)
@@ -424,7 +431,7 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
       window equals the pure core [reduce pa1 pa2 ba] (**propositional
       equality**). This is the machine↔core refinement: the machine is a
       clocked version of the pure core. *)
-  Parameter corr_reduce : forall (pa1 pa2 : PreparedAgent cfg.A cfg.P) (ba : nat),
+  Parameter corr_reduce : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat),
     exists k, k <= cycle_bound (init pa1 pa2 ba) /\
       done (iter step k (init pa1 pa2 ba)) = true /\
       result (iter step k (init pa1 pa2 ba)) = reduce pa1 pa2 ba.
@@ -433,7 +440,7 @@ Module Type ReducerSig (clk : ClockCfg) (cfg : ReducerParams).
      (DECIDE-R7).** The load-bearing law — viewing the two prepared agents as
      an active pair [(a1, a2)] in a well-formed net [N], applying the result
      to [N] yields a net isomorphic to
-     [LamaGraph.INet.Rewrite.raw_splice cfg.A (sys_arity cfg.S) N a1 a2 r] —
+     [LamaGraph.INet.Rewrite.raw_splice ctx.A (sys_arity cfg.S) N a1 a2 r] —
      is a property of the *composition* (reducer + global state update), **not**
      of the reducer. The refinement is **local** (the six laws above), so the
      [view]/[apply] glue ⚑ point it gated is **resolved**: no glue is needed.

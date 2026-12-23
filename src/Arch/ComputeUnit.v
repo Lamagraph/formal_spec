@@ -55,6 +55,7 @@ Require Import Allocator.
 Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
 Require Import Reducer.
+Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import LamaGraph.INet.Net.
@@ -93,10 +94,14 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
      the whole unit composed from the part signatures. It is parameterized by
      the **six part signatures** + the **two seams** + the **two active-pairs
      components** (the active-pairs allocator + memory), all clock-pinned via
-     [ClockCfg] (19 module-type parameters; the config module types are declared
+     [ClockCfg] (20 module-type parameters; the config module types are declared
      as separate parameters because Rocq module-type parameters must be module
      types):
      * [clk] — the shared clock domain, threaded through every part.
+     * [ctx] — the **shared compute-unit context** ([ComputeUnitContext],
+       Option C, task #92): the label type [ctx.A] and the encoding [ctx.P]
+       shared by construction with every component; the core laws below are
+       stated over [ctx.A].
      * [alloc] / [alloc_cfg] — the allocator (the *where*: placement).
      * [ap_alloc] / [ap_alloc_cfg] — the **active-pairs allocator**: a second
        allocator instance (e.g. a stack allocator) distinct from the agents
@@ -137,13 +142,14 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
        proofs. *)
 Module Type ComputeUnitSig
     (clk : ClockCfg)
+    (ctx : ComputeUnitContext)
     (alloc_cfg : RegionCfg) (alloc : AllocatorSig clk alloc_cfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
     (storage : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
     (loader_cfg : LoaderParams) (rd : MemoryReaderSig loader_cfg)
     (loader : LoaderSig clk loader_cfg rd)
-    (reducer_cfg : ReducerParams) (reducer : ReducerSig clk reducer_cfg)
+    (reducer_cfg : ReducerParams ctx) (reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams) (wr : MemoryWriterSig proc_cfg)
     (processor : ReductionResultProcessorSig clk proc_cfg wr
                  ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem storage)
@@ -206,7 +212,7 @@ Module Type ComputeUnitSig
       storage holds exactly the net's active pairs. It is the P4 locality
       invariant — the state is explicit, never ambient — lifted to the whole
       unit. *)
-  Parameter rep_inv : t -> Net reducer_cfg.A -> Prop.
+  Parameter rep_inv : t -> Net ctx.A -> Prop.
 
   (** [well_configured s] is the **phase-aware entry condition** for a
       transaction: for each controller phase, it asserts the part precondition
@@ -239,7 +245,7 @@ Module Type ComputeUnitSig
       **guardrail** for module developers: the composition (#57) discharges it
       black-box from the part contracts, so it transfers to any conforming
       part. A [Parameter] every implementation must prove. *)
-  Parameter unit_progress : forall (s : t) (N : Net reducer_cfg.A),
+  Parameter unit_progress : forall (s : t) (N : Net ctx.A),
     rep_inv s N -> well_configured s -> has_reducible_pair s ->
     exists (n : nat), n <= global_cycle_bound s /\
       completed_reduction s (iter step n s).
@@ -255,10 +261,10 @@ Module Type ComputeUnitSig
       **guardrail**: the composition (#57) discharges it black-box from the part
       contracts, so it transfers to any conforming part. A [Parameter] every
       implementation must prove. *)
-  Parameter one_step_soundness : forall (s s' : t) (N : Net reducer_cfg.A),
+  Parameter one_step_soundness : forall (s s' : t) (N : Net ctx.A),
     rep_inv s N -> has_reducible_pair s -> completed_reduction s s' ->
-    exists (N' : Net reducer_cfg.A)
-      (w : Step.step reducer_cfg.A reducer_cfg.S N N'), rep_inv s' N'.
+    exists (N' : Net ctx.A)
+      (w : Step.step ctx.A reducer_cfg.S N N'), rep_inv s' N'.
 
   (** **inv_preservation.** The **representation invariant** is preserved by
       **every** concrete [step] (including error paths): if [s] represents [N],
@@ -266,7 +272,7 @@ Module Type ComputeUnitSig
       It is a **guardrail**: the composition (#57) discharges it black-box from
       the part contracts, so it transfers to any conforming part. A [Parameter]
       every implementation must prove. *)
-  Parameter inv_preservation : forall (s : t) (N : Net reducer_cfg.A),
-    rep_inv s N -> exists (N' : Net reducer_cfg.A), rep_inv (step s) N'.
+  Parameter inv_preservation : forall (s : t) (N : Net ctx.A),
+    rep_inv s N -> exists (N' : Net ctx.A), rep_inv (step s) N'.
 
 End ComputeUnitSig.

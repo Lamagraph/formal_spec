@@ -25,6 +25,7 @@ Require Import LamaGraph.Arch.Allocator.
 Require Import LamaGraph.Arch.ActivePairsStorage.
 Require Import LamaGraph.Arch.ActivePairsLoader.
 Require Import LamaGraph.Arch.Reducer.
+Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.Arch.ReductionResultProcessor.
 Require Import LamaGraph.Arch.Mem.
 Require Import LamaGraph.Arch.Protocol.
@@ -2838,13 +2839,14 @@ Inductive ctl_phase :=
     predicates, [ctl_next_phase], [cu_step]) and the phase-transition
     invariants live here. *)
 Module MakeController (clk : ClockCfg)
+    (ctx : ComputeUnitContext)
     (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
     (loader_cfg : LoaderParams) (Rd : MemoryReaderSig loader_cfg)
     (Loader : LoaderSig clk loader_cfg Rd)
-    (reducer_cfg : ReducerParams) (Reducer : ReducerSig clk reducer_cfg)
+    (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams) (Wr : MemoryWriterSig proc_cfg)
     (Processor : ReductionResultProcessorSig clk proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
@@ -2918,7 +2920,7 @@ Module MakeController (clk : ClockCfg)
       are **threaded as parameters** (the real initialization is worked out in
       S6). *)
   Definition cu_init (rs0 : Rd.t) (wr0 : Wr.t)
-      (pa1 pa2 : PreparedAgent reducer_cfg.A reducer_cfg.P) : cu_state :=
+      (pa1 pa2 : PreparedAgent ctx.A ctx.P) : cu_state :=
     mkCuState
       CtlIdle
       PLNone

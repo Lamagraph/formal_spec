@@ -66,10 +66,11 @@ End AgentSizeSig.
     type). A Rocq module binder cannot name a bare type or a module-parameter
     field in a parameter type, so the label type and the tag function are
     carried together in this packaging module. The composition instantiates it
-    with [label = reducer_cfg.A] and a [tag] that sends each label to its
+    with [label = ctx.A] (the shared compute-unit context's label type,
+    [ComputeUnitContext]) and a [tag] that sends each label to its
     oracle tag. *)
 Module Type AgentTag (agent_size : AgentSizeSig).
-  (** The net's label type (the composition sets this to [reducer_cfg.A]). *)
+  (** The net's label type (the composition sets this to [ctx.A]). *)
   Parameter label : Type.
   (** The tag function: label -> oracle tag. *)
   Parameter tag : label -> agent_size.agent_type.
