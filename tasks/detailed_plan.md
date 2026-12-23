@@ -128,7 +128,7 @@ the params-module doc comments to say `A`/`P` come from the context.
   reducer's — shared by construction.
 - `dune build` green; 0 admits.
 
-### S4: Migrate the Processor to the context
+### S4: Migrate the Processor to the context [done] `4de9aad`
 
 **Code:**
 - `ReductionResultProcessor.v`: `ProcessorParams (ctx : ComputeUnitContext)` —
