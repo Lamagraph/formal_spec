@@ -861,7 +861,7 @@ Module MakeWriterSeam (clk : ClockCfg) (ctx : ComputeUnitContext)
     Definition D := mem_cfg.D.
   End Pcfg.
 
-  Module Wr : MemoryWriterSig ctx Pcfg.
+  Module Wr : MemoryWriterSig clk ctx Pcfg.
     Definition t := Mem.t.
     Definition mem (s : t) (a : nat) : Pcfg.D := Mem.mem s a.
 
@@ -910,6 +910,26 @@ Module MakeWriterSeam (clk : ClockCfg) (ctx : ComputeUnitContext)
       intros b Hb.
       unfold mem, write.
       exact (Data.write_local s a d b Hb).
+    Qed.
+
+    (** ** The [sig] waveform and the folded progress law (issue #92, S24).
+        Restated from [MemoryWriterSig] (a signature's derived fields must
+        be provided by an annotated module). *)
+    Definition sig_state (a : nat) (d : Pcfg.D) (s : t) : Rtl.sig t :=
+      unfold s (fun st _ => step st (Some (a, d))) (sig_const tt).
+
+    Lemma sig_state_iter : forall (a : nat) (d : Pcfg.D) (s : t) (k : nat),
+      sig_state a d s k = iter (fun s' => step s' (Some (a, d))) k s.
+    Proof. intros a d s k. unfold sig_state. apply sig_iter. Qed.
+
+    Lemma progress_sig : forall (s : t) (a : nat) (d : Pcfg.D),
+      LeadsTo (cycle_bound s (Some (a, d)))
+        (fun k => k = 0)
+        (fun k => write_out (sig_state a d s k) (Some (a, d)) = true).
+    Proof.
+      intros s a d. unfold LeadsTo. intros k Hk0. subst k.
+      destruct (progress s a d) as [n [Hn Hout]].
+      exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
     Qed.
   End Wr.
 End MakeWriterSeam.
@@ -3198,7 +3218,7 @@ Module MakeController (clk : ClockCfg)
     (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg)
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig ctx proc_cfg)
+    (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).

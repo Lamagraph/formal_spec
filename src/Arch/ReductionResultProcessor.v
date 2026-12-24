@@ -90,10 +90,13 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.Sorting.Permutation.
 Require Import ClockDomain.
 Require Import Util.
+Require Import Rtl.
+Require Import Ltl.
 Require Import Agent.
 Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.INet.Net.
@@ -127,7 +130,7 @@ End ProcessorParams.
 (**************************************************************************)
 (** ** The writer seam *)
 
-(** [MemoryWriterSig ctx cfg] is the **pure "write addr+data as-is"** seam
+(** [MemoryWriterSig clk ctx cfg] is the **pure "write addr+data as-is"** seam
     (DECIDE-P2): opaque [t] + a window [mem] + [write], carrying the
     **write contract** (the two laws [write_correct], [write_local]).
     **No structural encoding or conversion** in the writer — it writes the
@@ -143,7 +146,8 @@ End ProcessorParams.
       synchronous operation); a concrete [MemoryWriterSig] instance is a
       future task — it can be built on the clocked [MemSig] or a simpler
       register file. The processor depends only on the pure seam. *)
-Module Type MemoryWriterSig (ctx : ComputeUnitContext) (cfg : ProcessorParams ctx).
+Module Type MemoryWriterSig (clk : ClockCfg) (ctx : ComputeUnitContext)
+    (cfg : ProcessorParams ctx).
   Parameter t : Type.
   Parameter mem : t -> nat -> cfg.D.
   Parameter write : t -> nat -> cfg.D -> t.
@@ -180,6 +184,35 @@ Module Type MemoryWriterSig (ctx : ComputeUnitContext) (cfg : ProcessorParams ct
   Parameter progress : forall (s : t) (a : nat) (d : cfg.D),
     exists n, n <= cycle_bound s (Some (a, d)) /\
       write_out (iter (fun s' => step s' (Some (a, d))) n s) (Some (a, d)) = true.
+
+  (**************************************************************************)
+  (** ** The [sig] waveform and the folded progress law (issue #92, S24) *)
+
+  (** [sig_state (a, d) s] is the **state waveform** of the writer from
+      start state [s] with the request [Some (a, d)] **held** on the port:
+      the [Rtl.sig] trajectory of the input-specialized step driven by the
+      constant [tt] input (a named instance of [unfold], A2/A3). *)
+  Definition sig_state (a : nat) (d : cfg.D) (s : t) : Rtl.sig t :=
+    unfold s (fun st _ => step st (Some (a, d))) (sig_const tt).
+
+  (** The waveform is the held-request [iter] trajectory. *)
+  Lemma sig_state_iter : forall (a : nat) (d : cfg.D) (s : t) (k : nat),
+    sig_state a d s k = iter (fun s' => step s' (Some (a, d))) k s.
+  Proof. intros a d s k. unfold sig_state. apply sig_iter. Qed.
+
+  (** **progress_sig.** The **folded** form of [progress]: from cycle 0,
+      the held write completes within [cycle_bound s (Some (a, d))] on the
+      [sig_state] waveform, stated as a [LeadsTo] so the [Ltl]/[LtlTac]
+      layer fires on it. Derived from [progress] via [sig_state_iter]. *)
+  Lemma progress_sig : forall (s : t) (a : nat) (d : cfg.D),
+    LeadsTo (cycle_bound s (Some (a, d)))
+      (fun k => k = 0)
+      (fun k => write_out (sig_state a d s k) (Some (a, d)) = true).
+  Proof.
+    intros s a d. unfold LeadsTo. intros k Hk0. subst k.
+    destruct (progress s a d) as [n [Hn Hout]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+  Qed.
 
   (**************************************************************************)
   (** ** The contract — the two laws *)
@@ -257,7 +290,7 @@ Inductive ApplyRes := AApplied | AOom.
       every component.
     * [cfg : ProcessorParams ctx] packages the write-data (DECIDE-P2/P3); the
       label type and the encoding come from [ctx].
-    * [wr : MemoryWriterSig ctx cfg] is the **writer** the processor drives
+    * [wr : MemoryWriterSig clk ctx cfg] is the **writer** the processor drives
       (DECIDE-P2): the processor threads the writer's state [wr.t] through
       [apply] and the machine.
     * [ap_alloc_cfg : RegionCfg] / [ap_alloc : AllocatorSig clk ap_alloc_cfg]
@@ -280,7 +313,7 @@ Inductive ApplyRes := AApplied | AOom.
       [Parameter]s — an implementing module supplies the definitions and the
       proofs. *)
 Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitContext)
-    (cfg : ProcessorParams ctx) (wr : MemoryWriterSig ctx cfg)
+    (cfg : ProcessorParams ctx) (wr : MemoryWriterSig clk ctx cfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
     (st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
@@ -472,6 +505,35 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       processor's own [state], no net/global state in the contract. *)
   Parameter progress : forall (s : state),
     done s = false -> exists n : nat, n <= cycle_bound s /\ done (iter step n s) = true.
+
+  (**************************************************************************)
+  (** ** The [sig] waveform and the folded progress law (issue #92, S24) *)
+
+  (** [sig_state s] is the **state waveform** of the processor from start
+      state [s]: the [Rtl.sig] trajectory of the input-independent [step]
+      driven by the constant [tt] input (a named instance of [unfold],
+      A2/A3). *)
+  Definition sig_state (s : state) : Rtl.sig state :=
+    unfold s (fun st _ => step st) (sig_const tt).
+
+  (** The waveform is the [iter] trajectory. *)
+  Lemma sig_state_iter : forall (s : state) (k : nat),
+    sig_state s k = iter step k s.
+  Proof. intros s k. unfold sig_state. apply sig_iter. Qed.
+
+  (** **progress_sig.** The **folded** form of [progress]: from a non-done
+      start state [s], [done] holds within [cycle_bound s] on the
+      [sig_state] waveform, stated as a [LeadsTo] so the [Ltl]/[LtlTac]
+      layer fires on it. Derived from [progress] via [sig_state_iter]. *)
+  Lemma progress_sig : forall (s : state), done s = false ->
+    LeadsTo (cycle_bound s)
+      (fun k => k = 0 /\ done s = false)
+      (fun k => done (sig_state s k) = true).
+  Proof.
+    intros s Hdone. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    destruct (progress s Hdone) as [n [Hn Hdone2]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hdone2.
+  Qed.
 
   (** [done_sticky]: once [done] is [true], it stays [true] under [step]
       (completion is latched: a fully-applied delta stays applied). This

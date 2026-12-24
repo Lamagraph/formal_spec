@@ -571,7 +571,7 @@ so no implementation proofs to update.
 `MemoryReaderSig`/`LoaderSig` updated for the new `clk` param; no unfolded
 `get_progress` remains.
 
-## S24: Sig/clock conversion — `ReductionResultProcessorSig` + `MemoryWriterSig` (seam)
+## S24: Sig/clock conversion — `ReductionResultProcessorSig` + `MemoryWriterSig` (seam) [done]
 
 **Code:** As S22, for `MemoryWriterSig` (add `clk : ClockCfg` param; ripple
 through `ReductionResultProcessorSig`) and

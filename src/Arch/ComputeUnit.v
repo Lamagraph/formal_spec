@@ -150,7 +150,7 @@ Module Type ComputeUnitSig
     (loader_cfg : LoaderParams ctx) (rd : MemoryReaderSig clk ctx loader_cfg)
     (loader : LoaderSig clk ctx loader_cfg rd)
     (reducer_cfg : ReducerParams ctx) (reducer : ReducerSig clk ctx reducer_cfg)
-    (proc_cfg : ProcessorParams ctx) (wr : MemoryWriterSig ctx proc_cfg)
+    (proc_cfg : ProcessorParams ctx) (wr : MemoryWriterSig clk ctx proc_cfg)
     (processor : ReductionResultProcessorSig clk ctx proc_cfg wr
                  ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem storage)
     (mem_cfg : MemCfg) (mem : MemSig clk mem_cfg)
