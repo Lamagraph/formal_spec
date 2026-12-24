@@ -62,6 +62,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -123,7 +124,7 @@ Open Scope bool_scope.
        joint state + live allocator after [n] iterations of one [PA.pstep] +
        one [PA.Rp.step], starting from the entry joint state [ast0] and entry
        allocator [alloc0]. This is the **generalized** [PA.PQ] trajectory:
-       unlike [PA.PQ] (which starts in [PA.Request] at [c = 0]), [alloc_traj]
+       unlike [PA.PQ] (which starts in [Request] at [c = 0]), [alloc_traj]
        starts in **any** phase (the entry phase of the composite machine's
        alloc protocol), so it models the composite trajectory from an
        arbitrary entry state. The allocator is threaded by [PA.Rp.step]
@@ -516,8 +517,8 @@ Open Scope bool_scope.
         phase to [CheckReady] whether or not the allocator responded). Pins the
         endpoint phase of the alloc1/alloc2 progress lemmas (GAP F). *)
     Lemma pa_phase_checkready_after_done (ast : Ctrl.PA.state) (live : Alloc.t) :
-      fst (fst ast) = Ctrl.PA.Done ->
-      fst (fst (fst (Ctrl.PA.pstep ast live))) = Ctrl.PA.CheckReady.
+      fst (fst ast) = Done ->
+      fst (fst (fst (Ctrl.PA.pstep ast live))) = CheckReady.
     Proof.
       intro Hdone.
       destruct ast as [[ph aux] alloc0].
@@ -573,7 +574,7 @@ Open Scope bool_scope.
       forall k,
         let (ast, alloc) := alloc_traj ast0 alloc0 k in
         Alloc.in_flight_alloc alloc = false \/
-          (fst (fst ast) = Ctrl.PA.Wait /\
+          (fst (fst ast) = Wait /\
            exists sz, Ctrl.PA.Rq.req (snd (fst ast)) = Some sz).
     Proof.
       induction k as [| k IHk].
@@ -717,7 +718,7 @@ Open Scope bool_scope.
         (Hqf : Alloc.in_flight_free alloc0 = false) :
       forall k, k <= n ->
         let (ast, alloc) := alloc_traj ast0 alloc0 k in
-        (fst (fst ast) = Ctrl.PA.CheckReady \/ fst (fst ast) = Ctrl.PA.Done) ->
+        (fst (fst ast) = CheckReady \/ fst (fst ast) = Done) ->
           Alloc.in_flight_alloc alloc = false.
     Proof.
       intros k Hkn.
@@ -786,7 +787,7 @@ Open Scope bool_scope.
     Lemma pa_aux_advances_impl_done (ast : Ctrl.PA.state) (live : Alloc.t) (n : nat) :
       Ctrl.PA.Rq.progress (pa_aux ast) = n ->
       Ctrl.PA.Rq.progress (pa_aux (fst (Ctrl.PA.pstep ast live))) = S n ->
-      fst (fst ast) = Ctrl.PA.Done.
+      fst (fst ast) = Done.
     Proof.
       intros Hprog0 Hprog1.
       destruct ast as [[ph aux] alloc0].
@@ -836,7 +837,7 @@ Open Scope bool_scope.
         (live : Alloc.t) (c : nat)
         (Hreq : Ctrl.PA.Rq.req rq = Some sz)
         (Hidle : Ctrl.PA.Rp.in_flight live = false) :
-      alloc_traj (Ctrl.PA.CheckReady, rq, alloc0) live (S c)
+      alloc_traj (CheckReady, rq, alloc0) live (S c)
         = Ctrl.PA.PQ (Ctrl.PA.Rq.step rq) alloc0 (Ctrl.PA.Rp.step live None) c.
     Proof.
       induction c as [| c' IH].
@@ -851,7 +852,7 @@ Open Scope bool_scope.
         cbn.
         reflexivity.
       - (* c = S c': expand both sides one level, rewrite the recursive call with IH. *)
-        rewrite (alloc_traj_S (Ctrl.PA.CheckReady, rq, alloc0) live (S c')).
+        rewrite (alloc_traj_S (CheckReady, rq, alloc0) live (S c')).
         rewrite (PA_PQ_S (Ctrl.PA.Rq.step rq) alloc0 (Ctrl.PA.Rp.step live None) c').
         rewrite IH.
         cbn.
@@ -991,7 +992,7 @@ Open Scope bool_scope.
     Lemma pa_aux_checkready_finalizes (ast0 : Ctrl.PA.state) (A0 : Alloc.t)
         (c : nat) (n : nat) :
       pa_aux (fst (alloc_traj ast0 A0 c)) = Allocating (n, nil) ->
-      fst (fst (fst (alloc_traj ast0 A0 c))) = Ctrl.PA.CheckReady ->
+      fst (fst (fst (alloc_traj ast0 A0 c))) = CheckReady ->
       pa_aux (fst (alloc_traj ast0 A0 (S c))) = AllocDone n.
     Proof.
       intros Hauxc Hphc.
@@ -1144,13 +1145,13 @@ Open Scope bool_scope.
        [iter f c_done A0], and the response is first observable at
        [iter f (c_done - 1) A0]. *)
    Lemma traj_alloc_shape (ast0 : Ctrl.PA.state) (A0 : Alloc.t) (n : nat) :
-     fst (fst ast0) = Ctrl.PA.CheckReady ->
+     fst (fst ast0) = CheckReady ->
      pa_aux ast0 = Allocating (0, 1 :: 1 :: nil) ->
      Alloc.in_flight_alloc A0 = false ->
      Alloc.in_flight_free A0 = false ->
      (forall k, k < n -> pa_aux (fst (alloc_traj ast0 A0 k)) = Allocating (0, 1 :: 1 :: nil)) ->
      pa_aux (fst (alloc_traj ast0 A0 n)) = Allocating (1, 1 :: nil) ->
-     fst (fst (fst (alloc_traj ast0 A0 n))) = Ctrl.PA.CheckReady ->
+     fst (fst (fst (alloc_traj ast0 A0 n))) = CheckReady ->
      snd (Alloc.alloc A0 1) <> Allocator.AOom ->
      exists m, n = m + 2
        /\ snd (alloc_traj ast0 A0 n) = Alloc.step (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) m A0) None None
@@ -1185,7 +1186,7 @@ Open Scope bool_scope.
          - f_equal. exact Hstep_idle. }
        assert (Hauxn_pq : pa_aux (fst (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 n')) = Allocating (1, 1 :: nil)).
        { rewrite Hbridge in Hauxn. exact Hauxn. }
-       assert (Hphn_pq : fst (fst (fst (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 n'))) = Ctrl.PA.CheckReady).
+       assert (Hphn_pq : fst (fst (fst (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 n'))) = CheckReady).
        { rewrite Hbridge in Hphn. exact Hphn. }
        assert (Haux_pre_pq : forall k', k' < n' ->
                 pa_aux (fst (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 k')) = Allocating (0, 1 :: 1 :: nil)).
@@ -1220,19 +1221,19 @@ Open Scope bool_scope.
            { apply IH. exact Hj'lt. }
            unfold Ctrl.PA.is_handshake_at in HIH.
            change (match fst (fst (fst (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 j'))) with
-                  | Ctrl.PA.Request => True
-                  | Ctrl.PA.Wait => True
+                  | Request => True
+                  | Wait => True
                   | _ => False end) in HIH.
            unfold Ctrl.PA.is_handshake_at.
            change (match fst (fst (fst (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 (S j')))) with
-                  | Ctrl.PA.Request => True
-                  | Ctrl.PA.Wait => True
+                  | Request => True
+                  | Wait => True
                   | _ => False end).
            change (match fst (fst (fst (let (st_prev, resp_prev) := Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 j' in
                                         let (st, resp_in) := Ctrl.PA.pstep st_prev resp_prev in
                                         (st, Ctrl.PA.Rp.step resp_prev resp_in)))) with
-                  | Ctrl.PA.Request => True
-                  | Ctrl.PA.Wait => True
+                  | Request => True
+                  | Wait => True
                   | _ => False end).
            cbn.
            repeat (rewrite let_pair_eq).
@@ -1250,7 +1251,7 @@ Open Scope bool_scope.
                  change (match fst (let (st_prev, resp_prev) := Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 j' in
                                     let (st, resp_in) := Ctrl.PA.pstep st_prev resp_prev in
                                     (st, Ctrl.PA.Rp.step resp_prev resp_in)) with
-                         | (Ctrl.PA.Done, _, _) => True
+                         | (Done, _, _) => True
                          | _ => False end).
                  rewrite Hdestr_hs.
                  cbn.
@@ -1271,7 +1272,7 @@ Open Scope bool_scope.
                  change (match fst (let (st_prev, resp_prev) := Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 j' in
                                     let (st, resp_in) := Ctrl.PA.pstep st_prev resp_prev in
                                     (st, Ctrl.PA.Rp.step resp_prev resp_in)) with
-                         | (Ctrl.PA.Done, _, _) => True
+                         | (Done, _, _) => True
                          | _ => False end).
                  rewrite Hdestr_hs.
                  cbn.
@@ -1313,13 +1314,13 @@ Open Scope bool_scope.
              destruct st_j' as [ph_aux snap_j'].
              destruct ph_aux as [ph_j' aux_j'].
              (* The phase at j' is handshake (Request or Wait). *)
-             assert (Hph_hs : ph_j' = Ctrl.PA.Request \/ ph_j' = Ctrl.PA.Wait).
+             assert (Hph_hs : ph_j' = Request \/ ph_j' = Wait).
              { assert (HHs : Ctrl.PA.is_handshake_at (Allocating (0, 1 :: 1 :: nil)) snap A0 j').
                { apply (Hhs_before j'). exact Hj'lt. }
                unfold Ctrl.PA.is_handshake_at in HHs.
                change (match fst (fst (fst (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 j'))) with
-                      | Ctrl.PA.Request => True
-                      | Ctrl.PA.Wait => True
+                      | Request => True
+                      | Wait => True
                       | _ => False end) in HHs.
                rewrite Hdestr in HHs.
                cbn in HHs.
@@ -1366,13 +1367,13 @@ Open Scope bool_scope.
             destruct st_c' as [ph_aux snap_c'].
             destruct ph_aux as [ph_c' aux_c'].
             (* The phase at (c_done - 1) is handshake (Request or Wait). *)
-            assert (Hph_hs : ph_c' = Ctrl.PA.Request \/ ph_c' = Ctrl.PA.Wait).
+            assert (Hph_hs : ph_c' = Request \/ ph_c' = Wait).
             { assert (HHs : Ctrl.PA.is_handshake_at (Allocating (0, 1 :: 1 :: nil)) snap A0 (c_done - 1)).
               { exact Hph_c'. }
               unfold Ctrl.PA.is_handshake_at in HHs.
               change (match fst (fst (fst (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 (c_done - 1)))) with
-                     | Ctrl.PA.Request => True
-                     | Ctrl.PA.Wait => True
+                     | Request => True
+                     | Wait => True
                      | _ => False end) in HHs.
               rewrite Hdestr in HHs.
               cbn in HHs.
@@ -1427,7 +1428,7 @@ Open Scope bool_scope.
            cbn in Hdone.
            cbn in Hdone.
            (* The phase at (c_done - 1) is handshake (Request or Wait). *)
-           assert (Hph_hs : ph_c' = Ctrl.PA.Request \/ ph_c' = Ctrl.PA.Wait).
+           assert (Hph_hs : ph_c' = Request \/ ph_c' = Wait).
            { unfold Ctrl.PA.is_handshake_at in Hph_c'.
              rewrite Hdestr2 in Hph_c'.
              cbn in Hph_c'.
@@ -1520,10 +1521,10 @@ Open Scope bool_scope.
             destruct (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 c_done) as [st_cd live_cd] eqn:Hdestr3.
             destruct st_cd as [[ph_cd aux_cd] snap_cd].
             (* The phase at c_done is Done (Hdone). *)
-            assert (Hph_cd_done : ph_cd = Ctrl.PA.Done).
+            assert (Hph_cd_done : ph_cd = Done).
             { unfold Ctrl.PA.is_done_at in Hdone.
               change (match fst (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 c_done) with
-                     | (Ctrl.PA.Done, _, _) => True
+                     | (Done, _, _) => True
                      | _ => False end) in Hdone.
               rewrite Hdestr3 in Hdone.
               cbn in Hdone.
@@ -1607,7 +1608,7 @@ Open Scope bool_scope.
              destruct st_cd as [[ph_cd aux_cd] snap_cd].
              unfold Ctrl.PA.is_done_at in Hdone.
              change (match fst (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 c_done) with
-                    | (Ctrl.PA.Done, _, _) => True
+                    | (Done, _, _) => True
                     | _ => False end) in Hdone.
              rewrite Hdestr4 in Hdone.
              cbn in Hdone.
@@ -1644,7 +1645,7 @@ Open Scope bool_scope.
                change (match fst (let (st_prev, resp_prev) := Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 j in
                                     let (st, resp_in) := Ctrl.PA.pstep st_prev resp_prev in
                                     (st, Ctrl.PA.Rp.step resp_prev resp_in)) with
-                       | (Ctrl.PA.Done, _, _) => True
+                       | (Done, _, _) => True
                        | _ => False end).
                destruct (Ctrl.PA.PQ (Allocating (0, 1 :: 1 :: nil)) snap A0 j) as [st_j live_j] eqn:Hdestr_j.
                cbn.

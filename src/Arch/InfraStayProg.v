@@ -81,6 +81,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -1090,7 +1091,7 @@ Module MakeInfraStayProg
       IB.IA.pa_aux ast = Allocating (0, 1 :: 1 :: nil) ->
       IB.IA.pa_is_waiting2 (fst (IB.IA.Ctrl.PA.pstep ast live)) = true ->
       IB.IA.pa_aux (fst (IB.IA.Ctrl.PA.pstep ast live)) = Allocating (1, 1 :: nil)
-      /\ fst (fst ast) = IB.IA.Ctrl.PA.Done.
+      /\ fst (fst ast) = Done.
     Proof.
       intros Haux0 Hwait.
       destruct ast as [[ph rq] alloc0].
@@ -1145,7 +1146,7 @@ Module MakeInfraStayProg
         [CtlAlloc -> CtlReduce] exit step for the second alloc protocol
         (issue #76). *)
     Lemma pa_aux_checkready_allocating2_step_to_done (ast : IB.IA.Ctrl.PA.state) (live : Alloc.t) :
-      fst (fst ast) = IB.IA.Ctrl.PA.CheckReady ->
+      fst (fst ast) = CheckReady ->
       IB.IA.pa_aux ast = Allocating (2, nil) ->
       IB.IA.pa_is_allocdone (fst (IB.IA.Ctrl.PA.pstep ast live)) = true.
     Proof.

@@ -65,6 +65,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -380,7 +381,7 @@ Module MakeInfraEntry
      IB.IA.Ctrl.cu_ctl (iter IB.IA.step n s) = CtlAlloc ->
      IB.IA.Ctrl.cu_proto (iter IB.IA.step n s) = IB.IA.Ctrl.PLAlloc ast0' ->
      IB.IA.pa_aux ast0' = Allocating (1, 1 :: nil) ->
-     fst (fst ast0') = IB.IA.Ctrl.PA.CheckReady ->
+     fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
         IB.IA.pa_aux (fst (IB.IA.alloc_traj (IB.IA.Ctrl.init_alloc_proto s) (IB.IA.Ctrl.cu_alloc s) k))
         = Allocating (0, 1 :: 1 :: nil)) ->
@@ -419,7 +420,7 @@ Module MakeInfraEntry
      IB.IA.Ctrl.cu_ctl (iter IB.IA.step n s) = CtlAlloc ->
      IB.IA.Ctrl.cu_proto (iter IB.IA.step n s) = IB.IA.Ctrl.PLAlloc ast0' ->
      IB.IA.pa_aux ast0' = Allocating (1, 1 :: nil) ->
-     fst (fst ast0') = IB.IA.Ctrl.PA.CheckReady ->
+     fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
         IB.IA.pa_aux (fst (IB.IA.alloc_traj (IB.IA.Ctrl.init_alloc_proto s) (IB.IA.Ctrl.cu_alloc s) k))
         = Allocating (0, 1 :: 1 :: nil)) ->

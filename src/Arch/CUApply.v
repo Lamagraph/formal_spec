@@ -16,6 +16,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -150,12 +151,12 @@ Module MakeApply
       change (Alloc.in_flight_free (snd (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n2)))
         with (Alloc.in_flight_free (snd (Inf.free_traj frst0_s1 A0_s1 n2))).
       (* phase@0 = CheckReady (init_free_proto enters at CheckReady). *)
-      assert (Hph0 : fst (fst frst0_s1) = Inf.Ctrl.PF.CheckReady).
+      assert (Hph0 : fst (fst frst0_s1) = CheckReady).
       { change (frst0_s1) with (Inf.Ctrl.init_free_proto s1).
         cbn.
         reflexivity. }
       (* phase@n2 = CheckReady (the CtlFree2 entry phase, via Hfrst0_eq + Hphase2). *)
-      assert (Hph_n2 : fst (fst (fst (Inf.free_traj frst0_s1 A0_s1 n2))) = Inf.Ctrl.PF.CheckReady).
+      assert (Hph_n2 : fst (fst (fst (Inf.free_traj frst0_s1 A0_s1 n2))) = CheckReady).
       { change (fst (fst (fst (Inf.free_traj frst0_s1 A0_s1 n2))))
           with (fst (fst (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n2)))).
         rewrite <- Hfrst0_eq.
@@ -189,7 +190,7 @@ Module MakeApply
         { exact Hproto2. }
         assert (Hc2 : Inf.pf_aux frst0' = FreePending2 t).
         { exact Haux2. }
-        assert (Hc3 : fst (fst frst0') = Inf.Ctrl.PF.CheckReady).
+        assert (Hc3 : fst (fst frst0') = CheckReady).
         { exact Hphase2. }
         exact (conj Hc1 (conj Hc2 Hc3)).
     }

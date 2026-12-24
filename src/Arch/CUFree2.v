@@ -16,6 +16,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -74,7 +75,7 @@ Module MakeFree2
     assert (Hexist : exists (frst0 : Inf.Ctrl.PF.state) (p : nat * nat),
       Inf.Ctrl.cu_proto s = Inf.Ctrl.PLFree frst0 /\
       snd (fst frst0) = FreePending2 p /\
-      fst (fst frst0) = Inf.Ctrl.PF.CheckReady).
+      fst (fst frst0) = CheckReady).
     { destruct Hwc as [_ [_ H3]]. exact H3. }
     destruct Hexist as [frst0 [p [Hproto [Haux Hphase]]]].
     (* free2_progress: CtlFree2 -> CtlSave. *)

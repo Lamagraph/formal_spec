@@ -36,6 +36,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -97,7 +98,7 @@ Open Scope bool_scope.
        joint state + live allocator after [n] iterations of one [PF.pstep] +
        one [PF.Rp.step], starting from the entry joint state [frst0] and entry
        allocator [alloc0]. This is the **generalized** [PF.PQ] trajectory:
-       unlike [PF.PQ] (which starts in [PF.Request] at [c = 0]), [free_traj]
+       unlike [PF.PQ] (which starts in [Request] at [c = 0]), [free_traj]
        starts in **any** phase (the entry phase of the composite machine's
        free protocol), so it models the composite trajectory from an
        arbitrary entry state. The allocator is threaded by [PF.Rp.step]
@@ -286,13 +287,13 @@ Open Scope bool_scope.
        (alloc : Alloc.t)
        (Halloc_q : Alloc.in_flight_alloc alloc = false)
        (Hfree_inv : (match fst (fst frst) with
-                     | Ctrl.PF.Wait => Alloc.in_flight_free alloc = true
+                     | Wait => Alloc.in_flight_free alloc = true
                      | _ => Alloc.in_flight_free alloc = false end))
        (Hreq : Ctrl.PF.Rq.req (pf_aux frst) = Some t) :
      Alloc.in_flight_alloc
        (Ctrl.PF.Rp.step alloc (snd (Ctrl.PF.pstep frst alloc))) = false /\
      (match fst (fst (fst (Ctrl.PF.pstep frst alloc))) with
-      | Ctrl.PF.Wait =>
+      | Wait =>
           Alloc.in_flight_free
             (Ctrl.PF.Rp.step alloc (snd (Ctrl.PF.pstep frst alloc))) = true
       | _ =>
@@ -306,8 +307,8 @@ Open Scope bool_scope.
      + (* CheckReady: presents None, next phase Request. *)
        cbn in Hfree_inv.
        assert (Hstep :
-         Ctrl.PF.pstep (Ctrl.PF.CheckReady, rq, alloc0) alloc
-         = ((Ctrl.PF.Request, rq, alloc0), None)).
+         Ctrl.PF.pstep (CheckReady, rq, alloc0) alloc
+         = ((Request, rq, alloc0), None)).
        { unfold Ctrl.PF.pstep.
          cbn.
          rewrite Hreq.
@@ -330,8 +331,8 @@ Open Scope bool_scope.
        assert (Hout : Alloc.free_out alloc None (Some t) = false).
        { exact (Alloc.quiescent_no_free_response alloc t Halloc_q Hfree_inv). }
        assert (Hstep :
-         Ctrl.PF.pstep (Ctrl.PF.Request, rq, alloc0) alloc
-         = ((Ctrl.PF.Wait, rq, alloc0), Some t)).
+         Ctrl.PF.pstep (Request, rq, alloc0) alloc
+         = ((Wait, rq, alloc0), Some t)).
        { unfold Ctrl.PF.pstep.
          cbn.
          rewrite Hreq.
@@ -362,8 +363,8 @@ Open Scope bool_scope.
        destruct (Alloc.free_out alloc None (Some t)) eqn:Hout.
        - (* out = true: next phase Done, in_flight_free clears. *)
          assert (Hstep :
-           Ctrl.PF.pstep (Ctrl.PF.Wait, rq, alloc0) alloc
-           = ((Ctrl.PF.Done, rq, alloc0), Some t)).
+           Ctrl.PF.pstep (Wait, rq, alloc0) alloc
+           = ((Done, rq, alloc0), Some t)).
          { unfold Ctrl.PF.pstep.
            cbn.
            rewrite Hreq.
@@ -389,8 +390,8 @@ Open Scope bool_scope.
            exact (HC Hfree_inv Hout).
      - (* out = false: next phase Wait, in_flight_free stays true. *)
          assert (Hstep :
-           Ctrl.PF.pstep (Ctrl.PF.Wait, rq, alloc0) alloc
-           = ((Ctrl.PF.Wait, rq, alloc0), Some t)).
+           Ctrl.PF.pstep (Wait, rq, alloc0) alloc
+           = ((Wait, rq, alloc0), Some t)).
          { unfold Ctrl.PF.pstep.
            cbn.
            rewrite Hreq.
@@ -415,8 +416,8 @@ Open Scope bool_scope.
        destruct (Alloc.free_out alloc None (Some t)) eqn:Hout.
        - (* out = true: consume, next state (CheckReady, consume rq tt, alloc0). *)
          assert (Hstep :
-           Ctrl.PF.pstep (Ctrl.PF.Done, rq, alloc0) alloc
-           = ((Ctrl.PF.CheckReady, Ctrl.PF.Rq.consume rq tt, alloc0), None)).
+           Ctrl.PF.pstep (Done, rq, alloc0) alloc
+           = ((CheckReady, Ctrl.PF.Rq.consume rq tt, alloc0), None)).
          { unfold Ctrl.PF.pstep.
            cbn.
            rewrite Hreq.
@@ -438,8 +439,8 @@ Open Scope bool_scope.
            exact (Alloc.idle_free_preserves_quiescence alloc None Hfree_inv).
        - (* out = false: no consume, next state (CheckReady, rq, alloc0). *)
          assert (Hstep :
-           Ctrl.PF.pstep (Ctrl.PF.Done, rq, alloc0) alloc
-           = ((Ctrl.PF.CheckReady, rq, alloc0), None)).
+           Ctrl.PF.pstep (Done, rq, alloc0) alloc
+           = ((CheckReady, rq, alloc0), None)).
          { unfold Ctrl.PF.pstep.
            cbn.
            rewrite Hreq.
@@ -470,14 +471,14 @@ Open Scope bool_scope.
         [free_traj_step_inflight] from the quiescent entry. *)
    Lemma free_traj_phase_inflight (t : nat * nat) (frst0 : Ctrl.PF.state)
        (A0 : Alloc.t) (n : nat)
-       (Hph0 : fst (fst frst0) = Ctrl.PF.CheckReady)
+       (Hph0 : fst (fst frst0) = CheckReady)
        (Hq0 : Alloc.in_flight_alloc A0 = false)
        (Hq0f : Alloc.in_flight_free A0 = false)
        (Hreq_held : forall k, k <= n ->
                       Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 A0 k))) = Some t) :
      Alloc.in_flight_alloc (snd (free_traj frst0 A0 n)) = false /\
      (match fst (fst (fst (free_traj frst0 A0 n))) with
-      | Ctrl.PF.Wait => Alloc.in_flight_free (snd (free_traj frst0 A0 n)) = true
+      | Wait => Alloc.in_flight_free (snd (free_traj frst0 A0 n)) = true
       | _ => Alloc.in_flight_free (snd (free_traj frst0 A0 n)) = false end).
    Proof.
      induction n as [| n' IH].
@@ -517,8 +518,8 @@ Open Scope bool_scope.
    Lemma pstep_into_checkready (st : Ctrl.PF.state) (live : Alloc.t) (t : nat * nat) :
      Ctrl.PF.Rq.req (pf_aux st) = Some t ->
      Alloc.in_flight_free live = false ->
-     fst (fst (fst (Ctrl.PF.pstep st live))) = Ctrl.PF.CheckReady ->
-     fst (fst st) = Ctrl.PF.Done.
+     fst (fst (fst (Ctrl.PF.pstep st live))) = CheckReady ->
+     fst (fst st) = Done.
    Proof.
      intros H H0 H1.
      destruct st as [[ph aux] alloc].
@@ -558,8 +559,8 @@ Open Scope bool_scope.
        [n - 2] from the fact that step [n - 1] is in [Done]. *)
    Lemma pstep_into_done (st : Ctrl.PF.state) (live : Alloc.t) (t : nat * nat) :
      Ctrl.PF.Rq.req (pf_aux st) = Some t ->
-     fst (fst (fst (Ctrl.PF.pstep st live))) = Ctrl.PF.Done ->
-     (fst (fst st) = Ctrl.PF.Request \/ fst (fst st) = Ctrl.PF.Wait)
+     fst (fst (fst (Ctrl.PF.pstep st live))) = Done ->
+     (fst (fst st) = Request \/ fst (fst st) = Wait)
       /\ Alloc.free_out live None (Some t) = true.
    Proof.
      intros H H1.
@@ -618,7 +619,7 @@ Open Scope bool_scope.
        the allocator step between steps [n - 2] and [n - 1] is a free step
        [Alloc.step _ None (Some t)]. *)
    Lemma pstep_resp_in_req (st : Ctrl.PF.state) (live : Alloc.t) :
-     fst (fst st) = Ctrl.PF.Request \/ fst (fst st) = Ctrl.PF.Wait ->
+     fst (fst st) = Request \/ fst (fst st) = Wait ->
      snd (Ctrl.PF.pstep st live) = Ctrl.PF.Rq.req (pf_aux st).
    Proof.
      destruct st as [[ph aux] alloc].
@@ -655,14 +656,14 @@ Open Scope bool_scope.
        request). *)
    Lemma free_traj_fp2_checkready_first_ack (t : nat * nat) (frst0 : Ctrl.PF.state)
        (A0 : Alloc.t) (n : nat) :
-     fst (fst frst0) = Ctrl.PF.CheckReady ->
+     fst (fst frst0) = CheckReady ->
      pf_aux frst0 = FreePending t ->
      Alloc.in_flight_alloc A0 = false ->
      Alloc.in_flight_free A0 = false ->
      (forall k, k <= n ->
         Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 A0 k))) = Some t) ->
      0 < n ->
-     fst (fst (fst (free_traj frst0 A0 n))) = Ctrl.PF.CheckReady ->
+     fst (fst (fst (free_traj frst0 A0 n))) = CheckReady ->
      pf_aux (fst (free_traj frst0 A0 n)) = FreePending2 t ->
      pf_aux (fst (free_traj frst0 A0 (n - 1))) = FreePending t.
    Proof.
@@ -719,26 +720,26 @@ Open Scope bool_scope.
           ** (* ph1 = CheckReady: with the request held and the free port idle,
                 a CheckReady step advances to Request, never back to CheckReady. *)
             cbn in Hfree1.
-            pose proof (pstep_into_checkready ((Ctrl.PF.CheckReady, aux1), A1pf) A1 t
+            pose proof (pstep_into_checkready ((CheckReady, aux1), A1pf) A1 t
                        Hreq1 Hfree1 Hphn) as Hc.
             discriminate Hc.
           ** (* ph1 = Request: a Request step lands in Wait/Done, never CheckReady. *)
             cbn in Hfree1.
-            pose proof (pstep_into_checkready ((Ctrl.PF.Request, aux1), A1pf) A1 t
+            pose proof (pstep_into_checkready ((Request, aux1), A1pf) A1 t
                        Hreq1 Hfree1 Hphn) as Hc.
             discriminate Hc.
           ** (* ph1 = Wait: a Wait step lands in Wait/Done, never CheckReady. *)
             unfold Ctrl.PF.pstep in Hphn.
             cbn in Hphn.
             change (match (Ctrl.PF.Rp.out A1 (Ctrl.PF.Rq.req aux1)) with
-                    None => Ctrl.PF.Wait | Some _ => Ctrl.PF.Done end
-                   = Ctrl.PF.CheckReady) in Hphn.
+                    None => Wait | Some _ => Done end
+                   = CheckReady) in Hphn.
             destruct (Ctrl.PF.Rp.out A1 (Ctrl.PF.Rq.req aux1)) eqn:Hout;
               cbn in Hphn; discriminate Hphn.
           ** (* ph1 = Done: the step S n2 -> n is the consuming Done step. *)
             (* fst (free_traj frst0 A0 (S n2)) = ((Done, aux1), A1pf). *)
             assert (HT1f : fst (free_traj frst0 A0 (S n2)) =
-                        ((Ctrl.PF.Done, aux1), A1pf)).
+                        ((Done, aux1), A1pf)).
             { rewrite HT1.
               cbn.
               reflexivity. }
@@ -753,7 +754,7 @@ Open Scope bool_scope.
             assert (Hres2 :
                    fst (fst (fst (Ctrl.PF.pstep (fst (free_traj frst0 A0 n2))
                                                  (snd (free_traj frst0 A0 n2))))) =
-                   Ctrl.PF.Done).
+                   Done).
             { rewrite Hst1 in HT1f.
               rewrite HT1f.
               cbn.
@@ -761,8 +762,8 @@ Open Scope bool_scope.
             (* Entering Done requires the free ack at step n2, and the phase of
                  step n2 is Request or Wait. *)
             assert (Hph2free :
-                   (fst (fst (fst (free_traj frst0 A0 n2))) = Ctrl.PF.Request \/
-                    fst (fst (fst (free_traj frst0 A0 n2))) = Ctrl.PF.Wait) /\
+                   (fst (fst (fst (free_traj frst0 A0 n2))) = Request \/
+                    fst (fst (fst (free_traj frst0 A0 n2))) = Wait) /\
                    Alloc.free_out (snd (free_traj frst0 A0 n2)) None (Some t) = true).
             { apply (pstep_into_done (fst (free_traj frst0 A0 n2))
                                      (snd (free_traj frst0 A0 n2)) t).
@@ -879,7 +880,7 @@ Open Scope bool_scope.
        (live : Alloc.t) (c : nat)
        (Hreq : Ctrl.PF.Rq.req (FreePending t) = Some t)
        (Hidle : Ctrl.PF.Rp.in_flight live = false) :
-     free_traj (Ctrl.PF.CheckReady, FreePending t, alloc0) live (S c)
+     free_traj (CheckReady, FreePending t, alloc0) live (S c)
        = Ctrl.PF.PQ (FreePending t) alloc0 (Ctrl.PF.Rp.step live None) c.
    Proof.
      induction c as [| c' IH].
@@ -893,7 +894,7 @@ Open Scope bool_scope.
        cbn.
        reflexivity.
      - (* c = S c': expand both sides one level, rewrite the recursive call with IH. *)
-       rewrite (free_traj_S (Ctrl.PF.CheckReady, FreePending t, alloc0) live (S c')).
+       rewrite (free_traj_S (CheckReady, FreePending t, alloc0) live (S c')).
        rewrite (PF_PQ_S (FreePending t) alloc0 (Ctrl.PF.Rp.step live None) c').
        rewrite IH.
        cbn.
@@ -911,7 +912,7 @@ Open Scope bool_scope.
        (live : Alloc.t) (c : nat)
        (Hreq : Ctrl.PF.Rq.req (FreePending2 t) = Some t)
        (Hidle : Ctrl.PF.Rp.in_flight live = false) :
-     free_traj (Ctrl.PF.CheckReady, FreePending2 t, alloc0) live (S c)
+     free_traj (CheckReady, FreePending2 t, alloc0) live (S c)
        = Ctrl.PF.PQ (FreePending2 t) alloc0 (Ctrl.PF.Rp.step live None) c.
    Proof.
      induction c as [| c' IH].
@@ -925,7 +926,7 @@ Open Scope bool_scope.
        cbn.
        reflexivity.
      - (* c = S c': expand both sides one level, rewrite the recursive call with IH. *)
-       rewrite (free_traj_S (Ctrl.PF.CheckReady, FreePending2 t, alloc0) live (S c')).
+       rewrite (free_traj_S (CheckReady, FreePending2 t, alloc0) live (S c')).
        rewrite (PF_PQ_S (FreePending2 t) alloc0 (Ctrl.PF.Rp.step live None) c').
        rewrite IH.
        cbn.

@@ -57,6 +57,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -115,7 +116,7 @@ Open Scope bool_scope.
        joint state + live storage after [n] iterations of one [PS.pstep] +
        one [PS.Rp.step], starting from the entry joint state [sst0] and entry
        storage [stor0]. This is the **generalized** [PS.PQ] trajectory:
-       unlike [PS.PQ] (which starts in [PS.Request] at [c = 0]), [save_traj]
+       unlike [PS.PQ] (which starts in [Request] at [c = 0]), [save_traj]
        starts in **any** phase (the entry phase of the composite machine's
        save protocol), so it models the composite trajectory from an
        arbitrary entry state. The storage is threaded by [PS.Rp.step]

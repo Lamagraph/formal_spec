@@ -83,6 +83,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -172,8 +173,8 @@ Module MakeInfraProgress
        convertible to [IB.IF.Ctrl.PF.state] (non-convertible module
        projections). The proof content is unchanged. *)
    Lemma pf_phase_checkready_after_done (ast : IB.IF.Ctrl.PF.state) (live : Alloc.t) :
-     fst (fst ast) = IB.IF.Ctrl.PF.Done ->
-     fst (fst (fst (IB.IF.Ctrl.PF.pstep ast live))) = IB.IF.Ctrl.PF.CheckReady.
+     fst (fst ast) = Done ->
+     fst (fst (fst (IB.IF.Ctrl.PF.pstep ast live))) = CheckReady.
    Proof.
      intro Hdone.
      destruct ast as [[ph aux] alloc0].
@@ -235,7 +236,7 @@ Module MakeInfraProgress
        (t t' : nat * nat) :
      IB.IF.pf_aux ast = FreePending t ->
      IB.IF.pf_aux (fst (IB.IF.Ctrl.PF.pstep ast live)) = FreePending2 t' ->
-     fst (fst ast) = IB.IF.Ctrl.PF.Done.
+     fst (fst ast) = Done.
    Proof.
      intros Haux0 Haux1.
      destruct ast as [[ph aux] alloc0].
@@ -287,7 +288,7 @@ Module MakeInfraProgress
         /\ exists (ast0' : ISP.IB.IA.Ctrl.PA.state),
              ISP.IB.IA.Ctrl.cu_proto (iter ISP.IB.IA.step n s) = ISP.IB.IA.Ctrl.PLAlloc ast0'
              /\ ISP.IB.IA.pa_aux ast0' = Allocating (1, 1 :: nil)
-             /\ fst (fst ast0') = ISP.IB.IA.Ctrl.PA.CheckReady.
+             /\ fst (fst ast0') = CheckReady.
     Proof.
       intros Hwc Hctl Hproto Hsz1.
       set (ast0 := ISP.IB.IA.Ctrl.init_alloc_proto s).
@@ -298,7 +299,7 @@ Module MakeInfraProgress
       cbn in Hwc.
       destruct Hwc as [Hidle [Hidle2 [Hidle_free [Hred_busy [Hbusy [Hpd [Ha2ok [Ha1ok [Hred_done [Hpf1 _]]]]]]]]]].
       (* Hsz1 : alloc_size s = 1. The entry aux is Allocating (0, 1 :: 1 :: nil). *)
-      assert (Hast0 : ast0 = (ISP.IB.IA.Ctrl.PA.CheckReady, Allocating (0, 1 :: 1 :: nil), ISP.IB.IA.Ctrl.cu_alloc s)).
+      assert (Hast0 : ast0 = (CheckReady, Allocating (0, 1 :: 1 :: nil), ISP.IB.IA.Ctrl.cu_alloc s)).
       { unfold ast0, ISP.IB.IA.Ctrl.init_alloc_proto.
         cbn.
         rewrite Hsz1.
@@ -387,7 +388,7 @@ Module MakeInfraProgress
           unfold ISP.IB.IA.Ctrl.PA.pstep in Hdone.
           cbn in Hdone.
           exfalso.
-          assert (Hcr : match (if (match ISP.IB.IA.Ctrl.PA.Rq.req rq_c with Some _ => true | None => false end && negb (ISP.IB.IA.Ctrl.PA.Rp.in_flight live_prev)) then ISP.IB.IA.Ctrl.PA.Request else ISP.IB.IA.Ctrl.PA.CheckReady) with ISP.IB.IA.Ctrl.PA.Done => True | _ => False end = False).
+          assert (Hcr : match (if (match ISP.IB.IA.Ctrl.PA.Rq.req rq_c with Some _ => true | None => false end && negb (ISP.IB.IA.Ctrl.PA.Rp.in_flight live_prev)) then Request else CheckReady) with Done => True | _ => False end = False).
           { destruct (ISP.IB.IA.Ctrl.PA.Rq.req rq_c).
             - destruct (ISP.IB.IA.Ctrl.PA.Rp.in_flight live_prev).
               + cbn. reflexivity.
@@ -708,7 +709,7 @@ Module MakeInfraProgress
             assert (Hstep : ISP.IB.IA.pa_aux (fst (ISP.IB.IA.Ctrl.PA.pstep (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))
                                                       (snd (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))))
                            = Allocating (1, 1 :: nil)
-                       /\ fst (fst (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))) = ISP.IB.IA.Ctrl.PA.Done).
+                       /\ fst (fst (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))) = Done).
             { apply (ISP.pa_aux_w0_step_to_w1 (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))
                                            (snd (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))).
               - (* pa_aux (at m-1) = Allocating (0, [1,1]). *)
@@ -723,7 +724,7 @@ Module MakeInfraProgress
             { rewrite <- Hastm in Hauxm_pstep.
               exact Hauxm_pstep. }
             (* The phase at m is CheckReady. *)
-            assert (Hphase_cr : fst (fst (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) m))) = ISP.IB.IA.Ctrl.PA.CheckReady).
+            assert (Hphase_cr : fst (fst (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) m))) = CheckReady).
             { rewrite Hastm.
               apply (ISP.IB.IA.pa_phase_checkready_after_done (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))
                                                      (snd (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))).
@@ -1059,7 +1060,7 @@ Module MakeInfraProgress
             assert (Hstep : ISP.IB.IA.pa_aux (fst (ISP.IB.IA.Ctrl.PA.pstep (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))
                                                       (snd (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))))
                            = Allocating (1, 1 :: nil)
-                       /\ fst (fst (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))) = ISP.IB.IA.Ctrl.PA.Done).
+                       /\ fst (fst (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))) = Done).
             { apply (ISP.pa_aux_w0_step_to_w1 (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))
                                            (snd (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))).
               - (* pa_aux (at m-1) = Allocating (0, [1,1]). *)
@@ -1074,7 +1075,7 @@ Module MakeInfraProgress
             { rewrite <- Hastm in Hauxm_pstep.
               exact Hauxm_pstep. }
             (* The phase at m is CheckReady. *)
-            assert (Hphase_cr : fst (fst (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) m))) = ISP.IB.IA.Ctrl.PA.CheckReady).
+            assert (Hphase_cr : fst (fst (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) m))) = CheckReady).
             { rewrite Hastm.
               apply (ISP.IB.IA.pa_phase_checkready_after_done (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))
                                                      (snd (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (m - 1)))).
@@ -1139,7 +1140,7 @@ Module MakeInfraProgress
       ISP.IB.IA.Ctrl.cu_ctl s = CtlAlloc ->
       ISP.IB.IA.Ctrl.cu_proto s = ISP.IB.IA.Ctrl.PLAlloc ast0 ->
       ISP.IB.IA.pa_aux ast0 = Allocating (1, 1 :: nil) ->
-      fst (fst ast0) = ISP.IB.IA.Ctrl.PA.CheckReady ->
+      fst (fst ast0) = CheckReady ->
       exists n,
         n <= ISP.IB.IA.Ctrl.PA.Rp.cycle_bound (ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None) (Some 1) + 4
         /\ ISP.IB.IA.Ctrl.cu_ctl (iter ISP.IB.IA.step n s) = CtlReduce
@@ -1229,7 +1230,7 @@ Module MakeInfraProgress
           unfold ISP.IB.IA.Ctrl.PA.pstep in Hdone.
           cbn in Hdone.
           exfalso.
-          assert (Hcr : match (if (match ISP.IB.IA.Ctrl.PA.Rq.req rq_c with Some _ => true | None => false end && negb (ISP.IB.IA.Ctrl.PA.Rp.in_flight live_prev)) then ISP.IB.IA.Ctrl.PA.Request else ISP.IB.IA.Ctrl.PA.CheckReady) with ISP.IB.IA.Ctrl.PA.Done => True | _ => False end = False).
+          assert (Hcr : match (if (match ISP.IB.IA.Ctrl.PA.Rq.req rq_c with Some _ => true | None => false end && negb (ISP.IB.IA.Ctrl.PA.Rp.in_flight live_prev)) then Request else CheckReady) with Done => True | _ => False end = False).
           { destruct (ISP.IB.IA.Ctrl.PA.Rq.req rq_c).
             - destruct (ISP.IB.IA.Ctrl.PA.Rp.in_flight live_prev).
               + cbn. reflexivity.
@@ -1316,7 +1317,7 @@ Module MakeInfraProgress
           (* The phase at PQ (c+1) is CheckReady (the Done->CheckReady transition;
              PQ c is the first Done, so PQ (S c') has phase Done by Hdone). *)
           assert (Hph_c1 : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) (snd ast0)
-                                                    live0 ((S c') + 1)))) = ISP.IB.IA.Ctrl.PA.CheckReady).
+                                                    live0 ((S c') + 1)))) = CheckReady).
           { rewrite (Nat.add_1_r (S c')).
             pose proof (ISP.IB.IA.PA_PQ_S (Allocating (1, 1 :: nil)) (snd ast0) live0 (S c')) as Hexp2.
             rewrite Hexp2.
@@ -1520,7 +1521,7 @@ Module MakeInfraProgress
           (* The phase at PQ (c+1) is CheckReady (the Done->CheckReady transition;
              PQ c is the first Done, so PQ (S c') has phase Done by Hdone). *)
           assert (Hph_c1 : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) (snd ast0)
-                                                    live0 ((S c') + 1)))) = ISP.IB.IA.Ctrl.PA.CheckReady).
+                                                    live0 ((S c') + 1)))) = CheckReady).
           { rewrite (Nat.add_1_r (S c')).
             pose proof (ISP.IB.IA.PA_PQ_S (Allocating (1, 1 :: nil)) (snd ast0) live0 (S c')) as Hexp2.
             rewrite Hexp2.
@@ -1823,7 +1824,7 @@ Module MakeInfraProgress
         /\ exists (frst0' : IB.IF.Ctrl.PF.state) (t : nat * nat),
              IB.IF.Ctrl.cu_proto (iter IB.IF.step n s) = IB.IF.Ctrl.PLFree frst0'
              /\ IB.IF.pf_aux frst0' = FreePending2 t
-             /\ fst (fst frst0') = IB.IF.Ctrl.PF.CheckReady
+             /\ fst (fst frst0') = CheckReady
              /\ frst0' = fst (IB.IF.free_traj (IB.IF.Ctrl.init_free_proto s) (IB.IF.Ctrl.cu_alloc s) n)
              /\ (forall k, k < n ->
                   IB.IF.pf_is_pending2 (fst (IB.IF.free_traj (IB.IF.Ctrl.init_free_proto s) (IB.IF.Ctrl.cu_alloc s) k)) = false).
@@ -1922,7 +1923,7 @@ Module MakeInfraProgress
          unfold IB.IF.Ctrl.PF.pstep in Hdone.
          cbn in Hdone.
          exfalso.
-         assert (Hcr : match (if (match IB.IF.Ctrl.PF.Rq.req rq_c with Some _ => true | None => false end && negb (IB.IF.Ctrl.PF.Rp.in_flight live_prev)) then IB.IF.Ctrl.PF.Request else IB.IF.Ctrl.PF.CheckReady) with IB.IF.Ctrl.PF.Done => True | _ => False end = False).
+         assert (Hcr : match (if (match IB.IF.Ctrl.PF.Rq.req rq_c with Some _ => true | None => false end && negb (IB.IF.Ctrl.PF.Rp.in_flight live_prev)) then Request else CheckReady) with Done => True | _ => False end = False).
          { destruct (IB.IF.Ctrl.PF.Rq.req rq_c).
            - destruct (IB.IF.Ctrl.PF.Rp.in_flight live_prev).
              + cbn. reflexivity.
@@ -2004,7 +2005,7 @@ Module MakeInfraProgress
              pose proof (IB.IF.free_traj_from_checkready (IB.IF.Ctrl.free_target s) (IB.IF.Ctrl.cu_alloc s)
                     (IB.IF.Ctrl.cu_alloc s) ((S c') + 1) Hreq Hidle) as Htraj.
            change (IB.IF.Ctrl.PF.Rp.step (IB.IF.Ctrl.cu_alloc s) None) with live0 in Htraj.
-           change (frst0) with (IB.IF.Ctrl.PF.CheckReady, FreePending (IB.IF.Ctrl.free_target s), IB.IF.Ctrl.cu_alloc s).
+           change (frst0) with (CheckReady, FreePending (IB.IF.Ctrl.free_target s), IB.IF.Ctrl.cu_alloc s).
            rewrite Htraj.
            exact Haux_loaded. }
          (* Tail: first_true, free1_stay_when_pending, step_free1_eval, bound. *)
@@ -2138,13 +2139,13 @@ Module MakeInfraProgress
                exact Hauxm_eq. }
            destruct Hauxm_fp2 as [t Hauxm_eq].
            (* The phase at m-1 was Done (FreePending t0 -> FreePending2 t). *)
-           assert (Hph_m1_done : fst (fst (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)))) = IB.IF.Ctrl.PF.Done).
+           assert (Hph_m1_done : fst (fst (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)))) = Done).
            { apply (pf_aux_fp_to_fp2_impl_done (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)))
                                                (snd (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1))) t0 t).
              - rewrite Haux_m1_eq. reflexivity.
              - rewrite <- Hastm. exact Hauxm_eq. }
            (* The phase at m is CheckReady. *)
-           assert (Hphase_cr : fst (fst (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m))) = IB.IF.Ctrl.PF.CheckReady).
+           assert (Hphase_cr : fst (fst (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m))) = CheckReady).
            { rewrite Hastm.
              apply (pf_phase_checkready_after_done (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)))
                                                    (snd (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)))).
@@ -2263,7 +2264,7 @@ Module MakeInfraProgress
              pose proof (IB.IF.free_traj_from_checkready (IB.IF.Ctrl.free_target s) (IB.IF.Ctrl.cu_alloc s)
                     (IB.IF.Ctrl.cu_alloc s) ((S c') + 1) Hreq Hidle) as Htraj.
            change (IB.IF.Ctrl.PF.Rp.step (IB.IF.Ctrl.cu_alloc s) None) with live0 in Htraj.
-           change (frst0) with (IB.IF.Ctrl.PF.CheckReady, FreePending (IB.IF.Ctrl.free_target s), IB.IF.Ctrl.cu_alloc s).
+           change (frst0) with (CheckReady, FreePending (IB.IF.Ctrl.free_target s), IB.IF.Ctrl.cu_alloc s).
            rewrite Htraj.
            exact Haux_loaded. }
          pose proof (ISP.IG.first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst_t.
@@ -2396,13 +2397,13 @@ Module MakeInfraProgress
                exact Hauxm_eq. }
            destruct Hauxm_fp2 as [t Hauxm_eq].
            (* The phase at m-1 was Done (FreePending t0 -> FreePending2 t). *)
-           assert (Hph_m1_done : fst (fst (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)))) = IB.IF.Ctrl.PF.Done).
+           assert (Hph_m1_done : fst (fst (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)))) = Done).
            { apply (pf_aux_fp_to_fp2_impl_done (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)))
                                                (snd (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1))) t0 t).
              - rewrite Haux_m1_eq. reflexivity.
              - rewrite <- Hastm. exact Hauxm_eq. }
            (* The phase at m is CheckReady. *)
-           assert (Hphase_cr : fst (fst (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m))) = IB.IF.Ctrl.PF.CheckReady).
+           assert (Hphase_cr : fst (fst (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m))) = CheckReady).
            { rewrite Hastm.
              apply (pf_phase_checkready_after_done (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)))
                                                    (snd (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)))).
@@ -2464,7 +2465,7 @@ Module MakeInfraProgress
      IB.IF.Ctrl.cu_ctl s = CtlFree2 ->
      IB.IF.Ctrl.cu_proto s = IB.IF.Ctrl.PLFree frst0 ->
      IB.IF.pf_aux frst0 = FreePending2 t ->
-     fst (fst frst0) = IB.IF.Ctrl.PF.CheckReady ->
+     fst (fst frst0) = CheckReady ->
      exists n,
        n <= IB.IF.Ctrl.PF.Rp.cycle_bound (IB.IF.Ctrl.PF.Rp.step (IB.IF.Ctrl.cu_alloc s) None) (Some (0, 0)) + 3
        /\ IB.IF.Ctrl.cu_ctl (iter IB.IF.step n s) = CtlSave.
@@ -2554,7 +2555,7 @@ Module MakeInfraProgress
          unfold IB.IF.Ctrl.PF.pstep in Hdone.
          cbn in Hdone.
          exfalso.
-         assert (Hcr : match (if (match IB.IF.Ctrl.PF.Rq.req rq_c with Some _ => true | None => false end && negb (IB.IF.Ctrl.PF.Rp.in_flight live_prev)) then IB.IF.Ctrl.PF.Request else IB.IF.Ctrl.PF.CheckReady) with IB.IF.Ctrl.PF.Done => True | _ => False end = False).
+         assert (Hcr : match (if (match IB.IF.Ctrl.PF.Rq.req rq_c with Some _ => true | None => false end && negb (IB.IF.Ctrl.PF.Rp.in_flight live_prev)) then Request else CheckReady) with Done => True | _ => False end = False).
          { destruct (IB.IF.Ctrl.PF.Rq.req rq_c).
            - destruct (IB.IF.Ctrl.PF.Rp.in_flight live_prev).
              + cbn. reflexivity.

@@ -39,6 +39,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -195,7 +196,7 @@ Module Type CoreSig
           \/ exists (ast0 : Ctrl.PA.state),
                Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
                snd (fst ast0) = Allocating (1, 1 :: nil) /\
-               fst (fst ast0) = Ctrl.PA.CheckReady)
+               fst (fst ast0) = CheckReady)
     | CtlReduce =>
         Reducer.busy (Ctrl.cu_red s) = true /\
         Reducer.done (Ctrl.cu_red s) = false /\
@@ -221,7 +222,7 @@ Module Type CoreSig
         (exists (frst0 : Ctrl.PF.state) (p : nat * nat),
           Ctrl.cu_proto s = Ctrl.PLFree frst0 /\
           snd (fst frst0) = FreePending2 p /\
-          fst (fst frst0) = Ctrl.PF.CheckReady)
+          fst (fst frst0) = CheckReady)
     | CtlSave =>
         Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
         Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false
@@ -466,7 +467,7 @@ End CoreSig.
             \/ exists (ast0 : Ctrl.PA.state),
                  Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
                  snd (fst ast0) = Allocating (1, 1 :: nil) /\
-                 fst (fst ast0) = Ctrl.PA.CheckReady)
+                 fst (fst ast0) = CheckReady)
       | CtlReduce =>
           Reducer.busy (Ctrl.cu_red s) = true /\
           Reducer.done (Ctrl.cu_red s) = false /\
@@ -492,7 +493,7 @@ End CoreSig.
           (exists (frst0 : Ctrl.PF.state) (p : nat * nat),
             Ctrl.cu_proto s = Ctrl.PLFree frst0 /\
             snd (fst frst0) = FreePending2 p /\
-            fst (fst frst0) = Ctrl.PF.CheckReady)
+            fst (fst frst0) = CheckReady)
       | CtlSave =>
           Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
           Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false

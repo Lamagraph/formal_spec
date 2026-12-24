@@ -36,6 +36,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -97,7 +98,7 @@ Open Scope bool_scope.
        state + live storage after [n] iterations of one [PG.pstep] + one
        [PG.Rp.step], starting from the entry joint state [gst0] and entry
        storage [stor0]. This is the **generalized** [PG.PQ] trajectory: unlike
-       [PG.PQ] (which starts in [PG.Request] at [c = 0]), [get_traj] starts in
+       [PG.PQ] (which starts in [Request] at [c = 0]), [get_traj] starts in
        **any** phase (the entry phase of the composite machine's get protocol),
        so it models the composite trajectory from an arbitrary entry state.
        The storage is threaded by [PG.Rp.step] (= [Stor.step _ _ None]), the
@@ -245,7 +246,7 @@ Open Scope bool_scope.
        [Request]. *)
    Lemma get_traj_from_request (rq : Ctrl.PG.Rq.t) (stor0 : Stor.t)
        (rd0 : Rd.t) (live : Stor.t) (n : nat) :
-     get_traj (Ctrl.PG.Request, rq, stor0, rd0) live n
+     get_traj (Request, rq, stor0, rd0) live n
        = Ctrl.PG.PQ rq stor0 rd0 live n.
    Proof.
      induction n as [| n' IH].
@@ -331,7 +332,7 @@ Open Scope bool_scope.
        (c : nat)
        (Hreq : Ctrl.PG.Rq.req NotLoaded = Some tt)
        (Hidle : Ctrl.PG.Rp.in_flight live = false) :
-     get_traj (Ctrl.PG.CheckReady, NotLoaded, stor0, rd0) live (S c)
+     get_traj (CheckReady, NotLoaded, stor0, rd0) live (S c)
        = Ctrl.PG.PQ NotLoaded stor0 rd0 (Ctrl.PG.Rp.step live None) c.
    Proof.
      induction c as [| c' IH].
@@ -346,7 +347,7 @@ Open Scope bool_scope.
        reflexivity.
      - (* c = S c': expand both sides one level (keeping the recursive call
           intact), then rewrite the recursive call with the IH. *)
-       rewrite (get_traj_S (Ctrl.PG.CheckReady, NotLoaded, stor0, rd0) live (S c')).
+       rewrite (get_traj_S (CheckReady, NotLoaded, stor0, rd0) live (S c')).
        rewrite (PQ_S NotLoaded stor0 rd0 (Ctrl.PG.Rp.step live None) c').
        rewrite IH.
        cbn.
@@ -553,7 +554,7 @@ Open Scope bool_scope.
     Lemma pstep_done_implies_out (st : Ctrl.PG.state) (live : Stor.t)
         (Hreq : Ctrl.PG.Rq.req (snd (fst (fst st))) = Some tt) :
       match fst (Ctrl.PG.pstep st live) with
-      | (Ctrl.PG.Done, _, _, _) => True
+      | (Done, _, _, _) => True
       | _ => False
       end ->
       Ctrl.PG.Rp.out live (Some tt) <> None.
@@ -711,7 +712,7 @@ Open Scope bool_scope.
      forall (st : Ctrl.PG.state) (live : Stor.t),
        Ctrl.PG.PQ NotLoaded stor0 rd0 live0 n = (st, live) ->
        match fst (fst (fst st)) with
-       | Ctrl.PG.Request | Ctrl.PG.Wait => snd (fst (fst st)) = NotLoaded
+       | Request | Wait => snd (fst (fst st)) = NotLoaded
        | _ => True
        end.
    Proof.
@@ -727,7 +728,7 @@ Open Scope bool_scope.
        (* IH at step n: the phase/aux invariant for the state at step n.
           (Asserted BEFORE destructing st_n, so the pair is not flattened.) *)
        assert (IHn : match fst (fst (fst st_n)) with
-                     | Ctrl.PG.Request | Ctrl.PG.Wait => snd (fst (fst st_n)) = NotLoaded
+                     | Request | Wait => snd (fst (fst st_n)) = NotLoaded
                      | _ => True end).
        { apply (IH st_n live_n). reflexivity. }
        (* The goal's [st] is the pstep-successor of [st_n] (the PQ S-case).
@@ -790,7 +791,7 @@ Open Scope bool_scope.
        contradict a [Loaded] aux in the [Request]/[Wait] phase. *)
    Lemma pq_req_wait_notloaded' (stor0 : Stor.t) (rd0 : Rd.t) (live0 : Stor.t) (n : nat) :
      match fst (fst (fst (fst (Ctrl.PG.PQ NotLoaded stor0 rd0 live0 n)))) with
-     | Ctrl.PG.Request | Ctrl.PG.Wait =>
+     | Request | Wait =>
          snd (fst (fst (fst (Ctrl.PG.PQ NotLoaded stor0 rd0 live0 n)))) = NotLoaded
      | _ => True
      end.
@@ -853,7 +854,7 @@ Open Scope bool_scope.
         assert (Haux : pg_aux gst = NotLoaded).
         { unfold pg_aux.
           change (snd (fst (fst gst)) = NotLoaded).
-          change (gst) with (Ctrl.PG.CheckReady, NotLoaded, Ctrl.cu_stor s, Loader.rd_state (Ctrl.cu_load s)).
+          change (gst) with (CheckReady, NotLoaded, Ctrl.cu_stor s, Loader.rd_state (Ctrl.cu_load s)).
           cbn.
           reflexivity. }
         unfold pg_is_loaded.
@@ -910,7 +911,7 @@ Open Scope bool_scope.
           unfold Ctrl.PG.pstep in Hdone.
           cbn in Hdone.
           exfalso.
-          assert (Hcr : match (if (match Ctrl.PG.Rq.req rq_c with Some _ => true | None => false end && negb (Ctrl.PG.Rp.in_flight live_prev)) then Ctrl.PG.Request else Ctrl.PG.CheckReady) with Ctrl.PG.Done => True | _ => False end = False).
+          assert (Hcr : match (if (match Ctrl.PG.Rq.req rq_c with Some _ => true | None => false end && negb (Ctrl.PG.Rp.in_flight live_prev)) then Request else CheckReady) with Done => True | _ => False end = False).
           { destruct (Ctrl.PG.Rq.req rq_c).
             - destruct (Ctrl.PG.Rp.in_flight live_prev).
               + cbn. reflexivity.
@@ -1015,7 +1016,7 @@ Open Scope bool_scope.
               rewrite Hcnt.
               (* rewrite does not zeta/delta-reduce the gst set-binding when
                  matching Htraj's LHS, so make the explicit tuple appear. *)
-              change (gst) with (Ctrl.PG.CheckReady, NotLoaded, Ctrl.cu_stor s,
+              change (gst) with (CheckReady, NotLoaded, Ctrl.cu_stor s,
                                  Loader.rd_state (Ctrl.cu_load s)).
               pose proof (get_traj_from_checkready (Ctrl.cu_stor s)
                        (Loader.rd_state (Ctrl.cu_load s)) (Ctrl.cu_stor s) ((S c') + 1)
@@ -1193,7 +1194,7 @@ Open Scope bool_scope.
               rewrite Hcnt.
               (* rewrite does not zeta/delta-reduce the gst set-binding when
                  matching Htraj's LHS, so make the explicit tuple appear. *)
-              change (gst) with (Ctrl.PG.CheckReady, NotLoaded, Ctrl.cu_stor s,
+              change (gst) with (CheckReady, NotLoaded, Ctrl.cu_stor s,
                                  Loader.rd_state (Ctrl.cu_load s)).
               pose proof (get_traj_from_checkready (Ctrl.cu_stor s)
                        (Loader.rd_state (Ctrl.cu_load s)) (Ctrl.cu_stor s) ((S c') + 1)

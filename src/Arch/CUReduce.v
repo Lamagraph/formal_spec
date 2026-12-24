@@ -16,6 +16,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -366,12 +367,12 @@ Module MakeReduce
       change (Alloc.in_flight_free (snd (Inf.free_traj (Inf.Ctrl.init_free_proto s2) (Inf.Ctrl.cu_alloc s2) n3)))
         with (Alloc.in_flight_free (snd (Inf.free_traj frst0_s2 A0_s2 n3))).
       (* phase@0 = CheckReady (init_free_proto enters at CheckReady). *)
-      assert (Hph0 : fst (fst frst0_s2) = Inf.Ctrl.PF.CheckReady).
+      assert (Hph0 : fst (fst frst0_s2) = CheckReady).
       { change (frst0_s2) with (Inf.Ctrl.init_free_proto s2).
         cbn.
         reflexivity. }
       (* phase@n3 = CheckReady (the CtlFree2 entry phase, via Hfrst0_eq + Hphase3). *)
-      assert (Hph_n3 : fst (fst (fst (Inf.free_traj frst0_s2 A0_s2 n3))) = Inf.Ctrl.PF.CheckReady).
+      assert (Hph_n3 : fst (fst (fst (Inf.free_traj frst0_s2 A0_s2 n3))) = CheckReady).
       { change (fst (fst (fst (Inf.free_traj frst0_s2 A0_s2 n3))))
           with (fst (fst (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s2) (Inf.Ctrl.cu_alloc s2) n3)))).
         rewrite <- Hfrst0_eq.
@@ -405,7 +406,7 @@ Module MakeReduce
         { exact Hproto3. }
         assert (Hc2 : Inf.pf_aux frst0' = FreePending2 t).
         { exact Haux3. }
-        assert (Hc3 : fst (fst frst0') = Inf.Ctrl.PF.CheckReady).
+        assert (Hc3 : fst (fst frst0') = CheckReady).
         { exact Hphase3. }
         exact (conj Hc1 (conj Hc2 Hc3)).
     }
@@ -636,12 +637,12 @@ Module MakeReduce
       change (Alloc.in_flight_free (snd (Inf.free_traj (Inf.Ctrl.init_free_proto s2) (Inf.Ctrl.cu_alloc s2) n3)))
         with (Alloc.in_flight_free (snd (Inf.free_traj frst0_s2 A0_s2 n3))).
       (* phase@0 = CheckReady (init_free_proto enters at CheckReady). *)
-      assert (Hph0 : fst (fst frst0_s2) = Inf.Ctrl.PF.CheckReady).
+      assert (Hph0 : fst (fst frst0_s2) = CheckReady).
       { change (frst0_s2) with (Inf.Ctrl.init_free_proto s2).
         cbn.
         reflexivity. }
       (* phase@n3 = CheckReady (the CtlFree2 entry phase, via Hfrst0_eq + Hphase3). *)
-      assert (Hph_n3 : fst (fst (fst (Inf.free_traj frst0_s2 A0_s2 n3))) = Inf.Ctrl.PF.CheckReady).
+      assert (Hph_n3 : fst (fst (fst (Inf.free_traj frst0_s2 A0_s2 n3))) = CheckReady).
       { change (fst (fst (fst (Inf.free_traj frst0_s2 A0_s2 n3))))
           with (fst (fst (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s2) (Inf.Ctrl.cu_alloc s2) n3)))).
         rewrite <- Hfrst0_eq.
@@ -675,7 +676,7 @@ Module MakeReduce
         { exact Hproto3. }
         assert (Hc2 : Inf.pf_aux frst0' = FreePending2 t).
         { exact Haux3. }
-        assert (Hc3 : fst (fst frst0') = Inf.Ctrl.PF.CheckReady).
+        assert (Hc3 : fst (fst frst0') = CheckReady).
         { exact Hphase3. }
         exact (conj Hc1 (conj Hc2 Hc3)).
     }

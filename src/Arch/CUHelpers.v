@@ -16,6 +16,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -547,14 +548,14 @@ Module MakeHelpers
   Lemma free1_stay_until_exit (s : Inf.t) (frst0 : Inf.Ctrl.PF.state) (t : nat * nat) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlFree1 ->
     Inf.Ctrl.cu_proto s = Inf.Ctrl.PLFree frst0 ->
-    fst (fst frst0) = Inf.Ctrl.PF.CheckReady ->
+    fst (fst frst0) = CheckReady ->
     Inf.pf_aux frst0 = FreePending t ->
     Alloc.in_flight_alloc (Inf.Ctrl.cu_alloc s) = false ->
     Alloc.in_flight_free (Inf.Ctrl.cu_alloc s) = false ->
     (forall k, k <= n ->
        Inf.Ctrl.PF.Rq.req (Inf.pf_aux (fst (Inf.free_traj frst0 (Inf.Ctrl.cu_alloc s) k))) = Some t) ->
     0 < n ->
-    fst (fst (fst (Inf.free_traj frst0 (Inf.Ctrl.cu_alloc s) n))) = Inf.Ctrl.PF.CheckReady ->
+    fst (fst (fst (Inf.free_traj frst0 (Inf.Ctrl.cu_alloc s) n))) = CheckReady ->
     Inf.pf_aux (fst (Inf.free_traj frst0 (Inf.Ctrl.cu_alloc s) n)) = FreePending2 t ->
     (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlFree1).
   Proof.
@@ -646,7 +647,7 @@ Module MakeHelpers
       change (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) 0)
         with ((Inf.Ctrl.init_free_proto s1), (Inf.Ctrl.cu_alloc s1)).
       change (Inf.Ctrl.init_free_proto s1)
-        with (Inf.Ctrl.PF.CheckReady, FreePending FT, Inf.Ctrl.cu_alloc s1).
+        with (CheckReady, FreePending FT, Inf.Ctrl.cu_alloc s1).
       destruct FT as [b0 sz0].
       cbn.
       reflexivity.

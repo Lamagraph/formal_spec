@@ -54,6 +54,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -226,14 +227,14 @@ Module MakeInfra
     1 <=? Ctrl.PF.Rq.progress (pf_aux frst).
   Lemma free_traj_phase_inflight (t : nat * nat) (frst0 : Ctrl.PF.state)
       (A0 : Alloc.t) (n : nat)
-      (Hph0 : fst (fst frst0) = Ctrl.PF.CheckReady)
+      (Hph0 : fst (fst frst0) = CheckReady)
       (Hq0 : Alloc.in_flight_alloc A0 = false)
       (Hq0f : Alloc.in_flight_free A0 = false)
       (Hreq_held : forall k, k <= n ->
                    Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 A0 k))) = Some t) :
     Alloc.in_flight_alloc (snd (free_traj frst0 A0 n)) = false /\
     (match fst (fst (fst (free_traj frst0 A0 n))) with
-     | Ctrl.PF.Wait => Alloc.in_flight_free (snd (free_traj frst0 A0 n)) = true
+     | Wait => Alloc.in_flight_free (snd (free_traj frst0 A0 n)) = true
      | _ => Alloc.in_flight_free (snd (free_traj frst0 A0 n)) = false end).
   Proof.
     intros.
@@ -249,14 +250,14 @@ Module MakeInfra
   Qed.
   Lemma free_traj_fp2_checkready_first_ack (t : nat * nat) (frst0 : Ctrl.PF.state)
       (A0 : Alloc.t) (n : nat) :
-    fst (fst frst0) = Ctrl.PF.CheckReady ->
+    fst (fst frst0) = CheckReady ->
     pf_aux frst0 = FreePending t ->
     Alloc.in_flight_alloc A0 = false ->
     Alloc.in_flight_free A0 = false ->
     (forall k, k <= n ->
        Ctrl.PF.Rq.req (pf_aux (fst (free_traj frst0 A0 k))) = Some t) ->
     0 < n ->
-    fst (fst (fst (free_traj frst0 A0 n))) = Ctrl.PF.CheckReady ->
+    fst (fst (fst (free_traj frst0 A0 n))) = CheckReady ->
     pf_aux (fst (free_traj frst0 A0 n)) = FreePending2 t ->
     pf_aux (fst (free_traj frst0 A0 (n - 1))) = FreePending t.
   Proof.
@@ -285,7 +286,7 @@ Module MakeInfra
       (live : Alloc.t) (c : nat) :
     Ctrl.PA.Rq.req rq = Some sz ->
     Ctrl.PA.Rp.in_flight live = false ->
-    alloc_traj (Ctrl.PA.CheckReady, rq, alloc0) live (S c)
+    alloc_traj (CheckReady, rq, alloc0) live (S c)
       = Ctrl.PA.PQ (Ctrl.PA.Rq.step rq) alloc0 (Ctrl.PA.Rp.step live None) c.
   Proof.
     exact (IA.alloc_traj_from_checkready rq sz alloc0 live c).
@@ -418,7 +419,7 @@ Module MakeInfra
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
     pa_aux ast0' = Allocating (1, 1 :: nil) ->
-    fst (fst ast0') = Ctrl.PA.CheckReady ->
+    fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
        pa_aux (fst (alloc_traj (Ctrl.init_alloc_proto s) (Ctrl.cu_alloc s) k))
        = Allocating (0, 1 :: 1 :: nil)) ->
@@ -437,7 +438,7 @@ Module MakeInfra
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
     pa_aux ast0' = Allocating (1, 1 :: nil) ->
-    fst (fst ast0') = Ctrl.PA.CheckReady ->
+    fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
        pa_aux (fst (alloc_traj (Ctrl.init_alloc_proto s) (Ctrl.cu_alloc s) k))
        = Allocating (0, 1 :: 1 :: nil)) ->
@@ -534,7 +535,7 @@ Module MakeInfra
       /\ exists (ast0' : Ctrl.PA.state),
             Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0'
             /\ pa_aux ast0' = Allocating (1, 1 :: nil)
-            /\ fst (fst ast0') = Ctrl.PA.CheckReady.
+            /\ fst (fst ast0') = CheckReady.
   Proof.
     exact (IP.alloc1_progress s).
   Qed.
@@ -543,7 +544,7 @@ Module MakeInfra
     Ctrl.cu_ctl s = CtlAlloc ->
     Ctrl.cu_proto s = Ctrl.PLAlloc ast0 ->
     pa_aux ast0 = Allocating (1, 1 :: nil) ->
-    fst (fst ast0) = Ctrl.PA.CheckReady ->
+    fst (fst ast0) = CheckReady ->
     exists n,
       n <= Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some 1) + 4
       /\ Ctrl.cu_ctl (iter step n s) = CtlReduce
@@ -572,7 +573,7 @@ Module MakeInfra
       /\ exists (frst0' : Ctrl.PF.state) (t : nat * nat),
             Ctrl.cu_proto (iter step n s) = Ctrl.PLFree frst0'
             /\ pf_aux frst0' = FreePending2 t
-            /\ fst (fst frst0') = Ctrl.PF.CheckReady
+            /\ fst (fst frst0') = CheckReady
             /\ frst0' = fst (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) n)
             /\ (forall k, k < n ->
                   pf_is_pending2 (fst (free_traj (Ctrl.init_free_proto s) (Ctrl.cu_alloc s) k)) = false).
@@ -584,7 +585,7 @@ Module MakeInfra
     Ctrl.cu_ctl s = CtlFree2 ->
     Ctrl.cu_proto s = Ctrl.PLFree frst0 ->
     pf_aux frst0 = FreePending2 t ->
-    fst (fst frst0) = Ctrl.PF.CheckReady ->
+    fst (fst frst0) = CheckReady ->
     exists n,
       n <= Ctrl.PF.Rp.cycle_bound (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) (Some (0, 0)) + 3
       /\ Ctrl.cu_ctl (iter step n s) = CtlSave.
@@ -612,7 +613,7 @@ Module MakeInfra
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
     pa_aux ast0' = Allocating (1, 1 :: nil) ->
-    fst (fst ast0') = Ctrl.PA.CheckReady ->
+    fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
        pa_aux (fst (alloc_traj (Ctrl.init_alloc_proto s) (Ctrl.cu_alloc s) k))
        = Allocating (0, 1 :: 1 :: nil)) ->
@@ -631,7 +632,7 @@ Module MakeInfra
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
     pa_aux ast0' = Allocating (1, 1 :: nil) ->
-    fst (fst ast0') = Ctrl.PA.CheckReady ->
+    fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
        pa_aux (fst (alloc_traj (Ctrl.init_alloc_proto s) (Ctrl.cu_alloc s) k))
        = Allocating (0, 1 :: 1 :: nil)) ->

@@ -75,6 +75,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -309,7 +310,7 @@ Module MakeInfraBridge
      IA.Ctrl.cu_ctl (iter IA.step n s) = CtlAlloc ->
      IA.Ctrl.cu_proto (iter IA.step n s) = IA.Ctrl.PLAlloc ast0' ->
      IA.pa_aux ast0' = Allocating (1, 1 :: nil) ->
-     fst (fst ast0') = IA.Ctrl.PA.CheckReady ->
+     fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
         IA.pa_aux (fst (IA.alloc_traj (IA.Ctrl.init_alloc_proto s) (IA.Ctrl.cu_alloc s) k))
         = Allocating (0, 1 :: 1 :: nil)) ->
@@ -326,7 +327,7 @@ Module MakeInfraBridge
      cbn in Hwc.
      destruct Hwc as [Hidle [Hidle2 [Hidle_free [Hbusy [Hpd [Ha1ok [Ha2ok [Hred [Hpf1 Hpf2]]]]]]]]].
      (* ast0 = (CheckReady, Waiting1 1, A0). *)
-     assert (Hast0 : ast0 = (IA.Ctrl.PA.CheckReady, Allocating (0, 1 :: 1 :: nil), A0)).
+     assert (Hast0 : ast0 = (CheckReady, Allocating (0, 1 :: 1 :: nil), A0)).
      { unfold ast0, IA.Ctrl.init_alloc_proto. cbn. repeat (rewrite Hsz1). reflexivity. }
      (* The bridge pins the endpoint proto + allocator to the alloc_traj. *)
      assert (Hrange_single : forall k, k <= n -> IA.Ctrl.cu_ctl (iter IA.step k s) = CtlAlloc).
@@ -346,10 +347,10 @@ Module MakeInfraBridge
      }
      assert (Hauxn_traj : IA.pa_aux (fst (IA.alloc_traj ast0 A0 n)) = Allocating (1, 1 :: nil)).
      { rewrite Hast_n. exact Hauxn. }
-     assert (Hphn_traj : fst (fst (fst (IA.alloc_traj ast0 A0 n))) = IA.Ctrl.PA.CheckReady).
+     assert (Hphn_traj : fst (fst (fst (IA.alloc_traj ast0 A0 n))) = CheckReady).
      { rewrite Hast_n. exact Hphn. }
      (* Apply traj_alloc_shape. *)
-     assert (Hph0 : fst (fst ast0) = IA.Ctrl.PA.CheckReady).
+     assert (Hph0 : fst (fst ast0) = CheckReady).
      { rewrite Hast0. cbn. reflexivity. }
      assert (Haux0 : IA.pa_aux ast0 = Allocating (0, 1 :: 1 :: nil)).
      { rewrite Hast0. cbn. reflexivity. }
@@ -519,7 +520,7 @@ Module MakeInfraBridge
      IA.Ctrl.cu_ctl (iter IA.step n s) = CtlAlloc ->
      IA.Ctrl.cu_proto (iter IA.step n s) = IA.Ctrl.PLAlloc ast0' ->
      IA.pa_aux ast0' = Allocating (1, 1 :: nil) ->
-     fst (fst ast0') = IA.Ctrl.PA.CheckReady ->
+     fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
         IA.pa_aux (fst (IA.alloc_traj (IA.Ctrl.init_alloc_proto s) (IA.Ctrl.cu_alloc s) k))
         = Allocating (0, 1 :: 1 :: nil)) ->

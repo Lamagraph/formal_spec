@@ -16,6 +16,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -1007,7 +1008,7 @@ Module MakeAlloc
 
   Lemma alloc2_not_ready_at_1 (ast0 : Inf.Ctrl.PA.state) (A0 : Alloc.t) (a1 : nat) :
     Inf.pa_aux ast0 = Allocating (1, 1 :: nil) ->
-    fst (fst ast0) = Inf.Ctrl.PA.CheckReady ->
+    fst (fst ast0) = CheckReady ->
     Alloc.in_flight_alloc A0 = false ->
     Inf.pa_is_allocdone (fst (Inf.alloc_traj ast0 A0 1)) = false.
   Proof.
@@ -1096,7 +1097,7 @@ Module MakeAlloc
   Qed.
 
   Lemma traj_alloc_shape2 (ast0 : Inf.Ctrl.PA.state) (A0 : Alloc.t) (n : nat) (a1 : nat) :
-    fst (fst ast0) = Inf.Ctrl.PA.CheckReady ->
+    fst (fst ast0) = CheckReady ->
     Inf.pa_aux ast0 = Allocating (1, 1 :: nil) ->
     Alloc.in_flight_alloc A0 = false ->
     Alloc.in_flight_free A0 = false ->
@@ -1169,19 +1170,19 @@ Module MakeAlloc
           { apply IH. exact Hj'lt. }
           unfold Inf.Ctrl.PA.is_handshake_at in HIH.
           change (match fst (fst (fst (Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 j'))) with
-                 | Inf.Ctrl.PA.Request => True
-                 | Inf.Ctrl.PA.Wait => True
+                 | Request => True
+                 | Wait => True
                  | _ => False end) in HIH.
           unfold Inf.Ctrl.PA.is_handshake_at.
           change (match fst (fst (fst (Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 (S j')))) with
-                 | Inf.Ctrl.PA.Request => True
-                 | Inf.Ctrl.PA.Wait => True
+                 | Request => True
+                 | Wait => True
                  | _ => False end).
           change (match fst (fst (fst (let (st_prev, resp_prev) := Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 j' in
                                        let (st, resp_in) := Inf.Ctrl.PA.pstep st_prev resp_prev in
                                        (st, Inf.Ctrl.PA.Rp.step resp_prev resp_in)))) with
-                 | Inf.Ctrl.PA.Request => True
-                 | Inf.Ctrl.PA.Wait => True
+                 | Request => True
+                 | Wait => True
                  | _ => False end).
           cbn.
           repeat (rewrite let_pair_eq).
@@ -1199,7 +1200,7 @@ Module MakeAlloc
                 change (match fst (let (st_prev, resp_prev) := Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 j' in
                                      let (st, resp_in) := Inf.Ctrl.PA.pstep st_prev resp_prev in
                                      (st, Inf.Ctrl.PA.Rp.step resp_prev resp_in)) with
-                        | (Inf.Ctrl.PA.Done, _, _) => True
+                        | (Done, _, _) => True
                         | _ => False end).
                 rewrite Hdestr_hs.
                 cbn.
@@ -1220,7 +1221,7 @@ Module MakeAlloc
                 change (match fst (let (st_prev, resp_prev) := Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 j' in
                                      let (st, resp_in) := Inf.Ctrl.PA.pstep st_prev resp_prev in
                                      (st, Inf.Ctrl.PA.Rp.step resp_prev resp_in)) with
-                        | (Inf.Ctrl.PA.Done, _, _) => True
+                        | (Done, _, _) => True
                         | _ => False end).
                 rewrite Hdestr_hs.
                 cbn.
@@ -1262,13 +1263,13 @@ Module MakeAlloc
             destruct st_j' as [ph_aux snap_j'].
             destruct ph_aux as [ph_j' aux_j'].
             (* The phase at j' is handshake (Request or Wait). *)
-            assert (Hph_hs : ph_j' = Inf.Ctrl.PA.Request \/ ph_j' = Inf.Ctrl.PA.Wait).
+            assert (Hph_hs : ph_j' = Request \/ ph_j' = Wait).
             { assert (HHs : Inf.Ctrl.PA.is_handshake_at (Allocating (1, 1 :: nil)) snap A0 j').
               { apply (Hhs_before j'). exact Hj'lt. }
               unfold Inf.Ctrl.PA.is_handshake_at in HHs.
               change (match fst (fst (fst (Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 j'))) with
-                     | Inf.Ctrl.PA.Request => True
-                     | Inf.Ctrl.PA.Wait => True
+                     | Request => True
+                     | Wait => True
                      | _ => False end) in HHs.
               rewrite Hdestr in HHs.
               cbn in HHs.
@@ -1315,13 +1316,13 @@ Module MakeAlloc
            destruct st_c' as [ph_aux snap_c'].
            destruct ph_aux as [ph_c' aux_c'].
            (* The phase at (c_done - 1) is handshake (Request or Wait). *)
-           assert (Hph_hs : ph_c' = Inf.Ctrl.PA.Request \/ ph_c' = Inf.Ctrl.PA.Wait).
+           assert (Hph_hs : ph_c' = Request \/ ph_c' = Wait).
            { assert (HHs : Inf.Ctrl.PA.is_handshake_at (Allocating (1, 1 :: nil)) snap A0 (c_done - 1)).
              { exact Hph_c'. }
              unfold Inf.Ctrl.PA.is_handshake_at in HHs.
              change (match fst (fst (fst (Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 (c_done - 1)))) with
-                    | Inf.Ctrl.PA.Request => True
-                    | Inf.Ctrl.PA.Wait => True
+                    | Request => True
+                    | Wait => True
                     | _ => False end) in HHs.
              rewrite Hdestr in HHs.
              cbn in HHs.
@@ -1376,7 +1377,7 @@ Module MakeAlloc
           cbn in Hdone.
           cbn in Hdone.
           (* The phase at (c_done - 1) is handshake (Request or Wait). *)
-          assert (Hph_hs : ph_c' = Inf.Ctrl.PA.Request \/ ph_c' = Inf.Ctrl.PA.Wait).
+          assert (Hph_hs : ph_c' = Request \/ ph_c' = Wait).
           { unfold Inf.Ctrl.PA.is_handshake_at in Hph_c'.
             rewrite Hdestr2 in Hph_c'.
             cbn in Hph_c'.
@@ -1473,7 +1474,7 @@ Module MakeAlloc
             cbn.
             destruct (Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 c_done) as [st_cd live_cd] eqn:Hdestr_cd.
             destruct st_cd as [[ph_cd aux_cd] snap_cd].
-            assert (Hph_cd_done : ph_cd = Inf.Ctrl.PA.Done).
+            assert (Hph_cd_done : ph_cd = Done).
             { unfold Inf.Ctrl.PA.is_done_at in Hdone.
               rewrite Hdestr_cd in Hdone.
               cbn in Hdone.
@@ -1534,7 +1535,7 @@ Module MakeAlloc
               cbn.
               destruct st_cd as [[ph_cd aux_cd] snap_cd].
               cbn.
-              assert (Hph_cd_done : ph_cd = Inf.Ctrl.PA.Done).
+              assert (Hph_cd_done : ph_cd = Done).
               { unfold Inf.Ctrl.PA.is_done_at in Hdone.
                 rewrite Hdestr3c in Hdone.
                 cbn in Hdone.
@@ -1625,7 +1626,7 @@ Module MakeAlloc
                   change (match fst (let (st_prev, resp_prev) := Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 j in
                                        let (st, resp_in) := Inf.Ctrl.PA.pstep st_prev resp_prev in
                                        (st, Inf.Ctrl.PA.Rp.step resp_prev resp_in)) with
-                         | (Inf.Ctrl.PA.Done, _, _) => True
+                         | (Done, _, _) => True
                          | _ => False end).
                   destruct (Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 j) as [st_j live_j] eqn:Hdestr_j.
                   cbn.
@@ -1720,7 +1721,7 @@ Module MakeAlloc
               destruct st_cd as [[ph_cd aux_cd] snap_cd].
               unfold Inf.Ctrl.PA.is_done_at in Hdone.
               change (match fst (Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 c_done) with
-                     | (Inf.Ctrl.PA.Done, _, _) => True
+                     | (Done, _, _) => True
                      | _ => False end) in Hdone.
               rewrite Hdestr4 in Hdone.
               cbn in Hdone.
@@ -1740,14 +1741,14 @@ Module MakeAlloc
               unfold Inf.Ctrl.PA.pstep.
               destruct (Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 (S c_done)) as [st_sc live_sc] eqn:Hdestr_sc3.
               destruct st_sc as [[ph_sc aux_sc] snap_sc].
-              assert (Hph_sc_cr : ph_sc = Inf.Ctrl.PA.CheckReady).
+              assert (Hph_sc_cr : ph_sc = CheckReady).
               { rewrite (Inf.PA_PQ_S (Allocating (1, 1 :: nil)) snap A0 c_done) in Hdestr_sc3.
                 cbn in Hdestr_sc3.
                 repeat (rewrite let_pair_eq in Hdestr_sc3).
                 cbn in Hdestr_sc3.
                 destruct (Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 c_done) as [st_cd live_cd] eqn:Hdestr3d.
                 destruct st_cd as [[ph_cd aux_cd] snap_cd].
-                assert (Hph_cd_done : ph_cd = Inf.Ctrl.PA.Done).
+                assert (Hph_cd_done : ph_cd = Done).
                 { unfold Inf.Ctrl.PA.is_done_at in Hdone.
                   rewrite Hdestr3d in Hdone.
                   cbn in Hdone.
@@ -1826,7 +1827,7 @@ Module MakeAlloc
               change (match fst (let (st_prev, resp_prev) := Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 j in
                                    let (st, resp_in) := Inf.Ctrl.PA.pstep st_prev resp_prev in
                                    (st, Inf.Ctrl.PA.Rp.step resp_prev resp_in)) with
-                      | (Inf.Ctrl.PA.Done, _, _) => True
+                      | (Done, _, _) => True
                       | _ => False end).
               destruct (Inf.Ctrl.PA.PQ (Allocating (1, 1 :: nil)) snap A0 j) as [st_j live_j] eqn:Hdestr_j.
               cbn.
@@ -1891,7 +1892,7 @@ Module MakeAlloc
     Inf.Ctrl.cu_ctl s = CtlAlloc ->
     Inf.Ctrl.cu_proto s = Inf.Ctrl.PLAlloc ast0 ->
     Inf.pa_aux ast0 = Allocating (1, 1 :: nil) ->
-    fst (fst ast0) = Inf.Ctrl.PA.CheckReady ->
+    fst (fst ast0) = CheckReady ->
     (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc) ->
     Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlReduce ->
     Inf.Ctrl.cu_alloc (iter Inf.step n s) = fst (Alloc.alloc (Inf.Ctrl.cu_alloc s) 1).
@@ -2156,7 +2157,7 @@ Module MakeAlloc
     (exists (ast0 : Inf.Ctrl.PA.state),
        Inf.Ctrl.cu_proto s = Inf.Ctrl.PLAlloc ast0 /\
        Inf.pa_aux ast0 = Allocating (1, 1 :: nil) /\
-       fst (fst ast0) = Inf.Ctrl.PA.CheckReady) ->
+       fst (fst ast0) = CheckReady) ->
     exists n, n <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
