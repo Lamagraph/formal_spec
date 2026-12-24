@@ -679,57 +679,158 @@ instantiation in the compute-unit layer.
 `progress_sig`; `Proto*` unfolded `pprogress`/`pcorrect` retained as the
 body sources.
 
-## S29a: `reg_en`-gated part waveforms in the connector
+## S29a: `reg_en`-gated part waveforms in the connector [done] `9b91182`
 
-**Code:** In `Core.v` (extending `CoreSig`/`MakeCore`, or a new
-`src/Arch/Connector.v` included by `Core.v`), define:
+**Code:** Inside `MakeCore`/`CoreSig` in `Core.v` (local `Ctrl` alias only —
+S18 convertibility trap; **no** standalone `Connector.v`), add
+`Require Import Rtl.` / `Ltl.` (layering-safe, analysis-4 §5) and define:
 - `cu_sig (s : t) : Rtl.sig t := Ltl.trace_of_step step s`
   (`step := Ctrl.cu_step`, `Core.v:285`; `Ltl.trace_of_step`, `Ltl.v:88`);
-- the per-part enable waveforms `en_stor`/`en_alloc`/`en_load`/`en_red`/
-  `en_proc : Rtl.sig bool` from `Ctrl.cu_ctl` and the `cu_proto` validity
-  window (mirroring `cu_drive`, `ComputeUnitProto.v:3570`);
-- the per-part **gated waveforms** (`stor_sig`, `alloc_sig`, `load_sig`,
-  `red_sig`, `proc_sig`) as `Rtl.reg_en` (`Rtl.v:170`) over the held-input
-  `Rtl.unfold` trajectories of the corresponding part `step`;
-- the five wiring laws
-  `cu_stor (cu_sig s k) = stor_sig s k`, … (and the `cu_proto` /
-  phase-projection counterparts), proved once by induction on `k` using
-  `Rtl.reg_en_spec` (`Rtl.v:250`), `Rtl.unfold_step` (`Rtl.v:187`), and
-  computation of `cu_step` (`ComputeUnitProto.v:3628`). Reuse S21's
-  `reg_en_take`/`reg_en_hold`/`reg_en_all_true` (`Rtl.v:289–305`).
+- per-part enable waveforms `en_stor`/`en_alloc`/`en_load`/`en_red`/
+  `en_proc : Rtl.sig bool` — a **joint match on `(cu_ctl, cu_proto)`**, true
+  exactly on the `cu_drive` driving arms (pinning the proto shape; false on
+  invalid combinations, `ComputeUnitProto.v:3570`);
+- per-part **candidate** waveforms `<p>_cand s k := p (cu_drive (cu_sig s k))`
+  — **composite-referencing** (the pointwise part-step over the composite
+  state at cycle `k`; NOT a held-input `Rtl.unfold` — see Proof Plan,
+  rejected alternatives);
+- per-part **gated waveforms** `<p>_sig s := Rtl.reg_en (p s) (en_<p> s)
+  (<p>_cand s)` (`Rtl.reg_en`, `Rtl.v:170`);
+- the five **wiring laws** `p (cu_sig s k) = <p>_sig s k` for
+  `p ∈ {cu_stor, cu_alloc, cu_load, cu_red, cu_proc}` — unconditional (all
+  start states, including invalid `cu_ctl`/`cu_proto` combinations).
 **Tests:** none — the build is the gate.
-**Docs:** rocqdoc on the single wiring point: enable derivation, data-flow
-edges, and why part trajectories are `reg_en`-gated by construction.
+**Docs:** rocqdoc on the single wiring point: enable derivation (the
+`cu_drive` validity window), candidate = pointwise part-step over the
+composite state, data-flow edges, and why part trajectories are
+`reg_en`-gated by construction.
 **Spec:** `dune build` green; 0 admits; **all existing `*_bridge` lemmas and
 their call sites stay untouched** in this increment (S29b/S29c migrate them);
 the five wiring laws are the only reusable bridge-free equalities.
 
-## S29b: Migrate the 5 channel bridges onto the `reg_en` waveforms
+#### Proof Plan (synthesized from 4 analysts, `tasks/proof_notes/92/S29a/analysis-{2,3,4}.md`)
 
-**Code:** Replace `get_bridge` (`InfraGet.v:153`), `alloc_bridge`
+**Final statement.** For each part projection `p ∈ {cu_stor, cu_alloc,
+cu_load, cu_red, cu_proc}`:
+`Lemma wiring_<p> (s : t) (k : nat) : p (cu_sig s k) = <p>_sig s k.`
+with `cu_sig s := Ltl.trace_of_step step s`, `<p>_sig s := Rtl.reg_en (p s)
+(en_<p> s) (<p>_cand s)`, `en_<p> s k` = joint match on
+`(cu_ctl (cu_sig s k), cu_proto (cu_sig s k))` true only on the driving arms,
+`<p>_cand s k := p (cu_drive (cu_sig s k))`.
+
+**Lemma decomposition (final, ordered):**
+- **L1** `cu_drive_ctl : cu_ctl (cu_drive st) = cu_ctl st` — shared; every
+  `cu_drive` branch keeps the phase (45 trivial cases).
+- **L2a–e** `cu_step_<p> : p (cu_step st) = p (cu_drive st)` — ×5; every
+  `cu_step` branch carries the part fields from `st' := cu_drive st`
+  (~18 cases each using L1).
+- **L3a–e** `en_<p>` — ×5 Definitions (joint match, no proof).
+- **L4a–e** `<p>_cand` — ×5 Definitions (no proof).
+- **L5a–e** `hrel_<p> : p (cu_drive (iter cu_step k s)) = if en_<p> s k then <p>_cand s k else p (iter cu_step k s)` — ×5 case analyses; the driven arms are reflexive (by L4), the non-driven arms close by `simpl`; **`repeat (rewrite let_pair_eq)`** is required in the stor/alloc driven arms to zeta-reduce the `pstep` pair-lets (cheatsheet (e): pair-`let` reduction barrier).
+- **L6** `wiring_generic` — the **single** induction on `k`:
+  `∀ A (p : t → A) s (en : nat → bool) (cand : nat → A), (∀ st, p (cu_step st) = p (cu_drive st)) → (∀ k, p (cu_drive (iter cu_step k s)) = if en k then cand k else p (iter cu_step k s)) → ∀ k, p (iter cu_step k s) = reg_en (p s) en cand k`.
+- **L7a–e** `wiring_<p>` — ×5 instantiations of L6 with `cu_step_<p>` /
+  `hrel_<p>`, then `unfold cu_sig, <p>_sig`.
+
+**Dependency graph:** L1 → L2a–e; L3/L4 → L5a–e; {L2_p, L5_p} → L7_p via L6.
+**Independent groups:** Group A (L1, L6 — shared, no per-part dependency)
+then Group B (the 5 parts, disjoint).
+
+**Per-lemma strategy + proof aids:**
+- L1: `unfold cu_drive. destruct (cu_ctl st) eqn:Hph; destruct (cu_proto st) eqn:Hpr; simpl; reflexivity.`
+- L2: `unfold cu_step. rewrite (cu_drive_ctl st). destruct (cu_ctl st) eqn:Hph; simpl; reflexivity.` (all branches yield `p st'`; the `if`-branches need no destruct — `simpl` computes the `mkCuState` projection).
+- L5: `set (st := iter cu_step k s). unfold en_<p>, <p>_cand. destruct (cu_ctl st) eqn:Hph; destruct (cu_proto st) eqn:Hpr; repeat (rewrite let_pair_eq); simpl; reflexivity.`
+- L6: `intros A p s en cand Hpf Hrel. induction k as [|k IH]. - apply reg_en_0. - rewrite reg_en_spec. rewrite <- IH. rewrite (Util.iter_S _ cu_step k s). rewrite (Util.iter_comm _ cu_step k s). rewrite (Hpf (iter cu_step k s)). exact (Hrel k).`
+- L7: `unfold cu_sig, <p>_sig. apply (wiring_generic _ (fun st => p st) s (en_<p> s) (<p>_cand s)); [intros; apply cu_step_<p> | intros; apply hrel_<p>].`
+
+**Rejected alternatives (and why):**
+- **Held-input `Rtl.unfold` candidate (original sketch)** — REFUTED:
+  `reg_en` gates a *fixed* candidate (1-cycle delay; `reg_en_all_true :
+  reg_en a0 en s k = s (k-1)`), and a held-input part trajectory ignores the
+  holding in disabled cycles. `Compute` counterexample: part step `x+1`,
+  enabled at cycle 0 only, initial state 5 → held-input candidate gives 5
+  where the actual part state is 6 at cycle 1 (analysis-2.md).
+- **New `Rtl.gated_unfold` primitive (analysis-4)** — subsumed: the
+  composite-referencing candidate + existing `reg_en` is the same object and
+  reuses the S21 infrastructure (A3: registers are named `unfold` instances —
+  `reg_en` already is one).
+- **Five separate inductions** — the scaffolding (base `reg_en_0`; step
+  `reg_en_spec` + `iter_S`/`iter_comm` + Hpf + Hrel) is identical; factored
+  into L6 (analysis-3).
+- **Standalone `Connector.v` functor** — S18 non-convertibility risk (a
+  separately-instantiated `MakeCore` is not convertible); in-place
+  `MakeCore`/`CoreSig` extension is lower risk (analysis-3 R5, analysis-4 §6).
+- **Valid-state-only statement** (`proto_consistent s` hypothesis) — weaker;
+  the joint-match enable makes the law unconditional (analysis-2).
+
+**Placement:** declarations in `CoreSig` (before `End CoreSig.`, `Core.v:230`);
+implementations in `MakeCore` (before `End MakeCore.`, `Core.v:501`), local
+`Ctrl` alias only.
+
+**Reconciliation with analysis-1 (lens: Infrastructure).** Lens 1's two
+findings target the *earlier* formulation (conditional law with a
+stay-window precondition + part-local candidate waveform): (1) the
+"candidate off-by-one" is exactly the refuted held-input-candidate error
+(see rejected alternatives above) — the composite-referencing candidate
+`<p>_cand s k := p (cu_drive (cu_sig s k))` is the "one step ahead" object
+lens 1 identifies, spelled directly; (2) the "state-argument mismatch
+blocks the generic lemma for stor/alloc" applies only when the candidate
+is a part-local waveform that the induction must expand via a candidate
+recurrence. With the composite-referencing candidate passed **opaquely**
+to `wiring_generic` (hypothesis `Hrel`), the induction step never expands
+`cand k` in terms of `cand (k-1)`: the enabled arm is reflexive (both
+sides are literally `p (cu_drive st)`) and the disabled arms close by
+`simpl` (the arm carries `p` unchanged). No `wiring_law_joint` /
+input-matching premise is needed. Lens 1's infrastructure catalog
+(`reg_en_*`, `iter_S`/`iter_comm`, `let_pair_eq`, `step_*_eval`, S18
+`Definition`-not-`Parameter` lesson) is incorporated.
+
+## S29b: Restate the 5 channel bridges as connector joint wiring laws
+
+**Design note (user decision, 2026-12-24):** the 5 channel bridges prove the
+**joint** (protocol × part) trajectory — both `cu_proto (iter step n s) =
+PLGet gst` and `cu_stor (iter step n s) = stor`. The S29a part-only wiring
+laws cover only the part component; the protocol component is irreducible
+content. The bridges are therefore **restated in the connector** over
+`cu_sig` (definitionally the same statement — `cu_sig s n = iter step n s` —
+same proof content), satisfying the "no `*_bridge` lemmas remain" grep; the
+proof content is preserved, not re-proven.
+
+**Code:** Move `get_bridge` (`InfraGet.v:153`), `alloc_bridge`
 (`InfraBridge.v:212`), `free1_bridge` (:591), `free2_bridge` (:719),
-`save_bridge` (:824) and their `Infra.v` re-exports (:390, :400) at all call
-sites by the S29a wiring law + `ChannelBody.sig_state_iter` /
-`Progress.sig_state_iter` (`ChannelSig.v`). Delete the 5 bridge lemmas.
+`save_bridge` (:824) into `Core.v` inside `MakeCore` as
+`joint_wiring_get`/`joint_wiring_alloc`/`joint_wiring_free1`/
+`joint_wiring_free2`/`joint_wiring_save`, restated over `cu_sig` (the
+`iter step n s` occurrences become `cu_sig s n`); declare in `CoreSig`.
+Delete the 5 old bridge lemmas + their `Infra.v` re-exports (:390, :400);
+migrate all call sites to the connector names.
 **Tests:** none — the build is the gate (no `Admitted` placeholders during
-migration; each deleted bridge's consumer is rewritten in the same commit).
-**Docs:** rocqdoc on the migrated phase lemmas noting the `reg_en` source.
+migration; each moved bridge's consumers are rewritten in the same commit).
+**Docs:** rocqdoc on the joint wiring laws: the protocol × part trajectory
+over the composite trace, and their relation to the S29a part-only wiring
+laws.
 **Spec:** `dune build` green; 0 admits; `grep` confirms 0 definitions of
 `get_bridge`/`alloc_bridge`/`free1_bridge`/`free2_bridge`/`save_bridge`;
-channel phase progress proofs unchanged in statement.
+the 5 joint wiring laws check with unchanged statements modulo `cu_sig`.
 
-## S29c: Migrate the 3 direct-drive bridges and delete all `*_bridge`
+## S29c: Delete the 3 direct-drive bridges (subsumed by the S29a wiring laws)
 
-**Code:** Replace `prepare_bridge_aux`/`prepare_bridge`
-(`InfraBridge.v:943,1032`), `reduce_bridge_aux`/`reduce_bridge`
-(:1083,1168), `apply_bridge_aux`/`apply_bridge` (:1219,1305) and the
-`Infra.v` re-export (:473) at all call sites by the S29a `load_sig`/
-`red_sig`/`proc_sig` wiring law + the part signatures'
-`sig_state_iter`. Delete those 6 bridge lemmas. Verify no `*_bridge`
-lemma remains anywhere in `src/Arch/*.v` (~50 call sites migrated across
-`Infra*`/`CU*`; bridge factoring #88 is thereby superseded).
+**Code:** The direct-drive bridges' content (`cu_load (iter step n s) =
+iter Loader.step n (cu_load s)` under a stay-condition) is strictly
+subsumed by the S29a wiring law (unconditional) + an all-true corollary.
+Add the corollary in `Core.v`:
+`wiring_all_true_<p> : (forall j, j < n -> en_<p> s j = true) -> <p>_sig s n = iter (<part step>) n (p s)`
+(for `p ∈ {load, red, proc}`; proved by induction using the wiring law).
+Then delete `prepare_bridge_aux`/`prepare_bridge` (`InfraBridge.v:943,1032`),
+`reduce_bridge_aux`/`reduce_bridge` (:1083,1168),
+`apply_bridge_aux`/`apply_bridge` (:1219,1305) + the `Infra.v` re-export
+(:473); migrate all call sites to the wiring law / all-true corollary.
+Verify no `*_bridge` lemma remains anywhere in `src/Arch/*.v` (~50 call
+sites migrated across `Infra*`/`CU*`; bridge factoring #88 is thereby
+superseded).
 **Tests:** none — the build is the gate.
-**Docs:** rocqdoc on the connector's definitional trajectory section.
+**Docs:** rocqdoc on the all-true corollary (the stay-condition case of the
+wiring law).
 **Spec:** `dune build` green; 0 admits; `grep -E 'Lemma .*_bridge' src/Arch/*.v`
 returns nothing; no consumer statement changed.
 
@@ -811,6 +912,30 @@ until S29."
   ~50 call sites migrated onto `reg_en`-gated part waveforms (S29a–S29d).
 - "Additive unit_progress_sig via LeadsTo_trans (Recommended)" — S30 adds
   the folded global law and leaves the native `unit_progress` proof intact.
+
+### S29a statement revision + channel-bridge treatment (2026-12-24, Phase 1)
+
+**Finding (4-analyst Phase 1, `tasks/proof_notes/92/S29a/`):** the original
+S29a sketch ("`reg_en` over held-input `Rtl.unfold` trajectories of the part
+`step`") is **not provable**: `reg_en` gates a *fixed* candidate waveform
+(1-cycle delay; `reg_en_all_true : reg_en a0 en s k = s (k-1)`), and a
+held-input part trajectory ignores the holding in disabled cycles
+(`Compute` counterexample in `analysis-2.md`). The corrected design keeps
+the `reg_en` framing: the candidate is **composite-referencing**
+(`<p>_cand s k := p (cu_drive (cu_sig s k))` — the pointwise part-step over
+the composite state at cycle `k`), and the enable is the **`cu_drive`
+validity window** (joint match on `(cu_ctl, cu_proto)`, pinning the proto
+shape). The five wiring laws are then true and unconditional.
+
+**User decision (2026-12-24):** "Restate as connector joint wiring laws
+(Recommended)" — the 5 channel bridges (joint protocol × part laws; the
+protocol component is irreducible content not covered by the part-only
+wiring laws) are restated in the connector over `cu_sig` (same statement
+modulo `cu_sig`, same proof content) under the names
+`joint_wiring_get`/`_alloc`/`_free1`/`_free2`/`_save`; the 3 direct-drive
+bridges are genuinely deleted (subsumed by the wiring laws + all-true
+corollary). Net: 0 `*_bridge` lemmas remain; 5 proof contents preserved as
+the connector's joint wiring laws.
 
 ### S18 Blocked — historical (2026-12-23)
 
