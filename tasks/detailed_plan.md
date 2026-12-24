@@ -899,6 +899,134 @@ by `LeadsTo_trans` over local folded laws with `LtlTac`/`ltl_*` firing;
 `dune build` green; 0 admits in `src/Arch`; `rocqchk` clean;
 `dune build @doc` clean.
 
+#### Proof Plan (synthesized from 4 Phase-1 analysts, `tasks/proof_notes/92/S30/analysis-{1..4}.md`)
+
+**Statement (CONFIRMED CORRECT as-is — analyst-2 verdict, no revision).**
+```coq
+Definition sig_state (s : Inf.t) : Rtl.sig Inf.t := Ltl.trace_of_step Inf.step s.
+Lemma unit_progress_sig (s : Inf.t) :
+  Ltl.LeadsTo (Inf.Core.global_cycle_bound s)
+    (fun k => k = 0 /\ Inf.Core.well_configured s /\ Inf.Core.has_reducible_pair s)
+    (fun k => Inf.Core.completed_reduction s (sig_state s k)).
+```
+The `k = 0` pinning (identical shape to the channel `progress_sig` antecedent,
+`ChannelSig.v:269`) collapses the `LeadsTo` to exactly the unfolded
+`unit_progress` consequent; the bound matches; the `s <> s'` conjunct is
+handled identically (the witness `n ≠ 0`, via `reduction_terminal_loader_populated`).
+**The proof MUST be the `LeadsTo_trans` chain** (the acceptance criterion
+requires "proved by `LeadsTo_trans` over local folded laws with `LtlTac`/`ltl_*`
+firing") — NOT the trivial 4-line direct fold of `unit_progress` (which is
+logically equivalent but does not satisfy the criterion).
+
+**Home (layering — no cycle).** New file `src/Arch/CUGlobal.v`:
+`Module MakeCUGlobal (clk) (ctx) (alloc_cfg) (Alloc) … (agent_tag)
+(Inf : Infra.InfraSig clk ctx alloc_cfg Alloc …)` — the SAME parameter list +
+`Inf` parameter as the `CU*` modules (`CUIdle.MakeIdle`, `CUIdle.v:31,45`).
+`MakeComputeUnit` instantiates `Module Global := MakeCUGlobal … Inf.` (mirroring
+the `Module Idle := CUIdle.MakeIdle … Inf.` pattern) and re-exports
+`unit_progress_sig` (additive). Dune: add `CUGlobal.v` to the `Arch` library,
+depending on `Infra` / `Core` / `Ltl` / `LtlTac` (no cycle: `MakeCUGlobal` →
+`Infra` → `Core`; `MakeComputeUnit` → `MakeCUGlobal`). Fallback if the functor
+setup fights us: an additive section in `MakeComputeUnit.v` after `unit_progress`.
+
+**The chain (9 links over the composite trace `sig_state s k`).**
+Intermediate predicates CARRY `well_configured` forward (DECISION — the next
+link's local-law premises, e.g. "reducer busy", are `well_configured` conjuncts
+that CANNOT be derived from the phase alone; rejected: minimal `cu_ctl = P`
+(analyst-3) and entry-pinned `k = 0` (analyst-4, only valid for link 1)):
+```
+at_P s k := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = P
+```
+Links `Li : LeadsTo (ni s) (at_(P(i-1)) s) (at_(Pi) s)` for the phase sequence
+`CtlIdle → CtlGet → CtlPrepare → CtlAlloc → CtlReduce → CtlApply → CtlFree1 →
+CtlFree2 → CtlSave → CtlIdle`. The first link's antecedent is the entry
+condition `fun k => k = 0 /\ well_configured s /\ has_reducible_pair s /\
+cu_ctl s = P` (which implies `at_P s 0`); the assembly dispatches on `cu_ctl s`
+(9 cases, as in `unit_progress`) and chains the links from the initial phase to
+`CtlIdle` via `LeadsTo_trans`, then converts the terminal
+`at_CtlIdle s j` to `completed_reduction s (sig_state s j)` (the `s <> s'`
+conjunct via `reduction_terminal_loader_populated`).
+
+| # | Link | Bound `ni s` | Discharger (local folded law) | Composite↔partial bridge |
+|---|------|-------------|-------------------------------|--------------------------|
+| L1 | Idle→Get | `1` | `step_idle_to_get` (1 step) | none (controller only) |
+| L2 | Get→Prepare | `PG.Rp.cb (…) + 5` | PG **channel** `progress_sig` | `joint_wiring_get` + `get_traj_from_checkready` + `step_get_eval` |
+| L3 | Prepare→Alloc | `Loader.cb` | **Loader** `progress_sig` | `wiring_all_true_load` + `step_prepare_eval` |
+| L4 | Alloc→Reduce | `PA.Rp.cb (…) + PA.Rp.cb (…) + 7` | PA **channel** `progress_sig` (alloc1+alloc2, FOLDED into one link) | `joint_wiring_alloc` + `alloc_traj_from_checkready` + `step_alloc_eval` |
+| L5 | Reduce→Apply | `Reducer.cb` | **Reducer** `progress_sig` | `wiring_all_true_red` + `reduce_stay_when_notdone` + `step_reduce_eval` |
+| L6 | Apply→Free1 | `Processor.cb` | **Processor** `progress_sig` | `wiring_all_true_proc` + `step_apply_eval` |
+| L7 | Free1→Free2 | `PF.Rp.cb (…) + 3` | PF **channel** `progress_sig` | `joint_wiring_free1` + `free_traj_from_checkready` + `step_free1_eval` |
+| L8 | Free2→Save | `PF.Rp.cb (…) + 3` | PF **channel** `progress_sig` | `joint_wiring_free2` + `free_traj_from_checkready2` + `step_free2_eval` |
+| L9 | Save→Idle | `1` | `step_save_eval` (1 step) + `s <> s'` via `reduction_terminal_loader_populated` | none (controller only) |
+
+**Bound arithmetic (DECISION: exact unfolded-lemma bounds → sum = gcb).** The
+per-link constants (get +5, alloc1 +3, alloc2 +4, free1 +3, free2 +3, plus the
+two 1-step transitions L1/L9) sum to `5+3+4+3+3+1+1 = 20`, matching the leading
+`20` of `global_cycle_bound s`; the part `cycle_bound` summands match the rest.
+So `Σ ni = gcb s` **exactly** → the final weakening is a reflexive `lia`.
+(If a link's bound is stated looser, `Σ ni <= gcb s` still closes by `lia`.)
+
+**Fallback rule (guarantees the chain closes).** Where a phase link's folded law
+lacks a conjunct the composite transition needs (most likely L2/L4/L7/L8, where
+the channel `progress_sig` concludes only `phase = Done`), derive that single
+link from the existing `unit_progress_Ctl*` lemma via `unfold LeadsTo; sig_iter`
+(one line) so the chain stays `LeadsTo_trans`-composed. Record which links need
+the fallback.
+
+**Lemma decomposition (final, ordered).**
+1. `sig_state_iter : forall s k, sig_state s k = iter Inf.step k s` — foundation
+   (`unfold sig_state, Ltl.trace_of_step. reflexivity.`).
+2. `at_P` (9 `Definition`s, one per phase) — foundation.
+3. `LeadsTo_monotone : n <= m -> LeadsTo n φ ψ -> LeadsTo m φ ψ` — a 3-line
+   additive helper in `Ltl.v` (NOT currently present; `BEven_monotone` exists
+   but no `LeadsTo` monotonicity). Needed for the final bound weakening.
+4. `link_idle_get` … `link_save_idle` (9 link lemmas, `Li` above) — the chain atoms.
+5. `unit_progress_sig` — the assembly (dispatch on `cu_ctl s` + `LeadsTo_trans`
+   chain + `lia` bound + `s <> s'` close).
+
+**Dependency graph.** `sig_state_iter` + `at_P` + `LeadsTo_monotone` are
+foundations (no deps). Each `Li` depends ONLY on the foundations + the relevant
+local folded law + bridge law + `step_*_eval` + stay/preservation lemmas — **no
+`Li` depends on any other `Lj`**. `unit_progress_sig` depends on all nine +
+`LeadsTo_trans` + `LeadsTo_monotone`.
+
+**Independent groups (4 parallel Phase-2 workers).**
+- **Worker A (controller-only):** L1 `link_idle_get`, L9 `link_save_idle`.
+- **Worker B (part-driven, `wiring_all_true_*`):** L3 `link_prepare_alloc`,
+  L5 `link_reduce_apply`, L6 `link_apply_free1`.
+- **Worker C (channel-driven, `joint_wiring_*`):** L2 `link_get_prepare`,
+  L4 `link_alloc_reduce`.
+- **Worker D (channel-driven, `joint_wiring_*`):** L7 `link_free1_free2`,
+  L8 `link_free2_save`.
+The assembly (`unit_progress_sig`) is the parent's serial finish after merging.
+
+**Per-lemma strategy.** Common skeleton: `ltl_leadsto` (fires `intros k Hphi;
+cbn`, leaving `exists j, k <= j <= k + ni /\ at_Pi s j`) → `destruct Hphi` for
+the entry facts → obtain the witness `j` from the local folded law → `eexists j;
+split; [lia | …]` → close `at_Pi s j` (the `well_configured` conjuncts via
+`wc_reestablish`/`wc_close` + the `step_*_eval` transition). Part-driven links
+lift the part `progress_sig` via `wiring_all_true_<p>` (the stay-window makes the
+part on the composite trace equal its own `iter` trajectory); channel-driven
+links lift the channel `progress_sig` via `joint_wiring_<phase>` +
+`*_traj_from_checkready`. `ltl_enable`/`ltl_sticky`/`ltl_first` fire on the
+`reg_en`/`iter`/`BEven` residuals.
+
+**Rejected alternatives.** (1) Trivial direct fold of `unit_progress` (4 lines)
+— rejected: does not satisfy the acceptance criterion (no `LeadsTo_trans` over
+local folded laws). (2) Minimal `at_P := cu_ctl = P` (no `well_configured`) —
+rejected: the next link cannot derive its local-law premises from the phase
+alone. (3) Entry-pinned `at_P := k = 0 /\ …` — rejected: only valid for link 1,
+not the intermediate links. (4) Splitting `CtlAlloc` into two links — rejected:
+folding keeps the `LeadsTo_trans` chain clean (no complex alloc2-entry
+intermediate predicate); the two sub-phases are chained INSIDE `link_alloc_reduce`.
+
+**Top risks (from the analysts).** (1) Channel `progress_sig` too weak for the
+composite transition (L2/L4/L7/L8) — mitigated by the fallback rule; PROBE L2
+first. (2) Carry-through (`well_configured` re-establishment) per link — reuse
+the `wc_reestablish`/`wc_close` machinery from the `unit_progress_Ctl*` proofs.
+(3) `LeadsTo_trans` predicate unification between adjacent links — guaranteed by
+the shared `at_P` predicate (consequent of `Li` = antecedent of `Li+1`).
+
 ---
 
 ## Design Notes (transfers / descopes / decisions — 2026-12-24)
