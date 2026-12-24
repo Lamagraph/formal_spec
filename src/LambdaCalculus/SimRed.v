@@ -37,6 +37,9 @@ Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.NetIso.
 Require Import LamaGraph.INet.Step.
 Require Import LamaGraph.INet.RawSplice.
+Require Import LamaGraph.INet.Rewire.
+Require Import LamaGraph.INet.WireResolve.
+Require Import LamaGraph.INet.Boundary.
 Require Import LamaGraph.INet.Freshen.
 
 Open Scope nat_scope.
@@ -110,4 +113,333 @@ Proof.
   change (Nat.max k (max_agent_id lam_agent N) + 1 + fst p = max_agent_id lam_agent N + 1 + fst p).
   rewrite (Nat.max_r k (max_agent_id lam_agent N) Hkmax).
   reflexivity.
+Qed.
+
+(** [freshen_pr] is unchanged by a fresh [add_agent] whose id is not larger
+    than the current maximum (it depends on [max_agent_id] only). *)
+Lemma freshen_pr_add_agent_le (N : Net lam_agent) (k : nat) (pr : port_ref)
+    (Hkmax : k <= max_agent_id lam_agent N) :
+  freshen_pr lam_agent (add_agent N k A) pr = freshen_pr lam_agent N pr.
+Proof.
+  unfold freshen_pr.
+  f_equal.
+  apply (fresh_id_add_agent_le N k (fst pr) Hkmax).
+Qed.
+
+(** [rewire_at_bound] is unchanged by a fresh [add_agent] whose id is not
+    larger than the current maximum: the only net-dependent branch is
+    [freshen_pr], which is unchanged. *)
+Lemma rewire_at_bound_add_agent_le (N : Net lam_agent) (k : nat)
+    (i : nat) (e : port_ref) (Hkmax : k <= max_agent_id lam_agent N)
+    (r : Rule lam_agent) :
+  rewire_at_bound lam_agent lam_arity (add_agent N k A) r i e
+    = rewire_at_bound lam_agent lam_arity N r i e.
+Proof.
+  unfold rewire_at_bound.
+  destruct (conn_of_bound lam_agent (ru_conn r) i) as [c |].
+  - destruct (handoff_port lam_agent c) as [pr |].
+    + apply freshen_pr_add_agent_le. exact Hkmax.
+    + reflexivity.
+  - reflexivity.
+Qed.
+
+(** [rewire_endpoint] is unchanged by a fresh [add_agent] whose id is not
+    larger than the current maximum: the only net-dependent branch is
+    [rewire_at_bound], which is unchanged. *)
+Lemma rewire_endpoint_add_agent_le (N : Net lam_agent) (k a1 a2 : nat)
+    (e : port_ref) (Hkmax : k <= max_agent_id lam_agent N)
+    (r : Rule lam_agent) :
+  rewire_endpoint lam_agent lam_arity (add_agent N k A) a1 a2 r e
+    = rewire_endpoint lam_agent lam_arity N a1 a2 r e.
+Proof.
+  unfold rewire_endpoint.
+  destruct e as [x p].
+  simpl.
+  case (Nat.eqb x a1) as [Hx1 | Hx1].
+  { simpl.
+    case (match p with 0 => false | S _ => true end
+         && (p <=? lam_arity (fst (ru_lhs r)))) as [Hle | Hle].
+    { simpl.
+      apply rewire_at_bound_add_agent_le. exact Hkmax.
+    }
+    { simpl.
+      reflexivity.
+    }
+  }
+  { simpl.
+    case (Nat.eqb x a2) as [Hx2 | Hx2].
+    { simpl.
+      case (match p with 0 => false | S _ => true end
+           && (p <=? lam_arity (snd (ru_lhs r)))) as [Hle | Hle].
+      { simpl.
+        apply rewire_at_bound_add_agent_le. exact Hkmax.
+      }
+      { simpl.
+        reflexivity.
+      }
+    }
+    { simpl.
+      reflexivity.
+    }
+  }
+Qed.
+
+(** [far_endpoint] is unchanged by a fresh [add_agent] (it depends on
+    [nt_links] only, which [add_agent] leaves unchanged). *)
+Lemma far_endpoint_add_agent_le (N : Net lam_agent) (k : nat)
+    (Hkmax : k <= max_agent_id lam_agent N) (e : port_ref) :
+  far_endpoint lam_agent (add_agent N k A) e = far_endpoint lam_agent N e.
+Proof.
+  unfold far_endpoint, add_agent.
+  simpl.
+  reflexivity.
+Qed.
+
+(** [nt_links] is unchanged by [add_agent] (it only prepends to
+    [nt_agents]). *)
+Lemma nt_links_add_agent (N : Net lam_agent) (k : nat) :
+  nt_links (add_agent N k A) = nt_links N.
+Proof.
+  unfold add_agent.
+  simpl.
+  reflexivity.
+Qed.
+
+(** The hand-off lookup (the [None] branch of [wire_partner_of] in
+    [resolve_wire_endpoint_ho]) is unchanged by a fresh [add_agent]: it depends
+    on the net only through [freshen_pr], which is pointwise unchanged. The
+    proof abstracts the match as a function [F] of the [freshen_pr] function,
+    so the goal becomes [F (freshen_pr (add_agent N k A)) = F (freshen_pr N)],
+    closed by [f_equal] + [functional_extensionality] + [freshen_pr_add_agent_le]. *)
+Lemma handoff_expr_add_agent_le (N : Net lam_agent) (k : nat)
+    (Hkmax : k <= max_agent_id lam_agent N)
+    (aa ab a1 a2 : nat) (r : Rule lam_agent) (e : port_ref) :
+  (match bound_pos_of aa ab a1 a2 e with
+   | None => None
+   | Some i =>
+       match conn_of_bound lam_agent (ru_conn r) i with
+       | None => None
+       | Some c =>
+           match handoff_port lam_agent c with
+           | None => None
+           | Some pr => Some (freshen_pr lam_agent (add_agent N k A) pr)
+           end
+       end
+   end)
+  = (match bound_pos_of aa ab a1 a2 e with
+     | None => None
+     | Some i =>
+         match conn_of_bound lam_agent (ru_conn r) i with
+         | None => None
+         | Some c =>
+             match handoff_port lam_agent c with
+             | None => None
+             | Some pr => Some (freshen_pr lam_agent N pr)
+             end
+         end
+     end).
+Proof.
+  set (F := fun (f : port_ref -> port_ref) =>
+    match bound_pos_of aa ab a1 a2 e with
+    | None => None
+    | Some i =>
+        match conn_of_bound lam_agent (ru_conn r) i with
+        | None => None
+        | Some c =>
+            match handoff_port lam_agent c with
+            | None => None
+            | Some pr => Some (f pr)
+            end
+        end
+    end).
+  change (F (freshen_pr lam_agent (add_agent N k A)) = F (freshen_pr lam_agent N)).
+  f_equal.
+  apply functional_extensionality.
+  intros pr.
+  apply freshen_pr_add_agent_le.
+  exact Hkmax.
+Qed.
+
+(** [resolve_wire_endpoint_ho] is unchanged by a fresh [add_agent] whose id is
+    not larger than the current maximum. The net enters the resolver only
+    through [far_endpoint] (via [nt_links], unchanged) and [freshen_pr]
+    (pointwise unchanged); the recursive call is handled by the induction
+    hypothesis. The proof makes the step-case body explicit with [change] so
+    that the [case] splits on the common scrutinees go through. *)
+Lemma resolve_wire_endpoint_ho_add_agent_le (N : Net lam_agent) (k : nat)
+    (Hkmax : k <= max_agent_id lam_agent N)
+    (a1 a2 : nat) (r : Rule lam_agent) (n : nat) (b : port_ref) :
+  resolve_wire_endpoint_ho lam_agent lam_arity (add_agent N k A) a1 a2 r n b
+    = resolve_wire_endpoint_ho lam_agent lam_arity N a1 a2 r n b.
+Proof.
+  generalize dependent b.
+  induction n as [|n' IH].
+  { simpl. reflexivity. }
+  { intros b0.
+    simpl.
+    change (match far_endpoint_in lam_agent (nt_links N) b0 with
+      | None => None
+      | Some e =>
+          if is_bound_port (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e then
+            match wire_partner_of lam_agent lam_arity a1 a2 r e with
+            | None =>
+                match bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e with
+                | None => None
+                | Some i =>
+                    match conn_of_bound lam_agent (ru_conn r) i with
+                    | None => None
+                    | Some c =>
+                        match handoff_port lam_agent c with
+                        | None => None
+                        | Some pr => Some (freshen_pr lam_agent (add_agent N k A) pr)
+                        end
+                    end
+                end
+            | Some e' => resolve_wire_endpoint_ho lam_agent lam_arity (add_agent N k A) a1 a2 r n' e'
+            end
+          else Some e
+      end =
+      match far_endpoint_in lam_agent (nt_links N) b0 with
+      | None => None
+      | Some e =>
+          if is_bound_port (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e then
+            match wire_partner_of lam_agent lam_arity a1 a2 r e with
+            | None =>
+                match bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e with
+                | None => None
+                | Some i =>
+                    match conn_of_bound lam_agent (ru_conn r) i with
+                    | None => None
+                    | Some c =>
+                        match handoff_port lam_agent c with
+                        | None => None
+                        | Some pr => Some (freshen_pr lam_agent N pr)
+                        end
+                    end
+                end
+            | Some e' => resolve_wire_endpoint_ho lam_agent lam_arity N a1 a2 r n' e'
+            end
+          else Some e
+      end).
+    case (far_endpoint_in lam_agent (nt_links N) b0) as [e | ].
+    { case (is_bound_port (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e) as [Hbp | Hbp].
+      { case (wire_partner_of lam_agent lam_arity a1 a2 r e) as [e' | ].
+        { exact (IH e'). }
+        { exact (handoff_expr_add_agent_le N k Hkmax
+                 (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r)))
+                 a1 a2 r e). }
+      }
+      { reflexivity. }
+    }
+    { reflexivity. }
+  }
+Qed.
+
+(** [rewire_link] is unchanged by a fresh [add_agent] (it applies
+    [rewire_endpoint] to both endpoints, each unchanged). *)
+Lemma rewire_link_add_agent_le (N : Net lam_agent) (k a1 a2 : nat)
+    (l : port_ref * port_ref) (Hkmax : k <= max_agent_id lam_agent N)
+    (r : Rule lam_agent) :
+  rewire_link lam_agent lam_arity (add_agent N k A) a1 a2 r l
+    = rewire_link lam_agent lam_arity N a1 a2 r l.
+Proof.
+  unfold rewire_link.
+  f_equal.
+  - apply rewire_endpoint_add_agent_le. exact Hkmax.
+  - apply rewire_endpoint_add_agent_le. exact Hkmax.
+Qed.
+
+(** [wire_link] is unchanged by a fresh [add_agent]: the net enters only
+    through the two [resolve_wire_endpoint_ho] calls, each unchanged. *)
+Lemma wire_link_add_agent_le (N : Net lam_agent) (k a1 a2 : nat)
+    (Hkmax : k <= max_agent_id lam_agent N)
+    (r : Rule lam_agent) (c : connection lam_agent) :
+  wire_link lam_agent lam_arity (add_agent N k A) a1 a2 r c
+    = wire_link lam_agent lam_arity N a1 a2 r c.
+Proof.
+  unfold wire_link.
+  destruct (wire_positions lam_agent c) as [[i j] | ].
+  { simpl.
+    rewrite (resolve_wire_endpoint_ho_add_agent_le N k Hkmax a1 a2 r
+             (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+             (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 i)).
+    rewrite (resolve_wire_endpoint_ho_add_agent_le N k Hkmax a1 a2 r
+             (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+             (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j)).
+    reflexivity.
+  }
+  { reflexivity. }
+Qed.
+
+(** [wire_links] is unchanged by a fresh [add_agent] (pointwise on
+    [wire_link], which is unchanged). *)
+Lemma wire_links_add_agent_le (N : Net lam_agent) (k a1 a2 : nat)
+    (Hkmax : k <= max_agent_id lam_agent N)
+    (r : Rule lam_agent) :
+  wire_links lam_agent lam_arity (add_agent N k A) a1 a2 r
+    = wire_links lam_agent lam_arity N a1 a2 r.
+Proof.
+  unfold wire_links.
+  f_equal.
+  f_equal.
+  apply functional_extensionality.
+  intros c.
+  rewrite (wire_link_add_agent_le N k a1 a2 Hkmax r c).
+  reflexivity.
+Qed.
+
+(** [splice_links] is unchanged by a fresh [add_agent]: the rewired links use
+    [rewire_link] (unchanged) over [nt_links] (unchanged), the freshened RHS
+    links use [freshen_pr] (pointwise unchanged), and the wire links are
+    unchanged. *)
+Lemma splice_links_add_agent_le (N : Net lam_agent) (k a1 a2 : nat)
+    (Hkmax : k <= max_agent_id lam_agent N)
+    (r : Rule lam_agent) :
+  splice_links lam_agent lam_arity (add_agent N k A) a1 a2 r
+    = splice_links lam_agent lam_arity N a1 a2 r.
+Proof.
+  unfold splice_links.
+  simpl.
+  f_equal.
+  { (* first component: the rewired [nt_links N]; the [filter] argument is
+       identical on both sides, so [f_equal] keeps only the map-function goal *)
+    f_equal.
+    apply functional_extensionality.
+    intros l.
+    f_equal.
+    { apply rewire_endpoint_add_agent_le. exact Hkmax. }
+    { apply rewire_endpoint_add_agent_le. exact Hkmax. }
+  }
+  { (* second component (freshened RHS links) ++ wire links *)
+    f_equal.
+    { (* the [nt_links (ru_rhs r)] argument is identical, so [f_equal] keeps
+         only the map-function goal *)
+      f_equal.
+      apply functional_extensionality.
+      intros l.
+      f_equal.
+      { apply freshen_pr_add_agent_le. exact Hkmax. }
+      { apply freshen_pr_add_agent_le. exact Hkmax. }
+    }
+    { apply wire_links_add_agent_le. exact Hkmax. }
+  }
+Qed.
+
+(** [raw_splice] commutes with a fresh [add_agent] whose id is not larger than
+    the current maximum: the fresh agent survives the [splice_agents] filter
+    (prepended to the result) and the [splice_links] are unchanged. This is the
+    key commutation for the lifting lemmas. *)
+Lemma raw_splice_add_agent_comm (N : Net lam_agent) (k a1 a2 : nat)
+    (Hkmax : k <= max_agent_id lam_agent N)
+    (Hk1 : k <> a1) (Hk2 : k <> a2)
+    (r : Rule lam_agent) :
+  raw_splice lam_agent lam_arity (add_agent N k A) a1 a2 r
+    = add_agent (raw_splice lam_agent lam_arity N a1 a2 r) k A.
+Proof.
+  unfold raw_splice, add_agent.
+  f_equal.
+  - apply splice_agents_add_agent_le.
+    exact Hkmax. exact Hk1. exact Hk2.
+  - apply splice_links_add_agent_le.
+    exact Hkmax.
 Qed.

@@ -110,8 +110,8 @@ confluence) is the first S5b piece.
 | S3 | Untyped `encode` + `decode` (Huet) | S1,S2 | [wip] encode `6941b0f`; decode def+link lemmas `5aa649f`; totality pending |
 | S4 | Untyped round trip | S3 | [done] `aa8a232` |
 | S5a | λ-side normalization theory | S1 | [done] `1874e9e` |
-| S5b | λ↔IN correspondence + `sem_pres` | S5a, S4 + **#59 S4** | — |
-| S6 | Examples + verification | S5b | `Closes #67` |
+| S5b | λ↔IN correspondence + `sem_pres` | S5a, S4 + **#59 S4** | [wip] — reduction homomorphism + NF preservation + assembly |
+| S6 | Examples + verification | S5b | [wip] concrete crossing/confluence witnesses `d8baa9b`; full Church/Y suite pending |
 
 ---
 
@@ -218,7 +218,7 @@ right notion (no α-renaming to quotient by).
   `confluence_beta_reduction`), `lambda_nf` reduces to an NF, etc.
 - Purely λ-side: depends only on the Huet library (S1), not on the IN model.
 
-### S5b: λ↔IN correspondence + `sem_pres`  **[blocked on #59 S4]**
+### S5b: λ↔IN correspondence + `sem_pres`  **[wip]**
 
 **Code:** Extend `src/LambdaCalculus/SemPres.v`.
 **Tests:**
@@ -228,18 +228,117 @@ right notion (no α-renaming to quotient by).
   `net_NF` uniqueness).
 **Docs:** rocqdoc stating the theorem and the SN caveat for the untyped tier.
 
+**Strategy (verified against the concrete geometry, 2026-12-24).** The clean
+framing is **"encode commutes with normalization"**: prove
+`net_NF (encode l) = encode (lambda_nf l)` *by construction*, then the round trip
+gives `decode (net_NF (encode l)) = decode (encode (lambda_nf l)) = lambda_nf l`.
+Because `net_NF N (H : is_normalizable N) := proj1_sig H`, constructing the
+`is_normalizable (encode l)` witness as `encode (lambda_nf l)` makes the equality
+hold definitionally — **no iso-invariance of `decode` is needed**.
+
+Building blocks (in `Correspondence.v`, reusing `LamaGraph.INet.Step` + `ListMath`):
+- **`LamParam` / `LamMath`** — instantiate `ListMath` over the `(a,d,e)` system:
+  `Module LamParam. Definition A := lam_agent. Definition S := lam_system. End LamParam.`
+  `Module LamMath := ListMath LamParam.` (gives `nf_unique`, `confluence`, …).
+- **`net_NF`** — `Definition net_NF (N : Net lam_agent) (H : is_normalizable lam_agent lam_system N) : Net lam_agent := proj1_sig H.`
+- **L2 `encode_pres_nf`** — `is_normal_form l -> is_normal_form (encode l)`.
+  Structural: the only main-port↔main-port links in `encode l` are β-redexes
+  (App.func→Abs.output). Empirically confirmed on `encode (λx. x x)` (links
+  `(0,1)-(2,1),(1,2)-(2,2),(1,1)-(2,0),(0,2)-(1,0)` — no main↔main).
+  **Status (2026-12-24, DONE):** All building-block lemmas proved and committed:
+  `safe_ctx`, `nf_Abs`/`nf_App`, `enc_out_nonmain`, `no_active_if_port_unused`,
+  `nodup_cons_fresh`, `fresh_cons`, `mk_link_nonmain_endpoint`,
+  `mk_link_nonmain_pr`, `mk_link_not_both_main`, `mk_link_both_main`,
+  `main_link_ends_are_agents`, `ds_net_no_main_link`, `tail_no_ds`,
+  `tail_no_ds_l`, `app_tail_charge`, `app_link_disj`,
+  `encode_aux_ap_implies_not_nf` (Ref+Abs+App, 0 admits),
+  `encode_pres_nf` (contrapositive at top level).
+- **L1 reduction homomorphism** — `red l l' -> step_star (encode l) (encode l')`,
+  by induction on the `red1` derivation (Huet `red1` = `beta` + `abs_red` +
+  `app_red_l` + `app_red_r`):
+  - **`beta_sim`** — `step_star (encode (App (Abs M) N)) (encode (subst N M))`:
+    fire `rule_a_a` (the β-redex) + the `D`/`E` interactions (the substitution).
+  - **`abs_lift` / `app_lift_l` / `app_lift_r`** — a `step_star` in the sub-term's
+    encoding lifts to the whole encoding (the sub-encoding is a subnet; its output
+    port is free in the sub-encoding, so no firing pair is disturbed by the
+    embedding link).
+
+  **Proof strategy (2026-12-24, next session).** The contextual statement is the
+  right one (the top-level `encode_sim_red1` is the `ctx = nil, k = 0` instance):
+
+  ```coq
+  Lemma encode_sim_red1_aux (M N : lambda) (ctx : list port_ref) (k : nat)
+      (H : red1 M N) (Hsafe : safe_ctx ctx)
+      (Hfresh : forall p, In p ctx -> fst p < k) (Hnodup : NoDup ctx)
+      (Hrange : in_range M (length ctx)) :
+    step_star lam_agent lam_system (enc_net (encode_aux M ctx k))
+                                    (enc_net (encode_aux N ctx k)).
+  ```
+
+  **Infrastructure needed first (modularity lemmas, in `SimRed.v`):**
+  1. `step_add_agent` — `step N N'` + `a` fresh in N ⇒
+     `step (add_agent N a α) (add_agent N' a α)`. The fresh agent is not part of
+     any active pair, so the same pair fires; `raw_splice` preserves it.
+     **RESOLVED (2026-12-24):** `raw_splice` commutes **definitionally** with a
+     fresh `add_agent` when the fresh id satisfies `k <= max_agent_id N`. In
+     that regime adding agent `k` does not change `max_agent_id`, so `fresh_id`
+     (and hence the freshened RHS ids) is unchanged and **no `net_iso` is
+     needed** — the earlier shift/isomorphism approach is unnecessary. The full
+     modularity chain is proved in `SimRed.v` (every lemma under the
+     `k <= max_agent_id N` precondition): `max_agent_id_add_agent_le`,
+     `fresh_id_add_agent_le`, `splice_agents_add_agent_le`,
+     `freshen_pr_add_agent_le`, `rewire_at_bound_add_agent_le`,
+     `rewire_endpoint_add_agent_le`, `far_endpoint_add_agent_le`,
+     `nt_links_add_agent`, `handoff_expr_add_agent_le`,
+     `resolve_wire_endpoint_ho_add_agent_le`, `rewire_link_add_agent_le`,
+     `wire_link_add_agent_le`, `wire_links_add_agent_le`,
+     `splice_links_add_agent_le`, and the key `raw_splice_add_agent_comm`.
+     
+     **Open check:** the encoding must place fresh agents at
+     `k <= max_agent_id (sub-net)` for the lifting lemmas to apply — verify in
+     the `encode_sim_red1_aux` cases. **Next steps:** (1) `step_add_agent` /
+     `step_add_link` / `step_star_join` + star versions (by induction on the
+     `step_star` derivation). (2) The four `encode_sim_red1_aux` cases.
+  2. `step_add_link` — `step N N'` + link `l` between free ports of N ⇒
+     `step (add_link N l) (add_link N' l)`. The link's endpoints are free, so
+     they're not part of any active pair; `raw_splice` preserves the link.
+  3. `step_star_join` — `step_star N1 N1'` + N1/N2 disjoint ⇒
+     `step_star (join N1 N2) (join N1' N2)`. For the App case (three sub-nets
+     joined). Requires: active pairs in `join N1 N2` are either in N1, in N2, or
+     cross the join; a reduction in N1 doesn't touch N2's ports.
+  4. Star versions: `step_star_add_agent`, `step_star_add_link` (by induction on
+     the `step_star` derivation, using 1–2 for the step case).
+
+  **Case analysis (once infrastructure is in place):**
+  - `abs_red`: IH gives `step_star` on the body sub-net (context
+    `(k,2)::ctx`, counter `S k`). Lift via `step_star_add_agent` (A at k is
+    fresh) + `step_star_add_link` (link `(k,1)–enc_out rb` endpoints free).
+    The E-agent case (unused bound var) needs an extra lift step.
+  - `app_red_l` / `app_red_r`: IH gives `step_star` on the func/arg sub-net.
+    Lift via `step_star_join` (the sub-net is one of the three joined sub-nets).
+  - `beta`: the core simulation. `encode (App (Abs M) N)` has the β-redex
+    (link1 = main↔main). Fire `rule_a_a` → the A agents annihilate, exposing
+    the body/arg wiring. Then the `D`/`E` interactions perform the substitution
+    (duplicating/erasing the bound variable's uses). The result is isomorphic to
+    `encode (subst N M)`. This is the hardest case; likely needs a dedicated
+    helper per substitution case (Ref/Abs/App of M).
+- **`net_NF_encode`** — `forall l, normalizes l -> is_normalizable (encode l)`,
+  witness `encode (lambda_nf l)` (from L1 + L2 + `in_range` preservation).
+- **`sem_pres`** — `forall l, normalizes l -> lambda_nf l = decode (net_NF (encode l) (net_NF_encode l _))`
+  (from `net_NF_encode` + the round trip `roundtrip`).
+
 **Spec:**
-- Requires #59 S4 (confluence ⇒ `net_NF` unique) to be committed.
-- Relate the λ β-normalization (Huet `red`) to the IN `step_star` reduction to
-  `net_NF`. The key lemma: one λ β-step corresponds to a bounded number of IN `step`s
-  (and vice versa), so the normal forms agree under decode.
-- Reuse `LamaGraph.INet.Rewrite` (`step`, `step_star`, `net_NF`, `is_normal_form`).
+- Requires #59 S4 (confluence ⇒ `net_NF` unique) to be committed — **done**
+  (`confluence`/`nf_unique` in `MakeMath.v`, instantiated via `ListMath`).
+- Reuse `LamaGraph.INet.Step` (`step`, `step_star`, `is_normal_form`,
+  `is_normalizable`, `normalizes_to`) and `LamaGraph.INet.ListNet` (`ListMath`).
 
-### S6: Examples + verification  **[blocked on #59 S4]**
+### S6: Examples + verification  **[wip]**
 
-**Code:** New `src/LambdaCalculus/Examples.v`.
+**Code:** Extend `src/LambdaCalculus/Examples.v` (already has the concrete
+crossing/confluence witnesses `t_id_id`/`t_xx_x`/`t_cross` from `d8baa9b`).
 **Tests:** For each example, a checked computation/proof that the λ-normal form equals
-the decoded IN normal form (via S5):
+the decoded IN normal form (via S5b `sem_pres`):
 - **Church encoding:** booleans, naturals; arithmetic (`add`, `mul`); logic
   (`and`, `or`, `not`).
 - **Recursion via the Y-combinator:** `fib`, `factorial`, even/odd mutual recursion
@@ -249,9 +348,12 @@ the decoded IN normal form (via S5):
 **Spec:**
 - Define the example terms as untyped de Bruijn terms (Church arithmetic/logic;
   Y-combinator + recursion).
-- For each, verify `lambda_nf l = decode (net_NF (encode l))` (a concrete instance of
-  S5), and where useful, `Eval compute` the IN reduction to show the net shrinks to
-  the expected `(a,d,e)` normal form.
+- For each, verify `sem_pres` (a concrete instance of S5b); where useful,
+  `Eval compute` the IN reduction to show the net shrinks to the expected `(a,d,e)`
+  normal form.
+- **Caveat:** the Y-combinator does not normalize (untyped), so `fib`/`factorial`/
+  even-odd are verified on *closed applications* that do normalize (e.g.
+  `fib 3`), not on the open combinators.
 - Final commit carries `Closes #67`.
 
 ---
