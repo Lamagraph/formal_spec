@@ -14615,6 +14615,58 @@ Section Commutation.
         rewrite Hei, Hej. reflexivity.
   Qed.
 
+  (* Mirror of [bridge_r2_x_noho]: a crossing [r2] connection [cc2]
+     materializing in [sc_N1] is matched by an [r1] connection [cc1]
+     materializing in [sc_N2] the [canon_rename] of the same link.
+     The [a b] main--main case of [is_crossing_r2_conn] is
+     impossible ([wire_link_N_not_main_main_ab]); the incident case
+     is the one-crossing-side bridge, applied to whichever endpoint
+     of the [N] link is [r1]-wire-bound. *)
+  Local Lemma bridge_r1_x_noho (cc2 : connection A) (l2 : port_ref * port_ref)
+    (Hcc2 : In cc2 (ru_conn r2))
+    (Hcross2 : is_crossing_r2_conn cc2 = true)
+    (Hw2 : wire_link A Ar sc_N1 c d r2 cc2 = Some l2)
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None)
+    (HabM1 : a <= sc_M1 /\ b <= sc_M1) :
+    exists cc1, In cc1 (ru_conn r1) /\
+      wire_link A Ar sc_N2 a b r1 cc1 = Some (canon_rename l2).
+  Proof.
+    destruct (wire_link_Some_char A Ar sc_N1 c d r2 cc2 l2 Hw2) as [i [j [qi [qj [Hwp [Hres_sc_i [Hres_sc_j Hl2]]]]]]].
+    assert (Hi_lt : i < Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))).
+    { exact (conn_pos_in_range A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2) Hc2 cc2 Hcc2 i (proj1 (wire_positions_contains A cc2 i j Hwp))). }
+    assert (Hwp_ci : wire_partner_of A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i)
+                     = Some (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j)).
+    { exact (wire_partner_of_bound_pos A Ar c d r2 Hcd Hc2 cc2 Hcc2 i j Hwp Hi_lt). }
+    assert (Hwp_cj : wire_partner_of A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j)
+                     = Some (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i)).
+    { exact (wire_partner_sym A Ar c d r2 Hcd Hc2 _ _ Hwp_ci). }
+    unfold is_crossing_r2_conn in Hcross2.
+    destruct (wire_link A Ar N c d r2 cc2) as [lN|] eqn:HwN; [|discriminate Hcross2].
+    simpl in Hcross2.
+    destruct (wire_link_Some_char A Ar N c d r2 cc2 lN HwN) as [iN [jN [qiN [qjN [HwpN [Hres_N_i [Hres_N_j HlN]]]]]]].
+    rewrite HwpN in Hwp. injection Hwp as Hi_eq Hj_eq. subst iN. subst jN.
+    destruct (is_main_main_link a b lN) eqn:Hmm.
+    { exfalso. pose proof (wire_link_N_not_main_main_ab cc2 lN Hcc2 HwN) as Hnot. rewrite Hmm in Hnot. discriminate Hnot. }
+    destruct (link_incident_wire_bound A Ar a b r1 lN) eqn:Hinc; [|discriminate Hcross2].
+    unfold link_incident_wire_bound in Hinc. rewrite HlN in Hinc. unfold mk_link in Hinc.
+    destruct (PortRefOrder.leb qiN qjN); simpl in Hinc.
+    - destruct (is_wire_bound_pos A Ar a b r1 qiN) eqn:Hwb_iN.
+      + destruct (bridge_r1_x_of_one_crossing cc2 _ _ qi qj qiN Hcc2 Hwp_ci Hres_sc_i Hres_sc_j Hres_N_i Hwb_iN Hnoho HabM1) as [cc1 [Hcc1 Hwl]].
+        exists cc1. split. { exact Hcc1. } rewrite Hl2. exact Hwl.
+      + destruct (is_wire_bound_pos A Ar a b r1 qjN) eqn:Hwb_jN.
+        * destruct (bridge_r1_x_of_one_crossing cc2 _ _ qj qi qjN Hcc2 Hwp_cj Hres_sc_j Hres_sc_i Hres_N_j Hwb_jN Hnoho HabM1) as [cc1 [Hcc1 Hwl]].
+          exists cc1. split. { exact Hcc1. } rewrite Hl2. rewrite (mk_link_comm qj qi) in Hwl. exact Hwl.
+        * discriminate Hinc.
+    - destruct (is_wire_bound_pos A Ar a b r1 qiN) eqn:Hwb_iN.
+      + destruct (bridge_r1_x_of_one_crossing cc2 _ _ qi qj qiN Hcc2 Hwp_ci Hres_sc_i Hres_sc_j Hres_N_i Hwb_iN Hnoho HabM1) as [cc1 [Hcc1 Hwl]].
+        exists cc1. split. { exact Hcc1. } rewrite Hl2. exact Hwl.
+      + destruct (is_wire_bound_pos A Ar a b r1 qjN) eqn:Hwb_jN.
+        * destruct (bridge_r1_x_of_one_crossing cc2 _ _ qj qi qjN Hcc2 Hwp_cj Hres_sc_j Hres_sc_i Hres_N_j Hwb_jN Hnoho HabM1) as [cc1 [Hcc1 Hwl]].
+          exists cc1. split. { exact Hcc1. } rewrite Hl2. rewrite (mk_link_comm qj qi) in Hwl. exact Hwl.
+        * discriminate Hinc.
+  Qed.
+
   (* An [r1]-resolution in [N] whose terminal is not
      [r2]-wire-bound is followed identically by [comb_resolve]:
      the combined walk takes the same [r1] steps and terminates
