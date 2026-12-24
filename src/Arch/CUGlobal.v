@@ -80,6 +80,9 @@ Module MakeCUGlobal
   Module I := CUIdle.MakeIdle clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
       ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
       proc_cfg Wr Processor agent_size agent_tag Inf.
+  Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
+      ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
+      proc_cfg Wr Processor agent_size agent_tag Inf.
 
   (* [wc_reestablish s1 Hctl] : re-establish [well_configured s1] by unfolding
       the predicate, specializing to the next phase via [Hctl] (the
@@ -128,7 +131,7 @@ Module MakeCUGlobal
   Definition at_Reduce  (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlReduce.
   Definition at_Apply   (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlApply.
   Definition at_Free1   (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlFree1 /\ Inf.Ctrl.cu_alloc (sig_state s k) = Inf.Ctrl.cu_alloc s.
-  Definition at_Free2   (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlFree2.
+  Definition at_Free2   (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlFree2 /\ Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc (sig_state s k)) (Some (0, 0)) <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)).
   Definition at_Save    (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlSave.
 
   (**************************************************************************)
@@ -347,11 +350,198 @@ Module MakeCUGlobal
   Lemma link_apply_free1 (s : Inf.t) : Ltl.LeadsTo (gcb_Processor s) (at_Apply s) (at_Free1 s).
   Proof. Admitted.
   Lemma link_free1_free2 (s : Inf.t) : Ltl.LeadsTo (gcb_PF s + 3) (at_Free1 s) (at_Free2 s).
-  Proof. Admitted.
+  Proof.
+    unfold Ltl.LeadsTo.
+    intros k Hat.
+    unfold at_Free1 in Hat.
+    destruct Hat as [Hwc Hrest].
+    destruct Hrest as [Hctl Halloc_eq].
+    set (s1 := sig_state s k).
+    assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
+    unfold Inf.Core.well_configured in Hwc.
+    rewrite Hctl in Hwc.
+    cbn in Hwc.
+    destruct Hwc as [Hpa_q [Hpf_q [Hpf_q2 Hproto]]].
+    pose proof (Inf.free1_progress s1 Hwc_orig Hctl Hproto) as Hf1.
+    destruct Hf1 as [n Hrest1].
+    destruct Hrest1 as [Hn Hrest2].
+    destruct Hrest2 as [Hctl1 Hrest3].
+    destruct Hrest3 as [Hnpos Hs1_proto].
+    destruct Hs1_proto as [frst0' Hrest4].
+    destruct Hrest4 as [t Hrest5].
+    destruct Hrest5 as [Hproto1 Hrest6].
+    destruct Hrest6 as [Haux1 Hrest7].
+    destruct Hrest7 as [Hphase1 Hrest8].
+    destruct Hrest8 as [Hfrst0_eq Hfirst_pend2].
+    assert (Hiter : iter Inf.step n s1 = sig_state s (k + n)).
+    { unfold s1, sig_state.
+      change (iter Inf.step n (iter Inf.step k s) = iter Inf.step (k + n) s).
+      rewrite (iter_add _ Inf.step k n s).
+      reflexivity. }
+    assert (Hstay_s : forall k0, k0 < n -> Inf.Ctrl.cu_ctl (iter Inf.step k0 s1) = CtlFree1).
+    {
+      assert (Haux_false : forall j, j <= n - 1 ->
+                 Inf.pf_is_pending2 (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) j)) = false).
+      { intros j Hjle.
+        assert (Hjlt : j < n). { lia. }
+        exact (Hfirst_pend2 j Hjlt). }
+      pose proof (Inf.free1_stay_when_pending s1 (Inf.Ctrl.init_free_proto s1) (n - 1)
+                 Hctl Hproto Haux_false) as Hstay_le.
+      intros k0 Hk0.
+      assert (Hkle : k0 <= n - 1). { lia. }
+      exact (Hstay_le k0 Hkle).
+    }
+    assert (Halloc_s1_traj :
+      Inf.Ctrl.cu_alloc (iter Inf.step n s1) = snd (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n)).
+    {
+      pose proof (H.free1_exit_alloc_eq_traj s1 (Inf.Ctrl.init_free_proto s1) n
+                 Hctl Hproto Hstay_s Hnpos) as Hexit.
+      exact Hexit.
+    }
+    pose proof (H.req_held_along_free_traj s1 n Hfirst_pend2) as Hreq_held.
+    assert (Hinflight_s1 : Alloc.in_flight_free (Inf.Ctrl.cu_alloc (iter Inf.step n s1)) = false).
+    {
+      rewrite Halloc_s1_traj.
+      set (frst0_s := Inf.Ctrl.init_free_proto s1).
+      set (A0_s := Inf.Ctrl.cu_alloc s1).
+      change (Alloc.in_flight_free (snd (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n)))
+        with (Alloc.in_flight_free (snd (Inf.free_traj frst0_s A0_s n))).
+      assert (Hph0 : fst (fst frst0_s) = ChannelSig.CheckReady).
+      { change (frst0_s) with (Inf.Ctrl.init_free_proto s1).
+        cbn.
+        reflexivity. }
+      assert (Hph_n : fst (fst (fst (Inf.free_traj frst0_s A0_s n))) = ChannelSig.CheckReady).
+      { change (fst (fst (fst (Inf.free_traj frst0_s A0_s n))))
+          with (fst (fst (fst (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n)))).
+        rewrite <- Hfrst0_eq.
+        exact Hphase1. }
+      pose proof (Inf.free_traj_phase_inflight (Inf.Ctrl.free_target s1) frst0_s A0_s n
+                 Hph0 Hpa_q Hpf_q Hreq_held) as Hip.
+      destruct Hip as [_ Hfree_end].
+      rewrite Hph_n in Hfree_end.
+      cbn in Hfree_end.
+      exact Hfree_end.
+    }
+    set (s2 := iter Inf.step n s1).
+    assert (Hctl_s2 : Inf.Ctrl.cu_ctl s2 = CtlFree2). { exact Hctl1. }
+    assert (Hwc_s2 : Inf.Core.well_configured s2).
+    {
+      unfold Inf.Core.well_configured.
+      rewrite Hctl_s2.
+      simpl.
+      repeat split.
+      - change (Inf.Ctrl.PF.Rp.in_flight (Inf.Ctrl.cu_alloc s2)) with (Alloc.in_flight_free (Inf.Ctrl.cu_alloc s2)).
+        exact Hinflight_s1.
+      - change (Inf.Ctrl.PF.Rp.in_flight (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc s2) None))
+          with (Alloc.in_flight_free (Alloc.step (Inf.Ctrl.cu_alloc s2) None None)).
+        exact (Alloc.idle_free_preserves_quiescence (Inf.Ctrl.cu_alloc s2) None Hinflight_s1).
+      - exists frst0'.
+        exists t.
+        change (Inf.Ctrl.cu_proto s2) with (Inf.Ctrl.cu_proto (iter Inf.step n s1)).
+        assert (Hc1 : Inf.Ctrl.cu_proto (iter Inf.step n s1) = Inf.Ctrl.PLFree frst0').
+        { exact Hproto1. }
+        assert (Hc2 : Inf.pf_aux frst0' = FreePending2 t).
+        { exact Haux1. }
+        assert (Hc3 : fst (fst frst0') = ChannelSig.CheckReady).
+        { exact Hphase1. }
+        exact (conj Hc1 (conj Hc2 Hc3)).
+    }
+    (* New conjunct: PF.Rp.cb (cu_alloc s2) <= PF.Rp.cb (cu_alloc s). *)
+    assert (Hcb_new : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s2) (Some (0, 0))
+      <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))).
+    {
+      unfold s2.
+      rewrite Halloc_s1_traj.
+      set (A0_s := Inf.Ctrl.cu_alloc s1).
+      change (Inf.Ctrl.PF.Rp.cycle_bound (snd (Inf.free_traj (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n)) (Some (0, 0)))
+        with (Inf.Ctrl.PF.Rp.cycle_bound (snd (Inf.free_traj (Inf.Ctrl.init_free_proto s1) A0_s n)) (Some (0, 0))).
+      pose proof (Inf.free_traj_cb_decreasing (Inf.Ctrl.init_free_proto s1) A0_s n (Some (0, 0))) as Hdec.
+      unfold A0_s in Hdec.
+      unfold s1 in Hdec.
+      rewrite Halloc_eq in Hdec.
+      unfold s1, A0_s.
+      unfold s1.
+      rewrite Halloc_eq.
+      exact Hdec.
+    }
+    (* Close the bound: n <= gcb_PF s + 3. *)
+    set (A0 := Inf.Ctrl.cu_alloc s).
+    set (A1 := fst (Alloc.alloc A0 1)).
+    set (A2 := fst (Alloc.alloc A1 1)).
+    set (X := Inf.Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+    set (T0 := Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step A0 None) (Some (0, 0))).
+    assert (Hstep_mono0 :
+      Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step A0 None) (Some (0, 0))
+      <= Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
+    { exact (Alloc.cycle_bound_step_mono A0 None None None (Some (0, 0))). }
+    assert (Halloc_mono0a :
+      Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))
+      <= Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+    { exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)). }
+    assert (Halloc_mono0b :
+      Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))
+      <= Inf.Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+    { exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
+    assert (HT0 : T0 <= X).
+    { apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
+      exact Hstep_mono0.
+      apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
+      exact Halloc_mono0a.
+      exact Halloc_mono0b. }
+    unfold gcb_PF.
+    unfold s1 in Hn.
+    rewrite Halloc_eq in Hn.
+    change (Inf.Ctrl.cu_alloc s) with A0 in Hn.
+    assert (Hn' : n <= X + 3).
+    { lia. }
+    exists (k + n).
+    split.
+    - split. lia.
+      unfold X in Hn'.
+      unfold A2 in Hn'.
+      unfold A1 in Hn'.
+      unfold A0 in Hn'.
+      lia.
+    - unfold at_Free2.
+      rewrite (sig_state_iter s (k + n)).
+      split.
+      + rewrite <- (sig_state_iter s (k + n)).
+        rewrite <- Hiter.
+        exact Hwc_s2.
+      + split.
+        * rewrite <- (sig_state_iter s (k + n)).
+          rewrite <- Hiter.
+          exact Hctl_s2.
+        * rewrite <- (sig_state_iter s (k + n)).
+          rewrite <- Hiter.
+          exact Hcb_new.
+  Qed.
   Lemma link_free2_save  (s : Inf.t) : Ltl.LeadsTo (gcb_PF s + 3) (at_Free2 s) (at_Save s).
   Proof. Admitted.
   Lemma link_save_idle   (s : Inf.t) : Ltl.LeadsTo 1 (at_Save s) (at_Idle s).
-  Proof. Admitted.
+  Proof.
+    unfold Ltl.LeadsTo.
+    intros k Hat.
+    unfold at_Save in Hat.
+    destruct Hat as [Hwc Hctl].
+    set (s1 := sig_state s k).
+    pose proof (Inf.save_progress s1 Hctl) as Hsave.
+    exists (k + 1).
+    split.
+    - split. lia. lia.
+    - unfold at_Idle.
+      assert (Hbridge : sig_state s (k + 1) = Inf.step s1).
+      {
+        unfold s1, sig_state, Ltl.trace_of_step.
+        assert (Hk1 : k + 1 = S k). { lia. }
+        rewrite Hk1.
+        rewrite (iter_S _ Inf.step k s).
+        rewrite (iter_comm _ Inf.step k s).
+        reflexivity.
+      }
+      rewrite Hbridge.
+      exact Hsave.
+  Qed.
 
   (**************************************************************************)
   (** ** [unit_progress_sig] (the [LeadsTo_trans] assembly) *)
