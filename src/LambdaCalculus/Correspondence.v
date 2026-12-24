@@ -892,3 +892,25 @@ Proof.
         end
     end).
 Qed.
+
+(**************************************************************************)
+(** ** NF preservation *)
+
+(** A lambda normal form encodes to an interaction-net normal form. This is
+    the contrapositive of [encode_aux_ap_implies_not_nf] at the top level
+    ([ctx = nil], [k = 0]): if [encode l] had an active pair, then [l] would
+    not be a lambda NF. *)
+Lemma encode_pres_nf (l : lambda) (Hnf : SemPres.is_normal_form l) (Hrange : in_range l 0) :
+  is_normal_form lam_agent lam_arity (encode l).
+Proof.
+  unfold is_normal_form.
+  intros a b Hap.
+  change (encode l) with (enc_net (encode_aux l nil 0)) in Hap.
+  pose proof (encode_aux_ap_implies_not_nf l nil 0
+    safe_ctx_nil
+    (fun p Hp => False_rect _ Hp)
+    (@NoDup_nil _)
+    Hrange
+    (ex_intro _ a (ex_intro _ b Hap))) as Hnot.
+  exact (Hnot Hnf).
+Qed.
