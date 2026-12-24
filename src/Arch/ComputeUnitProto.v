@@ -29,6 +29,7 @@ Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.Arch.ReductionResultProcessor.
 Require Import LamaGraph.Arch.Mem.
 Require Import LamaGraph.Arch.Protocol.
+Require Import LamaGraph.Arch.ChannelSig.
 Require Import LamaGraph.Arch.ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
@@ -1179,7 +1180,7 @@ End MakeFreeRequester.
     (requester) drives the storage's get port (responder). The loader requests
     a pair; the storage responds with a pair or [GEmpty]; the loader consumes
     the pair.
-    * The **joint state** [state] is [phase * Rq.t * Stor.t * Rd.t]: the
+    * The **joint state** [state] is [ChannelPhase * Rq.t * Stor.t * Rd.t]: the
       protocol [phase], the requester's auxiliary state, and the **snapshots**
       of the storage / reader states at the **start of the transaction**
       (frozen; the live storage state is threaded separately).
@@ -1207,8 +1208,10 @@ Module ProtoGet (clk : ClockCfg)
   Module Rq := MakeLoaderRequester clk ctx loader_cfg.
   Module Rp := MakeGetResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor.
 
-  Inductive phase := CheckReady | Request | Wait | Done.
-  Definition state : Type := phase * Rq.t * Stor.t * Rd.t.
+  Definition state : Type := ChannelPhase * Rq.t * Stor.t * Rd.t.
+
+  Definition phase_of (st : state) : ChannelPhase :=
+    match st with (ph, _, _, _) => ph end.
 
   Definition pstep (st : state) (live_stor : Stor.t) : state * option p_get.R :=
     match st with
@@ -1615,7 +1618,7 @@ End ProtoGet.
     responds with [AOk base] or [AOom]; the first base is exposed through the
     requester's [allocated_base] window (the reducer's machine state is carried
     externally).
-    * The **joint state** [state] is [phase * Rq.t * Alloc.t]: the protocol
+    * The **joint state** [state] is [ChannelPhase * Rq.t * Alloc.t]: the protocol
       [phase], the requester's auxiliary state (carrying the requested size
       [n]), and the **snapshot** of the allocator state at the **start of the
       transaction** (frozen; the live allocator state is threaded separately).
@@ -1639,8 +1642,10 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
   Module Rq := MakeReducerRequester clk.
   Module Rp := MakeAllocResponder clk alloc_cfg Alloc.
 
-  Inductive phase := CheckReady | Request | Wait | Done.
-  Definition state : Type := phase * Rq.t * Alloc.t.
+  Definition state : Type := ChannelPhase * Rq.t * Alloc.t.
+
+  Definition phase_of (st : state) : ChannelPhase :=
+    match st with (ph, _, _) => ph end.
 
   Definition pstep (st : state) (live_alloc : Alloc.t) : state * option p_alloc.R :=
     match st with
@@ -2064,7 +2069,7 @@ End ProtoAlloc.
     (requester) drives the storage's save port (responder). The processor saves
     the boundary pair [(a1, a2)]; the storage responds with an ack ([SaveRes]).
     The processor's state is carried externally (by the composite machine).
-    * The **joint state** [state] is [phase * Rq.t * Stor.t]: the protocol
+    * The **joint state** [state] is [ChannelPhase * Rq.t * Stor.t]: the protocol
       [phase], the requester's auxiliary state (carrying the boundary pair
       [(a1, a2)]), and the **snapshot** of the storage state at the **start of
       the transaction** (frozen; the live storage state is threaded
@@ -2090,8 +2095,10 @@ Module ProtoSave (clk : ClockCfg)
   Module Rq := MakeProcessorRequester clk.
   Module Rp := MakeSaveResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor.
 
-  Inductive phase := CheckReady | Request | Wait | Done.
-  Definition state : Type := phase * Rq.t * Stor.t.
+  Definition state : Type := ChannelPhase * Rq.t * Stor.t.
+
+  Definition phase_of (st : state) : ChannelPhase :=
+    match st with (ph, _, _) => ph end.
 
   Definition pstep (st : state) (live_stor : Stor.t) : state * option p_save.R :=
     match st with
@@ -2343,7 +2350,7 @@ End ProtoSave.
     allocator's free port (responder). The requester presents [Some (base,
     size)] on the free port **twice** (once for Free1, once for Free2); the
     allocator responds with an ack ([unit]) each time.
-    * The **joint state** [state] is [phase * Rq.t * Alloc.t]: the protocol
+    * The **joint state** [state] is [ChannelPhase * Rq.t * Alloc.t]: the protocol
       [phase], the requester's auxiliary state (carrying [(base, size)] and
       counting the two frees), and the **snapshot** of the allocator state at
       the **start of the transaction** (frozen; the live allocator state is
@@ -2368,8 +2375,10 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
   Module Rq := MakeFreeRequester clk.
   Module Rp := MakeFreeResponder clk alloc_cfg Alloc.
 
-  Inductive phase := CheckReady | Request | Wait | Done.
-  Definition state : Type := phase * Rq.t * Alloc.t.
+  Definition state : Type := ChannelPhase * Rq.t * Alloc.t.
+
+  Definition phase_of (st : state) : ChannelPhase :=
+    match st with (ph, _, _) => ph end.
 
   Definition pstep (st : state) (live_alloc : Alloc.t) : state * option p_free.R :=
     match st with
@@ -3143,7 +3152,7 @@ Module MakeController (clk : ClockCfg)
       (entered from [CtlIdle]): phase [CheckReady], aux state [NotLoaded],
       snapshot = (the storage state, the reader state from the loader). *)
   Definition init_get_proto (st : cu_state) : PG.state :=
-    (PG.CheckReady, NotLoaded, cu_stor st, Loader.rd_state (cu_load st)).
+    (CheckReady, NotLoaded, cu_stor st, Loader.rd_state (cu_load st)).
 
   (** [init_alloc_proto st] is the initial joint state of the alloc protocol
       (entered from [CtlPrepare]): phase [CheckReady], aux state
@@ -3153,19 +3162,19 @@ Module MakeController (clk : ClockCfg)
       RHS-derived size list, one size per RHS agent), snapshot = the
       allocator state. *)
   Definition init_alloc_proto (st : cu_state) : PA.state :=
-    (PA.CheckReady, Allocating (0, alloc_size st :: alloc_size st :: nil), cu_alloc st).
+    (CheckReady, Allocating (0, alloc_size st :: alloc_size st :: nil), cu_alloc st).
 
   (** [init_free_proto st] is the initial joint state of the free protocol
       (entered from [CtlApply]): phase [CheckReady], aux state
       [FreePending (free_target st)], snapshot = the allocator state. *)
   Definition init_free_proto (st : cu_state) : PF.state :=
-    (PF.CheckReady, FreePending (free_target st), cu_alloc st).
+    (CheckReady, FreePending (free_target st), cu_alloc st).
 
   (** [init_save_proto st] is the initial joint state of the save protocol
       (entered from [CtlFree2]): phase [CheckReady], aux state
       [NotSaved (save_pair st)], snapshot = the storage state. *)
   Definition init_save_proto (st : cu_state) : PS.state :=
-    (PS.CheckReady, NotSaved (save_pair st), cu_stor st).
+    (CheckReady, NotSaved (save_pair st), cu_stor st).
 
   (**************************************************************************)
   (** ** The drive step (S4) *)

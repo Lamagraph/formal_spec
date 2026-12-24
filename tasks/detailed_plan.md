@@ -541,7 +541,7 @@ the cycle count only (no component content).
 (c) `LtlTac` recognizer fires on the folded shape (verified in a throwaway
 `Check`/self-test line, then removed). `dune build` green; 0 admits.
 
-## S22b: Domain tactics layered on `LtlTac`
+## S22b: Domain tactics layered on `LtlTac` [done] `de439c3`
 
 **Code:** In `src/Arch/LtlTac.v`, add the small set of **content-equipped
 domain tactics** the phase-law replacements (S23–S27) need — each a thin
@@ -625,64 +625,62 @@ arguments (`pa_aux_sizes_one`, `alloc_size = 1`) to the `RhsShape` lookup.
 **Spec:** **behavioral change** — flagged in the commit message; `dune build`
 green; 0 admits; `AgentSize` oracle no longer consulted for alloc sizes.
 
-## S31: `ChannelSig` + generic `MakeChannel`
+## S31: `ChannelSig` + shared phase + cost model [done]
 
-**Code:** New file `src/Arch/ChannelSig.v` (name it `ChannelSig.v` — distinct
-from the unused bit-serial `Channel.v`):
-- `Module Type ChannelSig (clk : ClockCfg) (p : ProtocolParams)
-  (Req : RequesterSig p) (Resp : ResponderSig p)`: `state` (paired
-  `Req.t * Resp.t`), `init`, `step`, `out`, `cycle_bound`, `sig_state`
-  (via `unfold`, S22 pattern), `progress_sig` (folded `LeadsTo`: request
-  presented at cycle 0 → response within `cycle_bound`), `correct`
-  (response matches request).
-- `Module MakeChannel (clk) (p) (Req) (Resp) : ChannelSig clk p Req Resp`:
-  `state := Req.t * Resp.t`;
-  `step (rq, rs) := (Req.step rq, Resp.step rs (Req.req rq))`;
-  `progress_sig` / `correct` proved **once**, from the generic
-  `PQ` / `pprogress` / `pcorrect` in `Protocol.v`. No migration, no behavior
+**Code:** New file `src/Arch/ChannelSig.v`:
+- `ChannelPhase` — the single shared phase inductive (all four `Proto*`
+  functors previously each defined an identical copy; unified, with a
+  `phase_of` window per functor). `MakeController`'s qualified
+  `PG.CheckReady` etc. now use the shared constructors.
+- `transfer_cycles width bits` = ceil(`bits` / `width`) with
+  `transfer_cycles_0` / `transfer_cycles_covers` — the communication-cost
+  model.
+- `ChannelWidth (p)` — **compute-unit signature-level parameter bundle**:
+  `width`, `width_pos`, `size : p.R -> nat`. Each future instance supplies
+  its own width.
+- `ChannelBody (p) (cfg) (Req) (Resp)` — the generalized shape
+  (`Snap`/`state`/`phase_of`/`pstep`/`PQ` + `PQ_step`/`resp_valid`/
+  `pprogress`/`correct`), plus the folded laws as `Definition`/`Lemma`
+  over its own items (the S22 `ReducerSig` pattern): `sig_state`
+  (projection of `PQ`), `is_done_at` / `is_handshake_at`,
+  cost-aware `cycle_bound` (responder bound + 1 + transfer cost), and
+  `progress_sig` (folded `LeadsTo`, derived from `pprogress`).
+- `ChannelSig` — thin `Include (ChannelBody …)`; `MakeChannelSig` — the
+  single generic wrapper (body → signature). No migration, no behavior
   change: the controller is untouched.
 **Tests:** none — the build is the gate.
-**Spec:** `dune build` green; 0 admits; `MakeChannel`'s proofs use only
-`Protocol.v`'s generic machinery (no per-channel clones); respects locked
-decision 2 (channels are instantiated in the connector; the signature is
-abstract, no circularity).
+**Spec:** `dune build` green; 0 admits; no `MakeProtocol` shape used
+(`MakeProtocol` is dead code, never instantiated — Option 1 decision,
+#92 comment 8022943827).
 
-## S32: Migrate the Get channel (PG → `MakeChannel`)
+## S32: Instantiate all four channels as `ChannelSig`
 
-**Code:** Instantiate `MakeChannel` for the Get protocol in the connector;
-re-prove `get_progress` (InfraGet) in folded form over the composite `sig`
-trace from the channel `progress_sig` via the S22b domain tactics; delete the
-PG specialization and `get_bridge` (and their call sites).
+**Code:** In `ComputeUnitProto.v`, for each of Get/Alloc/Save/Free:
+- a `ChannelWidth` bundle module (own `width` + `size` per channel);
+- a thin `Body : ChannelBody …` alias module over the existing
+  `state`/`phase_of`/`pstep`/`PQ`/`pcorrect` (`resp_valid` from the
+  responder adapter), with `PQ_step` by `reflexivity`;
+- `Module Sig := MakeChannelSig … Body.`
+- `pprogress` in the uniform core form: Get/Alloc/Free project their
+  existing `pprogress` (drop the first-`Done` minimality where present,
+  convert `is_done_at` to `phase_of … = Done`); **Save** requires
+  strengthening its `pprogress` statement (it currently proves only
+  `is_done`) to the uniform core (`c > 0`, responder-trajectory equality).
 **Tests:** none — the build is the gate.
-**Spec:** `dune build` green; 0 admits; no `get_bridge` / PG specialization
-remains; folded `get_progress` proved via `ltl_*` tactics.
+**Spec:** `dune build` green; 0 admits; all four channels expose
+`progress_sig`; `Proto*` unfolded `pprogress`/`pcorrect` retained as the
+body sources.
 
-## S33: Migrate the Alloc channel (PA → `MakeChannel`)
+## S33: Migrate Infra call sites to the folded channel laws
 
-**Code:** As S32, for the Alloc protocol: `MakeChannel` instance;
-re-prove `alloc1_progress` / `alloc2_progress` (InfraProgress) folded;
-delete the PA specialization and `alloc_bridge`.
+**Code:** Re-prove the phase laws in `InfraGet`/`InfraProgress`/
+`InfraStayProg` from the channels' `progress_sig` via the S22b domain
+tactics (`ltl_enable`/`ltl_sticky`/`ltl_first`); delete the per-channel
+bridges whose call sites are replaced by the definitional `sig_state`
+trajectories (remaining bridges stay until S29).
 **Tests:** none — the build is the gate.
-**Spec:** `dune build` green; 0 admits; no `alloc_bridge` / PA specialization
-remains.
-
-## S34: Migrate the Save channel (PS → `MakeChannel`)
-
-**Code:** As S32, for the Save protocol: `MakeChannel` instance;
-re-prove `save_progress` (InfraStayProg) folded; delete the PS specialization
-and `save_bridge`.
-**Tests:** none — the build is the gate.
-**Spec:** `dune build` green; 0 admits; no `save_bridge` / PS specialization
-remains.
-
-## S35: Migrate the Free channel (PF → `MakeChannel`)
-
-**Code:** As S32, for the Free protocol: `MakeChannel` instance;
-re-prove `free1_progress` / `free2_progress` (InfraProgress) folded; delete
-the PF specialization and `free1_bridge` / `free2_bridge`.
-**Tests:** none — the build is the gate.
-**Spec:** `dune build` green; 0 admits; no `free*_bridge` / PF specialization
-remains.
+**Spec:** `dune build` green; 0 admits; no `*_bridge` for a migrated
+channel remains; folded laws proved via `ltl_*` tactics.
 
 ## S29: The connector — single wiring point, controller + protocols kept
 
