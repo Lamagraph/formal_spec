@@ -833,7 +833,7 @@ src/Arch/*.v` returns nothing; the 5 joint wiring laws check with unchanged
 statements modulo `cu_sig`; all `*_traj`/`step_*_eval` call sites unchanged
 (transparent re-alias).
 
-## S29c: Delete the 3 direct-drive bridges (subsumed by the S29a wiring laws)
+## S29c: Delete the 3 direct-drive bridges (subsumed by the S29a wiring laws) [done] `a0798c9`
 
 **Code:** The direct-drive bridges' content (`cu_load (iter step n s) =
 iter Loader.step n (cu_load s)` under a stay-condition) is strictly
