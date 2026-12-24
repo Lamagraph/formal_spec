@@ -15151,6 +15151,227 @@ Section Commutation.
       split; [|split; [|split]]; lia.
   Qed.
 
+  (* Under [Hnoho], [rw2e] (rewiring one endpoint by [r2] on [sc_N1]) is
+     the identity: [rewire_at_bound] only freshens hand-off ports. *)
+  Local Lemma rw2e_id_of_noho (e : port_ref)
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None) :
+    rw2e e = e.
+  Proof.
+    unfold rw2e, rewire_endpoint. destruct e as [x p]. cbv zeta.
+    destruct (Nat.eqb x c) eqn:Ec.
+    - destruct p as [|p'].
+      + destruct ((1 <=? 0) && (0 <=? Ar (fst (ru_lhs r2)))) eqn:Hle;
+        [exfalso; simpl in Hle; discriminate Hle | reflexivity].
+      + destruct ((1 <=? S p') && (S p' <=? Ar (fst (ru_lhs r2)))) eqn:Hle; [|reflexivity].
+        unfold rewire_at_bound.
+        destruct (conn_of_bound A (ru_conn r2) (S p' - 1)) as [cc|] eqn:Hcc; [|reflexivity].
+        destruct (handoff_port A cc) as [pr|] eqn:Hho; [|reflexivity].
+        exfalso. destruct (find_some _ _ Hcc) as [Hcin _].
+        rewrite (Hnoho r2 (or_intror eq_refl) cc Hcin) in Hho. discriminate Hho.
+    - destruct (Nat.eqb x d) eqn:Ed.
+      + destruct p as [|p'].
+        * destruct ((1 <=? 0) && (0 <=? Ar (snd (ru_lhs r2)))) eqn:Hle;
+          [exfalso; simpl in Hle; discriminate Hle | reflexivity].
+        * destruct ((1 <=? S p') && (S p' <=? Ar (snd (ru_lhs r2)))) eqn:Hle; [|reflexivity].
+          unfold rewire_at_bound.
+          destruct (conn_of_bound A (ru_conn r2) (Ar (fst (ru_lhs r2)) + (S p' - 1))) as [cc|] eqn:Hcc; [|reflexivity].
+          destruct (handoff_port A cc) as [pr|] eqn:Hho; [|reflexivity].
+          exfalso. destruct (find_some _ _ Hcc) as [Hcin _].
+          rewrite (Hnoho r2 (or_intror eq_refl) cc Hcin) in Hho. discriminate Hho.
+      + reflexivity.
+  Qed.
+
+  (* Under [Hnoho], [rw2] is the identity on links. *)
+  Local Lemma rw2_id_of_noho (l : port_ref * port_ref)
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None) :
+    rw2 l = l.
+  Proof.
+    unfold rw2, rewire_link. destruct l as [e1 e2]. simpl.
+    f_equal; apply rw2e_id_of_noho; exact Hnoho.
+  Qed.
+
+  (* Under [Hnoho], [crw2] fixes canonical links. *)
+  Local Lemma crw2_id_of_noho (l : port_ref * port_ref)
+    (Hcan : l = mk_link (fst l) (snd l))
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None) :
+    crw2 l = l.
+  Proof.
+    unfold crw2. rewrite (rw2_id_of_noho l Hnoho). symmetry. exact Hcan.
+  Qed.
+
+  (* An [N] resolution terminal (under [Hnoho], hence via a far endpoint)
+     is an agent of [N]. *)
+  Local Lemma resolve_ho_terminal_has_agent (p q : port_ref)
+    (Hres : resolve_wire_endpoint_ho A Ar N a b r1 sc_bb1 p = Some q)
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None) :
+    has_agent A N (fst q).
+  Proof.
+    destruct (resolve_ho_gives_t_chain A Ar N a b r1 Hc1 sc_bb1 p q Hres)
+      as [tl [last [Htc [Hlast Hfe_or]]]].
+    destruct Hfe_or as [[Hfe Hnb]|[fh [i [cc [ph Hbody]]]]].
+    - destruct (far_endpoint_in_Some A (nt_links N) last q Hfe)
+        as [l [Hln [Hend1 Hend2]]].
+      exact (proj1 (link_end_arity l Hln q Hend2)).
+    - destruct Hbody as [Hf1 [Hib1 [Hwp1 [Hbp1 [Hcc1 [Hcin1 [Hho1 Hqe]]]]]]].
+      exfalso. rewrite (Hnoho r1 (or_introl eq_refl) cc Hcin1) in Hho1.
+      discriminate Hho1.
+  Qed.
+
+  (* Both bound positions of a wire connection are in range, by
+     [conn_valid] (the bound positions permute [seq 0 (aa + ab)]). *)
+  Local Lemma wire_pos_lt (cc : connection A) (Hcc : In cc (ru_conn r1))
+    (i j : nat) (Hwp : wire_positions A cc = Some (i, j)) :
+    i < Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1)) /\
+    j < Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1)).
+  Proof.
+    assert (Hperm : Permutation (bound_flat A (ru_conn r1))
+                  (seq 0 (Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1))))).
+    { exact (proj1 Hc1). }
+    destruct cc as [e1 e2].
+    destruct e1 as [i0|la]; destruct e2 as [j0|lb];
+      simpl in Hwp; try discriminate Hwp;
+      injection Hwp as Hi Hj; subst i j.
+    split.
+    - assert (Hin : In i0 (seq 0 (Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1))))).
+      { apply (Permutation_in i0 Hperm).
+        apply (conn_contains_bound_In_flat A (ru_conn r1) (EpBound i0, EpBound j0) i0 Hcc).
+        unfold conn_contains_bound. cbv zeta.
+        apply orb_true_iff. left. apply Nat.eqb_refl. }
+      apply in_seq in Hin. lia.
+    - assert (Hin : In j0 (seq 0 (Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1))))).
+      { apply (Permutation_in j0 Hperm).
+        apply (conn_contains_bound_In_flat A (ru_conn r1) (EpBound i0, EpBound j0) j0 Hcc).
+        unfold conn_contains_bound. cbv zeta.
+        apply orb_true_iff. right. apply Nat.eqb_refl. }
+      apply in_seq in Hin. lia.
+  Qed.
+
+  (* A bound position of [r1] is [r1]-wire-bound under [Hnoho]. *)
+  Local Lemma bound_port_wire_bound_r1 (i : nat)
+    (Hlt : i < Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1)))
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None) :
+    is_wire_bound_pos A Ar a b r1
+      (bound_port_of_pos (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b i) = true.
+  Proof.
+    apply (bound_implies_wire_bound_of_noho_r1
+             (bound_port_of_pos (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b i)).
+    - apply (bound_port_is_bound_port _ _ a b (proj1 Hap_ab) i Hlt).
+    - exact Hnoho.
+  Qed.
+
+  (* The [sc_N2] [r1]-resolution of a wire-bound port with a non-[r2]-
+     wire-bound [N] terminal agrees with the [N] resolution (via
+     [comb_resolve]). *)
+  Local Lemma resolve_scN2_eq_of_N (p q : port_ref)
+    (Hpwb : is_wire_bound_pos A Ar a b r1 p = true)
+    (Hres : resolve_wire_endpoint_ho A Ar N a b r1
+              (Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1))) p = Some q)
+    (Hnr : is_wire_bound_pos A Ar c d r2 q = false)
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None) :
+    resolve_wire_endpoint_ho A Ar sc_N2 a b r1
+      (Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1))) p = Some q.
+  Proof.
+    destruct (comb_resolve_of_N_resolve_non_r2 _ p q Hres Hnr Hnoho) as [B HB].
+    exact (scN2_res_of_comb_of_noho p q B Hpwb HB Hnoho).
+  Qed.
+
+  (* A non-crossing [r1] wire link materializes identically in [sc_N2]
+     as in [N]. *)
+  Local Lemma wire_link_scN2_eq_of_N (cc : connection A)
+    (Hcc : In cc (ru_conn r1)) (l : port_ref * port_ref)
+    (Hwl : wire_link A Ar N a b r1 cc = Some l)
+    (Hcross : is_crossing_r1_conn cc = false)
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None) :
+    wire_link A Ar sc_N2 a b r1 cc = Some l.
+  Proof.
+    destruct (wire_link_Some_char A Ar N a b r1 cc l Hwl)
+      as [i [j [qi [qj [Hwp [Hres1 [Hres2 Hlm]]]]]]].
+    assert (Hnr1 : is_wire_bound_pos A Ar c d r2 qi = false).
+    { unfold is_crossing_r1_conn in Hcross. rewrite Hwl in Hcross.
+      apply orb_false_iff in Hcross as [_ Hinc].
+      unfold link_incident_wire_bound in Hinc.
+      apply orb_false_iff in Hinc as [H1 H2].
+      subst l. unfold mk_link in H1, H2. destruct (PortRefOrder.leb qi qj); simpl in H1, H2; [exact H1 | exact H2]. }
+    assert (Hnr2 : is_wire_bound_pos A Ar c d r2 qj = false).
+    { unfold is_crossing_r1_conn in Hcross. rewrite Hwl in Hcross.
+      apply orb_false_iff in Hcross as [_ Hinc].
+      unfold link_incident_wire_bound in Hinc.
+      apply orb_false_iff in Hinc as [H1 H2].
+      subst l. unfold mk_link in H1, H2. destruct (PortRefOrder.leb qi qj); simpl in H1, H2; [exact H2 | exact H1]. }
+    unfold wire_link. rewrite Hwp. simpl.
+    rewrite (resolve_scN2_eq_of_N _ _ (bound_port_wire_bound_r1 i (proj1 (wire_pos_lt cc Hcc i j Hwp)) Hnoho) Hres1 Hnr1 Hnoho).
+    rewrite (resolve_scN2_eq_of_N _ _ (bound_port_wire_bound_r1 j (proj2 (wire_pos_lt cc Hcc i j Hwp)) Hnoho) Hres2 Hnr2 Hnoho).
+    rewrite <- Hlm. reflexivity.
+  Qed.
+
+  (* [canon_rename] fixes a non-crossing [r1] wire link: its endpoints
+     are resolution terminals, hence agents of [N] outside {[a;b;c;d]}
+     (by [resolve_ho_terminal_not_abcd]). *)
+  Local Lemma canon_rename_id_of_wire_link (cc : connection A)
+    (Hcc : In cc (ru_conn r1)) (l : port_ref * port_ref)
+    (Hwl : wire_link A Ar N a b r1 cc = Some l)
+    (Hcross : is_crossing_r1_conn cc = false)
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None) :
+    canon_rename l = l.
+  Proof.
+    destruct (wire_link_Some_char A Ar N a b r1 cc l Hwl)
+      as [i [j [qi [qj [Hwp [Hres1 [Hres2 Hlm]]]]]]].
+    assert (Hnr1 : is_wire_bound_pos A Ar c d r2 qi = false).
+    { unfold is_crossing_r1_conn in Hcross. rewrite Hwl in Hcross.
+      apply orb_false_iff in Hcross as [_ Hinc].
+      unfold link_incident_wire_bound in Hinc.
+      apply orb_false_iff in Hinc as [H1 H2].
+      subst l. unfold mk_link in H1, H2. destruct (PortRefOrder.leb qi qj); simpl in H1, H2; [exact H1 | exact H2]. }
+    assert (Hnr2 : is_wire_bound_pos A Ar c d r2 qj = false).
+    { unfold is_crossing_r1_conn in Hcross. rewrite Hwl in Hcross.
+      apply orb_false_iff in Hcross as [_ Hinc].
+      unfold link_incident_wire_bound in Hinc.
+      apply orb_false_iff in Hinc as [H1 H2].
+      subst l. unfold mk_link in H1, H2. destruct (PortRefOrder.leb qi qj); simpl in H1, H2; [exact H2 | exact H1]. }
+    assert (Hnab1 : fst qi <> a /\ fst qi <> b /\ fst qi <> c /\ fst qi <> d).
+    { exact (resolve_ho_terminal_not_abcd _ _
+               (bound_port_wire_bound_r1 i (proj1 (wire_pos_lt cc Hcc i j Hwp)) Hnoho)
+               Hres1 Hnr1 Hnoho). }
+    assert (Hnab2 : fst qj <> a /\ fst qj <> b /\ fst qj <> c /\ fst qj <> d).
+    { exact (resolve_ho_terminal_not_abcd _ _
+               (bound_port_wire_bound_r1 j (proj2 (wire_pos_lt cc Hcc i j Hwp)) Hnoho)
+               Hres2 Hnr2 Hnoho). }
+    assert (Hag1 : has_agent A N (fst qi)).
+    { apply (resolve_ho_terminal_has_agent _ _ Hres1 Hnoho). }
+    assert (Hag2 : has_agent A N (fst qj)).
+    { apply (resolve_ho_terminal_has_agent _ _ Hres2 Hnoho). }
+    subst l. destruct qi as [xi pi]; destruct qj as [xj pj].
+    simpl in Hag1, Hag2, Hnab1, Hnab2.
+    unfold canon_rename, cm_pair_link, mk_link.
+    destruct (PortRefOrder.leb (xi, pi) (xj, pj)) eqn:Ele.
+    - cbn [fst snd].
+      rewrite (cm_fixes_agent xi Hag1 (proj1 Hnab1)
+                 (proj1 (proj2 Hnab1)) (proj1 (proj2 (proj2 Hnab1)))
+                 (proj2 (proj2 (proj2 Hnab1)))).
+      rewrite (cm_fixes_agent xj Hag2 (proj1 Hnab2)
+                 (proj1 (proj2 Hnab2)) (proj1 (proj2 (proj2 Hnab2)))
+                 (proj2 (proj2 (proj2 Hnab2)))).
+      rewrite Ele. reflexivity.
+    - cbn [fst snd].
+      rewrite (cm_fixes_agent xj Hag2 (proj1 Hnab2)
+                 (proj1 (proj2 Hnab2)) (proj1 (proj2 (proj2 Hnab2)))
+                 (proj2 (proj2 (proj2 Hnab2)))).
+      rewrite (cm_fixes_agent xi Hag1 (proj1 Hnab1)
+                 (proj1 (proj2 Hnab1)) (proj1 (proj2 (proj2 Hnab1)))
+                 (proj2 (proj2 (proj2 Hnab1)))).
+      destruct (PortRefOrder.leb_total (xi, pi) (xj, pj)) as [Hlt|Hgt].
+      + rewrite Hlt in Ele. discriminate Ele.
+      + rewrite Hgt. reflexivity.
+  Qed.
+
   (* Cross-resolution commutation, under no hand-off in either rule and
      [a,b] in the [comm_map] identity block. The [sc_N2] [r1]-resolution
      of an [r1]-wire-bound [f] whose [r1] jump lands on an [r2]-wire-bound
