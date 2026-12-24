@@ -12458,6 +12458,93 @@ Section Commutation.
       + simpl in Hres. rewrite Hfe in Hres. simpl in Hres. discriminate Hres.
   Qed.
 
+  (* [r2res] segment feeding a combined walk: if [r2res f' = Some q] ends
+     at an [r1]-wire-bound [q] whose [r1] partner is [esc], then a
+     combined resolution from [f'] reaches exactly what [esc] reaches.
+     The hand-off end of the [r2] chain is impossible: a freshened
+     endpoint is bound to neither [a] nor [b]. *)
+  Local Lemma comb_resolve_r2res_to_partner (f' q esc : port_ref)
+    (Hq_wb : is_wire_bound_pos A Ar a b r1 q = true)
+    (Hwp : wire_partner_of A Ar a b r1 q = Some esc)
+    (Hr : r2res f' = Some q)
+    (B : nat) (e : port_ref) (HB : comb_resolve B esc = Some e) :
+    exists B', comb_resolve B' f' = Some e.
+  Proof.
+    unfold r2res, sc_bb2 in Hr.
+    destruct (resolve_ho_gives_t_chain A Ar N c d r2 Hc2 (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) f' q Hr)
+      as [tl [bterm [Htc [Hlast Hfe_or]]]].
+    assert (Hq_bound_r1 : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b q = true).
+    { exact (wire_bound_implies_bound A Ar a b r1 q Hq_wb). }
+    assert (Hq_not_r2bound : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d q = false).
+    { destruct q as [x p].
+      destruct (r1bound_ab_port (x, p) Hq_bound_r1) as [Hx|Hx]; simpl in *.
+      - unfold is_bound_port, bound_pos_of.
+        assert (Hxc : Nat.eqb x c = false). { apply (proj2 (Nat.eqb_neq x c)). rewrite Hx. exact (proj1 Hdisj). }
+        assert (Hxd : Nat.eqb x d = false). { apply (proj2 (Nat.eqb_neq x d)). rewrite Hx. exact (proj1 (proj2 Hdisj)). }
+        rewrite Hxc, Hxd. reflexivity.
+      - unfold is_bound_port, bound_pos_of.
+        assert (Hxc : Nat.eqb x c = false). { apply (proj2 (Nat.eqb_neq x c)). rewrite Hx. exact (proj1 (proj2 (proj2 Hdisj))). }
+        assert (Hxd : Nat.eqb x d = false). { apply (proj2 (Nat.eqb_neq x d)). rewrite Hx. exact (proj2 (proj2 (proj2 Hdisj))). }
+        rewrite Hxc, Hxd. reflexivity. }
+    destruct Hfe_or as [Hfe_plain|Hfe_ho].
+    - assert (Hstep : t_step A Ar N c d r2 (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) bterm = None).
+      { unfold t_step. rewrite (proj1 Hfe_plain). rewrite Hq_not_r2bound. reflexivity. }
+      exists (B + length (f' :: tl)).
+      rewrite (comb_resolve_r2chain_step B f' (f' :: tl) bterm q esc Htc Hlast Hstep (proj1 Hfe_plain) Hq_wb Hwp).
+      exact HB.
+    - destruct Hfe_ho as [fh [i [cc [ph Hbody]]]].
+      destruct Hbody as [Hfe_fh Hrest].
+      destruct Hrest as [Hib_fh Hrest].
+      destruct Hrest as [Hwp_fh Hrest].
+      destruct Hrest as [Hbp_fh Hrest].
+      destruct Hrest as [Hcc_fh Hrest].
+      destruct Hrest as [Hcin_fh Hrest].
+      destruct Hrest as [Hho_fh Hq_eq].
+      exfalso.
+      assert (Hq_fresh : q = freshen_pr A N ph). { exact Hq_eq. }
+      rewrite Hq_fresh in Hq_bound_r1.
+      unfold freshen_pr in Hq_bound_r1. simpl in Hq_bound_r1.
+      destruct (r1bound_ab_port (fresh_id A N (fst ph), snd ph) Hq_bound_r1) as [Hq|Hq]; simpl in *.
+      + unfold fresh_id in Hq. simpl in Hq.
+        pose proof (agent_id_le_max_agent_id A N a Ha). lia.
+      + unfold fresh_id in Hq. simpl in Hq.
+        pose proof (agent_id_le_max_agent_id A N b Hb). lia.
+  Qed.
+
+  (* [r2res] segment ending at an [r1]-non-wire-bound [q]: either the
+     [r2] chain stops plainly at [q] (and the combined walk from [f']
+     stops at [q] too), or it ends in a hand-off, freshening [q] in [N]. *)
+  Local Lemma comb_resolve_r2res_stop_or_fresh (f' q : port_ref)
+    (Hq_r1 : is_wire_bound_pos A Ar a b r1 q = false)
+    (Hr : r2res f' = Some q) :
+    (exists B, comb_resolve B f' = Some q) \/ (exists ph, q = freshen_pr A N ph).
+  Proof.
+    unfold r2res, sc_bb2 in Hr.
+    destruct (resolve_ho_gives_t_chain A Ar N c d r2 Hc2 (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) f' q Hr)
+      as [tl [bterm [Htc [Hlast Hfe_or]]]].
+    destruct Hfe_or as [Hfe_plain|Hfe_ho].
+    - left. exists (length (f' :: tl)).
+      apply (comb_resolve_r2chain_stop 0 f' (f' :: tl) bterm q Htc Hlast).
+      + unfold t_step. rewrite (proj1 Hfe_plain). rewrite (proj2 Hfe_plain). reflexivity.
+      + exact (proj1 Hfe_plain).
+      + exact Hq_r1.
+      + assert (Hb : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d q = false).
+        { exact (proj2 Hfe_plain). }
+        unfold is_wire_bound_pos.
+        destruct (bound_pos_of (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d q) eqn:Eb.
+        * unfold is_bound_port in Hb. rewrite Eb in Hb. discriminate Hb.
+        * reflexivity.
+    - right. destruct Hfe_ho as [fh [i [cc [ph Hbody]]]].
+      destruct Hbody as [Hfe_fh Hrest].
+      destruct Hrest as [Hib_fh Hrest].
+      destruct Hrest as [Hwp_fh Hrest].
+      destruct Hrest as [Hbp_fh Hrest].
+      destruct Hrest as [Hcc_fh Hrest].
+      destruct Hrest as [Hcin_fh Hrest].
+      destruct Hrest as [Hho_fh Hq_eq].
+      exists ph. exact Hq_eq.
+  Qed.
+
   (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
      The wire-link commutation block. The intended decomposition (see the
      PROOF PLAN comment above and tasks/detailed_plan.md) splits [wl1p] into a
