@@ -1027,6 +1027,51 @@ the `wc_reestablish`/`wc_close` machinery from the `unit_progress_Ctl*` proofs.
 (3) `LeadsTo_trans` predicate unification between adjacent links — guaranteed by
 the shared `at_P` predicate (consequent of `Li` = antecedent of `Li+1`).
 
+**REVISED DESIGN (post-global-analysis, SUPERSEDES the channel-`progress_sig`
+approach above).** The L2 probe BLOCKED on the channel `progress_sig` +
+`joint_wiring` bridge (the 250-line re-proof of `get_progress`). Two
+global-analysis analysts (`tasks/proof_notes/92/S30/global-analysis-{1,2}.md`)
+resolved the design gaps:
+
+- **The "local folded laws" are the PER-PHASE PROGRESS lemmas**
+  (`get_progress`, `prepare_progress`, `alloc1_progress`/`alloc2_progress`,
+  `reduce_stay_when_notdone`, `apply_to_free1`, `free1_progress`/`free2_progress`,
+  `save_progress`, `step_idle_to_get`) — they are **already over the composite
+  trace** (`iter step`) and **already proved** (NO bridge needed). The
+  channel/part `progress_sig` + `joint_wiring` bridge approach is **REJECTED**
+  (it is the 250-line re-proof of `get_progress`). Each per-phase progress lemma
+  is converted to a `LeadsTo` link (a small wrapper); the `LeadsTo_trans` chain
+  composes them.
+- **Blocker (a) RESOLVED:** strengthen `at_Get` to carry
+  `has_reducible_pair (sig_state s k)`. `has_reducible_pair` is a function of
+  `cu_stor` alone; `step_idle_to_get` preserves `cu_stor`; the preservation is
+  already proved inline in `unit_progress_CtlIdle` (CUIdle.v:479-494, 6 lines) —
+  L1 copy-pastes it. All other `at_P` predicates are sufficient as-is (the
+  `well_configured` arms carry every protocol-shape premise the dischargers
+  need).
+- **Blocker (b) RESOLVED (Option C):** re-index each link to measure progress
+  from the **original entry state `s`** (not the phase-entry state `s1 =
+  sig_state s k`), mirroring the `unit_progress_Ctl*` template (measure from
+  `s`, preserve the other parts via `get_preserves_parts` CUGet.v:60, rewrite
+  the downstream bound to `s`'s parts). The bound mismatch is **isolated to the
+  PG (storage) summand** (the other 7 are preserved by `get_preserves_parts`).
+  Option C avoids the mismatch entirely — **no new axioms, no calculus change**.
+  **Fallback (Option A):** add a PG step-monotonicity axiom to
+  `ActivePairsStorageSig` + prove `get_traj_cb_decreasing` (the PG analogue of
+  `free_traj_cb_decreasing`, InfraFree.v:829) — a **spec change needing
+  sign-off**. Option B (k-dependent `LeadsTo` bounds) is rejected (not
+  expressible in the current calculus).
+- **Critical subtlety (must probe):** the re-indexed `at_P` predicates ("the
+  controller **enters** phase P at cycle `k`", not "is in phase P at cycle
+  `k`") must unify cleanly for `LeadsTo_trans` (consequent of link `i` =
+  antecedent of link `i+1`). **NEXT STEP:** `rocq_check`-probe the Option C
+  re-indexing on the L1→L2 prefix. If it unifies + closes, use Option C; if
+  not, fall back to Option A.
+
+The scaffold (commit `a1c0046`) is mostly reusable: the link bounds are already
+the proxy summands. Only `at_Get` needs strengthening, and the link proofs use
+the per-phase progress lemmas (not the channel `progress_sig` + bridge).
+
 ---
 
 ## Design Notes (transfers / descopes / decisions — 2026-12-24)
