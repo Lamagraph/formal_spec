@@ -11599,6 +11599,16 @@ Section Commutation.
   Local Definition wl1p_nc := remove_dup_links wl1p_raw_nc.
   Local Definition wl1p_x  := remove_dup_links wl1p_raw_x.
 
+  (* Mirror of [is_crossing_r1_conn] for [r2] connections: crossing
+     when its materialized link in [N] is the [a b] main link or
+     incident to an [a b] wire-bound port. *)
+  Local Definition is_crossing_r2_conn (cc : connection A) : bool :=
+    match wire_link A Ar N c d r2 cc with
+    | None => false
+    | Some l => is_main_main_link a b l
+                || link_incident_wire_bound A Ar a b r1 l
+    end.
+
   (**************************************************************************)
   (* #93 crux infrastructure — walk-level cross-resolution commutation.
      These lemmas build the crossing bridge [bridge_r2_x] that discharges
@@ -14178,6 +14188,79 @@ Section Commutation.
     - assert (Hqi_c : qi <> (c, 0)). { exact (proj1 (resolve_ho_N_not_cd_main _ qi Hwb_i Hres_i)). }
       assert (Hqj_c : qj <> (c, 0)). { exact (proj1 (resolve_ho_N_not_cd_main _ qj Hwb_j Hres_j)). }
       destruct Hend_c as [H|H]. { apply Hqj_c. exact H. } { apply Hqi_c. exact H. }
+  Qed.
+
+  (* Mirror of [resolve_ho_N_not_cd_main] for [r2] resolutions:
+     an [r2]-resolution in [N] from an [r2]-wire-bound port never
+     terminates at an [a b] main port. *)
+  Local Lemma resolve_ho_N_not_ab_main (p q : port_ref)
+    (Hp : is_wire_bound_pos A Ar c d r2 p = true)
+    (Hres : resolve_wire_endpoint_ho A Ar N c d r2 sc_bb2 p = Some q) :
+    q <> (a, 0) /\ q <> (b, 0).
+  Proof.
+    destruct (resolve_ho_gives_t_chain A Ar N c d r2 Hc2 sc_bb2 p q Hres) as [tl [bterm [Htc [Hlast Hfe_or]]]].
+    assert (Hbterm_wb : is_wire_bound_pos A Ar c d r2 bterm = true).
+    { exact (t_chain_elems_wire_bound A Ar N c d r2 (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) Hcd Hc2 p (p :: tl) Htc Hp bterm (t_last_In (p :: tl) bterm Hlast)). }
+    assert (Hbterm_cd : fst bterm = c \/ fst bterm = d).
+    { exact (r2bound_cd_port bterm (wire_bound_implies_bound A Ar c d r2 bterm Hbterm_wb)). }
+    split.
+    - destruct Hfe_or as [[Hfe Hnb]|[fh [i [cc [ph Hbody]]]]].
+      { intro Hq. subst q.
+        assert (Hhl : has_link A N (a, 0) bterm).
+        { exact (proj2 (has_link_sym A N (a, 0) bterm) (has_link_of_far_Some bterm (a, 0) Hfe)). }
+        assert (Heq : (b, 0) = bterm).
+        { exact (link_unique A Ar N Hwf (a, 0) (b, 0) bterm Hlink_ab Hhl). }
+        rewrite <- Heq in Hbterm_cd. simpl in Hbterm_cd. destruct Hbterm_cd as [Hq|Hq].
+        { apply (proj1 (proj2 (proj2 Hdisj))). exact Hq. }
+        { apply (proj2 (proj2 (proj2 Hdisj))). exact Hq. } }
+      { destruct Hbody as [Hf1 [Hib1 [Hwp1 [Hbp1 [Hcc1 [Hcin1 [Hho1 Hqe]]]]]]].
+        intro Heq. rewrite Heq in Hqe. unfold freshen_pr in Hqe. simpl in Hqe.
+        injection Hqe as Hfresh Hp0.
+        pose proof (fresh_id_above_all A N (fst ph) a Ha) as Hgt. lia. }
+    - destruct Hfe_or as [[Hfe Hnb]|[fh [i [cc [ph Hbody]]]]].
+      { intro Hq. subst q.
+        assert (Hhl : has_link A N (b, 0) bterm).
+        { exact (proj2 (has_link_sym A N (b, 0) bterm) (has_link_of_far_Some bterm (b, 0) Hfe)). }
+        assert (Heq : (a, 0) = bterm).
+        { exact (link_unique A Ar N Hwf (b, 0) (a, 0) bterm (proj1 (has_link_sym A N (a, 0) (b, 0)) Hlink_ab) Hhl). }
+        rewrite <- Heq in Hbterm_cd. simpl in Hbterm_cd. destruct Hbterm_cd as [Hq|Hq].
+        { apply (proj1 Hdisj). exact Hq. }
+        { apply (proj1 (proj2 Hdisj)). exact Hq. } }
+      { destruct Hbody as [Hf1 [Hib1 [Hwp1 [Hbp1 [Hcc1 [Hcin1 [Hho1 Hqe]]]]]]].
+        intro Heq. rewrite Heq in Hqe. unfold freshen_pr in Hqe. simpl in Hqe.
+        injection Hqe as Hfresh Hp0.
+        pose proof (fresh_id_above_all A N (fst ph) b Hb) as Hgt. lia. }
+  Qed.
+
+  (* Mirror of [wire_link_N_not_main_main_cd]: a wire link of [N]
+     for [r2] is never the [a b] main--main link. *)
+  Local Lemma wire_link_N_not_main_main_ab (cc : connection A) (l : port_ref * port_ref)
+    (Hcc : In cc (ru_conn r2))
+    (Hw : wire_link A Ar N c d r2 cc = Some l) :
+    is_main_main_link a b l = false.
+  Proof.
+    destruct (wire_link_Some_char A Ar N c d r2 cc l Hw) as [i [j [qi [qj [Hwp [Hres_i [Hres_j Hl]]]]]]].
+    assert (Hi_lt : i < Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))).
+    { exact (conn_pos_in_range A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2) Hc2 cc Hcc i (proj1 (wire_positions_contains A cc i j Hwp))). }
+    assert (Hj_lt : j < Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))).
+    { exact (conn_pos_in_range A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2) Hc2 cc Hcc j (proj2 (wire_positions_contains A cc i j Hwp))). }
+    assert (Hwb_i : is_wire_bound_pos A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i) = true).
+    { exact (wire_partner_Some_is_wire_bound A Ar c d r2 _ (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j)
+        (wire_partner_of_bound_pos A Ar c d r2 Hcd Hc2 cc Hcc i j Hwp Hi_lt)). }
+    assert (Hwb_j : is_wire_bound_pos A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j) = true).
+    { exact (wire_partner_Some_is_wire_bound A Ar c d r2 _ (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i)
+        (wire_partner_sym A Ar c d r2 Hcd Hc2 _ _ (wire_partner_of_bound_pos A Ar c d r2 Hcd Hc2 cc Hcc i j Hwp Hi_lt))). }
+    destruct (is_main_main_link a b l) eqn:Hmm; [|reflexivity].
+    exfalso.
+    destruct (mm_ab_endpoints l Hmm) as [Hend_a Hend_b].
+    rewrite Hl in Hend_a, Hend_b. unfold mk_link in Hend_a, Hend_b.
+    destruct (PortRefOrder.leb qi qj); simpl in Hend_a, Hend_b.
+    - assert (Hqi_a : qi <> (a, 0)). { exact (proj1 (resolve_ho_N_not_ab_main _ qi Hwb_i Hres_i)). }
+      assert (Hqj_a : qj <> (a, 0)). { exact (proj1 (resolve_ho_N_not_ab_main _ qj Hwb_j Hres_j)). }
+      destruct Hend_a as [H|H]. { apply Hqi_a. exact H. } { apply Hqj_a. exact H. }
+    - assert (Hqi_a : qi <> (a, 0)). { exact (proj1 (resolve_ho_N_not_ab_main _ qi Hwb_i Hres_i)). }
+      assert (Hqj_a : qj <> (a, 0)). { exact (proj1 (resolve_ho_N_not_ab_main _ qj Hwb_j Hres_j)). }
+      destruct Hend_a as [H|H]. { apply Hqj_a. exact H. } { apply Hqi_a. exact H. }
   Qed.
 
   (* One-crossing-side bridge: if the [r1]-resolution in [N] of
