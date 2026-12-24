@@ -450,3 +450,138 @@ Proof.
   intros Hnf [M Hf]. subst f.
   apply Hnf. exists (subst a M). apply beta.
 Qed.
+
+(**************************************************************************)
+(** ** NF preservation: an active pair in the encoding implies a redex *)
+
+(** [main_link_peel2] peels two non-main links off the front of a link list:
+    if a main-port link is in [nl2 :: nl1 :: tail] and neither [nl2] nor [nl1]
+    is a main-port link, then it is in [tail]. This charges an active pair in a
+    composite net to the sub-net that owns its link. *)
+Lemma main_link_peel2 (nl2 nl1 : port_ref * port_ref) (tail : list (port_ref * port_ref))
+    (Hnm2 : ~ (snd (fst nl2) = 0 /\ snd (snd nl2) = 0))
+    (Hnm1 : ~ (snd (fst nl1) = 0 /\ snd (snd nl1) = 0)) (a b : nat) :
+  (or (In ((a, 0), (b, 0)) (nl2 :: nl1 :: tail)) (In ((b, 0), (a, 0)) (nl2 :: nl1 :: tail))) ->
+  (or (In ((a, 0), (b, 0)) tail) (In ((b, 0), (a, 0)) tail)).
+Proof.
+  intro H. destruct H as [H|H].
+  - destruct H as [Heq|H].
+    + exfalso. apply Hnm2. split; [rewrite Heq; reflexivity | rewrite Heq; reflexivity].
+    + destruct H as [Heq|H].
+      * exfalso. apply Hnm1. split; [rewrite Heq; reflexivity | rewrite Heq; reflexivity].
+      * left. exact H.
+  - destruct H as [Heq|H].
+    + exfalso. apply Hnm2. split; [rewrite Heq; reflexivity | rewrite Heq; reflexivity].
+    + destruct H as [Heq|H].
+      * exfalso. apply Hnm1. split; [rewrite Heq; reflexivity | rewrite Heq; reflexivity].
+      * right. exact H.
+Qed.
+
+(** [main_link_peel1] is the single-link version of [main_link_peel2]. *)
+Lemma main_link_peel1 (nl1 : port_ref * port_ref) (tail : list (port_ref * port_ref))
+    (Hnm1 : ~ (snd (fst nl1) = 0 /\ snd (snd nl1) = 0)) (a b : nat) :
+  (or (In ((a, 0), (b, 0)) (nl1 :: tail)) (In ((b, 0), (a, 0)) (nl1 :: tail))) ->
+  (or (In ((a, 0), (b, 0)) tail) (In ((b, 0), (a, 0)) tail)).
+Proof.
+  intro H. destruct H as [H|H].
+  - destruct H as [Heq|H].
+    + exfalso. apply Hnm1. split; [rewrite Heq; reflexivity | rewrite Heq; reflexivity].
+    + left. exact H.
+  - destruct H as [Heq|H].
+    + exfalso. apply Hnm1. split; [rewrite Heq; reflexivity | rewrite Heq; reflexivity].
+    + right. exact H.
+Qed.
+
+(** [encode_aux_ap_implies_not_nf] is the interaction-net half of NF
+    preservation: if the encoding of [t] contains an active pair, then [t] is
+    not a lambda normal form. The only main-port-to-main-port links the
+    encoding creates are the beta-redexes (an [Abs] body wired to its binder,
+    or an [App] whose function is an [Abs]); every other link touches a
+    non-main port, so an active pair can only arise from a redex. *)
+Lemma encode_aux_ap_implies_not_nf (t : lambda) :
+  forall ctx k,
+    safe_ctx ctx ->
+    (forall p, In p ctx -> fst p < k) ->
+    NoDup ctx ->
+    in_range t (length ctx) ->
+    let r := encode_aux t ctx k in
+    (exists a b, is_active_pair lam_agent lam_arity (enc_net r) a b) ->
+    ~ SemPres.is_normal_form t.
+Proof.
+  induction t; intros ctx k Hsafe Hfresh Hnodup Hrange r Hap.
+  - (* Ref case: empty net, no agent, hence no active pair *)
+    exfalso.
+    destruct Hap as [a H]. destruct H as [b Hpair].
+    unfold is_active_pair in Hpair.
+    destruct Hpair as [_ [Ha _]].
+    change (enc_net r) with (@mkNet lam_agent nil nil) in Ha.
+    unfold has_agent in Ha.
+    cbn in Ha.
+    apply Ha. reflexivity.
+  - (* Abs body *)
+    intro HnfAbs.
+    change (in_range t (S (length ctx))) in Hrange.
+    simpl in r, Hap.
+    destruct Hap as [a H]. destruct H as [b Hpair].
+    unfold is_active_pair in Hpair.
+    destruct Hpair as [Hneq Hrest]. destruct Hrest as [Ha Hrest2].
+    destruct Hrest2 as [Hb Hlink].
+    set (rb := (encode_aux t ((k, 2) :: ctx) (S k))).
+    assert (Hnodup2 : NoDup ((k, 2) :: ctx)).
+    { apply (nodup_cons_fresh (k, 2) ctx k). reflexivity. exact Hfresh. exact Hnodup. }
+    assert (Hfresh2 : forall p, In p ((k, 2) :: ctx) -> fst p < S k).
+    { apply (fresh_cons (k, 2) ctx k). reflexivity. exact Hfresh. }
+    assert (Hport2 : snd (k, 2) <> 0). { intros H. simpl in H. discriminate H. }
+    pose proof (safe_ctx_cons (k, 2) ctx Hport2 Hsafe) as Hsafe_rb.
+    pose proof (encode_ok_thm t ((k, 2) :: ctx) (S k) Hfresh2 Hnodup2 Hrange) as Hsub.
+    unfold encode_ok in Hsub.
+    destruct Hsub as [Hnetok _].
+    destruct Hnetok as [Hrel_rb _ _ _ _ _ _].
+    destruct (Nat.eqb (use_count t 0) 0) as [Huc|Huc] eqn:Huc.
+    + (* E branch *)
+      simpl in r, Hlink.
+      unfold has_link in Hlink.
+      set (nl2 := mk_link (k, 2) (enc_k (encode_aux t ((k, 2) :: ctx) (S k)), 0)).
+      set (nl1 := mk_link (k, 1) (enc_out (encode_aux t ((k, 2) :: ctx) (S k)))).
+      set (tail := nt_links (enc_net (encode_aux t ((k, 2) :: ctx) (S k)))).
+      change (nt_links (enc_net r)) with (nl2 :: nl1 :: tail) in Hlink.
+      change (nt_links (enc_net r)) with (nl2 :: nl1 :: tail) in Hlink.
+      assert (Hnm2 : ~ (snd (fst nl2) = 0 /\ snd (snd nl2) = 0)).
+      { apply (mk_link_nonmain_endpoint k (enc_k (encode_aux t ((k, 2) :: ctx) (S k))) 2 0). lia. }
+      assert (Hnm1 : ~ (snd (fst nl1) = 0 /\ snd (snd nl1) = 0)).
+      { intros H. destruct H as [H1 H2].
+        change (snd (fst nl1)) with (snd (fst (mk_link (k, 1) (enc_out (encode_aux t ((k, 2) :: ctx) (S k)))))) in H1.
+        change (snd (snd nl1)) with (snd (snd (mk_link (k, 1) (enc_out (encode_aux t ((k, 2) :: ctx) (S k)))))) in H2.
+        unfold mk_link in H1, H2.
+        destruct (PortRefOrder.leb (k, 1) (enc_out (encode_aux t ((k, 2) :: ctx) (S k)))) eqn:Hleb.
+        - simpl in H1. lia.
+        - simpl in H2. lia. }
+      pose proof (main_link_peel2 nl2 nl1 tail Hnm2 Hnm1 a b Hlink) as Hlink2.
+      pose proof (main_link_ends_are_agents (enc_net (encode_aux t ((k, 2) :: ctx) (S k))) ((k, 2) :: ctx) Hrel_rb Hsafe_rb a b Hlink2) as Hends.
+      pose proof (conj Hneq (conj (proj1 Hends) (conj (proj2 Hends) Hlink2))) as Hap_rb.
+      pose proof (IHt ((k, 2) :: ctx) (S k) Hsafe_rb Hfresh2 Hnodup2 Hrange (ex_intro _ a (ex_intro _ b Hap_rb))) as Hnot_body.
+      apply Hnot_body.
+      apply nf_Abs. exact HnfAbs.
+    + (* no-E branch *)
+      simpl in r, Hlink.
+      unfold has_link in Hlink.
+      set (nl1 := mk_link (k, 1) (enc_out (encode_aux t ((k, 2) :: ctx) (S k)))).
+      set (tail := nt_links (enc_net (encode_aux t ((k, 2) :: ctx) (S k)))).
+      change (nt_links (enc_net r)) with (nl1 :: tail) in Hlink.
+      change (nt_links (enc_net r)) with (nl1 :: tail) in Hlink.
+      assert (Hnm1 : ~ (snd (fst nl1) = 0 /\ snd (snd nl1) = 0)).
+      { intros H. destruct H as [H1 H2].
+        change (snd (fst nl1)) with (snd (fst (mk_link (k, 1) (enc_out (encode_aux t ((k, 2) :: ctx) (S k)))))) in H1.
+        change (snd (snd nl1)) with (snd (snd (mk_link (k, 1) (enc_out (encode_aux t ((k, 2) :: ctx) (S k)))))) in H2.
+        unfold mk_link in H1, H2.
+        destruct (PortRefOrder.leb (k, 1) (enc_out (encode_aux t ((k, 2) :: ctx) (S k)))) eqn:Hleb.
+        - simpl in H1. lia.
+        - simpl in H2. lia. }
+      pose proof (main_link_peel1 nl1 tail Hnm1 a b Hlink) as Hlink2.
+      pose proof (main_link_ends_are_agents (enc_net (encode_aux t ((k, 2) :: ctx) (S k))) ((k, 2) :: ctx) Hrel_rb Hsafe_rb a b Hlink2) as Hends.
+      pose proof (conj Hneq (conj (proj1 Hends) (conj (proj2 Hends) Hlink2))) as Hap_rb.
+      pose proof (IHt ((k, 2) :: ctx) (S k) Hsafe_rb Hfresh2 Hnodup2 Hrange (ex_intro _ a (ex_intro _ b Hap_rb))) as Hnot_body.
+      apply Hnot_body.
+      apply nf_Abs. exact HnfAbs.
+  - admit.
+Admitted.
