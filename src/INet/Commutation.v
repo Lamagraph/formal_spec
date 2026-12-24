@@ -13041,7 +13041,7 @@ Section Commutation.
   Local Lemma comb_resolve_r2res_stop_or_fresh (f' q : port_ref)
     (Hq_r1 : is_wire_bound_pos A Ar a b r1 q = false)
     (Hr : r2res f' = Some q) :
-    (exists B, comb_resolve B f' = Some q) \/ (exists ph, q = freshen_pr A N ph).
+    (exists B, comb_resolve B f' = Some q) \/ is_fresh_handoff_target A Ar N r2 q.
   Proof.
     unfold r2res, sc_bb2 in Hr.
     destruct (resolve_ho_gives_t_chain A Ar N c d r2 Hc2 (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) f' q Hr)
@@ -13066,7 +13066,9 @@ Section Commutation.
       destruct Hrest as [Hcc_fh Hrest].
       destruct Hrest as [Hcin_fh Hrest].
       destruct Hrest as [Hho_fh Hq_eq].
-      exists ph. exact Hq_eq.
+      unfold is_fresh_handoff_target. exists ph. split.
+      { exists cc. split. { exact Hcin_fh. } { exact Hho_fh. } }
+      { exact Hq_eq. }
   Qed.
 
   (* HO converse of [sc_wl_char], in trichotomy form. From an
@@ -13081,7 +13083,7 @@ Section Commutation.
     (Hres : resolve_wire_endpoint_ho A Ar sc_N2 a b r1 n p = Some t) :
     (exists B e, comb_resolve B p = Some e)
     \/ is_fresh_handoff_target A Ar sc_N2 r1 t
-    \/ (exists ph, t = freshen_pr A N ph).
+    \/ is_fresh_handoff_target A Ar N r2 t.
   Proof.
     revert p t Hp Hpc Hpd Hres.
     induction n as [|n' IH]; intros p t Hp Hpc Hpd Hres.
@@ -13226,9 +13228,9 @@ Section Commutation.
                          - reflexivity. }
                        assert (Ht_eq : t = f).
                        { simpl in Hres. rewrite Hfe_sc2 in Hres. rewrite Hbf in Hres. simpl in Hres. injection Hres as Heq. symmetry. exact Heq. }
-                       destruct (comb_resolve_r2res_stop_or_fresh g' f Hf_wb_r1 Hr) as [[B HB]|[ph Hph]].
+                       destruct (comb_resolve_r2res_stop_or_fresh g' f Hf_wb_r1 Hr) as [[B HB]|Hfresh].
                        ++++ left. exists (S B), f. simpl. rewrite Hg. simpl. rewrite Hgb. simpl. rewrite Hgc. simpl. rewrite Hwp. exact HB.
-                       ++++ right. right. exists ph. rewrite Ht_eq. exact Hph.
+                       ++++ right. right. rewrite Ht_eq. exact Hfresh.
                 ** simpl in Hres. rewrite Hfe_sc2 in Hres. simpl in Hres. discriminate Hres.
              ++ assert (Hfe_sc : far_endpoint A sc_N2 p = None).
                 { rewrite (sc_far_endpoint p Hp Hpc Hpd). rewrite Hg. simpl. rewrite Hgc. simpl. unfold r2_jump. rewrite Hwp. reflexivity. }
