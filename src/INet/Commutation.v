@@ -13585,18 +13585,12 @@ Section Commutation.
      resolves to the combined terminal of the first boundary port
      (via [comb_resolve_r1res_to_r2partner]). *)
   Local Lemma bridge_r2_x_of_one_crossing (cc1 : connection A)
-    (i j : nat) (qi qj jN : port_ref)
+    (p1 p2 qi qj jN : port_ref)
     (Hcc1 : In cc1 (ru_conn r1))
-    (Hwp1 : wire_positions A cc1 = Some (i, j))
-    (Hres_sc_i : resolve_wire_endpoint_ho A Ar sc_N2 a b r1
-                   (Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1)))
-                   (bound_port_of_pos (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b i) = Some qi)
-    (Hres_sc_j : resolve_wire_endpoint_ho A Ar sc_N2 a b r1
-                   (Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1)))
-                   (bound_port_of_pos (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b j) = Some qj)
-    (Hres_N_i : resolve_wire_endpoint_ho A Ar N a b r1
-                  (Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1)))
-                  (bound_port_of_pos (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b i) = Some jN)
+    (Hwp12 : wire_partner_of A Ar a b r1 p1 = Some p2)
+    (Hres_sc_1 : resolve_wire_endpoint_ho A Ar sc_N2 a b r1 sc_bb1 p1 = Some qi)
+    (Hres_sc_2 : resolve_wire_endpoint_ho A Ar sc_N2 a b r1 sc_bb1 p2 = Some qj)
+    (Hres_N_1 : resolve_wire_endpoint_ho A Ar N a b r1 sc_bb1 p1 = Some jN)
     (Hcross : is_wire_bound_pos A Ar c d r2 jN = true)
     (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
               forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None)
@@ -13604,32 +13598,28 @@ Section Commutation.
     exists cc2, In cc2 (ru_conn r2) /\
       wire_link A Ar sc_N1 c d r2 cc2 = Some (canon_rename (mk_link qi qj)).
   Proof.
-    set (bi := bound_port_of_pos (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b i).
-    set (bj := bound_port_of_pos (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b j).
-    assert (Hi_lt : i < Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1))).
-    { exact (conn_pos_in_range A Ar (ru_lhs r1) (ru_rhs r1) (ru_conn r1) Hc1 cc1 Hcc1 i (proj1 (wire_positions_contains A cc1 i j Hwp1))). }
-    assert (Hj_lt : j < Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1))).
-    { exact (conn_pos_in_range A Ar (ru_lhs r1) (ru_rhs r1) (ru_conn r1) Hc1 cc1 Hcc1 j (proj2 (wire_positions_contains A cc1 i j Hwp1))). }
+    set (bi := p1).
+    set (bj := p2).
     assert (Hwp_bi : wire_partner_of A Ar a b r1 bi = Some bj).
-    { exact (wire_partner_of_bound_pos A Ar a b r1 Hab Hc1 cc1 Hcc1 i j Hwp1 Hi_lt). }
+    { exact Hwp12. }
     assert (Hwp_bj : wire_partner_of A Ar a b r1 bj = Some bi).
     { exact (wire_partner_sym A Ar a b r1 Hab Hc1 _ _ Hwp_bi). }
     assert (Hwb_i : is_wire_bound_pos A Ar a b r1 bi = true).
     { exact (wire_partner_Some_is_wire_bound A Ar a b r1 _ _ Hwp_bi). }
     assert (Hwb_j : is_wire_bound_pos A Ar a b r1 bj = true).
     { exact (wire_partner_Some_is_wire_bound A Ar a b r1 _ _ Hwp_bj). }
-    destruct (scN2_res_eq_comb_of_noho bi qi Hwb_i Hres_sc_i Hnoho) as [Bi [ei [Hcomb_i Heq_i]]].
-    destruct (scN2_res_eq_comb_of_noho bj qj Hwb_j Hres_sc_j Hnoho) as [Bj [ej [Hcomb_j Heq_j]]].
+    destruct (scN2_res_eq_comb_of_noho bi qi Hwb_i Hres_sc_1 Hnoho) as [Bi [ei [Hcomb_i Heq_i]]].
+    destruct (scN2_res_eq_comb_of_noho bj qj Hwb_j Hres_sc_2 Hnoho) as [Bj [ej [Hcomb_j Heq_j]]].
     rewrite Heq_i, Heq_j.
     pose proof (wire_bound_pos_has_partner A Ar c d r2 jN Hcross) as Hne.
     destruct (wire_partner_of A Ar c d r2 jN) as [g|] eqn:Hwp_g; [|contradiction].
     assert (Hwb_g : is_wire_bound_pos A Ar c d r2 g = true).
     { exact (wire_partner_Some_is_wire_bound A Ar c d r2 _ _ (wire_partner_sym A Ar c d r2 Hcd Hc2 _ _ Hwp_g)). }
     assert (Hcomb_g : exists B', comb_resolve B' g = Some ei).
-    { exact (comb_resolve_r1res_to_r2partner _ bi jN g ei Bi Hres_N_i Hcross Hwp_g Hcomb_i). }
+    { exact (comb_resolve_r1res_to_r2partner _ bi jN g ei Bi Hres_N_1 Hcross Hwp_g Hcomb_i). }
     destruct Hcomb_g as [Bg Hcomb_g].
     assert (Hjump_bj : r1_jump bj = Some jN).
-    { unfold r1_jump. rewrite Hwp_bj. unfold r1res. exact Hres_N_i. }
+    { unfold r1_jump. rewrite Hwp_bj. unfold r1res. exact Hres_N_1. }
     destruct (comb_commonality_r1_jump bj ej jN Bj Hcomb_j Hjump_bj Hcross) as [Bj' Hcomb_jN].
     assert (Hres1_g : resolve_wire_endpoint_ho A Ar sc_N1 c d r2 sc_bb2 g = Some ei).
     { exact (scN1_res_eq_comb_of_noho g ei Bg Hwb_g Hcomb_g Hnoho). }
@@ -13717,6 +13707,59 @@ Section Commutation.
         assert (Hej : (comm_map sc_M sc_M1 sc_M2 (fst ej), snd ej) = ej).
         { destruct ej as [x p]. simpl. f_equal. exact (comm_map_fixes_agent_ab x He_agent_j HabM1). }
         rewrite Hei, Hej. reflexivity.
+  Qed.
+
+  (* The link-level crossing bridge under no hand-off: a crossing
+     [r1] connection [cc1] materializing in [sc_N2] is matched by
+     an [r2] connection [cc2] materializing in [sc_N1] the
+     [canon_rename] of the same link. The main--main case of
+     [is_crossing_r1_conn] is impossible
+     ([wire_link_N_not_main_main_cd]); the incident case is the
+     one-crossing-side bridge, applied to whichever endpoint of
+     the [N] link is [r2]-wire-bound. *)
+  Local Lemma bridge_r2_x_noho (cc1 : connection A) (l1 : port_ref * port_ref)
+    (Hcc1 : In cc1 (ru_conn r1))
+    (Hcross1 : is_crossing_r1_conn cc1 = true)
+    (Hw1 : wire_link A Ar sc_N2 a b r1 cc1 = Some l1)
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None)
+    (HabM1 : a <= sc_M1 /\ b <= sc_M1) :
+    exists cc2, In cc2 (ru_conn r2) /\
+      wire_link A Ar sc_N1 c d r2 cc2 = Some (canon_rename l1).
+  Proof.
+    destruct (wire_link_Some_char A Ar sc_N2 a b r1 cc1 l1 Hw1) as [i [j [qi [qj [Hwp [Hres_sc_i [Hres_sc_j Hl1]]]]]]].
+    assert (Hi_lt : i < Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1))).
+    { exact (conn_pos_in_range A Ar (ru_lhs r1) (ru_rhs r1) (ru_conn r1) Hc1 cc1 Hcc1 i (proj1 (wire_positions_contains A cc1 i j Hwp))). }
+    assert (Hwp_bi : wire_partner_of A Ar a b r1 (bound_port_of_pos (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b i)
+                     = Some (bound_port_of_pos (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b j)).
+    { exact (wire_partner_of_bound_pos A Ar a b r1 Hab Hc1 cc1 Hcc1 i j Hwp Hi_lt). }
+    assert (Hwp_bj : wire_partner_of A Ar a b r1 (bound_port_of_pos (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b j)
+                     = Some (bound_port_of_pos (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b i)).
+    { exact (wire_partner_sym A Ar a b r1 Hab Hc1 _ _ Hwp_bi). }
+    unfold is_crossing_r1_conn in Hcross1.
+    destruct (wire_link A Ar N a b r1 cc1) as [lN|] eqn:HwN; [|discriminate Hcross1].
+    simpl in Hcross1.
+    destruct (wire_link_Some_char A Ar N a b r1 cc1 lN HwN) as [iN [jN [qiN [qjN [HwpN [Hres_N_i [Hres_N_j HlN]]]]]]].
+    rewrite HwpN in Hwp. injection Hwp as Hi_eq Hj_eq. subst iN. subst jN.
+    destruct (is_main_main_link c d lN) eqn:Hmm.
+    { exfalso. pose proof (wire_link_N_not_main_main_cd cc1 lN Hcc1 HwN) as Hnot. rewrite Hmm in Hnot. discriminate Hnot. }
+    destruct (link_incident_wire_bound A Ar c d r2 lN) eqn:Hinc; [|discriminate Hcross1].
+    unfold link_incident_wire_bound in Hinc. rewrite HlN in Hinc. unfold mk_link in Hinc.
+    destruct (PortRefOrder.leb qiN qjN); simpl in Hinc.
+    - destruct (is_wire_bound_pos A Ar c d r2 qiN) eqn:Hwb_iN.
+      + destruct (bridge_r2_x_of_one_crossing cc1 _ _ qi qj qiN Hcc1 Hwp_bi Hres_sc_i Hres_sc_j Hres_N_i Hwb_iN Hnoho HabM1) as [cc2 [Hcc2 Hwl]].
+        exists cc2. split. { exact Hcc2. } rewrite Hl1. exact Hwl.
+      + destruct (is_wire_bound_pos A Ar c d r2 qjN) eqn:Hwb_jN.
+        * destruct (bridge_r2_x_of_one_crossing cc1 _ _ qj qi qjN Hcc1 Hwp_bj Hres_sc_j Hres_sc_i Hres_N_j Hwb_jN Hnoho HabM1) as [cc2 [Hcc2 Hwl]].
+          exists cc2. split. { exact Hcc2. } rewrite Hl1. rewrite (mk_link_comm qj qi) in Hwl. exact Hwl.
+        * discriminate Hinc.
+    - destruct (is_wire_bound_pos A Ar c d r2 qiN) eqn:Hwb_iN.
+      + destruct (bridge_r2_x_of_one_crossing cc1 _ _ qi qj qiN Hcc1 Hwp_bi Hres_sc_i Hres_sc_j Hres_N_i Hwb_iN Hnoho HabM1) as [cc2 [Hcc2 Hwl]].
+        exists cc2. split. { exact Hcc2. } rewrite Hl1. exact Hwl.
+      + destruct (is_wire_bound_pos A Ar c d r2 qjN) eqn:Hwb_jN.
+        * destruct (bridge_r2_x_of_one_crossing cc1 _ _ qj qi qjN Hcc1 Hwp_bj Hres_sc_j Hres_sc_i Hres_N_j Hwb_jN Hnoho HabM1) as [cc2 [Hcc2 Hwl]].
+          exists cc2. split. { exact Hcc2. } rewrite Hl1. rewrite (mk_link_comm qj qi) in Hwl. exact Hwl.
+        * discriminate Hinc.
   Qed.
 
   (* Cross-resolution commutation, under no hand-off in either rule and
