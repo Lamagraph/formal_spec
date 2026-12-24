@@ -9,6 +9,13 @@
  * smaller file; the dependency is one-way ([MakeComputeUnit] requires this
  * module, never the reverse). See [MakeComputeUnit.v] for the composition
  * functor and the guardrail proofs.
+ *
+ * **The wiring map (issue #92, S29d).** [ComputeUnitProto] is the **protocol
+ * layer** of the connector (the single composition point with [Core], the
+ * datapath layer). The "The wiring map" section (before [MakeController])
+ * presents the protocol-layer wiring top-to-bottom: the controller FSM, the
+ * four protocol handshake FSMs ([PG] / [PA] / [PS] / [PF]), and the four
+ * [ChannelSig] instances (S32).
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -3170,6 +3177,48 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
   Module Sig := MakeChannelSig clk p_free WidthFree Rq Rp Body.
 
 End ProtoFree.
+
+(**************************************************************************)
+(** ** The wiring map (issue #92, S29d) *)
+
+(** [ComputeUnitProto] is the **protocol layer** of the connector — the single
+    composition point together with [Core] (the datapath layer). This section
+    presents the protocol-layer wiring **top-to-bottom** so the composition
+    reads as one unit; the datapath-layer wiring (the [reg_en] enables and the
+    part data-flow edges) is presented symmetrically in [Core].
+
+    **Top — the controller FSM ([MakeController]).** The controller is the
+    central sequencer (DECIDE-16): it owns the phase ([cu_ctl]) and the
+    protocol-local state ([cu_proto]), ticks the **active** part every cycle
+    ([cu_drive]) until the transaction completes, then advances the phase
+    ([cu_step]). The transaction sequence is [get → prepare → alloc×2 → reduce
+    → apply → free×2 → save]. The controller and the four protocol handshake
+    FSMs **stay in this module** (issue #92 decision 2): they are the
+    composition point, not a per-phase concern.
+
+    **Middle — the four protocol handshake FSMs.** The controller instantiates
+    the four protocols as sub-modules: [PG] (get, [ProtoGet]), [PA] (alloc,
+    [ProtoAlloc]), [PS] (save, [ProtoSave]), [PF] (free, [ProtoFree]). Each is
+    a **requester/responder handshake**: the requester's auxiliary state drives
+    the responder part via the protocol's [pstep] (which takes the joint state
+    **and** the live responder state, per D2). The controller's [cu_drive]
+    applies the active protocol's [pstep] and steps the responder part with the
+    resulting port input (the other port held idle).
+
+    **The four [ChannelSig] instances (S32).** Each protocol carries a
+    [ChannelSig] instance — [ProtoGet.Sig] / [ProtoAlloc.Sig] / [ProtoSave.Sig]
+    / [ProtoFree.Sig] — that packages the protocol's [ChannelBody] (the joint
+    [PQ] trajectory + the [pprogress] law) under the channel abstraction
+    (direction, data width, [width_pos]). These are the **folded** view of the
+    protocol handshakes: each [progress_sig] is the LTL form consumed by the
+    global law (S30).
+
+    **Bottom — the datapath layer ([Core]).** The controller drives the
+    datapath parts (storage, allocator, loader, reducer, processor) through the
+    [reg_en] enables and the part data-flow edges; the [wiring_*] laws relate
+    the gated part waveforms to the part-step trajectories. See [Core] for the
+    symmetric datapath-layer wiring map.
+*)
 
 (**************************************************************************)
 (** ** The controller FSM (S5) *)

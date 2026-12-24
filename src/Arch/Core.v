@@ -20,6 +20,14 @@
  * functor), never on a per-phase module. It lives in the [LamaGraph.Arch]
  * theory (flat, not a sub-theory) to avoid a dune dependency cycle with
  * [MakeComputeUnit].
+ *
+ * **The wiring map (issue #92, S29d).** [Core] is the **datapath layer** of
+ * the connector (the single composition point with [ComputeUnitProto], the
+ * protocol layer). The "The wiring map" section (between [CoreSig] and
+ * [MakeCore]) presents the datapath wiring top-to-bottom: the [reg_en]
+ * enables (which part is ticked in each phase), the data-flow edges (the
+ * [Rtl.reg_en]-gated part waveforms), and the [wiring_*] laws (the gated
+ * waveforms equal the part-step trajectories).
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -508,6 +516,47 @@ Module Type CoreSig
     (forall j, j < n -> en_proc s j = true) ->
     proc_sig s n = iter Processor.step n (Ctrl.cu_proc s).
 End CoreSig.
+
+(**************************************************************************)
+(** ** The wiring map (issue #92, S29d) *)
+
+(** [Core] is the **datapath layer** of the connector — the single composition
+    point together with [ComputeUnitProto] (the protocol layer). This section
+    presents the datapath-layer wiring **top-to-bottom** so the composition
+    reads as one unit; the protocol-layer wiring (the controller + the four
+    protocol FSMs + the four [ChannelSig] instances) is presented symmetrically
+    in [ComputeUnitProto].
+
+    **Top — the [reg_en] enables.** The controller drives **exactly one**
+    datapath part per cycle. The enable waveforms [en_stor] / [en_alloc] /
+    [en_load] / [en_red] / [en_proc] select which part is ticked in each phase
+    (a match on [cu_ctl (cu_sig s k)] / [cu_proto (cu_sig s k)], the phase of
+    the composite trace at cycle [k]):
+    - [en_stor] — [CtlGet] / [CtlSave] (the storage is driven);
+    - [en_alloc] — [CtlAlloc] / [CtlFree1] / [CtlFree2] (the allocator is
+      driven);
+    - [en_load] — [CtlPrepare] (the loader is driven);
+    - [en_red] — [CtlReduce] (the reducer is driven);
+    - [en_proc] — [CtlApply] (the processor is driven).
+
+    **Middle — the data-flow edges.** Each gated part waveform
+    ([stor_sig] / [alloc_sig] / [load_sig] / [red_sig] / [proc_sig]) is a
+    [Rtl.reg_en] register: initialized to the part at [s], enabled by the
+    part's [en_*] waveform, and loaded with the part's **candidate**
+    ([*_cand] = the part projection of [Ctrl.cu_drive (cu_sig s k)]) when
+    enabled, else holding. The data-flow edge is: the controller's [cu_drive]
+    computes the driven part's next state, and the corresponding [*_sig]
+    waveform captures it (the other parts hold).
+
+    **Bottom — the [wiring_*] laws.** The [wiring_stor] / [wiring_alloc] /
+    [wiring_load] / [wiring_red] / [wiring_proc] laws state that the gated part
+    waveform equals the part-step trajectory from the entry part state:
+    [*_sig s n = iter <Part>.step n (cu_<part> s)] (when the part is enabled
+    throughout [0, n]). The [wiring_all_true_*] corollaries give the ungated
+    case (the part is enabled at every cycle [j < n]). These laws are the
+    datapath-layer counterpart of the protocol-layer [progress_sig] laws
+    (consumed by the global law, S30).
+*)
 
  Module MakeCore
      (clk : ClockCfg)

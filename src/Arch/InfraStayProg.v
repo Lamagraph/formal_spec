@@ -21,9 +21,9 @@
  * cross-concern references, on [InfraBridge] / [InfraGet] — nodes in the
  * Organization-phase dependency graph.
  *
- * **Cross-concern dependencies.** The C9 lemmas reference the C6/C7
+ * **Cross-concern dependencies.** The C9 lemmas reference the C5/C7
  * step-evaluation lemmas ([step_prepare_eval] / [step_reduce_eval] /
- * [step_apply_eval], [alloc_bridge], [step_alloc_eval] — all in
+ * [step_apply_eval], [step_alloc_eval] — all in
  * [InfraBridge]), the C4 alloc-protocol trajectory and its laws
  * ([alloc_traj], [alloc_traj_S], [pa_aux], [pa_is_waiting2],
  * [pa_is_allocdone] — in [InfraAlloc], reached through the [IB] instance),
@@ -137,9 +137,9 @@ Module MakeInfraStayProg
 
 
    (** [IB] is the BRIDGE sub-functor ([MakeInfraBridge]) instantiated over
-       the *same* parameters, re-establishing the C6/C7 step-evaluation
+       the *same* parameters, re-establishing the C5/C7 step-evaluation
        lemmas ([step_prepare_eval] / [step_reduce_eval] /
-       [step_apply_eval], [alloc_bridge], [step_alloc_eval]) and the C4
+       [step_apply_eval], [step_alloc_eval]) and the C4
        alloc-protocol trajectory and its laws (through [IB.IA]). The C9
        lemmas that reference those are stated over [IB]'s projections (see
        the module header). *)

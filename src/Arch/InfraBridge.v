@@ -1,19 +1,32 @@
 (**
- * InfraBridge — the BRIDGE-concern sub-functor of the Organization phase
- * (issue #92).
+ * InfraBridge — the endpoint / step-evaluation / invariant sub-functor of the
+ * Organization phase (issue #92).
  *
- * Extracted from [Infra] (which is rewritten as a thin composition in S18):
- * concern **C6 (bridges)** — the per-phase bridge lemmas ([Core.joint_wiring_alloc],
- * [free1_bridge], [free2_bridge], [save_bridge]) and the endpoint lemmas
- * ([alloc1_endpoint_alloc_state], [alloc2_entry_oom_guard]) — and concern
- * **C7 (inv_preservation + prepare/reduce/apply step-evaluation)** — the
- * representation-invariant preservation lemma ([inv_preservation]) and the
- * Prepare / Reduce / Apply phase step-evaluation lemmas
- * ([step_prepare_eval], [step_reduce_eval], [step_apply_eval]).
+ * Extracted from [Infra] (rewritten as a thin composition in S18). It holds
+ * the lemmas that are **not** part of the per-phase progress core:
+ * - the **C6 endpoint lemmas** ([alloc1_endpoint_alloc_state],
+ *   [alloc2_entry_oom_guard]) — the alloc-protocol entry/exit endpoint facts;
+ * - the **C5 step-evaluation lemmas** over the protocol trajectories
+ *   ([step_alloc_eval] over [IA], [step_free1_eval] / [step_free2_eval] over
+ *   [IF]) — the [cu_step] branch for each protocol phase;
+ * - the **C7 invariant + direct-drive step-evaluation** — the
+ *   representation-invariant preservation lemma ([inv_preservation]) and its
+ *   [Ltl.Always] corollary over the composite trace ([inv_preservation_sig],
+ *   S29d), plus the Prepare / Reduce / Apply phase step-evaluation lemmas
+ *   ([step_prepare_eval], [step_reduce_eval], [step_apply_eval]).
+ *
+ * **The bridges are gone (S29b / S29c).** The per-phase *bridge* lemmas that
+ * once lived here are no longer in this module: the five channel bridges were
+ * restated as the connector **joint wiring laws** ([Core.joint_wiring_get] /
+ * [_alloc] / [_free1] / [_free2] / [_save]) in S29b, and the three
+ * direct-drive bridges ([prepare_bridge] / [reduce_bridge] / [apply_bridge])
+ * were deleted in S29c (subsumed by the [Core.wiring_*] laws + the
+ * [Core.wiring_all_true_*] corollaries). Only the endpoint lemmas, the
+ * step-evaluation lemmas, and the invariant lemmas remain.
  *
  * **Why a separate module.** [MakeInfraBridge] re-establishes the *identical*
  * local aliases from its *own* [Core.MakeCore] instantiation, so the C7
- * lemmas move here **verbatim** (their statements and proof bodies are
+ * lemmas are stated **verbatim** (their statements and proof bodies are
  * unchanged): the aliases are definitionally equal to [Infra]'s (same
  * [MakeCore] functor, same parameters). It is a self-contained functor over
  * the part Sigs (the same parameters as [MakeInfra]) and depends on [Core]
@@ -21,39 +34,27 @@
  * [InfraAlloc] / [InfraSave] — nodes in the Organization-phase dependency
  * graph.
  *
- * **Cross-concern dependencies.** The C6 bridge lemmas reference the C2–C5
- * protocol trajectories and their laws: [free_traj] (C3, [IF]), [alloc_traj]
- * / [pa_aux] (C4, [IA]), and [save_traj] (C5, [IS]), plus the C4 shape lemma
- * ([traj_alloc_shape], [IA]) and the C5 in-flight lemma
- * ([in_flight_open_until_handling], [IS]). Those are re-established here by
- * instantiating [MakeInfraFree] / [MakeInfraAlloc] / [MakeInfraSave] as the
- * [IF] / [IA] / [IS] modules, and the references are qualified accordingly
- * (a mechanical reference qualification — the proof content is unchanged).
- * The C5 [step_*_eval] lemmas ([step_alloc_eval] / [step_free1_eval] /
- * [step_free2_eval]) are re-proven **locally** over the trajectory's
- * sub-functor ([IA] / [IF]): the [IS] copies are over [IS.t], which is not
- * convertible to [IA.t] / [IF.t] (non-convertible module projections), so the
- * bridges need the [cu_step] branch over their own sub-functor's projections.
- * Each is a mechanical re-proof of the C5 lemma (the proof content is
- * unchanged).
+ * **Cross-concern dependencies.** The C6 endpoint lemmas and the C5
+ * step-evaluation lemmas reference the C2–C5 protocol trajectories and their
+ * laws: [free_traj] (C3, [IF]), [alloc_traj] / [pa_aux] (C4, [IA]), and
+ * [save_traj] (C5, [IS]), plus the C4 shape lemma ([traj_alloc_shape], [IA])
+ * and the C5 in-flight lemma ([in_flight_open_until_handling], [IS]). Those
+ * are re-established here by instantiating [MakeInfraFree] /
+ * [MakeInfraAlloc] / [MakeInfraSave] as the [IF] / [IA] / [IS] modules, and
+ * the references are qualified accordingly (a mechanical reference
+ * qualification — the proof content is unchanged).
  *
  * **Non-convertible module projections.** Because [IF] / [IA] / [IS] are
  * *separate* [Core.MakeCore] instantiations, their [*.Ctrl.*] / [*.t] /
  * [*.step] projections are **not convertible** to this module's local
  * [Ctrl.*] / [t] / [step] (two module-functor applications of
- * [Core.MakeCore] yield non-convertible module projections). So a C6 bridge
- * that references a sub-functor's trajectory is stated and proved entirely
- * over that sub-functor's projections (e.g. [Core.joint_wiring_alloc] over [IA.*],
- * [free1_bridge] / [free2_bridge] over [IF.*], [save_bridge] over [IS.*]) —
- * a mechanical module-qualifier change (the tactics are unchanged), not a
- * proof-content edit. The C7 lemmas are self-contained (local aliases + the
- * part Sigs + C7-local names only) and keep the local [Ctrl.*] unqualified.
- * **S18's thin composition must wire these [InfraBridge] ← [InfraFree] /
- * [InfraAlloc] / [InfraSave] edges.**
- *
- * **Temporary duplication.** This subtask is *additive*: the C6/C7 content
- * still lives in [Infra] until S18 deletes it. The two copies are in distinct
- * modules (no name collision) and the build stays green throughout.
+ * [Core.MakeCore] yield non-convertible module projections). So a lemma that
+ * references a sub-functor's trajectory is stated and proved entirely over
+ * that sub-functor's projections (e.g. [step_alloc_eval] over [IA.*],
+ * [step_free1_eval] / [step_free2_eval] over [IF.*]) — a mechanical
+ * module-qualifier change (the tactics are unchanged), not a proof-content
+ * edit. The C7 lemmas are self-contained (local aliases + the part Sigs +
+ * C7-local names only) and keep the local [Ctrl.*] unqualified.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -79,6 +80,7 @@ Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import ComputeUnitProto.
 Require Import Core.
+Require Import Ltl.
 Require Import InfraFree.
 Require Import InfraAlloc.
 Require Import InfraSave.
@@ -133,9 +135,9 @@ Module MakeInfraBridge
 
    (** [IF] is the FREE/PF sub-functor ([MakeInfraFree]) instantiated over the
        *same* parameters, re-establishing the C3 free-protocol trajectory
-       ([free_traj]) and its laws. The [free1_bridge] / [free2_bridge] lemmas
-       reference those C3 definitions, qualified [IF.] (a mechanical reference
-       qualification — see the module header). *)
+       ([free_traj]) and its laws. The [step_free1_eval] / [step_free2_eval]
+       lemmas reference those C3 definitions, qualified [IF.] (a mechanical
+       reference qualification — see the module header). *)
    Module IF := MakeInfraFree clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
@@ -143,7 +145,7 @@ Module MakeInfraBridge
 
    (** [IA] is the ALLOC/PA sub-functor ([MakeInfraAlloc]) instantiated over
        the *same* parameters, re-establishing the C4 alloc-protocol trajectory
-       ([alloc_traj]) and its laws. The [Core.joint_wiring_alloc] /
+       ([alloc_traj]) and its laws. The [step_alloc_eval] /
        [alloc1_endpoint_alloc_state] / [alloc2_entry_oom_guard] lemmas
        reference those C4 definitions, qualified [IA.] (a mechanical reference
        qualification — see the module header). *)
@@ -156,10 +158,9 @@ Module MakeInfraBridge
        *same* parameters, re-establishing the C5 save-protocol trajectory
        ([save_traj]), the C5 [step_*_eval] lemmas, and the C5 shape / in-flight
        lemmas ([traj_alloc_shape], [in_flight_open_until_handling]). The
-       [save_bridge] / [Core.joint_wiring_alloc] / [free1_bridge] / [free2_bridge] /
-       [alloc1_endpoint_alloc_state] lemmas reference those C5 definitions,
-       qualified [IS.] (a mechanical reference qualification — see the module
-       header). *)
+       [alloc2_entry_oom_guard] lemma references the C5 in-flight lemma
+       ([in_flight_open_until_handling]), qualified [IS.] (a mechanical
+       reference qualification — see the module header). *)
    Module IS := MakeInfraSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
@@ -451,10 +452,9 @@ Module MakeInfraBridge
 
    (** [step_free1_eval] is the [CtlFree1] branch of [Ctrl.cu_step] (the
        [step] evaluation in [CtlFree1]), restated over the [IF] sub-functor's
-       projections so the [free1_bridge] proof's [rewrite]s match. The proof
-       delegates to the shared-core definition ([Core.step_free1_eval], issue
-       #92 S29b). (The [IF.t] / [IS.t] spellings are all definitionally the
-       shared [Core.t] — issue #92 S18.) *)
+       projections (the [IF.t] spelling is not convertible to the local [t] —
+       non-convertible module projections, issue #92 S18). The proof delegates
+       to the shared-core definition ([Core.step_free1_eval], issue #92 S29b). *)
    Lemma step_free1_eval (st : IF.t) :
      IF.Ctrl.cu_ctl (IF.Ctrl.cu_drive st) = CtlFree1 ->
      IF.step st =
@@ -472,10 +472,9 @@ Module MakeInfraBridge
 
    (** [step_free2_eval] is the [CtlFree2] branch of [Ctrl.cu_step] (the
        [step] evaluation in [CtlFree2]), restated over the [IF] sub-functor's
-       projections so the [free2_bridge] proof's [rewrite]s match. The proof
-       delegates to the shared-core definition ([Core.step_free2_eval], issue
-       #92 S29b). (The [IF.t] / [IS.t] spellings are all definitionally the
-       shared [Core.t] — issue #92 S18.) *)
+       projections (the [IF.t] spelling is not convertible to the local [t] —
+       non-convertible module projections, issue #92 S18). The proof delegates
+       to the shared-core definition ([Core.step_free2_eval], issue #92 S29b). *)
    Lemma step_free2_eval (st : IF.t) :
      IF.Ctrl.cu_ctl (IF.Ctrl.cu_drive st) = CtlFree2 ->
      IF.step st =
@@ -512,6 +511,30 @@ Module MakeInfraBridge
      rep_inv s N -> exists (N' : Net ctx.A), rep_inv (step s) N'.
    Proof.
      intros Href. exists N. exact Href.
+   Qed.
+
+   (** **inv_preservation_sig (the [Ltl.Always] corollary, issue #92 S29d).**
+       The [Ltl.Always] (safety) form of [inv_preservation] over the composite
+       trace [Core.cu_sig s]: if [s] represents [N], then **at every cycle**
+       [k] of the trace, the state [Core.cu_sig s k] (= [iter step k s])
+       represents some net [N']. This is the folded temporal form of the
+       one-step [inv_preservation] law — the [Ltl.Always] operator
+       ([Ltl.v:100]) quantifies the one-step preservation over the whole
+       trace. **Why it is trivial.** [rep_inv] (D3, simplified) depends only
+       on the net [N] (the well-formedness condition), not on the composite
+       state, so [rep_inv (Core.cu_sig s k) N] is the *same* proposition as
+       [rep_inv s N] for every [k]; the witness is [N' = N] and the hypothesis
+       is reused directly. (When [rep_inv] is refined to include the
+       allocator/storage consistency conditions, this proof will require
+       showing those conditions are preserved along the trace — the
+       [Ltl.Always] form is the statement that must then be re-proved.)
+       [Ltl.Always_BAlways] ([Ltl.v:190]) derives the bounded
+       [Ltl.BAlways n] form from this one. *)
+   Lemma inv_preservation_sig (s : t) (N : Net ctx.A) :
+     rep_inv s N ->
+     Ltl.Always (fun k => exists (N' : Net ctx.A), rep_inv (Core.cu_sig s k) N').
+   Proof.
+     intros Href k. exists N. exact Href.
    Qed.
 
    (** [step_prepare_eval]: the [step] evaluation in the [CtlPrepare] phase.

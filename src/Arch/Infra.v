@@ -17,7 +17,7 @@
  *   - [MakeInfraFree] ([InfraFree.v]) — C3 FREE.
  *   - [MakeInfraAlloc] ([InfraAlloc.v]) — C4 ALLOC/PA.
  *   - [MakeInfraSave] ([InfraSave.v]) — C5 SAVE + eval.
- *   - [MakeInfraBridge] ([InfraBridge.v]) — C6 bridges + C7 [inv_preservation].
+ *   - [MakeInfraBridge] ([InfraBridge.v]) — C6 endpoint lemmas + C5/C7 step-evaluation + C7 [inv_preservation] / [inv_preservation_sig] (the bridges moved to [Core] in S29b / were deleted in S29c).
  *   - [MakeInfraStayProg] ([InfraStayProg.v]) — C9 stays + small progress.
  *   - [MakeInfraProgress] ([InfraProgress.v]) — C10 big progress.
  *   - [MakeInfraEntry] ([InfraEntry.v]) — C11 entry/quiescence.
@@ -387,12 +387,14 @@ Module MakeInfra
     exact (IS.in_flight_open_until_handling A0 m).
   Qed.
 
-  (** C6 + C7 — [MakeInfraBridge]: the bridges + [inv_preservation]. The
-      local-alias lemmas ([step_prepare_eval] / [step_reduce_eval]) are
-      re-stated over [Infra]'s aliases via [exact] (convertible: both unfold
-      to the shared [Core]); the cross-concern bridges are re-proven below
-      over the top-level instances so [MakeComputeUnit]'s [rewrite]s match
-      syntactically. *)
+  (** C6 + C7 — [MakeInfraBridge]: the endpoint lemmas + step-evaluation +
+      [inv_preservation] / [inv_preservation_sig]. The local-alias lemmas
+      ([step_prepare_eval] / [step_reduce_eval]) are re-stated over [Infra]'s
+      aliases via [exact] (convertible: both unfold to the shared [Core]); the
+      cross-concern endpoint lemmas are re-proven below over the top-level
+      instances so [MakeComputeUnit]'s [rewrite]s match syntactically. (The
+      per-phase bridges that once lived here moved to [Core] as the joint
+      wiring laws in S29b / were deleted in S29c.) *)
   Lemma alloc1_endpoint_alloc_state (s : t) (n : nat)
       (ast0' : Ctrl.PA.state) :
     well_configured s ->

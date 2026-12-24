@@ -17,9 +17,8 @@
  * cross-concern references, on [InfraStayProg] / [InfraBridge] — nodes in
  * the Organization-phase dependency graph.
  *
- * **Cross-concern dependencies.** The C10 lemmas reference the C6/C7 bridge
- * and step-evaluation lemmas ([alloc_bridge], [free1_bridge] /
- * [free2_bridge], [step_alloc_eval] / [step_free1_eval] /
+ * **Cross-concern dependencies.** The C10 lemmas reference the C5/C7
+ * step-evaluation lemmas ([step_alloc_eval] / [step_free1_eval] /
  * [step_free2_eval] — all in [InfraBridge]), the C4 alloc-protocol
  * trajectory and its laws ([alloc_traj], [alloc_traj_S], [alloc_traj_from_checkready],
  * [pa_aux], [pa_is_waiting2], [pa_is_allocdone], [PA_PQ_S], … — in
@@ -152,12 +151,10 @@ Module MakeInfraProgress
      agent_size agent_tag Core.
 
    (** [IB] is the BRIDGE sub-functor ([MakeInfraBridge]) instantiated over
-       the *same* parameters, re-establishing the C6/C7 bridge and
-       step-evaluation lemmas ([alloc_bridge], [free1_bridge] /
-       [free2_bridge], [step_alloc_eval] / [step_free1_eval] /
-       [step_free2_eval]) and the C3 free-protocol trajectory and its laws
-       (through [IB.IF]). The C10 free cluster is stated over [IB.IF.*]
-       (see the module header). *)
+       the *same* parameters, re-establishing the C5/C7 step-evaluation lemmas
+       ([step_alloc_eval] / [step_free1_eval] / [step_free2_eval]) and the C3
+       free-protocol trajectory and its laws (through [IB.IF]). The C10 free
+       cluster is stated over [IB.IF.*] (see the module header). *)
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
@@ -1745,7 +1742,7 @@ Module MakeInfraProgress
 
    (** [free2_stay_while_not_freed]: while the second free protocol's aux has not
        yet reached [Freed] (progress >= 2), the controller stays in [CtlFree2].
-       Clone of [free1_stay_when_pending] with [pf_is_freed] / [free2_bridge] /
+       Clone of [free1_stay_when_pending] with [pf_is_freed] /
        [step_free2_eval] / [ctl_free2_done]. *)
    Lemma free2_stay_when_pending (s : IB.IF.t) (frst : IB.IF.Ctrl.PF.state) (k : nat) :
      IB.IF.Ctrl.cu_ctl s = CtlFree2 ->
