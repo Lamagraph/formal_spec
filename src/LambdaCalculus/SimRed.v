@@ -443,3 +443,47 @@ Proof.
   - apply splice_links_add_agent_le.
     exact Hkmax.
 Qed.
+
+(**************************************************************************)
+(** ** Lifting [step] / [step_star] through a fresh [add_agent] *)
+
+(** A fresh [add_agent] (id [k] <> [a]) leaves the label of [a] unchanged:
+    the prepended [(k, A)] is skipped by the left-to-right lookup. *)
+Lemma add_agent_pres_agent_label (N : Net lam_agent) (k a : nat) (α : lam_agent)
+    (H : agent_label lam_agent N a = Some α) (Hk : k <> a) :
+  agent_label lam_agent (add_agent N k A) a = Some α.
+Proof.
+  unfold add_agent, agent_label.
+  simpl.
+  destruct (Nat.eqb k a) eqn:Hb.
+  { exfalso. apply Hk. apply (proj1 (Nat.eqb_eq k a)). exact Hb. }
+  simpl.
+  exact H.
+Qed.
+
+(** A fresh [add_agent] (id [k] distinct from [a], [b]) preserves the active
+    pair ([a], [b]): the labels of [a] and [b] are unchanged and the links are
+    untouched. *)
+Lemma add_agent_pres_active_pair (N : Net lam_agent) (k a b : nat)
+    (H : is_active_pair lam_agent lam_arity N a b) (Hk1 : k <> a) (Hk2 : k <> b) :
+  is_active_pair lam_agent lam_arity (add_agent N k A) a b.
+Proof.
+  unfold is_active_pair, add_agent, has_agent, agent_label.
+  destruct H as [Hab Hrest].
+  destruct Hrest as [Ha Hrest].
+  destruct Hrest as [Hb Hl].
+  repeat split.
+  - exact Hab.
+  - simpl.
+    destruct (Nat.eqb k a) eqn:Hb1.
+    { exfalso. apply Hk1. apply (proj1 (Nat.eqb_eq k a)). exact Hb1. }
+    simpl.
+    exact Ha.
+  - simpl.
+    destruct (Nat.eqb k b) eqn:Hb2.
+    { exfalso. apply Hk2. apply (proj1 (Nat.eqb_eq k b)). exact Hb2. }
+    simpl.
+    exact Hb.
+  - simpl.
+    exact Hl.
+Qed.
