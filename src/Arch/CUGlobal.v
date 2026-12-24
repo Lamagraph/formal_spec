@@ -122,8 +122,8 @@ Module MakeCUGlobal
       local-law premises (e.g. "reducer busy") are [well_configured] conjuncts
       that cannot be derived from the phase alone. *)
   Definition at_Idle    (s : Inf.t) (k : nat) : Prop := Inf.Ctrl.cu_ctl (sig_state s k) = CtlIdle.
-  Definition at_Get     (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlGet /\ Inf.Core.has_reducible_pair (sig_state s k) /\ Inf.Ctrl.cu_stor (sig_state s k) = Inf.Ctrl.cu_stor s.
-  Definition at_Prepare (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlPrepare.
+  Definition at_Get     (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlGet /\ Inf.Core.has_reducible_pair (sig_state s k) /\ Inf.Ctrl.cu_stor (sig_state s k) = Inf.Ctrl.cu_stor s /\ Inf.Ctrl.cu_load (sig_state s k) = Inf.Ctrl.cu_load s.
+  Definition at_Prepare (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlPrepare /\ Inf.Ctrl.cu_load (sig_state s k) = Inf.Ctrl.cu_load s.
   Definition at_Alloc   (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlAlloc.
   Definition at_Reduce  (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlReduce.
   Definition at_Apply   (s : Inf.t) (k : nat) : Prop := Inf.Core.well_configured (sig_state s k) /\ Inf.Ctrl.cu_ctl (sig_state s k) = CtlApply.
@@ -236,7 +236,9 @@ Module MakeCUGlobal
         * exact Hctl_s1.
         * split.
           -- exact Hhrp_s1.
-          -- exact Hstor_s1.
+          -- split.
+            *** exact Hstor_s1.
+            *** exact Hload_s1.
   Qed.
   Lemma link_get_prepare (s : Inf.t) : Ltl.LeadsTo (gcb_PG s + 5) (at_Get s) (at_Prepare s).
   Proof.
@@ -245,7 +247,8 @@ Module MakeCUGlobal
     unfold at_Get in Hat.
     destruct Hat as [Hwc Hrest].
     destruct Hrest as [Hctl Hrest2].
-    destruct Hrest2 as [Hred Hstor_eq].
+    destruct Hrest2 as [Hred Hrest3].
+    destruct Hrest3 as [Hstor_eq Hload_eq].
     set (s1 := sig_state s k).
     assert (Hctl_s1 : Inf.Ctrl.cu_ctl s1 = CtlGet). { exact Hctl. }
     assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
@@ -329,7 +332,11 @@ Module MakeCUGlobal
               try (rewrite Halloc_s2; assumption);
               try (rewrite Halloc_s2; assumption);
               rewrite Hproto_s2; reflexivity).
-      + exact Hctl_prep.
+      + split.
+        ** exact Hctl_prep.
+        ** rewrite <- Hiter.
+           rewrite Hload_s2.
+           exact Hload_eq.
   Qed.
   Lemma link_prepare_alloc (s : Inf.t) : Ltl.LeadsTo (gcb_Loader s) (at_Prepare s) (at_Alloc s).
   Proof. Admitted.
