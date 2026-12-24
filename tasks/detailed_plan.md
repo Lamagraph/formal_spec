@@ -785,7 +785,7 @@ input-matching premise is needed. Lens 1's infrastructure catalog
 (`reg_en_*`, `iter_S`/`iter_comm`, `let_pair_eq`, `step_*_eval`, S18
 `Definition`-not-`Parameter` lesson) is incorporated.
 
-## S29b: Restate the 5 channel bridges as connector joint wiring laws
+## S29b: Restate the 5 channel bridges as connector joint wiring laws [done] `3acc2ef`
 
 **Design note (user decision, 2026-12-24):** the 5 channel bridges prove the
 **joint** (protocol × part) trajectory — both `cu_proto (iter step n s) =
@@ -796,22 +796,42 @@ content. The bridges are therefore **restated in the connector** over
 same proof content), satisfying the "no `*_bridge` lemmas remain" grep; the
 proof content is preserved, not re-proven.
 
-**Code:** Move `get_bridge` (`InfraGet.v:153`), `alloc_bridge`
-(`InfraBridge.v:212`), `free1_bridge` (:591), `free2_bridge` (:719),
-`save_bridge` (:824) into `Core.v` inside `MakeCore` as
-`joint_wiring_get`/`joint_wiring_alloc`/`joint_wiring_free1`/
-`joint_wiring_free2`/`joint_wiring_save`, restated over `cu_sig` (the
-`iter step n s` occurrences become `cu_sig s n`); declare in `CoreSig`.
-Delete the 5 old bridge lemmas + their `Infra.v` re-exports (:390, :400);
-migrate all call sites to the connector names.
+**Supporting cast (grounded 2026-12-24):** the 5 bridges reference the 4
+protocol `*_traj` fixpoints (`get_traj` `InfraGet.v:106`, `alloc_traj`
+`InfraAlloc.v:134`, `free_traj` `InfraFree.v:108`, `save_traj`
+`InfraSave.v:126`) and 5 `step_*_eval` lemmas (`step_get_eval`
+`InfraGet.v:121`, `step_alloc_eval` `InfraBridge.v:182`, `step_free1_eval`
+:561, `step_free2_eval` :688, `step_save_eval` `InfraSave.v:220`) in their
+statements/proofs. `Core.v` cannot import `Infra*` (dependency direction),
+so the supporting cast **moves into `MakeCore` too** and is **re-aliased** in
+the `Infra*` modules (`Definition X := Core.X.` — transparent to all existing
+call sites, since every local `t`/`Ctrl`/`Stor`/`Alloc` alias is
+definitionally the shared `Core` instance, S18). All 4 `*_traj` bodies
+reference only `Ctrl.P*/Rp.step` + part types (available in `MakeCore`).
+
+**Code (3 buildable increments):**
+1. Move the 4 `*_traj` fixpoints into `MakeCore` (declare types in
+   `CoreSig`); replace the local `Fixpoint` in `MakeInfraGet`/`MakeInfraAlloc`/
+   `MakeInfraFree`/`MakeInfraSave` with `Definition X_traj := Core.X_traj.`.
+2. Move the 5 `step_*_eval` lemmas into `MakeCore` (declare in `CoreSig`);
+   replace the local copies in `MakeInfraGet`/`MakeInfraBridge` (IA/IF
+   versions)/`MakeInfraSave`/`MakeInfra` with `Definition X := Core.X.`.
+3. Move the 5 bridges into `MakeCore` as `joint_wiring_get`/`_alloc`/
+   `_free1`/`_free2`/`_save`, restated over `cu_sig` (`iter step n s` →
+   `cu_sig s n`; the `IA.t`/`IF.t`/`IS.t` spellings → the local `t`); declare
+   in `CoreSig`. Delete the 5 old bridge lemmas + the `Infra.v` re-exports
+   (`alloc_bridge` :390, `free1_bridge` :400) + the `InfraBridge.v` internal
+   use (:335); migrate all call sites (`Inf.*`/`IB.*`/`ISP.IB.*`/local) to
+   the connector names.
 **Tests:** none — the build is the gate (no `Admitted` placeholders during
-migration; each moved bridge's consumers are rewritten in the same commit).
+migration; each increment builds green before the next).
 **Docs:** rocqdoc on the joint wiring laws: the protocol × part trajectory
 over the composite trace, and their relation to the S29a part-only wiring
 laws.
-**Spec:** `dune build` green; 0 admits; `grep` confirms 0 definitions of
-`get_bridge`/`alloc_bridge`/`free1_bridge`/`free2_bridge`/`save_bridge`;
-the 5 joint wiring laws check with unchanged statements modulo `cu_sig`.
+**Spec:** `dune build` green; 0 admits; `grep -E 'Lemma .*_bridge'
+src/Arch/*.v` returns nothing; the 5 joint wiring laws check with unchanged
+statements modulo `cu_sig`; all `*_traj`/`step_*_eval` call sites unchanged
+(transparent re-alias).
 
 ## S29c: Delete the 3 direct-drive bridges (subsumed by the S29a wiring laws)
 
