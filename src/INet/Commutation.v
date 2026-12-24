@@ -13262,6 +13262,74 @@ Section Commutation.
         simpl in Hres. rewrite Hfe in Hres. simpl in Hres. discriminate Hres.
   Qed.
 
+  (* [r1res] terminal reversal: if [p] is [r1]-wire-bound with partner [s]
+     whose combined resolution is [e], and the [r1]-only resolution of [p]
+     terminates at [j], then the combined resolution from [j] walks back
+     along the [r1] chain (by [far_endpoint] symmetry and
+     [wire_partner_sym]) and reaches the same [e]. The [r2]-wire-bound
+     hypothesis on [j] excludes the hand-off terminal, whose freshened
+     endpoint is bound to neither [c] nor [d]. This is the commonality
+     step: applied to [p] = the [r1] partner of [f] and [s] = [f], it
+     gives a combined resolution of [r1_jump f] to the [f]-terminal. *)
+  Local Lemma comb_resolve_of_r1res (n : nat) (p s e j : port_ref) (B : nat)
+    (Hwp : wire_partner_of A Ar a b r1 p = Some s)
+    (Hcomb : comb_resolve B s = Some e)
+    (Hres : resolve_wire_endpoint_ho A Ar N a b r1 n p = Some j)
+    (Hcross : is_wire_bound_pos A Ar c d r2 j = true) :
+    exists B', comb_resolve B' j = Some e.
+  Proof.
+    revert p s B Hwp Hcomb Hres.
+    induction n as [|n' IH]; intros p s B Hwp Hcomb Hres.
+    - simpl in Hres. discriminate Hres.
+    - destruct (far_endpoint A N p) as [q|] eqn:Hfe.
+      unfold resolve_wire_endpoint_ho in Hres. simpl in Hres. rewrite Hfe in Hres. simpl in Hres.
+      destruct (is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b q) eqn:Hb.
+      { destruct (wire_partner_of A Ar a b r1 q) as [p'|] eqn:Hwpq.
+        { assert (Hfeq : far_endpoint A N q = Some p). { exact (far_endpoint_sym A Ar N Hwf p q Hfe). }
+          assert (Hpb : is_wire_bound_pos A Ar a b r1 p = true). { exact (wire_partner_Some_is_wire_bound A Ar a b r1 p s Hwp). }
+          assert (Hcomb_q : comb_resolve (S B) q = Some e).
+          { simpl. rewrite Hfeq. simpl. rewrite Hpb. simpl. rewrite Hwp. exact Hcomb. }
+          change (resolve_wire_endpoint_ho A Ar N a b r1 n' p' = Some j) in Hres.
+          apply (IH p' q (S B)).
+          { exact (wire_partner_sym A Ar a b r1 Hab Hc1 q p' Hwpq). }
+          { exact Hcomb_q. }
+          { exact Hres. } }
+        { destruct (bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b q) as [i|] eqn:Hbp; simpl in Hres.
+          { destruct (conn_of_bound A (ru_conn r1) i) as [cc|] eqn:Hcc; simpl in Hres.
+            { destruct (handoff_port A cc) as [pr|] eqn:Hho; simpl in Hres.
+              { injection Hres as Hj. subst j.
+                exfalso.
+                assert (Hbd : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d (freshen_pr A N pr) = true).
+                { exact (wire_bound_implies_bound A Ar c d r2 (freshen_pr A N pr) Hcross). }
+                destruct (r2bound_cd_port (freshen_pr A N pr) Hbd) as [Hfst|Hfst]; simpl in Hfst; unfold freshen_pr in Hfst; simpl in Hfst.
+                - pose proof (agent_id_le_max_agent_id A N c Hc). unfold fresh_id in Hfst. lia.
+                - pose proof (agent_id_le_max_agent_id A N d Hd). unfold fresh_id in Hfst. lia. }
+              { discriminate Hres. } }
+            { discriminate Hres. } }
+          { discriminate Hres. } } }
+      { injection Hres as Hj. subst j.
+        assert (Hfeq : far_endpoint A N q = Some p). { exact (far_endpoint_sym A Ar N Hwf p q Hfe). }
+        assert (Hpb : is_wire_bound_pos A Ar a b r1 p = true). { exact (wire_partner_Some_is_wire_bound A Ar a b r1 p s Hwp). }
+        exists (S B). simpl. rewrite Hfeq. simpl. rewrite Hpb. simpl. rewrite Hwp. exact Hcomb. }
+      unfold resolve_wire_endpoint_ho in Hres. simpl in Hres. rewrite Hfe in Hres. simpl in Hres. discriminate Hres.
+  Qed.
+
+  (* Commonality of the combined terminal, in [r1_jump] form: if [f]
+     combined-resolves to [e] and [j = r1_jump f] is [r2]-wire-bound,
+     then [j] combined-resolves to the same [e]. This is
+     [comb_resolve_of_r1res] applied at the [r1] partner of [f]. *)
+  Local Lemma comb_commonality_r1_jump (f e j : port_ref) (B : nat)
+    (Hres : comb_resolve B f = Some e)
+    (Hjump : r1_jump f = Some j)
+    (Hcross : is_wire_bound_pos A Ar c d r2 j = true) :
+    exists B', comb_resolve B' j = Some e.
+  Proof.
+    unfold r1_jump in Hjump. destruct (wire_partner_of A Ar a b r1 f) as [f'|] eqn:Hwp; simpl in Hjump.
+    { unfold r1res in Hjump.
+      exact (comb_resolve_of_r1res sc_bb1 f' f e j B (wire_partner_sym A Ar a b r1 Hab Hc1 f f' Hwp) Hres Hjump Hcross). }
+    { discriminate Hjump. }
+  Qed.
+
   (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
      The wire-link commutation block. The intended decomposition (see the
      PROOF PLAN comment above and tasks/detailed_plan.md) splits [wl1p] into a
