@@ -13182,6 +13182,90 @@ Section Commutation.
       { exact Hq_eq. }
   Qed.
 
+  Local Lemma comb_resolve_r1res_to_partner (f' q esc : port_ref)
+    (Hq_wb : is_wire_bound_pos A Ar c d r2 q = true)
+    (Hwp : wire_partner_of A Ar c d r2 q = Some esc)
+    (Hr : r1res f' = Some q)
+    (B : nat) (e : port_ref) (HB : comb_resolve B esc = Some e) :
+    exists B', comb_resolve B' f' = Some e.
+  Proof.
+    unfold r1res, sc_bb1 in Hr.
+    destruct (resolve_ho_gives_t_chain A Ar N a b r1 Hc1 (Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1))) f' q Hr)
+      as [tl [bterm [Htc [Hlast Hfe_or]]]].
+    assert (Hq_bound_r2 : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d q = true).
+    { exact (wire_bound_implies_bound A Ar c d r2 q Hq_wb). }
+    assert (Hq_not_r1bound : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b q = false).
+    { destruct q as [x p].
+      destruct (r2bound_cd_port (x, p) Hq_bound_r2) as [Hx|Hx]; simpl in *.
+      - unfold is_bound_port, bound_pos_of.
+        assert (Hxa : Nat.eqb x a = false). { apply (proj2 (Nat.eqb_neq x a)). rewrite Hx. apply not_eq_sym. exact (proj1 Hdisj). }
+        assert (Hxb : Nat.eqb x b = false). { apply (proj2 (Nat.eqb_neq x b)). rewrite Hx. apply not_eq_sym. exact (proj1 (proj2 (proj2 Hdisj))). }
+        rewrite Hxa, Hxb. reflexivity.
+      - unfold is_bound_port, bound_pos_of.
+        assert (Hxa : Nat.eqb x a = false). { apply (proj2 (Nat.eqb_neq x a)). rewrite Hx. apply not_eq_sym. exact (proj1 (proj2 Hdisj)). }
+        assert (Hxb : Nat.eqb x b = false). { apply (proj2 (Nat.eqb_neq x b)). rewrite Hx. apply not_eq_sym. exact (proj2 (proj2 (proj2 Hdisj))). }
+        rewrite Hxa, Hxb. reflexivity. }
+    destruct Hfe_or as [Hfe_plain|Hfe_ho].
+    - assert (Hstep : t_step A Ar N a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) bterm = None).
+      { unfold t_step. rewrite (proj1 Hfe_plain). rewrite Hq_not_r1bound. reflexivity. }
+      exists (B + length (f' :: tl)).
+      rewrite (comb_resolve_r1chain_step B f' (f' :: tl) bterm q esc Htc Hlast Hstep (proj1 Hfe_plain) Hq_wb Hwp).
+      exact HB.
+    - destruct Hfe_ho as [fh [i [cc [ph Hbody]]]].
+      destruct Hbody as [Hfe_fh Hrest].
+      destruct Hrest as [Hib_fh Hrest].
+      destruct Hrest as [Hwp_fh Hrest].
+      destruct Hrest as [Hbp_fh Hrest].
+      destruct Hrest as [Hcc_fh Hrest].
+      destruct Hrest as [Hcin_fh Hrest].
+      destruct Hrest as [Hho_fh Hq_eq].
+      exfalso.
+      assert (Hq_fresh : q = freshen_pr A N ph). { exact Hq_eq. }
+      rewrite Hq_fresh in Hq_bound_r2.
+      unfold freshen_pr in Hq_bound_r2. simpl in Hq_bound_r2.
+      destruct (r2bound_cd_port (fresh_id A N (fst ph), snd ph) Hq_bound_r2) as [Hq|Hq]; simpl in *.
+      + unfold fresh_id in Hq. simpl in Hq.
+        pose proof (agent_id_le_max_agent_id A N c Hc). lia.
+      + unfold fresh_id in Hq. simpl in Hq.
+        pose proof (agent_id_le_max_agent_id A N d Hd). lia.
+  Qed.
+
+  (* [r1res] segment ending at a [c d]-non-wire-bound [q]: either the
+     [r1] chain stops plainly at [q] (and the combined walk from [f']
+     stops at [q] too), or it ends in a hand-off, freshening [q] in [N]. *)
+  Local Lemma comb_resolve_r1res_stop_or_fresh (f' q : port_ref)
+    (Hq_r2 : is_wire_bound_pos A Ar c d r2 q = false)
+    (Hr : r1res f' = Some q) :
+    (exists B, comb_resolve B f' = Some q) \/ is_fresh_handoff_target A Ar N r1 q.
+  Proof.
+    unfold r1res, sc_bb1 in Hr.
+    destruct (resolve_ho_gives_t_chain A Ar N a b r1 Hc1 (Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1))) f' q Hr)
+      as [tl [bterm [Htc [Hlast Hfe_or]]]].
+    destruct Hfe_or as [Hfe_plain|Hfe_ho].
+    - left. exists (length (f' :: tl)).
+      apply (comb_resolve_r1chain_stop 0 f' (f' :: tl) bterm q Htc Hlast).
+      + unfold t_step. rewrite (proj1 Hfe_plain). rewrite (proj2 Hfe_plain). reflexivity.
+      + exact (proj1 Hfe_plain).
+      + assert (Hb : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b q = false).
+        { exact (proj2 Hfe_plain). }
+        unfold is_wire_bound_pos.
+        destruct (bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b q) eqn:Eb.
+        * unfold is_bound_port in Hb. rewrite Eb in Hb. discriminate Hb.
+        * reflexivity.
+      + exact Hq_r2.
+    - right. destruct Hfe_ho as [fh [i [cc [ph Hbody]]]].
+      destruct Hbody as [Hfe_fh Hrest].
+      destruct Hrest as [Hib_fh Hrest].
+      destruct Hrest as [Hwp_fh Hrest].
+      destruct Hrest as [Hbp_fh Hrest].
+      destruct Hrest as [Hcc_fh Hrest].
+      destruct Hrest as [Hcin_fh Hrest].
+      destruct Hrest as [Hho_fh Hq_eq].
+      unfold is_fresh_handoff_target. exists ph. split.
+      { exists cc. split. { exact Hcin_fh. } { exact Hho_fh. } }
+      { exact Hq_eq. }
+  Qed.
+
   (* HO converse of [sc_wl_char], in trichotomy form. From an
      [sc_N2]-level hand-off resolution, either the combined walk from
      [p] resolves (the case [comb_filter_r1_term] consumes), or [t]
