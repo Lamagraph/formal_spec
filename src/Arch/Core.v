@@ -44,6 +44,8 @@ Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import ComputeUnitProto.
+Require Import Rtl.
+Require Import Ltl.
 Open Scope nat_scope.
 Open Scope bool_scope.
 
@@ -227,6 +229,97 @@ Module Type CoreSig
         Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
         Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false
     end.
+
+  (**************************************************************************)
+  (** ** The [reg_en]-gated part waveforms (issue #92 S29a) *)
+
+  (** [cu_sig s] is the **trace** of the unit's [step] starting from [s]: at
+      cycle [k] it is the state reached from [s] after [k] cycles
+      ([Ltl.trace_of_step t step s]). This is the waveform the per-part
+      [Rtl.reg_en]-gated part signals are wired against. *)
+  Definition cu_sig (s : t) : Rtl.sig t := Ltl.trace_of_step t step s.
+
+  (** [en_stor s] is the **enable waveform** for the storage part: [true] at
+      cycle [k] exactly when the [Ctrl.cu_drive] at [cu_sig s k] drives the
+      storage (the [CtlGet] / [CtlSave] arms of [Ctrl.cu_drive]). The other
+      parts' enables are analogous ([en_alloc] / [en_load] / [en_red] /
+      [en_proc]). *)
+  Definition en_stor (s : t) : Rtl.sig bool :=
+    fun k =>
+      match Ctrl.cu_ctl (cu_sig s k), Ctrl.cu_proto (cu_sig s k) with
+      | CtlGet, (Ctrl.PLGet _) => true
+      | CtlSave, (Ctrl.PLSave _) => true
+      | _, _ => false
+      end.
+  Definition en_alloc (s : t) : Rtl.sig bool :=
+    fun k =>
+      match Ctrl.cu_ctl (cu_sig s k), Ctrl.cu_proto (cu_sig s k) with
+      | CtlAlloc, (Ctrl.PLAlloc _) => true
+      | CtlFree1, (Ctrl.PLFree _) => true
+      | CtlFree2, (Ctrl.PLFree _) => true
+      | _, _ => false
+      end.
+  Definition en_load (s : t) : Rtl.sig bool :=
+    fun k =>
+      match Ctrl.cu_ctl (cu_sig s k), Ctrl.cu_proto (cu_sig s k) with
+      | CtlPrepare, Ctrl.PLNone => true
+      | _, _ => false
+      end.
+  Definition en_red (s : t) : Rtl.sig bool :=
+    fun k =>
+      match Ctrl.cu_ctl (cu_sig s k), Ctrl.cu_proto (cu_sig s k) with
+      | CtlReduce, Ctrl.PLNone => true
+      | _, _ => false
+      end.
+  Definition en_proc (s : t) : Rtl.sig bool :=
+    fun k =>
+      match Ctrl.cu_ctl (cu_sig s k), Ctrl.cu_proto (cu_sig s k) with
+      | CtlApply, Ctrl.PLNone => true
+      | _, _ => false
+      end.
+
+  (** [stor_cand s k] is the **candidate** storage value at cycle [k]: the
+      storage projection of the driven state ([Ctrl.cu_drive (cu_sig s k)]).
+      The other parts' candidates are analogous. *)
+  Definition stor_cand (s : t) : Rtl.sig Stor.t :=
+    fun k => Ctrl.cu_stor (Ctrl.cu_drive (cu_sig s k)).
+  Definition alloc_cand (s : t) : Rtl.sig Alloc.t :=
+    fun k => Ctrl.cu_alloc (Ctrl.cu_drive (cu_sig s k)).
+  Definition load_cand (s : t) : Rtl.sig Loader.state :=
+    fun k => Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)).
+  Definition red_cand (s : t) : Rtl.sig Reducer.state :=
+    fun k => Ctrl.cu_red (Ctrl.cu_drive (cu_sig s k)).
+  Definition proc_cand (s : t) : Rtl.sig Processor.state :=
+    fun k => Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s k)).
+
+  (** [stor_sig s] is the **gated storage waveform**: a [Rtl.reg_en] register
+      initialized to the storage at [s], enabled by [en_stor s], and loaded
+      with [stor_cand s] when enabled. The other parts' gated waveforms are
+      analogous. *)
+  Definition stor_sig (s : t) : Rtl.sig Stor.t :=
+    Rtl.reg_en (Ctrl.cu_stor s) (en_stor s) (stor_cand s).
+  Definition alloc_sig (s : t) : Rtl.sig Alloc.t :=
+    Rtl.reg_en (Ctrl.cu_alloc s) (en_alloc s) (alloc_cand s).
+  Definition load_sig (s : t) : Rtl.sig Loader.state :=
+    Rtl.reg_en (Ctrl.cu_load s) (en_load s) (load_cand s).
+  Definition red_sig (s : t) : Rtl.sig Reducer.state :=
+    Rtl.reg_en (Ctrl.cu_red s) (en_red s) (red_cand s).
+  Definition proc_sig (s : t) : Rtl.sig Processor.state :=
+    Rtl.reg_en (Ctrl.cu_proc s) (en_proc s) (proc_cand s).
+
+  (** [wiring_stor] is the **wiring law** for the storage part: the storage
+      projection of the trace equals the gated storage waveform, at every
+      cycle. The other parts' wiring laws are analogous. *)
+  Parameter wiring_stor : forall (s : t) (k : nat),
+    Ctrl.cu_stor (cu_sig s k) = stor_sig s k.
+  Parameter wiring_alloc : forall (s : t) (k : nat),
+    Ctrl.cu_alloc (cu_sig s k) = alloc_sig s k.
+  Parameter wiring_load : forall (s : t) (k : nat),
+    Ctrl.cu_load (cu_sig s k) = load_sig s k.
+  Parameter wiring_red : forall (s : t) (k : nat),
+    Ctrl.cu_red (cu_sig s k) = red_sig s k.
+  Parameter wiring_proc : forall (s : t) (k : nat),
+    Ctrl.cu_proc (cu_sig s k) = proc_sig s k.
 End CoreSig.
 
  Module MakeCore
@@ -498,4 +591,317 @@ End CoreSig.
           Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
           Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false
       end.
+  (**************************************************************************)
+  (** ** The [reg_en]-gated part waveforms (issue #92 S29a) *)
+
+  (** [cu_sig s] is the **trace** of the unit's [step] starting from [s]: at
+      cycle [k] it is the state reached from [s] after [k] cycles. *)
+  Definition cu_sig (s : t) : Rtl.sig t := Ltl.trace_of_step t step s.
+
+  (**************************************************************************)
+  (** ** Helper lemmas for the wiring laws *)
+
+  (** [cu_drive_ctl]: the controller phase is unchanged by [Ctrl.cu_drive]
+      (every [cu_drive] arm rebuilds the state with the same [cu_ctl]). *)
+  Lemma cu_drive_ctl (st : t) : Ctrl.cu_ctl (Ctrl.cu_drive st) = Ctrl.cu_ctl st.
+  Proof.
+    unfold Ctrl.cu_drive.
+    destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
+      repeat (rewrite let_pair_eq); simpl; rewrite <- Hph; reflexivity.
+  Qed.
+
+  (** [cu_step_stor]: the storage projection of [step st] equals the storage
+      projection of [Ctrl.cu_drive st] (every [cu_step] branch carries the
+      storage from the driven state). The other parts are analogous. *)
+  Lemma cu_step_stor (st : t) :
+    Ctrl.cu_stor (step st) = Ctrl.cu_stor (Ctrl.cu_drive st).
+  Proof.
+    unfold step, Ctrl.cu_step.
+    destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
+      repeat (match goal with
+             | |- context [if ?c then _ else _] => destruct c
+             end);
+      simpl; reflexivity.
+  Qed.
+
+  Lemma cu_step_alloc (st : t) :
+    Ctrl.cu_alloc (step st) = Ctrl.cu_alloc (Ctrl.cu_drive st).
+  Proof.
+    unfold step, Ctrl.cu_step.
+    destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
+      repeat (match goal with
+             | |- context [if ?c then _ else _] => destruct c
+             end);
+      simpl; reflexivity.
+  Qed.
+
+  Lemma cu_step_load (st : t) :
+    Ctrl.cu_load (step st) = Ctrl.cu_load (Ctrl.cu_drive st).
+  Proof.
+    unfold step, Ctrl.cu_step.
+    destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
+      repeat (match goal with
+             | |- context [if ?c then _ else _] => destruct c
+             end);
+      simpl; reflexivity.
+  Qed.
+
+  Lemma cu_step_red (st : t) :
+    Ctrl.cu_red (step st) = Ctrl.cu_red (Ctrl.cu_drive st).
+  Proof.
+    unfold step, Ctrl.cu_step.
+    destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
+      repeat (match goal with
+             | |- context [if ?c then _ else _] => destruct c
+             end);
+      simpl; reflexivity.
+  Qed.
+
+  Lemma cu_step_proc (st : t) :
+    Ctrl.cu_proc (step st) = Ctrl.cu_proc (Ctrl.cu_drive st).
+  Proof.
+    unfold step, Ctrl.cu_step.
+    destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
+      repeat (match goal with
+             | |- context [if ?c then _ else _] => destruct c
+             end);
+      simpl; reflexivity.
+  Qed.
+
+  (**************************************************************************)
+  (** ** The enable waveforms *)
+
+  Definition en_stor (s : t) : Rtl.sig bool :=
+    fun k =>
+      match Ctrl.cu_ctl (cu_sig s k), Ctrl.cu_proto (cu_sig s k) with
+      | CtlGet, (Ctrl.PLGet _) => true
+      | CtlSave, (Ctrl.PLSave _) => true
+      | _, _ => false
+      end.
+  Definition en_alloc (s : t) : Rtl.sig bool :=
+    fun k =>
+      match Ctrl.cu_ctl (cu_sig s k), Ctrl.cu_proto (cu_sig s k) with
+      | CtlAlloc, (Ctrl.PLAlloc _) => true
+      | CtlFree1, (Ctrl.PLFree _) => true
+      | CtlFree2, (Ctrl.PLFree _) => true
+      | _, _ => false
+      end.
+  Definition en_load (s : t) : Rtl.sig bool :=
+    fun k =>
+      match Ctrl.cu_ctl (cu_sig s k), Ctrl.cu_proto (cu_sig s k) with
+      | CtlPrepare, Ctrl.PLNone => true
+      | _, _ => false
+      end.
+  Definition en_red (s : t) : Rtl.sig bool :=
+    fun k =>
+      match Ctrl.cu_ctl (cu_sig s k), Ctrl.cu_proto (cu_sig s k) with
+      | CtlReduce, Ctrl.PLNone => true
+      | _, _ => false
+      end.
+  Definition en_proc (s : t) : Rtl.sig bool :=
+    fun k =>
+      match Ctrl.cu_ctl (cu_sig s k), Ctrl.cu_proto (cu_sig s k) with
+      | CtlApply, Ctrl.PLNone => true
+      | _, _ => false
+      end.
+
+  (**************************************************************************)
+  (** ** The candidate waveforms *)
+
+  Definition stor_cand (s : t) : Rtl.sig Stor.t :=
+    fun k => Ctrl.cu_stor (Ctrl.cu_drive (cu_sig s k)).
+  Definition alloc_cand (s : t) : Rtl.sig Alloc.t :=
+    fun k => Ctrl.cu_alloc (Ctrl.cu_drive (cu_sig s k)).
+  Definition load_cand (s : t) : Rtl.sig Loader.state :=
+    fun k => Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)).
+  Definition red_cand (s : t) : Rtl.sig Reducer.state :=
+    fun k => Ctrl.cu_red (Ctrl.cu_drive (cu_sig s k)).
+  Definition proc_cand (s : t) : Rtl.sig Processor.state :=
+    fun k => Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s k)).
+
+  (**************************************************************************)
+  (** ** The gated waveforms *)
+
+  Definition stor_sig (s : t) : Rtl.sig Stor.t :=
+    Rtl.reg_en (Ctrl.cu_stor s) (en_stor s) (stor_cand s).
+  Definition alloc_sig (s : t) : Rtl.sig Alloc.t :=
+    Rtl.reg_en (Ctrl.cu_alloc s) (en_alloc s) (alloc_cand s).
+  Definition load_sig (s : t) : Rtl.sig Loader.state :=
+    Rtl.reg_en (Ctrl.cu_load s) (en_load s) (load_cand s).
+  Definition red_sig (s : t) : Rtl.sig Reducer.state :=
+    Rtl.reg_en (Ctrl.cu_red s) (en_red s) (red_cand s).
+  Definition proc_sig (s : t) : Rtl.sig Processor.state :=
+    Rtl.reg_en (Ctrl.cu_proc s) (en_proc s) (proc_cand s).
+
+  (**************************************************************************)
+  (** ** The relational lemmas (hrel) *)
+
+  (** [hrel_stor]: the storage projection of the driven state at cycle [k]
+      equals the candidate when the storage is enabled, else the storage at
+      cycle [k] (the non-driving arms carry the storage unchanged). The other
+      parts are analogous. *)
+  Lemma hrel_stor (s : t) (k : nat) :
+    Ctrl.cu_stor (Ctrl.cu_drive (iter step k s)) =
+      if en_stor s k then stor_cand s k else Ctrl.cu_stor (iter step k s).
+  Proof.
+    set (st := iter step k s).
+    unfold en_stor, stor_cand.
+    change (Ctrl.cu_stor (Ctrl.cu_drive st) =
+            if (match Ctrl.cu_ctl st, Ctrl.cu_proto st with
+               | CtlGet, (Ctrl.PLGet _) => true
+               | CtlSave, (Ctrl.PLSave _) => true
+               | _, _ => false end)
+            then Ctrl.cu_stor (Ctrl.cu_drive st) else Ctrl.cu_stor st).
+    destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
+      simpl; unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
+      repeat (rewrite let_pair_eq); simpl; reflexivity.
+  Qed.
+
+  Lemma hrel_alloc (s : t) (k : nat) :
+    Ctrl.cu_alloc (Ctrl.cu_drive (iter step k s)) =
+      if en_alloc s k then alloc_cand s k else Ctrl.cu_alloc (iter step k s).
+  Proof.
+    set (st := iter step k s).
+    unfold en_alloc, alloc_cand.
+    change (Ctrl.cu_alloc (Ctrl.cu_drive st) =
+            if (match Ctrl.cu_ctl st, Ctrl.cu_proto st with
+               | CtlAlloc, (Ctrl.PLAlloc _) => true
+               | CtlFree1, (Ctrl.PLFree _) => true
+               | CtlFree2, (Ctrl.PLFree _) => true
+               | _, _ => false end)
+            then Ctrl.cu_alloc (Ctrl.cu_drive st) else Ctrl.cu_alloc st).
+    destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
+      simpl; unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
+      repeat (rewrite let_pair_eq); simpl; reflexivity.
+  Qed.
+
+  Lemma hrel_load (s : t) (k : nat) :
+    Ctrl.cu_load (Ctrl.cu_drive (iter step k s)) =
+      if en_load s k then load_cand s k else Ctrl.cu_load (iter step k s).
+  Proof.
+    set (st := iter step k s).
+    unfold en_load, load_cand.
+    change (Ctrl.cu_load (Ctrl.cu_drive st) =
+            if (match Ctrl.cu_ctl st, Ctrl.cu_proto st with
+               | CtlPrepare, Ctrl.PLNone => true
+               | _, _ => false end)
+            then Ctrl.cu_load (Ctrl.cu_drive st) else Ctrl.cu_load st).
+    destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
+      simpl; unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
+      repeat (rewrite let_pair_eq); simpl; reflexivity.
+  Qed.
+
+  Lemma hrel_red (s : t) (k : nat) :
+    Ctrl.cu_red (Ctrl.cu_drive (iter step k s)) =
+      if en_red s k then red_cand s k else Ctrl.cu_red (iter step k s).
+  Proof.
+    set (st := iter step k s).
+    unfold en_red, red_cand.
+    change (Ctrl.cu_red (Ctrl.cu_drive st) =
+            if (match Ctrl.cu_ctl st, Ctrl.cu_proto st with
+               | CtlReduce, Ctrl.PLNone => true
+               | _, _ => false end)
+            then Ctrl.cu_red (Ctrl.cu_drive st) else Ctrl.cu_red st).
+    destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
+      simpl; unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
+      repeat (rewrite let_pair_eq); simpl; reflexivity.
+  Qed.
+
+  Lemma hrel_proc (s : t) (k : nat) :
+    Ctrl.cu_proc (Ctrl.cu_drive (iter step k s)) =
+      if en_proc s k then proc_cand s k else Ctrl.cu_proc (iter step k s).
+  Proof.
+    set (st := iter step k s).
+    unfold en_proc, proc_cand.
+    change (Ctrl.cu_proc (Ctrl.cu_drive st) =
+            if (match Ctrl.cu_ctl st, Ctrl.cu_proto st with
+               | CtlApply, Ctrl.PLNone => true
+               | _, _ => false end)
+            then Ctrl.cu_proc (Ctrl.cu_drive st) else Ctrl.cu_proc st).
+    destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
+      simpl; unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
+      repeat (rewrite let_pair_eq); simpl; reflexivity.
+  Qed.
+
+  (**************************************************************************)
+  (** ** The generic wiring lemma *)
+
+  (** [wiring_generic]: the generic [reg_en] wiring law — the projection of
+      the [iter] trace equals the [reg_en] register, given the per-step
+      projection law ([Hpf]) and the relational law ([Hrel]). *)
+  Lemma wiring_generic (A : Type) (p : t -> A) (s : t)
+      (en : nat -> bool) (cand : nat -> A)
+      (Hpf : forall st, p (step st) = p (Ctrl.cu_drive st))
+      (Hrel : forall k, p (Ctrl.cu_drive (iter step k s)) =
+                     if en k then cand k else p (iter step k s)) :
+    forall k, p (iter step k s) = Rtl.reg_en (p s) en cand k.
+  Proof.
+    intros k. induction k as [|k IH].
+    - symmetry. apply Rtl.reg_en_0.
+    - rewrite Rtl.reg_en_spec.
+      rewrite <- IH.
+      rewrite (Util.iter_S _ step k s).
+      rewrite (Util.iter_comm _ step k s).
+      rewrite (Hpf (iter step k s)).
+      exact (Hrel k).
+  Qed.
+
+  (**************************************************************************)
+  (** ** The wiring laws *)
+
+  Lemma wiring_stor : forall (s : t) (k : nat),
+    Ctrl.cu_stor (cu_sig s k) = stor_sig s k.
+  Proof.
+    intros s k.
+    unfold cu_sig, stor_sig.
+    change (Ctrl.cu_stor (iter step k s) =
+            Rtl.reg_en (Ctrl.cu_stor s) (en_stor s) (stor_cand s) k).
+    apply (wiring_generic _ (fun st => Ctrl.cu_stor st) s (en_stor s) (stor_cand s));
+      [intros; apply cu_step_stor | intros; apply hrel_stor].
+  Qed.
+
+  Lemma wiring_alloc : forall (s : t) (k : nat),
+    Ctrl.cu_alloc (cu_sig s k) = alloc_sig s k.
+  Proof.
+    intros s k.
+    unfold cu_sig, alloc_sig.
+    change (Ctrl.cu_alloc (iter step k s) =
+            Rtl.reg_en (Ctrl.cu_alloc s) (en_alloc s) (alloc_cand s) k).
+    apply (wiring_generic _ (fun st => Ctrl.cu_alloc st) s (en_alloc s) (alloc_cand s));
+      [intros; apply cu_step_alloc | intros; apply hrel_alloc].
+  Qed.
+
+  Lemma wiring_load : forall (s : t) (k : nat),
+    Ctrl.cu_load (cu_sig s k) = load_sig s k.
+  Proof.
+    intros s k.
+    unfold cu_sig, load_sig.
+    change (Ctrl.cu_load (iter step k s) =
+            Rtl.reg_en (Ctrl.cu_load s) (en_load s) (load_cand s) k).
+    apply (wiring_generic _ (fun st => Ctrl.cu_load st) s (en_load s) (load_cand s));
+      [intros; apply cu_step_load | intros; apply hrel_load].
+  Qed.
+
+  Lemma wiring_red : forall (s : t) (k : nat),
+    Ctrl.cu_red (cu_sig s k) = red_sig s k.
+  Proof.
+    intros s k.
+    unfold cu_sig, red_sig.
+    change (Ctrl.cu_red (iter step k s) =
+            Rtl.reg_en (Ctrl.cu_red s) (en_red s) (red_cand s) k).
+    apply (wiring_generic _ (fun st => Ctrl.cu_red st) s (en_red s) (red_cand s));
+      [intros; apply cu_step_red | intros; apply hrel_red].
+  Qed.
+
+  Lemma wiring_proc : forall (s : t) (k : nat),
+    Ctrl.cu_proc (cu_sig s k) = proc_sig s k.
+  Proof.
+    intros s k.
+    unfold cu_sig, proc_sig.
+    change (Ctrl.cu_proc (iter step k s) =
+            Rtl.reg_en (Ctrl.cu_proc s) (en_proc s) (proc_cand s) k).
+    apply (wiring_generic _ (fun st => Ctrl.cu_proc st) s (en_proc s) (proc_cand s));
+      [intros; apply cu_step_proc | intros; apply hrel_proc].
+  Qed.
+
   End MakeCore.
