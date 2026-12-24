@@ -121,9 +121,12 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Lists.List.
 Require Import ClockDomain.
 Require Import Util.
+Require Import Rtl.
+Require Import Ltl.
 
 Open Scope nat_scope.
 
@@ -312,6 +315,52 @@ Module Type MemSig (clk : ClockCfg) (cfg : MemCfg).
   Parameter progress_write : forall (s : t) (a : nat) (d : cfg.D) (rin : option nat),
     exists n, n <= cfg.write_lat /\
       write_out (iter (fun s' => step s' rin (Some (a, d))) n s) rin (Some (a, d)) = true.
+
+  (**************************************************************************)
+  (** ** The [sig] waveform and the folded progress laws (issue #92, S27) *)
+
+  (** [sig_state rin win s] is the **state waveform** of the memory from
+      start state [s] with the port inputs [rin] / [win] **held**: the
+      [Rtl.sig] trajectory of the input-specialized step driven by the
+      constant [tt] input (a named instance of [unfold], A2/A3). *)
+  Definition sig_state (rin : option nat) (win : option (nat * cfg.D))
+      (s : t) : Rtl.sig t :=
+    unfold s (fun st _ => step st rin win) (sig_const tt).
+
+  (** The waveform is the held-input [iter] trajectory. *)
+  Lemma sig_state_iter : forall (rin : option nat) (win : option (nat * cfg.D))
+      (s : t) (k : nat),
+    sig_state rin win s k = iter (fun s' => step s' rin win) k s.
+  Proof. intros rin win s k. unfold sig_state. apply sig_iter. Qed.
+
+  (** **progress_read_sig.** The **folded** form of [progress_read]:
+      from cycle 0 with a read request presented, a word is returned
+      within [cfg.read_lat] on the [sig_state] waveform, stated as a
+      [LeadsTo] so the [Ltl]/[LtlTac] layer fires on it. Derived from
+      [progress_read] via [sig_state_iter]. *)
+  Lemma progress_read_sig : forall (s : t) (a : nat) (win : option (nat * cfg.D)),
+    LeadsTo cfg.read_lat
+      (fun k => k = 0)
+      (fun k => read_out (sig_state (Some a) win s k) (Some a) win <> None).
+  Proof.
+    intros s a win. unfold LeadsTo. intros k Hk0. subst k.
+    destruct (progress_read s a win) as [n [Hn Hout]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+  Qed.
+
+  (** **progress_write_sig.** The **folded** form of [progress_write]:
+      from cycle 0 with a write request presented, the ack appears
+      within [cfg.write_lat] on the [sig_state] waveform. Derived from
+      [progress_write] via [sig_state_iter]. *)
+  Lemma progress_write_sig : forall (s : t) (a : nat) (d : cfg.D) (rin : option nat),
+    LeadsTo cfg.write_lat
+      (fun k => k = 0)
+      (fun k => write_out (sig_state rin (Some (a, d)) s k) rin (Some (a, d)) = true).
+  Proof.
+    intros s a d rin. unfold LeadsTo. intros k Hk0. subst k.
+    destruct (progress_write s a d rin) as [n [Hn Hout]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+  Qed.
 
   (**************************************************************************)
   (** ** The RYW law — the core invariant (DECIDE-M9) *)

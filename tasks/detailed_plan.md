@@ -599,7 +599,7 @@ window).
 **Tests:** none.
 **Spec:** `dune build` green; 0 admits; no unfolded `save_progress` remains.
 
-## S27: Sig/clock conversion — `MemSig`
+## S27: Sig/clock conversion — `MemSig` [done]
 
 **Code:** As S22, for `MemSig`: waveform over `t` + folded `LeadsTo` law for
 the memory port. **Hard constraint preserved:** `Mem` stays an abstract
