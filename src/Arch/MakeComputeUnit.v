@@ -73,6 +73,7 @@ Require Import CUFree1.
 Require Import CUFree2.
 Require Import CUSave.
 Require Import CUHelpers.
+Require Import CUGlobal.
 
 Open Scope nat_scope.
 Open Scope bool_scope.
@@ -127,6 +128,7 @@ Open Scope bool_scope.
    Module Free2 := CUFree2.MakeFree2 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
    Module Save := CUSave.MakeSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
    Module Helpers := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
+   Module Global := MakeCUGlobal clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
 
 
    (** Local aliases for the core type/predicate names. The generic iteration
@@ -647,5 +649,16 @@ Open Scope bool_scope.
     - (* CtlSave *)
       exact (unit_progress_CtlSave s Hwc Hctl).
   Qed.
+
+  (**************************************************************************)
+  (** ** [unit_progress_sig] (the folded [LeadsTo] form, S30) *)
+
+  (** [unit_progress_sig] is the **folded [LeadsTo] form** of [unit_progress]:
+      the [Ltl.LeadsTo] re-expression over the composite trace [sig_state],
+      proved by the [LeadsTo_trans] chain in [CUGlobal] (the nine per-phase
+      [link_*] lemmas). It is logically equivalent to [unit_progress] (which
+      stays intact above); the folded form is the one the [Ltl]/[LtlTac] layer
+      fires on. Re-exported here so it is accessible at the top level. *)
+  Definition unit_progress_sig (s : Inf.t) := Global.unit_progress_sig s.
 
 End MakeComputeUnit.
