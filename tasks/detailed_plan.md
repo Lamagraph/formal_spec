@@ -610,7 +610,7 @@ folded law feeds the S23/S24 seam conversions.
 **Spec:** `dune build` green; 0 admits; `grep` confirms no new `Mem`
 instantiation in the compute-unit layer.
 
-## S28: Wire in `RhsShape` (separate behavioral change)
+## S28: Wire in `RhsShape` (separate behavioral change) [deferred]
 
 **Code:** Thread `RhsShapeSig` (abstract signature only — no concrete instance
 in this tree, consistent with every other part) through
