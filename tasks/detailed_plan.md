@@ -24,14 +24,38 @@ CLaSH-idiomatic abstraction and composition (the CLaSH analysis,
 Cross-links: #76 (A7b RhsShape wiring — resumes on top of this; the shared `A`
 is by construction after Phase 1), #83 (LTL utilization — Phase 4).
 
-## Phases
+## Phases (status aligned 2026-12-24)
 
-- **Phase 1 (S1–S5): shared context module (Option C).** Hoist `A`/`P` into a
-  `ComputeUnitContext`; parameterize `LoaderParams`/`ReducerParams`/
-  `ProcessorParams` by it; eliminate `RhsShapeParams`.
-- **Phase 2 (S6): single composition point.** *(sketch — detail before exec)*
-- **Phase 3 (S7+): file splitting.** *(sketch — detail before exec)*
-- **Phase 4 (S?): LTL utilization — remove `LtlCu.v`.** *(sketch — detail before exec)*
+- **Phase 1 (S1–S5) [done]:** shared `ComputeUnitContext` (Option C); `A`/`P`
+  shared by construction; `RhsShapeParams` eliminated.
+- **Phase 2 (S6–S9) [done]:** `LtlCu.v` removed (#83 non-goal), dedup of
+  `iter_*` helpers, stale header/composition map fixed.
+- **Phase 3 (S10–S20) [done]:** `Infra.v` split into 11 sub-functors + thin
+  composition/re-export; `MakeComputeUnit.v` split into 9 per-phase `CU*`
+  functors + thin composition; dead concrete `MakeRhsShape` removed.
+- **Phase 4 (S21–S27, S31–S32) [done]:** `Rtl` gated-trajectory foundations;
+  folded `LeadsTo` `progress_sig` + `Rtl.sig` state waveforms in all part/seam
+  signatures; `ChannelSig` interface (Option 1) + shared `ChannelPhase` +
+  width-parameterized cost model + all four channel instances; `clk` ripple.
+- **Phase 5 (S29a–S29d, S30) [active]:** `reg_en`-gated single connector +
+  definitional part trajectories + bridge deletion; additive global
+  `unit_progress_sig` via `LeadsTo_trans`.
+
+**Decisions locked (see #92 comments):**
+- **Option 1 for channels** (`8022943827`): `ChannelSig` is an **interface only**
+  over the generalized `Proto*` shape; no generic `MakeChannel`; `MakeProtocol`
+  is dead code. Width is a CU-signature-level parameter (`ChannelWidth`)
+  enabling per-instance communication-cost estimation (`transfer_cycles`).
+- **S33 descoped** (`8023502502`): Infra call sites stay on the unfolded uniform
+  `pprogress` core; folded `progress_sig` feeds S30. See Design Notes.
+- **S28 / A7b transferred to #76** (`8023923217`, `8024499984`,
+  `8024503705`): RhsShape wiring is #76's A7b, resumed on top of #92.
+- **S29 = full `reg_en` rewrite + delete all bridges; S30 = additive
+  `unit_progress_sig` via `LeadsTo_trans`** (user decisions, 2026-12-24).
+
+**Next-step order:** finish S29a–S29d and S30 on this branch → code review →
+quality gate → merge #92 to `dev` → resume #76 A7b on top (do not apply the
+stale pre-rebase stash).
 
 ---
 
@@ -559,73 +583,57 @@ combinator over existing `Ltl` lemmas, never a re-proof:
 **Spec:** `dune build` green; 0 admits; each tactic is a combinator over
 `Ltl`/`LtlTac` lemmas only (no duplicated `iter` bookkeeping).
 
-## S23: Sig/clock conversion — `LoaderSig` + `MemoryReaderSig` (seam) [done]
+## S23: Sig/clock conversion — `LoaderSig` + `MemoryReaderSig` (seam) [done] `993262c`
 
-**Code:** As S22, for `MemoryReaderSig` (add the `clk : ClockCfg` param first —
-ripple through `LoaderSig`'s `rd` param and all instantiations) and
-`LoaderSig` (`state`/`init`/`step`/`out`/`cycle_bound`/`progress` →
-waveform + folded `LeadsTo` law). No concrete implementation exists in-tree,
-so no implementation proofs to update.
-**Tests:** none.
-**Spec:** `dune build` green; 0 admits; all instantiations of
-`MemoryReaderSig`/`LoaderSig` updated for the new `clk` param; no unfolded
-`get_progress` remains.
+**Code:** `MemoryReaderSig` gained `clk : ClockCfg` (rippled through
+`LoaderSig` and all instantiations); `sig_state` + `progress_sig` added to
+both signatures; derived fields restated in `MakeReaderSeam.Rd`.
+**Tests:** none — the build is the gate.
+**Docs:** rocqdoc on the waveform and folded law.
+**Spec:** `dune build` green; 0 admits; all instantiations updated for `clk`.
+*Note:* per S33 descope, Infra call sites remain on the unfolded `progress`
+core; `progress_sig` feeds S30.
 
-## S24: Sig/clock conversion — `ReductionResultProcessorSig` + `MemoryWriterSig` (seam) [done]
+## S24: Sig/clock conversion — `ReductionResultProcessorSig` + `MemoryWriterSig` (seam) [done] `7b75a0b`
 
-**Code:** As S22, for `MemoryWriterSig` (add `clk : ClockCfg` param; ripple
-through `ReductionResultProcessorSig`) and
-`ReductionResultProcessorSig` (`state`/`init`/`step`/`done`/`cycle_bound`/
-`progress` → waveform + folded `LeadsTo` law).
-**Tests:** none.
-**Spec:** `dune build` green; 0 admits; no unfolded `apply_to_free1` remains.
+**Code:** `MemoryWriterSig` gained `clk : ClockCfg` (rippled through
+`ReductionResultProcessorSig` and all call sites); `sig_state` +
+`progress_sig` added to both; derived fields restated in `MakeWriterSeam.Wr`.
+**Tests:** none — the build is the gate.
+**Docs:** rocqdoc on the waveform and folded law.
+**Spec:** `dune build` green; 0 admits. Infra call sites remain on the
+unfolded core (S33 descope).
 
-## S25: Sig/clock conversion — `AllocatorSig` [done]
+## S25: Sig/clock conversion — `AllocatorSig` [done] `191e100`
 
-**Code:** As S22, for `AllocatorSig`: waveform over `t` from `init` + folded
-`LeadsTo` laws for the alloc/free responder behaviour (`alloc_out`/`free_out`
-completion within `cycle_bound`). Read `Allocator.v` first to pick the exact
-request/response predicates (the folded law's `φ`/`ψ` must match what
-`InfraProgress`/`InfraAlloc`/`InfraFree` currently prove via `pprogress`).
-**Tests:** none.
-**Spec:** `dune build` green; 0 admits; no unfolded `*_progress` remains in
-`InfraProgress`.
+**Code:** `sig_state ar fr s` + folded `progress_alloc_sig` /
+`progress_free_sig` (`LeadsTo (cycle_bound s ar fr)`), derived from the
+`progress_alloc` / `progress_free` parameters via `sig_state_iter`.
+**Tests:** none — the build is the gate.
+**Docs:** rocqdoc on the held-input waveform and both folded laws.
+**Spec:** `dune build` green; 0 admits; `AllocatorSig` already had `clk`.
 
-## S26: Sig/clock conversion — `ActivePairsStorageSig` [done]
+## S26: Sig/clock conversion — `ActivePairsStorageSig` [done] `4b9ceb2`
 
-**Code:** As S22, for `ActivePairsStorageSig` (`state`/`init`/`step`/`out`/
-`cycle_bound`/`progress` → waveform + folded `LeadsTo` law for the save
-window).
-**Tests:** none.
-**Spec:** `dune build` green; 0 admits; no unfolded `save_progress` remains.
+**Code:** `sig_state gr sr s` + folded `progress_get_sig` /
+`progress_save_sig` (`LeadsTo (cycle_bound s gr sr)`), derived from
+`progress_get` / `progress_save` via `sig_state_iter`.
+**Tests:** none — the build is the gate.
+**Docs:** rocqdoc on the held-input waveform and both folded laws.
+**Spec:** `dune build` green; 0 admits.
 
-## S27: Sig/clock conversion — `MemSig` [done]
+## S27: Sig/clock conversion — `MemSig` [done] `0c88deb`
 
-**Code:** As S22, for `MemSig`: waveform over `t` + folded `LeadsTo` law for
-the memory port. **Hard constraint preserved:** `Mem` stays an abstract
-`MemSig` param everywhere; no compute-unit ↔ `Mem` dependency is introduced.
-**Phase-law replacement:** none — `Mem` has no phase lemma of its own; its
-folded law feeds the S23/S24 seam conversions.
-**Tests:** none.
+**Code:** `sig_state rin win s` + folded `progress_read_sig` /
+`progress_write_sig` (`LeadsTo cfg.read_lat` / `LeadsTo cfg.write_lat`).
+**Hard constraint preserved:** `Mem` stays an abstract `MemSig` param
+everywhere; no compute-unit ↔ `Mem` dependency is introduced.
+**Tests:** none — the build is the gate.
+**Docs:** rocqdoc on the held-input waveform and both folded laws.
 **Spec:** `dune build` green; 0 admits; `grep` confirms no new `Mem`
 instantiation in the compute-unit layer.
 
-## S28: Wire in `RhsShape` (separate behavioral change) [deferred]
-
-**Code:** Thread `RhsShapeSig` (abstract signature only — no concrete instance
-in this tree, consistent with every other part) through
-`ComputeUnitContext`/`MakeInfra`/`MakeComputeUnit` (and the `CU*` functors)
-so the alloc protocol's size derivation reads `RhsShapeSig.out` (LHS → RHS
-sizes) instead of the direct `AgentSize` oracle. This is the A7b wiring
-(issue #76), re-derived on the post-Organization arch (the pre-refactor stash
-is stale); `MakeRhsShape` was removed as dead code (see #76 comment). Update `InfraAlloc`/`InfraProgress`/`CUAlloc` size-1
-arguments (`pa_aux_sizes_one`, `alloc_size = 1`) to the `RhsShape` lookup.
-**Tests:** none (no concrete instance in-tree to test against; the
-`RhsMapLaws` guardrails are discharged by downstream implementations).
-**Spec:** **behavioral change** — flagged in the commit message; `dune build`
-green; 0 admits; `AgentSize` oracle no longer consulted for alloc sizes.
-
-## S31: `ChannelSig` + shared phase + cost model [done]
+## S31: `ChannelSig` + shared phase + cost model [done] `f26fc10`, `48500e2`
 
 **Code:** New file `src/Arch/ChannelSig.v`:
 - `ChannelPhase` — the single shared phase inductive (all four `Proto*`
@@ -653,7 +661,7 @@ green; 0 admits; `AgentSize` oracle no longer consulted for alloc sizes.
 (`MakeProtocol` is dead code, never instantiated — Option 1 decision,
 #92 comment 8022943827).
 
-## S32: Instantiate all four channels as `ChannelSig`
+## S32: Instantiate all four channels as `ChannelSig` [done] `f733fa8`
 
 **Code:** In `ComputeUnitProto.v`, for each of Get/Alloc/Save/Free:
 - a `ChannelWidth` bundle module (own `width` + `size` per channel);
@@ -671,54 +679,140 @@ green; 0 admits; `AgentSize` oracle no longer consulted for alloc sizes.
 `progress_sig`; `Proto*` unfolded `pprogress`/`pcorrect` retained as the
 body sources.
 
-## S33: Migrate Infra call sites to the folded channel laws
+## S29a: `reg_en`-gated part waveforms in the connector
 
-**Code:** Re-prove the phase laws in `InfraGet`/`InfraProgress`/
-`InfraStayProg` from the channels' `progress_sig` via the S22b domain
-tactics (`ltl_enable`/`ltl_sticky`/`ltl_first`); delete the per-channel
-bridges whose call sites are replaced by the definitional `sig_state`
-trajectories (remaining bridges stay until S29).
+**Code:** In `Core.v` (extending `CoreSig`/`MakeCore`, or a new
+`src/Arch/Connector.v` included by `Core.v`), define:
+- `cu_sig (s : t) : Rtl.sig t := Ltl.trace_of_step step s`
+  (`step := Ctrl.cu_step`, `Core.v:285`; `Ltl.trace_of_step`, `Ltl.v:88`);
+- the per-part enable waveforms `en_stor`/`en_alloc`/`en_load`/`en_red`/
+  `en_proc : Rtl.sig bool` from `Ctrl.cu_ctl` and the `cu_proto` validity
+  window (mirroring `cu_drive`, `ComputeUnitProto.v:3570`);
+- the per-part **gated waveforms** (`stor_sig`, `alloc_sig`, `load_sig`,
+  `red_sig`, `proc_sig`) as `Rtl.reg_en` (`Rtl.v:170`) over the held-input
+  `Rtl.unfold` trajectories of the corresponding part `step`;
+- the five wiring laws
+  `cu_stor (cu_sig s k) = stor_sig s k`, … (and the `cu_proto` /
+  phase-projection counterparts), proved once by induction on `k` using
+  `Rtl.reg_en_spec` (`Rtl.v:250`), `Rtl.unfold_step` (`Rtl.v:187`), and
+  computation of `cu_step` (`ComputeUnitProto.v:3628`). Reuse S21's
+  `reg_en_take`/`reg_en_hold`/`reg_en_all_true` (`Rtl.v:289–305`).
 **Tests:** none — the build is the gate.
-**Spec:** `dune build` green; 0 admits; no `*_bridge` for a migrated
-channel remains; folded laws proved via `ltl_*` tactics.
+**Docs:** rocqdoc on the single wiring point: enable derivation, data-flow
+edges, and why part trajectories are `reg_en`-gated by construction.
+**Spec:** `dune build` green; 0 admits; **all existing `*_bridge` lemmas and
+their call sites stay untouched** in this increment (S29b/S29c migrate them);
+the five wiring laws are the only reusable bridge-free equalities.
 
-## S29: The connector — single wiring point, controller + protocols kept
+## S29b: Migrate the 5 channel bridges onto the `reg_en` waveforms
 
-**Code:** Rework `Core.v`/`ComputeUnitProto.v` (the connector) into the single
-documented composition point: instantiate the 4 `MakeChannel` channels
-(S32–S35) + phase → `reg_en` enables for each part, outputs → completion
-inputs, data-flow edges (loader → prepare → alloc → reduce → apply → free →
-save). Controller FSM + protocol FSMs **stay here** as `MakeChannel`
-instances (decision 2 — no extraction). The remaining bridges
-(`prepare_bridge`/`reduce_bridge`/`apply_bridge`) are replaced by the
-connector's wiring (trajectories by construction via `reg_en` gating, S21);
-`inv_preservation` survives, re-expressed as an `Always` law over the
-composite trace.
-**Tests:** none — the build is the gate (every deleted bridge's call sites
-must be replaced by the definitional equality, not by a new proof).
-**Spec:** `dune build` green; 0 admits; `grep` confirms no `*_bridge` lemmas
-remain; connector readable top-to-bottom (one wiring section).
+**Code:** Replace `get_bridge` (`InfraGet.v:153`), `alloc_bridge`
+(`InfraBridge.v:212`), `free1_bridge` (:591), `free2_bridge` (:719),
+`save_bridge` (:824) and their `Infra.v` re-exports (:390, :400) at all call
+sites by the S29a wiring law + `ChannelBody.sig_state_iter` /
+`Progress.sig_state_iter` (`ChannelSig.v`). Delete the 5 bridge lemmas.
+**Tests:** none — the build is the gate (no `Admitted` placeholders during
+migration; each deleted bridge's consumer is rewritten in the same commit).
+**Docs:** rocqdoc on the migrated phase lemmas noting the `reg_en` source.
+**Spec:** `dune build` green; 0 admits; `grep` confirms 0 definitions of
+`get_bridge`/`alloc_bridge`/`free1_bridge`/`free2_bridge`/`save_bridge`;
+channel phase progress proofs unchanged in statement.
 
-## S30: Global law via `LeadsTo_trans` (acceptance criterion)
+## S29c: Migrate the 3 direct-drive bridges and delete all `*_bridge`
 
-**Code:** In `MakeComputeUnit.v` (or a new `CUGLOBAL.v`), state the global law
-in folded form:
-`LeadsTo (global_cycle_bound s) (fun k => phase k = CtlGet)
-  (fun k => phase k = CtlIdle)`
-over the composite trace, and prove it as a `LeadsTo_trans` chain over the
-local folded laws (channel `progress_sig` from S31–S35, part `progress_sig`
-from S22–S27, connector enables from S29) — each link discharged by
-`ltl_leadsto`/`ltl_balways`/`ltl_beven` and the S22b domain tactics. Retire
-the unfolded `unit_progress` assembly as the primary form (keep it only if it
-remains the source of the local laws' bounds).
+**Code:** Replace `prepare_bridge_aux`/`prepare_bridge`
+(`InfraBridge.v:943,1032`), `reduce_bridge_aux`/`reduce_bridge`
+(:1083,1168), `apply_bridge_aux`/`apply_bridge` (:1219,1305) and the
+`Infra.v` re-export (:473) at all call sites by the S29a `load_sig`/
+`red_sig`/`proc_sig` wiring law + the part signatures'
+`sig_state_iter`. Delete those 6 bridge lemmas. Verify no `*_bridge`
+lemma remains anywhere in `src/Arch/*.v` (~50 call sites migrated across
+`Infra*`/`CU*`; bridge factoring #88 is thereby superseded).
 **Tests:** none — the build is the gate.
-**Spec:** acceptance criterion from the phase header: global law in folded
-temporal form, proved by `LeadsTo_trans` over local laws with `LtlTac` firing;
-`dune build` green; 0 admits; `rocqchk` + `dune build @doc` clean.
+**Docs:** rocqdoc on the connector's definitional trajectory section.
+**Spec:** `dune build` green; 0 admits; `grep -E 'Lemma .*_bridge' src/Arch/*.v`
+returns nothing; no consumer statement changed.
+
+## S29d: Connector as the single documented wiring point + folded invariant
+
+**Code:** Finalize `Core.v`/`ComputeUnitProto.v` as the single composition
+point: controller FSM + 4 protocol handshake FSMs (PG/PA/PS/PF) stay here
+(decision 2), the 4 `ChannelSig` instances (S32) and the S29a `reg_en`
+enables/data-flow edges are presented in one top-to-bottom wiring section;
+add `inv_preservation_sig` — the `Ltl.Always` corollary of the surviving
+`inv_preservation` over `cu_sig` (`Ltl.v:100`, `Always_BAlways` :190).
+**Tests:** none — the build is the gate.
+**Docs:** rocqdoc header / wiring map in `Core.v` and `ComputeUnitProto.v`;
+check `docs/design.md` alignment per the `documentation` skill.
+**Spec:** `dune build` green; 0 admits; connector readable top-to-bottom;
+no `*_bridge` lemma remains; `inv_preservation_sig` checks.
+
+## S30: Additive global law `unit_progress_sig` via `LeadsTo_trans`
+
+**Code:** New file `src/Arch/CUGlobal.v` (functor over the
+`MakeComputeUnit` parameters) or an additive section in `MakeComputeUnit.v`:
+- `sig_state (s : Inf.t) : Rtl.sig Inf.t := Ltl.trace_of_step Inf.step s`
+  (equivalently `Rtl.unfold s Inf.step (Rtl.sig_const tt)`; `Rtl.sig_iter`,
+  `Rtl.v:281`);
+- state the folded global law over the composite trace:
+  `LeadsTo (Inf.Core.global_cycle_bound s) (fun k => k = 0 /\ Inf.Core.well_configured s /\ Inf.Core.has_reducible_pair s) (fun k => Inf.Core.completed_reduction s (sig_state s k))`
+  (`Ltl.LeadsTo`, `Ltl.v:129`; `completed_reduction`, `Core.v:311`);
+- prove it as a `Ltl.LeadsTo_trans` chain (`Ltl.v:271`) over the local folded
+  `LeadsTo` laws: channel `progress_sig` (`ChannelBody`/`MakeChannelSig`),
+  part `progress_sig` (`Reducer`, `Loader`, `MemoryReader`, `Processor`,
+  `MemoryWriter`, `Allocator`, `ActivePairsStorage`, `Mem`), gated by the
+  S29a `reg_en` enables; discharge each link with
+  `ltl_leadsto`/`ltl_balways`/`ltl_beven` (`LtlTac.v:232–298`) and the S22b
+  domain tactics `ltl_enable`/`ltl_sticky`/`ltl_first` (:425–457); sum link
+  bounds ≤ `global_cycle_bound s` by `lia`. Where a phase link's folded law
+  lacks a conjunct needed by the composite step, derive that single link
+  from the existing `unit_progress_Ctl*` lemma via `unfold LeadsTo; sig_iter`
+  (one line) so the chain remains `LeadsTo_trans`-composed.
+- **`unit_progress` (`MakeComputeUnit.v:617`) is kept unchanged** (additive
+  delivery, per user decision 2026-12-24); no native unfolded proof is retired.
+**Tests:** none — the build is the gate.
+**Docs:** rocqdoc on `unit_progress_sig` stating its relation to
+`unit_progress` and the `LeadsTo_trans` chain.
+**Spec:** acceptance criterion — global law in folded temporal form proved
+by `LeadsTo_trans` over local folded laws with `LtlTac`/`ltl_*` firing;
+`dune build` green; 0 admits in `src/Arch`; `rocqchk` clean;
+`dune build @doc` clean.
 
 ---
 
-## Design Notes (S18 Blocked — 2026-12-23)
+## Design Notes (transfers / descopes / decisions — 2026-12-24)
+
+### S28 / A7b transferred to #76
+
+**User decision (2026-12-24):** "Move S28 to #76; finish #92 first (Recommended)".
+S28 (RhsShape wiring, #92 comment `8023923217`) is **not** an active #92
+subtask: it is #76's A7b, to be resumed on top of the post-#92 arch
+(#76 comment `8024503705`). The pre-rebase A7b stash (`stash@{0}`) is stale
+and must be re-derived, not applied. This removes the `[deferred]` blocker
+from #92 so the task can proceed to review/merge once S29a–S29d and S30 land.
+
+### S33 descoped (2026-12-24, #92 comment `8023502502`)
+
+**User guidance (verbatim from the standing record):**
+"S33 descoped (2026-12-24): Infra call sites stay on the uniform unfolded
+pprogress core (ChannelBody). progress_sig deliberately carries only
+phase=Done within cycle_bound; the machine-side proofs (InfraGet.get_progress
+et al.) need the trajectory-connection conjunct (snd (PQ (c-1)) = iter ...)
+and first-Done pinning, which live only in the unfolded core. Re-proving them
+from progress_sig would duplicate the irreducible manual core. Folded
+progress_sig is consumed by S30 (LeadsTo_trans global law). Bridges stay
+until S29."
+
+### S29 / S30 scope decisions (2026-12-24)
+
+**User decisions:**
+- "Full reg_en rewrite + delete all bridges" — S29 is **not** descoped to a
+  documentation-only connector; the 9 `*_bridge` lemmas are deleted and their
+  ~50 call sites migrated onto `reg_en`-gated part waveforms (S29a–S29d).
+- "Additive unit_progress_sig via LeadsTo_trans (Recommended)" — S30 adds
+  the folded global law and leaves the native `unit_progress` proof intact.
+
+### S18 Blocked — historical (2026-12-23)
 
 **Blocked Subtask:** S18 (rewrite `Infra.v` as a thin composition + re-export
 aliases). `MakeComputeUnit.v` does **not** compile unchanged under the
