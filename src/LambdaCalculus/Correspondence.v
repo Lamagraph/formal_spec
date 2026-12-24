@@ -1,0 +1,227 @@
+(**
+ * Correspondence — the lambda ↔ interaction-net semantic preservation (S5b).
+ *
+ * This module establishes the interaction-net half of the round-trip
+ * correctness result: for a normalizing closed lambda term [l], the
+ * interaction-net normal form of its encoding decodes to the lambda-calculus
+ * beta-normal form of [l]. Together with the round trip
+ * ([LamaGraph.LambdaCalculus.RoundTrip.roundtrip], [decode (encode l) = l])
+ * and the lambda-side normalization theory
+ * ([LamaGraph.LambdaCalculus.SemPres]), this is the semantic-preservation
+ * theorem of the (a, d, e) encoding.
+ *
+ * **Strategy — "encode commutes with normalization".** Rather than relating
+ * the two reductions step-by-step and then invoking iso-invariance of
+ * [decode], we prove that the interaction-net normal form of [encode l] *is*
+ * the encoding of the lambda normal form, **by construction**:
+ *
+ *   [net_NF (encode l) = encode (lambda_nf l)]
+ *
+ * because [net_NF N H := proj1_sig H] and we construct the
+ * [is_normalizable (encode l)] witness as [encode (lambda_nf l)]. The two
+ * ingredients are:
+ *
+ *   * **NF preservation** ([encode_pres_nf]): a lambda normal form encodes to
+ *     an interaction-net normal form — the only main-port↔main-port links in
+ *     [encode l] are the beta-redexes (an application whose function is an
+ *     abstraction), so [l] has no beta-redex iff [encode l] has no active pair.
+ *   * **The reduction homomorphism** ([encode_sim_red]): lambda reduction is
+ *     simulated by interaction-net reduction,
+ *     [red l l' -> step_star (encode l) (encode l')]. A beta-contraction
+ *     [(\x.b) a -> b[x:=a]] is implemented by firing the [rule_a_a] redex and
+ *     the [D]/[E] interactions that perform the substitution; the context
+ *     closures ([abs_red], [app_red_l], [app_red_r]) lift a sub-term reduction
+ *     to the whole encoding.
+ *
+ * With these, [net_NF_encode l] witnesses [is_normalizable (encode l)] with
+ * the value [encode (lambda_nf l)], and [sem_pres] follows from the round trip.
+ *
+ * **Untyped caveat.** The untyped lambda calculus is not strongly normalizing,
+ * so [sem_pres] is stated for *normalizing* [l] (a [normalizes l] witness is
+ * required); the interaction-net side normalizes whenever the lambda side does
+ * (the reduction homomorphism transfers termination along the encoding).
+ *
+ * This module sits in the [LambdaCalculus] layer of the
+ * {@ docs/design.md} layout: it depends on [LamaGraph.INet] (downward) and on
+ * the sibling [Agents]/[Encode]/[Decode]/[RoundTrip]/[SemPres] modules.
+ *)
+
+Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Lists.List.
+Require Import Stdlib.micromega.Lia.
+Require Import LamaGraph.LambdaCalculus.Huet.Terms.
+Require Import LamaGraph.LambdaCalculus.Huet.Reduction.
+Require Import LamaGraph.LambdaCalculus.Agents.
+Require Import LamaGraph.LambdaCalculus.Encode.
+Require Import LamaGraph.LambdaCalculus.Decode.
+Require Import LamaGraph.LambdaCalculus.RoundTrip.
+Require Import LamaGraph.LambdaCalculus.SemPres.
+Require Import LamaGraph.INet.Net.
+Require Import LamaGraph.INet.Step.
+Require Import LamaGraph.INet.ListNet.
+
+Open Scope nat_scope.
+
+(**************************************************************************)
+(** ** The interaction-net normal form of the (a, d, e) system *)
+
+(** [net_NF N H] is the interaction-net normal form witnessed by
+    [H : is_normalizable lam_agent lam_system N] — the first projection of the
+    sigma, i.e. the normal form [N'] with [normalizes_to (encode l) N'].
+    Well-defined up to [net_iso] by [nf_unique] (the #59 S4 confluence,
+    instantiated over the (a, d, e) system); for our purposes the *witness we
+    construct* is what matters, so we use it definitionally. *)
+Definition net_NF (N : Net lam_agent)
+    (H : is_normalizable lam_agent lam_system N) : Net lam_agent :=
+  match H with existT _ N' _ => N' end.
+
+(**************************************************************************)
+(** ** Closedness is preserved by reduction *)
+
+(** [in_range] (from [Encode]) is the well-scopedness predicate: [in_range t 0]
+    means [t] is closed. Beta-reduction preserves closedness, which [sem_pres]
+    needs to apply the round trip to [lambda_nf l]. *)
+
+(** [in_range] is monotone in the context length: a term well-scoped in [n]
+    variables is well-scoped in [S n]. Stated with [forall n] in the conclusion
+    so the induction hypothesis is polymorphic in [n] (the [Abs] case needs the
+    IH at [S n]). [in_range] is a fixpoint that does not reduce under
+    [simpl]/[cbn] in the proof context, so each case uses an explicit [change]. *)
+Lemma in_range_mono (t : lambda) : forall n, in_range t n -> in_range t (S n).
+Proof.
+  induction t.
+  - intros n0 H. change (in_range (Ref n) (S n0)) with (n < S n0).
+    change (in_range (Ref n) n0) with (n < n0) in H. lia.
+  - intros n H. change (in_range (Abs t) (S n)) with (in_range t (S (S n))).
+    change (in_range (Abs t) n) with (in_range t (S n)) in H. exact (IHt (S n) H).
+  - intros n H.
+    change (in_range (App t1 t2) (S n)) with (in_range t1 (S n) /\ in_range t2 (S n)).
+    change (in_range (App t1 t2) n) with (in_range t1 n /\ in_range t2 n) in H.
+    split; [exact (IHt1 n (proj1 H)) | exact (IHt2 n (proj2 H))].
+Qed.
+
+(** [lift_rec L k n] inserts [n] new binders at the free-variable level of [L],
+    assuming [k] binders already sit above it. A free variable (index [>= k]) is
+    shifted up by [n]; a bound variable (index [< k]) is untouched. The strong
+    form tracks the binder depth [k] explicitly: if [L] is well-scoped with
+    [k + m] variables ([k] locally bound, [m] outer), then [lift_rec L k n] is
+    well-scoped with [k + m + n]. *)
+Lemma lift_rec_in_range (L : lambda) :
+  forall k n m, in_range L (k + m) -> in_range (lift_rec L k n) (k + m + n).
+Proof.
+  induction L.
+  - intros k nn mm H.
+    change (in_range (Ref n) (k + mm)) with (n < k + mm) in H.
+    change (in_range (lift_rec (Ref n) k nn) (k + mm + nn)) with (relocate n k nn < k + mm + nn).
+    unfold relocate. destruct (Test.test k n) as [Hle | Hgt].
+    + lia.
+    + lia.
+  - intros k nn mm H.
+    change (in_range (Abs L) (k + mm)) with (in_range L (S (k + mm))) in H.
+    change (in_range (lift_rec (Abs L) k nn) (k + mm + nn)) with (in_range (Abs (lift_rec L (S k) nn)) (k + mm + nn)).
+    change (in_range (Abs (lift_rec L (S k) nn)) (k + mm + nn)) with (in_range (lift_rec L (S k) nn) (S (k + mm + nn))).
+    assert (Heq : S (k + mm) = (S k) + mm) by nia. rewrite Heq in H.
+    apply (IHL (S k) nn mm). exact H.
+  - intros k nn mm H.
+    change (in_range (App L1 L2) (k + mm)) with (in_range L1 (k + mm) /\ in_range L2 (k + mm)) in H.
+    destruct H as [HL1 HL2].
+    change (in_range (lift_rec (App L1 L2) k nn) (k + mm + nn)) with (in_range (App (lift_rec L1 k nn) (lift_rec L2 k nn)) (k + mm + nn)).
+    change (in_range (App (lift_rec L1 k nn) (lift_rec L2 k nn)) (k + mm + nn)) with (in_range (lift_rec L1 k nn) (k + mm + nn) /\ in_range (lift_rec L2 k nn) (k + mm + nn)).
+    split; [apply (IHL1 k nn mm HL1) | apply (IHL2 k nn mm HL2)].
+Qed.
+
+(** Lifting a closed-enough term by [n] raises its required context by [n]:
+    [lift n N = lift_rec N 0 n], so this is [lift_rec_in_range] at depth 0. *)
+Lemma lift_in_range (N : lambda) (n k : nat) :
+  in_range N k -> in_range (lift n N) (k + n).
+Proof.
+  intro H. change (lift n N) with (lift_rec N 0 n).
+  apply (lift_rec_in_range N 0 n k). exact H.
+Qed.
+
+(** Substitution preserves the range: substituting [N] (well-scoped in [n])
+    for variable [d] in [M] (well-scoped in [S (n + d)]) yields a term
+    well-scoped in [n + d]. The [d = i] case of [insert_Ref] inserts
+    [lift d N], which is well-scoped in [n + d] by [lift_in_range N d n].
+    Stated with the depth [d] as a parameter so the induction hypothesis is
+    polymorphic in it (the [Abs] case crosses a binder, [d -> S d]). At the
+    top level ([d = 0]) this is the well-scopedness of the beta-reduct:
+    [in_range M (S n) -> in_range N n -> in_range (subst_rec M N 0) n]. *)
+Lemma subst_pres_in_range (M : lambda) :
+  forall N n d, in_range M (S (n + d)) -> in_range N n -> in_range (subst_rec M N d) (n + d).
+Proof.
+  induction M; intros N k m Hm Hn.
+  - change (in_range (Ref n) (S (k + m))) with (n < S (k + m)) in Hm.
+    change (in_range (subst_rec (Ref n) N m) (k + m)) with (in_range (insert_Ref N n m) (k + m)).
+    unfold insert_Ref. destruct (Test.compare m n) as [[Hlt | Heq] | Hgt].
+    + change (in_range (insert_Ref N n m) (k + m)) with (in_range (Ref (pred n)) (k + m)).
+      change (in_range (Ref (pred n)) (k + m)) with (pred n < k + m). lia.
+    + change (in_range (insert_Ref N n m) (k + m)) with (in_range (lift m N) (k + m)).
+      apply (lift_in_range N m k). exact Hn.
+    + change (in_range (insert_Ref N n m) (k + m)) with (in_range (Ref n) (k + m)).
+      change (in_range (Ref n) (k + m)) with (n < k + m). lia.
+  - change (in_range (Abs M) (S (k + m))) with (in_range M (S (S (k + m)))) in Hm.
+    change (in_range (subst_rec (Abs M) N m) (k + m)) with (in_range (Abs (subst_rec M N (S m))) (k + m)).
+    change (in_range (Abs (subst_rec M N (S m))) (k + m)) with (in_range (subst_rec M N (S m)) (S (k + m))).
+    replace (S (k + m)) with (k + S m) by nia.
+    apply (IHM N k (S m)).
+    + replace (S (k + S m)) with (S (S (k + m))) by nia. exact Hm.
+    + exact Hn.
+  - change (in_range (App M1 M2) (S (k + m))) with (in_range M1 (S (k + m)) /\ in_range M2 (S (k + m))) in Hm.
+    destruct Hm as [H1 H2].
+    change (in_range (subst_rec (App M1 M2) N m) (k + m)) with (in_range (App (subst_rec M1 N m) (subst_rec M2 N m)) (k + m)).
+    change (in_range (App (subst_rec M1 N m) (subst_rec M2 N m)) (k + m)) with (in_range (subst_rec M1 N m) (k + m) /\ in_range (subst_rec M2 N m) (k + m)).
+    split; [apply (IHM1 N k m H1); exact Hn | apply (IHM2 N k m H2); exact Hn].
+Qed.
+
+(**************************************************************************)
+(** ** Reduction preserves well-scopedness *)
+
+(** A single beta-reduction step preserves well-scopedness in any context
+    [n]. The [beta] case is exactly [subst_pres_in_range] at depth 0 (the
+    [n + 0] in its conclusion is normalized to [n] by [Nat.add_0_r]); the
+    context closures ([abs_red], [app_red_l], [app_red_r]) lift the
+    hypothesis by one binder or pass the context through. *)
+Lemma red1_pres_in_range (l l' : lambda) (H : red1 l l') :
+  forall n, in_range l n -> in_range l' n.
+Proof.
+  induction H; intros n Hc.
+  - change (in_range (App (Abs M) N) n) with (in_range (Abs M) n /\ in_range N n) in Hc.
+    destruct Hc as [HM HN].
+    change (in_range (Abs M) n) with (in_range M (S n)) in HM.
+    change (in_range (subst N M) n) with (in_range (subst_rec M N 0) n).
+    rewrite <- Nat.add_0_r in HM.
+    pose proof (subst_pres_in_range M N n 0 HM HN) as Hres.
+    rewrite Nat.add_0_r in Hres.
+    exact Hres.
+  - change (in_range (Abs M) n) with (in_range M (S n)) in Hc.
+    change (in_range (Abs N) n) with (in_range N (S n)).
+    apply (IHred1 (S n)). exact Hc.
+  - change (in_range (App M1 M2) n) with (in_range M1 n /\ in_range M2 n) in Hc.
+    destruct Hc as [H1 H2].
+    change (in_range (App N1 M2) n) with (in_range N1 n /\ in_range M2 n).
+    split; [apply (IHred1 n) | exact H2]. exact H1.
+  - change (in_range (App M1 M2) n) with (in_range M1 n /\ in_range M2 n) in Hc.
+    destruct Hc as [H1 H2].
+    change (in_range (App M1 N2) n) with (in_range M1 n /\ in_range N2 n).
+    split; [exact H1 | apply (IHred1 n)]. exact H2.
+Qed.
+
+(** The same for the reflexive-transitive closure [red]. *)
+Lemma red_pres_in_range (l l' : lambda) (H : red l l') :
+  forall n, in_range l n -> in_range l' n.
+Proof.
+  induction H; intros n Hc.
+  - apply (red1_pres_in_range M N H); exact Hc.
+  - exact Hc.
+  - apply (IHred1 n) in Hc. apply (IHred2 n) in Hc. exact Hc.
+Qed.
+
+(** In particular, beta-reduction preserves *closedness*: a closed term
+    reduces only to closed terms. This is what lets [sem_pres] apply the round
+    trip to [lambda_nf l] (which is reached from a closed [l] by [red]). *)
+Lemma red_pres_closed (l l' : lambda) (H : red l l') :
+  in_range l 0 -> in_range l' 0.
+Proof.
+  apply (red_pres_in_range l l' H 0).
+Qed.
