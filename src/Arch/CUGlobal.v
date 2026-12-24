@@ -367,7 +367,58 @@ Module MakeCUGlobal
            exact Hload_eq.
   Qed.
   Lemma link_prepare_alloc (s : Inf.t) : Ltl.LeadsTo (gcb_Loader s) (at_Prepare s) (at_Alloc s).
-  Proof. Admitted.
+  Proof.
+    unfold Ltl.LeadsTo.
+    intros k Hat.
+    unfold at_Prepare in Hat.
+    destruct Hat as [Hwc Hrest].
+    destruct Hrest as [Hctl Hload_eq].
+    set (s1 := sig_state s k).
+    assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
+    unfold Inf.Core.well_configured in Hwc.
+    rewrite Hctl in Hwc.
+    cbn in Hwc.
+    destruct Hwc as [Hloadout Hrest1]. destruct Hrest1 as [Hbusy Hrest2]. destruct Hrest2 as [Hproc Hrest3]. destruct Hrest3 as [Hsz1 Hrest4]. destruct Hrest4 as [Hsz2 Hrest5]. destruct Hrest5 as [Hpa Hrest6]. destruct Hrest6 as [Hpa2 Hrest7]. destruct Hrest7 as [Hfree Hrest8]. destruct Hrest8 as [Hredone Hrest9]. destruct Hrest9 as [Hpf Hrest10]. destruct Hrest10 as [Hpf2 Hproto].
+    pose proof (Inf.prepare_progress s1 Hwc_orig Hctl Hproto) as Hp.
+    destruct Hp as [n Hrest]. destruct Hrest as [Hn Hrest2]. destruct Hrest2 as [Hctl1 Hstay].
+    set (s2 := iter Inf.step n s1).
+    assert (Hctl_s2 : Inf.Ctrl.cu_ctl s2 = CtlAlloc). { exact Hctl1. }
+    pose proof (P.prepare_red_proc_stor_alloc_invariant_lt s1 n Hctl Hstay) as Hrp.
+    destruct Hrp as [Halloc_s2 [Hred_s2 [Hproc_s2 Hstor_s2]]].
+    assert (Hnnz : n <> 0).
+    { intro Hn0. subst n. unfold s2 in Hctl1. cbn in Hctl1.
+      unfold s1 in Hctl1. rewrite Hctl in Hctl1. discriminate Hctl1. }
+    assert (Hnpos : n > 0). { lia. }
+    assert (Hprep : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s1) = CtlPrepare).
+    { apply Hstay. lia. }
+    pose proof (P.prepare_exit_proto s1 n Hnpos Hprep Hctl1) as Hproto_s2.
+    pose proof (Inf.alloc1_entry_alloc_size s1 n Hnpos Hprep Hctl1) as Halloc_size_s2.
+    assert (Hiter : iter Inf.step n s1 = sig_state s (k + n)).
+    { unfold s1, sig_state.
+      change (iter Inf.step n (iter Inf.step k s) = iter Inf.step (k + n) s).
+      rewrite (iter_add _ Inf.step k n s).
+      reflexivity. }
+    assert (Hwc_s2 : Inf.Core.well_configured s2).
+    { wc_reestablish s2 Hctl_s2.
+      all: (unfold s2;
+            try (rewrite Halloc_s2; assumption);
+            try (rewrite Hred_s2; assumption);
+            try (rewrite Hproc_s2; assumption);
+            try (intro Hpe; rewrite Halloc_s2; assumption);
+            try (left; split; [exact Hproto_s2 | exact Halloc_size_s2])). }
+    assert (Hn' : n <= gcb_Loader s).
+    { unfold gcb_Loader.
+      unfold s1 in Hn.
+      rewrite Hload_eq in Hn.
+      exact Hn. }
+    exists (k + n).
+    split.
+    - split. lia. lia.
+    - unfold at_Alloc.
+      split.
+      + rewrite <- Hiter. exact Hwc_s2.
+      + rewrite <- Hiter. exact Hctl_s2.
+  Qed.
   Lemma link_alloc_reduce (s : Inf.t) : Ltl.LeadsTo (gcb_PA1 s + gcb_PA2 s + 7) (at_Alloc s) (at_Reduce s).
   Proof. Admitted.
   Lemma link_reduce_apply (s : Inf.t) : Ltl.LeadsTo (gcb_Reducer s) (at_Reduce s) (at_Apply s).
