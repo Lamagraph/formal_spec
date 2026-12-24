@@ -854,7 +854,7 @@ wiring law).
 **Spec:** `dune build` green; 0 admits; `grep -E 'Lemma .*_bridge' src/Arch/*.v`
 returns nothing; no consumer statement changed.
 
-## S29d: Connector as the single documented wiring point + folded invariant
+## S29d: Connector as the single documented wiring point + folded invariant [done] `b73c6eb`
 
 **Code:** Finalize `Core.v`/`ComputeUnitProto.v` as the single composition
 point: controller FSM + 4 protocol handshake FSMs (PG/PA/PS/PF) stay here
