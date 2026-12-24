@@ -129,9 +129,12 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Lists.List.
 Require Import ClockDomain.
 Require Import Util.
+Require Import Rtl.
+Require Import Ltl.
 
 Open Scope nat_scope.
 
@@ -416,6 +419,56 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
   Parameter progress_free : forall (s : t) (ar : option nat) (fr : option (nat * nat)),
     fr <> None -> exists n, n <= cycle_bound s ar fr /\
       free_out (iter (fun s' => step s' ar fr) n s) ar fr = true.
+
+  (**************************************************************************)
+  (** ** The [sig] waveform and the folded progress laws (issue #92, S25) *)
+
+  (** [sig_state ar fr s] is the **state waveform** of the allocator from
+      start state [s] with the port inputs [ar] / [fr] **held**: the
+      [Rtl.sig] trajectory of the input-specialized step driven by the
+      constant [tt] input (a named instance of [unfold], A2/A3). *)
+  Definition sig_state (ar : option nat) (fr : option (nat * nat))
+      (s : t) : Rtl.sig t :=
+    unfold s (fun st _ => step st ar fr) (sig_const tt).
+
+  (** The waveform is the held-input [iter] trajectory. *)
+  Lemma sig_state_iter : forall (ar : option nat) (fr : option (nat * nat))
+      (s : t) (k : nat),
+    sig_state ar fr s k = iter (fun s' => step s' ar fr) k s.
+  Proof. intros ar fr s k. unfold sig_state. apply sig_iter. Qed.
+
+  (** **progress_alloc_sig.** The **folded** form of [progress_alloc]:
+      from cycle 0 with an alloc request presented, a response appears
+      within [cycle_bound s ar fr] on the [sig_state] waveform, stated as
+      a [LeadsTo] so the [Ltl]/[LtlTac] layer fires on it. Derived from
+      [progress_alloc] via [sig_state_iter]. *)
+  Lemma progress_alloc_sig : forall (s : t) (ar : option nat)
+      (fr : option (nat * nat)),
+    ar <> None ->
+    LeadsTo (cycle_bound s ar fr)
+      (fun k => k = 0 /\ ar <> None)
+      (fun k => alloc_out (sig_state ar fr s k) ar fr <> None).
+  Proof.
+    intros s ar fr Har. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    destruct (progress_alloc s ar fr Har) as [n [Hn Hout]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+  Qed.
+
+  (** **progress_free_sig.** The **folded** form of [progress_free]:
+      from cycle 0 with a free request presented, the ack appears within
+      [cycle_bound s ar fr] on the [sig_state] waveform. Derived from
+      [progress_free] via [sig_state_iter]. *)
+  Lemma progress_free_sig : forall (s : t) (ar : option nat)
+      (fr : option (nat * nat)),
+    fr <> None ->
+    LeadsTo (cycle_bound s ar fr)
+      (fun k => k = 0 /\ fr <> None)
+      (fun k => free_out (sig_state ar fr s k) ar fr = true).
+  Proof.
+    intros s ar fr Hfr. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    destruct (progress_free s ar fr Hfr) as [n [Hn Hout]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+  Qed.
 
   (**************************************************************************)
   (** ** The correspondence laws (P1) *)

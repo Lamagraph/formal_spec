@@ -580,7 +580,7 @@ through `ReductionResultProcessorSig`) and
 **Tests:** none.
 **Spec:** `dune build` green; 0 admits; no unfolded `apply_to_free1` remains.
 
-## S25: Sig/clock conversion — `AllocatorSig`
+## S25: Sig/clock conversion — `AllocatorSig` [done]
 
 **Code:** As S22, for `AllocatorSig`: waveform over `t` from `init` + folded
 `LeadsTo` laws for the alloc/free responder behaviour (`alloc_out`/`free_out`
