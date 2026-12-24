@@ -135,9 +135,21 @@ Module MakeReduce
             rewrite Hctl_m1, Hproto_m1.
             cbn. reflexivity. }
           rewrite Hred_drive.
-          pose proof (Inf.reduce_bridge s (m - 1) Hctl Hproto
-                     (fun j Hj => proj1 (Hstay j Hj))) as Hbr.
-          rewrite Hbr.
+          assert (Hen : forall j, j < m - 1 -> Inf.Core.en_red s j = true).
+          { intros j Hj_lt.
+            assert (Hj_le : j <= m - 1). { lia. }
+            assert (Hjctl : Inf.Ctrl.cu_ctl (iter Inf.step j s) = CtlReduce).
+            { exact (proj1 (Hstay j Hj_le)). }
+            assert (Hjproto : Inf.Ctrl.cu_proto (iter Inf.step j s) = Inf.Ctrl.PLNone).
+            { exact (proj2 (Hstay j Hj_le)). }
+            unfold Inf.Core.en_red.
+            change (Inf.Core.cu_sig s j) with (iter Inf.step j s).
+            rewrite Hjctl, Hjproto.
+            cbn. reflexivity. }
+          pose proof (Inf.Core.wiring_all_true_red s (m - 1) Hen) as Hsig.
+          change (iter Inf.step (m - 1) s) with (Inf.Core.cu_sig s (m - 1)).
+          rewrite (Inf.Core.wiring_red s (m - 1)).
+          rewrite Hsig.
           assert (HstepS : Reducer.step (iter Reducer.step (m - 1) (Inf.Ctrl.cu_red s))
                         = iter Reducer.step m (Inf.Ctrl.cu_red s)).
           { assert (HmS : m = S (m - 1)). { lia. }

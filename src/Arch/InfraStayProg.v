@@ -21,9 +21,8 @@
  * cross-concern references, on [InfraBridge] / [InfraGet] — nodes in the
  * Organization-phase dependency graph.
  *
- * **Cross-concern dependencies.** The C9 lemmas reference the C6/C7 bridge
- * and step-evaluation lemmas ([prepare_bridge] / [reduce_bridge] /
- * [apply_bridge], [step_prepare_eval] / [step_reduce_eval] /
+ * **Cross-concern dependencies.** The C9 lemmas reference the C6/C7
+ * step-evaluation lemmas ([step_prepare_eval] / [step_reduce_eval] /
  * [step_apply_eval], [alloc_bridge], [step_alloc_eval] — all in
  * [InfraBridge]), the C4 alloc-protocol trajectory and its laws
  * ([alloc_traj], [alloc_traj_S], [pa_aux], [pa_is_waiting2],
@@ -46,8 +45,7 @@
  *   [prepare_stay_when_notdone], [prepare_progress],
  *   [reduce_stay_when_notdone], [reduce_progress],
  *   [apply_stay_when_notdone], [apply_to_free1]) is over [IB.*] (it calls
- *   [IB.prepare_bridge] / [IB.reduce_bridge] / [IB.apply_bridge] /
- *   [IB.step_*_eval]);
+ *   [IB.step_*_eval] and the [Core] part-waveform wiring laws);
  * - the alloc cluster ([alloc1_stay_when_waiting1],
  *   [alloc2_stay_when_waiting2], [pa_aux_w0_step_to_w1],
  *   [pa_aux_checkready_allocating2_step_to_done]) is over [IB.IA.*] (it
@@ -139,9 +137,8 @@ Module MakeInfraStayProg
 
 
    (** [IB] is the BRIDGE sub-functor ([MakeInfraBridge]) instantiated over
-       the *same* parameters, re-establishing the C6/C7 bridge and
-       step-evaluation lemmas ([prepare_bridge] / [reduce_bridge] /
-       [apply_bridge], [step_prepare_eval] / [step_reduce_eval] /
+       the *same* parameters, re-establishing the C6/C7 step-evaluation
+       lemmas ([step_prepare_eval] / [step_reduce_eval] /
        [step_apply_eval], [alloc_bridge], [step_alloc_eval]) and the C4
        alloc-protocol trajectory and its laws (through [IB.IA]). The C9
        lemmas that reference those are stated over [IB]'s projections (see
@@ -166,8 +163,8 @@ Module MakeInfraStayProg
        FSM, S5). A basic sanity check that the composite machine's [step] is
        wired to the controller. **Mechanical re-proof** of the C1 lemma over
        the [IB] sub-functor's projections: the prepare / reduce / apply C9
-       lemmas below are stated over [IB.*] (they call [IB.prepare_bridge] /
-       [IB.reduce_bridge] / [IB.apply_bridge] / [IB.step_*_eval]), so they
+       lemmas below are stated over [IB.*] (they call [IB.step_*_eval] and
+       the [Core] part-waveform wiring laws), so they
        need the [Ctl*] branches of [cu_step] over [IB.t] / [IB.step] /
        [IB.Ctrl.*] — the [InfraCore] copy of this lemma is over
        [InfraCore]'s local [t], which is not convertible to [IB.t]
@@ -249,7 +246,8 @@ Module MakeInfraStayProg
        the controller stays in [CtlPrepare] (for all composite steps
        [j <= k]). The [CtlPrepare -> CtlAlloc] transition at composite step
        [j+1] is gated on [out (Loader.step (cu_load (iter step j s)))], which
-       the [prepare_bridge] pins to [out (iter Loader.step (S j) (cu_load s))];
+       the [Core] part-waveform wiring laws pin to
+       [out (iter Loader.step (S j) (cu_load s))];
        so the transition cannot fire while [out] is [None]. The protocol-local
        state is [PLNone] throughout (the [CtlPrepare] branch of [cu_drive]
        keeps it [PLNone]). *)
@@ -300,9 +298,21 @@ Module MakeInfraStayProg
               cbn. reflexivity. }
            rewrite Hload_drive.
            (* Bridge: cu_load (iter step k s) = iter Loader.step k (cu_load s). *)
-           pose proof (IB.prepare_bridge s k Hctl Hproto
-                      (fun j Hj => proj1 (IH Hout_k j Hj))) as Hbr.
-           rewrite Hbr.
+           assert (Hen : forall j, j < k -> Core.en_load s j = true).
+           { intros j Hj.
+             assert (Hj_le : j <= k). { lia. }
+             assert (Hjctl : IB.Ctrl.cu_ctl (iter IB.step j s) = CtlPrepare).
+             { exact (proj1 (IH Hout_k j Hj_le)). }
+             assert (Hjproto : IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
+             { exact (proj2 (IH Hout_k j Hj_le)). }
+             unfold Core.en_load.
+             change (Core.cu_sig s j) with (iter IB.step j s).
+             rewrite Hjctl, Hjproto.
+             cbn. reflexivity. }
+           pose proof (Core.wiring_all_true_load s k Hen) as Hsig.
+           change (iter IB.step k s) with (Core.cu_sig s k).
+           rewrite (Core.wiring_load s k).
+           rewrite Hsig.
            (* Loader.step (iter Loader.step k s0) = iter Loader.step (S k) s0. *)
            assert (HstepS : Loader.step (iter Loader.step k (IB.Ctrl.cu_load s))
                          = iter Loader.step (S k) (IB.Ctrl.cu_load s)).
@@ -446,9 +456,21 @@ Module MakeInfraStayProg
            rewrite Hctl_m1, Hproto_m1.
            cbn. reflexivity. }
          rewrite Hload_drive.
-         pose proof (IB.prepare_bridge s (m - 1) Hctl Hproto
-                    (fun j Hj => proj1 (Hstay j Hj))) as Hbr.
-         rewrite Hbr.
+         assert (Hen : forall j, j < m - 1 -> Core.en_load s j = true).
+         { intros j Hj_lt.
+           assert (Hj_le : j <= m - 1). { lia. }
+           assert (Hjctl : IB.Ctrl.cu_ctl (iter IB.step j s) = CtlPrepare).
+           { exact (proj1 (Hstay j Hj_le)). }
+           assert (Hjproto : IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
+           { exact (proj2 (Hstay j Hj_le)). }
+           unfold Core.en_load.
+           change (Core.cu_sig s j) with (iter IB.step j s).
+           rewrite Hjctl, Hjproto.
+           cbn. reflexivity. }
+         pose proof (Core.wiring_all_true_load s (m - 1) Hen) as Hsig.
+         change (iter IB.step (m - 1) s) with (Core.cu_sig s (m - 1)).
+         rewrite (Core.wiring_load s (m - 1)).
+         rewrite Hsig.
          assert (HstepS : Loader.step (iter Loader.step (m - 1) (IB.Ctrl.cu_load s))
                        = iter Loader.step m (IB.Ctrl.cu_load s)).
          { assert (HmS : m = S (m - 1)). { lia. }
@@ -485,7 +507,8 @@ Module MakeInfraStayProg
        the controller stays in [CtlReduce] (for all composite steps
        [j <= k]). The [CtlReduce -> CtlApply] transition at composite step
        [j+1] is gated on [done (Reducer.step (cu_red (iter step j s)))], which
-       the [reduce_bridge] pins to [done (iter Reducer.step (S j) (cu_red s))];
+       the [Core] part-waveform wiring laws pin to
+       [done (iter Reducer.step (S j) (cu_red s))];
        so the transition cannot fire while [done] is [false]. The
        protocol-local state is [PLNone] throughout (the [CtlReduce] branch of
        [cu_drive] keeps it [PLNone]). Mirrors [prepare_stay_when_notdone]. *)
@@ -536,9 +559,21 @@ Module MakeInfraStayProg
              cbn. reflexivity. }
            rewrite Hred_drive.
            (* Bridge: cu_red (iter step k s) = iter Reducer.step k (cu_red s). *)
-           pose proof (IB.reduce_bridge s k Hctl Hproto
-                      (fun j Hj => proj1 (IH Hdone_k j Hj))) as Hbr.
-           rewrite Hbr.
+           assert (Hen : forall j, j < k -> Core.en_red s j = true).
+           { intros j Hj.
+             assert (Hj_le : j <= k). { lia. }
+             assert (Hjctl : IB.Ctrl.cu_ctl (iter IB.step j s) = CtlReduce).
+             { exact (proj1 (IH Hdone_k j Hj_le)). }
+             assert (Hjproto : IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
+             { exact (proj2 (IH Hdone_k j Hj_le)). }
+             unfold Core.en_red.
+             change (Core.cu_sig s j) with (iter IB.step j s).
+             rewrite Hjctl, Hjproto.
+             cbn. reflexivity. }
+           pose proof (Core.wiring_all_true_red s k Hen) as Hsig.
+           change (iter IB.step k s) with (Core.cu_sig s k).
+           rewrite (Core.wiring_red s k).
+           rewrite Hsig.
            (* Reducer.step (iter Reducer.step k s0) = iter Reducer.step (S k) s0. *)
            assert (HstepS : Reducer.step (iter Reducer.step k (IB.Ctrl.cu_red s))
                          = iter Reducer.step (S k) (IB.Ctrl.cu_red s)).
@@ -655,9 +690,21 @@ Module MakeInfraStayProg
            rewrite Hctl_m1, Hproto_m1.
            cbn. reflexivity. }
          rewrite Hred_drive.
-         pose proof (IB.reduce_bridge s (m - 1) Hctl Hproto
-                    (fun j Hj => proj1 (Hstay j Hj))) as Hbr.
-         rewrite Hbr.
+         assert (Hen : forall j, j < m - 1 -> Core.en_red s j = true).
+         { intros j Hj_lt.
+           assert (Hj_le : j <= m - 1). { lia. }
+           assert (Hjctl : IB.Ctrl.cu_ctl (iter IB.step j s) = CtlReduce).
+           { exact (proj1 (Hstay j Hj_le)). }
+           assert (Hjproto : IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
+           { exact (proj2 (Hstay j Hj_le)). }
+           unfold Core.en_red.
+           change (Core.cu_sig s j) with (iter IB.step j s).
+           rewrite Hjctl, Hjproto.
+           cbn. reflexivity. }
+         pose proof (Core.wiring_all_true_red s (m - 1) Hen) as Hsig.
+         change (iter IB.step (m - 1) s) with (Core.cu_sig s (m - 1)).
+         rewrite (Core.wiring_red s (m - 1)).
+         rewrite Hsig.
          assert (HstepS : Reducer.step (iter Reducer.step (m - 1) (IB.Ctrl.cu_red s))
                        = iter Reducer.step m (IB.Ctrl.cu_red s)).
          { assert (HmS : m = S (m - 1)). { lia. }
@@ -691,7 +738,8 @@ Module MakeInfraStayProg
        the controller stays in [CtlApply] (for all composite steps
        [j <= k]). The [CtlApply -> CtlFree1] transition at composite step
        [j+1] is gated on [done (Processor.step (cu_proc (iter step j s)))], which
-       the [apply_bridge] pins to [done (iter Processor.step (S j) (cu_proc s))];
+       the [Core] part-waveform wiring laws pin to
+       [done (iter Processor.step (S j) (cu_proc s))];
        so the transition cannot fire while [done] is [false]. The
        protocol-local state is [PLNone] throughout (the [CtlApply] branch of
        [cu_drive] keeps it [PLNone]). Mirrors [reduce_stay_when_notdone]. *)
@@ -742,9 +790,21 @@ Module MakeInfraStayProg
              cbn. reflexivity. }
            rewrite Hred_drive.
            (* Bridge: cu_proc (iter step k s) = iter Processor.step k (cu_proc s). *)
-           pose proof (IB.apply_bridge s k Hctl Hproto
-                      (fun j Hj => proj1 (IH Hdone_k j Hj))) as Hbr.
-           rewrite Hbr.
+           assert (Hen : forall j, j < k -> Core.en_proc s j = true).
+           { intros j Hj.
+             assert (Hj_le : j <= k). { lia. }
+             assert (Hjctl : IB.Ctrl.cu_ctl (iter IB.step j s) = CtlApply).
+             { exact (proj1 (IH Hdone_k j Hj_le)). }
+             assert (Hjproto : IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
+             { exact (proj2 (IH Hdone_k j Hj_le)). }
+             unfold Core.en_proc.
+             change (Core.cu_sig s j) with (iter IB.step j s).
+             rewrite Hjctl, Hjproto.
+             cbn. reflexivity. }
+           pose proof (Core.wiring_all_true_proc s k Hen) as Hsig.
+           change (iter IB.step k s) with (Core.cu_sig s k).
+           rewrite (Core.wiring_proc s k).
+           rewrite Hsig.
            (* Processor.step (iter Processor.step k s0) = iter Processor.step (S k) s0. *)
            assert (HstepS : Processor.step (iter Processor.step k (IB.Ctrl.cu_proc s))
                          = iter Processor.step (S k) (IB.Ctrl.cu_proc s)).
@@ -872,11 +932,22 @@ Module MakeInfraStayProg
           rewrite Hctl_m1, Hproto_m1.
           cbn. reflexivity. }
         rewrite Hred_drive.
-        pose proof (IB.apply_bridge s (m - 1) Hctl Hproto
-                   (fun j Hj => proj1 (Hstay j Hj))) as Hbr.
+        assert (Hen : forall j, j < m - 1 -> Core.en_proc s j = true).
+        { intros j Hj_lt.
+          assert (Hj_le : j <= m - 1). { lia. }
+          assert (Hjctl : IB.Ctrl.cu_ctl (iter IB.step j s) = CtlApply).
+          { exact (proj1 (Hstay j Hj_le)). }
+          assert (Hjproto : IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
+          { exact (proj2 (Hstay j Hj_le)). }
+          unfold Core.en_proc.
+          change (Core.cu_sig s j) with (iter IB.step j s).
+          rewrite Hjctl, Hjproto.
+          cbn. reflexivity. }
+        pose proof (Core.wiring_all_true_proc s (m - 1) Hen) as Hsig.
         change (Processor.done (Processor.step (IB.Ctrl.cu_proc st)))
-        with (Processor.done (Processor.step (IB.Ctrl.cu_proc (iter IB.step (m - 1) s)))).
-        rewrite Hbr.
+        with (Processor.done (Processor.step (IB.Ctrl.cu_proc (Core.cu_sig s (m - 1))))).
+        rewrite (Core.wiring_proc s (m - 1)).
+        rewrite Hsig.
         assert (HstepS : Processor.step (iter Processor.step (m - 1) (IB.Ctrl.cu_proc s))
                       = iter Processor.step m (IB.Ctrl.cu_proc s)).
         { assert (HmS : m = S (m - 1)). { lia. }

@@ -471,6 +471,42 @@ Module Type CoreSig
     let (sst, stor) := save_traj sst0 (Ctrl.cu_stor s) n in
     Ctrl.cu_proto (cu_sig s n) = Ctrl.PLSave sst /\
     Ctrl.cu_stor (cu_sig s n) = stor.
+
+  (**************************************************************************)
+  (** ** The all-true corollaries (issue #92 S29c) *)
+
+  (** [en_load_drives_loader]: when the loader is enabled at cycle [k]
+      ([en_load s k = true], i.e. the composite is in [CtlPrepare]/[PLNone] at
+      [cu_sig s k]), the driven state's loader is one [Loader.step] ahead of
+      the current loader. The other parts' enables are analogous. *)
+  Parameter en_load_drives_loader : forall (s : t) (k : nat),
+    en_load s k = true ->
+    Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)) =
+      Loader.step (Ctrl.cu_load (cu_sig s k)).
+  Parameter en_red_drives_reducer : forall (s : t) (k : nat),
+    en_red s k = true ->
+    Ctrl.cu_red (Ctrl.cu_drive (cu_sig s k)) =
+      Reducer.step (Ctrl.cu_red (cu_sig s k)).
+  Parameter en_proc_drives_processor : forall (s : t) (k : nat),
+    en_proc s k = true ->
+    Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s k)) =
+      Processor.step (Ctrl.cu_proc (cu_sig s k)).
+
+  (** [wiring_all_true_load]: if the loader is enabled at every cycle
+      [j < n], the gated loader waveform equals the [Loader.step] trajectory
+      from the entry loader — the ungated (all-true-enable) case of
+      [wiring_load]. This, with [wiring_load], subsumes the former
+      [prepare_bridge] (the [CtlPrepare]-stay part-trajectory law). The other
+      parts' corollaries are analogous. *)
+  Parameter wiring_all_true_load : forall (s : t) (n : nat),
+    (forall j, j < n -> en_load s j = true) ->
+    load_sig s n = iter Loader.step n (Ctrl.cu_load s).
+  Parameter wiring_all_true_red : forall (s : t) (n : nat),
+    (forall j, j < n -> en_red s j = true) ->
+    red_sig s n = iter Reducer.step n (Ctrl.cu_red s).
+  Parameter wiring_all_true_proc : forall (s : t) (n : nat),
+    (forall j, j < n -> en_proc s j = true) ->
+    proc_sig s n = iter Processor.step n (Ctrl.cu_proc s).
 End CoreSig.
 
  Module MakeCore
@@ -1747,6 +1783,125 @@ End CoreSig.
         reflexivity. }
       rewrite Hidle in HstayS.
       discriminate HstayS.
+  Qed.
+
+  (**************************************************************************)
+  (** ** The all-true corollaries (issue #92 S29c) *)
+
+  (** [en_load_drives_loader]: the [CtlPrepare]/[PLNone] arm of [Ctrl.cu_drive]
+      steps the loader, so when the loader is enabled at cycle [k] the driven
+      loader is one [Loader.step] ahead. Proved by unfolding the enable (which
+      pins the phase + proto to the driving arm) and the [cu_drive] match. The
+      other parts' enables are analogous. *)
+  Lemma en_load_drives_loader (s : t) (k : nat) :
+    en_load s k = true ->
+    Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)) =
+      Loader.step (Ctrl.cu_load (cu_sig s k)).
+  Proof.
+    intro Hen.
+    (* [unfold en_load in Hen] exposes the joint match over [cu_sig s k].
+       [destruct ... eqn:Hph] re-normalizes [Hen], reducing the match to
+       [false = true] in every non-driving arm ([try discriminate Hen] closes
+       those); the driving arm is proved directly. *)
+    unfold en_load in Hen.
+    destruct (Ctrl.cu_ctl (cu_sig s k)) eqn:Hph;
+      destruct (Ctrl.cu_proto (cu_sig s k)) eqn:Hpr;
+      cbn in Hen; try discriminate Hen;
+      unfold Ctrl.cu_drive; rewrite Hph, Hpr; cbn; reflexivity.
+  Qed.
+
+  Lemma en_red_drives_reducer (s : t) (k : nat) :
+    en_red s k = true ->
+    Ctrl.cu_red (Ctrl.cu_drive (cu_sig s k)) =
+      Reducer.step (Ctrl.cu_red (cu_sig s k)).
+  Proof.
+    intro Hen.
+    unfold en_red in Hen.
+    destruct (Ctrl.cu_ctl (cu_sig s k)) eqn:Hph;
+      destruct (Ctrl.cu_proto (cu_sig s k)) eqn:Hpr;
+      cbn in Hen; try discriminate Hen;
+      unfold Ctrl.cu_drive; rewrite Hph, Hpr; cbn; reflexivity.
+  Qed.
+
+  Lemma en_proc_drives_processor (s : t) (k : nat) :
+    en_proc s k = true ->
+    Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s k)) =
+      Processor.step (Ctrl.cu_proc (cu_sig s k)).
+  Proof.
+    intro Hen.
+    unfold en_proc in Hen.
+    destruct (Ctrl.cu_ctl (cu_sig s k)) eqn:Hph;
+      destruct (Ctrl.cu_proto (cu_sig s k)) eqn:Hpr;
+      cbn in Hen; try discriminate Hen;
+      unfold Ctrl.cu_drive; rewrite Hph, Hpr; cbn; reflexivity.
+  Qed.
+
+  (** [wiring_all_true_load]: induction on [n]. The step case uses
+      [Rtl.reg_en_spec] (the enable at [n'] is [true] by [Hen]), the
+      [en_load_drives_loader] fact, [wiring_load] (to replace the composite
+      loader by the gated waveform), the IH, and [Util.iter_comm]. The other
+      parts' corollaries are analogous. *)
+  Lemma wiring_all_true_load (s : t) (n : nat)
+      (Hen : forall j, j < n -> en_load s j = true) :
+    load_sig s n = iter Loader.step n (Ctrl.cu_load s).
+  Proof.
+    induction n as [| n' IH].
+    - unfold load_sig. rewrite Rtl.reg_en_0. reflexivity.
+    - unfold load_sig.
+      rewrite Rtl.reg_en_spec.
+      assert (Hen' : en_load s n' = true). { apply Hen. lia. }
+      rewrite Hen'. cbn.
+      unfold load_cand.
+      assert (Hdrive : Ctrl.cu_load (Ctrl.cu_drive (cu_sig s n'))
+                     = Loader.step (Ctrl.cu_load (cu_sig s n'))).
+      { apply (en_load_drives_loader s n'). exact Hen'. }
+      rewrite Hdrive.
+      rewrite (Util.iter_comm _ Loader.step n' (Ctrl.cu_load s)).
+      f_equal.
+      rewrite (wiring_load s n').
+      apply IH. intros j Hj. apply Hen. lia.
+  Qed.
+
+  Lemma wiring_all_true_red (s : t) (n : nat)
+      (Hen : forall j, j < n -> en_red s j = true) :
+    red_sig s n = iter Reducer.step n (Ctrl.cu_red s).
+  Proof.
+    induction n as [| n' IH].
+    - unfold red_sig. rewrite Rtl.reg_en_0. reflexivity.
+    - unfold red_sig.
+      rewrite Rtl.reg_en_spec.
+      assert (Hen' : en_red s n' = true). { apply Hen. lia. }
+      rewrite Hen'. cbn.
+      unfold red_cand.
+      assert (Hdrive : Ctrl.cu_red (Ctrl.cu_drive (cu_sig s n'))
+                     = Reducer.step (Ctrl.cu_red (cu_sig s n'))).
+      { apply (en_red_drives_reducer s n'). exact Hen'. }
+      rewrite Hdrive.
+      rewrite (Util.iter_comm _ Reducer.step n' (Ctrl.cu_red s)).
+      f_equal.
+      rewrite (wiring_red s n').
+      apply IH. intros j Hj. apply Hen. lia.
+  Qed.
+
+  Lemma wiring_all_true_proc (s : t) (n : nat)
+      (Hen : forall j, j < n -> en_proc s j = true) :
+    proc_sig s n = iter Processor.step n (Ctrl.cu_proc s).
+  Proof.
+    induction n as [| n' IH].
+    - unfold proc_sig. rewrite Rtl.reg_en_0. reflexivity.
+    - unfold proc_sig.
+      rewrite Rtl.reg_en_spec.
+      assert (Hen' : en_proc s n' = true). { apply Hen. lia. }
+      rewrite Hen'. cbn.
+      unfold proc_cand.
+      assert (Hdrive : Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s n'))
+                     = Processor.step (Ctrl.cu_proc (cu_sig s n'))).
+      { apply (en_proc_drives_processor s n'). exact Hen'. }
+      rewrite Hdrive.
+      rewrite (Util.iter_comm _ Processor.step n' (Ctrl.cu_proc s)).
+      f_equal.
+      rewrite (wiring_proc s n').
+      apply IH. intros j Hj. apply Hen. lia.
   Qed.
 
   End MakeCore.

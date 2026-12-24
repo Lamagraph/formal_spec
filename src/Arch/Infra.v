@@ -388,11 +388,11 @@ Module MakeInfra
   Qed.
 
   (** C6 + C7 — [MakeInfraBridge]: the bridges + [inv_preservation]. The
-      local-alias lemmas ([step_prepare_eval] / [step_reduce_eval] /
-      [reduce_bridge]) are re-stated over [Infra]'s aliases via [exact]
-      (convertible: both unfold to the shared [Core]); the cross-concern
-      bridges are re-proven below over the top-level instances so
-      [MakeComputeUnit]'s [rewrite]s match syntactically. *)
+      local-alias lemmas ([step_prepare_eval] / [step_reduce_eval]) are
+      re-stated over [Infra]'s aliases via [exact] (convertible: both unfold
+      to the shared [Core]); the cross-concern bridges are re-proven below
+      over the top-level instances so [MakeComputeUnit]'s [rewrite]s match
+      syntactically. *)
   Lemma alloc1_endpoint_alloc_state (s : t) (n : nat)
       (ast0' : Ctrl.PA.state) :
     well_configured s ->
@@ -455,14 +455,6 @@ Module MakeInfra
       else Ctrl.cu_drive st.
   Proof.
     exact (IB.step_reduce_eval st).
-  Qed.
-  Lemma reduce_bridge (s : t) (n : nat) :
-    Ctrl.cu_ctl s = CtlReduce ->
-    Ctrl.cu_proto s = Ctrl.PLNone ->
-    (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlReduce) ->
-    Ctrl.cu_red (iter step n s) = iter Reducer.step n (Ctrl.cu_red s).
-  Proof.
-    exact (IB.reduce_bridge s n).
   Qed.
 
   (** C9 — [MakeInfraStayProg]: the stays + small progress. *)
