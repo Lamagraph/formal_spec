@@ -29,6 +29,8 @@ Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.Arch.ReductionResultProcessor.
 Require Import LamaGraph.Arch.Mem.
 Require Import LamaGraph.Arch.Protocol.
+Require Import LamaGraph.Arch.Rtl.
+Require Import LamaGraph.Arch.Ltl.
 Require Import LamaGraph.Arch.ChannelSig.
 Require Import LamaGraph.Arch.ComputeUnit.
 Require Import LamaGraph.INet.Net.
@@ -748,7 +750,7 @@ Module MakeReaderSeam (clk : ClockCfg) (ctx : ComputeUnitContext)
     Definition D := mem_cfg.D.
   End Lcfg.
 
-  Module Rd : MemoryReaderSig ctx Lcfg.
+  Module Rd : MemoryReaderSig clk ctx Lcfg.
     Definition t := Mem.t.
     Definition mem (s : t) (a : nat) : Lcfg.D := Mem.mem s a.
     Definition decode (w : Lcfg.D) : option (PreparedAgent ctx.A ctx.P) := Data.decode w.
@@ -804,6 +806,26 @@ Module MakeReaderSeam (clk : ClockCfg) (ctx : ComputeUnitContext)
       unfold read in Hs'. simpl in Hs'.
       subst s'.
       reflexivity.
+    Qed.
+
+    (** ** The [sig] waveform and the folded progress law (issue #92, S23).
+        Restated from [MemoryReaderSig] (a signature's derived fields must
+        be provided by an annotated module). *)
+    Definition sig_state (a : nat) (s : t) : Rtl.sig t :=
+      unfold s (fun st _ => step st (Some a)) (sig_const tt).
+
+    Lemma sig_state_iter : forall (a : nat) (s : t) (k : nat),
+      sig_state a s k = iter (fun s' => step s' (Some a)) k s.
+    Proof. intros a s k. unfold sig_state. apply sig_iter. Qed.
+
+    Lemma progress_sig : forall (s : t) (a : nat),
+      LeadsTo (cycle_bound s (Some a))
+        (fun k => k = 0)
+        (fun k => read_out (sig_state a s k) (Some a) <> None).
+    Proof.
+      intros s a. unfold LeadsTo. intros k Hk0. subst k.
+      destruct (progress s a) as [n [Hn Hout]].
+      exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
     Qed.
   End Rd.
 End MakeReaderSeam.
@@ -1242,7 +1264,7 @@ Module ProtoGet (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
-    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig ctx loader_cfg).
+    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg).
   Module Rq := MakeLoaderRequester clk ctx loader_cfg.
   Module Rp := MakeGetResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor.
 
@@ -3173,7 +3195,7 @@ Module MakeController (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig ctx loader_cfg)
+    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg)
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig ctx proc_cfg)

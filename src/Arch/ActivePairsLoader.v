@@ -116,8 +116,11 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.micromega.Lia.
 Require Import ClockDomain.
 Require Import Util.
+Require Import Rtl.
+Require Import Ltl.
 Require Import Agent.
 Require Import LamaGraph.Arch.ComputeUnitContext.
 
@@ -161,7 +164,7 @@ End LoaderParams.
 (**************************************************************************)
 (** ** The memory reader seam *)
 
-(** [MemoryReaderSig ctx cfg] is the **read contract** the memory reader must
+(** [MemoryReaderSig clk cfg] is the **read contract** the memory reader must
     meet for the loader to consume it (DECIDE-L3): the reader's **opaque
     state** [t], the **memory window** [mem], the **swappable decode**
     function [decode], the **pure read** operation [read], and the two laws
@@ -182,7 +185,8 @@ End LoaderParams.
       [s], returning the updated state together with the result:
       * [(s', Some pa)] — success: the word at [a] decoded to [pa];
       * [(_, None)] — failure: the word at [a] did not decode to an agent. *)
-Module Type MemoryReaderSig (ctx : ComputeUnitContext) (cfg : LoaderParams ctx).
+Module Type MemoryReaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
+    (cfg : LoaderParams ctx).
   (** [t] is the reader's **opaque state** (the memory contents plus any
       in-flight read metadata the implementation owns). *)
   Parameter t : Type.
@@ -238,6 +242,35 @@ Module Type MemoryReaderSig (ctx : ComputeUnitContext) (cfg : LoaderParams ctx).
   Parameter progress : forall (s : t) (a : nat),
     exists n, n <= cycle_bound s (Some a) /\
       read_out (iter (fun s' => step s' (Some a)) n s) (Some a) <> None.
+
+  (**************************************************************************)
+  (** ** The [sig] waveform and the folded progress law (issue #92, S23) *)
+
+  (** [sig_state a s] is the **state waveform** of the reader from start
+      state [s] with the request [Some a] **held** on the port: the
+      [Rtl.sig] trajectory of the input-specialized step driven by the
+      constant [tt] input (a named instance of [unfold], A2/A3). *)
+  Definition sig_state (a : nat) (s : t) : Rtl.sig t :=
+    unfold s (fun st _ => step st (Some a)) (sig_const tt).
+
+  (** The waveform is the held-request [iter] trajectory. *)
+  Lemma sig_state_iter : forall (a : nat) (s : t) (k : nat),
+    sig_state a s k = iter (fun s' => step s' (Some a)) k s.
+  Proof. intros a s k. unfold sig_state. apply sig_iter. Qed.
+
+  (** **progress_sig.** The **folded** form of [progress]: from cycle 0,
+      the held request completes within [cycle_bound s (Some a)] on the
+      [sig_state] waveform, stated as a [LeadsTo] so the [Ltl]/[LtlTac]
+      layer fires on it. Derived from [progress] via [sig_state_iter]. *)
+  Lemma progress_sig : forall (s : t) (a : nat),
+    LeadsTo (cycle_bound s (Some a))
+      (fun k => k = 0)
+      (fun k => read_out (sig_state a s k) (Some a) <> None).
+  Proof.
+    intros s a. unfold LeadsTo. intros k Hk0. subst k.
+    destruct (progress s a) as [n [Hn Hout]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+  Qed.
 
   (**************************************************************************)
   (** ** The contract — the two laws *)
@@ -298,7 +331,7 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
       shared by construction with the other components.
     * [cfg : LoaderParams ctx] packages the orientation order (DECIDE-L4)
       and the memory-form word type [cfg.D].
-    * [rd : MemoryReaderSig ctx cfg] is the **memory reader** the loader
+    * [rd : MemoryReaderSig clk ctx cfg] is the **memory reader** the loader
       drives (DECIDE-L3): the loader threads the reader's state [rd.t]
       through [prepare] and the machine.
     * The **pure core is kept** (A1: [prepare] stays pure and time-free); the
@@ -311,7 +344,7 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
       [Parameter]s — an implementing module supplies the definitions and the
       proofs. *)
 Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
-    (cfg : LoaderParams ctx) (rd : MemoryReaderSig ctx cfg).
+    (cfg : LoaderParams ctx) (rd : MemoryReaderSig clk ctx cfg).
 
   (** [prepare s (a1, a2)] is the **load + orient**: it reads the two agents
       at addresses [a1] and [a2] through the reader (threading the reader
@@ -418,6 +451,36 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       progress is a predicate on the state). *)
   Parameter progress : forall (s : state),
     out s = None -> exists n, n <= cycle_bound s /\ out (iter step n s) <> None.
+
+  (**************************************************************************)
+  (** ** The [sig] waveform and the folded progress law (issue #92, S23) *)
+
+  (** [sig_state s] is the **state waveform** of the loader from start
+      state [s]: the [Rtl.sig] trajectory of the input-independent [step]
+      driven by the constant [tt] input (a named instance of [unfold],
+      A2/A3). *)
+  Definition sig_state (s : state) : Rtl.sig state :=
+    unfold s (fun st _ => step st) (sig_const tt).
+
+  (** The waveform is the [iter] trajectory. *)
+  Lemma sig_state_iter : forall (s : state) (k : nat),
+    sig_state s k = iter step k s.
+  Proof. intros s k. unfold sig_state. apply sig_iter. Qed.
+
+  (** **progress_sig.** The **folded** form of [progress]: from an
+      unhandled start state [s], a response is produced within
+      [cycle_bound s] on the [sig_state] waveform, stated as a [LeadsTo]
+      so the [Ltl]/[LtlTac] layer fires on it. Derived from [progress]
+      via [sig_state_iter]. *)
+  Lemma progress_sig : forall (s : state), out s = None ->
+    LeadsTo (cycle_bound s)
+      (fun k => k = 0 /\ out s = None)
+      (fun k => out (sig_state s k) <> None).
+  Proof.
+    intros s Hout. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    destruct (progress s Hout) as [n [Hn Hdone]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hdone.
+  Qed.
 
   (**************************************************************************)
   (** ** The correspondence law (P1) *)

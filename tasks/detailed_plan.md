@@ -559,7 +559,7 @@ combinator over existing `Ltl` lemmas, never a re-proof:
 **Spec:** `dune build` green; 0 admits; each tactic is a combinator over
 `Ltl`/`LtlTac` lemmas only (no duplicated `iter` bookkeeping).
 
-## S23: Sig/clock conversion — `LoaderSig` + `MemoryReaderSig` (seam)
+## S23: Sig/clock conversion — `LoaderSig` + `MemoryReaderSig` (seam) [done]
 
 **Code:** As S22, for `MemoryReaderSig` (add the `clk : ClockCfg` param first —
 ripple through `LoaderSig`'s `rd` param and all instantiations) and
