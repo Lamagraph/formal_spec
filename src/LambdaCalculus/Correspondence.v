@@ -507,6 +507,42 @@ Proof.
   - simpl in H1. apply H in H1. exact H1.
 Qed.
 
+(** [mk_link_not_both_main] is the most general form: if *either* endpoint of a
+    link has a non-zero port, the link is not a main-port-to-main-port link.
+    Stated over [port_ref]s so it applies directly to encoding links without
+    eta-expanding a context port. *)
+Lemma mk_link_not_both_main (e1 e2 : port_ref) :
+  (snd e1 <> 0 \/ snd e2 <> 0) -> ~ (snd (fst (mk_link e1 e2)) = 0 /\ snd (snd (mk_link e1 e2)) = 0).
+Proof.
+  intros H Hboth. destruct Hboth as [H1 H2].
+  unfold mk_link in H1, H2.
+  destruct (PortRefOrder.leb e1 e2) eqn:Hleb.
+  - simpl in H1, H2.
+    destruct H as [Hne|Hne].
+    + apply Hne in H1. exact H1.
+    + apply Hne in H2. exact H2.
+  - simpl in H1, H2.
+    destruct H as [Hne|Hne].
+    + apply Hne in H2. exact H2.
+    + apply Hne in H1. exact H1.
+Qed.
+
+(** [mk_link_both_main] is the converse direction used for the beta-redex: if a
+    link [mk_link e1 e2] *is* a main-port-to-main-port link (both endpoints on
+    port 0), then the second endpoint [e2] is on port 0. In the [App] encoding
+    [link1 = mk_link ((enc_k ra), 0) (enc_out rf)], this recovers
+    [snd (enc_out rf) = 0], i.e. the function's output is a main port, which
+    (by [enc_out_nonmain]) means the function is an [Abs]. *)
+Lemma mk_link_both_main (e1 e2 : port_ref) :
+  (snd (fst (mk_link e1 e2)) = 0 /\ snd (snd (mk_link e1 e2)) = 0) -> snd e2 = 0.
+Proof.
+  intros Hboth. destruct Hboth as [H1 H2].
+  unfold mk_link in H1, H2.
+  destruct (PortRefOrder.leb e1 e2) eqn:Hleb.
+  - simpl in H2. exact H2.
+  - simpl in H1. exact H1.
+Qed.
+
 (** [ds_net_no_main_link] — the duplicator-preparation net [ds_net] contains
     no main-port-to-main-port link: every link it creates joins a [D] agent's
     port 0 to a *context* port, and a [safe_ctx] context port has a non-zero
@@ -564,6 +600,109 @@ Proof.
     + apply in_app_or in H. destruct H as [H|H].
       * left. right. exact H.
       * right. right. exact H.
+Qed.
+
+(** [tail_no_ds_l] is the left-associative variant of [tail_no_ds]: it works
+    with [(l1 ++ l2) ++ l3] (the form produced by [cbn] on
+    [nt_links (join (join _ _) _)]) rather than [l1 ++ l2 ++ l3]. *)
+Lemma tail_no_ds_l (l1 l2 l3 : list (port_ref * port_ref)) (a b : nat)
+    (Hn1 : forall l, In l l1 -> ~ (snd (fst l) = 0 /\ snd (snd l) = 0)) :
+  (or (In ((a, 0), (b, 0)) ((l1 ++ l2) ++ l3)) (In ((b, 0), (a, 0)) ((l1 ++ l2) ++ l3))) ->
+  or (or (In ((a, 0), (b, 0)) l2) (In ((b, 0), (a, 0)) l2))
+     (or (In ((a, 0), (b, 0)) l3) (In ((b, 0), (a, 0)) l3)).
+Proof.
+  intro H. destruct H as [H|H].
+  - rewrite <- app_assoc in H. apply (tail_no_ds l1 l2 l3 a b Hn1). left. exact H.
+  - rewrite <- app_assoc in H. apply (tail_no_ds l1 l2 l3 a b Hn1). right. exact H.
+Qed.
+
+(** [app_tail_charge] discharges the "the active pair's main link lies in a
+    sub-net" obligation of the [App] case of [encode_aux_ap_implies_not_nf].
+    Once [tail_no_ds] has ruled out the [ds_net] component, a main-port link
+    [((a,0),(b,0))] (or its reverse) lying in the function sub-net's links or
+    the argument sub-net's links is charged to that sub-net: its endpoints are
+    agents of the sub-net ([main_link_ends_are_agents]), so the sub-net itself
+    contains an active pair, and the corresponding induction hypothesis
+    contradicts normal-formhood. The sub-nets are recomputed from [t1]/[t2]
+    (rather than passed as nets) so the active-pair witness matches the
+    induction hypothesis's own [enc_net (encode_aux ...)] definitionally. *)
+Lemma app_tail_charge
+  (t1 t2 : lambda)
+  (ctx_f ctx_a : list port_ref) (k_f k_a : nat)
+  (Hsafe_f : safe_ctx ctx_f) (Hsafe_a : safe_ctx ctx_a)
+  (Hfresh_f : forall p, In p ctx_f -> fst p < k_f)
+  (Hfresh_a : forall p, In p ctx_a -> fst p < k_a)
+  (Hnodup_f : NoDup ctx_f) (Hnodup_a : NoDup ctx_a)
+  (Hrange_f : in_range t1 (length ctx_f)) (Hrange_a : in_range t2 (length ctx_a))
+  (Hrel_f : rel_wf (enc_net (encode_aux t1 ctx_f k_f)) ctx_f)
+  (Hrel_a : rel_wf (enc_net (encode_aux t2 ctx_a k_a)) ctx_a)
+  (IHt1 : forall ctx k, safe_ctx ctx -> (forall p, In p ctx -> fst p < k) -> NoDup ctx -> in_range t1 (length ctx) ->
+    let r := encode_aux t1 ctx k in (exists a b, is_active_pair lam_agent lam_arity (enc_net r) a b) -> ~ SemPres.is_normal_form t1)
+  (IHt2 : forall ctx k, safe_ctx ctx -> (forall p, In p ctx -> fst p < k) -> NoDup ctx -> in_range t2 (length ctx) ->
+    let r := encode_aux t2 ctx k in (exists a b, is_active_pair lam_agent lam_arity (enc_net r) a b) -> ~ SemPres.is_normal_form t2)
+  (Hnf_t1 : SemPres.is_normal_form t1) (Hnf_t2 : SemPres.is_normal_form t2)
+  (a b : nat) (Hneq : a <> b)
+  (Htail : or (or (In ((a, 0), (b, 0)) (nt_links (enc_net (encode_aux t1 ctx_f k_f))))
+                  (In ((b, 0), (a, 0)) (nt_links (enc_net (encode_aux t1 ctx_f k_f)))))
+              (or (In ((a, 0), (b, 0)) (nt_links (enc_net (encode_aux t2 ctx_a k_a))))
+                  (In ((b, 0), (a, 0)) (nt_links (enc_net (encode_aux t2 ctx_a k_a)))))) : False.
+Proof.
+  set (Nf := enc_net (encode_aux t1 ctx_f k_f)).
+  set (Na := enc_net (encode_aux t2 ctx_a k_a)).
+  destruct Htail as [Hl2|Hl3].
+  - destruct Hl2 as [H|H].
+    + set (Hlink := or_introl (B := In ((b, 0), (a, 0)) (nt_links Nf)) H).
+      pose proof (main_link_ends_are_agents Nf ctx_f Hrel_f Hsafe_f a b Hlink) as Hends.
+      pose proof (conj Hneq (conj (proj1 Hends) (conj (proj2 Hends) Hlink))) as Hap.
+      pose proof (IHt1 ctx_f k_f Hsafe_f Hfresh_f Hnodup_f Hrange_f (ex_intro _ a (ex_intro _ b Hap))) as Hnot.
+      exact (Hnot Hnf_t1).
+    + set (Hlink := or_intror (A := In ((a, 0), (b, 0)) (nt_links Nf)) H).
+      pose proof (main_link_ends_are_agents Nf ctx_f Hrel_f Hsafe_f a b Hlink) as Hends.
+      pose proof (conj Hneq (conj (proj1 Hends) (conj (proj2 Hends) Hlink))) as Hap.
+      pose proof (IHt1 ctx_f k_f Hsafe_f Hfresh_f Hnodup_f Hrange_f (ex_intro _ a (ex_intro _ b Hap))) as Hnot.
+      exact (Hnot Hnf_t1).
+  - destruct Hl3 as [H|H].
+    + set (Hlink := or_introl (B := In ((b, 0), (a, 0)) (nt_links Na)) H).
+      pose proof (main_link_ends_are_agents Na ctx_a Hrel_a Hsafe_a a b Hlink) as Hends.
+      pose proof (conj Hneq (conj (proj1 Hends) (conj (proj2 Hends) Hlink))) as Hap.
+      pose proof (IHt2 ctx_a k_a Hsafe_a Hfresh_a Hnodup_a Hrange_a (ex_intro _ a (ex_intro _ b Hap))) as Hnot.
+      exact (Hnot Hnf_t2).
+    + set (Hlink := or_intror (A := In ((a, 0), (b, 0)) (nt_links Na)) H).
+      pose proof (main_link_ends_are_agents Na ctx_a Hrel_a Hsafe_a a b Hlink) as Hends.
+      pose proof (conj Hneq (conj (proj1 Hends) (conj (proj2 Hends) Hlink))) as Hap.
+      pose proof (IHt2 ctx_a k_a Hsafe_a Hfresh_a Hnodup_a Hrange_a (ex_intro _ a (ex_intro _ b Hap))) as Hnot.
+      exact (Hnot Hnf_t2).
+Qed.
+
+(** [app_link_disj] discharges the reshaped active-link disjunction of the
+    [App] case of [encode_aux_ap_implies_not_nf]. After [cbn] turns
+    [has_link] into a flat disjunction over [link2], [link1], and the tail
+    (in both orientations), each case is handed to a dedicated handler:
+    [link2] is never main-to-main ([Hnm2]); [link1] main-to-main is a
+    beta-redex ([Hlink1_main]); a tail link is charged to a sub-net
+    ([Htail]). Factoring this out keeps the main proof within the bullet
+    budget. *)
+Lemma app_link_disj
+  (a b : nat) (Hneq : a <> b)
+  (link1 link2 : port_ref * port_ref)
+  (tail : list (port_ref * port_ref))
+  (Hnm2 : ~ (snd (fst link2) = 0 /\ snd (snd link2) = 0))
+  (Hlink1_main : (snd (fst link1) = 0 /\ snd (snd link1) = 0) -> False)
+  (Htail : (or (In ((a, 0), (b, 0)) tail) (In ((b, 0), (a, 0)) tail)) -> False) :
+  (or (or (link2 = (a, 0, (b, 0))) (or (link1 = (a, 0, (b, 0))) (In ((a, 0), (b, 0)) tail)))
+      (or (link2 = (b, 0, (a, 0))) (or (link1 = (b, 0, (a, 0))) (In ((b, 0), (a, 0)) tail)))) -> False.
+Proof.
+  intro H. destruct H as [HX|HY].
+  - destruct HX as [H|H].
+    + exfalso. apply Hnm2. rewrite H. split; reflexivity.
+    + destruct H as [H|H].
+      * exfalso. apply Hlink1_main. rewrite H. split; reflexivity.
+      * apply Htail. left. exact H.
+  - destruct HY as [H|H].
+    + exfalso. apply Hnm2. rewrite H. split; reflexivity.
+    + destruct H as [H|H].
+      * exfalso. apply Hlink1_main. rewrite H. split; reflexivity.
+      * apply Htail. right. exact H.
 Qed.
 
 (** [encode_aux_ap_implies_not_nf] is the interaction-net half of NF
@@ -657,5 +796,99 @@ Proof.
       pose proof (IHt ((k, 2) :: ctx) (S k) Hsafe_rb Hfresh2 Hnodup2 Hrange (ex_intro _ a (ex_intro _ b Hap_rb))) as Hnot_body.
       apply Hnot_body.
       apply nf_Abs. exact HnfAbs.
-  - admit.
-Admitted.
+  - (* App case: the only new main-port link is link1 (a beta-redex when the
+        function is an Abs); link2 and every sub-net link touch a non-main
+        port, so an active pair forces the function to be an Abs, contradicting
+        normal-formhood of the application. *)
+    intro HnfApp.
+    simpl in r, Hap.
+    destruct Hap as [a H]. destruct H as [b Hpair].
+    unfold is_active_pair in Hpair.
+    destruct Hpair as [Hneq Hrest]. destruct Hrest as [Ha Hrest2].
+    destruct Hrest2 as [Hb Hlink].
+    set (rd := prepare_Ds_rec ctx 0 t1 t2 k).
+    set (rf := encode_aux t1 (ds_ctx_f rd) (ds_k rd)).
+    set (ra := encode_aux t2 (ds_ctx_a rd) (enc_k rf)).
+    set (link1 := mk_link ((enc_k ra), 0) (enc_out rf)).
+    set (link2 := mk_link ((enc_k ra), 2) (enc_out ra)).
+    set (tail := nt_links (ds_net rd) ++ nt_links (enc_net rf) ++ nt_links (enc_net ra)).
+    (* Sub-encoding prerequisites: safety, freshness, no-duplication, range,
+        and the relational well-formedness of the two sub-nets. *)
+    destruct Hrange as [Hrange_f0 Hrange_a0].
+    pose proof (ds_ctx_safe ctx 0 t1 t2 k Hsafe) as Hsafe_fa.
+    destruct Hsafe_fa as [Hsafe_f Hsafe_a].
+    pose proof (ds_ctx_f_fresh ctx 0 t1 t2 k Hfresh) as Hfresh_f.
+    pose proof (ds_ctx_f_nodup ctx 0 t1 t2 k Hfresh Hnodup) as Hnodup_f.
+    pose proof (ds_ctx_a_fresh ctx 0 t1 t2 k Hfresh) as Hfresh_a0.
+    pose proof (ds_ctx_a_nodup ctx 0 t1 t2 k Hfresh Hnodup) as Hnodup_a.
+    pose proof (proj1 (prepare_Ds_len ctx 0 t1 t2 k)) as Hlen_f.
+    pose proof (proj2 (prepare_Ds_len ctx 0 t1 t2 k)) as Hlen_a.
+    rewrite <- Hlen_f in Hrange_f0.
+    rewrite <- Hlen_a in Hrange_a0.
+    rename Hrange_f0 into Hrange_f.
+    rename Hrange_a0 into Hrange_a.
+    pose proof (fun pr Hin => Nat.lt_le_trans _ _ _ (Hfresh_a0 pr Hin) (enc_k_ge t1 (ds_ctx_f rd) (ds_k rd))) as Hfresh_a.
+    pose proof (encode_ok_thm t1 (ds_ctx_f rd) (ds_k rd) Hfresh_f Hnodup_f Hrange_f) as Hsub_f.
+    unfold encode_ok in Hsub_f.
+    destruct Hsub_f as [Hnetok_f _].
+    destruct Hnetok_f as [Hrel_rf _ _ _ _ _ _].
+    pose proof (encode_ok_thm t2 (ds_ctx_a rd) (enc_k rf) Hfresh_a Hnodup_a Hrange_a) as Hsub_a.
+    unfold encode_ok in Hsub_a.
+    destruct Hsub_a as [Hnetok_a _].
+    destruct Hnetok_a as [Hrel_ra _ _ _ _ _ _].
+    (* link2 joins the application agent's port 2 to the argument's output;
+        port 2 is non-main, so link2 is never a main-port-to-main-port link. *)
+    assert (Hnm2 : ~ (snd (fst link2) = 0 /\ snd (snd link2) = 0)).
+    { apply (mk_link_not_both_main ((enc_k ra), 2) (enc_out ra)). left. simpl. lia. }
+    (* Reshape Hlink into a flat 6-way disjunction over link2, link1, and the
+        tail (in both orientations) via [cbn], then discharge each case by
+        proof term (no bullets, avoiding the depth limit): link2 is never
+        main-to-main; link1 main-to-main is a beta-redex (the function is an
+        Abs, contradicting NF); a tail link is charged to a sub-net via
+        [tail_no_ds_l] (left-associative, matching [cbn]'s output) and
+        discharged by the IH. *)
+    unfold has_link in Hlink.
+    cbn in Hlink.
+    refine (match Hlink with
+      | or_introl HX => match HX with
+          | or_introl H =>
+              Hnm2 (conj (f_equal (fun l => snd (fst l)) H)
+                         (f_equal (fun l => snd (snd l)) H))
+          | or_intror H => match H with
+              | or_introl H =>
+                  (enc_out_nonmain t1 (ds_ctx_f rd) (ds_k rd) Hsafe_f Hfresh_f Hnodup_f Hrange_f (nf_App_not_abs_func t1 t2 HnfApp))
+                    (mk_link_both_main ((enc_k ra), 0) (enc_out rf)
+                       (conj (f_equal (fun l => snd (fst l)) H)
+                              (f_equal (fun l => snd (snd l)) H)))
+              | or_intror H =>
+                  app_tail_charge t1 t2 (ds_ctx_f rd) (ds_ctx_a rd) (ds_k rd) (enc_k rf)
+                    Hsafe_f Hsafe_a Hfresh_f Hfresh_a Hnodup_f Hnodup_a
+                    Hrange_f Hrange_a Hrel_rf Hrel_ra IHt1 IHt2
+                    (proj1 (nf_App t1 t2 HnfApp)) (proj2 (nf_App t1 t2 HnfApp))
+                    a b Hneq
+                    (tail_no_ds_l (nt_links (ds_net rd)) (nt_links (enc_net rf)) (nt_links (enc_net ra))
+                       a b (ds_net_no_main_link ctx 0 t1 t2 k Hsafe) (or_introl H))
+            end
+        end
+      | or_intror HY => match HY with
+          | or_introl H =>
+              Hnm2 (conj (f_equal (fun l => snd (fst l)) H)
+                         (f_equal (fun l => snd (snd l)) H))
+          | or_intror H => match H with
+              | or_introl H =>
+                  (enc_out_nonmain t1 (ds_ctx_f rd) (ds_k rd) Hsafe_f Hfresh_f Hnodup_f Hrange_f (nf_App_not_abs_func t1 t2 HnfApp))
+                    (mk_link_both_main ((enc_k ra), 0) (enc_out rf)
+                       (conj (f_equal (fun l => snd (fst l)) H)
+                              (f_equal (fun l => snd (snd l)) H)))
+              | or_intror H =>
+                  app_tail_charge t1 t2 (ds_ctx_f rd) (ds_ctx_a rd) (ds_k rd) (enc_k rf)
+                    Hsafe_f Hsafe_a Hfresh_f Hfresh_a Hnodup_f Hnodup_a
+                    Hrange_f Hrange_a Hrel_rf Hrel_ra IHt1 IHt2
+                    (proj1 (nf_App t1 t2 HnfApp)) (proj2 (nf_App t1 t2 HnfApp))
+                    a b Hneq
+                    (tail_no_ds_l (nt_links (ds_net rd)) (nt_links (enc_net rf)) (nt_links (enc_net ra))
+                       a b (ds_net_no_main_link ctx 0 t1 t2 k Hsafe) (or_intror H))
+            end
+        end
+    end).
+Qed.
