@@ -12927,6 +12927,61 @@ Section Commutation.
       + simpl in Hres. rewrite Hfe in Hres. simpl in Hres. discriminate Hres.
   Qed.
 
+  (* Under the no-hand-off hypothesis, a combined terminal is bound by
+     neither rule: a bound terminal would sit at a [conn_of_bound]
+     connection, which is either a wire (contradicting
+     [comb_walk_reaches_last]) or a hand-off (contradicting [Hnoho]). *)
+  Local Lemma comb_terminal_unbound_of_noho (B : nat) (f e : port_ref)
+    (Hres : comb_resolve B f = Some e)
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None) :
+    is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e = false /\
+    is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = false.
+  Proof.
+    destruct (comb_walk_reaches_last B f e Hres) as [bl [pre [Hwalk [Hfe2 [He1 He2]]]]].
+    assert (Hnb1 : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e = false).
+    { destruct (is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e) eqn:Hbd; [|reflexivity].
+      destruct (bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e) as [i|] eqn:Hbp.
+      - destruct (conn_of_bound A (ru_conn r1) i) as [cc|] eqn:Hcc.
+        + destruct (handoff_port A cc) as [pr|] eqn:Hho.
+          * exfalso. assert (Hcin : In cc (ru_conn r1)).
+            { unfold conn_of_bound in Hcc.
+              exact (proj1 (find_some (fun c' : connection A => conn_contains_bound A c' i) (ru_conn r1) Hcc)). }
+            rewrite (Hnoho r1 (or_introl eq_refl) cc Hcin) in Hho. discriminate Hho.
+          * assert (Hw : is_wire_conn A cc = true).
+            { assert (Hcin : conn_contains_bound A cc i = true).
+              { unfold conn_of_bound in Hcc.
+                exact (proj2 (find_some (fun c' : connection A => conn_contains_bound A c' i) (ru_conn r1) Hcc)). }
+              exact (handoff_port_None_wire A cc i Hcin Hho). }
+            unfold is_wire_bound_pos in He1. rewrite Hbp, Hcc, Hw in He1. discriminate He1.
+        + exfalso.
+          destruct (conn_of_bound_Some A Ar (ru_lhs r1) (ru_rhs r1) (ru_conn r1) Hc1 i
+                      (bound_pos_of_Some_range (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e i Hbp))
+            as [cc [Hcc2 _]]. rewrite Hcc2 in Hcc. discriminate Hcc.
+      - exfalso. unfold is_bound_port in Hbd. rewrite Hbp in Hbd. discriminate Hbd. }
+    assert (Hnb2 : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = false).
+    { destruct (is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e) eqn:Hbd; [|reflexivity].
+      destruct (bound_pos_of (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e) as [i|] eqn:Hbp.
+      - destruct (conn_of_bound A (ru_conn r2) i) as [cc|] eqn:Hcc.
+        + destruct (handoff_port A cc) as [pr|] eqn:Hho.
+          * exfalso. assert (Hcin : In cc (ru_conn r2)).
+            { unfold conn_of_bound in Hcc.
+              exact (proj1 (find_some (fun c' : connection A => conn_contains_bound A c' i) (ru_conn r2) Hcc)). }
+            rewrite (Hnoho r2 (or_intror eq_refl) cc Hcin) in Hho. discriminate Hho.
+          * assert (Hw : is_wire_conn A cc = true).
+            { assert (Hcin : conn_contains_bound A cc i = true).
+              { unfold conn_of_bound in Hcc.
+                exact (proj2 (find_some (fun c' : connection A => conn_contains_bound A c' i) (ru_conn r2) Hcc)). }
+              exact (handoff_port_None_wire A cc i Hcin Hho). }
+            unfold is_wire_bound_pos in He2. rewrite Hbp, Hcc, Hw in He2. discriminate He2.
+        + exfalso.
+          destruct (conn_of_bound_Some A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2) Hc2 i
+                      (bound_pos_of_Some_range (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e i Hbp))
+            as [cc [Hcc2 _]]. rewrite Hcc2 in Hcc. discriminate Hcc.
+      - exfalso. unfold is_bound_port in Hbd. rewrite Hbp in Hbd. discriminate Hbd. }
+    split. { exact Hnb1. } { exact Hnb2. }
+  Qed.
+
   (* [r2res] segment feeding a combined walk: if [r2res f' = Some q] ends
      at an [r1]-wire-bound [q] whose [r1] partner is [esc], then a
      combined resolution from [f'] reaches exactly what [esc] reaches.
