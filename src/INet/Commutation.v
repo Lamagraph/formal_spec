@@ -13426,6 +13426,26 @@ Section Commutation.
     unfold is_fresh_handoff_target in Hfresh2. destruct Hfresh2 as [pr [[cc [Hcin Hho]] _]]. rewrite (Hnoho r2 (or_intror eq_refl) cc Hcin) in Hho. discriminate Hho.
   Qed.
 
+  (* Match form of [cross_resolve_comm_noho], as in the C1 statement of
+     tasks/proof_notes/93/S1/proof-plan.md. *)
+  Local Lemma cross_resolve_comm_noho_match (f t : port_ref)
+    (Hf : is_wire_bound_pos A Ar a b r1 f = true)
+    (Hjump : r1_jump f <> None)
+    (Hcross : is_wire_bound_pos A Ar c d r2
+               (match r1_jump f with Some x => x | None => f end) = true)
+    (Hres : resolve_wire_endpoint_ho A Ar sc_N2 a b r1 sc_bb1 f = Some t)
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None)
+    (HabM1 : a <= sc_M1 /\ b <= sc_M1) :
+    resolve_wire_endpoint_ho A Ar sc_N1 c d r2 sc_bb2
+        (match r1_jump f with Some x => x | None => f end)
+      = Some (comm_map sc_M sc_M1 sc_M2 (fst t), snd t).
+  Proof.
+    destruct (r1_jump f) as [j|] eqn:Hjump_eq; simpl in *.
+    { exact (cross_resolve_comm_noho f t j Hf Hjump_eq Hcross Hres Hnoho HabM1). }
+    { exfalso. apply Hjump. reflexivity. }
+  Qed.
+
   (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
      The wire-link commutation block. The intended decomposition (see the
      PROOF PLAN comment above and tasks/detailed_plan.md) splits [wl1p] into a
