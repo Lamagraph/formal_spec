@@ -319,3 +319,15 @@ Proof.
     + exact Hlink2.
     + right. reflexivity.
 Qed.
+
+(** [Hfresh] lifts when prepending a fresh port: if all ports in [ctx] have
+    agent id [< k] and [p] has agent id [= k], then all ports in [p :: ctx]
+    have agent id [< S k]. *)
+Lemma fresh_cons (p : port_ref) (ctx : list port_ref) (k : nat)
+    (Hp : fst p = k) (Hfresh : forall q, In q ctx -> fst q < k) :
+  forall q, In q (p :: ctx) -> fst q < S k.
+Proof.
+  intros q Hq. destruct Hq as [Hq|Hq].
+  - subst. nia.
+  - apply Hfresh in Hq. nia.
+Qed.
