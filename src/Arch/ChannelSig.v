@@ -94,19 +94,45 @@ Module Type ChannelWidth (p : ProtocolParams).
 End ChannelWidth.
 
 (**************************************************************************)
+(** ** The channel responder role *)
+
+(** [ChannelResponder (p)] is the responder role for a channel: the
+    [ResponderSig] port minus the validity contract. The concrete
+    responders ([MakeAllocResponder], [MakeGetResponder], …) carry a
+    **snapshot-aware** [resp_valid] (four arguments, base + state), so they
+    do not inhabit [ResponderSig]; the channel layer only needs the port
+    and the [progress] law from the responder, and takes the snapshot-aware
+    validity from the [ChannelBody] instead. *)
+Module Type ChannelResponder (p : ProtocolParams).
+  (** [t] is the responder's opaque state. *)
+  Parameter t : Type.
+  (** [step s r] advances the responder by one cycle on port input [r]. *)
+  Parameter step : t -> option p.R -> t.
+  (** [out s r] is the response this cycle. *)
+  Parameter out : t -> option p.R -> option p.S.
+  (** [in_flight s] is [true] iff a request is in flight in [s]. *)
+  Parameter in_flight : t -> bool.
+  (** [cycle_bound s r] bounds the cycles to handle the in-flight request. *)
+  Parameter cycle_bound : t -> option p.R -> nat.
+  (** **progress.** A presented request is handled within [cycle_bound]. *)
+  Parameter progress : forall (s : t) (r : option p.R),
+    r <> None -> exists n, n <= cycle_bound s r /\
+      out (iter (fun s' => step s' r) n s) r <> None.
+End ChannelResponder.
+
+(**************************************************************************)
 (** ** The channel body (the generalized shape) *)
 
-(** [ChannelBody (p) (cfg) (Req) (Resp)] is the **shape + folded laws** of
+(** [ChannelBody (p) (cfg) (Req) (Resp)] is the **generalized shape** of
     a channel: the snapshot type [Snap], the joint [state], the phase
     window [phase_of], the [pstep] (live responder state threaded in), the
     trajectory [PQ] and its one-step law, the snapshot-aware [resp_valid]
-    window, and the two unfolded laws. The folded [sig_state] /
-    [progress_sig] laws are [Definition]s / [Lemma]s *over these items*
-    (the S22 [ReducerSig] pattern), so every module that includes a body
-    inherits them. Implementations are the [Proto*] functors; they supply
-    exactly the [Parameter] items and nothing else. *)
+    window, and the two unfolded laws. Implementations are the [Proto*]
+    functors; they supply exactly these [Parameter] items. The folded
+    [sig_state] / [progress_sig] laws are derived from them once in
+    [ChannelSig] / [MakeChannelSig] below. *)
 Module Type ChannelBody (p : ProtocolParams) (cfg : ChannelWidth p)
-    (Req : RequesterSig p) (Resp : ResponderSig p).
+    (Req : RequesterSig p) (Resp : ChannelResponder p).
 
   (** [Snap] is the per-transaction snapshot carried in the joint state
       (e.g. the frozen storage / allocator state at transaction start). *)
@@ -174,6 +200,18 @@ Module Type ChannelBody (p : ProtocolParams) (cfg : ChannelWidth p)
     resp_valid base (iter (fun s' => Resp.step s' (Some r)) n live)
       (Some r) s.
 
+End ChannelBody.
+
+(**************************************************************************)
+(** ** The channel signature (body + folded laws) *)
+
+(** [ChannelSig (clk) (p) (cfg) (Req) (Resp)] is the **channel interface**:
+    the [ChannelBody] shape plus the folded waveform laws, all inherited
+    from the body. [clk] pins the clock domain (A4) even though the
+    handshake itself is clock-agnostic at this level. *)
+Module Type ChannelSig (clk : ClockCfg) (p : ProtocolParams)
+    (cfg : ChannelWidth p) (Req : RequesterSig p) (Resp : ChannelResponder p).
+  Include (ChannelBody p cfg Req Resp).
   (** [sig_state rq snap live] is the **state waveform** of the channel
       from the requester state [rq], snapshot [snap], and live responder
       state [live]: the [Rtl.sig] projection of the [PQ] trajectory. It is
@@ -236,31 +274,83 @@ Module Type ChannelBody (p : ProtocolParams) (cfg : ChannelWidth p)
     destruct (pprogress rq snap live r Hreq Hidle) as [c [Hc [Hdone _]]].
     exists c. split; [unfold cycle_bound; lia|]. exact Hdone.
   Qed.
-End ChannelBody.
-
-(**************************************************************************)
-(** ** The channel signature (body + folded laws) *)
-
-(** [ChannelSig (clk) (p) (cfg) (Req) (Resp)] is the **channel interface**:
-    the [ChannelBody] shape plus the folded waveform laws, all inherited
-    from the body. [clk] pins the clock domain (A4) even though the
-    handshake itself is clock-agnostic at this level. *)
-Module Type ChannelSig (clk : ClockCfg) (p : ProtocolParams)
-    (cfg : ChannelWidth p) (Req : RequesterSig p) (Resp : ResponderSig p).
-  Include (ChannelBody p cfg Req Resp).
 End ChannelSig.
 
 (**************************************************************************)
 (** ** The generic wrapper *)
 
 (** [MakeChannelSig (clk) (p) (cfg) (Req) (Resp) (Body)] turns a
-    [ChannelBody] into a [ChannelSig]: it includes the body (which already
-    carries the derived waveform and folded laws). This is the single
-    generic construction of the channel layer (the compaction point for
-    S32: each [Proto*] supplies a thin [Body] alias module, and the folded
-    law is proved once, in the body). *)
+    [ChannelBody] into a [ChannelSig]: it includes the body and restates
+    the derived waveform and folded laws (the same text as in
+    [ChannelSig] — a signature's derived fields cannot be inherited by
+    [Include], so the wrapper restates them; this file is their single
+    home). This is the single generic construction of the channel layer
+    (the compaction point for S32: each [Proto*] supplies a thin [Body]
+    alias module, and the folded law is proved once, here). *)
 Module MakeChannelSig (clk : ClockCfg) (p : ProtocolParams)
-    (cfg : ChannelWidth p) (Req : RequesterSig p) (Resp : ResponderSig p)
+    (cfg : ChannelWidth p) (Req : RequesterSig p) (Resp : ChannelResponder p)
     (Body : ChannelBody p cfg Req Resp) : ChannelSig clk p cfg Req Resp.
   Include Body.
+  (** [sig_state rq snap live] is the **state waveform** of the channel
+      from the requester state [rq], snapshot [snap], and live responder
+      state [live]: the [Rtl.sig] projection of the [PQ] trajectory. It is
+      a definition over [PQ], so every implementation inherits it — the
+      trajectory *is* the waveform, by construction. *)
+  Definition sig_state (rq : Req.t) (snap : Snap) (live : Resp.t) :
+    Rtl.sig state :=
+    fun k => fst (PQ rq snap live k).
+
+  (** [is_done_at rq snap live c] holds iff the trajectory at cycle [c] is
+      in the [Done] phase. *)
+  Definition is_done_at (rq : Req.t) (snap : Snap) (live : Resp.t)
+      (c : nat) : Prop :=
+    phase_of (sig_state rq snap live c) = Done.
+
+  (** [is_handshake_at rq snap live c] holds iff the trajectory at cycle
+      [c] is in the [Request] or [Wait] phase. *)
+  Definition is_handshake_at (rq : Req.t) (snap : Snap) (live : Resp.t)
+      (c : nat) : Prop :=
+    phase_of (sig_state rq snap live c) = Request \/
+    phase_of (sig_state rq snap live c) = Wait.
+
+  (** [cycle_bound live r] is the **cost-aware** bound on the cycles to
+      [Done]: the responder's bound, plus one presentation cycle, plus the
+      transfer cost of the request payload at the channel's [width]. *)
+  Definition cycle_bound (live : Resp.t) (r : p.R) : nat :=
+    Resp.cycle_bound live (Some r) + 1
+    + transfer_cycles cfg.width (cfg.size r).
+
+  (** The waveform starts at the [PQ] base state. *)
+  Lemma sig_state_0 : forall (rq : Req.t) (snap : Snap) (live : Resp.t),
+    sig_state rq snap live 0 = fst (PQ rq snap live 0).
+  Proof. reflexivity. Qed.
+
+  (** The waveform advances by one [pstep] per cycle. *)
+  Lemma sig_state_step : forall (rq : Req.t) (snap : Snap) (live : Resp.t)
+      (k : nat),
+    sig_state rq snap live (S k)
+      = fst (pstep (fst (PQ rq snap live k)) (snd (PQ rq snap live k))).
+  Proof.
+    intros rq snap live k. unfold sig_state. rewrite PQ_step. reflexivity.
+  Qed.
+
+  (** **progress_sig.** The **folded** form of [pprogress]: from a cycle
+      where the request is presented and the responder is quiescent, the
+      channel reaches [Done] within [cycle_bound live r] on the [sig_state]
+      waveform — stated as a [LeadsTo] over [Rtl.sig Prop], so the
+      [Ltl]/[LtlTac] layer fires on it. Derived from the unfolded
+      [pprogress] via [sig_state] — no new guardrail is imposed on
+      implementations. *)
+  Lemma progress_sig : forall (rq : Req.t) (snap : Snap) (live : Resp.t)
+      (r : p.R),
+    Req.req rq = Some r -> Resp.in_flight live = false ->
+    LeadsTo (cycle_bound live r)
+      (fun k => k = 0 /\ Req.req rq = Some r /\ Resp.in_flight live = false)
+      (fun k => phase_of (sig_state rq snap live k) = Done).
+  Proof.
+    intros rq snap live r Hreq Hidle. unfold LeadsTo.
+    intros k [Hk0 _]. subst k.
+    destruct (pprogress rq snap live r Hreq Hidle) as [c [Hc [Hdone _]]].
+    exists c. split; [unfold cycle_bound; lia|]. exact Hdone.
+  Qed.
 End MakeChannelSig.

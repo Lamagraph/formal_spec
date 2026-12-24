@@ -103,6 +103,44 @@ Module p_write (cfg : MemCfg).
 End p_write.
 
 (**************************************************************************)
+(** ** Channel width bundles (issue #92, S32) *)
+
+(** One [ChannelWidth] bundle per channel — the compute-unit
+    signature-level cost parameters. The widths are **initial cost-model
+    defaults** (tunable per instance; they affect only the estimated
+    [cycle_bound], never correctness). Payload [size] is the minimal
+    bit-encoding length: [Nat.log2 n + 1] bits for a [nat], summed over a
+    pair, 0 for [unit]. *)
+
+(** Get channel: [unit] request (no payload), 64 bits/cycle. *)
+Module WidthGet : ChannelWidth p_get.
+  Definition width := 64.
+  Lemma width_pos : 0 < width. Proof. unfold width. lia. Qed.
+  Definition size (_ : p_get.R) := 0.
+End WidthGet.
+
+(** Alloc channel: [nat] size request, 32 bits/cycle. *)
+Module WidthAlloc : ChannelWidth p_alloc.
+  Definition width := 32.
+  Lemma width_pos : 0 < width. Proof. unfold width. lia. Qed.
+  Definition size (n : p_alloc.R) := Nat.log2 n + 1.
+End WidthAlloc.
+
+(** Save channel: [(nat * nat)] pair request, 32 bits/cycle. *)
+Module WidthSave : ChannelWidth p_save.
+  Definition width := 32.
+  Lemma width_pos : 0 < width. Proof. unfold width. lia. Qed.
+  Definition size (pr : p_save.R) := Nat.log2 (fst pr) + 1 + (Nat.log2 (snd pr) + 1).
+End WidthSave.
+
+(** Free channel: [(nat * nat)] (base, size) request, 64 bits/cycle. *)
+Module WidthFree : ChannelWidth p_free.
+  Definition width := 64.
+  Lemma width_pos : 0 < width. Proof. unfold width. lia. Qed.
+  Definition size (pr : p_free.R) := Nat.log2 (fst pr) + 1 + (Nat.log2 (snd pr) + 1).
+End WidthFree.
+
+(**************************************************************************)
 (** ** Per-transaction values (D1 / D2) *)
 
 (** The per-transaction values (the part-state snapshots at transaction start,
@@ -1608,6 +1646,60 @@ Module ProtoGet (clk : ClockCfg)
           { unfold is_handshake_at. rewrite Hpn0wait. simpl. exact I. } }
   Qed.
 
+
+  (** ** The [ChannelBody] / [ChannelSig] view (issue #92, S32). *)
+  Module Body : ChannelBody p_get WidthGet Rq Rp.
+    Definition Snap : Type := Stor.t * Rd.t.
+    Definition state := state.
+    Definition phase_of := phase_of.
+    Definition pstep := pstep.
+    Definition PQ (rq : Rq.t) (snap : Snap) (live : Rp.t) (k : nat) :=
+      PQ rq (fst snap) (snd snap) live k.
+    Definition resp_valid := Rp.resp_valid.
+    Lemma PQ_step : forall (rq : Rq.t) (snap : Snap) (live : Rp.t) (k : nat),
+      PQ rq snap live (S k)
+        = (fst (pstep (fst (PQ rq snap live k)) (snd (PQ rq snap live k))),
+           Rp.step (snd (PQ rq snap live k))
+             (snd (pstep (fst (PQ rq snap live k)) (snd (PQ rq snap live k))))).
+    Proof.
+      intros rq snap live k. destruct snap as [stor0 rd0].
+      unfold PQ, pstep. simpl.
+      destruct (ProtoGet.PQ rq stor0 rd0 live k) as [st resp] eqn:E.
+      cbn [fst snd]. destruct (ProtoGet.pstep st resp) as [st' rin]. reflexivity.
+    Qed.
+    Lemma pprogress : forall (rq : Rq.t) (snap : Snap) (live : Rp.t)
+        (r : p_get.R),
+      Rq.req rq = Some r -> Rp.in_flight live = false ->
+      exists c, c <= Rp.cycle_bound live (Some r) + 1 /\
+        phase_of (fst (PQ rq snap live c)) = Done /\ c > 0 /\
+        snd (PQ rq snap live (c - 1))
+          = iter (fun s' => Rp.step s' (Some r)) (c - 1) live.
+    Proof.
+      intros rq snap live r Hreq Hidle. destruct snap as [stor0 rd0].
+      destruct (pprogress rq stor0 rd0 live r Hreq Hidle)
+        as [c [Hc [Hdone [Hpos [Hsnd _]]]]].
+      exists c. split; [exact Hc|]. split.
+      - unfold is_done_at in Hdone. simpl in Hdone.
+        unfold PQ. simpl.
+        destruct (ProtoGet.PQ rq stor0 rd0 live c) as [st resp] eqn:E.
+        unfold ProtoGet.state in *. destruct st as [a b].
+        destruct a as [a1 b1]. destruct a1 as [ph rq'].
+        simpl in Hdone. simpl.
+        destruct ph; try (exfalso; exact Hdone). reflexivity.
+      - split; [exact Hpos|]. exact Hsnd.
+    Qed.
+    Definition correct (base live : Rp.t) (r : p_get.R) (s : p_get.S)
+        (n : nat)
+        (Hout : Rp.out (iter (fun s' => Rp.step s' (Some r)) n live)
+          (Some r) = Some s) :
+      resp_valid base (iter (fun s' => Rp.step s' (Some r)) n live)
+        (Some r) s :=
+      Rp.correct base (iter (fun s' => Rp.step s' (Some r)) n live)
+        (Some r) s Hout.
+  End Body.
+
+  Module Sig := MakeChannelSig clk p_get WidthGet Rq Rp Body.
+
 End ProtoGet.
 
 (**************************************************************************)
@@ -2061,6 +2153,60 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
              exact Hd. }
    Qed.
 
+
+  (** ** The [ChannelBody] / [ChannelSig] view (issue #92, S32). *)
+  Module Body : ChannelBody p_alloc WidthAlloc Rq Rp.
+    Definition Snap : Type := Alloc.t.
+    Definition state := state.
+    Definition phase_of := phase_of.
+    Definition pstep := pstep.
+    Definition PQ (rq : Rq.t) (snap : Snap) (live : Rp.t) (k : nat) :=
+      PQ rq snap live k.
+    Definition resp_valid := Rp.resp_valid.
+    Lemma PQ_step : forall (rq : Rq.t) (snap : Snap) (live : Rp.t) (k : nat),
+      PQ rq snap live (S k)
+        = (fst (pstep (fst (PQ rq snap live k)) (snd (PQ rq snap live k))),
+           Rp.step (snd (PQ rq snap live k))
+             (snd (pstep (fst (PQ rq snap live k)) (snd (PQ rq snap live k))))).
+    Proof.
+      intros rq snap live k.
+      unfold PQ, pstep. simpl.
+      destruct (ProtoAlloc.PQ rq snap live k) as [st resp] eqn:E.
+      cbn [fst snd]. destruct (ProtoAlloc.pstep st resp) as [st' rin]. reflexivity.
+    Qed.
+    Lemma pprogress : forall (rq : Rq.t) (snap : Snap) (live : Rp.t)
+        (r : p_alloc.R),
+      Rq.req rq = Some r -> Rp.in_flight live = false ->
+      exists c, c <= Rp.cycle_bound live (Some r) + 1 /\
+        phase_of (fst (PQ rq snap live c)) = Done /\ c > 0 /\
+        snd (PQ rq snap live (c - 1))
+          = iter (fun s' => Rp.step s' (Some r)) (c - 1) live.
+    Proof.
+      intros rq snap live r Hreq Hidle.
+      destruct (pprogress rq snap live r Hreq Hidle)
+        as [c [Hc [Hdone [Hpos [Hsnd [_ _]]]]]].
+      exists c. split; [exact Hc|]. split.
+      - unfold is_done_at in Hdone. simpl in Hdone.
+        unfold PQ. simpl.
+        destruct (ProtoAlloc.PQ rq snap live c) as [st resp] eqn:E.
+        unfold ProtoAlloc.state in *. destruct st as [a b].
+        destruct a as [ph rq'].
+        simpl in Hdone. simpl.
+        destruct ph; try (exfalso; exact Hdone). reflexivity.
+      - split; [exact Hpos|]. exact Hsnd.
+    Qed.
+    Definition correct (base live : Rp.t) (r : p_alloc.R) (s : p_alloc.S)
+        (n : nat)
+        (Hout : Rp.out (iter (fun s' => Rp.step s' (Some r)) n live)
+          (Some r) = Some s) :
+      resp_valid base (iter (fun s' => Rp.step s' (Some r)) n live)
+        (Some r) s :=
+      Rp.correct base (iter (fun s' => Rp.step s' (Some r)) n live)
+        (Some r) s Hout.
+  End Body.
+
+  Module Sig := MakeChannelSig clk p_alloc WidthAlloc Rq Rp Body.
+
 End ProtoAlloc.
 
 (**************************************************************************)
@@ -2163,9 +2309,9 @@ Module ProtoSave (clk : ClockCfg)
       (Hreq : Rq.req rq = Some r)
       (Hidle : Rp.in_flight live_stor = false) :
       exists c, c <= Rp.cycle_bound live_stor (Some r) + 1 /\
-        match fst (PQ rq stor0 live_stor c) with
-        | (Done, _, _) => True
-        | _ => False end.
+        phase_of (fst (PQ rq stor0 live_stor c)) = Done /\ c > 0 /\
+        snd (PQ rq stor0 live_stor (c - 1))
+          = iter (fun s' : Stor.t => Rp.step s' (Some r)) (c - 1) live_stor.
   Proof.
     set (f := fun s' : Stor.t => Rp.step s' (Some r)).
     set (is_done := fun c : nat =>
@@ -2178,22 +2324,17 @@ Module ProtoSave (clk : ClockCfg)
          fst (PQ rq stor0 live_stor c) = (Wait, reqc, stor0)) /\
         Rq.req reqc = Some r /\
         snd (PQ rq stor0 live_stor c) = iter f c live_stor).
-    (* Helper: iter commutes with one step. *)
-    (* PREFIX: if no earlier cycle is Done, then at cycle c the protocol is
-       either Done or in the handshake (Request/Wait with the held request). *)
     assert (PREFIX : forall c, (forall c', c' < c -> ~ is_done c') ->
              is_done c \/ in_hw c).
     { intros c Hprem. induction c as [|k IH].
-      - (* c = 0: the protocol starts in Request. *)
-        right.
+      - right.
         exists rq.
         split.
         { left. simpl. reflexivity. }
         { split.
           { assumption. }
           { simpl. reflexivity. } }
-      - (* c = S k *)
-        assert (Hnotdone : ~ is_done k).
+      - assert (Hnotdone : ~ is_done k).
         { intro Hd.
           pose proof (Hprem k) as Hk.
           refine (Hk _ Hd).
@@ -2209,95 +2350,163 @@ Module ProtoSave (clk : ClockCfg)
         + destruct Hinhw as [reqc Hrest1].
           destruct Hrest1 as [Hpk Hrest2].
           destruct Hrest2 as [Hreqc Hrespc].
-           destruct (Rp.out (iter f k live_stor) (Some r)) eqn:Hout.
-           { (* Some s: the response appeared at cycle k; at S k the phase is Done. *)
-             left.
-             unfold is_done.
-             destruct (PQ rq stor0 live_stor k) as [st_k resp_k] eqn:Hdestr.
-             simpl in Hpk, Hrespc.
-             change (fst (PQ rq stor0 live_stor (S k))) with
-                    (fst (let (st_prev, resp_prev) := PQ rq stor0 live_stor k in
-                          let (st, resp_in) := pstep st_prev resp_prev in
-                          (st, Rp.step resp_prev resp_in))).
-             rewrite Hdestr. simpl.
-             destruct Hpk as [Hpkreq | Hpkwait].
-             { rewrite Hpkreq. simpl.
-               rewrite Hrespc. simpl.
-               rewrite Hreqc. simpl.
-               rewrite Hout. simpl.
-               exact I. }
-             { rewrite Hpkwait. simpl.
-               rewrite Hrespc. simpl.
-               rewrite Hreqc. simpl.
-               rewrite Hout. simpl.
-               exact I. } }
-           { (* None: the response did not appear at k; the protocol stays in
-                the handshake (phase Wait, held request, responder advanced by
-                one step). *)
-             right.
-             exists (Rq.step reqc).
-             split.
-             { (* the phase is Wait *)
-               right.
-               destruct (PQ rq stor0 live_stor k) as [st_k resp_k] eqn:Hdestr.
-               simpl in Hpk, Hrespc.
-               change (fst (PQ rq stor0 live_stor (S k))) with
-                      (fst (let (st_prev, resp_prev) := PQ rq stor0 live_stor k in
-                            let (st, resp_in) := pstep st_prev resp_prev in
-                            (st, Rp.step resp_prev resp_in))).
-               rewrite Hdestr. simpl.
-               destruct Hpk as [Hpkreq | Hpkwait].
-               { rewrite Hpkreq. simpl.
-                 rewrite Hrespc. simpl.
-                 rewrite Hreqc. simpl.
-                 rewrite Hout. simpl.
-                 reflexivity. }
-               { rewrite Hpkwait. simpl.
-                 rewrite Hrespc. simpl.
-                 rewrite Hreqc. simpl.
-                 rewrite Hout. simpl.
-                 reflexivity. } }
-             { split.
-               { (* the held request is stable *)
-                 rewrite <- Hreqc.
-                 apply (Rq.req_stable reqc).
-                 intro Hn.
-                 rewrite Hreqc in Hn.
-                 discriminate Hn. }
-               { (* the responder state advanced by one step *)
-                 destruct (PQ rq stor0 live_stor k) as [st_k resp_k] eqn:Hdestr.
-                 simpl in Hpk, Hrespc.
-                 change (snd (PQ rq stor0 live_stor (S k))) with
-                        (snd (let (st_prev, resp_prev) := PQ rq stor0 live_stor k in
-                              let (st, resp_in) := pstep st_prev resp_prev in
-                              (st, Rp.step resp_prev resp_in))).
-                 rewrite Hdestr. simpl.
-                 destruct Hpk as [Hpkreq | Hpkwait].
-                 { rewrite Hpkreq. simpl.
-                   rewrite Hrespc. simpl.
-                   rewrite Hreqc. simpl.
-                   rewrite (iter_comm _ f k live_stor). reflexivity. }
-                 { rewrite Hpkwait. simpl.
-                   rewrite Hrespc. simpl.
-                   rewrite Hreqc. simpl.
-                   rewrite (iter_comm _ f k live_stor). reflexivity. } } } } }
-    (* Get n0 from Rp.progress. *)
+          destruct (Rp.out (iter f k live_stor) (Some r)) eqn:Hout.
+          { left.
+            unfold is_done.
+            destruct (PQ rq stor0 live_stor k) as [st_k resp_k] eqn:Hdestr.
+            simpl in Hpk, Hrespc.
+            change (fst (PQ rq stor0 live_stor (S k))) with
+                   (fst (let (st_prev, resp_prev) := PQ rq stor0 live_stor k in
+                         let (st, resp_in) := pstep st_prev resp_prev in
+                         (st, Rp.step resp_prev resp_in))).
+            rewrite Hdestr. simpl.
+            destruct Hpk as [Hpkreq | Hpkwait].
+            { rewrite Hpkreq. simpl.
+              rewrite Hrespc. simpl.
+              rewrite Hreqc. simpl.
+              rewrite Hout. simpl.
+              exact I. }
+            { rewrite Hpkwait. simpl.
+              rewrite Hrespc. simpl.
+              rewrite Hreqc. simpl.
+              rewrite Hout. simpl.
+              exact I. } }
+          { right.
+            exists (Rq.step reqc).
+            split.
+            { right.
+              destruct (PQ rq stor0 live_stor k) as [st_k resp_k] eqn:Hdestr.
+              simpl in Hpk, Hrespc.
+              change (fst (PQ rq stor0 live_stor (S k))) with
+                     (fst (let (st_prev, resp_prev) := PQ rq stor0 live_stor k in
+                           let (st, resp_in) := pstep st_prev resp_prev in
+                           (st, Rp.step resp_prev resp_in))).
+              rewrite Hdestr. simpl.
+              destruct Hpk as [Hpkreq | Hpkwait].
+              { rewrite Hpkreq. simpl.
+                rewrite Hrespc. simpl.
+                rewrite Hreqc. simpl.
+                rewrite Hout. simpl.
+                reflexivity. }
+              { rewrite Hpkwait. simpl.
+                rewrite Hrespc. simpl.
+                rewrite Hreqc. simpl.
+                rewrite Hout. simpl.
+                reflexivity. } }
+            { split.
+              { rewrite <- Hreqc.
+                apply (Rq.req_stable reqc).
+                intro Hn.
+                rewrite Hreqc in Hn.
+                discriminate Hn. }
+              { destruct (PQ rq stor0 live_stor k) as [st_k resp_k] eqn:Hdestr.
+                simpl in Hpk, Hrespc.
+                change (snd (PQ rq stor0 live_stor (S k))) with
+                       (snd (let (st_prev, resp_prev) := PQ rq stor0 live_stor k in
+                             let (st, resp_in) := pstep st_prev resp_prev in
+                             (st, Rp.step resp_prev resp_in))).
+                rewrite Hdestr. simpl.
+                destruct Hpk as [Hpkreq | Hpkwait].
+                { rewrite Hpkreq. simpl.
+                  rewrite Hrespc. simpl.
+                  rewrite Hreqc. simpl.
+                  rewrite (iter_comm _ f k live_stor). reflexivity. }
+                { rewrite Hpkwait. simpl.
+                  rewrite Hrespc. simpl.
+                  rewrite Hreqc. simpl.
+                  rewrite (iter_comm _ f k live_stor). reflexivity. } } } } }
+    (* MIN: if there is a Done below n, there is a FIRST Done below n. *)
+    assert (MIN : forall n, (exists c, c < n /\ is_done c) ->
+             exists c, c < n /\ is_done c /\ forall c', c' < c -> ~ is_done c').
+    { intros n Hn.
+      revert Hn.
+      induction n as [|n IHn].
+      - intros Hn0.
+        destruct Hn0 as [c Hc].
+        destruct Hc as [Hclt _].
+        exfalso. lia.
+      - intros Hn.
+        destruct (classic (is_done n)) as [Hdn | Hndn].
+        + destruct (classic (exists c, c < n /\ is_done c)) as [Hearlier | Hno_earlier].
+          { apply IHn in Hearlier.
+            destruct Hearlier as [c Hc].
+            destruct Hc as [Hclt [Hcdone Hcfirst]].
+            exists c.
+            split. { lia. }
+            split. { exact Hcdone. }
+            { exact Hcfirst. } }
+          { exists n.
+            split. { lia. }
+            split. { exact Hdn. }
+            { intros c' Hclt.
+              intro Hd.
+              apply Hno_earlier.
+              exists c'.
+              split; assumption. } }
+        + assert (Hn' : exists c, c < n /\ is_done c).
+          { destruct Hn as [c Hc].
+            destruct Hc as [Hclt Hcdone].
+            assert (Hcn : c <> n).
+            { intro Hceq. subst c. exfalso. apply Hndn. exact Hcdone. }
+            assert (Hclt' : c < n).
+            { lia. }
+            exists c.
+            split. { exact Hclt'. }
+            { exact Hcdone. } }
+          apply IHn in Hn'.
+          destruct Hn' as [c Hc].
+          destruct Hc as [Hclt [Hcdone Hcfirst]].
+          exists c.
+          split. { lia. }
+          split. { exact Hcdone. }
+          { exact Hcfirst. } }
+    (* is_done -> phase_of = Done, and is_done -> c > 0. *)
+    assert (Hdone_phase : forall c, is_done c ->
+             phase_of (fst (PQ rq stor0 live_stor c)) = Done).
+    { intros c Hcdone.
+      unfold is_done in Hcdone.
+      destruct (PQ rq stor0 live_stor c) as [st resp] eqn:E.
+      unfold state in *. destruct st as [a b].
+      destruct a as [ph rq'].
+      simpl in Hcdone. simpl.
+      destruct ph; try (exfalso; exact Hcdone). reflexivity. }
+    assert (Hdone_pos : forall c, is_done c -> c > 0).
+    { intros c Hcdone. destruct c as [|c].
+      - exfalso. unfold is_done in Hcdone. simpl in Hcdone. exact Hcdone.
+      - lia. }
     set (B := Rp.cycle_bound live_stor (Some r)).
     assert (Hprog : exists n0, n0 <= B /\ Rp.out (iter f n0 live_stor) (Some r) <> None).
     { apply Rp.progress. discriminate. }
     destruct Hprog as [n0 Hn0].
     destruct Hn0 as [Hn0b Hn0out].
-    (* Case split: exists c, c < n0 /\ is_done c ? *)
     destruct (classic (exists c, c < n0 /\ is_done c)) as [Hearly | Hnoearly].
-    - (* Hearly: an earlier Done exists. *)
+    - apply MIN in Hearly.
       destruct Hearly as [c Hc].
-      destruct Hc as [Hclt Hcdone].
+      destruct Hc as [Hclt [Hcdone Hcfirst]].
+      assert (Hcpos : c > 0) by (apply Hdone_pos; exact Hcdone).
+      assert (Hconn : in_hw (c - 1)).
+      { assert (HP : is_done (c - 1) \/ in_hw (c - 1)).
+        { apply PREFIX.
+          intros c' Hlt.
+          intro Hd.
+          apply (Hcfirst c').
+          lia.
+          exact Hd. }
+        destruct HP as [Hd | Hinhw].
+        - exfalso.
+          apply (Hcfirst (c - 1)).
+          lia.
+          exact Hd.
+        - exact Hinhw. }
+      destruct Hconn as [reqc Hrest1].
+      destruct Hrest1 as [Hpk Hrest2].
+      destruct Hrest2 as [Hreqc Hrespc].
       exists c.
-      split.
-      { lia. }
-      { exact Hcdone. }
-    - (* Hnoearly: no earlier Done. *)
-      assert (Hnoearly' : forall c, c < n0 -> ~ is_done c).
+      split. { lia. }
+      split. { apply Hdone_phase. exact Hcdone. }
+      split. { apply Hdone_pos. exact Hcdone. }
+      exact Hrespc.
+    - assert (Hnoearly' : forall c, c < n0 -> ~ is_done c).
       { intros c Hc.
         intro Hd.
         apply Hnoearly.
@@ -2306,40 +2515,110 @@ Module ProtoSave (clk : ClockCfg)
       assert (HPREFIX : is_done n0 \/ in_hw n0).
       { apply PREFIX. assumption. }
       destruct HPREFIX as [Hdone | Hinhw].
-      + (* is_done n0 *)
-        exists n0.
-        split.
-        { lia. }
-        { exact Hdone. }
-      + (* in_hw n0: the response appeared at n0, so at S n0 the phase is Done. *)
-        destruct Hinhw as [reqn0 Hrest1].
+      + exists n0.
+        split. { lia. }
+        split. { apply Hdone_phase. exact Hdone. }
+        split. { apply Hdone_pos. exact Hdone. }
+        assert (Hn0pos : n0 > 0) by (apply Hdone_pos; exact Hdone).
+        assert (Hconn : in_hw (n0 - 1)).
+        { assert (HP : is_done (n0 - 1) \/ in_hw (n0 - 1)).
+          { apply PREFIX.
+            intros c' Hlt.
+            intro Hd.
+            apply (Hnoearly' c').
+            lia.
+            exact Hd. }
+          destruct HP as [Hd | Hinhw].
+          - exfalso.
+            apply (Hnoearly' (n0 - 1)).
+            lia.
+            exact Hd.
+          - exact Hinhw. }
+        destruct Hconn as [reqc Hrest1].
+        destruct Hrest1 as [Hpk Hrest2].
+        destruct Hrest2 as [Hreqc Hrespc].
+        exact Hrespc.
+      + destruct Hinhw as [reqn0 Hrest1].
         destruct Hrest1 as [Hpn0 Hrest2].
         destruct Hrest2 as [Hreqn0 Hrespn0].
         exists (S n0).
+        assert (Hsub : S n0 - 1 = n0).
+        { cbn. rewrite Nat.sub_0_r. reflexivity. }
+        rewrite Hsub.
+        split. { lia. }
         split.
-        { lia. }
-        { unfold is_done.
-           destruct (PQ rq stor0 live_stor n0) as [st_n0 resp_n0] eqn:Hdestr.
-           simpl in Hpn0, Hrespn0.
-           change (fst (PQ rq stor0 live_stor (S n0))) with
-                  (fst (let (st_prev, resp_prev) := PQ rq stor0 live_stor n0 in
-                        let (st, resp_in) := pstep st_prev resp_prev in
-                        (st, Rp.step resp_prev resp_in))).
-           rewrite Hdestr. simpl.
-           destruct Hpn0 as [Hpn0req | Hpn0wait].
-           { rewrite Hpn0req. simpl.
-             rewrite Hrespn0. simpl.
-             rewrite Hreqn0. simpl.
-             destruct (Rp.out (iter f n0 live_stor) (Some r)) eqn:Hout.
-             { simpl. exact I. }
-             { exfalso. apply Hn0out. reflexivity. } }
-           { rewrite Hpn0wait. simpl.
-             rewrite Hrespn0. simpl.
-             rewrite Hreqn0. simpl.
-             destruct (Rp.out (iter f n0 live_stor) (Some r)) eqn:Hout.
-             { simpl. exact I. }
-             { exfalso. apply Hn0out. reflexivity. } } }
+        { destruct (PQ rq stor0 live_stor n0) as [st_n0 resp_n0] eqn:Hdestr.
+          simpl in Hpn0, Hrespn0.
+          change (fst (PQ rq stor0 live_stor (S n0))) with
+                 (fst (let (st_prev, resp_prev) := PQ rq stor0 live_stor n0 in
+                       let (st, resp_in) := pstep st_prev resp_prev in
+                       (st, Rp.step resp_prev resp_in))).
+          rewrite Hdestr. simpl.
+          destruct Hpn0 as [Hpn0req | Hpn0wait].
+          { rewrite Hpn0req. simpl.
+            rewrite Hrespn0. simpl.
+            rewrite Hreqn0. simpl.
+            destruct (Rp.out (iter f n0 live_stor) (Some r)) eqn:Hout.
+            { simpl. reflexivity. }
+            { exfalso. apply Hn0out. reflexivity. } }
+          { rewrite Hpn0wait. simpl.
+            rewrite Hrespn0. simpl.
+            rewrite Hreqn0. simpl.
+            destruct (Rp.out (iter f n0 live_stor) (Some r)) eqn:Hout.
+            { simpl. reflexivity. }
+            { exfalso. apply Hn0out. reflexivity. } } }
+        split. { lia. }
+        exact Hrespn0.
   Qed.
+
+
+
+  (** ** The [ChannelBody] / [ChannelSig] view (issue #92, S32). *)
+  Module Body : ChannelBody p_save WidthSave Rq Rp.
+    Definition Snap : Type := Stor.t.
+    Definition state := state.
+    Definition phase_of := phase_of.
+    Definition pstep := pstep.
+    Definition PQ (rq : Rq.t) (snap : Snap) (live : Rp.t) (k : nat) :=
+      PQ rq snap live k.
+    Definition resp_valid := Rp.resp_valid.
+    Lemma PQ_step : forall (rq : Rq.t) (snap : Snap) (live : Rp.t) (k : nat),
+      PQ rq snap live (S k)
+        = (fst (pstep (fst (PQ rq snap live k)) (snd (PQ rq snap live k))),
+           Rp.step (snd (PQ rq snap live k))
+             (snd (pstep (fst (PQ rq snap live k)) (snd (PQ rq snap live k))))).
+    Proof.
+      intros rq snap live k.
+      unfold PQ, pstep. simpl.
+      destruct (ProtoSave.PQ rq snap live k) as [st resp] eqn:E.
+      cbn [fst snd]. destruct (ProtoSave.pstep st resp) as [st' rin]. reflexivity.
+    Qed.
+    Lemma pprogress : forall (rq : Rq.t) (snap : Snap) (live : Rp.t)
+        (r : p_save.R),
+      Rq.req rq = Some r -> Rp.in_flight live = false ->
+      exists c, c <= Rp.cycle_bound live (Some r) + 1 /\
+        phase_of (fst (PQ rq snap live c)) = Done /\ c > 0 /\
+        snd (PQ rq snap live (c - 1))
+          = iter (fun s' => Rp.step s' (Some r)) (c - 1) live.
+    Proof.
+      intros rq snap live r Hreq Hidle.
+      destruct (pprogress rq snap live r Hreq Hidle)
+        as [c [Hc [Hdone [Hpos Hsnd]]]].
+      exists c. split; [exact Hc|]. split.
+      - exact Hdone.
+      - split; [exact Hpos|]. exact Hsnd.
+    Qed.
+    Definition correct (base live : Rp.t) (r : p_save.R) (s : p_save.S)
+        (n : nat)
+        (Hout : Rp.out (iter (fun s' => Rp.step s' (Some r)) n live)
+          (Some r) = Some s) :
+      resp_valid base (iter (fun s' => Rp.step s' (Some r)) n live)
+        (Some r) s :=
+      Rp.correct base (iter (fun s' => Rp.step s' (Some r)) n live)
+        (Some r) s Hout.
+  End Body.
+
+  Module Sig := MakeChannelSig clk p_save WidthSave Rq Rp Body.
 
 End ProtoSave.
 
@@ -2793,6 +3072,60 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
              apply (Hnoearly' c' Hc'lt).
              exact Hd. }
    Qed.
+
+
+  (** ** The [ChannelBody] / [ChannelSig] view (issue #92, S32). *)
+  Module Body : ChannelBody p_free WidthFree Rq Rp.
+    Definition Snap : Type := Alloc.t.
+    Definition state := state.
+    Definition phase_of := phase_of.
+    Definition pstep := pstep.
+    Definition PQ (rq : Rq.t) (snap : Snap) (live : Rp.t) (k : nat) :=
+      PQ rq snap live k.
+    Definition resp_valid := Rp.resp_valid.
+    Lemma PQ_step : forall (rq : Rq.t) (snap : Snap) (live : Rp.t) (k : nat),
+      PQ rq snap live (S k)
+        = (fst (pstep (fst (PQ rq snap live k)) (snd (PQ rq snap live k))),
+           Rp.step (snd (PQ rq snap live k))
+             (snd (pstep (fst (PQ rq snap live k)) (snd (PQ rq snap live k))))).
+    Proof.
+      intros rq snap live k.
+      unfold PQ, pstep. simpl.
+      destruct (ProtoFree.PQ rq snap live k) as [st resp] eqn:E.
+      cbn [fst snd]. destruct (ProtoFree.pstep st resp) as [st' rin]. reflexivity.
+    Qed.
+    Lemma pprogress : forall (rq : Rq.t) (snap : Snap) (live : Rp.t)
+        (r : p_free.R),
+      Rq.req rq = Some r -> Rp.in_flight live = false ->
+      exists c, c <= Rp.cycle_bound live (Some r) + 1 /\
+        phase_of (fst (PQ rq snap live c)) = Done /\ c > 0 /\
+        snd (PQ rq snap live (c - 1))
+          = iter (fun s' => Rp.step s' (Some r)) (c - 1) live.
+    Proof.
+      intros rq snap live r Hreq Hidle.
+      destruct (pprogress rq snap live r Hreq Hidle)
+        as [c [Hc [Hdone [Hpos [Hsnd [_ _]]]]]].
+      exists c. split; [exact Hc|]. split.
+      - unfold is_done_at in Hdone. simpl in Hdone.
+        unfold PQ. simpl.
+        destruct (ProtoFree.PQ rq snap live c) as [st resp] eqn:E.
+        unfold ProtoFree.state in *. destruct st as [a b].
+        destruct a as [ph rq'].
+        simpl in Hdone. simpl.
+        destruct ph; try (exfalso; exact Hdone). reflexivity.
+      - split; [exact Hpos|]. exact Hsnd.
+    Qed.
+    Definition correct (base live : Rp.t) (r : p_free.R) (s : p_free.S)
+        (n : nat)
+        (Hout : Rp.out (iter (fun s' => Rp.step s' (Some r)) n live)
+          (Some r) = Some s) :
+      resp_valid base (iter (fun s' => Rp.step s' (Some r)) n live)
+        (Some r) s :=
+      Rp.correct base (iter (fun s' => Rp.step s' (Some r)) n live)
+        (Some r) s Hout.
+  End Body.
+
+  Module Sig := MakeChannelSig clk p_free WidthFree Rq Rp Body.
 
 End ProtoFree.
 
