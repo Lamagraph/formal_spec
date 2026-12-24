@@ -13352,6 +13352,52 @@ Section Commutation.
     { discriminate Hjump. }
   Qed.
 
+  (* The [sc_N2] resolution of an [r1]-wire-bound port, under no
+     hand-off, is the combined terminal of that port: the
+     [comb_resolve] existence trichotomy kills the fresh
+     disjuncts by [Hnoho], and [comb_filter_r1_term] plus
+     [t_chain_terminal_unique] identifies the two terminals.
+     This is the first half of [cross_resolve_comm_noho],
+     factored out for the link-level bridge. *)
+  Local Lemma scN2_res_eq_comb_of_noho (p t : port_ref)
+    (Hp : is_wire_bound_pos A Ar a b r1 p = true)
+    (Hres : resolve_wire_endpoint_ho A Ar sc_N2 a b r1 sc_bb1 p = Some t)
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None) :
+    exists (B : nat) (e : port_ref),
+      comb_resolve B p = Some e /\ t = e.
+  Proof.
+    assert (Hfab : fst p = a \/ fst p = b). { exact (r1bound_ab_port p (wire_bound_implies_bound A Ar a b r1 p Hp)). }
+    assert (Hage_p : has_agent A N (fst p)). { destruct Hfab as [Hq|Hq]; rewrite Hq. { exact Ha. } { exact Hb. } }
+    assert (Hpc_p : fst p <> c). { destruct Hfab as [Hq|Hq]; rewrite Hq. { exact (proj1 Hdisj). } { exact (proj1 (proj2 (proj2 Hdisj))). } }
+    assert (Hpd_p : fst p <> d). { destruct Hfab as [Hq|Hq]; rewrite Hq. { exact (proj1 (proj2 Hdisj)). } { exact (proj2 (proj2 (proj2 Hdisj))). } }
+    destruct (comb_resolve_exists_of_scN2_resolve sc_bb1 p t Hage_p Hpc_p Hpd_p Hres) as [[B [e Hcomb]]|[Hfresh1|Hfresh2]].
+    { exists B, e. split. { exact Hcomb. }
+      destruct (comb_filter_r1_term B p e Hcomb) as [Hnil|Hex1].
+      { exfalso. destruct B as [|B']. { simpl in Hcomb. discriminate Hcomb. }
+        destruct (filter_comb_walk_head_is_start_r1 (S B') p Hp (comb_walk_S_nonnil B' p)) as [h [tl [Hfilt _]]]. rewrite Hfilt in Hnil. discriminate Hnil. }
+      destruct Hex1 as [h [tl [last [Hfilt [Htc1 [Hlast1 [Hstep1 Hfe1]]]]]]].
+      assert (Hh_p : h = p).
+      { destruct B as [|B']. { simpl in Hcomb. discriminate Hcomb. }
+        destruct (filter_comb_walk_head_is_start_r1 (S B') p Hp (comb_walk_S_nonnil B' p)) as [h0 [tl0 [Hfilt0 Hh0]]].
+        rewrite Hfilt0 in Hfilt. injection Hfilt as Hh _. rewrite Hh0 in Hh. symmetry. exact Hh. }
+      subst h.
+      destruct (resolve_ho_gives_t_chain A Ar sc_N2 a b r1 Hc1 sc_bb1 p t Hres) as [tl2 [bterm [Htc2 [Hlast2 Hfe_or]]]].
+      destruct Hfe_or as [[Hfe2 Hnb2]|[fh [i [cc [ph Hbody]]]]].
+      { assert (Hstep2 : t_step A Ar sc_N2 a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) bterm = None).
+        { unfold t_step. rewrite Hfe2. rewrite Hnb2. reflexivity. }
+        assert (Hlast_eq : last = bterm).
+        { exact (t_chain_terminal_unique A Ar sc_N2 a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) p (p :: tl) (p :: tl2) last bterm Htc1 Htc2 Hlast1 Hstep1 Hlast2 Hstep2). }
+        assert (Htrw : t = rw2'e e).
+        { rewrite Hlast_eq in Hfe1. rewrite Hfe1 in Hfe2. injection Hfe2 as Ht. symmetry. exact Ht. }
+        rewrite Htrw.
+        apply (rw2e_id_of_not_bound e). exact (proj2 (comb_terminal_unbound_of_noho B p e Hcomb Hnoho)). }
+      { destruct Hbody as [Hf1 [Hib1 [Hwp1 [Hbp1 [Hcc1 [Hcin1 [Hho1 _]]]]]]].
+        exfalso. rewrite (Hnoho r1 (or_introl eq_refl) cc Hcin1) in Hho1. discriminate Hho1. } }
+    unfold is_fresh_handoff_target in Hfresh1. destruct Hfresh1 as [pr [[cc [Hcin Hho]] _]]. rewrite (Hnoho r1 (or_introl eq_refl) cc Hcin) in Hho. discriminate Hho.
+    unfold is_fresh_handoff_target in Hfresh2. destruct Hfresh2 as [pr [[cc [Hcin Hho]] _]]. rewrite (Hnoho r2 (or_intror eq_refl) cc Hcin) in Hho. discriminate Hho.
+  Qed.
+
   (* Cross-resolution commutation, under no hand-off in either rule and
      [a,b] in the [comm_map] identity block. The [sc_N2] [r1]-resolution
      of an [r1]-wire-bound [f] whose [r1] jump lands on an [r2]-wire-bound
