@@ -225,3 +225,97 @@ Lemma red_pres_closed (l l' : lambda) (H : red l l') :
 Proof.
   apply (red_pres_in_range l l' H 0).
 Qed.
+
+(**************************************************************************)
+(** ** NF preservation: [encode] maps lambda NFs to IN NFs *)
+
+(** [safe_ctx ctx] holds when every port in [ctx] is a non-main port
+    (port number [<> 0]). For the encoding of a closed term, all context
+    ports that arise during the recursion are non-main: the [Abs] case adds
+    port [(k, 2)] and the [App] case's duplicator preparation adds ports
+    [(d, 1)] and [(d, 2)]. This invariant is what lets us rule out
+    main-port-to-main-port links that would arise from a [Ref] output. *)
+Definition safe_ctx (ctx : list port_ref) : Prop :=
+  forall p, In p ctx -> snd p <> 0.
+
+Lemma safe_ctx_nil : safe_ctx nil.
+Proof. intros p H. inversion H. Qed.
+
+Lemma safe_ctx_cons (p : port_ref) (ctx : list port_ref) :
+  snd p <> 0 -> safe_ctx ctx -> safe_ctx (p :: ctx).
+Proof.
+  intros Hp Hs p' H. destruct H as [H|H].
+  - subst. exact Hp.
+  - apply Hs. exact H.
+Qed.
+
+(** [NoDup] is preserved when prepending a port whose agent id is fresh
+    (equal to [k], while all context ports have agent id [< k]). *)
+Lemma nodup_cons_fresh (p : port_ref) (ctx : list port_ref) (k : nat)
+    (Hp : fst p = k) (Hfresh : forall q, In q ctx -> fst q < k)
+    (Hnodup : NoDup ctx) :
+  NoDup (p :: ctx).
+Proof.
+  apply NoDup_cons.
+  - intros H. apply Hfresh in H. rewrite Hp in H. nia.
+  - exact Hnodup.
+Qed.
+
+(** Lambda-side normal-form decomposition: an [Abs] is in normal form iff
+    its body is; an [App] is in normal form iff both sub-terms are. *)
+Lemma nf_Abs (b : lambda) :
+  SemPres.is_normal_form (Abs b) -> SemPres.is_normal_form b.
+Proof.
+  intros Hnf Hred. apply Hnf. destruct Hred as [N HredN].
+  exists (Abs N). apply abs_red. exact HredN.
+Qed.
+
+Lemma nf_App (f a : lambda) :
+  SemPres.is_normal_form (App f a) ->
+  SemPres.is_normal_form f /\ SemPres.is_normal_form a.
+Proof.
+  intros Hnf. split.
+  - intros Hred. apply Hnf. destruct Hred as [N HredN].
+    exists (App N a). apply app_red_l. exact HredN.
+  - intros Hred. apply Hnf. destruct Hred as [N HredN].
+    exists (App f N). apply app_red_r. exact HredN.
+Qed.
+
+(** The output port of [encode_aux t ctx k] is a non-main port whenever [t]
+    is not an [Abs]: a [Ref] output is a context port (non-main by [Hsafe]),
+    and an [App] output is port 1. The [Abs] case is excluded by [Hnot_abs]. *)
+Lemma enc_out_nonmain (t : lambda) (ctx : list port_ref) (k : nat)
+    (Hsafe : safe_ctx ctx)
+    (Hfresh : forall p, In p ctx -> fst p < k)
+    (Hnodup : NoDup ctx)
+    (Hrange : in_range t (length ctx))
+    (Hnot_abs : ~ exists M, t = Abs M) :
+  let r := encode_aux t ctx k in
+  snd (enc_out r) <> 0.
+Proof.
+  induction t; simpl; intros.
+  - apply Hsafe. apply nth_port_In. exact Hrange.
+  - exfalso. apply Hnot_abs. exists t. reflexivity.
+  - nia.
+Qed.
+
+(** If the main port [(a, 0)] of agent [a] is not an endpoint of any link,
+    then [a] cannot participate in an active pair. *)
+Lemma no_active_if_port_unused (N : Net lam_agent) (a : nat) :
+  ~ port_used lam_agent N (a, 0) ->
+  forall b, ~ is_active_pair lam_agent lam_arity N a b.
+Proof.
+  intros Hunused b Hap.
+  unfold is_active_pair in Hap.
+  destruct Hap as [Hneq Hrest].
+  destruct Hrest as [Ha Hrest2].
+  destruct Hrest2 as [Hb Hlink].
+  unfold has_link in Hlink.
+  destruct Hlink as [Hlink1|Hlink2].
+  - exfalso. apply Hunused. exists ((a, 0), (b, 0)). split.
+    + exact Hlink1.
+    + left. reflexivity.
+  - exfalso. apply Hunused. exists ((b, 0), (a, 0)). split.
+    + exact Hlink2.
+    + right. reflexivity.
+Qed.
