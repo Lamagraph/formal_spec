@@ -348,3 +348,105 @@ Proof.
   - change (p = 0) in H2.
     apply Hp in H2. contradiction.
 Qed.
+
+(** In a [rel_wf] net whose context is [safe_ctx], a main-port link
+    ([has_link N (a, 0) (b, 0)]) has both endpoints as *agent* ports: a link
+    end that is a context port is non-main (by [safe_ctx]), so it cannot be a
+    main-port link end. This is what lets an active pair in a composite net be
+    charged to the sub-net that owns its link — the pair's agents are agents of
+    that sub-net, not of the surrounding context. *)
+Lemma main_link_ends_are_agents (N : Net lam_agent) (ctx : list port_ref)
+    (Hrel : rel_wf N ctx) (Hsafe : safe_ctx ctx) (a b : nat)
+    (Hlink : has_link lam_agent N (a, 0) (b, 0)) :
+  has_agent lam_agent N a /\ has_agent lam_agent N b.
+Proof.
+  unfold has_link in Hlink.
+  destruct Hlink as [Hlink | Hlink].
+  - pose proof (rwf_links N ctx Hrel a b 0 0 Hlink) as Hlwf.
+    destruct Hlwf as [Hlwa Hlwb].
+    split.
+    + destruct Hlwa as [Hha | Hinc].
+      * exact Hha.
+      * exfalso. apply (Hsafe (a, 0) Hinc). reflexivity.
+    + destruct Hlwb as [Hhb | Hinc].
+      * exact Hhb.
+      * exfalso. apply (Hsafe (b, 0) Hinc). reflexivity.
+  - pose proof (rwf_links N ctx Hrel b a 0 0 Hlink) as Hlwf.
+    destruct Hlwf as [Hlwa Hlwb].
+    split.
+    + destruct Hlwb as [Hha | Hinc].
+      * exact Hha.
+      * exfalso. apply (Hsafe (a, 0) Hinc). reflexivity.
+    + destruct Hlwa as [Hhb | Hinc].
+      * exact Hhb.
+      * exfalso. apply (Hsafe (b, 0) Hinc). reflexivity.
+Qed.
+
+(** [safe_ctx] is inherited by the tail: dropping the head of a safe context
+    leaves a safe context. Needed to lift the [safe_ctx] premise across the
+    [prepare_Ds_rec] induction (which steps on the context head). *)
+Lemma safe_ctx_tail (p : port_ref) (rest : list port_ref) :
+  safe_ctx (p :: rest) -> safe_ctx rest.
+Proof. intros H q Hq. apply H. right. exact Hq. Qed.
+
+(** The prepared contexts [ds_ctx_f] and [ds_ctx_a] are safe: every port they
+    contain is either an original context port (safe by hypothesis) or a [D]
+    output port (port [1] on the function side, port [2] on the argument side),
+    both non-main. This is what lets [main_link_ends_are_agents] be applied to
+    the [func]/[arg] sub-nets of an [App] encoding. *)
+Lemma ds_ctx_safe (ctx : list port_ref) (idx : nat) (f a : lambda) (k : nat)
+    (Hsafe : safe_ctx ctx) :
+  safe_ctx (ds_ctx_f (prepare_Ds_rec ctx idx f a k))
+  /\ safe_ctx (ds_ctx_a (prepare_Ds_rec ctx idx f a k)).
+Proof.
+  generalize dependent idx.
+  induction ctx as [|p rest IH]; intros idx.
+  - simpl. split; [intros q Hq; inversion Hq | intros q Hq; inversion Hq].
+  - pose proof (safe_ctx_tail p rest Hsafe) as Hsafe_r.
+    destruct (Nat.ltb 0 (use_count f idx)) eqn:Hf;
+        destruct (Nat.ltb 0 (use_count a idx)) eqn:Ha.
+    + simpl. rewrite Hf, Ha. simpl.
+      split.
+      { intros q Hq. destruct Hq as [Hq|Hq].
+        - subst q. simpl. lia.
+        - apply (proj1 (IH Hsafe_r (S idx))). exact Hq. }
+      { intros q Hq. destruct Hq as [Hq|Hq].
+        - subst q. simpl. lia.
+        - apply (proj2 (IH Hsafe_r (S idx))). exact Hq. }
+    + simpl. rewrite Hf, Ha. simpl.
+      split.
+      { intros q Hq. destruct Hq as [Hq|Hq].
+        - subst q. apply Hsafe. left. reflexivity.
+        - apply (proj1 (IH Hsafe_r (S idx))). exact Hq. }
+      { intros q Hq. destruct Hq as [Hq|Hq].
+        - subst q. apply Hsafe. left. reflexivity.
+        - apply (proj2 (IH Hsafe_r (S idx))). exact Hq. }
+    + simpl. rewrite Hf, Ha. simpl.
+      split.
+      { intros q Hq. destruct Hq as [Hq|Hq].
+        - subst q. apply Hsafe. left. reflexivity.
+        - apply (proj1 (IH Hsafe_r (S idx))). exact Hq. }
+      { intros q Hq. destruct Hq as [Hq|Hq].
+        - subst q. apply Hsafe. left. reflexivity.
+        - apply (proj2 (IH Hsafe_r (S idx))). exact Hq. }
+    + simpl. rewrite Hf, Ha. simpl.
+      split.
+      { intros q Hq. destruct Hq as [Hq|Hq].
+        - subst q. apply Hsafe. left. reflexivity.
+        - apply (proj1 (IH Hsafe_r (S idx))). exact Hq. }
+      { intros q Hq. destruct Hq as [Hq|Hq].
+        - subst q. apply Hsafe. left. reflexivity.
+        - apply (proj2 (IH Hsafe_r (S idx))). exact Hq. }
+Qed.
+
+(** An [App] in normal form cannot have an [Abs] as its function:
+    [App (Abs M) a] is a beta-redex, so it reduces in one step. This is the
+    lambda-side fact that rules out the one main-port-to-main-port link the
+    [App] encoding can create (the [A] agent's input port wired to the
+    function's output). *)
+Lemma nf_App_not_abs_func (f a : lambda) :
+  SemPres.is_normal_form (App f a) -> ~ exists M, f = Abs M.
+Proof.
+  intros Hnf [M Hf]. subst f.
+  apply Hnf. exists (subst a M). apply beta.
+Qed.
