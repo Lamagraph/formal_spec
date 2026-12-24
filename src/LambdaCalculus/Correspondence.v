@@ -492,6 +492,80 @@ Proof.
     + right. exact H.
 Qed.
 
+(** [mk_link_nonmain_pr] is the [port_ref]-valued companion of
+    [mk_link_nonmain_endpoint]: if the *second* endpoint of a link has a
+    non-zero port, the link is not a main-port-to-main-port link. Stated over
+    [port_ref]s (rather than separate [nat] ports) so it applies directly to
+    links whose endpoint is a context port. *)
+Lemma mk_link_nonmain_pr (e1 e2 : port_ref) (H : snd e2 <> 0) :
+  ~ (snd (fst (mk_link e1 e2)) = 0 /\ snd (snd (mk_link e1 e2)) = 0).
+Proof.
+  intros Hboth. destruct Hboth as [H1 H2].
+  unfold mk_link in H1, H2.
+  destruct (PortRefOrder.leb e1 e2) eqn:Hleb.
+  - simpl in H2. apply H in H2. exact H2.
+  - simpl in H1. apply H in H1. exact H1.
+Qed.
+
+(** [ds_net_no_main_link] — the duplicator-preparation net [ds_net] contains
+    no main-port-to-main-port link: every link it creates joins a [D] agent's
+    port 0 to a *context* port, and a [safe_ctx] context port has a non-zero
+    port number. This lets the [App] case rule out the [ds_net] component when
+    chasing a main-port link through the joined encoding. Generalized over the
+    de Bruijn index [idx] so the induction on [ctx] (which advances the index)
+    can reuse the IH. *)
+Lemma ds_net_no_main_link (ctx : list port_ref) (idx : nat) (f a : lambda) (k : nat)
+    (Hsafe : safe_ctx ctx) :
+  forall l, In l (nt_links (ds_net (prepare_Ds_rec ctx idx f a k))) ->
+  ~ (snd (fst l) = 0 /\ snd (snd l) = 0).
+Proof.
+  revert idx.
+  induction ctx as [|p rest IHctx]; intros idx l Hl.
+  - simpl in Hl. inversion Hl.
+  - simpl in Hl.
+    destruct (Nat.ltb 0 (use_count f idx)) eqn:Hf;
+        destruct (Nat.ltb 0 (use_count a idx)) eqn:Ha.
+    + (* both [f] and [a] use [idx]: a [D] agent is created, linking
+          [mk_link (d_id, 0) p] (a context port, hence non-main) in front. *)
+      simpl in Hl.
+      destruct Hl as [Hl|Hl].
+      * rewrite <- Hl.
+        apply (mk_link_nonmain_pr (ds_k (prepare_Ds_rec rest (S idx) f a k), 0) p).
+        apply Hsafe. left. reflexivity.
+      * apply (IHctx (fun p' Hin => Hsafe p' (or_intror Hin)) (S idx) l Hl).
+    + (* only [f] uses [idx]: no [D] agent, [ds_net] is the tail's. *)
+      simpl in Hl.
+      apply (IHctx (fun p' Hin => Hsafe p' (or_intror Hin)) (S idx) l Hl).
+    + (* only [a] uses [idx]: no [D] agent, [ds_net] is the tail's. *)
+      simpl in Hl.
+      apply (IHctx (fun p' Hin => Hsafe p' (or_intror Hin)) (S idx) l Hl).
+    + (* neither uses [idx]: no [D] agent, [ds_net] is the tail's. *)
+      simpl in Hl.
+      apply (IHctx (fun p' Hin => Hsafe p' (or_intror Hin)) (S idx) l Hl).
+Qed.
+
+(** [tail_no_ds] — a main-port link in [l1 ++ l2 ++ l3] that is not in [l1]
+    (which has no main-port links) must be in [l2] or [l3]. The 2-level
+    conclusion keeps the statement within the parser's nesting tolerance. *)
+Lemma tail_no_ds (l1 l2 l3 : list (port_ref * port_ref)) (a b : nat)
+    (Hn1 : forall l, In l l1 -> ~ (snd (fst l) = 0 /\ snd (snd l) = 0)) :
+  (or (In ((a, 0), (b, 0)) (l1 ++ l2 ++ l3)) (In ((b, 0), (a, 0)) (l1 ++ l2 ++ l3))) ->
+  or (or (In ((a, 0), (b, 0)) l2) (In ((b, 0), (a, 0)) l2))
+     (or (In ((a, 0), (b, 0)) l3) (In ((b, 0), (a, 0)) l3)).
+Proof.
+  intro H. destruct H as [H|H].
+  - apply in_app_or in H. destruct H as [H|H].
+    + exfalso. apply (Hn1 ((a, 0), (b, 0)) H). split; reflexivity.
+    + apply in_app_or in H. destruct H as [H|H].
+      * left. left. exact H.
+      * right. left. exact H.
+  - apply in_app_or in H. destruct H as [H|H].
+    + exfalso. apply (Hn1 ((b, 0), (a, 0)) H). split; reflexivity.
+    + apply in_app_or in H. destruct H as [H|H].
+      * left. right. exact H.
+      * right. right. exact H.
+Qed.
+
 (** [encode_aux_ap_implies_not_nf] is the interaction-net half of NF
     preservation: if the encoding of [t] contains an active pair, then [t] is
     not a lambda normal form. The only main-port-to-main-port links the
