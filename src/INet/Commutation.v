@@ -14263,6 +14263,41 @@ Section Commutation.
       destruct Hend_a as [H|H]. { apply Hqj_a. exact H. } { apply Hqi_a. exact H. }
   Qed.
 
+  (* The [sc_N2] resolution of an [r1]-wire-bound port whose combined
+     resolution is [e] is [e]: mirror of [scN1_res_eq_comb_of_noho],
+     via [comb_filter_r1_term] and [rw2e] the identity under
+     [Hnoho]. *)
+  Local Lemma scN2_res_of_comb_of_noho (p e : port_ref) (B : nat)
+    (Hp : is_wire_bound_pos A Ar a b r1 p = true)
+    (Hcomb : comb_resolve B p = Some e)
+    (Hnoho : forall r : Rule A, (r = r1 \/ r = r2) ->
+              forall cc : connection A, In cc (ru_conn r) -> handoff_port A cc = None) :
+    resolve_wire_endpoint_ho A Ar sc_N2 a b r1 sc_bb1 p = Some e.
+  Proof.
+    assert (Hfab : fst p = a \/ fst p = b). { exact (r1bound_ab_port p (wire_bound_implies_bound A Ar a b r1 p Hp)). }
+    assert (Hage_p : has_agent A N (fst p)). { destruct Hfab as [Hq|Hq]; rewrite Hq. { exact Ha. } { exact Hb. } }
+    assert (He_agent : has_agent A N (fst e)). { exact (comb_resolve_result_in_N B p Hage_p e Hcomb). }
+    destruct (comb_filter_r1_term B p e Hcomb) as [Hnil|Hex].
+    { exfalso. destruct B as [|B']. { simpl in Hcomb. discriminate Hcomb. }
+      destruct (filter_comb_walk_head_is_start_r1 (S B') p Hp (comb_walk_S_nonnil B' p)) as [h [tl [Hfilt _]]]. rewrite Hfilt in Hnil. discriminate Hnil. }
+    destruct Hex as [h [tl [last [Hfilt [Htc [Hlast [Hstep Hfe]]]]]]].
+    assert (Hh_p : h = p).
+    { destruct B as [|B']. { simpl in Hcomb. discriminate Hcomb. }
+      destruct (filter_comb_walk_head_is_start_r1 (S B') p Hp (comb_walk_S_nonnil B' p)) as [h0 [tl0 [Hfilt0 Hh0]]].
+      rewrite Hfilt0 in Hfilt. injection Hfilt as Hh _. rewrite Hh0 in Hh. symmetry. exact Hh. }
+    subst h.
+    assert (Hnb1_e : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e = false).
+    { exact (proj1 (comb_terminal_unbound_of_noho B p e Hcomb Hnoho)). }
+    assert (Hnb2_e : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = false).
+    { exact (proj2 (comb_terminal_unbound_of_noho B p e Hcomb Hnoho)). }
+    assert (Hrwe : rw2'e e = e).
+    { apply (rw2e_id_of_not_bound e). exact Hnb2_e. }
+    rewrite Hrwe in Hfe.
+    assert (Hlen : length (p :: tl) <= sc_bb1).
+    { unfold sc_bb1. exact (t_chain_terminating_len_bound A Ar sc_N2 a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) (proj1 Hap_ab) Hc1 p (p :: tl) last Htc Hlast Hstep Hp). }
+    exact (t_chain_terminating_resolves_ho A Ar sc_N2 a b r1 sc_bb1 p last (p :: tl) e Htc Hlast Hstep Hfe Hnb1_e Hlen).
+  Qed.
+
   (* One-crossing-side bridge: if the [r1]-resolution in [N] of
      the first boundary port of [cc1] terminates at an
      [r2]-wire-bound [jN], then the [r2] wire connection through
