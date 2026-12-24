@@ -79,10 +79,12 @@ Module MakeAlloc
     assert (Hstay_b : forall k, k <= n1 - 1 -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc).
     { intros k Hk.
       apply Hstay. lia. }
-    pose proof (Inf.alloc_bridge s ast0 (n1 - 1) Hctl Hproto Hstay_b) as Hbr.
+    pose proof (Inf.Core.joint_wiring_alloc s ast0 (n1 - 1) Hctl Hproto Hstay_b) as Hbr.
     repeat (rewrite let_pair_eq in Hbr).
     cbn in Hbr.
     destruct Hbr as [Hproto_b Halloc_b].
+    change (Inf.Core.cu_sig s (n1 - 1)) with (iter Inf.step (n1 - 1) s) in Hproto_b.
+    change (Inf.Core.cu_sig s (n1 - 1)) with (iter Inf.step (n1 - 1) s) in Halloc_b.
     (* s1 = step (iter step (n1 - 1) s). *)
     assert (Hs1 : iter Inf.step n1 s = Inf.step (iter Inf.step (n1 - 1) s)).
     { rewrite HmS at 1.
@@ -1052,9 +1054,11 @@ Module MakeAlloc
     (* The PA/alloc state at step n-1 (the machine stays in CtlAlloc up to n-1). *)
     assert (Hstay_n1 : forall k, k <= n - 1 -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc).
     { intros k Hk. apply Hstay. lia. }
-    pose proof (Inf.alloc_bridge s ast0 (n - 1) Hctl Hproto_eq Hstay_n1) as HB.
+    pose proof (Inf.Core.joint_wiring_alloc s ast0 (n - 1) Hctl Hproto_eq Hstay_n1) as HB.
     repeat (rewrite let_pair_eq in HB).
     destruct HB as [Hproto_n1 Halloc_n1].
+    change (Inf.Core.cu_sig s (n - 1)) with (iter Inf.step (n - 1) s) in Hproto_n1.
+    change (Inf.Core.cu_sig s (n - 1)) with (iter Inf.step (n - 1) s) in Halloc_n1.
     (* The PA state in cu_drive (iter step (n-1) s) is fst (alloc_traj ast0 (cu_alloc s) n). *)
     assert (Hproto_drive : Inf.Ctrl.cu_proto (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)) = Inf.Ctrl.PLAlloc (fst (Inf.alloc_traj ast0 (Inf.Ctrl.cu_alloc s) n))).
     { unfold Inf.Ctrl.cu_drive.
@@ -1926,9 +1930,11 @@ Module MakeAlloc
       intros k' Hk'lt.
       assert (Hstay_k' : forall kk, kk <= k' -> Inf.Ctrl.cu_ctl (iter Inf.step kk s) = CtlAlloc).
       { intros kk Hkk. apply Hstay. lia. }
-      pose proof (Inf.alloc_bridge s ast0 k' Hctl Hproto Hstay_k') as Hbr.
+      pose proof (Inf.Core.joint_wiring_alloc s ast0 k' Hctl Hproto Hstay_k') as Hbr.
       repeat (rewrite let_pair_eq in Hbr).
       destruct Hbr as [Hproto_k' Halloc_k'].
+      change (Inf.Core.cu_sig s k') with (iter Inf.step k' s) in Hproto_k'.
+      change (Inf.Core.cu_sig s k') with (iter Inf.step k' s) in Halloc_k'.
       change (Inf.Ctrl.cu_alloc s) with A0 in Hproto_k'.
       change (Inf.Ctrl.cu_alloc s) with A0 in Halloc_k'.
       assert (Hproto_drive : Inf.Ctrl.cu_proto (Inf.Ctrl.cu_drive (iter Inf.step k' s)) =

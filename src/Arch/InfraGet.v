@@ -3,7 +3,7 @@
  *
  * Extracted from [Infra] (which is rewritten as a thin composition in S18):
  * concern **C2 (GET)** — the get-protocol trajectory ([get_traj]) and its laws
- * ([get_traj_S], [PQ_S]), the Get-phase bridge ([get_bridge]), the get-phase
+ * ([get_traj_S], [PQ_S]), the Get-phase bridge ([Core.joint_wiring_get]), the get-phase
  * progress lemma ([get_progress]), and the [pg_*] / [pq_*] helpers.
  *
  * **Why a separate module.** [MakeInfraGet] re-establishes the *identical*
@@ -94,30 +94,16 @@ Open Scope bool_scope.
    (**************************************************************************)
    (** ** Get-phase bridge (S5a) *)
 
-   (** [get_traj gst0 stor0 n] is the **get-protocol trajectory**: the joint
-       state + live storage after [n] iterations of one [PG.pstep] + one
-       [PG.Rp.step], starting from the entry joint state [gst0] and entry
-       storage [stor0]. This is the **generalized** [PG.PQ] trajectory: unlike
-       [PG.PQ] (which starts in [Request] at [c = 0]), [get_traj] starts in
-       **any** phase (the entry phase of the composite machine's get protocol),
-       so it models the composite trajectory from an arbitrary entry state.
-       The storage is threaded by [PG.Rp.step] (= [Stor.step _ _ None]), the
-       same step the composite drive applies to the storage in [CtlGet]. *)
-   Fixpoint get_traj (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (n : nat)
-     : Ctrl.PG.state * Stor.t :=
-     match n with
-     | 0 => (gst0, stor0)
-     | S n' =>
-         let (gst, stor) := get_traj gst0 stor0 n' in
-         let (gst', resp_in) := Ctrl.PG.pstep gst stor in
-         (gst', Ctrl.PG.Rp.step stor resp_in)
-     end.
+   (** [get_traj] is the **get-protocol trajectory** (the joint state + live
+       storage after [n] [PG.pstep] + [PG.Rp.step] iterations). It is the
+       shared-core definition ([Core.get_traj], issue #92 S29b), re-aliased
+       here so the local references are unchanged. *)
+   Definition get_traj := Core.get_traj.
 
-   (** [step_get_eval]: in [CtlGet], [step st] (= [Ctrl.cu_step st]) is the
-       [CtlPrepare] state if the get is done, else the driven state. This is
-       the [CtlGet] branch of [Ctrl.cu_step], isolated as a lemma so the
-       bridge proof can [rewrite] with it robustly (the [step]/[cu_step]
-       unfolding + let-zeta in the bridge goal is fragile). *)
+   (** [step_get_eval] is the [CtlGet] branch of [Ctrl.cu_step] (the [step]
+       evaluation in [CtlGet]). Restated over the local [step] so the bridge
+       proof's [rewrite]s match; the proof delegates to the shared-core
+       definition ([Core.step_get_eval], issue #92 S29b). *)
    Lemma step_get_eval (st : t) :
      Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlGet ->
      step st =
@@ -129,114 +115,10 @@ Open Scope bool_scope.
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold step, Core.step.
-     unfold Ctrl.cu_step.
-     cbv zeta.
-     rewrite Hph.
-     cbn.
-     reflexivity.
+     change (step st) with (Core.step st).
+     exact (Core.step_get_eval st Hph).
    Qed.
 
-   (** [get_bridge]: the **Get-phase bridge**. While the controller stays in
-       [CtlGet] (the [k <= n] premise), the composite machine's protocol joint
-       state + storage after [n] [step]s equal the [get_traj] trajectory from
-       the entry joint state [gst0] and entry storage [cu_stor s].
-       **Why it holds.** In [CtlGet], [cu_drive] applies exactly one
-       [PG.pstep] (to the joint state) + one [Stor.step _ _ None] (=
-       [PG.Rp.step]) to the storage — the same recurrence [get_traj] iterates.
-       The [k <= n] premise ensures [cu_step] never advances out of [CtlGet]
-       (so [cu_step s' = cu_drive s'], the driven state, at every step).
-       This is the model for the other protocol-phase bridges (S5b). *)
- (**************************************************************************)
- (** ** Bridges (machine state <-> protocol trajectory) *)
-
-   Lemma get_bridge (s : t) (gst0 : Ctrl.PG.state) (n : nat) :
-     Ctrl.cu_ctl s = CtlGet ->
-     Ctrl.cu_proto s = Ctrl.PLGet gst0 ->
-     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlGet) ->
-     let (gst, stor) := get_traj gst0 (Ctrl.cu_stor s) n in
-     Ctrl.cu_proto (iter step n s) = Ctrl.PLGet gst /\
-     Ctrl.cu_stor (iter step n s) = stor.
-   Proof.
-     intros Hctl Hproto Hstay.
-     induction n as [| n' IH].
-     - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
-        cbn. split.
-       + exact Hproto.
-       + reflexivity.
-     - (* n = S n': step the IH state. *)
-        assert (Hle : n' <= S n'). { lia. }
-        assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = CtlGet).
-        { intros k Hk.
-          pose proof (Hstay k) as Hk'.
-          refine (Hk' _).
-          lia. }
-        pose proof (IH Hstay') as HIH.
-        repeat (rewrite let_pair_eq in HIH).
-        cbn in HIH.
-        destruct HIH as [Hproto' Hstor'].
-        assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlGet).
-        { cbn in Hstay. exact (Hstay n' Hle). }
-        (* cu_drive keeps the phase. *)
-        assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlGet).
-        { unfold Ctrl.cu_drive.
-          cbn.
-          rewrite Hctl'.
-          rewrite Hproto'.
-          cbn.
-          repeat (rewrite let_pair_eq).
-          cbn.
-          reflexivity. }
-        (* [iter step (S n') s] = [iter step n' (step s)] (the [iter] recursion
-           applies [step] to [s] FIRST) = [step (iter step n' s)] (commute) —
-           the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
-           [cbn] does not syntactically iota-reduce this nested-recursive
-           [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-        rewrite (iter_S _ step n' s).
-        rewrite (iter_comm _ step n' s).
-        (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
-           let-pairs (only singleton lets) — [let_pair_eq] does. *)
-        repeat (rewrite let_pair_eq).
-        (* Evaluate [step (iter step n' s)] via [step_get_eval] (robust: avoids
-           the fragile [step]/[cu_step] unfold + let-zeta in this goal). *)
-        rewrite (step_get_eval (iter step n' s) Hph).
-        destruct (Ctrl.ctl_get_done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
-        + (* done = true: [step] advances to [CtlPrepare], contradicting
-             [Hstay (S n')] (the controller stays in [CtlGet] for all k <= n). *)
-          exfalso.
-          assert (HleS : S n' <= S n'). { lia. }
-          pose proof (Hstay (S n') HleS) as HstayS.
-          (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
-             n' s)] (the same state, via the [iter] recursion laws) so it
-             matches [Hprep]. *)
-          rewrite (iter_S _ step n' s) in HstayS.
-          rewrite (iter_comm _ step n' s) in HstayS.
-          (* [step_get_eval] + [Hdone = true]: [step (iter step n' s)] is the
-             [CtlPrepare] state, so its controller phase is [CtlPrepare]. *)
-          assert (Hprep : Ctrl.cu_ctl (step (iter step n' s)) = CtlPrepare).
-          { rewrite (step_get_eval (iter step n' s) Hph).
-            rewrite Hdone.
-            cbn.
-            reflexivity. }
-          rewrite Hprep in HstayS.
-          discriminate HstayS.
-        + (* done = false: cu_step _ = cu_drive _. *)
-          cbn.
-          unfold Ctrl.cu_drive.
-          cbn.
-          rewrite Hctl'.
-          rewrite Hproto'.
-          cbn.
-          rewrite Hstor'.
-          cbn.
-          repeat (rewrite let_pair_eq).
-          cbn.
-          split.
-          * reflexivity.
-          * unfold Ctrl.PG.Rp.step.
-            cbn.
-            reflexivity.
-   Qed.
 
    (** [get_traj_from_request]: [get_traj] from the [Request] entry phase is
        exactly [PG.PQ] (which also starts in [Request] at [c = 0]): the two
@@ -392,14 +274,16 @@ Open Scope bool_scope.
          subst j.
          assert (Hstayk : Ctrl.cu_ctl (iter step k' s) = CtlGet).
          { exact (IH Hauxk k' (le_n k')). }
-         (* get_bridge: the composite joint state at step k' is J_{k'}. The
+         (* Core.joint_wiring_get: the composite joint state at step k' is J_{k'}. The
             [k <= n] premise is the IH (the controller stays in [CtlGet] for
             all k <= k'). *)
-         pose proof (get_bridge s gst k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
+         pose proof (Core.joint_wiring_get s gst k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
            as Hbridge.
          repeat (rewrite let_pair_eq in Hbridge).
          cbn in Hbridge.
          destruct Hbridge as [Hproto' Hstor'].
+         change (Core.cu_sig s k') with (iter step k' s) in Hproto'.
+         change (Core.cu_sig s k') with (iter step k' s) in Hstor'.
          (* cu_proto (cu_drive (iter step k' s)) = PLGet (J_{S k'}): the
             [CtlGet] branch of [cu_drive] applies one [PG.pstep] to the joint
             state at step k' (= J_{k'}) with the live storage at step k'
@@ -1051,10 +935,12 @@ Open Scope bool_scope.
             (* cu_ctl (iter step m s) = CtlPrepare. *)
             assert (HmS : m = S (m - 1)). { lia. }
               (* Bridge: proto + storage at step m-1 match the trajectory. *)
-              pose proof (get_bridge s gst (m - 1) Hctl Hproto Hstay) as Hbr.
+              pose proof (Core.joint_wiring_get s gst (m - 1) Hctl Hproto Hstay) as Hbr.
               repeat (rewrite let_pair_eq in Hbr).
               cbn in Hbr.
               destruct Hbr as [Hproto_m1 Hstor_m1].
+              change (Core.cu_sig s (m - 1)) with (iter step (m - 1) s) in Hproto_m1.
+              change (Core.cu_sig s (m - 1)) with (iter step (m - 1) s) in Hstor_m1.
               (* cu_drive advances the proto by one pstep (CtlGet branch). *)
               assert (Hproto_drive : Ctrl.cu_proto (Ctrl.cu_drive (iter step (m - 1) s))
                                = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) m))).
@@ -1226,10 +1112,12 @@ Open Scope bool_scope.
               exact (Nat.le_trans _ _ _ Hm Hmid). }
             { intros k Hk. apply (Hstay k). lia. }
             assert (HmS : m = S (m - 1)). { lia. }
-              pose proof (get_bridge s gst (m - 1) Hctl Hproto Hstay) as Hbr.
+              pose proof (Core.joint_wiring_get s gst (m - 1) Hctl Hproto Hstay) as Hbr.
               repeat (rewrite let_pair_eq in Hbr).
               cbn in Hbr.
               destruct Hbr as [Hproto_m1 Hstor_m1].
+              change (Core.cu_sig s (m - 1)) with (iter step (m - 1) s) in Hproto_m1.
+              change (Core.cu_sig s (m - 1)) with (iter step (m - 1) s) in Hstor_m1.
               assert (Hproto_drive : Ctrl.cu_proto (Ctrl.cu_drive (iter step (m - 1) s))
                                = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) m))).
               { unfold Ctrl.cu_drive.

@@ -45,12 +45,12 @@
  * module-qualifier change (the tactics are unchanged), not a proof-content
  * edit:
  * - the alloc cluster ([alloc1_progress], [alloc2_progress]) is over
- *   [ISP.IB.IA.*] (it calls [ISP.IB.alloc_bridge] / [ISP.IB.step_alloc_eval],
+ *   [ISP.IB.IA.*] (it calls [Core.joint_wiring_alloc] / [ISP.IB.step_alloc_eval],
  *   which are stated over [ISP.IB.IA.t], and the C9 auxiliary-step lemmas,
  *   which are stated over [ISP.IB.IA.Ctrl.PA.state]);
  * - the free cluster ([free1_stay_when_pending], [free2_stay_when_pending],
  *   [free1_progress], [free2_progress]) is over [IB.IF.*] (it calls
- *   [IB.free1_bridge] / [IB.free2_bridge] / [IB.step_free1_eval] /
+ *   [Core.joint_wiring_free1] / [Core.joint_wiring_free2] / [IB.step_free1_eval] /
  *   [IB.step_free2_eval], which are stated over [IB.IF.t]).
  * The three C3 free-protocol lemmas ([pf_phase_checkready_after_done],
  * [pf_fp_step_neq_freed], [pf_aux_fp_to_fp2_impl_done]) — still living in
@@ -533,10 +533,12 @@ Module MakeInfraProgress
           (* cu_ctl (iter step m s) = CtlAlloc. *)
           assert (HmS : m = S (m - 1)). { lia. }
           (* Bridge: proto + allocator at step m-1 match the trajectory. *)
-          pose proof (ISP.IB.alloc_bridge s ast0 (m - 1) Hctl Hproto Hstay) as Hbr.
+          pose proof (Core.joint_wiring_alloc s ast0 (m - 1) Hctl Hproto Hstay) as Hbr.
           repeat (rewrite let_pair_eq in Hbr).
           cbn in Hbr.
           destruct Hbr as [Hproto_m1 Halloc_m1].
+          change (Core.cu_sig s (m - 1)) with (iter ISP.IB.IA.step (m - 1) s) in Hproto_m1.
+          change (Core.cu_sig s (m - 1)) with (iter ISP.IB.IA.step (m - 1) s) in Halloc_m1.
           (* cu_drive advances the proto by one pstep (CtlAlloc branch). *)
           assert (Hproto_drive : ISP.IB.IA.Ctrl.cu_proto (ISP.IB.IA.Ctrl.cu_drive (iter ISP.IB.IA.step (m - 1) s))
                          = ISP.IB.IA.Ctrl.PLAlloc (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) m))).
@@ -887,10 +889,12 @@ Module MakeInfraProgress
             { lia. }
             exact (Nat.le_trans _ _ _ Hm Hmid). }
           assert (HmS : m = S (m - 1)). { lia. }
-          pose proof (ISP.IB.alloc_bridge s ast0 (m - 1) Hctl Hproto Hstay) as Hbr.
+          pose proof (Core.joint_wiring_alloc s ast0 (m - 1) Hctl Hproto Hstay) as Hbr.
           repeat (rewrite let_pair_eq in Hbr).
           cbn in Hbr.
           destruct Hbr as [Hproto_m1 Halloc_m1].
+          change (Core.cu_sig s (m - 1)) with (iter ISP.IB.IA.step (m - 1) s) in Hproto_m1.
+          change (Core.cu_sig s (m - 1)) with (iter ISP.IB.IA.step (m - 1) s) in Halloc_m1.
           assert (Hproto_drive : ISP.IB.IA.Ctrl.cu_proto (ISP.IB.IA.Ctrl.cu_drive (iter ISP.IB.IA.step (m - 1) s))
                          = ISP.IB.IA.Ctrl.PLAlloc (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) m))).
           { unfold ISP.IB.IA.Ctrl.cu_drive.
@@ -1391,10 +1395,12 @@ Module MakeInfraProgress
           (* cu_ctl (iter step m s) = CtlReduce. *)
           assert (HmS : m = S (m - 1)). { lia. }
           (* Bridge: proto + allocator at step m-1 match the trajectory. *)
-          pose proof (ISP.IB.alloc_bridge s ast0 (m - 1) Hctl Hproto Hstay) as Hbr.
+          pose proof (Core.joint_wiring_alloc s ast0 (m - 1) Hctl Hproto Hstay) as Hbr.
           repeat (rewrite let_pair_eq in Hbr).
           cbn in Hbr.
           destruct Hbr as [Hproto_m1 Halloc_m1].
+          change (Core.cu_sig s (m - 1)) with (iter ISP.IB.IA.step (m - 1) s) in Hproto_m1.
+          change (Core.cu_sig s (m - 1)) with (iter ISP.IB.IA.step (m - 1) s) in Halloc_m1.
           (* cu_drive advances the proto by one pstep (CtlAlloc branch). *)
           assert (Hproto_drive : ISP.IB.IA.Ctrl.cu_proto (ISP.IB.IA.Ctrl.cu_drive (iter ISP.IB.IA.step (m - 1) s))
                          = ISP.IB.IA.Ctrl.PLAlloc (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) m))).
@@ -1593,10 +1599,12 @@ Module MakeInfraProgress
             exact (Nat.le_trans _ _ _ Hm Hmid). }
           split.
           assert (HmS : m = S (m - 1)). { lia. }
-          pose proof (ISP.IB.alloc_bridge s ast0 (m - 1) Hctl Hproto Hstay) as Hbr.
+          pose proof (Core.joint_wiring_alloc s ast0 (m - 1) Hctl Hproto Hstay) as Hbr.
           repeat (rewrite let_pair_eq in Hbr).
           cbn in Hbr.
           destruct Hbr as [Hproto_m1 Halloc_m1].
+          change (Core.cu_sig s (m - 1)) with (iter ISP.IB.IA.step (m - 1) s) in Hproto_m1.
+          change (Core.cu_sig s (m - 1)) with (iter ISP.IB.IA.step (m - 1) s) in Halloc_m1.
           assert (Hproto_drive : ISP.IB.IA.Ctrl.cu_proto (ISP.IB.IA.Ctrl.cu_drive (iter ISP.IB.IA.step (m - 1) s))
                          = ISP.IB.IA.Ctrl.PLAlloc (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) m))).
           { unfold ISP.IB.IA.Ctrl.cu_drive.
@@ -1691,11 +1699,13 @@ Module MakeInfraProgress
          subst j.
          assert (Hstayk : IB.IF.Ctrl.cu_ctl (iter IB.IF.step k' s) = CtlFree1).
          { exact (IH Hauxk k' (le_n k')). }
-         pose proof (IB.free1_bridge s frst k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
+         pose proof (Core.joint_wiring_free1 s frst k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
            as Hbridge.
          repeat (rewrite let_pair_eq in Hbridge).
          cbn in Hbridge.
          destruct Hbridge as [Hproto' Halloc'].
+         change (Core.cu_sig s k') with (iter IB.IF.step k' s) in Hproto'.
+         change (Core.cu_sig s k') with (iter IB.IF.step k' s) in Halloc'.
          assert (Hpr : IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive (iter IB.IF.step k' s))
                     = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S k')))).
          { unfold IB.IF.Ctrl.cu_drive.
@@ -1764,11 +1774,13 @@ Module MakeInfraProgress
          subst j.
          assert (Hstayk : IB.IF.Ctrl.cu_ctl (iter IB.IF.step k' s) = CtlFree2).
          { exact (IH Hauxk k' (le_n k')). }
-         pose proof (IB.free2_bridge s frst k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
+         pose proof (Core.joint_wiring_free2 s frst k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
            as Hbridge.
          repeat (rewrite let_pair_eq in Hbridge).
          cbn in Hbridge.
          destruct Hbridge as [Hproto' Halloc'].
+         change (Core.cu_sig s k') with (iter IB.IF.step k' s) in Hproto'.
+         change (Core.cu_sig s k') with (iter IB.IF.step k' s) in Halloc'.
          assert (Hpr : IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive (iter IB.IF.step k' s))
                     = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S k')))).
          { unfold IB.IF.Ctrl.cu_drive.
@@ -2032,10 +2044,12 @@ Module MakeInfraProgress
          (* cu_ctl (iter step m s) = CtlFree2. *)
          assert (HmS : m = S (m - 1)). { lia. }
          (* Bridge: proto + allocator at step m-1 match the trajectory. *)
-         pose proof (IB.free1_bridge s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
+         pose proof (Core.joint_wiring_free1 s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
          repeat (rewrite let_pair_eq in Hbr).
          cbn in Hbr.
          destruct Hbr as [Hproto_m1 Halloc_m1].
+          change (Core.cu_sig s (m - 1)) with (iter IB.IF.step (m - 1) s) in Hproto_m1.
+          change (Core.cu_sig s (m - 1)) with (iter IB.IF.step (m - 1) s) in Halloc_m1.
          (* cu_drive advances the proto by one pstep (CtlFree1 branch). *)
          assert (Hproto_drive : IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive (iter IB.IF.step (m - 1) s))
                         = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m))).
@@ -2290,10 +2304,12 @@ Module MakeInfraProgress
          (* cu_ctl (iter step m s) = CtlFree2. *)
          assert (HmS : m = S (m - 1)). { lia. }
          (* Bridge: proto + allocator at step m-1 match the trajectory. *)
-         pose proof (IB.free1_bridge s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
+         pose proof (Core.joint_wiring_free1 s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
          repeat (rewrite let_pair_eq in Hbr).
          cbn in Hbr.
          destruct Hbr as [Hproto_m1 Halloc_m1].
+          change (Core.cu_sig s (m - 1)) with (iter IB.IF.step (m - 1) s) in Hproto_m1.
+          change (Core.cu_sig s (m - 1)) with (iter IB.IF.step (m - 1) s) in Halloc_m1.
          (* cu_drive advances the proto by one pstep (CtlFree1 branch). *)
          assert (Hproto_drive : IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive (iter IB.IF.step (m - 1) s))
                         = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m))).
@@ -2680,10 +2696,12 @@ Module MakeInfraProgress
          (* cu_ctl (iter step m s) = CtlFree2. *)
          assert (HmS : m = S (m - 1)). { lia. }
          (* Bridge: proto + allocator at step m-1 match the trajectory. *)
-         pose proof (IB.free2_bridge s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
+         pose proof (Core.joint_wiring_free2 s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
          repeat (rewrite let_pair_eq in Hbr).
          cbn in Hbr.
          destruct Hbr as [Hproto_m1 Halloc_m1].
+          change (Core.cu_sig s (m - 1)) with (iter IB.IF.step (m - 1) s) in Hproto_m1.
+          change (Core.cu_sig s (m - 1)) with (iter IB.IF.step (m - 1) s) in Halloc_m1.
          (* cu_drive advances the proto by one pstep (CtlFree2 branch). *)
          assert (Hproto_drive : IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive (iter IB.IF.step (m - 1) s))
                         = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m))).
@@ -2844,10 +2862,12 @@ Module MakeInfraProgress
              lia. }
            exact (Nat.le_trans _ _ _ Hm Hmid). }
          assert (HmS : m = S (m - 1)). { lia. }
-         pose proof (IB.free2_bridge s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
+         pose proof (Core.joint_wiring_free2 s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
          repeat (rewrite let_pair_eq in Hbr).
          cbn in Hbr.
          destruct Hbr as [Hproto_m1 Halloc_m1].
+          change (Core.cu_sig s (m - 1)) with (iter IB.IF.step (m - 1) s) in Hproto_m1.
+          change (Core.cu_sig s (m - 1)) with (iter IB.IF.step (m - 1) s) in Halloc_m1.
          assert (Hproto_drive : IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive (iter IB.IF.step (m - 1) s))
                         = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m))).
          { unfold IB.IF.Ctrl.cu_drive.

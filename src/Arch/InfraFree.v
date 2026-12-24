@@ -94,26 +94,11 @@ Open Scope bool_scope.
    (**************************************************************************)
    (** ** Free-phase trajectory (free_traj + its laws) *)
 
-   (** [free_traj frst0 alloc0 n] is the **free-protocol trajectory**: the
-       joint state + live allocator after [n] iterations of one [PF.pstep] +
-       one [PF.Rp.step], starting from the entry joint state [frst0] and entry
-       allocator [alloc0]. This is the **generalized** [PF.PQ] trajectory:
-       unlike [PF.PQ] (which starts in [Request] at [c = 0]), [free_traj]
-       starts in **any** phase (the entry phase of the composite machine's
-       free protocol), so it models the composite trajectory from an
-       arbitrary entry state. The allocator is threaded by [PF.Rp.step]
-       (= [Alloc.step _ None _], the free port driven, the alloc port held
-       idle), the same step the composite drive applies to the allocator in
-       [CtlFree1] / [CtlFree2]. *)
-   Fixpoint free_traj (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat)
-     : Ctrl.PF.state * Alloc.t :=
-     match n with
-     | 0 => (frst0, alloc0)
-     | S n' =>
-         let (frst, alloc) := free_traj frst0 alloc0 n' in
-         let (frst', resp_in) := Ctrl.PF.pstep frst alloc in
-         (frst', Ctrl.PF.Rp.step alloc resp_in)
-     end.
+   (** [free_traj] is the **free-protocol trajectory** (the joint state +
+       live allocator after [n] [PF.pstep] + [PF.Rp.step] iterations). It is
+       the shared-core definition ([Core.free_traj], issue #92 S29b),
+       re-aliased here so the local references are unchanged. *)
+   Definition free_traj := Core.free_traj.
 
    (** [pf_aux frst] is the free protocol's requester auxiliary state (the 2nd
        component of the joint state): [FreePending _] before the first ack,

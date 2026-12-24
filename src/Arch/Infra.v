@@ -189,7 +189,9 @@ Module MakeInfra
            (Ctrl.cu_proc (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
-    exact (IG.step_get_eval st).
+    intro Hph.
+    change (step st) with (Core.step st).
+    exact (Core.step_get_eval st Hph).
   Qed.
   Lemma get_progress (s : t) :
     well_configured s ->
@@ -357,7 +359,9 @@ Module MakeInfra
            (Ctrl.cu_proc (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
-    exact (IS.step_alloc_eval st).
+    intro Hph.
+    change (step st) with (Core.step st).
+    exact (Core.step_alloc_eval st Hph).
   Qed.
   Lemma step_free1_eval (st : t) :
     Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlFree1 ->
@@ -369,7 +373,9 @@ Module MakeInfra
            (Ctrl.cu_proc (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
-    exact (IS.step_free1_eval st).
+    intro Hph.
+    change (step st) with (Core.step st).
+    exact (Core.step_free1_eval st Hph).
   Qed.
   Lemma in_flight_open_until_handling (A0 : Alloc.t) (m : nat) :
     Alloc.in_flight_alloc A0 = false ->
@@ -387,26 +393,6 @@ Module MakeInfra
       (convertible: both unfold to the shared [Core]); the cross-concern
       bridges are re-proven below over the top-level instances so
       [MakeComputeUnit]'s [rewrite]s match syntactically. *)
-  Lemma alloc_bridge (s : t) (ast0 : Ctrl.PA.state) (n : nat) :
-    Ctrl.cu_ctl s = CtlAlloc ->
-    Ctrl.cu_proto s = Ctrl.PLAlloc ast0 ->
-    (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
-    let (ast, alloc) := alloc_traj ast0 (Ctrl.cu_alloc s) n in
-    Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast /\
-    Ctrl.cu_alloc (iter step n s) = alloc.
-  Proof.
-    exact (IB.alloc_bridge s ast0 n).
-  Qed.
-  Lemma free1_bridge (s : t) (frst0 : Ctrl.PF.state) (n : nat) :
-    Ctrl.cu_ctl s = CtlFree1 ->
-    Ctrl.cu_proto s = Ctrl.PLFree frst0 ->
-    (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlFree1) ->
-    let (frst, alloc) := free_traj frst0 (Ctrl.cu_alloc s) n in
-    Ctrl.cu_proto (iter step n s) = Ctrl.PLFree frst /\
-    Ctrl.cu_alloc (iter step n s) = alloc.
-  Proof.
-    exact (IB.free1_bridge s frst0 n).
-  Qed.
   Lemma alloc1_endpoint_alloc_state (s : t) (n : nat)
       (ast0' : Ctrl.PA.state) :
     well_configured s ->

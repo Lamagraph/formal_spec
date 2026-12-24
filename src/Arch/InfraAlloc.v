@@ -120,26 +120,11 @@ Open Scope bool_scope.
    (**************************************************************************)
    (** ** Alloc-phase trajectory (alloc_traj + its laws) *)
 
-   (** [alloc_traj ast0 alloc0 n] is the **alloc-protocol trajectory**: the
-       joint state + live allocator after [n] iterations of one [PA.pstep] +
-       one [PA.Rp.step], starting from the entry joint state [ast0] and entry
-       allocator [alloc0]. This is the **generalized** [PA.PQ] trajectory:
-       unlike [PA.PQ] (which starts in [Request] at [c = 0]), [alloc_traj]
-       starts in **any** phase (the entry phase of the composite machine's
-       alloc protocol), so it models the composite trajectory from an
-       arbitrary entry state. The allocator is threaded by [PA.Rp.step]
-       (= [Alloc.step _ _ None], the alloc port driven, the free port held
-       idle), the same step the composite drive applies to the allocator in
-       [CtlAlloc] / [CtlAlloc]. *)
-   Fixpoint alloc_traj (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (n : nat)
-     : Ctrl.PA.state * Alloc.t :=
-     match n with
-     | 0 => (ast0, alloc0)
-     | S n' =>
-         let (ast, alloc) := alloc_traj ast0 alloc0 n' in
-         let (ast', resp_in) := Ctrl.PA.pstep ast alloc in
-         (ast', Ctrl.PA.Rp.step alloc resp_in)
-     end.
+   (** [alloc_traj] is the **alloc-protocol trajectory** (the joint state +
+       live allocator after [n] [PA.pstep] + [PA.Rp.step] iterations). It is
+       the shared-core definition ([Core.alloc_traj], issue #92 S29b),
+       re-aliased here so the local references are unchanged. *)
+   Definition alloc_traj := Core.alloc_traj.
 
     (** [pa_aux ast] is the alloc protocol's requester auxiliary state (the 2nd
         component of the joint state): [Waiting1 n] before the first alloc

@@ -51,7 +51,7 @@
  * - the alloc cluster ([alloc1_stay_when_waiting1],
  *   [alloc2_stay_when_waiting2], [pa_aux_w0_step_to_w1],
  *   [pa_aux_checkready_allocating2_step_to_done]) is over [IB.IA.*] (it
- *   calls [IB.alloc_bridge] / [IB.step_alloc_eval], which are stated over
+ *   calls [Core.joint_wiring_alloc] / [IB.step_alloc_eval], which are stated over
  *   [IB.IA.t]).
  * The C1 [step_ctl] is **re-proven locally** over [IB.t] (the [InfraCore]
  * copy is over [InfraCore]'s local [t], not convertible to [IB.t]); the
@@ -967,11 +967,13 @@ Module MakeInfraStayProg
           subst j.
           assert (Hstayk : IB.IA.Ctrl.cu_ctl (iter IB.IA.step k' s) = CtlAlloc).
           { exact (IH Hauxk k' (le_n k')). }
-          pose proof (IB.alloc_bridge s ast k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
+          pose proof (Core.joint_wiring_alloc s ast k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
             as Hbridge.
           repeat (rewrite let_pair_eq in Hbridge).
           cbn in Hbridge.
           destruct Hbridge as [Hproto' Halloc'].
+          change (Core.cu_sig s k') with (iter IB.IA.step k' s) in Hproto'.
+          change (Core.cu_sig s k') with (iter IB.IA.step k' s) in Halloc'.
           assert (Hpr : IB.IA.Ctrl.cu_proto (IB.IA.Ctrl.cu_drive (iter IB.IA.step k' s))
                      = IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) (S k')))).
           { unfold IB.IA.Ctrl.cu_drive.
@@ -1038,11 +1040,13 @@ Module MakeInfraStayProg
           subst j.
           assert (Hstayk : IB.IA.Ctrl.cu_ctl (iter IB.IA.step k' s) = CtlAlloc).
           { exact (IH Hauxk k' (le_n k')). }
-          pose proof (IB.alloc_bridge s ast k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
+          pose proof (Core.joint_wiring_alloc s ast k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
             as Hbridge.
           repeat (rewrite let_pair_eq in Hbridge).
           cbn in Hbridge.
           destruct Hbridge as [Hproto' Halloc'].
+          change (Core.cu_sig s k') with (iter IB.IA.step k' s) in Hproto'.
+          change (Core.cu_sig s k') with (iter IB.IA.step k' s) in Halloc'.
           assert (Hpr : IB.IA.Ctrl.cu_proto (IB.IA.Ctrl.cu_drive (iter IB.IA.step k' s))
                      = IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) (S k')))).
           { unfold IB.IA.Ctrl.cu_drive.

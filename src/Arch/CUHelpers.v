@@ -488,10 +488,12 @@ Module MakeHelpers
     { intros k Hk.
       assert (Hklt : k < n). { lia. }
       exact (Hstay k Hklt). }
-    pose proof (Inf.free1_bridge s frst0 (n - 1) Hctl Hproto Hstay_le) as Hbridge.
+    pose proof (Inf.Core.joint_wiring_free1 s frst0 (n - 1) Hctl Hproto Hstay_le) as Hbridge.
     repeat (rewrite let_pair_eq in Hbridge).
     cbn in Hbridge.
     destruct Hbridge as [Hproto_mid Halloc_mid].
+    change (Inf.Core.cu_sig s (n - 1)) with (iter Inf.step (n - 1) s) in Hproto_mid.
+    change (Inf.Core.cu_sig s (n - 1)) with (iter Inf.step (n - 1) s) in Halloc_mid.
     assert (Hadd : S (n - 1) = n). { lia. }
     assert (Hsn_step : iter Inf.step n s = Inf.step (iter Inf.step (n - 1) s)).
     { assert (Hlhs : iter Inf.step n s = iter Inf.step (S (n - 1)) s).

@@ -112,34 +112,16 @@ Open Scope bool_scope.
    Definition well_configured (s : t) : Prop := Core.well_configured s.
 
 
-   (** [save_traj sst0 stor0 n] is the **save-protocol trajectory**: the
-       joint state + live storage after [n] iterations of one [PS.pstep] +
-       one [PS.Rp.step], starting from the entry joint state [sst0] and entry
-       storage [stor0]. This is the **generalized** [PS.PQ] trajectory:
-       unlike [PS.PQ] (which starts in [Request] at [c = 0]), [save_traj]
-       starts in **any** phase (the entry phase of the composite machine's
-       save protocol), so it models the composite trajectory from an
-       arbitrary entry state. The storage is threaded by [PS.Rp.step]
-       (= [Stor.step _ None _], the save port driven, the get port held
-       idle), the same step the composite drive applies to the storage in
-       [CtlSave]. *)
-   Fixpoint save_traj (sst0 : Ctrl.PS.state) (stor0 : Stor.t) (n : nat)
-     : Ctrl.PS.state * Stor.t :=
-     match n with
-     | 0 => (sst0, stor0)
-     | S n' =>
-         let (sst, stor) := save_traj sst0 stor0 n' in
-         let (sst', resp_in) := Ctrl.PS.pstep sst stor in
-         (sst', Ctrl.PS.Rp.step stor resp_in)
-     end.
+   (** [save_traj] is the **save-protocol trajectory** (the joint state +
+       live storage after [n] [PS.pstep] + [PS.Rp.step] iterations). It is
+       the shared-core definition ([Core.save_traj], issue #92 S29b),
+       re-aliased here so the local references are unchanged. *)
+   Definition save_traj := Core.save_traj.
 
-    (** [step_alloc_eval]: in [CtlAlloc], [step st] (= [Ctrl.cu_step st]) is
-        the [CtlReduce] state (the protocol-local state reset to [PLNone]) if
-        the alloc protocol is done ([ctl_alloc_done], i.e. the alloc requester
-        aux is [AllocDone]), else the driven state. This is the [CtlAlloc]
-        branch of [Ctrl.cu_step], isolated as a lemma so the bridge proof can
-        [rewrite] with it robustly (the [step]/[cu_step] unfolding + let-zeta
-        in the bridge goal is fragile). *)
+    (** [step_alloc_eval] is the [CtlAlloc] branch of [Ctrl.cu_step] (the
+        [step] evaluation in [CtlAlloc]), restated over the local [step] so
+        [rewrite]s match. The proof delegates to the shared-core definition
+        ([Core.step_alloc_eval], issue #92 S29b). *)
     Lemma step_alloc_eval (st : t) :
       Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlAlloc ->
       step st =
@@ -151,20 +133,14 @@ Open Scope bool_scope.
         else Ctrl.cu_drive st.
     Proof.
       intro Hph.
-      unfold step, Core.step.
-      unfold Ctrl.cu_step.
-      cbv zeta.
-      rewrite Hph.
-      cbn.
-      reflexivity.
+      change (step st) with (Core.step st).
+      exact (Core.step_alloc_eval st Hph).
     Qed.
 
-   (** [step_free1_eval]: in [CtlFree1], [step st] (= [Ctrl.cu_step st]) is
-       the [CtlFree2] state (the joint state carried) if the first free
-       protocol is done, else the driven state. This is the [CtlFree1]
-       branch of [Ctrl.cu_step], isolated as a lemma so the bridge proof can
-       [rewrite] with it robustly (the [step]/[cu_step] unfolding + let-zeta
-       in the bridge goal is fragile). *)
+   (** [step_free1_eval] is the [CtlFree1] branch of [Ctrl.cu_step] (the
+       [step] evaluation in [CtlFree1]), restated over the local [step] so
+       [rewrite]s match. The proof delegates to the shared-core definition
+       ([Core.step_free1_eval], issue #92 S29b). *)
    Lemma step_free1_eval (st : t) :
      Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlFree1 ->
      step st =
@@ -176,20 +152,14 @@ Open Scope bool_scope.
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold step, Core.step.
-     unfold Ctrl.cu_step.
-     cbv zeta.
-     rewrite Hph.
-     cbn.
-     reflexivity.
+     change (step st) with (Core.step st).
+     exact (Core.step_free1_eval st Hph).
    Qed.
 
-   (** [step_free2_eval]: in [CtlFree2], [step st] (= [Ctrl.cu_step st]) is
-       the [CtlSave] state (the save protocol freshly initialized) if the
-       second free protocol is done, else the driven state. This is the
-       [CtlFree2] branch of [Ctrl.cu_step], isolated as a lemma so the
-       bridge proof can [rewrite] with it robustly (the [step]/[cu_step]
-       unfolding + let-zeta in the bridge goal is fragile). *)
+   (** [step_free2_eval] is the [CtlFree2] branch of [Ctrl.cu_step] (the
+       [step] evaluation in [CtlFree2]), restated over the local [step] so
+       [rewrite]s match. The proof delegates to the shared-core definition
+       ([Core.step_free2_eval], issue #92 S29b). *)
    Lemma step_free2_eval (st : t) :
      Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlFree2 ->
      step st =
@@ -202,21 +172,14 @@ Open Scope bool_scope.
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
-     unfold step, Core.step.
-     unfold Ctrl.cu_step.
-     cbv zeta.
-     rewrite Hph.
-     cbn.
-     reflexivity.
+     change (step st) with (Core.step st).
+     exact (Core.step_free2_eval st Hph).
    Qed.
 
-   (** [step_save_eval]: in [CtlSave], [step st] (= [Ctrl.cu_step st]) is
-       **always** the [CtlIdle] state (the save transaction completes
-       unconditionally — the [CtlSave → CtlIdle] transition has no completion
-       predicate), so the controller never stays in [CtlSave] for a full
-       step. This is the [CtlSave] branch of [Ctrl.cu_step], isolated as a
-       lemma so the bridge proof can [rewrite] with it robustly (the
-       [step]/[cu_step] unfolding + let-zeta in the bridge goal is fragile). *)
+   (** [step_save_eval] is the [CtlSave] branch of [Ctrl.cu_step] (the [step]
+       evaluation in [CtlSave], which is unconditional), restated over the
+       local [step] so [rewrite]s match. The proof delegates to the
+       shared-core definition ([Core.step_save_eval], issue #92 S29b). *)
    Lemma step_save_eval (st : t) :
      Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlSave ->
      step st =
@@ -226,12 +189,8 @@ Open Scope bool_scope.
          (Ctrl.cu_proc (Ctrl.cu_drive st)).
    Proof.
      intro Hph.
-     unfold step, Core.step.
-     unfold Ctrl.cu_step.
-     cbv zeta.
-     rewrite Hph.
-     cbn.
-     reflexivity.
+     change (step st) with (Core.step st).
+     exact (Core.step_save_eval st Hph).
    Qed.
 
    (** [in_flight_open_until_handling]: along the held-request [f]-trajectory
