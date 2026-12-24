@@ -6684,6 +6684,97 @@ Section Commutation.
         change (None = Some ptl) in Hch. discriminate Hch. } }
   Qed.
 
+  Local Lemma comb_resolve_r1chain_step (n : nat) (q : port_ref) (l : list port_ref)
+        (t e esc : port_ref)
+        (Hchain : t_chain A Ar N a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) q l)
+        (Hlast : t_last l = Some t)
+        (Hstep : t_step A Ar N a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) t = None)
+        (Hfe_t : far_endpoint A N t = Some e)
+        (Hwbe : is_wire_bound_pos A Ar c d r2 e = true)
+        (Hwpe : wire_partner_of A Ar c d r2 e = Some esc) :
+    comb_resolve (n + length l) q = comb_resolve n esc.
+  Proof.
+    induction Hchain as [Hbase | pb ptl Hrest Hch Hch2 IH].
+    { injection Hlast as Htq. subst t.
+      simpl.
+      assert (Hb : n + 1 = S n). { lia. }
+      rewrite Hb.
+      unfold comb_resolve. cbn.
+      rewrite Hfe_t. cbn.
+      destruct (is_wire_bound_pos A Ar a b r1 e) eqn:Hwb1.
+      { pose proof (sc_f_not_r1wb e Hwbe) as Hcontra.
+        rewrite Hcontra in Hwb1. discriminate Hwb1. }
+      destruct (is_wire_bound_pos A Ar c d r2 e) eqn:Hwb2.
+      { destruct (wire_partner_of A Ar c d r2 e) eqn:Hwp1.
+        { injection Hwpe as Hesc. subst esc. reflexivity. }
+        { discriminate Hwpe. } }
+      { discriminate Hwbe. } }
+    { simpl.
+      rewrite Nat.add_succ_r.
+      unfold comb_resolve. cbn.
+      destruct (far_endpoint A N pb) as [e0|] eqn:Hfe_q.
+      { unfold t_step in Hch. rewrite Hfe_q in Hch. simpl in Hch.
+        destruct (is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e0) eqn:Hbp.
+        { destruct (is_wire_bound_pos A Ar a b r1 e0) eqn:Hwb1.
+          { destruct (wire_partner_of A Ar a b r1 e0) eqn:Hwp2.
+            { injection Hch as Hpp. subst p.
+              assert (Hlast' : t_last (ptl :: Hrest) = Some t).
+              { rewrite (t_last_cons pb (ptl :: Hrest) (cons_ne_nil ptl Hrest)) in Hlast.
+                exact Hlast. }
+              exact (IH Hlast'). }
+            { change (None = Some ptl) in Hch. discriminate Hch. } }
+          { pose proof (wire_partner_Some_is_wire_bound A Ar a b r1 e0 ptl Hch) as Hwb1t.
+            change (is_wire_bound_pos A Ar a b r1 e0 = true) in Hwb1t.
+            rewrite Hwb1t in Hwb1. discriminate Hwb1. } }
+        { change (None = Some ptl) in Hch. discriminate Hch. } }
+      { unfold t_step in Hch. rewrite Hfe_q in Hch. simpl in Hch.
+        change (None = Some ptl) in Hch. discriminate Hch. } }
+  Qed.
+
+  Local Lemma comb_resolve_r1chain_stop (n : nat) (q : port_ref) (l : list port_ref)
+        (t e : port_ref)
+        (Hchain : t_chain A Ar N a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) q l)
+        (Hlast : t_last l = Some t)
+        (Hstep : t_step A Ar N a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) t = None)
+        (Hfe_t : far_endpoint A N t = Some e)
+        (Hnb1 : is_wire_bound_pos A Ar a b r1 e = false)
+        (Hnb2 : is_wire_bound_pos A Ar c d r2 e = false) :
+    comb_resolve (n + length l) q = Some e.
+  Proof.
+    induction Hchain as [Hbase | pb ptl Hrest Hch Hch2 IH].
+    { injection Hlast as Htq. subst t.
+      simpl.
+      assert (Hb : n + 1 = S n). { lia. }
+      rewrite Hb.
+      unfold comb_resolve. cbn.
+      rewrite Hfe_t. cbn.
+      destruct (is_wire_bound_pos A Ar a b r1 e) eqn:Hwb1.
+      { discriminate Hnb1. }
+      destruct (is_wire_bound_pos A Ar c d r2 e) eqn:Hwb2.
+      { discriminate Hnb2. }
+      { reflexivity. } }
+    { simpl.
+      rewrite Nat.add_succ_r.
+      unfold comb_resolve. cbn.
+      destruct (far_endpoint A N pb) as [e0|] eqn:Hfe_q.
+      { unfold t_step in Hch. rewrite Hfe_q in Hch. simpl in Hch.
+        destruct (is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e0) eqn:Hbp.
+        { destruct (is_wire_bound_pos A Ar a b r1 e0) eqn:Hwb1.
+          { destruct (wire_partner_of A Ar a b r1 e0) eqn:Hwp2.
+            { injection Hch as Hpp. subst p.
+              assert (Hlast' : t_last (ptl :: Hrest) = Some t).
+              { rewrite (t_last_cons pb (ptl :: Hrest) (cons_ne_nil ptl Hrest)) in Hlast.
+                exact Hlast. }
+              exact (IH Hlast'). }
+            { change (None = Some ptl) in Hch. discriminate Hch. } }
+          { pose proof (wire_partner_Some_is_wire_bound A Ar a b r1 e0 ptl Hch) as Hwb1t.
+            change (is_wire_bound_pos A Ar a b r1 e0 = true) in Hwb1t.
+            rewrite Hwb1t in Hwb1. discriminate Hwb1. } }
+        { change (None = Some ptl) in Hch. discriminate Hch. } }
+      { unfold t_step in Hch. rewrite Hfe_q in Hch. simpl in Hch.
+        change (None = Some ptl) in Hch. discriminate Hch. } }
+  Qed.
+
   (* The combined walk from [q] (head of an r2 t_chain [lq] ending at [bterm],
      whose far endpoint [e] is r1-wire-bound with partner [esc]) follows the
      chain to [bterm] then jumps to [esc]; hence [esc] is visited after
