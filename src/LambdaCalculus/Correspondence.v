@@ -331,3 +331,20 @@ Proof.
   - subst. nia.
   - apply Hfresh in Hq. nia.
 Qed.
+
+(** A [mk_link] whose one endpoint has port [<> 0] cannot join two main
+    ports: in either canonical orientation, that endpoint carries the
+    non-zero port. *)
+Lemma mk_link_nonmain_endpoint (a b p q : nat) :
+  p <> 0 ->
+  ~(snd (fst (mk_link (a, p) (b, q))) = 0 /\
+     snd (snd (mk_link (a, p) (b, q))) = 0).
+Proof.
+  intros Hp H. destruct H as [H1 H2].
+  unfold mk_link in H1, H2.
+  destruct (PortRefOrder.leb (a, p) (b, q)) eqn:Hleb.
+  - change (p = 0) in H1.
+    apply Hp in H1. contradiction.
+  - change (p = 0) in H2.
+    apply Hp in H2. contradiction.
+Qed.
