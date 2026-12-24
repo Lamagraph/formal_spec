@@ -145,11 +145,14 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.Sorting.Permutation.
 Require Import ClockDomain.
 Require Import Util.
+Require Import Rtl.
+Require Import Ltl.
 Require Import Allocator.
 Require Import Mem.
 
@@ -385,6 +388,56 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
   Parameter progress_save : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
     sr <> None -> exists n, n <= cycle_bound s gr sr /\
       save_out (iter (fun s' => step s' gr sr) n s) gr sr <> None.
+
+  (**************************************************************************)
+  (** ** The [sig] waveform and the folded progress laws (issue #92, S26) *)
+
+  (** [sig_state gr sr s] is the **state waveform** of the storage from
+      start state [s] with the port inputs [gr] / [sr] **held**: the
+      [Rtl.sig] trajectory of the input-specialized step driven by the
+      constant [tt] input (a named instance of [unfold], A2/A3). *)
+  Definition sig_state (gr : option unit) (sr : option (nat * nat))
+      (s : t) : Rtl.sig t :=
+    unfold s (fun st _ => step st gr sr) (sig_const tt).
+
+  (** The waveform is the held-input [iter] trajectory. *)
+  Lemma sig_state_iter : forall (gr : option unit) (sr : option (nat * nat))
+      (s : t) (k : nat),
+    sig_state gr sr s k = iter (fun s' => step s' gr sr) k s.
+  Proof. intros gr sr s k. unfold sig_state. apply sig_iter. Qed.
+
+  (** **progress_get_sig.** The **folded** form of [progress_get]:
+      from cycle 0 with a get request presented, a response appears
+      within [cycle_bound s gr sr] on the [sig_state] waveform, stated
+      as a [LeadsTo] so the [Ltl]/[LtlTac] layer fires on it. Derived
+      from [progress_get] via [sig_state_iter]. *)
+  Lemma progress_get_sig : forall (s : t) (gr : option unit)
+      (sr : option (nat * nat)),
+    gr <> None ->
+    LeadsTo (cycle_bound s gr sr)
+      (fun k => k = 0 /\ gr <> None)
+      (fun k => get_out (sig_state gr sr s k) gr sr <> None).
+  Proof.
+    intros s gr sr Hgr. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    destruct (progress_get s gr sr Hgr) as [n [Hn Hout]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+  Qed.
+
+  (** **progress_save_sig.** The **folded** form of [progress_save]:
+      from cycle 0 with a save request presented, a response appears
+      within [cycle_bound s gr sr] on the [sig_state] waveform.
+      Derived from [progress_save] via [sig_state_iter]. *)
+  Lemma progress_save_sig : forall (s : t) (gr : option unit)
+      (sr : option (nat * nat)),
+    sr <> None ->
+    LeadsTo (cycle_bound s gr sr)
+      (fun k => k = 0 /\ sr <> None)
+      (fun k => save_out (sig_state gr sr s k) gr sr <> None).
+  Proof.
+    intros s gr sr Hsr. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    destruct (progress_save s gr sr Hsr) as [n [Hn Hout]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+  Qed.
 
   (**************************************************************************)
   (** ** The correspondence laws (P1) *)

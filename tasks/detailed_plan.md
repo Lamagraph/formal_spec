@@ -591,7 +591,7 @@ request/response predicates (the folded law's `φ`/`ψ` must match what
 **Spec:** `dune build` green; 0 admits; no unfolded `*_progress` remains in
 `InfraProgress`.
 
-## S26: Sig/clock conversion — `ActivePairsStorageSig`
+## S26: Sig/clock conversion — `ActivePairsStorageSig` [done]
 
 **Code:** As S22, for `ActivePairsStorageSig` (`state`/`init`/`step`/`out`/
 `cycle_bound`/`progress` → waveform + folded `LeadsTo` law for the save
