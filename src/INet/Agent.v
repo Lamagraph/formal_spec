@@ -324,3 +324,13 @@ Proof.
   exact Hconn.
 Qed.
 
+(** A rule in the table is for the pair it is looked up under: its LHS is
+    that pair, in either order. *)
+Lemma sys_valid_lhs (A : Type) (S : System A) (α β : A) (r : Rule A)
+      (H : sys_rules S α β = Some r) :
+  ru_lhs r = (α, β) \/ ru_lhs r = (β, α).
+Proof.
+  destruct (sys_valid S α β r H) as [_ [_ Hlhs]].
+  exact Hlhs.
+Qed.
+
