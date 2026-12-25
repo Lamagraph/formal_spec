@@ -69,7 +69,7 @@ Module MakeInfraCore
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
-    (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
+    (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size).
 
   (** [Core] is the shared core (issue #71): the controller FSM alias
       ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),

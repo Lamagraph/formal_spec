@@ -119,11 +119,14 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
        memory writer seam.
      * [mem] / [mem_cfg] — the memory.
      * [agent_size] — the **agent-size oracle** (issue #70): the pure tag→size
-       mapping the composition uses to derive the per-transaction alloc/free
-       sizes. Like [clk], it is **pinned** on the interface (unused in the
-       signature body): the composition instantiates a concrete oracle
-       (currently the size-1 oracle [AgentSizeOne], issue #70 phase 2 PART 1;
-       the tag-indexed [AgentSizeImpl] is PART 2).
+       mapping the composition threads through to the controller, where
+       [Ctrl.free_target] derives the freed block's size as
+       [agent_size.size (agent_tag.tag (pa_label _))]. Like [clk], it is
+       **pinned** on the interface: the signature body itself does not
+       unfold it, and no concrete oracle is instantiated here (the
+       composition stays abstract over any [AgentSizeSig] instance).
+       It is not used on the alloc side, whose per-agent sizes come from
+       [RhsShapeSig] / [Ctrl.alloc_sizes] (issue #76).
      The two active-pairs components ([ap_alloc] + [ap_mem]) are the **backing**
      of the active-pairs storage: the storage has **no state of its own** — its
      state is the combined state of the backing components ([ap_alloc.t *
