@@ -22,8 +22,9 @@
  *   witness (no module instantiates it — the composition stays abstract
  *   over any [AgentSizeSig] instance).
  *
- * **Layering.** [AgentSizeSig] is a **leaf** in [Arch]: it requires only
- * Stdlib. It sits at the **same layer** as [LamaGraph.Arch.Allocator]
+ * **Layering.** [AgentSizeSig] is a near-leaf in [Arch]: it requires only
+ * Stdlib and the shared [ComputeUnitContext] (for the [AgentTag] label type).
+ * It sits at the **same layer** as [LamaGraph.Arch.Allocator]
  * ([AllocatorSig]) and [LamaGraph.Arch.Mem] ([MemSig]) — an abstract
  * signature with concrete instances, no dependency on the compute unit.
  * It is **wired into** [LamaGraph.Arch.ComputeUnit] ([ComputeUnitSig] takes
