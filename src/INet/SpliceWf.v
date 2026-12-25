@@ -882,18 +882,19 @@ Qed.
     [raw_splice] ([splice_at_iso]) and [raw_splice] is well-formed
     ([raw_splice_wf]); well-formedness is preserved by isomorphism. Lives
     here, not in [RawSplice], because [raw_splice_wf] is proved here and
-    [SpliceWf] depends on [RawSplice] (not vice versa). The hypothesis
-    [max_agent_id A N < ba] is inherited from [splice_at_iso]. *)
+    [SpliceWf] depends on [RawSplice] (not vice versa). The range-
+    disjointness hypothesis is inherited from [splice_at_iso] (65-T7). *)
 Lemma splice_at_wf (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) (ba : nat) (alpha beta : A) :
   agent_label A N a1 = Some alpha -> agent_label A N a2 = Some beta ->
   ru_lhs r = (alpha, beta) -> well_formed A Ar N ->
   is_active_pair A Ar N a1 a2 -> well_formed A Ar (ru_rhs r) ->
   conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) ->
-  (max_agent_id A N < ba)%nat ->
+  (forall (a : nat) (la : A), In (a, la) (nt_agents (ru_rhs r)) ->
+     ~ has_agent A N (ba + a)) ->
   well_formed A Ar (splice_at A Ar N a1 a2 r ba).
 Proof.
-  intros Hla Hlb Hlhs Hwf Hap Hrhs Hconn Hba.
+  intros Hla Hlb Hlhs Hwf Hap Hrhs Hconn Hdisj.
   apply (net_iso_pres_wf A Ar (raw_splice A Ar N a1 a2 r) (splice_at A Ar N a1 a2 r ba)).
-  - exact (splice_at_iso A Ar N a1 a2 r ba Hba).
+  - exact (splice_at_iso A Ar N a1 a2 r ba Hdisj).
   - exact (raw_splice_wf A Ar N a1 a2 r alpha beta Hla Hlb Hlhs Hwf Hap Hrhs Hconn).
 Qed.

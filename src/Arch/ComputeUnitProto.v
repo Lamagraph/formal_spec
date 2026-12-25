@@ -3622,50 +3622,43 @@ Module MakeController (clk : ClockCfg)
     end.
 
   (** [free_target st] is the [(base, size)] for the free protocol, derived
-      from the reducer's [result] window (the previous phase's result,
-      [CtlApply]) and the **agent-size oracle** (issue #70): if the reducer
-      has produced a result with at least one node, the base is the first
-      node's address and the size is the oracle's size of the agent to free,
-      [agent_size.size (agent_tag.tag (pa_label p))] for that node's prepared
-      agent [p]; otherwise, the target is [(0, 0)]. The oracle's
-      [size_bounded] guardrail bounds the freed size by
-      [agent_size.size_bound] (see [free_target_size_bounded]). *)
+      from the loader's fetched pair (65-T7): if the loader has produced a
+      [PPair], the base is the first **LHS** agent [a1] of the fetched pair
+      (retained via [Loader.fetched_pair]) and the size is the
+      **agent-size oracle**'s size of that agent,
+      [agent_size.size (agent_tag.tag (pa_label pa1))], for the first
+      prepared agent [pa1] of the pair; otherwise, the target is [(0, 0)].
+      Freeing only the LHS agent (not a live RHS agent) keeps the freed
+      block reusable without stale decode; the second LHS agent leaks,
+      as before. The oracle's [size_bounded] guardrail bounds the freed
+      size by [agent_size.size_bound] (see [free_target_size_bounded]). *)
   Definition free_target (st : cu_state) : nat * nat :=
-    match Reducer.result (cu_red st) with
-    | Some rr => match rr_nodes rr with
-                 | (base, p) :: _ =>
-                     (base, agent_size.size (agent_tag.tag (pa_label p)))
-                 | nil => (0, 0)
-                 end
-    | None => (0, 0)
+    match Loader.out (cu_load st), Loader.fetched_pair (cu_load st) with
+    | Some (PPair _ _ pa1 _), (a1, _) =>
+        (a1, agent_size.size (agent_tag.tag (pa_label pa1)))
+    | _, _ => (0, 0)
     end.
 
-  (** [free_target_size_bounded]: when the reducer's result has a node, the
-      freed size is bounded by the oracle's [size_bound]. *)
-  Lemma free_target_size_bounded (st : cu_state)
-      (rr : ReductionResult ctx.A ctx.P) :
-    Reducer.result (cu_red st) = Some rr -> rr_nodes rr <> nil ->
+  (** [free_target_size_bounded]: when the loader has produced a [PPair],
+      the freed size is bounded by the oracle's [size_bound]. *)
+  Lemma free_target_size_bounded (st : cu_state) (pa1 pa2 : PreparedAgent ctx.A ctx.P) :
+    Loader.out (cu_load st) = Some (PPair ctx.A ctx.P pa1 pa2) ->
     snd (free_target st) <= agent_size.size_bound.
   Proof.
-    intros Hres Hne.
-    unfold free_target. rewrite Hres.
-    destruct (rr_nodes rr) as [| [base p] rest] eqn:E.
-    - contradiction.
-    - simpl. apply agent_size.size_bounded.
+    intros Hout. unfold free_target. rewrite Hout.
+    destruct (Loader.fetched_pair (cu_load st)) as [a1 a2]. simpl.
+    apply agent_size.size_bounded.
   Qed.
 
-  (** [free_target_size_positive]: when the reducer's result has a node, the
-      freed size is positive (the oracle's [size_positive] guardrail). *)
-  Lemma free_target_size_positive (st : cu_state)
-      (rr : ReductionResult ctx.A ctx.P) :
-    Reducer.result (cu_red st) = Some rr -> rr_nodes rr <> nil ->
+  (** [free_target_size_positive]: when the loader has produced a [PPair],
+      the freed size is positive (the oracle's [size_positive] guardrail). *)
+  Lemma free_target_size_positive (st : cu_state) (pa1 pa2 : PreparedAgent ctx.A ctx.P) :
+    Loader.out (cu_load st) = Some (PPair ctx.A ctx.P pa1 pa2) ->
     0 < snd (free_target st).
   Proof.
-    intros Hres Hne.
-    unfold free_target. rewrite Hres.
-    destruct (rr_nodes rr) as [| [base p] rest] eqn:E.
-    - contradiction.
-    - simpl. apply agent_size.size_positive.
+    intros Hout. unfold free_target. rewrite Hout.
+    destruct (Loader.fetched_pair (cu_load st)) as [a1 a2]. simpl.
+    apply agent_size.size_positive.
   Qed.
 
   (** [result_to_apply_desc rr] is the [ApplyDesc] of a reduction result

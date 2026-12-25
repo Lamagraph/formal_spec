@@ -268,6 +268,16 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     (forall i, b <= i -> i < b + n -> is_free s i = false) ->
     forall i, b <= i -> i < b + n -> is_free (free s b n) i = true.
 
+  (** **alloc_preserves_live** (65-T7): allocation leaves already-live cells
+      live (liveness bridge for [alloc_live]). *)
+  Parameter alloc_preserves_live : forall (s : t) (n : nat) (i : nat),
+    is_free s i = false -> is_free (fst (alloc s n)) i = false.
+
+  (** **free_preserves_outside** (65-T7): freeing a block leaves cells
+      outside the block unchanged (liveness bridge for [alloc_live]). *)
+  Parameter free_preserves_outside : forall (s : t) (b n i : nat),
+    i < b \/ b + n <= i -> is_free (free s b n) i = is_free s i.
+
   (** **Law 4 — no overlap.** Two **successive** successful allocations
       never return overlapping ranges: if [alloc s n1] returns base [b1]
       and the following [alloc s1 n2] returns base [b2], then the ranges

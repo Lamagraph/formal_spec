@@ -427,6 +427,16 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       mirrors the storage's [GetRes].) *)
   Parameter out : state -> option (PrepareRes ctx.A ctx.P).
 
+  (** [fetched_pair s] is the address pair fetched at [init] (65-T7: retained
+      so [free_target] can free the first LHS agent at Free time). *)
+  Parameter fetched_pair : state -> nat * nat.
+
+  (** **fetched_pair_init.** A freshly seeded loader retains its pair (65-T7). *)
+  Parameter fetched_pair_init : forall (p : nat * nat) (rs : rd.t), fetched_pair (init p rs) = p.
+
+  (** **fetched_pair_step.** The retained pair is stable under [step] (65-T7). *)
+  Parameter fetched_pair_step : forall (s : state), fetched_pair (step s) = fetched_pair s.
+
   (** [rd_state s] is the **reader state** threaded through the loader's
       machine state [s]: the final reader state the load has reached. It is
       the window that lets the composition read back the reader state the loader

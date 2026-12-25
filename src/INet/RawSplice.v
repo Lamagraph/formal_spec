@@ -157,33 +157,38 @@ Lemma splice_at_links (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : 
   = map (rename_link (splice_map A N ba)) (splice_links A Ar N a1 a2 r).
 Proof. unfold splice_at, rename_net, raw_splice. reflexivity. Qed.
 
-(** Every agent id of [raw_splice] is either a survivor id (at most
-    [max_agent_id A N]) or a freshened RHS id. *)
+(** Every agent id of [raw_splice] is either a survivor id of [N] or a
+    freshened RHS id (carrying the originating RHS agent). *)
 Lemma raw_splice_agent_id_cases (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
       (x : nat) (lx : A) :
   In (x, lx) (nt_agents (raw_splice A Ar N a1 a2 r)) ->
-  (x <= max_agent_id A N)%nat \/ exists a, x = fresh_id A N a.
+  In (x, lx) (nt_agents N) \/
+  exists (a : nat) (la : A), x = fresh_id A N a /\ In (a, la) (nt_agents (ru_rhs r)).
 Proof.
   intros H. unfold raw_splice, splice_agents in H. simpl in H.
   apply in_app_or in H. destruct H as [H|H].
   - apply filter_In in H. destruct H as [H _].
-    left. apply (agent_id_le_max_agent_id A N x).
-    apply (proj2 (has_agent_In A N x)).
-    apply (in_map fst _ _ H).
-  - apply in_map_iff in H. destruct H as [[y ly] [Heq _]].
+    left. exact H.
+  - apply in_map_iff in H. destruct H as [[y ly] [Heq Hin]].
     simpl in Heq. injection Heq as Hx Hly.
-    right. exists (fst (y, ly)). simpl. symmetry. exact Hx.
+    right. exists y, ly. split.
+    + symmetry. exact Hx.
+    + exact Hin.
 Qed.
 
 (** [splice_at] is isomorphic to [raw_splice], via [splice_map]. The
-    hypothesis [max_agent_id A N < ba] is necessary: for [ba] at or below
-    a survivor id, [ba + a] can collide with that survivor, so no
-    injective renaming onto [splice_at] exists. *)
+    hypothesis is range-disjointness (65-T7): no fresh target [ba + a] for
+    an RHS agent [a] is a survivor id of [N]. The earlier
+    [max_agent_id A N < ba] hypothesis is strictly stronger; the
+    length-bounded form [x < length (nt_agents (ru_rhs r)) -> ~ has_agent
+    A N (ba + x)] would not suffice, since a RHS agent id [a] need not be
+    below the length of the RHS agent list. *)
 Lemma splice_at_iso (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) (ba : nat) :
-  (max_agent_id A N < ba)%nat ->
+  (forall (a : nat) (la : A), In (a, la) (nt_agents (ru_rhs r)) ->
+     ~ has_agent A N (ba + a)) ->
   net_iso A Ar (raw_splice A Ar N a1 a2 r) (splice_at A Ar N a1 a2 r ba).
 Proof.
-  intros Hba.
+  intros Hdisj.
   refine (mkNetIso (splice_map A N ba) _ _ _).
   - unfold splice_at, rename_net. reflexivity.
   - intros x y Hx Hy Hxy.
@@ -194,12 +199,33 @@ Proof.
     { apply (proj1 (has_agent_In A (raw_splice A Ar N a1 a2 r) y)) in Hy.
       apply in_map_iff in Hy. destruct Hy as [[yp ly] [Heq Hin]]. simpl in Heq. subst yp. exists ly. exact Hin. }
     destruct HxIn as [lx HxIn]. destruct HyIn as [ly HyIn].
-    destruct (raw_splice_agent_id_cases A Ar N a1 a2 r x lx HxIn) as [Hxle|[a Hxa]].
-    + destruct (raw_splice_agent_id_cases A Ar N a1 a2 r y ly HyIn) as [Hyle|[b Hyb]].
-      * rewrite (splice_map_le A N ba x Hxle), (splice_map_le A N ba y Hyle) in Hxy. exact Hxy.
-      * rewrite (splice_map_le A N ba x Hxle) in Hxy. rewrite Hyb in Hxy. rewrite splice_map_fresh in Hxy. lia.
-    + destruct (raw_splice_agent_id_cases A Ar N a1 a2 r y ly HyIn) as [Hyle|[b Hyb]].
-      * rewrite Hxa in Hxy. rewrite splice_map_fresh in Hxy. rewrite (splice_map_le A N ba y Hyle) in Hxy. lia.
-      * rewrite Hxa, Hyb in Hxy. rewrite !splice_map_fresh in Hxy. rewrite Hxa, Hyb. unfold fresh_id. lia.
+    destruct (raw_splice_agent_id_cases A Ar N a1 a2 r x lx HxIn) as [HxN|[a [la [Hxa HaIn]]]].
+    + destruct (raw_splice_agent_id_cases A Ar N a1 a2 r y ly HyIn) as [HyN|[b [lb [Hyb HbIn]]]].
+      * assert (Hxle : (x <= max_agent_id A N)%nat).
+        { apply (agent_id_le_max_agent_id A N x).
+          apply (proj2 (has_agent_In A N x)). apply (in_map fst _ _ HxN). }
+        assert (Hyle : (y <= max_agent_id A N)%nat).
+        { apply (agent_id_le_max_agent_id A N y).
+          apply (proj2 (has_agent_In A N y)). apply (in_map fst _ _ HyN). }
+        rewrite (splice_map_le A N ba x Hxle), (splice_map_le A N ba y Hyle) in Hxy. exact Hxy.
+      * assert (Hxle : (x <= max_agent_id A N)%nat).
+        { apply (agent_id_le_max_agent_id A N x).
+          apply (proj2 (has_agent_In A N x)). apply (in_map fst _ _ HxN). }
+        rewrite (splice_map_le A N ba x Hxle) in Hxy.
+        rewrite Hyb in Hxy. rewrite splice_map_fresh in Hxy.
+        exfalso. apply (Hdisj b lb HbIn).
+        rewrite <- Hxy.
+        apply (proj2 (has_agent_In A N x)). apply (in_map fst _ _ HxN).
+    + destruct (raw_splice_agent_id_cases A Ar N a1 a2 r y ly HyIn) as [HyN|[b [lb [Hyb HbIn]]]].
+      * assert (Hyle : (y <= max_agent_id A N)%nat).
+        { apply (agent_id_le_max_agent_id A N y).
+          apply (proj2 (has_agent_In A N y)). apply (in_map fst _ _ HyN). }
+        rewrite Hxa in Hxy. rewrite splice_map_fresh in Hxy.
+        rewrite (splice_map_le A N ba y Hyle) in Hxy.
+        exfalso. apply (Hdisj a la HaIn).
+        rewrite Hxy.
+        apply (proj2 (has_agent_In A N y)). apply (in_map fst _ _ HyN).
+      * rewrite Hxa, Hyb in Hxy. rewrite !splice_map_fresh in Hxy.
+        rewrite Hxa, Hyb. unfold fresh_id. lia.
   - unfold splice_at, rename_net. reflexivity.
 Qed.
