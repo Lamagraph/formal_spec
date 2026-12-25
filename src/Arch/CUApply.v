@@ -68,7 +68,8 @@ Module MakeApply
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hpa [Hproc [Hpf [Hpf2 Hproto]]]].
+    destruct Hwc as [Hpa [Hproc [Hpf [Hpf2 [Hproto Hinit]]]]].
+    destruct Hinit as [d [wr0 [st0 Hproc_init]]].
     (* apply_to_free1: CtlApply -> CtlFree1 (with bound + stay + proto transition). *)
     pose proof (Inf.apply_to_free1 s Hctl Hproto Hproc) as Hatf.
     destruct Hatf as [n1 Hrest_atf].
@@ -266,6 +267,8 @@ Module MakeApply
       exact Hbound.
       apply Nat.le_trans with (CBa + X + X + 7).
       { lia. }
+      assert (HCBa_init : CBa <= Processor.init_cycle_bound).
+      { unfold CBa. rewrite Hproc_init. exact (Processor.cycle_bound_init d wr0 st0). }
       lia. }
     assert (Hendpoint : Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2 + n3 + 1) s) = CtlIdle).
     { rewrite Hiter.
