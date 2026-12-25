@@ -16174,6 +16174,127 @@ Section Commutation.
     - exact Hage.
   Qed.
 
+  (* Comb-terminal form of [bridge_ep_r1], without [HabM1]: a comb
+     terminal with [r2]-unboundness has [r1]-wire-unboundness, [c]/[d]
+     exclusion, and [a]/[b] arity, which discharge the [a]/[b] cases
+     that [bridge_ep_r1] needed [HabM1] for. *)
+  Local Lemma bridge_ep_r1_comb (B : nat) (p e : port_ref)
+      (Hcomb : comb_resolve B p = Some e)
+      (Hp : is_wire_bound_pos A Ar c d r2 p = true)
+      (Hnb2 : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = false) :
+    (comm_map sc_M sc_M1 sc_M2 (fst (rw1e e)), snd (rw1e e)) = rw1'e e.
+  Proof.
+    destruct (comb_walk_reaches_last B p e Hcomb) as [bl [pre [Hwalk [Hfe [He1 He2]]]]].
+    assert (Hbl_in : In bl (comb_walk B p)).
+    { rewrite Hwalk. apply in_or_app. right. simpl. left. reflexivity. }
+    assert (Hbl_wb : is_wire_bound_pos A Ar a b r1 bl = true \/ is_wire_bound_pos A Ar c d r2 bl = true).
+    { exact (comb_walk_wb_ports B p (or_intror Hp) bl Hbl_in). }
+    assert (Hport0_r1 : forall x : nat, is_wire_bound_pos A Ar a b r1 (x, 0) = false).
+    { intros x. unfold is_wire_bound_pos, bound_pos_of. simpl.
+      destruct (Nat.eqb x a); destruct (Nat.eqb x b); reflexivity. }
+    assert (Hport0_r2 : forall x : nat, is_wire_bound_pos A Ar c d r2 (x, 0) = false).
+    { intros x. unfold is_wire_bound_pos, bound_pos_of. simpl.
+      destruct (Nat.eqb x c); destruct (Nat.eqb x d); reflexivity. }
+    assert (Hhl : has_link A N bl e).
+    { exact (has_link_of_far_Some bl e Hfe). }
+    assert (Hq_ar : forall lab : A, agent_label A N (fst e) = Some lab -> snd e <= Ar lab).
+    { destruct (far_endpoint_in_Some A (nt_links N) bl e Hfe) as [l [Hln [Hend_bl Hend_e]]].
+      exact (proj2 (link_end_arity l Hln e Hend_e)). }
+    destruct (comb_terminal_not_cd B p e Hcomb (or_intror Hp) Hnb2) as [Hec [Hed He]].
+    destruct e as [x p0]. simpl in He, Hec, Hed, Hq_ar, He1.
+    unfold rw1e, rw1'e, rewire_endpoint.
+    destruct (Nat.eqb x a) eqn:Hxa.
+    - apply (proj1 (Nat.eqb_eq x a)) in Hxa. subst x.
+      destruct (Nat.leb 1 p0 && Nat.leb p0 (Ar (fst (ru_lhs r1)))) eqn:Hr.
+      + unfold rewire_at_bound.
+        destruct (conn_of_bound A (ru_conn r1) (p0 - 1)) as [hc|] eqn:Hcb.
+        * destruct (handoff_port A hc) as [pr|] eqn:Hhp.
+          -- destruct pr as [ia pa]. unfold freshen_pr.
+             change ((comm_map sc_M sc_M1 sc_M2 (fresh_id A N ia), pa)
+                    = (fresh_id A sc_N2 ia, pa)).
+             f_equal.
+             exact (cm_fresh1 ia (handoff_in_rhs (p0 - 1) hc Hcb (ia, pa) Hhp)).
+          -- exfalso.
+             assert (Hbp : bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (a, p0) = Some (p0 - 1)).
+             { unfold bound_pos_of. rewrite (proj2 (Nat.eqb_eq a a) eq_refl). rewrite Hr. reflexivity. }
+             destruct (find_some _ _ Hcb) as [_ Hcont].
+             assert (Hwire : is_wire_conn A hc = true).
+             { exact (handoff_port_None_wire A hc (p0 - 1) Hcont Hhp). }
+             rewrite (is_wire_bound_pos_of_conn A Ar a b r1 (p0 - 1) (a, p0) Hbp hc Hcb) in He1.
+             rewrite Hwire in He1. discriminate He1.
+        * exfalso.
+          apply andb_true_iff in Hr. destruct Hr as [Hlo Hhi].
+          apply (proj1 (Nat.leb_le 1 p0)) in Hlo.
+          apply (proj1 (Nat.leb_le p0 (Ar (fst (ru_lhs r1))))) in Hhi.
+          destruct (conn_of_bound_Some A Ar (ru_lhs r1) (ru_rhs r1) (ru_conn r1) Hc1 (p0 - 1)) as [cc' [Hcc' _]].
+          { lia. }
+          rewrite Hcc' in Hcb. discriminate Hcb.
+      + destruct p0 as [|p0'].
+        * exfalso. assert (Heq : (b, 0) = bl).
+          { exact (link_unique A Ar N Hwf (a, 0) (b, 0) bl Hlink_ab
+                     (proj2 (has_link_sym A N (a, 0) bl) Hhl)). }
+          subst bl. destruct Hbl_wb as [Hw|Hw].
+          -- rewrite (Hport0_r1 b) in Hw. discriminate Hw.
+          -- rewrite (Hport0_r2 b) in Hw. discriminate Hw.
+        * exfalso. assert (Hle : S p0' <= Ar (fst (ru_lhs r1))).
+          { exact (Hq_ar _ Hol1). }
+          destruct (Nat.leb (S p0') (Ar (fst (ru_lhs r1)))) eqn:Hleb.
+          -- simpl in Hr. discriminate Hr.
+          -- apply Nat.leb_gt in Hleb. lia.
+    - destruct (Nat.eqb x b) eqn:Hxb.
+      + apply (proj1 (Nat.eqb_eq x b)) in Hxb. subst x.
+        destruct (Nat.leb 1 p0 && Nat.leb p0 (Ar (snd (ru_lhs r1)))) eqn:Hr.
+        * unfold rewire_at_bound.
+          destruct (conn_of_bound A (ru_conn r1) (Ar (fst (ru_lhs r1)) + (p0 - 1))) as [hc|] eqn:Hcb.
+          -- destruct (handoff_port A hc) as [pr|] eqn:Hhp.
+             ++ destruct pr as [ia pa]. unfold freshen_pr.
+                change ((comm_map sc_M sc_M1 sc_M2 (fresh_id A N ia), pa)
+                       = (fresh_id A sc_N2 ia, pa)).
+                f_equal.
+                exact (cm_fresh1 ia (handoff_in_rhs (Ar (fst (ru_lhs r1)) + (p0 - 1)) hc Hcb (ia, pa) Hhp)).
+             ++ exfalso.
+                assert (Hba : (b =? a) = false).
+                { apply (proj2 (Nat.eqb_neq b a)). apply not_eq_sym. exact Hab. }
+                assert (Hbp : bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (b, p0) = Some (Ar (fst (ru_lhs r1)) + (p0 - 1))).
+                { unfold bound_pos_of. rewrite Hba.
+                  rewrite (proj2 (Nat.eqb_eq b b) eq_refl). rewrite Hr. reflexivity. }
+                destruct (find_some _ _ Hcb) as [_ Hcont].
+                assert (Hwire : is_wire_conn A hc = true).
+                { exact (handoff_port_None_wire A hc (Ar (fst (ru_lhs r1)) + (p0 - 1)) Hcont Hhp). }
+                rewrite (is_wire_bound_pos_of_conn A Ar a b r1 (Ar (fst (ru_lhs r1)) + (p0 - 1)) (b, p0) Hbp hc Hcb) in He1.
+                rewrite Hwire in He1. discriminate He1.
+          -- exfalso.
+             apply andb_true_iff in Hr. destruct Hr as [Hlo Hhi].
+             apply (proj1 (Nat.leb_le 1 p0)) in Hlo.
+             apply (proj1 (Nat.leb_le p0 (Ar (snd (ru_lhs r1))))) in Hhi.
+             destruct (conn_of_bound_Some A Ar (ru_lhs r1) (ru_rhs r1) (ru_conn r1) Hc1 (Ar (fst (ru_lhs r1)) + (p0 - 1))) as [cc' [Hcc' _]].
+             { lia. }
+             rewrite Hcc' in Hcb. discriminate Hcb.
+        * destruct p0 as [|p0'].
+          -- exfalso. assert (Heq : (a, 0) = bl).
+             { exact (link_unique A Ar N Hwf (b, 0) (a, 0) bl
+                        (proj1 (has_link_sym A N (a, 0) (b, 0)) Hlink_ab)
+                        (proj2 (has_link_sym A N (b, 0) bl) Hhl)). }
+             subst bl. destruct Hbl_wb as [Hw|Hw].
+             ++ rewrite (Hport0_r1 a) in Hw. discriminate Hw.
+             ++ rewrite (Hport0_r2 a) in Hw. discriminate Hw.
+          -- exfalso. assert (Hle : S p0' <= Ar (snd (ru_lhs r1))).
+             { exact (Hq_ar _ Hol2). }
+             destruct (Nat.leb (S p0') (Ar (snd (ru_lhs r1)))) eqn:Hleb.
+             ++ simpl in Hr. discriminate Hr.
+             ++ apply Nat.leb_gt in Hleb. lia.
+      + assert (Hxan : x <> a).
+        { intro Heq. apply (proj2 (Nat.eqb_eq x a)) in Heq.
+          rewrite Hxa in Heq. discriminate Heq. }
+        assert (Hxbn : x <> b).
+        { intro Heq. apply (proj2 (Nat.eqb_eq x b)) in Heq.
+          rewrite Hxb in Heq. discriminate Heq. }
+        simpl.
+        change ((comm_map sc_M sc_M1 sc_M2 x, p0) = (x, p0)).
+        f_equal.
+        exact (cm_fixes_agent x He Hxan Hxbn Hec Hed).
+  Qed.
+
   (* Per-endpoint form of [bridge_r2_nc_ho]: the [sc_N2] resolution of
      an [r1]-wire-bound port is the [canon_rename] of the [r2]-rewired
      [N] terminal. *)
@@ -17052,6 +17173,103 @@ Section Commutation.
         rewrite Heq in Hbd. rewrite Hbr in Hbd. discriminate Hbd. }
       exact (t_chain_terminating_resolves_ho A Ar sc_N1 c d r2 sc_bb2 p last (p :: tl) (rw1e e) Htc Hlast Hstep Hfe Hnb_rw Hlen).
   Qed.
+
+  (* Per-endpoint form of [bridge_r1_nc_ho], in [comm_map]-normalized
+     form: the [sc_N1] resolution, after [comm_map] on its first
+     component, is the [sc_N2]-rewired [N] terminal. This is the form
+     that survives hand-offs, where the [sc_N1] endpoint is freshened
+     relative to [sc_N1] and [comm_map] sends it back to the
+     [N]-freshened terminal. *)
+  Local Lemma bridge_r1_ep_ho (p q : port_ref)
+      (Hp : is_wire_bound_pos A Ar c d r2 p = true)
+      (Hres : resolve_wire_endpoint_ho A Ar N c d r2
+                (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) p = Some q)
+      (Hnr : is_wire_bound_pos A Ar a b r1 q = false) :
+    exists e1, resolve_wire_endpoint_ho A Ar sc_N1 c d r2
+      (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) p = Some e1 /\
+      (comm_map sc_M sc_M1 sc_M2 (fst e1), snd e1) = rw1'e q.
+  Proof.
+    destruct (comb_of_N_resolve_non_r1_ho _ p q Hres Hnr) as [B [e [Hcomb Hdisj_e]]].
+    destruct (scN1_res_of_comb_ho_strong p e B Hp Hcomb) as [[Hnb_sc Hsc] | Hhand_sc].
+    - destruct Hdisj_e as [[Hqe Hnb_e] | Hhand].
+      + subst q. exists (rw1e e). split. { exact Hsc. }
+        exact (bridge_ep_r1_comb B p e Hcomb Hp Hnb_e).
+      + exfalso. destruct Hhand as [pr Hrest]. destruct Hrest as [i Hrest].
+        destruct Hrest as [cc Hrest]. destruct Hrest as [Hq_fresh Hrest].
+        destruct Hrest as [He_bound Hrest].
+        rewrite He_bound in Hnb_sc. discriminate Hnb_sc.
+    - destruct Hhand_sc as [pr_sc Hrest]. destruct Hrest as [i_sc Hrest].
+      destruct Hrest as [cc_sc Hrest]. destruct Hrest as [He_bound_sc Hrest].
+      destruct Hrest as [Hwp_sc Hrest]. destruct Hrest as [Hbp_sc Hrest].
+      destruct Hrest as [Hcc_sc Hrest]. destruct Hrest as [Hccin_sc Hrest].
+      destruct Hrest as [Hho_sc Hsc].
+      destruct Hdisj_e as [[Hqe Hnb_e] | Hhand].
+      + exfalso. rewrite He_bound_sc in Hnb_e. discriminate Hnb_e.
+      + destruct Hhand as [pr Hrest]. destruct Hrest as [i Hrest].
+        destruct Hrest as [cc Hrest]. destruct Hrest as [Hq_fresh Hrest].
+        destruct Hrest as [He_bound Hrest]. destruct Hrest as [Hwp_e Hrest].
+        destruct Hrest as [Hbp_e Hrest]. destruct Hrest as [Hcc_e Hho_e].
+        assert (Hi_eq : i = i_sc). { congruence. } subst i_sc.
+        assert (Hcc_eq : cc = cc_sc). { congruence. } subst cc_sc.
+        assert (Hpr_eq : pr = pr_sc). { congruence. } subst pr_sc.
+        exists (freshen_pr A sc_N1 pr). split. { exact Hsc. }
+        rewrite Hq_fresh. destruct pr as [ia pa].
+        unfold freshen_pr. simpl.
+        rewrite (cm_fresh2p ia).
+        unfold rw1'e. symmetry.
+        apply rewire_endpoint_fixed_net.
+        * pose proof (fresh_id_gt_scM ia) as Hgt.
+          pose proof (abcd_le_scM a Ha) as Hle. lia.
+        * pose proof (fresh_id_gt_scM ia) as Hgt.
+          pose proof (abcd_le_scM b Hb) as Hle. lia.
+  Qed.
+
+  (* HO non-crossing bridge for [r2]: a non-crossing [r2] connection
+     materializes in [sc_N1] a link whose [canon_rename] is the
+     [sc_N2]-rewired [N] link. *)
+  Local Lemma bridge_r1_nc_ho (cc : connection A) (lN : port_ref * port_ref)
+    (Hcc : In cc (ru_conn r2))
+    (HwN : wire_link A Ar N c d r2 cc = Some lN)
+    (Hnc : is_crossing_r2_conn cc = false) :
+    exists l1, wire_link A Ar sc_N1 c d r2 cc = Some l1 /\ canon_rename l1 = crw1' lN.
+  Proof.
+    destruct (wire_link_Some_char A Ar N c d r2 cc lN HwN) as [i [j [qi [qj [Hwp [Hres_i [Hres_j Hl]]]]]]].
+    assert (Hi_lt : i < Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))).
+    { exact (conn_pos_in_range A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2) Hc2 cc Hcc i (proj1 (wire_positions_contains A cc i j Hwp))). }
+    assert (Hj_lt : j < Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))).
+    { exact (conn_pos_in_range A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2) Hc2 cc Hcc j (proj2 (wire_positions_contains A cc i j Hwp))). }
+    assert (Hwb_i : is_wire_bound_pos A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i) = true).
+    { exact (wire_partner_Some_is_wire_bound A Ar c d r2 _ (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j)
+        (wire_partner_of_bound_pos A Ar c d r2 Hcd Hc2 cc Hcc i j Hwp Hi_lt)). }
+    assert (Hwb_j : is_wire_bound_pos A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j) = true).
+    { exact (wire_partner_Some_is_wire_bound A Ar c d r2 _ (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i)
+        (wire_partner_sym A Ar c d r2 Hcd Hc2 _ _ (wire_partner_of_bound_pos A Ar c d r2 Hcd Hc2 cc Hcc i j Hwp Hi_lt))). }
+    assert (Hcrw1' : crw1' (mk_link qi qj) = mk_link (rw1'e qi) (rw1'e qj)).
+    { destruct (PortRefOrder.leb qi qj) eqn:Hleb.
+      - assert (Hml : mk_link qi qj = (qi, qj)). { unfold mk_link. rewrite Hleb. reflexivity. }
+        rewrite Hml. unfold crw1', rw1', rewire_link, rw1'e. simpl. reflexivity.
+      - assert (Hml : mk_link qi qj = (qj, qi)). { unfold mk_link. rewrite Hleb. reflexivity. }
+        rewrite Hml. unfold crw1', rw1', rewire_link, rw1'e. simpl. apply mk_link_comm. }
+    unfold is_crossing_r2_conn in Hnc. rewrite HwN in Hnc. simpl in Hnc.
+    apply orb_false_iff in Hnc. destruct Hnc as [_ Hinc].
+    unfold link_incident_wire_bound in Hinc. rewrite Hl in Hinc. unfold mk_link in Hinc.
+    destruct (PortRefOrder.leb qi qj); simpl in Hinc; apply orb_false_iff in Hinc.
+    - destruct Hinc as [Hnr_i Hnr_j].
+      destruct (bridge_r1_ep_ho _ qi Hwb_i Hres_i Hnr_i) as [e1 [Hres_sc_i Hnorm_i]].
+      destruct (bridge_r1_ep_ho _ qj Hwb_j Hres_j Hnr_j) as [e2 [Hres_sc_j Hnorm_j]].
+      exists (mk_link e1 e2). split.
+      + unfold wire_link. rewrite Hwp. simpl. rewrite Hres_sc_i. rewrite Hres_sc_j. reflexivity.
+      + rewrite (canon_rename_mk_link e1 e2). rewrite Hnorm_i, Hnorm_j.
+        rewrite <- Hcrw1'. rewrite <- Hl. reflexivity.
+    - destruct Hinc as [Hnr_i Hnr_j].
+      destruct (bridge_r1_ep_ho _ qi Hwb_i Hres_i Hnr_j) as [e1 [Hres_sc_i Hnorm_i]].
+      destruct (bridge_r1_ep_ho _ qj Hwb_j Hres_j Hnr_i) as [e2 [Hres_sc_j Hnorm_j]].
+      exists (mk_link e1 e2). split.
+      + unfold wire_link. rewrite Hwp. simpl. rewrite Hres_sc_i. rewrite Hres_sc_j. reflexivity.
+      + rewrite (canon_rename_mk_link e1 e2). rewrite Hnorm_i, Hnorm_j.
+        rewrite <- Hcrw1'. rewrite <- Hl. reflexivity.
+  Qed.
+
 
   (* Endpoint helper: an [r1]-bound port whose connection is a hand-off
      is rewired by [rw1e] to the [N]-freshened hand-off port. *)
