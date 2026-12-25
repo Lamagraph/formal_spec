@@ -382,7 +382,7 @@ implementations exist, so build-safe):
 it directly at a `done`/`out` window (quantify over `iter step k
 (init ...)` iterates, not arbitrary states).
 
-### 65-T5: Real `save_pair` (first boundary pair)
+### 65-T5: Real `save_pair` (first boundary pair) [done] (cbc1e70)
 
 **Code:** `src/Arch/ComputeUnitProto.v` — `save_pair st` from the
 reducer's result delta: `match Reducer.result (cu_red st) with
