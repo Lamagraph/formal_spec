@@ -313,11 +313,13 @@ Module MakeReduce
     (* Keep a copy of Hwc for reduce_progress_stay. *)
     assert (Hwc_orig : Inf.Core.well_configured s).
     { exact Hwc. }
-    (* Extract the conjuncts from Inf.Core.well_configured (CtlReduce case: 7 conjuncts). *)
+    (* Extract the conjuncts from Inf.Core.well_configured (CtlReduce case: 8 conjuncts;
+       the last is the Reducer.init pinning, discarded here -- only the
+       PA quiescence conjunct Hpa is needed below). *)
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto Hpa]]]]]].
+    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto [Hpa _]]]]]]].
     (* reduce_progress_stay: CtlReduce -> CtlApply (with bound + stay). *)
     pose proof (reduce_progress_stay s Hwc_orig Hctl Hproto) as Hr.
     destruct Hr as [n1 Hrest_r].
@@ -573,11 +575,13 @@ Module MakeReduce
     (* Keep a copy of Hwc for reduce_progress_stay. *)
     assert (Hwc_orig : Inf.Core.well_configured s).
     { exact Hwc. }
-    (* Extract the conjuncts from Inf.Core.well_configured (CtlReduce case: 7 conjuncts). *)
+    (* Extract the conjuncts from Inf.Core.well_configured (CtlReduce case: 8 conjuncts;
+       the last pins cu_red s to Reducer.init form, used for the
+       Reducer.init_cycle_bound cap at the final bound). *)
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto Hpa]]]]]].
+    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto [Hpa [pa1 [pa2 [ba Hred_eq]]]]]]]]]].
     (* reduce_progress_stay: CtlReduce -> CtlApply (with bound + stay). *)
     pose proof (reduce_progress_stay s Hwc_orig Hctl Hproto) as Hr.
     destruct Hr as [n1 Hrest_r].
@@ -818,6 +822,9 @@ Module MakeReduce
       exact Hbound.
       apply Nat.le_trans with (CBr + CBa + X + X + 7).
       { lia. }
+      (* CBr <= Reducer.init_cycle_bound: cu_red s is in Reducer.init form. *)
+      assert (HCBr : CBr <= Reducer.init_cycle_bound).
+      { unfold CBr. rewrite Hred_eq. exact (Reducer.cycle_bound_init pa1 pa2 ba). }
       lia.
     - exact Hcomp.
   Qed.
