@@ -899,6 +899,21 @@ by `LeadsTo_trans` over local folded laws with `LtlTac`/`ltl_*` firing;
 `dune build` green; 0 admits in `src/Arch`; `rocqchk` clean;
 `dune build @doc` clean.
 
+**Done (2026-12-25, commit `8fb9e0c`):** all nine links proved in
+`src/Arch/CUGlobal.v` (L4–L6, L8 and the `unit_progress_sig` assembly
+in the final commit; L1–L3, L7, L9 earlier), `dune build` green, 0
+`Admitted` in the file. Implementation notes (deviating from the
+original proof plan above, as validated during proving): the links are
+proved directly from the per-phase progress lemmas (`Inf.alloc1/alloc2
+_progress`, `RD.reduce_progress_stay`, `Inf.apply_to_free1`,
+`Inf.free1/2_progress`) rather than via channel `progress_sig` bridges;
+bounds are re-indexed to the original entry state by threading
+`cu_red`/`cu_proc` carries through the `at_*` predicates; the
+`at_Free1`/`at_Free2` carries are `PF.Rp.cycle_bound ≤ cb A2`
+inequalities (not `cu_alloc` equalities); `at_Save` is `cu_ctl`-only;
+`unit_progress_sig`'s antecedent includes `cu_ctl s = CtlIdle`, and
+the `s <> s'` close uses the `terminal_loader_populated` helper.
+
 #### Proof Plan (synthesized from 4 Phase-1 analysts, `tasks/proof_notes/92/S30/analysis-{1..4}.md`)
 
 **Statement (CONFIRMED CORRECT as-is — analyst-2 verdict, no revision).**
