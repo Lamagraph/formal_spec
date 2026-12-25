@@ -500,6 +500,9 @@ proved unprovable (fresh-id reuse makes `fired_removed` non-monotone).
 
 ### 65-T7: `Free` only LHS of the reduced pair (memory-consistency fix)
 
+> **Done** (`3fecb5e`; `splice_at_iso`/`_wf` weakened to In-form
+> range-disjointness).
+
 **Design decision (2026-12-25, user):** `Free` can free only LHS of the
 reduced pair. The current `free_target` frees the first `rr_nodes`
 (RHS) agent's block — a live agent's address — so the allocator may
