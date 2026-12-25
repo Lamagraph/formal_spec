@@ -1899,3 +1899,93 @@ Proof.
     + apply (proj2 (wf_link_agents lam_agent lam_arity N Hwf a k 0 0 Hl)).
     + apply (proj1 (wf_link_agents lam_agent lam_arity N Hwf k a 0 0 Hl)).
 Qed.
+
+(**************************************************************************)
+(** ** The [Abs] frame link through a step *)
+
+(** [mk_link (k, 1) (y, p)] is the pair in that order when [k < y]. *)
+Lemma mk_link_frame_lt_p (k y p : nat) (H : k < y) :
+  mk_link (k, 1) (y, p) = ((k, 1), (y, p)).
+Proof.
+  unfold mk_link, PortRefOrder.leb.
+  destruct (Nat.eqb k y) eqn:E.
+  - exfalso. apply (proj1 (Nat.eqb_eq k y)) in E. lia.
+  - destruct (Nat.ltb k y) eqn:L.
+    + reflexivity.
+    + exfalso. apply (proj1 (Nat.ltb_ge k y)) in L. lia.
+Qed.
+
+(** A net isomorphism lifts over a frame link [((k, 1), (x, p))]: the map
+    fixes the fresh frame agent [k] (fresh in both nets) and transports the
+    other endpoint by [ni_map]. *)
+Lemma net_iso_add_link_frame (N N' : Net lam_agent) (k x : nat) (p : nat)
+    (H : net_iso lam_agent lam_arity N N')
+    (HfreshN : ~ has_agent lam_agent N k) (HfreshN' : ~ has_agent lam_agent N' k)
+    (Hwf : well_formed lam_agent lam_arity N) (Hx : has_agent lam_agent N x) :
+  net_iso lam_agent lam_arity (add_link N ((k, 1), (x, p)))
+                              (add_link N' (mk_link (k, 1) (ni_map H x, p))).
+Proof.
+  set (f := fun v => if Nat.eqb v k then k else ni_map H v).
+  assert (Hf_k : f k = k).
+  { unfold f. rewrite Nat.eqb_refl. reflexivity. }
+  assert (Hf_ne : forall v, v <> k -> f v = ni_map H v).
+  { intros v Hv. unfold f. destruct (Nat.eqb v k) eqn:Hb.
+    - exfalso. apply Hv. apply (proj1 (Nat.eqb_eq v k)). exact Hb.
+    - reflexivity. }
+  assert (Hxk : x <> k).
+  { intro Heq. subst x. apply HfreshN. exact Hx. }
+  assert (Hnk : forall a, has_agent lam_agent N a -> a <> k).
+  { intros a Ha Heq. subst a. apply HfreshN. exact Ha. }
+  refine (mkNetIso f _ _ _).
+  - unfold add_link. simpl.
+    replace (map (fun q : nat * lam_agent => (f (fst q), snd q)) (nt_agents N))
+       with (map (fun q : nat * lam_agent => (ni_map H (fst q), snd q)) (nt_agents N)).
+    { exact (ni_agents H). }
+    apply map_congr.
+    intros q Hq. simpl.
+    f_equal. symmetry. apply Hf_ne. apply Hnk.
+    apply (proj2 (has_agent_In lam_agent N (fst q))).
+    apply (In_map fst (nt_agents N) q). exact Hq.
+  - intros a1 a2 Ha1 Ha2 Heq.
+    destruct (Nat.eqb a1 k) eqn:Hb1; destruct (Nat.eqb a2 k) eqn:Hb2.
+    + apply (proj1 (Nat.eqb_eq a1 k)) in Hb1.
+      apply (proj1 (Nat.eqb_eq a2 k)) in Hb2.
+      rewrite Hb1, Hb2. reflexivity.
+    + exfalso.
+      apply (proj1 (Nat.eqb_eq a1 k)) in Hb1. subst a1.
+      apply (proj1 (Nat.eqb_neq a2 k)) in Hb2.
+      rewrite Hf_k in Heq.
+      rewrite (Hf_ne a2 Hb2) in Heq.
+      apply HfreshN'. rewrite Heq.
+      apply (net_iso_agent_fwd lam_agent lam_arity N N' H a2).
+      exact Ha2.
+    + exfalso.
+      apply (proj1 (Nat.eqb_neq a1 k)) in Hb1.
+      apply (proj1 (Nat.eqb_eq a2 k)) in Hb2. subst a2.
+      rewrite (Hf_ne a1 Hb1) in Heq.
+      rewrite Hf_k in Heq.
+      apply HfreshN'. rewrite <- Heq.
+      apply (net_iso_agent_fwd lam_agent lam_arity N N' H a1).
+      exact Ha1.
+    + apply (ni_inj H).
+      * exact Ha1.
+      * exact Ha2.
+      * rewrite (Hf_ne a1 (proj1 (Nat.eqb_neq a1 k) Hb1)) in Heq.
+        rewrite (Hf_ne a2 (proj1 (Nat.eqb_neq a2 k) Hb2)) in Heq.
+        exact Heq.
+  - unfold add_link. simpl.
+    assert (Hmap : map (fun l : nat * nat * (nat * nat) => mk_link (f (fst (fst l)), snd (fst l)) (f (fst (snd l)), snd (snd l))) (nt_links N)
+                   = map (fun l : nat * nat * (nat * nat) => mk_link (ni_map H (fst (fst l)), snd (fst l)) (ni_map H (fst (snd l)), snd (snd l))) (nt_links N)).
+    { apply map_congr.
+      intros l Hl.
+      destruct l as [[a q] [b r0]]. simpl.
+      assert (Hag : has_agent lam_agent N a /\ has_agent lam_agent N b).
+      { apply (wf_link_agents lam_agent lam_arity N Hwf a b q r0 Hl). }
+      f_equal.
+      + f_equal. apply Hf_ne. apply (Hnk a). apply (proj1 Hag).
+      + f_equal. apply Hf_ne. apply (Hnk b). apply (proj2 Hag). }
+    rewrite Hmap.
+    apply Permutation_cons.
+    { rewrite Hf_k. rewrite (Hf_ne x Hxk). reflexivity. }
+    exact (ni_links H).
+Qed.
