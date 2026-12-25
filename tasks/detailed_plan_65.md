@@ -568,6 +568,46 @@ agent blocks `[a, a + size(tag label))` are disjoint — which is what
 
 **Tests:** `dune build` green; zero `Admitted` in `src/Arch`.
 
+### 65-T9: per-write allocation (allocator-chosen `ba` per agent)
+
+**Design decision (2026-12-25, user):** allocation is per-write: for
+each RHS agent the CU requests a range and the allocator provides its
+own `ba`; the actual write is aligned with that `ba`. Correctness must
+not depend on the allocator algorithm — only on `alloc_from_free` /
+`alloc_now_live` per granted range. The current model breaks this:
+`Reducer.reduce pa1 pa2 ba` takes a single `ba` and `result_nodes_at`
+writes every agent at `ba + x`, while the PA requester allocates
+per-agent with independent bases and retains only the first
+(`Allocating (n, sizes, first)` / `AllocDone (n, b)`). If the
+allocator scatters bases, writes land at addresses never granted.
+
+**Code:**
+- PA requester (`ComputeUnitProto.v`): `Allocating (n, sizes,
+  bases_rev)` accumulates every granted base; `AllocDone (n, bases)`
+  in allocation order. `seed_red` passes the `list nat` to
+  `Reducer.init`.
+- `ReducerSig` (`Reducer.v`): `init` / `reduce` / `init_*` /
+  `reduce_rule` / `result_nodes` / `result_ports` take
+  `bases : list nat`; `result_nodes_at` restated positionally:
+  the `i`-th RHS agent `(x, la)` is placed at the `i`-th base `b`
+  (`nth_error (nt_agents (ru_rhs r)) i = Some (x, la)` and
+  `nth_error bases i = Some b` ⇒ `(b, pa) ∈ rr_nodes` with
+  `pa_label pa = la`); new `result_nodes_bases` law (length /
+  membership / NoDup over `bases`).
+- `splice_at` (`RawSplice.v` / `SpliceWf.v`): parameterized by
+  `bases : list nat` instead of `ba : nat`; fresh id for the `i`-th
+  RHS agent maps to `bases[i]` (position lookup in `nt_agents
+  (ru_rhs r)`). `splice_at_iso` / `splice_at_wf` take NoDup bases +
+  bases-avoid-survivors hypotheses.
+- `Core.v` arms + `InfraBridge.v`: `pending_splice_wr` / witnesses
+  carry `bases`; `alloc_terminal` extracts the bases list plus
+  per-base `alloc_from_free` / `alloc_now_live` facts from the
+  `alloc_traj`; `apply_entry` drops `Hextra'` (discharged from those
+  facts + `alloc_live_block` + `align.rhs_per_agent_sizes` +
+  `no_overlap`).
+
+**Tests:** `dune build` green; zero `Admitted` in `src/Arch`.
+
 ### 65-S1b: address-based `rep_inv_phase` restatement + `reduce_entry` N-switch
 
 **Code:**
