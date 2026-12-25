@@ -22282,6 +22282,246 @@ Section Commutation.
       exact (wl_partition_raw is_crossing_r1_conn (fun cc : connection A => wire_link A Ar sc_N2 a b r1 cc) (ru_conn r1)).
   Qed.
 
+  (* Mirror of [is_crossing_r1_conn_eq_of_wire_link_scN2] for [r2] and
+     [sc_N1]: two [ru_conn r2] connections with the same [sc_N1] wire
+     link have the same crossing status. *)
+  Local Lemma is_crossing_r2_conn_eq_of_wire_link_scN1 (cc cc' : connection A) (l : port_ref * port_ref)
+    (Hcc : In cc (ru_conn r2)) (Hcc' : In cc' (ru_conn r2))
+    (Hl : wire_link A Ar sc_N1 c d r2 cc = Some l)
+    (Hl' : wire_link A Ar sc_N1 c d r2 cc' = Some l) :
+    is_crossing_r2_conn cc = is_crossing_r2_conn cc'.
+  Proof.
+    destruct (wire_link_Some_char A Ar sc_N1 c d r2 cc l Hl) as [i [j [qi [qj [Hwp [Hres_i [Hres_j Hlmk]]]]]]].
+    destruct (wire_link_Some_char A Ar sc_N1 c d r2 cc' l Hl') as [i' [j' [qi' [qj' [Hwp' [Hres_i' [Hres_j' Hlmk']]]]]]].
+    assert (Hi_lt : i < Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))).
+    { exact (conn_pos_in_range A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2) Hc2 cc Hcc i (proj1 (wire_positions_contains A cc i j Hwp))). }
+    assert (Hj_lt : j < Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))).
+    { exact (conn_pos_in_range A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2) Hc2 cc Hcc j (proj2 (wire_positions_contains A cc i j Hwp))). }
+    assert (Hi'_lt : i' < Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))).
+    { exact (conn_pos_in_range A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2) Hc2 cc' Hcc' i' (proj1 (wire_positions_contains A cc' i' j' Hwp'))). }
+    assert (Hj'_lt : j' < Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))).
+    { exact (conn_pos_in_range A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2) Hc2 cc' Hcc' j' (proj2 (wire_positions_contains A cc' i' j' Hwp'))). }
+    assert (Hwp_i : wire_partner_of A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i)
+                    = Some (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j)).
+    { exact (wire_partner_of_bound_pos A Ar c d r2 (proj1 Hap_cd) Hc2 cc Hcc i j Hwp Hi_lt). }
+    assert (Hwp_j : wire_partner_of A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j)
+                    = Some (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i)).
+    { exact (wire_partner_sym A Ar c d r2 (proj1 Hap_cd) Hc2 _ _ Hwp_i). }
+    assert (Hwp_i' : wire_partner_of A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i')
+                    = Some (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j')).
+    { exact (wire_partner_of_bound_pos A Ar c d r2 (proj1 Hap_cd) Hc2 cc' Hcc' i' j' Hwp' Hi'_lt). }
+    assert (Hwp_j' : wire_partner_of A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j')
+                    = Some (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i')).
+    { exact (wire_partner_sym A Ar c d r2 (proj1 Hap_cd) Hc2 _ _ Hwp_i'). }
+    assert (Hwb_i : is_wire_bound_pos A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i) = true).
+    { exact (wire_partner_Some_is_wire_bound A Ar c d r2 _ _ Hwp_i). }
+    assert (Hwb_j : is_wire_bound_pos A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j) = true).
+    { exact (wire_partner_Some_is_wire_bound A Ar c d r2 _ _ Hwp_j). }
+    assert (Hwb_i' : is_wire_bound_pos A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i') = true).
+    { exact (wire_partner_Some_is_wire_bound A Ar c d r2 _ _ Hwp_i'). }
+    assert (Hwb_j' : is_wire_bound_pos A Ar c d r2 (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j') = true).
+    { exact (wire_partner_Some_is_wire_bound A Ar c d r2 _ _ Hwp_j'). }
+    (* [N] resolutions at the same fuel. *)
+    assert (Hfab_i : fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i) = c \/
+                     fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i) = d).
+    { exact (r2bound_cd_port _ (wire_bound_implies_bound A Ar c d r2 _ Hwb_i)). }
+    assert (Hage_i : has_agent A N (fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i))).
+    { destruct Hfab_i as [Hq|Hq]; rewrite Hq; [exact Hc|exact Hd]. }
+    assert (Hna_i : fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i) <> a).
+    { destruct Hfab_i as [Hq|Hq]; rewrite Hq; [apply not_eq_sym; exact (proj1 Hdisj) | apply not_eq_sym; exact (proj1 (proj2 Hdisj))]. }
+    assert (Hnb_i : fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i) <> b).
+    { destruct Hfab_i as [Hq|Hq]; rewrite Hq; [apply not_eq_sym; exact (proj1 (proj2 (proj2 Hdisj))) | apply not_eq_sym; exact (proj2 (proj2 (proj2 Hdisj)))]. }
+    assert (Hfab_j : fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j) = c \/
+                     fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j) = d).
+    { exact (r2bound_cd_port _ (wire_bound_implies_bound A Ar c d r2 _ Hwb_j)). }
+    assert (Hage_j : has_agent A N (fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j))).
+    { destruct Hfab_j as [Hq|Hq]; rewrite Hq; [exact Hc|exact Hd]. }
+    assert (Hna_j : fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j) <> a).
+    { destruct Hfab_j as [Hq|Hq]; rewrite Hq; [apply not_eq_sym; exact (proj1 Hdisj) | apply not_eq_sym; exact (proj1 (proj2 Hdisj))]. }
+    assert (Hnb_j : fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j) <> b).
+    { destruct Hfab_j as [Hq|Hq]; rewrite Hq; [apply not_eq_sym; exact (proj1 (proj2 (proj2 Hdisj))) | apply not_eq_sym; exact (proj2 (proj2 (proj2 Hdisj)))]. }
+    assert (Hfab_i' : fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i') = c \/
+                      fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i') = d).
+    { exact (r2bound_cd_port _ (wire_bound_implies_bound A Ar c d r2 _ Hwb_i')). }
+    assert (Hage_i' : has_agent A N (fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i'))).
+    { destruct Hfab_i' as [Hq|Hq]; rewrite Hq; [exact Hc|exact Hd]. }
+    assert (Hna_i' : fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i') <> a).
+    { destruct Hfab_i' as [Hq|Hq]; rewrite Hq; [apply not_eq_sym; exact (proj1 Hdisj) | apply not_eq_sym; exact (proj1 (proj2 Hdisj))]. }
+    assert (Hnb_i' : fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i') <> b).
+    { destruct Hfab_i' as [Hq|Hq]; rewrite Hq; [apply not_eq_sym; exact (proj1 (proj2 (proj2 Hdisj))) | apply not_eq_sym; exact (proj2 (proj2 (proj2 Hdisj)))]. }
+    assert (Hfab_j' : fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j') = c \/
+                      fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j') = d).
+    { exact (r2bound_cd_port _ (wire_bound_implies_bound A Ar c d r2 _ Hwb_j')). }
+    assert (Hage_j' : has_agent A N (fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j'))).
+    { destruct Hfab_j' as [Hq|Hq]; rewrite Hq; [exact Hc|exact Hd]. }
+    assert (Hna_j' : fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j') <> a).
+    { destruct Hfab_j' as [Hq|Hq]; rewrite Hq; [apply not_eq_sym; exact (proj1 Hdisj) | apply not_eq_sym; exact (proj1 (proj2 Hdisj))]. }
+    assert (Hnb_j' : fst (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j') <> b).
+    { destruct Hfab_j' as [Hq|Hq]; rewrite Hq; [apply not_eq_sym; exact (proj1 (proj2 (proj2 Hdisj))) | apply not_eq_sym; exact (proj2 (proj2 (proj2 Hdisj)))]. }
+    destruct (resolve_N_Some_of_scN1_Some_ho (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2)))
+                (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i) qi Hage_i Hna_i Hnb_i Hres_i)
+      as [qiN HresN_i].
+    destruct (resolve_N_Some_of_scN1_Some_ho (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2)))
+                (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j) qj Hage_j Hna_j Hnb_j Hres_j)
+      as [qjN HresN_j].
+    destruct (resolve_N_Some_of_scN1_Some_ho (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2)))
+                (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i') qi' Hage_i' Hna_i' Hnb_i' Hres_i')
+      as [qi'N HresN_i'].
+    destruct (resolve_N_Some_of_scN1_Some_ho (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2)))
+                (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j') qj' Hage_j' Hna_j' Hnb_j' Hres_j')
+      as [qj'N HresN_j'].
+    assert (HwlN : wire_link A Ar N c d r2 cc = Some (mk_link qiN qjN)).
+    { unfold wire_link. rewrite Hwp. simpl. rewrite HresN_i, HresN_j. reflexivity. }
+    assert (HwlN' : wire_link A Ar N c d r2 cc' = Some (mk_link qi'N qj'N)).
+    { unfold wire_link. rewrite Hwp'. simpl. rewrite HresN_i', HresN_j'. reflexivity. }
+    (* Comb terminals from the [sc_N1] resolutions. *)
+    destruct (scN1_res_comb_ho_strong (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i) qi
+                (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) Hwb_i Hres_i) as [Bi [ei [Hcomb_i Hcase_i]]].
+    destruct (scN1_res_comb_ho_strong (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j) qj
+                (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) Hwb_j Hres_j) as [Bj [ej [Hcomb_j Hcase_j]]].
+    destruct (scN1_res_comb_ho_strong (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i') qi'
+                (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) Hwb_i' Hres_i') as [Bi' [ei' [Hcomb_i' Hcase_i']]].
+    destruct (scN1_res_comb_ho_strong (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j') qj'
+                (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) Hwb_j' Hres_j') as [Bj' [ej' [Hcomb_j' Hcase_j']]].
+    (* Per-endpoint: [r1]-boundness of the [N] endpoint is an [r1]-jump
+       property of the comb walk at the comb fuel. *)
+    assert (Hij_i : (is_wire_bound_pos A Ar a b r1 qiN = true) <->
+                    (exists x, In x (comb_walk Bi (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i)) /\ comb_jump_is_r1 x = true)).
+    { apply (iff_trans (crossing_ep_iff_walk_r1 (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2)))
+                (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i) qiN HresN_i)).
+      symmetry. exact (r1jump_walk_invariant (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i) qiN ei Bi
+                (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) Hcomb_i HresN_i). }
+    assert (Hij_j : (is_wire_bound_pos A Ar a b r1 qjN = true) <->
+                    (exists x, In x (comb_walk Bj (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j)) /\ comb_jump_is_r1 x = true)).
+    { apply (iff_trans (crossing_ep_iff_walk_r1 (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2)))
+                (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j) qjN HresN_j)).
+      symmetry. exact (r1jump_walk_invariant (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j) qjN ej Bj
+                (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) Hcomb_j HresN_j). }
+    assert (Hij_i' : (is_wire_bound_pos A Ar a b r1 qi'N = true) <->
+                    (exists x, In x (comb_walk Bi' (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i')) /\ comb_jump_is_r1 x = true)).
+    { apply (iff_trans (crossing_ep_iff_walk_r1 (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2)))
+                (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i') qi'N HresN_i')).
+      symmetry. exact (r1jump_walk_invariant (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i') qi'N ei' Bi'
+                (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) Hcomb_i' HresN_i'). }
+    assert (Hij_j' : (is_wire_bound_pos A Ar a b r1 qj'N = true) <->
+                    (exists x, In x (comb_walk Bj' (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j')) /\ comb_jump_is_r1 x = true)).
+    { apply (iff_trans (crossing_ep_iff_walk_r1 (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2)))
+                (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j') qj'N HresN_j')).
+      symmetry. exact (r1jump_walk_invariant (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j') qj'N ej' Bj'
+                (Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2))) Hcomb_j' HresN_j'). }
+    (* Crossing is the [r1]-incident disjunction of the [N] link. *)
+    assert (Hcr : is_crossing_r2_conn cc = (is_wire_bound_pos A Ar a b r1 qiN || is_wire_bound_pos A Ar a b r1 qjN)).
+    { unfold is_crossing_r2_conn. rewrite HwlN.
+      rewrite (wire_link_N_not_main_main_ab cc (mk_link qiN qjN) Hcc HwlN). simpl.
+      exact (link_incident_wire_bound_mk_link a b r1 qiN qjN). }
+    assert (Hcr' : is_crossing_r2_conn cc' = (is_wire_bound_pos A Ar a b r1 qi'N || is_wire_bound_pos A Ar a b r1 qj'N)).
+    { unfold is_crossing_r2_conn. rewrite HwlN'.
+      rewrite (wire_link_N_not_main_main_ab cc' (mk_link qi'N qj'N) Hcc' HwlN'). simpl.
+      exact (link_incident_wire_bound_mk_link a b r1 qi'N qj'N). }
+    assert (Hmk : mk_link qi qj = mk_link qi' qj').
+    { rewrite <- Hlmk, <- Hlmk'. reflexivity. }
+    rewrite Hcr, Hcr'.
+    destruct (mk_link_eq_cases qi qj qi' qj' Hmk) as [[Heq_i Heq_j]|[Heq_i Heq_j]].
+    - (* Straight pairing. *)
+      rewrite <- Heq_i in Hcase_i'. rewrite <- Heq_j in Hcase_j'.
+      assert (Hei : ei = ei').
+      { exact (comb_terminal_eq_of_scN1_endpoint _ _ ei ei' qi Bi Bi' Hwb_i Hwb_i' Hcomb_i Hcomb_i' Hcase_i Hcase_i'). }
+      assert (Hej : ej = ej').
+      { exact (comb_terminal_eq_of_scN1_endpoint _ _ ej ej' qj Bj Bj' Hwb_j Hwb_j' Hcomb_j Hcomb_j' Hcase_j Hcase_j'). }
+      rewrite <- Hei in Hcomb_i'. rewrite <- Hej in Hcomb_j'.
+      pose proof (comb_terminal_pair_has_r1_unique
+                    (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i)
+                    (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j)
+                    (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i')
+                    (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j')
+                    ei ej Bi Bj Bi' Bj' Hwb_i Hwb_j Hwp_i Hwb_i' Hwb_j' Hwp_i'
+                    Hcomb_i Hcomb_j Hcomb_i' Hcomb_j') as Hpair.
+      apply (orb_eq_of_disj_iff (is_wire_bound_pos A Ar a b r1 qiN) (is_wire_bound_pos A Ar a b r1 qjN)
+              (is_wire_bound_pos A Ar a b r1 qi'N) (is_wire_bound_pos A Ar a b r1 qj'N)).
+      rewrite Hij_i, Hij_j, Hij_i', Hij_j'. exact Hpair.
+    - (* Swapped pairing. *)
+      rewrite <- Heq_i in Hcase_j'. rewrite <- Heq_j in Hcase_i'.
+      assert (Hei : ei = ej').
+      { exact (comb_terminal_eq_of_scN1_endpoint _ _ ei ej' qi Bi Bj' Hwb_i Hwb_j' Hcomb_i Hcomb_j' Hcase_i Hcase_j'). }
+      assert (Hej : ej = ei').
+      { exact (comb_terminal_eq_of_scN1_endpoint _ _ ej ei' qj Bj Bi' Hwb_j Hwb_i' Hcomb_j Hcomb_i' Hcase_j Hcase_i'). }
+      rewrite <- Hei in Hcomb_j'. rewrite <- Hej in Hcomb_i'.
+      pose proof (comb_terminal_pair_has_r1_unique
+                    (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i)
+                    (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j)
+                    (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d j')
+                    (bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d i')
+                    ei ej Bi Bj Bj' Bi' Hwb_i Hwb_j Hwp_i Hwb_j' Hwb_i' Hwp_j'
+                    Hcomb_i Hcomb_j Hcomb_j' Hcomb_i') as Hpair.
+      apply (orb_eq_of_disj_iff (is_wire_bound_pos A Ar a b r1 qiN) (is_wire_bound_pos A Ar a b r1 qjN)
+              (is_wire_bound_pos A Ar a b r1 qi'N) (is_wire_bound_pos A Ar a b r1 qj'N)).
+      rewrite Hij_i, Hij_j, Hij_i', Hij_j'.
+      exact (iff_trans Hpair (or_comm _ _)).
+  Qed.
+
+  (* Membership in the raw non-crossing part of [wl2p]. *)
+  Local Lemma in_wl2p_raw_nc_iff (l : port_ref * port_ref) :
+    In l wl2p_raw_nc <->
+    exists cc : connection A, In cc (ru_conn r2) /\
+      is_crossing_r2_conn cc = false /\ wire_link A Ar sc_N1 c d r2 cc = Some l.
+  Proof.
+    unfold wl2p_raw_nc. rewrite in_flat_map. split.
+    - intros [cc [Hcc Hinc]].
+      destruct (is_crossing_r2_conn cc) eqn:Hcr; simpl in Hinc.
+      + destruct Hinc.
+      + destruct (wire_link A Ar sc_N1 c d r2 cc) as [l0|] eqn:Hwl; simpl in Hinc.
+        * destruct Hinc as [H|H]; [|destruct H].
+          exists cc. repeat split; try assumption. rewrite <- H. exact Hwl.
+        * destruct Hinc.
+    - intros [cc [Hcc [Hcr Hwl]]]. exists cc. split. { exact Hcc. }
+      rewrite Hcr, Hwl. simpl. left. reflexivity.
+  Qed.
+
+  (* Membership in the raw crossing part of [wl2p]. *)
+  Local Lemma in_wl2p_raw_x_iff (l : port_ref * port_ref) :
+    In l wl2p_raw_x <->
+    exists cc : connection A, In cc (ru_conn r2) /\
+      is_crossing_r2_conn cc = true /\ wire_link A Ar sc_N1 c d r2 cc = Some l.
+  Proof.
+    unfold wl2p_raw_x. rewrite in_flat_map. split.
+    - intros [cc [Hcc Hinc]].
+      destruct (is_crossing_r2_conn cc) eqn:Hcr; simpl in Hinc.
+      + destruct (wire_link A Ar sc_N1 c d r2 cc) as [l0|] eqn:Hwl; simpl in Hinc.
+        * destruct Hinc as [H|H]; [|destruct H].
+          exists cc. repeat split; try assumption. rewrite <- H. exact Hwl.
+        * destruct Hinc.
+      + destruct Hinc.
+    - intros [cc [Hcc [Hcr Hwl]]]. exists cc. split. { exact Hcc. }
+      rewrite Hcr, Hwl. simpl. left. reflexivity.
+  Qed.
+
+  (* The non-crossing and crossing raw parts of [wl2p] are disjoint:
+     a link in both would give two connections of [r2] with the same
+     [sc_N1] link but opposite crossing status. *)
+  Local Lemma wl2p_raw_disjoint (l : port_ref * port_ref) :
+    In l wl2p_raw_nc -> ~ In l wl2p_raw_x.
+  Proof.
+    intros Hnc Hx.
+    destruct (proj1 (in_wl2p_raw_nc_iff l) Hnc) as [cc [Hcc [Hcr Hwl]]].
+    destruct (proj1 (in_wl2p_raw_x_iff l) Hx) as [cc' [Hcc' [Hcr' Hwl']]].
+    pose proof (is_crossing_r2_conn_eq_of_wire_link_scN1 cc cc' l Hcc Hcc' Hwl Hwl') as Heq.
+    rewrite Hcr, Hcr' in Heq. discriminate Heq.
+  Qed.
+
+  (* Partition of [wl2p] into its non-crossing and crossing parts
+     (up to permutation): split the raw [flat_map] by the crossing
+     predicate, then deduplicate the disjoint parts separately. *)
+  Local Lemma wl2p_partition :
+    Permutation (wl2p_nc ++ wl2p_x) wl2p.
+  Proof.
+    unfold wl2p_nc, wl2p_x, wl2p, wire_links.
+    eapply Permutation_trans.
+    - exact (remove_dup_links_app_disjoint _ _ (fun l Hl Hxl => (wl2p_raw_disjoint l Hl Hxl))).
+    - apply remove_dup_links_permutation.
+      unfold wl2p_raw_nc, wl2p_raw_x.
+      exact (wl_partition_raw is_crossing_r2_conn (fun cc : connection A => wire_link A Ar sc_N1 c d r2 cc) (ru_conn r2)).
+  Qed.
+
   (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
      The wire-link commutation block. The intended decomposition (see the
      PROOF PLAN comment above and tasks/detailed_plan.md) splits [wl1p] into a
