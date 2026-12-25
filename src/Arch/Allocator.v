@@ -253,6 +253,15 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     snd (alloc s n) = AOk b ->
     forall i, cfg.rc_lo <= i -> i < b + n -> b <= i -> is_free s i = true.
 
+  (** **alloc_rc_lo** (65-T9b): a successful allocation returns a base
+      inside the region: [cfg.rc_lo <= b] and [b + n <= cfg.rc_hi].
+      Without this law the per-grant facts below [rc_lo] are not
+      provable; with it, granted bases are always at or above [rc_lo],
+      so [alloc_from_free] / [alloc_now_live] apply to every cell of a
+      granted range. *)
+  Parameter alloc_rc_lo : forall (s : t) (n : nat) (b : nat),
+    snd (alloc s n) = AOk b -> cfg.rc_lo <= b /\ b + n <= cfg.rc_hi.
+
   (** **Law 2 — alloc makes the range live.** If [alloc s n] succeeds with
       base [b], then every cell of the allocated range [b <= i < b + n] is
       **live** (not free) in the state *after* the allocation. Together

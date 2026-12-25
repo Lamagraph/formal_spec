@@ -409,7 +409,7 @@ Module MakeInfraStayProg
      induction k as [| k IH]; intro H0.
      - cbn. exact H0.
      - rewrite (iter_S _ _ k s0). rewrite (iter_comm _ (fun s' : Rhs.state => Rhs.step s' None) k s0).
-       apply Rhs.none_input_preserves_out. apply IH. exact H0.
+       apply Rhs.out_step_none.
    Qed.
 
    (** [prepare_rhs_none_traj]: while the loader's [out] stays [None] along
@@ -660,7 +660,7 @@ Module MakeInfraStayProg
                       = Rhs.step (IB.Ctrl.cu_rhs (iter IB.step (m - 1) s)) None).
           { unfold IB.Ctrl.cu_drive. rewrite Hctl_m1, Hproto_m1. cbn.
             unfold IB.Ctrl.rhs_input. rewrite Hload_m1, Hout_m1. reflexivity. }
-          rewrite Heq. apply Rhs.none_input_preserves_out. exact Hrhs_m1_none. }
+          rewrite Heq. apply Rhs.out_step_none. }
         destruct (Loader.out (IB.Ctrl.cu_load (IB.Ctrl.cu_drive (iter IB.step (m - 1) s)))) eqn:Hld;
         [ rewrite Hrhs_drive; cbn; reflexivity | reflexivity ]. }
       assert (Hstep_m1 : IB.step (iter IB.step (m - 1) s) = IB.Ctrl.cu_drive (iter IB.step (m - 1) s)).

@@ -239,6 +239,35 @@ Module Type CoreSig
     forall (x : nat) (lx : ctx.A), In (x, lx) (nt_agents N) ->
     forall i, i < agent_block_size lx -> Alloc.is_free a (x + i) = false.
 
+  (** [grant_facts_final a N r bases]: the distilled per-base facts
+      about the *final* allocator state [a] for the granted bases of
+      rule [r] (65-T9b): every granted base is not a net address, its
+      whole block is live, its block is disjoint from every survivor
+      block, and distinct granted blocks are pairwise disjoint. This
+      is what [apply_entry] discharges its address facts from, in
+      place of the old big premise. *)
+  Definition grant_facts_final (a : Alloc.t) (N : Net ctx.A) (r : Rule ctx.A)
+      (bases : list nat) : Prop :=
+    (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+       nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+       nth_error bases i = Some b -> ~ has_agent ctx.A N b) /\
+    (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+       nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+       nth_error bases i = Some b ->
+       forall j, j < agent_block_size la -> Alloc.is_free a (b + j) = false) /\
+    (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+       nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+       nth_error bases i = Some b ->
+       forall (a0 : nat) (lb : ctx.A), In (a0, lb) (nt_agents N) ->
+         b + agent_block_size la <= a0 \/ a0 + agent_block_size lb <= b) /\
+    (forall (i1 i2 : nat) (x1 x2 : nat) (la1 la2 : ctx.A) (b1 b2 : nat),
+       nth_error (nt_agents (ru_rhs r)) i1 = Some (x1, la1) ->
+       nth_error bases i1 = Some b1 ->
+       nth_error (nt_agents (ru_rhs r)) i2 = Some (x2, la2) ->
+       nth_error bases i2 = Some b2 ->
+       b1 <> b2 ->
+       b1 + agent_block_size la1 <= b2 \/ b2 + agent_block_size la2 <= b1).
+
   (** [pending_splice_wr] (65-S1b): the prepared agents' labels are
       the net labels of the active pair. No history is carried — the
       current net [N] is the source of truth. *)
@@ -586,17 +615,24 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           stor_quiescent (Ctrl.cu_stor s) /\
           alloc_live (Ctrl.cu_alloc s) N /\
           blocks_disjoint N /\
-          alloc_live_block (Ctrl.cu_alloc s) N
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          (Loader.out (Ctrl.cu_load s) = None \/
+           exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+             Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+             forall info, Rhs.out (Ctrl.cu_rhs s) = Some info ->
+                          Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info)
     | CtlAlloc =>
         exists (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (sizes : list nat) (n : nat),
           Ctrl.cu_proto s = Ctrl.PLAlloc (fst (alloc_traj ast0 alloc0 n)) /\
           Ctrl.cu_alloc s = snd (alloc_traj ast0 alloc0 n) /\
           ast0 = (CheckReady, Allocating (0, sizes, nil), alloc0) /\
           alloc_quiescent alloc0 /\
+          alloc_live_block alloc0 N /\
           exists info, Rhs.out (Ctrl.cu_rhs s) = Some info /\
                        sizes = rsi_per_agent info /\
           exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
             Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+            Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info /\
             exists (bases : list nat) (p : nat * nat),
               pending_splice_wr pa1 pa2 bases N p /\
               stored_sub_excl s N p /\
@@ -605,7 +641,10 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
               alloc_live (Ctrl.cu_alloc s) N /\
               blocks_disjoint N /\
               alloc_live_block (Ctrl.cu_alloc s) N /\
-              Loader.fetched_pair (Ctrl.cu_load s) = p
+              Loader.fetched_pair (Ctrl.cu_load s) = p /\
+              forall (r : Rule ctx.A),
+                sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+                grant_facts_final (Ctrl.cu_alloc s) N r bases
     | CtlReduce =>
         exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat) (k : nat)
                (p : nat * nat),
@@ -618,7 +657,10 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
           Loader.fetched_pair (Ctrl.cu_load s) = p /\
           blocks_disjoint N /\
-          alloc_live_block (Ctrl.cu_alloc s) N
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          forall (r : Rule ctx.A),
+            sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+            grant_facts_final (Ctrl.cu_alloc s) N r bases
     | CtlApply =>
         exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Wr.t) (st0 : Stor.t) (k : nat),
           Ctrl.cu_proc s = iter Processor.step k (Processor.init d wr0 st0) /\
@@ -643,7 +685,10 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
               pa_label pa2 = beta /\
               is_active_pair ctx.A (sys_arity reducer_cfg.S) N a1 a2 /\
               ~ In (canon_pair (a1, a2)) (map canon_pair (Stor.stored (Ctrl.cu_stor s))) /\
-              Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2))
+              Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+              grant_facts_final (Ctrl.cu_alloc s) N r bases /\
+              (Loader.fetched_pair (Ctrl.cu_load s) = (a1, a2) \/
+               Loader.fetched_pair (Ctrl.cu_load s) = (a2, a1)))
            \/ (Reducer.result (Ctrl.cu_red s) = None /\
                 d = mkApplyDesc nil nil))
     | CtlFree1 =>
@@ -1122,6 +1167,35 @@ End CoreSig.
   Definition alloc_live_block (a : Alloc.t) (N : Net ctx.A) : Prop :=
     forall (x : nat) (lx : ctx.A), In (x, lx) (nt_agents N) ->
     forall i, i < agent_block_size lx -> Alloc.is_free a (x + i) = false.
+
+  (** [grant_facts_final a N r bases]: the distilled per-base facts
+      about the *final* allocator state [a] for the granted bases of
+      rule [r] (65-T9b): every granted base is not a net address, its
+      whole block is live, its block is disjoint from every survivor
+      block, and distinct granted blocks are pairwise disjoint. This
+      is what [apply_entry] discharges its address facts from, in
+      place of the old big premise. *)
+  Definition grant_facts_final (a : Alloc.t) (N : Net ctx.A) (r : Rule ctx.A)
+      (bases : list nat) : Prop :=
+    (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+       nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+       nth_error bases i = Some b -> ~ has_agent ctx.A N b) /\
+    (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+       nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+       nth_error bases i = Some b ->
+       forall j, j < agent_block_size la -> Alloc.is_free a (b + j) = false) /\
+    (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+       nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+       nth_error bases i = Some b ->
+       forall (a0 : nat) (lb : ctx.A), In (a0, lb) (nt_agents N) ->
+         b + agent_block_size la <= a0 \/ a0 + agent_block_size lb <= b) /\
+    (forall (i1 i2 : nat) (x1 x2 : nat) (la1 la2 : ctx.A) (b1 b2 : nat),
+       nth_error (nt_agents (ru_rhs r)) i1 = Some (x1, la1) ->
+       nth_error bases i1 = Some b1 ->
+       nth_error (nt_agents (ru_rhs r)) i2 = Some (x2, la2) ->
+       nth_error bases i2 = Some b2 ->
+       b1 <> b2 ->
+       b1 + agent_block_size la1 <= b2 \/ b2 + agent_block_size la2 <= b1).
 
   (** [pending_splice_wr] (65-S1b): the prepared agents' labels are
       the net labels of the active pair. No history is carried — the
@@ -1833,17 +1907,24 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           stor_quiescent (Ctrl.cu_stor s) /\
           alloc_live (Ctrl.cu_alloc s) N /\
           blocks_disjoint N /\
-          alloc_live_block (Ctrl.cu_alloc s) N
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          (Loader.out (Ctrl.cu_load s) = None \/
+           exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+             Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+             forall info, Rhs.out (Ctrl.cu_rhs s) = Some info ->
+                          Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info)
     | CtlAlloc =>
         exists (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (sizes : list nat) (n : nat),
           Ctrl.cu_proto s = Ctrl.PLAlloc (fst (alloc_traj ast0 alloc0 n)) /\
           Ctrl.cu_alloc s = snd (alloc_traj ast0 alloc0 n) /\
           ast0 = (CheckReady, Allocating (0, sizes, nil), alloc0) /\
           alloc_quiescent alloc0 /\
+          alloc_live_block alloc0 N /\
           exists info, Rhs.out (Ctrl.cu_rhs s) = Some info /\
                        sizes = rsi_per_agent info /\
           exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
             Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+            Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info /\
             exists (bases : list nat) (p : nat * nat),
               pending_splice_wr pa1 pa2 bases N p /\
               stored_sub_excl s N p /\
@@ -1852,7 +1933,10 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
               alloc_live (Ctrl.cu_alloc s) N /\
               blocks_disjoint N /\
               alloc_live_block (Ctrl.cu_alloc s) N /\
-              Loader.fetched_pair (Ctrl.cu_load s) = p
+              Loader.fetched_pair (Ctrl.cu_load s) = p /\
+              forall (r : Rule ctx.A),
+                sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+                grant_facts_final (Ctrl.cu_alloc s) N r bases
     | CtlReduce =>
         exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat) (k : nat)
                (p : nat * nat),
@@ -1865,7 +1949,10 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
           Loader.fetched_pair (Ctrl.cu_load s) = p /\
           blocks_disjoint N /\
-          alloc_live_block (Ctrl.cu_alloc s) N
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          forall (r : Rule ctx.A),
+            sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+            grant_facts_final (Ctrl.cu_alloc s) N r bases
     | CtlApply =>
         exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Wr.t) (st0 : Stor.t) (k : nat),
           Ctrl.cu_proc s = iter Processor.step k (Processor.init d wr0 st0) /\
@@ -1890,7 +1977,10 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
               pa_label pa2 = beta /\
               is_active_pair ctx.A (sys_arity reducer_cfg.S) N a1 a2 /\
               ~ In (canon_pair (a1, a2)) (map canon_pair (Stor.stored (Ctrl.cu_stor s))) /\
-              Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2))
+              Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+              grant_facts_final (Ctrl.cu_alloc s) N r bases /\
+              (Loader.fetched_pair (Ctrl.cu_load s) = (a1, a2) \/
+               Loader.fetched_pair (Ctrl.cu_load s) = (a2, a1)))
            \/ (Reducer.result (Ctrl.cu_red s) = None /\
                 d = mkApplyDesc nil nil))
     | CtlFree1 =>

@@ -125,12 +125,14 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
   Parameter out : state -> option RhsSizesInfo.
   (** [init_out_none]: the initial state has no output yet. *)
   Parameter init_out_none : out init = None.
-  (** [none_input_preserves_out]: stepping with no input ([None]) leaves a
-      not-yet-populated output unpopulated. The controller drives [Rhs]
-      with [None] until the loader handles the pair; this law keeps [Rhs]
-      unpopulated in that window (issue #76, A7b). *)
-  Parameter none_input_preserves_out : forall (s : state),
-    out s = None -> out (step s None) = None.
+  (** **out_step_none**: stepping with no input ([None]) produces no
+      output, whatever the previous output was. The controller drives
+      [Rhs] with [None] until the loader handles the pair; this law
+      keeps [Rhs] unpopulated in that window, and rules out a stale
+      output firing [ctl_prepare_done] on the loader's first handled
+      step (issue #76, A7b; strengthened in 65-T9b). *)
+  Parameter out_step_none : forall (s : state),
+    out (step s None) = None.
   (** [out_in_map]: any produced output is the image of [rhs_map] for some
       LHS. The [CtlAlloc] entry condition's [alloc_chain_ok] guardrail is
       quantified over [rhs_map] images, so the entry proof transports it to
@@ -140,6 +142,17 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
     | Some info => exists lhs, rhs_map lhs = Some info
     | None => True
     end.
+  (** **out_step_pinned** (65-T9b): one step fed [lhs] that produces
+      [info] has produced exactly the [rhs_map] image of [lhs],
+      whatever the previous output was. This pins the emitted sizes
+      to the fed LHS pair, which [out_in_map] alone (existential over
+      the LHS) does not. The previous output is unrestricted: [Rhs]
+      is never reset between transactions, so a stale [Some] output
+      from an earlier transaction is the normal case. *)
+  Parameter out_step_pinned : forall (s : state) (lhs : ctx.A * ctx.A)
+      (info : RhsSizesInfo),
+    out (step s (Some lhs)) = Some info ->
+    rhs_map lhs = Some info.
   (** [max_agents]: a uniform bound on the number of RHS agents in any
       [rhs_map] image. Together with [cycle_bound_alloc_uniform] on the
       allocator, it makes the alloc loop's worst-case bound computable

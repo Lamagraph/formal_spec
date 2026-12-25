@@ -1536,7 +1536,11 @@ Module MakeInfraBridge
     { rewrite Hdrive_stor. unfold Core.stor_quiescent. split; assumption. }
     split. { rewrite Hdrive_alloc. exact Halive. }
     split. { exact Hblocks. }
-    rewrite Hdrive_alloc. exact Hliveblock.
+    split. { rewrite Hdrive_alloc. exact Hliveblock. }
+    left. cbn [Ctrl.cu_load].
+    destruct Hdrive_proto as [phase' Hproto_drive].
+    rewrite (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase' stor' p rd0 Hproto_drive).
+    apply Loader.init_out_none.
   Qed.
 
   (** [mem_wr_decode_label]: a writer-memory decode of an agent of [N]
@@ -2003,6 +2007,62 @@ Module MakeInfraBridge
              (m - h) cell Hrc Hlive).
   Qed.
 
+  (** [alloc_step_preserves_live_uncond]: one held alloc step preserves
+      liveness of *every* cell, without the [rc_lo] guard: with
+      [Alloc.alloc_rc_lo] a granted base is at or above [rc_lo], so a
+      cell below [rc_lo] is never inside the granted range, and a
+      cell at or above [rc_lo] is handled as in
+      [alloc_step_preserves_live]. *)
+  Lemma alloc_step_preserves_live_uncond (s : Alloc.t) (sz : nat) (cell : nat) :
+    Alloc.is_free s cell = false ->
+    Alloc.is_free (Alloc.step s (Some sz) None) cell = false.
+  Proof.
+    intros Hlive.
+    pose proof (Alloc.is_free_step_inflight s (Some sz) None 0 cell) as Hstep.
+    cbn [iter] in Hstep.
+    assert (Hprem : (let (_, a) := Alloc.alloc s sz in
+                     match a with
+                     | AOk b => ~ b <= cell < b + sz
+                     | Allocator.AOom => True end)).
+    { destruct (Alloc.alloc s sz) as [s1 [b|]] eqn:Halloc.
+      - cbn. intro Hrange. destruct Hrange as [Hb1 Hb2].
+        assert (Hok : snd (Alloc.alloc s sz) = AOk b)
+          by (rewrite Halloc; reflexivity).
+        destruct (Alloc.alloc_rc_lo s sz b Hok) as [Hrcb _].
+        pose proof (Alloc.alloc_from_free s sz b Hok cell ltac:(lia) Hb2 Hb1) as Hfree.
+        rewrite Hfree in Hlive. discriminate Hlive.
+      - exact I. }
+    rewrite (Hstep Hprem I). exact Hlive.
+  Qed.
+
+  (** [alloc_traj_is_free_false_stable]: liveness of a cell along an
+      [alloc_traj] is preserved from any earlier cycle [h] to any
+      later cycle [n], unconditionally (65-T9b). Each step is a held
+      alloc step or an idle step. *)
+  Lemma alloc_traj_is_free_false_stable (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) :
+    forall (h n : nat) (i : nat), h <= n ->
+    Alloc.is_free (snd (IA.alloc_traj ast0 alloc0 h)) i = false ->
+    Alloc.is_free (snd (IA.alloc_traj ast0 alloc0 n)) i = false.
+  Proof.
+    intros h n i Hhn Hlive.
+    revert Hhn Hlive. induction n as [| n IH]; intros Hhn Hlive.
+    - assert (h = 0) by lia. subst h. exact Hlive.
+    - destruct (Nat.eq_dec h (S n)) as [->|Hne].
+      + exact Hlive.
+      + assert (Hhn' : h <= n) by lia.
+        assert (Hlive_n : Alloc.is_free (snd (IA.alloc_traj ast0 alloc0 n)) i = false).
+        { apply (IH Hhn'); exact Hlive. }
+        rewrite (IA.alloc_traj_S ast0 alloc0 n).
+        destruct (IA.alloc_traj ast0 alloc0 n) as [ast live] eqn:Htraj.
+        cbn [fst snd] in Hlive_n |- *.
+        destruct (IA.Ctrl.PA.pstep ast live) as [ast' resp_in] eqn:Hstep.
+        cbn [fst snd].
+        destruct resp_in as [sz|].
+        * apply (alloc_step_preserves_live_uncond live sz i Hlive_n).
+        * change (IA.Ctrl.PA.Rp.step live None) with (Alloc.step live None None).
+          rewrite alloc_step_idle_preserves_is_free. exact Hlive_n.
+  Qed.
+
   Lemma firstn_S_of_skipn (i : nat) (sizes : list nat) (a : nat) (rest : list nat) :
     skipn i sizes = a :: rest -> firstn (S i) sizes = app (firstn i sizes) (a :: nil).
   Proof.
@@ -2091,6 +2151,20 @@ Module MakeInfraBridge
       (forall cell, fst p <= cell -> cell < fst p + snd p -> alloc_cfg.rc_lo <= cell ->
          exists j, j <= n /\ Alloc.is_free (snd (IA.alloc_traj ast0 alloc0 j)) cell = true).
 
+  (** [grant_pairwise g]: distinct grants' ranges are disjoint
+      (65-T9b). This is not derivable from [grant_facts] alone: it
+      needs the ordering between grants (an earlier grant's live
+      witness precedes a later grant's pre-free witness), which
+      [alloc_traj_grants_inv] carries via [seg_info]. *)
+  Definition grant_pairwise (g : list (nat * nat)) : Prop :=
+    forall p1 p2, In p1 g -> In p2 g -> fst p1 <> fst p2 ->
+      fst p1 + snd p1 <= fst p2 \/ fst p2 + snd p2 <= fst p1.
+
+  (** [grant_rc_lo g]: every granted base lies at or above [rc_lo]
+      (65-T9b), from [Alloc.alloc_rc_lo]. *)
+  Definition grant_rc_lo (g : list (nat * nat)) : Prop :=
+    forall p, In p g -> alloc_cfg.rc_lo <= fst p.
+
   (** [seg_info ast0 alloc0 n i suffix br g]: the held-request segment
       information for a non-[CheckReady] phase: the segment started at a
       [CheckReady] cycle [j0], the requester stayed put since, every
@@ -2134,6 +2208,8 @@ Module MakeInfraBridge
          map snd g = firstn i sizes /\
          br = rev (map fst g) /\
          NoDup (filter (fun b => alloc_cfg.rc_lo <=? b) (map fst g)) /\
+         grant_pairwise g /\
+         grant_rc_lo g /\
          grant_facts ast0 alloc0 n g /\
          (fst (fst (fst (IA.alloc_traj ast0 alloc0 n))) = CheckReady \/
           seg_info ast0 alloc0 n i suffix br g)) \/
@@ -2142,6 +2218,8 @@ Module MakeInfraBridge
          length g = i /\
          map snd g = sizes /\
          NoDup (filter (fun b => alloc_cfg.rc_lo <=? b) (map fst g)) /\
+         grant_pairwise g /\
+         grant_rc_lo g /\
          grant_facts ast0 alloc0 n g).
   Proof.
     intros Hast0 Hqa Hqf Hpos. induction n as [| n IH].
@@ -2152,12 +2230,14 @@ Module MakeInfraBridge
       split. { reflexivity. }
       split. { reflexivity. }
       split. { apply NoDup_nil. }
+      split. { intros p1 p2 Hp1 Hp2. cbn in Hp1. destruct Hp1. }
+      split. { intros p Hp. cbn in Hp. destruct Hp. }
       split. { intros p Hp. cbn in Hp. destruct Hp. }
       left. rewrite Hast0. reflexivity.
     - destruct (IA.alloc_traj ast0 alloc0 n) as [[ [ph aux] snap] live] eqn:Hn.
       rewrite (IA.alloc_traj_S ast0 alloc0 n). rewrite Hn.
       destruct IH as [[i [suffix [br [g Hrest]]]] | [i [g Hrest2]]].
-      + destruct Hrest as [Haux [Hsuffix [Hlen [Hmap [Hbr [Hnd [Hg Hseg]]]]]]].
+      + destruct Hrest as [Haux [Hsuffix [Hlen [Hmap [Hbr [Hnd [Hpair [Hrcg [Hg Hseg]]]]]]]]].
         destruct aux as [[[cnt sizes'] bases_rev] | [cnt bases_fin]] eqn:Haux_eq.
         * cbn in Haux. injection Haux as Hbr_eq Hsizes_eq Hcnt_eq. subst cnt sizes' bases_rev.
           destruct ph as [| | |].
@@ -2174,6 +2254,8 @@ Module MakeInfraBridge
                   pose proof (firstn_skipn i sizes) as Hfs. rewrite <- Hsuffix in Hfs.
                   rewrite app_nil_r in Hfs. exact Hfs. }
                 split. { exact Hnd. }
+                split. { exact Hpair. }
+                split. { exact Hrcg. }
                 intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
                 repeat split.
                 ** exact Hpos_p.
@@ -2201,6 +2283,8 @@ Module MakeInfraBridge
                 split. { exact Hmap. }
                 split. { exact Hbr. }
                 split. { exact Hnd. }
+                split. { exact Hpair. }
+                split. { exact Hrcg. }
                 split.
                 { intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
                   repeat split.
@@ -2242,6 +2326,8 @@ Module MakeInfraBridge
                   pose proof (firstn_skipn i sizes) as Hfs. rewrite <- Hsuffix in Hfs.
                   rewrite app_nil_r in Hfs. exact Hfs. }
                 split. { exact Hnd. }
+                split. { exact Hpair. }
+                split. { exact Hrcg. }
                 intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
                 repeat split.
                 ** exact Hpos_p.
@@ -2266,6 +2352,8 @@ Module MakeInfraBridge
                    split. { exact Hmap. }
                    split. { exact Hbr. }
                    split. { exact Hnd. }
+                   split. { exact Hpair. }
+                   split. { exact Hrcg. }
                    split.
                    { intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
                      repeat split.
@@ -2312,6 +2400,8 @@ Module MakeInfraBridge
                   pose proof (firstn_skipn i sizes) as Hfs. rewrite <- Hsuffix in Hfs.
                   rewrite app_nil_r in Hfs. exact Hfs. }
                 split. { exact Hnd. }
+                split. { exact Hpair. }
+                split. { exact Hrcg. }
                 intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
                 repeat split.
                 ** exact Hpos_p.
@@ -2336,6 +2426,8 @@ Module MakeInfraBridge
                    split. { exact Hmap. }
                    split. { exact Hbr. }
                    split. { exact Hnd. }
+                   split. { exact Hpair. }
+                   split. { exact Hrcg. }
                    split.
                    { intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
                      repeat split.
@@ -2383,6 +2475,8 @@ Module MakeInfraBridge
                      pose proof (firstn_skipn i sizes) as Hfs. rewrite <- Hsuffix in Hfs.
                      rewrite app_nil_r in Hfs. exact Hfs. }
                    split. { exact Hnd. }
+                   split. { exact Hpair. }
+                   split. { exact Hrcg. }
                    intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
                    repeat split.
                    exact Hpos_p.
@@ -2396,6 +2490,8 @@ Module MakeInfraBridge
                    split. { exact Hmap. }
                    split. { exact Hbr. }
                    split. { exact Hnd. }
+                   split. { exact Hpair. }
+                   split. { exact Hrcg. }
                    split.
                    { intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
                      repeat split.
@@ -2561,6 +2657,44 @@ Module MakeInfraBridge
                       rewrite Hfree_b in Hlive_j0. discriminate Hlive_j0.
                   - cbn [filter]. rewrite (proj2 (Nat.leb_gt alloc_cfg.rc_lo b) Hrcb). cbn [filter].
                     rewrite app_nil_r. exact Hnd. }
+                assert (Hold_new : forall p, In p g -> fst p + snd p <= b \/ b + a <= fst p).
+                { intros p Hp.
+                  assert (Hcase1 : fst p + snd p <= b \/ b < fst p + snd p) by lia.
+                  destruct Hcase1 as [Hle|Hgt]; [left; exact Hle|].
+                  assert (Hcase2 : b + a <= fst p \/ fst p < b + a) by lia.
+                  destruct Hcase2 as [Hle2|Hgt2]; [right; exact Hle2|].
+                  exfalso.
+                  pose proof (Hg p Hp) as [Hpos_p _].
+                  set (cell := Nat.max b (fst p)).
+                  assert (Hcell_b : b <= cell) by (unfold cell; lia).
+                  assert (Hcell_p : fst p <= cell) by (unfold cell; lia).
+                  assert (Hcell_ba : cell < b + a) by (unfold cell; lia).
+                  assert (Hcell_pa : cell < fst p + snd p) by (unfold cell; lia).
+                  destruct (Alloc.alloc_rc_lo Aseg a b Hok) as [Hrcb _].
+                  assert (Hrc_cell : alloc_cfg.rc_lo <= cell) by lia.
+                  destruct (Hh_seg p Hp) as [h [Hhj Hlive_h]].
+                  assert (Hlive_j0 : Alloc.is_free (snd (IA.alloc_traj ast0 alloc0 j0)) cell = false).
+                  { apply (alloc_traj_live_preserved_from ast0 alloc0 h j0 cell Hhj Hrc_cell).
+                    apply (Hlive_h cell Hcell_p Hcell_pa Hrc_cell). }
+                  pose proof (Hfree_j0 cell Hcell_b Hcell_ba Hrc_cell) as Hfree_cell.
+                  rewrite Hfree_cell in Hlive_j0. discriminate Hlive_j0. }
+                split.
+                { intros p1 p2 Hp1 Hp2 Hne.
+                  apply in_app_or in Hp1. apply in_app_or in Hp2.
+                  destruct Hp1 as [Hp1|Hp1]; destruct Hp2 as [Hp2|Hp2].
+                  - apply (Hpair p1 p2 Hp1 Hp2 Hne).
+                  - cbn in Hp2. destruct Hp2 as [Hp2|Hp2]; [| destruct Hp2]. subst p2.
+                    apply Hold_new. exact Hp1.
+                  - cbn in Hp1. destruct Hp1 as [Hp1|Hp1]; [| destruct Hp1]. subst p1.
+                    destruct (Hold_new p2 Hp2) as [H1|H1]; [right; exact H1 | left; exact H1].
+                  - cbn in Hp1. destruct Hp1 as [Hp1|Hp1]; [| destruct Hp1]. subst p1.
+                    cbn in Hp2. destruct Hp2 as [Hp2|Hp2]; [| destruct Hp2]. subst p2.
+                    contradiction. }
+                split.
+                { intros p Hp. apply in_app_or in Hp. destruct Hp as [Hp|Hp].
+                  - apply Hrcg. exact Hp.
+                  - cbn in Hp. destruct Hp as [Hp|Hp]; [| destruct Hp]. subst p.
+                    destruct (Alloc.alloc_rc_lo Aseg a b Hok) as [Hrcb _]. exact Hrcb. }
                 split.
                 { intros p Hp. apply in_app_or in Hp. destruct Hp as [Hp | Hp].
                   - unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
@@ -2583,6 +2717,8 @@ Module MakeInfraBridge
                 split. { exact Hmap. }
                 split. { exact Hbr. }
                 split. { exact Hnd. }
+                split. { exact Hpair. }
+                split. { exact Hrcg. }
                 split.
                 { intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
                   repeat split.
@@ -2598,6 +2734,8 @@ Module MakeInfraBridge
                 split. { exact Hmap. }
                 split. { exact Hbr. }
                 split. { exact Hnd. }
+                split. { exact Hpair. }
+                split. { exact Hrcg. }
                 split.
                 { intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
                   repeat split.
@@ -2607,13 +2745,15 @@ Module MakeInfraBridge
                     exists j. split. lia. exact Hfree_j. }
                 left. cbn [fst]. reflexivity.
         * cbn in Haux. discriminate Haux.
-      + destruct Hrest2 as [Haux [Hlen [Hmap [Hnd Hg]]]].
+      + destruct Hrest2 as [Haux [Hlen [Hmap [Hnd [Hpair [Hrcg Hg]]]]]].
         cbn in Haux. subst aux.
         destruct ph as [| | |]; right; exists i, g.
         * split. { cbn [IA.Ctrl.PA.pstep IA.Ctrl.PA.Rq.step IA.Ctrl.PA.Rq.req IA.pa_aux]. reflexivity. }
           split. { exact Hlen. }
           split. { exact Hmap. }
           split. { exact Hnd. }
+          split. { exact Hpair. }
+          split. { exact Hrcg. }
           intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
           repeat split.
           exact Hpos_p.
@@ -2625,6 +2765,8 @@ Module MakeInfraBridge
           split. { exact Hlen. }
           split. { exact Hmap. }
           split. { exact Hnd. }
+          split. { exact Hpair. }
+          split. { exact Hrcg. }
           intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
           repeat split.
           exact Hpos_p.
@@ -2636,6 +2778,8 @@ Module MakeInfraBridge
           split. { exact Hlen. }
           split. { exact Hmap. }
           split. { exact Hnd. }
+          split. { exact Hpair. }
+          split. { exact Hrcg. }
           intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
           repeat split.
           exact Hpos_p.
@@ -2647,6 +2791,8 @@ Module MakeInfraBridge
           split. { exact Hlen. }
           split. { exact Hmap. }
           split. { exact Hnd. }
+          split. { exact Hpair. }
+          split. { exact Hrcg. }
           intros p Hp. unfold grant_facts in Hg. destruct (Hg p Hp) as [Hpos_p [Hh Hfree]].
           repeat split.
           exact Hpos_p.
@@ -2739,7 +2885,7 @@ Qed.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
     destruct Hinv as [Hwf Hrest].
-    destruct Hrest as [p [rd0 [k [Hload [Hrd0 [Hmem [Hsub [Hact [Haq [Hsq [Halive [Hblocks Hliveblock]]]]]]]]]]]].
+    destruct Hrest as [p [rd0 [k [Hload [Hrd0 [Hmem [Hsub [Hact [Haq [Hsq [Halive [Hblocks [Hliveblock Hpin]]]]]]]]]]]]].
     assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlPrepare).
     { unfold Ctrl.cu_drive. rewrite Hctl.
       destruct (Ctrl.cu_proto s); try reflexivity; exact Hctl. }
@@ -2776,9 +2922,46 @@ Qed.
     rewrite Hpp in Hout.
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
     split; [rewrite HallocK; exact Haq|].
+    split. { rewrite HallocK. exact Hliveblock. }
     exists info. split; [reflexivity|]. split.
     { unfold Ctrl.alloc_sizes. rewrite Hrhs. reflexivity. }
     exists pa1, pa2. split; [rewrite Hpp; reflexivity|].
+    assert (Hrhs_map_pin : Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info).
+    { assert (Hdrive_eq : (Ctrl.cu_proto s = Ctrl.PLNone /\
+                           Ctrl.cu_load (Ctrl.cu_drive s) = Loader.step (Ctrl.cu_load s) /\
+                           Ctrl.cu_rhs (Ctrl.cu_drive s) = Rhs.step (Ctrl.cu_rhs s) (Ctrl.rhs_input s))
+                          \/ Ctrl.cu_drive s = s).
+      { unfold Ctrl.cu_drive. rewrite Hctl.
+        destruct (Ctrl.cu_proto s) as [| gst| ast| frst| sst]; cbn.
+        - left. repeat split; reflexivity.
+        - right. reflexivity.
+        - right. reflexivity.
+        - right. reflexivity.
+        - right. reflexivity. }
+      destruct Hdrive_eq as [[Hproto_pl [Hload_step Hrhs_step]] | Hdrive_id].
+      - destruct (Loader.out (Ctrl.cu_load s)) as [ro|] eqn:Hout_s.
+        + destruct ro as [pa1' pa2' |].
+          * assert (Hpa_eq : pa1 = pa1' /\ pa2 = pa2').
+            { assert (Hstable : Loader.out (Loader.step (Ctrl.cu_load s)) = Loader.out (Ctrl.cu_load s)).
+              { apply Loader.out_stable. rewrite Hout_s. discriminate. }
+              rewrite Hload_step in Hout. rewrite Hstable, Hout_s in Hout.
+              injection Hout as H2 H1. subst pa1 pa2. split; reflexivity. }
+            destruct Hpa_eq as [-> ->].
+            unfold Ctrl.rhs_input in Hrhs_step. rewrite Hout_s in Hrhs_step. cbn in Hrhs_step.
+            rewrite Hrhs_step in Hrhs.
+            exact (Rhs.out_step_pinned _ _ info Hrhs).
+          * assert (Hstable : Loader.out (Loader.step (Ctrl.cu_load s)) = Loader.out (Ctrl.cu_load s)).
+            { apply Loader.out_stable. rewrite Hout_s. discriminate. }
+            rewrite Hload_step, Hstable, Hout_s in Hout. discriminate Hout.
+        + unfold Ctrl.rhs_input in Hrhs_step. rewrite Hout_s in Hrhs_step. cbn in Hrhs_step.
+          rewrite Hrhs_step in Hrhs.
+          rewrite (Rhs.out_step_none _) in Hrhs. discriminate Hrhs.
+      - rewrite Hdrive_id in Hout, Hrhs.
+        destruct Hpin as [Hloader_none | [pa1' [pa2' [Hout' Hpin']]]].
+        + rewrite Hloader_none in Hout. discriminate Hout.
+        + rewrite Hout' in Hout. injection Hout as H2 H1. subst pa1 pa2.
+          apply (Hpin' info Hrhs). }
+    split. { exact Hrhs_map_pin. }
     destruct p as [a1 a2].
     assert (Hpend : Core.pending_splice_wr pa1 pa2 nil N (a1, a2)).
     { unfold Core.pending_splice_wr.
@@ -2852,7 +3035,12 @@ Qed.
     split. { rewrite HallocK. exact Halive. }
     split. { exact Hblocks. }
     split. { rewrite HallocK. exact Hliveblock. }
-    cbn [Ctrl.cu_load]. rewrite HloadK. apply fetched_pair_iter.
+    split. { cbn [Ctrl.cu_load]. rewrite HloadK. apply fetched_pair_iter. }
+    intros r0 _. unfold Core.grant_facts_final. repeat split.
+    + intros i x la b _ Hb. destruct i; cbn in Hb; discriminate Hb.
+    + intros i x la b _ Hb. destruct i; cbn in Hb; discriminate Hb.
+    + intros i x la b _ Hb. destruct i; cbn in Hb; discriminate Hb.
+    + intros i1 i2 x1 x2 la1 la2 b1 b2 _ Hb1 _ _ _. destruct i1; cbn in Hb1; discriminate Hb1.
   Qed.
 
   Lemma alloc_terminal (s : t) (N : Net ctx.A) :
@@ -2931,13 +3119,17 @@ Qed.
       bases = map fst g /\
       n0 = length g /\
       map snd g = sizes /\
-      grant_facts ast0 alloc0 n g.
+      grant_facts ast0 alloc0 n g /\
+      grant_pairwise g /\
+      grant_rc_lo g /\
+      Core.alloc_live_block alloc0 N /\
+      (exists info, Rhs.out (Ctrl.cu_rhs s) = Some info /\ sizes = rsi_per_agent info).
   Proof.
     intros Hinv Hctl Hdone.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv.
     destruct Hinv as [_ H].
-    destruct H as [ast0 [alloc0 [sizes [n [Hproto [Halloc [Hast0 [Hq0 Hrest]]]]]]]].
+    destruct H as [ast0 [alloc0 [sizes [n [Hproto [Halloc [Hast0 [Hq0 [Hlive0 Hrest]]]]]]]]].
     destruct Hrest as [info [Hrhs [Hsizes _]]].
     assert (Hpos : forall sz, In sz sizes -> 0 < sz).
     { pose proof (Rhs.sizes_positive_law (Ctrl.cu_rhs s)) as Hsp. rewrite Hrhs in Hsp.
@@ -2953,7 +3145,7 @@ Qed.
     change (Core.alloc_traj ast0 alloc0 n) with (IA.alloc_traj ast0 alloc0 n) in Htraj.
     rewrite Htraj in Hgr. cbn in Hgr.
     injection Haux0 as HauxEq. subst aux.
-    destruct Hgr as [Hall | [i [g [Hauxg [Hlen [Hmap [Hnd Hgf]]]]]]].
+    destruct Hgr as [Hall | [i [g [Hauxg [Hlen [Hmap [Hnd [Hpair [Hrcg Hgf]]]]]]]]].
     - destruct Hall as [i [suffix [br [g [Hauxg _]]]]]. discriminate Hauxg.
     - destruct Hshape as [Hsnap [_ _]].
       injection Hauxg as Hi Hbases. subst i. symmetry in Hbases.
@@ -2981,6 +3173,134 @@ Qed.
       + exact (proj1 (Hgf p H)).
       + exact (proj1 (proj2 (Hgf p H))).
       + exact (proj2 (proj2 (Hgf p H))).
+      + exact Hpair.
+      + exact Hrcg.
+      + exact Hlive0.
+      + exists info. split; [exact Hrhs | exact Hsizes].
+  Qed.
+
+  (** [grant_facts_final_of_terminal]: the distilled [grant_facts_final]
+      facts for the final allocator state of an [alloc_traj] terminal
+      grant list, from the per-grant [grant_facts], pairwise disjointness,
+      [rc_lo] lower bounds, survivor liveness at the initial state, and the
+      RHS size alignment. Liveness is propagated from grant witness cycles
+      to the terminal cycle, and survivor liveness from cycle 0 to the
+      grant's free-witness cycle, by [alloc_traj_is_free_false_stable]. *)
+  Lemma grant_facts_final_of_terminal (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t)
+      (sizes : list nat) (n : nat) (bases : list nat) (g : list (nat * nat))
+      (info : RhsSizesInfo) (N : Net ctx.A) (r : Rule ctx.A)
+      (pa1 pa2 : PreparedAgent ctx.A ctx.P) (a : Alloc.t) :
+    a = snd (Core.alloc_traj ast0 alloc0 n) ->
+    Core.alloc_live_block alloc0 N ->
+    map snd g = sizes ->
+    sizes = rsi_per_agent info ->
+    Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info ->
+    sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+    grant_facts ast0 alloc0 n g ->
+    grant_pairwise g ->
+    grant_rc_lo g ->
+    bases = map fst g ->
+    Core.grant_facts_final a N r bases.
+  Proof.
+    intros Ha Hlive0 Hmap Hsizes Hrhsp Hr Hgf Hpair Hrcg Hbases.
+    assert (Ha_traj : a = snd (IA.alloc_traj ast0 alloc0 n))
+      by (rewrite Ha; reflexivity).
+    assert (Htraj0 : snd (IA.alloc_traj ast0 alloc0 0) = alloc0) by reflexivity.
+    assert (Halign : rsi_per_agent info =
+               map (fun p => agent_size.size (agent_tag.tag (snd p)))
+                   (nt_agents (ru_rhs r)))
+      by (apply (align.rhs_per_agent_sizes (pa_label pa1) (pa_label pa2) r info Hr Hrhsp)).
+    assert (Hgrant_of_i : forall i x la b,
+        nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+        nth_error bases i = Some b ->
+        exists sz, In (b, sz) g /\ sz = Core.agent_block_size la).
+    { intros i x la b Hnth Hb.
+      rewrite Hbases in Hb. rewrite nth_error_map in Hb.
+      destruct (nth_error g i) as [p|] eqn:Hg_i; [|discriminate Hb].
+      destruct p as [b0 sz]. injection Hb as Hb_fst. subst b0.
+      assert (Hsnd_i : nth_error (map snd g) i = Some sz).
+      { rewrite nth_error_map. rewrite Hg_i. reflexivity. }
+      rewrite Hmap, Hsizes, Halign, nth_error_map in Hsnd_i.
+      rewrite Hnth in Hsnd_i. injection Hsnd_i as Hsz.
+      exists sz. split.
+      - apply (nth_error_In _ _ Hg_i).
+      - unfold Core.agent_block_size. symmetry. exact Hsz. }
+    assert (Hgrant_live : forall i x la b,
+        nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+        nth_error bases i = Some b ->
+        forall j, j < Core.agent_block_size la ->
+        Alloc.is_free (snd (IA.alloc_traj ast0 alloc0 n)) (b + j) = false).
+    { intros i x la b Hnth Hb j Hj.
+      destruct (Hgrant_of_i i x la b Hnth Hb) as [sz [Hin Hsz]].
+      destruct (Hgf (b, sz) Hin) as [Hpos [Hh Hfree]].
+      destruct Hh as [h [Hhn Hlive_h]].
+      assert (Hrc_b : alloc_cfg.rc_lo <= b) by (apply (Hrcg (b, sz) Hin)).
+      assert (Hc1 : fst (b, sz) <= b + j) by (cbn; lia).
+      assert (Hc2 : b + j < fst (b, sz) + snd (b, sz)) by (cbn; rewrite <- Hsz in Hj; lia).
+      assert (Hc3 : alloc_cfg.rc_lo <= b + j) by lia.
+      assert (Hlive_n := alloc_traj_is_free_false_stable ast0 alloc0 h n (b + j) Hhn
+                           (Hlive_h (b + j) Hc1 Hc2 Hc3)).
+      exact Hlive_n. }
+    assert (Hgrant_free : forall i x la b,
+        nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+        nth_error bases i = Some b ->
+        forall cell, b <= cell -> cell < b + Core.agent_block_size la ->
+        exists j0, j0 <= n /\ Alloc.is_free (snd (IA.alloc_traj ast0 alloc0 j0)) cell = true).
+    { intros i x la b Hnth Hb cell Hb1 Hb2.
+      destruct (Hgrant_of_i i x la b Hnth Hb) as [sz [Hin Hsz]].
+      destruct (Hgf (b, sz) Hin) as [_ [_ Hfree]].
+      assert (Hrc_b : alloc_cfg.rc_lo <= b) by (apply (Hrcg (b, sz) Hin)).
+      assert (Hc1 : fst (b, sz) <= cell) by (cbn; lia).
+      assert (Hc2 : cell < fst (b, sz) + snd (b, sz)) by (cbn; rewrite <- Hsz in Hb2; lia).
+      assert (Hc3 : alloc_cfg.rc_lo <= cell) by lia.
+      apply (Hfree cell Hc1 Hc2 Hc3). }
+    unfold Core.grant_facts_final. repeat split.
+    - intros i x la b Hnth Hb.
+      destruct (Hgrant_of_i i x la b Hnth Hb) as [sz [Hin Hsz]].
+      intro Hhas.
+      apply (proj1 (has_agent_In ctx.A N b)) in Hhas.
+      apply in_map_iff in Hhas. destruct Hhas as [[b' lb] [Heq Hlb]]. cbn in Heq. subst b'.
+      assert (Hlive0_b : Alloc.is_free (snd (IA.alloc_traj ast0 alloc0 0)) b = false).
+      { rewrite Htraj0. replace b with (b + 0) by lia. apply (Hlive0 b lb Hlb 0).
+        unfold Core.agent_block_size.
+        pose proof (agent_size.size_positive (agent_tag.tag lb)); lia. }
+      assert (Hszpos : 0 < sz).
+      { destruct (Hgf (b, sz) Hin) as [Hpos _]. exact Hpos. }
+      destruct (Hgrant_free i x la b Hnth Hb b ltac:(lia)
+                  ltac:(rewrite <- Hsz; lia)) as [j0 [Hj0n Hfree_j0]].
+      assert (Hlive_j0 := alloc_traj_is_free_false_stable ast0 alloc0 0 j0 b ltac:(lia) Hlive0_b).
+      rewrite Hfree_j0 in Hlive_j0. discriminate Hlive_j0.
+    - intros i x la b Hnth Hb j Hj. rewrite Ha_traj. exact (Hgrant_live i x la b Hnth Hb j Hj).
+    - intros i x la b Hnth Hb a0 lb Ha0.
+      destruct (Hgrant_of_i i x la b Hnth Hb) as [sz [Hin Hsz]].
+      assert (Hszpos : 0 < sz).
+      { destruct (Hgf (b, sz) Hin) as [Hpos _]. exact Hpos. }
+      assert (Hlbpos : 0 < Core.agent_block_size lb).
+      { unfold Core.agent_block_size.
+        pose proof (agent_size.size_positive (agent_tag.tag lb)); lia. }
+      assert (Hcase1 : b + sz <= a0 \/ a0 < b + sz) by lia.
+      destruct Hcase1 as [Hle|Hgt]; [left; rewrite <- Hsz; exact Hle|].
+      assert (Hcase2 : a0 + Core.agent_block_size lb <= b \/ b < a0 + Core.agent_block_size lb) by lia.
+      destruct Hcase2 as [Hle2|Hgt2]; [right; exact Hle2|].
+      exfalso.
+      set (cell := Nat.max b a0).
+      assert (Hcell_b : b <= cell) by (unfold cell; lia).
+      assert (Hcell_a0 : a0 <= cell) by (unfold cell; lia).
+      assert (Hcell_bsz : cell < b + sz) by (unfold cell; lia).
+      assert (Hcell_asz : cell < a0 + Core.agent_block_size lb) by (unfold cell; lia).
+      assert (Hlive0_cell : Alloc.is_free (snd (IA.alloc_traj ast0 alloc0 0)) cell = false).
+      { rewrite Htraj0. replace cell with (a0 + (cell - a0)) by lia.
+        apply (Hlive0 a0 lb Ha0 (cell - a0)); lia. }
+      destruct (Hgrant_free i x la b Hnth Hb cell Hcell_b
+                  ltac:(rewrite <- Hsz; exact Hcell_bsz)) as [j0 [Hj0n Hfree_j0]].
+      assert (Hlive_j0 := alloc_traj_is_free_false_stable ast0 alloc0 0 j0 cell ltac:(lia) Hlive0_cell).
+      rewrite Hfree_j0 in Hlive_j0. discriminate Hlive_j0.
+    - intros i1 i2 x1 x2 la1 la2 b1 b2 Hnth1 Hb1 Hnth2 Hb2 Hne.
+      destruct (Hgrant_of_i i1 x1 la1 b1 Hnth1 Hb1) as [sz1 [Hin1 Hsz1]].
+      destruct (Hgrant_of_i i2 x2 la2 b2 Hnth2 Hb2) as [sz2 [Hin2 Hsz2]].
+      destruct (Hpair (b1, sz1) (b2, sz2) Hin1 Hin2 Hne) as [Hle|Hle].
+      + left. rewrite <- Hsz1. exact Hle.
+      + right. rewrite <- Hsz2. exact Hle.
   Qed.
 
   Lemma alloc_entry (s : t) (N : Net ctx.A) :
@@ -2993,12 +3313,21 @@ Qed.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
     destruct Hinv as [Hwf Hrest].
-    destruct Hrest as [ast0 [alloc0 [sizes [n [Hproto [Halloc [Hast0 [Hq0 Hrest]]]]]]]].
+    destruct Hrest as [ast0 [alloc0 [sizes [n [Hproto [Halloc [Hast0 [Hq0 [Hlive0 Hrest]]]]]]]]].
     destruct Hrest as [info [Hrhs [Hsizes Hrest]]].
-    destruct Hrest as [pa1 [pa2 [Hout Hrest]]].
-    destruct Hrest as [ba0 [p [Hpend [Hsub [Hsq [Hmem [Halive [Hblocks [Hliveblock Hfp]]]]]]]]].
-    destruct (alloc_terminal s N Hinv0 Hctl Hdone) as [A0 [L0 [Sz [M [N0 [B Rst]]]]]].
-    destruct Rst as [HA0 [HP0 [HL0 [HEnd HQ]]]].
+    destruct Hrest as [pa1 [pa2 [Hout [Hrhsp Hrest]]]].
+    destruct Hrest as [ba0 [p [Hpend [Hsub [Hsq [Hmem [Halive [Hblocks [Hliveblock [Hfp Hgfinal]]]]]]]]]].
+    destruct (alloc_terminal_facts s N Hinv0 Hctl Hdone)
+      as [A0 [L0 [Sz [M [N0 [B [g Rst]]]]]]].
+    destruct Rst as [HA0 [HP0 [HL0 [HEnd [HQ [HlenB [Hnd [Hbases [Hn0 [Hmap [Hgf [Hpair [Hrcg [HliveT [infoT [HrhsT HsizesT]]]]]]]]]]]]]]]].
+    assert (Hinfo_eq : infoT = info)
+      by (rewrite Hrhs in HrhsT; injection HrhsT as H; symmetry; exact H).
+    assert (Hfinal : forall r : Rule ctx.A,
+        sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+        Core.grant_facts_final (Ctrl.cu_alloc s) N r B).
+    { intros r Hr. subst infoT.
+      apply (grant_facts_final_of_terminal A0 L0 Sz M B g info N r pa1 pa2
+               (Ctrl.cu_alloc s) HL0 HliveT Hmap HsizesT Hrhsp Hr Hgf Hpair Hrcg Hbases). }
     assert (HprotoS : Ctrl.cu_proto s = Ctrl.PLAlloc (CheckReady, AllocDone (N0, B), L0))
       by (rewrite HP0; rewrite HEnd; reflexivity).
     assert (Hdrive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlAlloc /\
@@ -3038,7 +3367,8 @@ Qed.
     split. { cbn [Ctrl.cu_load]. rewrite HloadD. exact Hout. }
     split. { cbn [Ctrl.cu_load]. rewrite HloadD. exact Hfp. }
     split. { exact Hblocks. }
-    cbn [Ctrl.cu_alloc]. rewrite HallocD. exact Hliveblock.
+    split. { cbn [Ctrl.cu_alloc]. rewrite HallocD. exact Hliveblock. }
+    intros r Hr. cbn [Ctrl.cu_alloc]. rewrite HallocD. apply (Hfinal r Hr).
   Qed.
 
   Lemma reduce_entry (s : t) (N : Net ctx.A) :
@@ -3051,7 +3381,7 @@ Qed.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
     destruct Hinv as [Hwf Hrest].
-    destruct Hrest as [pa1 [pa2 [bases [k [p [Hred [Haq [Hsub [Hsq [Hmem [Halive [HoutL [Hfp [Hblocks Hliveblock]]]]]]]]]]]]]].
+    destruct Hrest as [pa1 [pa2 [bases [k [p [Hred [Haq [Hsub [Hsq [Hmem [Halive [HoutL [Hfp [Hblocks [Hliveblock Hgfinal]]]]]]]]]]]]]]].
     unfold Core.pending_splice_static_wr in Hred. destruct Hred as [Hrediter Hpend].
     unfold Core.pending_splice_wr in Hpend.
     destruct Hpend as [a1 [a2 [alpha [beta [Hp [Hla1 [Hla2 [Hpin Hap]]]]]]]].
@@ -3123,7 +3453,9 @@ Qed.
         split; [exact Hap|].
         split.
         { rewrite Hp in Hexcl. rewrite Hds. exact Hexcl. }
-        cbn [Ctrl.cu_load]. rewrite Hdl. exact HoutL.
+        split. { cbn [Ctrl.cu_load]. rewrite Hdl. exact HoutL. }
+        split. { rewrite Hda. apply (Hgfinal r Hr2). }
+        left. cbn [Ctrl.cu_load]. rewrite Hdl. rewrite Hfp, Hp. reflexivity.
       + exists res, a2, a1, r, bases, pa1, pa2, beta, alpha.
         split; [rewrite Hresd; exact HredSome|].
         split; [reflexivity|]. split; [exact HredSome|].
@@ -3138,7 +3470,9 @@ Qed.
         { rewrite Hp in Hexcl.
           unfold Core.canon_pair in Hexcl |- *.
           rewrite (Nat.min_comm), (Nat.max_comm), Hds. exact Hexcl. }
-        cbn [Ctrl.cu_load]. rewrite Hdl. exact HoutL.
+        split. { cbn [Ctrl.cu_load]. rewrite Hdl. exact HoutL. }
+        split. { rewrite Hda. apply (Hgfinal r Hr2). }
+        right. cbn [Ctrl.cu_load]. rewrite Hdl. rewrite Hfp, Hp. reflexivity.
     - exists (mkApplyDesc nil nil),
              (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s))),
              (Ctrl.cu_stor (Ctrl.cu_drive s)), 0.
