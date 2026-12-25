@@ -1,135 +1,155 @@
-# Detailed plan — task #76: A7b — wire `RhsShape` into the compute unit
+# Detailed plan — task #70: AgentSizeSig, free side (oracle-sized `free_target`)
 
-**Feature branch:** `feature/76-a7b` (from `dev` @ `630651b`, #92 merged).
-**Commit convention:** `feat(76-A7b<n>): …`; the last subtask's commit carries
-`Closes #76` as a standalone line.
-**Prerequisite state:** A1–A10 + A7a are on `dev` (`a7be92d` / `57da874`):
-single `CtlAlloc`, generalized `Allocating (n, list nat)` requester aux,
-`Allocating (0, [alloc_size, alloc_size])` two-element placeholder in
-`init_alloc_proto`, size-1 `alloc_size`. A7b replaces the placeholder with
-the per-agent size list from `RhsShape.out`. The stale pre-rebase
-`stash@{0}` is **not** applied; everything is re-derived on the refactored
-(#92) architecture.
+**Feature branch:** `feature/70-free-oracle` (from `dev` @ `b034daa`, #76/#92/#91 merged).
+**Commit convention:** `feat(70-S<n>): …`; the last subtask's commit carries
+`Closes #70` as a standalone line.
+**Prerequisite state:** Phase 1 (`AgentSizeSig` + `AgentSizeImpl` +
+`AgentSizeOne` oracles, `AgentTag` module type) and Phase 2 PART 1
+(`ComputeUnitSig` takes `(agent_size : AgentSizeSig)`;
+`MakeController` takes `(agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)`)
+are on `dev`. The alloc side is **superseded by #76**: `init_alloc_proto`
+takes its per-agent size list from `RhsShape.out` via `Ctrl.alloc_sizes`
+(`ComputeUnitProto.v`), not from `AgentSizeSig`. This task completes the
+**free side only**.
 
 ## Goal
 
-Thread the abstract `RhsShapeSig` part through the composition, drive it in
-`CtlPrepare` from the loader's LHS pair, gate `CtlPrepare → CtlAlloc` on
-`Rhs.out`, and take the alloc protocol's per-agent size list from
-`RhsShape.out` — replacing the size-1 special cases (`alloc_size = 1`,
-`[1, 1]` entry, `A1`/`A2` two-alloc proxies, first/second-entry `[1]`
-disjunction) with per-agent-list versions, and re-prove the alloc-side
-progress lemmas for a variable-length list.
+Make the free protocol's target oracle-sized end to end: `Ctrl.free_target`
+derives the freed block's **size** from `agent_size.size (agent_tag.tag
+(pa_label _))` for the agent named by the reducer's result, instead of the
+hardcoded `AgentSizeOne.size tt` (= 1). The PF protocol already carries
+`(base, size)` generically and every free bound is size-uniform
+(`AllocatorSig.cycle_bound_free_uniform`), so the change is definitional
+plus a bounded re-proof sweep — no new protocol machinery.
 
-Free side is **unchanged**: the LHS is a fixed pair, so `CtlFree1`/`CtlFree2`
-(two frees) are already correct.
+## Locked decisions
 
-## Locked design decisions (verified against live code)
+- **One free target, two acks (unchanged).** `CtlFree1`/`CtlFree2` are the
+  two acks of a single PF run (`FreePending` → `FreePending2` → `Freed`),
+  not two agents. Freeing every LHS agent is #76 A2's original free
+  generalization, descoped in A7b (the LHS is a fixed pair). #70's free
+  side is *size* parameterization only.
+- **Composition stays abstract.** `MakeController` already takes
+  `agent_size`/`agent_tag` as parameters; they are used here, not
+  instantiated. `AgentSizeImpl`/`AgentSizeOne` remain downstream
+  satisfiability witnesses in `AgentSizeSig.v`.
+- **Fallback preserved.** When the reducer has no result or `rr_nodes` is
+  empty, `free_target` stays `(0, 0)` (the existing behavior).
+- **No bound changes.** `free1_progress`/`free2_progress` state their bounds
+  as `PF.Rp.cycle_bound (PF.Rp.step (cu_alloc s) None) (Some (0, 0)) + 3`;
+  by `cycle_bound_free_uniform` the bound is independent of the freed
+  target. Do not restate them.
 
-1. **Rhs input.** `Loader.out : state -> option (PrepareRes ctx.A ctx.P)`;
-   `PPair pa1 pa2` gives the LHS pair `(pa_label pa1, pa_label pa2)`.
-   `cu_drive`'s `CtlPrepare` arm steps `Loader` and steps `Rhs` with
-   `rhs_input st` (derived from `Loader.out (cu_load st)`; `None` when the
-   loader has not handled the pair or handled it as `PFail`).
-2. **Guardrail additions (minimal, A7a style).**
-   - `RhsShapeSig`: `init_out_none : out init = None`;
-     `none_input_preserves_out : out s = None -> out (step s None) = None`
-     (so `Rhs` stays unpopulated until the loader handles the pair).
-   - `LoaderSig`: `out_stable : out s <> None -> out (step s) = out s`
-     (value stability, not just `<> None` — required so the `Rhs` input is
-     the *same* LHS pair on every cycle of the `Rhs.progress` iteration).
-3. **Progress premise.** `RhsShapeSig.progress` needs
-   `exists info, rhs_map lhs = Some info`. Since the LHS pair is only known
-   once the loader handles it, this is threaded as an explicit hypothesis
-   `Hrhs_total : forall lhs, exists info, Rhs.rhs_map lhs = Some info`
-   through `prepare_progress`, `unit_progress_CtlPrepare`,
-   `link_prepare_alloc`, `unit_progress`, and `unit_progress_sig`.
-   (Totality of the rule map over LHS pairs is a genuine precondition of
-   progress once `Prepare` is gated on `Rhs.out`.)
-4. **Size list.** `alloc_sizes st : list nat := match Rhs.out (cu_rhs st)
-   with Some info => rsi_per_agent info | None => nil end`.
-   `init_alloc_proto st := (CheckReady, Allocating (0, alloc_sizes st),
-   cu_alloc st)`. `ctl_prepare_done` requires both `Loader.out <> None`
-   (as `PPair`) and `Rhs.out = Some _`. The old `alloc_size` is **deleted**
-   (not kept as a head-projection alias: its `= 1` lemmas are the
-   special cases being removed).
-5. **Bounds / chain predicates (in `CoreSig` + `MakeCore` restatement).**
-   - `alloc_chain_ok a sizes`: iterated `Alloc.alloc` of every size in
-     `sizes` from `a` succeeds (`snd <> AOom` at each step) — replaces
-     `a1ok`/`a2ok`.
-   - `alloc_loop_bound a sizes := list_sum (map (fun n => PA.Rp.cycle_bound
-     a (Some n) + 3) sizes)` — per-agent bound at the *initial* state;
-     valid at later agents by `Alloc.cycle_bound_step_mono` iteration.
-   - `alloc_chain a sizes`: the iterated alloc-result state. `global_cycle_bound`
-     uses `PA` terms folded into `alloc_loop_bound (cu_alloc s) (alloc_sizes s)`
-     and `PF` terms at `alloc_chain (cu_alloc s) (alloc_sizes s)`
-     (replacing the two `A1`/`A2` proxies; `cycle_bound_alloc_free_mono`
-     gives the free-bound monotonicity).
-6. **Alloc progress, generalized.** `PA.pprogress` is already generic in
-   the aux state and request. `InfraProgress.alloc1_progress`/`alloc2_progress`
-   generalize to a single-agent step lemma (from `Allocating (i, a :: rest)`
-   in `CheckReady`, reach `Allocating (S i, rest)` in `CheckReady` within
-   `PA.Rp.cycle_bound (Rp.step A0 None) (Some a) + 3`, given
-   `snd (Alloc.alloc A0 a) <> AOom`), plus an endpoint lemma identifying the
-   post-agent `cu_alloc` with `fst (Alloc.alloc A0 a)`. `CUAlloc` iterates
-   the single-agent step (induction on the remaining list) to `AllocDone`;
-   `well_configured`'s `CtlAlloc` entry becomes: fresh `init_alloc_proto`,
-   or `Allocating (i, rem)` in `CheckReady` where `rem` is a suffix of
-   `alloc_sizes s` of length `i` consumed, with `alloc_chain_ok (cu_alloc s) rem`.
-7. **`sig_state`/`progress_sig` on `RhsShapeSig`** (#76 comment 7, item 5):
-   **descoped** — S30 already landed on the native per-phase lemmas, so no
-   consumer needs the folded form. Revisit only if a later task requires it.
+## Grounding (verified on `dev` @ `b034daa`)
 
-## Atomic subtasks
+- `src/Arch/ComputeUnitProto.v:3557` — `Definition free_target (st : cu_state)
+  : nat * nat := match Reducer.result (cu_red st) with Some rr =>
+  match rr_nodes rr with (base, _) :: _ => (base, AgentSizeOne.size tt) |
+  nil => (0, 0) end | None => (0, 0) end.`
+- `src/Arch/ComputeUnitProto.v:3274-3275` — `MakeController` parameters
+  `(Rhs : RhsShapeSig clk ctx) (agent_size : AgentSizeSig)
+  (agent_tag : AgentTag agent_size).` — currently unused in the body.
+- `src/Arch/Agent.v:187` — `PreparedAgent` has `pa_label`, `pa_payload`,
+  `pa_ports` (no tag field). The tag is `agent_tag.tag (pa_label p)`:
+  `AgentSizeSig.v:72-76`, `Module Type AgentTag (agent_size : AgentSizeSig)`
+  with `Parameter tag : label -> agent_size.agent_type`.
+- `src/Arch/AgentSizeSig.v:48-57` — `Module Type AgentSizeSig`:
+  `agent_type`, `size : agent_type -> nat`, `size_bound : nat`, guardrails
+  `size_positive` / `size_bounded` (as `Axiom`s of the module type, hence
+  parameters of any `agent_size` instantiation).
+- `src/Arch/ReductionResultProcessor.v` / `src/Arch/Reducer.v:193` —
+  `rr_nodes : list (nat * PreparedAgent A P)`.
+- Free-side consumers use `free_target` abstractly only
+  (`CUApply.v`, `CUFree1.v`, `CUFree2.v`, `CUReduce.v`, `CUGlobal.v`,
+  `CUHelpers.v`, `InfraProgress.v:1175-1197` via `free_traj_phase_inflight`
+  and `PF.pprogress`); no proof unfolds `free_target` concretely.
+- `CtlFree1`/`CtlFree2` conjuncts in `Core.v` `well_configured` mention
+  only `in_flight` windows and proto shape — size-independent.
 
-### A7b1: Thread `Rhs` through all functors + `cu_rhs` field [green]
+---
 
-Add `(Rhs : RhsShapeSig clk ctx)` after `Processor` in every functor that
-takes the part list: `MakeController`, `CoreSig`, `MakeCore`,
-`MakeInfra` + all 11 `Infra*` sub-functors, `MakeCUGlobal`, the 9 `CU*`
-functors, `MakeComputeUnit`, `ComputeUnitSig` (if it re-instantiates).
-Add `cu_rhs : Rhs.state` to `cu_state` (after `cu_proc`); `cu_init` uses
-`Rhs.init`; every `mkCuState` construction carries `cu_rhs` unchanged
-(`cu_drive`/`cu_step` arms, `Core` step-eval restatements). No behavior
-change. `dune build` green.
+### 70-S1: Oracle-sized `free_target` + size bounds lemmas
 
-### A7b2: `RhsShapeSig`/`LoaderSig` guardrails + `rhs_input`/`alloc_sizes` definitions [green]
+**Code:** `src/Arch/ComputeUnitProto.v` — rewrite `free_target` to take the
+size from the oracle; add two lemmas immediately after it:
+`free_target_size_positive` and `free_target_size_bounded` (statements
+below). Refresh the `free_target` doc comment (drop the `AgentSizeOne`
+phase-2-PART-1 wording).
 
-Add the three `Parameter` guardrails (decision 2) and the definitions
-`rhs_input`, `alloc_sizes` in `MakeController` (unused by `cu_drive` yet).
-`dune build` green.
+**Tests:** `dune build` green (the `free_target` change must not disturb any
+proof — all consumers are abstract). The two new lemmas are the tests of
+the size wiring: they are proved by unfolding `free_target` and applying
+`agent_size.size_positive` / `agent_size.size_bounded`.
 
-### A7b3: Drive `Rhs`, gate `Prepare`, alloc loop proofs, global re-proofs [green]
+**Docs:** `free_target` comment: size is `agent_size.size (agent_tag.tag
+(pa_label (snd p)))` for the first `rr_nodes` entry; `(0, 0)` fallback
+unchanged. Note that the size is oracle-derived, so it feeds
+`global_cycle_bound` through `agent_size.size_bound` (see
+`AgentSizeSig.v` guardrails).
 
-1. `cu_drive` `CtlPrepare` arm steps `Rhs` with `rhs_input st`;
-   `ctl_prepare_done` gated on `Rhs.out = Some _`; `init_alloc_proto` from
-   `alloc_sizes`; delete `alloc_size`.
-2. `well_configured` (both copies) + `global_cycle_bound` (both copies)
-   per decisions 5–6; `Rhs.out (cu_rhs s) = None` at `CtlIdle`/`CtlGet`/
-   `CtlPrepare` entry.
-3. `InfraEntry.alloc1_entry_alloc_size` → entry lemma: at the
-   `CtlPrepare → CtlAlloc` step, `Rhs.out` is `Some _` and the new proto
-   is `init_alloc_proto` (from `Rhs.out`); `CUIdle`'s
-   `terminal_loader_populated` updated accordingly.
-4. `InfraProgress`: single-agent alloc step lemma + endpoint lemma;
-   `alloc1_progress`/`alloc2_progress` restated in terms of it;
-   `Infra.v` re-exports updated.
-5. `CUPrepare`: `prepare_progress` two-stage (loader, then `Rhs` via
-   `Rhs.progress` + `Hrhs_total` + `out_stable`); `unit_progress_CtlPrepare`
-   threaded with `Hrhs_total`; `cu_alloc`/`cu_red`/`cu_proc`/`cu_rhs`
-   carry-throughs re-proved.
-6. `CUAlloc`: iterate the single-agent step to `AllocDone`;
-   `unit_progress_CtlAlloc` re-proved for the suffix entry shape.
-7. `CUGlobal`: `link_prepare_alloc`/`link_alloc_reduce` re-proved with
-   `Hrhs_total` and the new bounds; `unit_progress_sig` takes `Hrhs_total`;
-   `MakeComputeUnit.unit_progress` threaded with `Hrhs_total`.
-8. Fix all remaining breakage (`InfraBridge`, `InfraAlloc`, `CUHelpers`,
-   `Core` step-eval lemmas, etc.). Final: `dune build` green, 0 `Admitted`,
-   then code-review → quality-gates → merge to `dev` (`Closes #76`).
+**Spec:**
+- New body (shape, grounded):
+  ```coq
+  Definition free_target (st : cu_state) : nat * nat :=
+    match Reducer.result (cu_red st) with
+    | Some rr => match rr_nodes rr with
+                 | (base, p) :: _ =>
+                     (base, agent_size.size (agent_tag.tag (pa_label p)))
+                 | nil => (0, 0)
+                 end
+    | None => (0, 0)
+    end.
+  ```
+  `agent_size` / `agent_tag` / `pa_label` / `rr_nodes` are all in scope in
+  `MakeController` (parameters / `Agent` record / `Reducer` record).
+- Lemmas (stated over the actual `rr_nodes` non-emptiness hypothesis):
+  Lemma free_target_size_bounded (st : cu_state) (rr : ReductionResult ctx.A ctx.P) :
+    Reducer.result (cu_red st) = Some rr -> rr_nodes rr <> nil ->
+    snd (free_target st) <= agent_size.size_bound.
+  Lemma free_target_size_positive (st : cu_state) (rr : ReductionResult ctx.A ctx.P) :
+    Reducer.result (cu_red st) = Some rr -> rr_nodes rr <> nil ->
+    0 < snd (free_target st).
+  ```
+  (Both by `unfold free_target; rewrite Hres; destruct (rr_nodes rr) eqn:E;
+  [| contradiction]; simpl; apply agent_size.size_bounded / size_positive.)
+- If any consumer proof breaks on the new body (e.g. a `cbn` that unfolded
+  `free_target`), fix it by abstracting over `free_target` — do not revert
+  the definition. Expect zero breakage per the grounding audit.
 
-## Verification
+### 70-S2: Free-side acceptance sweep + close-out docs
 
-- `dune build` green, zero `Admitted`/`Admit`/`Abort` (grep `src/Arch`).
-- `rocqchk` over the build tree; `dune build @doc` exit 0.
-- Axiom audit on the new/changed theorems via `rocq_assumptions`
-  (no `untrusted` entries).
+**Code:** `src/Arch/ComputeUnit.v` (agent_size comment at lines 121-126:
+replace "currently the size-1 oracle `AgentSizeOne` … PART 2" with the
+delivered state) and `src/Arch/AgentSizeSig.v` header (record that the
+alloc side is #76's `RhsShapeSig`/`alloc_sizes` and the free side is now
+oracle-sized via `Ctrl.free_target`; `AgentSizeOne` is retained only as a
+satisfiability witness). No other `.v` changes expected.
+
+**Tests:** Full gate: `dune build` green, `rocqchk` over all modules clean,
+zero `Admitted`/`Admit`/`Abort`. Grep assertions (recorded in the commit):
+`AgentSizeOne` appears only in `AgentSizeSig.v`; `free_target` is never
+unfolded in a proof; no free-side lemma mentions a literal size `1`
+(`grep -n ", 1)"` over the `CtlFree*` / `free*_progress` statements is
+empty or only pre-existing unrelated uses).
+
+**Docs:** Post the acceptance-criteria checklist on #70 (alloc side →
+superseded by #76; free side → 70-S1; `well_configured`/progress unchanged
+because the free conjuncts and bounds are size-uniform). The commit carries
+`Closes #70`.
+
+**Spec:**
+- Audit `grep -rn "AgentSizeOne" src/` and `grep -rn "free_target" src/`
+  before and after; confirm the only remaining `AgentSizeOne` uses are the
+  oracle modules in `AgentSizeSig.v` and historical doc comments now
+  refreshed.
+- Confirm `free1_progress`/`free2_progress` (InfraProgress) and the
+  `CUFree1`/`CUFree2`/`CUGlobal` links still compile unchanged (they must —
+  the bounds are target-uniform).
+- If the sweep finds a size-1 assumption anywhere on the free side, fix it
+  in this subtask (restate generically over `free_target`) and note it in
+  the commit; do not leave it for a later subtask.
+
+## Gate (whole task)
+
+`dune build` green after each subtask; final gate additionally `rocqchk`
+and `dune build @doc`. Code review → quality gate → merge to `dev`.

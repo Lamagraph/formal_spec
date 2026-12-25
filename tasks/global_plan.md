@@ -224,3 +224,53 @@ Phase 2 hubs slot in after B3 — before B4 — without rework. Phase 3 slots in
 after the part signatures — before B4/B5, which consume the composed unit.
 Phase 4 is a strict chain (#77 → #79 → #80), each gated on the previous
 merging, and all gated on S6a.)
+
+## Completion pair: #70 (AgentSizeSig free side) + #65 (guardrail proofs)
+
+Status (2026-12-25, after #92 and #76 merged to `dev`): #70 Phase 1
+(signature + concrete oracles) and Phase 2 PART 1 (wiring of the
+`agent_size`/`agent_tag` parameters) are done; #65's `cu_step`,
+`unit_progress` (with `Hrhs_total`/`Hppair` premises) and a vacuous
+`inv_preservation` (over the `s`-independent `rep_inv`) are done.
+Remaining: #70's oracle-sized `free_target`, and #65's strengthened
+`rep_inv` + `inv_preservation` + `one_step_soundness` + `ComputeUnitSig`
+packaging.
+
+| Order | Issue | Remaining work |
+|-------|-------|----------------|
+| 1 | #70 | `free_target` from `agent_size.size (agent_tag.tag (pa_label _))` instead of `AgentSizeOne.size tt`; free-side acceptance sweep. Alloc-side sizing is **superseded by #76** (`RhsShapeSig`/`alloc_sizes`), not by `AgentSizeSig`. |
+| 2 | #65 | Strengthen `rep_inv` to relate `s` and `N`; re-prove `inv_preservation`; prove `one_step_soundness`; package a `ComputeUnitSig` implementation. |
+
+**Dependencies.** #70 first: it is small and self-contained (the PF protocol
+is already generic in `(base, size)` and all free bounds are size-uniform via
+`AllocatorSig.cycle_bound_free_uniform`), and #65's `rep_inv` design can then
+state the allocator-consistency component using `agent_size` sizes directly.
+#65's `one_step_soundness` terminal argument also needs the free phase to
+free oracle-sized targets, which #70 delivers.
+
+**Conflicts.** Both touch `src/Arch/ComputeUnitProto.v` (`free_target` in
+#70; none in #65) and `src/Arch/Core.v` (none in #70; `rep_inv` in #65).
+Sequential feature branches (`feature/70-free-oracle` → merge → 
+`feature/65-guardrail-complete`) avoid any overlap; no shared helper lemmas
+are needed between the two.
+
+**Shared infrastructure / reuse.** #70 reuses the existing `PF` requester
+(`FreePending (base, size)`), `free1_progress`/`free2_progress`,
+`free_traj_phase_inflight`, and `cycle_bound_free_uniform` — no new protocol
+machinery. #65 reuses `ReducerSig.result_nodes`/`result_rewire`,
+`ReductionResultProcessorSig.nodes_written`/`encode_correct`/
+`boundary_pairs_saved`/`no_fabrication`, `MemSig.ryw`, the per-phase
+progress lemmas (`CU*`), and `INet.Rewrite.step_intro`/`raw_splice_wf`.
+No new modules are needed for #70; #65 adds one packaging module
+(`src/Arch/ComputeUnitImpl.v`).
+
+**Open design decisions (to be settled before #65 decomposition is final).**
+1. Shape of the strengthened `rep_inv`: phase-indexed representation
+   (storage lags during CtlApply/CtlFree) vs. a single "represented net"
+   with an in-flight-pair field. See `tasks/detailed_plan_65.md`, 65-S1.
+2. Bridge for the `unit_progress` premise gap: the functor's `unit_progress`
+   needs `Hrhs_total`/`Hppair`, the signature's does not. Options: add
+   `rhs_map_total` to `RhsShapeSig` + a first-output law to `LoaderSig`;
+   strengthen `ComputeUnitSig.unit_progress` with the premises; or derive
+   `Hppair` from a strengthened `rep_inv` + a new loader correctness law.
+   See `tasks/detailed_plan_65.md`, 65-S5.
