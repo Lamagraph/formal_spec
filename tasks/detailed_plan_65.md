@@ -172,15 +172,71 @@ unfold it (full grep list, not just `CUIdle`/`CUApply`/`CUReduce`):
 and `AllocDone of nat` → `AllocDone of (nat * nat)` (total count,
 first base; `(n, 0)` when `sizes` was `nil`). Update `MakeReducerRequester`
 (`step`/`req`/`consume`/`progress`/`allocated_base` — the window now
-returns the retained first base instead of `None`), `init_alloc_proto`
+returns the retained value in both arms), `init_alloc_proto`
 (first base `None`), `ctl_alloc_done` (pattern still matches), and
-`well_configured`'s `CtlAlloc` arm. Ripple: `CUAlloc.v`, `InfraAlloc.v`,
-`InfraProgress.v` (alloc endpoint lemmas), `CUHelpers.v` where they
-pattern-match `Allocating`/`AllocDone`.
+`well_configured`'s `CtlAlloc` arm (both `Core.v` copies; suffix arm
+becomes `exists first, snd (fst ast0) = Allocating (length prefix,
+rem, first)`, unconstrained). Ripple: `InfraAlloc.v`, `InfraBridge.v`,
+`InfraStayProg.v`, `InfraEntry.v`, `InfraProgress.v`, `Infra.v`,
+`CUAlloc.v`, `CUGlobal.v` (full file list per Phase-1 audit;
+`CUHelpers.v` needs no change).
 
-**Tests:** `dune build` green. Key lemmas: `alloc_first_base` (after the
-first `AOk base`, the retained base is `base`; unchanged by later
-`AOk`s) and the existing endpoint lemmas restated over the new shape.
+#### Proof Plan (synthesized from `tasks/proof_notes/65/T2/analysis-*.md`)
+
+- **Final shapes (frozen):**
+  ```coq
+  Inductive reducer_rq_aux :=
+    | Allocating of nat * list nat * option nat   (* (n, sizes, first) *)
+    | AllocDone of nat * nat.                     (* (count, first base) *)
+  Definition keep_first (first : option nat) (b : nat) : option nat :=
+    match first with Some _ => first | None => Some b end.
+  ```
+  `step`: `Allocating (n, nil, first) → AllocDone (n, b)` if
+  `first = Some b`, else `AllocDone (n, 0)`; identity otherwise.
+  `consume`: `AOk base` on `Allocating (n, size :: sizes, first)` →
+  `Allocating (S n, sizes, keep_first first base)`; `AOom` → unchanged;
+  `Allocating (n, nil, first)` on any response → same finalization
+  as `step` (**retains `first`**, not `(n, 0)` unconditionally);
+  `AllocDone (n, b)` → unchanged. `req`/`progress` pattern-only.
+  `allocated_base`: `Allocating (_, _, first) ↦ first`;
+  `AllocDone (_, b) ↦ Some b`. (`||` does not parse for `option` in
+  Rocq 9.3 — use the `keep_first` match.)
+- **New lemmas:** requester-level one-liners in `MakeReducerRequester`
+  (`consume_first_base_none`/`_some`, `step_first_base_some`/`_none`,
+  `consume_allocdone_stable`, `progress_*`, `req_stable` re-proof) and
+  trajectory-level `pa_aux_first_base_step` + `alloc_first_base`
+  (induction on `alloc_traj`, stability form only — `Some b` is never
+  replaced; no response-tracing). `pcorrect`/`pprogress` are generic
+  over `Rq.t` — no re-proof.
+- **Restatement discipline:** entry-aux lemmas gain a universal
+  `first` parameter; post-consume final auxes become `exists first'`
+  (or `exists b, … Some b`); `aux_reachable`'s finite enumeration
+  becomes existential form; `traj_alloc_shape` endpoint `exists b`.
+- **Sentinel note:** `(n, 0)` is reachable only when entry `sizes`
+  was `nil` (then `n = 0`); T3 seeds `Reducer.init` from
+  `AllocDone (n, ba)` unconditionally (ba = 0 placeholder, as in
+  `cu_init`). No placement/contiguity claim for later agents.
+- **Dependency chain (nearly linear):** ComputeUnitProto → Core
+  (`well_configured` ×2) → InfraAlloc → InfraBridge →
+  InfraStayProg ∥ InfraEntry → InfraProgress → Infra → CUAlloc →
+  CUGlobal. Execute as two sequential workers (foundation:
+  ComputeUnitProto + Core + InfraAlloc; ripple: the rest), one
+  green-at-end commit for the subtask.
+- **Rejected alternatives:** retain all bases as a list (T3 seeds
+  only the head; S1 does not need the rest); first base in the
+  `cu_proto` snapshot (duplicates aux threading, breaks frozen
+  snapshot meaning); seed `ba = 0` without retention (proof-sufficient
+  but model-dishonest — `ReducerSig` documents `ba` as aligned with
+  the allocator's `AOk` base); `first = None ↔ prefix = nil`
+  invariant in `well_configured` (needs first-tracking preservation;
+  nothing consumes it); `alloc_first_base_chain` pure-core pinning
+  (S1's `alloc_terminal` extracts `ba` existentially from
+  `AllocDone`).
+
+**Tests:** `dune build` green. Key lemmas: `consume_first_base_none`
+/ `_some` (after the first `AOk base`, the retained base is `base`;
+unchanged by later `AOk`s) and the existing endpoint lemmas restated
+over the new shape.
 
 **Docs:** `reducer_rq_aux` comment: the first base is retained because
 `CtlReduce` seeds `Reducer.init` with it (65-T3); later bases remain
