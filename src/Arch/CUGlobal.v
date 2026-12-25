@@ -55,11 +55,6 @@ Require Import CUAlloc.
 Require Import CUReduce.
 Require Import CUApply.
 Require Import CUFree2.
-Require Import CUPrepare.
-Require Import CUAlloc.
-Require Import CUReduce.
-Require Import CUApply.
-Require Import CUFree2.
 Require Import Ltl.
 Require Import LamaGraph.Arch.LtlTac.
 
@@ -100,12 +95,6 @@ Module MakeCUGlobal
       ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
       proc_cfg Wr Processor agent_size agent_tag Inf.
   Module RD := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Processor agent_size agent_tag Inf.
-  Module AP := CUApply.MakeApply clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Processor agent_size agent_tag Inf.
-  Module F2 := CUFree2.MakeFree2 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
       ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
       proc_cfg Wr Processor agent_size agent_tag Inf.
 
