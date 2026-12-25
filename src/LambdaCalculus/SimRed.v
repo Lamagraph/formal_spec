@@ -4203,3 +4203,32 @@ Proof.
               ** destruct (wire_pos_ne_frame2 a1 a2 r Hconn Hneq i i' c Hc Hwp Hi Hi' c' Hc' Hcc j k Hwp') as [_ Hnk].
                  apply Hnk. exact Hki'.
 Qed.
+
+(** The lower-bound invariant [Hbound] on agent ids is preserved by
+    [raw_splice]: kept agents are agents of [N], and freshened agents are
+    strictly above [max_agent_id N], hence above [S k] via any agent of [N]. *)
+Lemma raw_splice_pres_bound (N : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent) (k : nat)
+    (Hbound : forall a, has_agent lam_agent N a -> S k <= a)
+    (Ha1 : has_agent lam_agent N a1) :
+  forall a, has_agent lam_agent (raw_splice lam_agent lam_arity N a1 a2 r) a -> S k <= a.
+Proof.
+  intros a Ha.
+  apply (proj1 (has_agent_In lam_agent (raw_splice lam_agent lam_arity N a1 a2 r) a)) in Ha.
+  unfold raw_splice, splice_agents in Ha. simpl in Ha.
+  rewrite map_app in Ha.
+  apply in_app_iff in Ha. destruct Ha as [Ha | Ha].
+  - apply in_map_iff in Ha. destruct Ha as [p [Hp Hpin]]. apply filter_In in Hpin.
+    destruct Hpin as [Hpin _].
+    assert (Hhas : has_agent lam_agent N (fst p)).
+    { apply (proj2 (has_agent_In lam_agent N (fst p))). apply in_map_iff. exists p.
+      split; [reflexivity|exact Hpin]. }
+    rewrite <- Hp. exact (Hbound (fst p) Hhas).
+  - apply in_map_iff in Ha. destruct Ha as [p [Hp Hpin]].
+    apply in_map_iff in Hpin. destruct Hpin as [q [Hq _]].
+    rewrite <- Hq in Hp. simpl in Hp.
+    assert (Hmax : S k <= max_agent_id lam_agent N).
+    { apply Nat.le_trans with a1.
+      - exact (Hbound a1 Ha1).
+      - apply (agent_id_le_max_agent_id lam_agent N a1). exact Ha1. }
+    pose proof (fresh_id_gt_max lam_agent N (fst q)). lia.
+Qed.
