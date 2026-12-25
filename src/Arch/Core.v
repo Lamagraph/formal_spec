@@ -120,7 +120,9 @@ Module Type CoreSig
   Definition has_reducible_pair (s : t) : Prop :=
     Ctrl.ctl_has_reducible_pair s = true.
   Definition completed_reduction (s s' : t) : Prop :=
-    Ctrl.cu_ctl s' = CtlIdle /\ s <> s'.
+    exists n, 0 < n /\ s' = iter step n s /\ Ctrl.cu_ctl s' = CtlIdle /\
+      s <> s' /\
+      (forall k, 0 < k < n -> Ctrl.cu_ctl (iter step k s) <> CtlIdle).
   (** [alloc_chain a sizes] is the allocator state after allocating every
       size in [sizes] in order (pure-core [Alloc.alloc] steps). *)
   Fixpoint alloc_chain (a : Alloc.t) (sizes : list nat) : Alloc.t :=
@@ -664,16 +666,20 @@ End CoreSig.
      Ctrl.ctl_has_reducible_pair s = true.
 
    (** [completed_reduction s s'] holds iff [s'] is reached from [s] by one
-       **completed reduction**: the controller has run the current transaction
-       to completion, i.e. [s'] is in [CtlIdle] (the transaction
-       [… → CtlSave → CtlIdle] has finished) and the state actually changed
-       ([s <> s']). The start state [s] is **not** required to be in
-       [CtlIdle]: a transaction may be entered mid-sequence (the
-       [well_configured] entry condition is phase-aware), so only the
-       **terminal** phase is pinned. This is the relation the [unit_progress]
+       **completed reduction**: [s'] is reached by a positive number [n] of
+       [step]s, [s'] is in [CtlIdle] (the transaction
+       [… → CtlSave → CtlIdle] has finished), the state actually changed
+       ([s <> s']), and [CtlIdle] is returned to for the first time: no
+       intermediate [iter step k s] with [0 < k < n] is in [CtlIdle].
+       The start state [s] is **not** required to be in [CtlIdle]: a
+       transaction may be entered mid-sequence (the [well_configured]
+       entry condition is phase-aware), so only the **first-return**
+       terminal phase is pinned. This is the relation the [unit_progress]
        and [one_step_soundness] laws state. *)
    Definition completed_reduction (s s' : t) : Prop :=
-     Ctrl.cu_ctl s' = CtlIdle /\ s <> s'.
+     exists n, 0 < n /\ s' = iter step n s /\ Ctrl.cu_ctl s' = CtlIdle /\
+       s <> s' /\
+       (forall k, 0 < k < n -> Ctrl.cu_ctl (iter step k s) <> CtlIdle).
 
    (** [global_cycle_bound s] is the **global bound** on the number of global
        cycles for one completed reduction from [s]: the **sum** of the

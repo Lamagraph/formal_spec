@@ -23,6 +23,7 @@ Require Import LamaGraph.INet.Agent.
 Require Import ComputeUnitProto.
 Require Import Core.
 Require Import Infra.
+Require Import CUHelpers.
 Require Import CUAlloc.
 
 Open Scope nat_scope.
@@ -46,6 +47,7 @@ Module MakePrepare
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
          ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
          proc_cfg Wr Processor Rhs agent_size agent_tag).
+   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
    Module A := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
 
 

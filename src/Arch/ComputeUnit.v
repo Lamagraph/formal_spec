@@ -197,8 +197,10 @@ Module Type ComputeUnitSig
 
   (** [completed_reduction s s'] holds iff the state [s'] is reached from [s] by
       **one completed reduction** (one reduction started and finished — the
-      status may still be reducing, since more reducible pairs may remain). It
-      is the relation the [unit_progress] and [one_step_soundness] laws state. *)
+      status may still be reducing, since more reducible pairs may remain):
+      a positive number of [step]s, ending in [CtlIdle] for the first time,
+      with [s <> s']. It is the relation the [unit_progress] and
+      [one_step_soundness] laws state. *)
   Parameter completed_reduction : t -> t -> Prop.
 
   (** [global_cycle_bound s] is the **global bound** on the number of global

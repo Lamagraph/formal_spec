@@ -216,15 +216,6 @@ Open Scope bool_scope.
      simpl;
      repeat split.
 
-   (* [cr_split] : unfold [completed_reduction] (the local alias and the
-       underlying [Inf.Core.completed_reduction]) and split the resulting
-       two-conjunct goal ([cu_ctl s' = CtlIdle] /\ [s <> s']). Factors the
-       repeated [unfold completed_reduction, Inf.Core.completed_reduction.
-       split.] boilerplate in the [unit_progress_Ctl*] proofs (dedup, #92 S7). *)
-   Tactic Notation "cr_split" :=
-     unfold completed_reduction, Inf.Core.completed_reduction;
-     split.
-
   (** [phase_next p] is the **successor** of phase [p] in the cyclic
       controller order [CtlIdle -> CtlGet -> CtlPrepare -> CtlAlloc ->
       CtlReduce -> CtlApply -> CtlFree1 -> CtlFree2 ->
