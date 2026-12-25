@@ -214,6 +214,14 @@ Module Type CoreSig
        aux_target pf = Some (b, q) ->
        has_link ctx.A N (a, i) (b, q)).
 
+  (** Forward-only writer-memory representation (65-S1b): every agent of
+      [N] decodes, via the bridge transport of the writer word, to a
+      prepared agent with the net's label. *)
+  Definition mem_represents_wr0 (w : Wr.t) (N : Net ctx.A) : Prop :=
+    forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+      exists pa, Rd.decode (Bridge.transport_wr (Wr.mem w a)) = Some pa /\
+        pa_label pa = la.
+
   Definition mem_represents_rd (s : t) (N : Net ctx.A) : Prop :=
     mem_represents_rd0 (Loader.rd_state (Ctrl.cu_load s)) N.
 
@@ -1012,6 +1020,14 @@ End CoreSig.
        1 <= i ->
        aux_target pf = Some (b, q) ->
        has_link ctx.A N (a, i) (b, q)).
+
+  (** Forward-only writer-memory representation (65-S1b): every agent of
+      [N] decodes, via the bridge transport of the writer word, to a
+      prepared agent with the net's label. *)
+  Definition mem_represents_wr0 (w : Wr.t) (N : Net ctx.A) : Prop :=
+    forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+      exists pa, Rd.decode (Bridge.transport_wr (Wr.mem w a)) = Some pa /\
+        pa_label pa = la.
 
   Definition mem_represents_rd (s : t) (N : Net ctx.A) : Prop :=
     mem_represents_rd0 (Loader.rd_state (Ctrl.cu_load s)) N.

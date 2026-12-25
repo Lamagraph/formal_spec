@@ -848,6 +848,7 @@ End MakeReaderSeam.
 Module Type WriterSeamData (clk : ClockCfg) (ctx : ComputeUnitContext)
     (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
   Parameter write : Mem.t -> nat -> mem_cfg.D -> Mem.t.
+  Parameter decode : mem_cfg.D -> option (PreparedAgent ctx.A ctx.P).
   Parameter write_correct : forall (s : Mem.t) (a : nat) (d : mem_cfg.D),
     Mem.mem (write s a d) a = d.
   Parameter write_local : forall (s : Mem.t) (a : nat) (d : mem_cfg.D) (b : nat),
@@ -876,6 +877,7 @@ Module MakeWriterSeam (clk : ClockCfg) (ctx : ComputeUnitContext)
     (** The pure write: the [Mem] implementation's set op (the [Mem] is a
         clocked machine with no pure set op, so it is supplied as a parameter). *)
     Definition write (s : t) (a : nat) (d : Pcfg.D) : t := Data.write s a d.
+    Definition decode (w : Pcfg.D) : option (PreparedAgent ctx.A ctx.P) := Data.decode w.
 
     (**************************************************************************)
     (** ** The clocked port (the write port driven, the read port idle) *)
@@ -3318,6 +3320,9 @@ Module Type MemoryBridge (clk : ClockCfg) (ctx : ComputeUnitContext)
     match D_eq in _ = X return X with eq_refl => d end.
   Parameter rd_of_wr_mem : forall (w : Wr.t) (a : nat),
     Rd.mem (rd_of_wr w) a = transport_wr (Wr.mem w a).
+  (** Decoding is preserved by the transport (65-S1b). *)
+  Parameter decode_transport : forall (d : proc_cfg.D),
+    Rd.decode (transport_wr d) = Wr.decode d.
 End MemoryBridge.
 
 (** [MakeController] packages the controller FSM over the six parts + the two

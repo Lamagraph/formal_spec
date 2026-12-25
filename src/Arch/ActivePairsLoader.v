@@ -121,7 +121,7 @@ Require Import ClockDomain.
 Require Import Util.
 Require Import Rtl.
 Require Import Ltl.
-Require Import Agent.
+Require Import LamaGraph.Arch.Agent.
 Require Import LamaGraph.Arch.ComputeUnitContext.
 
 Open Scope nat_scope.
@@ -527,6 +527,15 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
           out (iter step k (init (a1, a2) rs)) = Some (PFail ctx.A ctx.P) /\
           rd_state (iter step k (init (a1, a2) rs)) = rs'
       end.
+
+  (** **corr_prepare_done.** At any iterate whose [out] is a [PPair], the
+      pure core [prepare] produced exactly that pair and that [rd_state]
+      (done-iterate analogue of [corr_prepare]; consumer: 65-S1b). *)
+  Parameter corr_prepare_done : forall (a1 a2 : nat) (rs : rd.t) (k : nat)
+        (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+    out (iter step k (init (a1, a2) rs)) = Some (PPair ctx.A ctx.P pa1 pa2) ->
+    exists rs', prepare rs (a1, a2) = (rs', Some (pa1, pa2)) /\
+      rd_state (iter step k (init (a1, a2) rs)) = rs'.
 
   (**************************************************************************)
   (** ** The in-flight window (A10) *)

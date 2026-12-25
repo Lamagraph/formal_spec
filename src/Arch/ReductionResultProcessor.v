@@ -97,7 +97,7 @@ Require Import ClockDomain.
 Require Import Util.
 Require Import Rtl.
 Require Import Ltl.
-Require Import Agent.
+Require Import LamaGraph.Arch.Agent.
 Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.INet.Net.
 Require Import Allocator.
@@ -151,6 +151,8 @@ Module Type MemoryWriterSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   Parameter t : Type.
   Parameter mem : t -> nat -> cfg.D.
   Parameter write : t -> nat -> cfg.D -> t.
+  (** [decode w] is the decode function for writer words (65-S1b). *)
+  Parameter decode : cfg.D -> option (PreparedAgent ctx.A ctx.P).
 
   (**************************************************************************)
   (** ** The clocked port (the per-cycle trajectory) *)
@@ -443,6 +445,36 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
     apply wr0 st0 d = (wr', st', res)
     -> (res = AOom -> ap_alloc.region_full (fst st'))
        /\ (new_boundary_pairs d = nil -> res = AApplied).
+
+  (**************************************************************************)
+  (** ** Decode laws (65-S1b) *)
+
+  (** **apply_decode_nodes.** In the final state of [apply], every node
+      [d] writes decodes to its [pa] (final-state law; consumer: 65-S1b). *)
+  Parameter apply_decode_nodes : forall (wr0 : wr.t) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+    apply wr0 st0 d = (wr', st', res)
+    -> forall (a : nat) (pa : PreparedAgent ctx.A ctx.P),
+         In (a, pa) (ad_nodes d) -> wr.decode (wr.mem wr' a) = Some pa.
+
+  (** **apply_decode_rewire.** A rewire entry whose old endpoint decoded
+      before [apply] still decodes after, with the same label and with the
+      rewired aux target at port [snd old] (consumer: 65-S1b). *)
+  Parameter apply_decode_rewire : forall (wr0 : wr.t) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+    apply wr0 st0 d = (wr', st', res)
+    -> forall (old new : port_ref),
+         In (old, new) (ad_rewire d) ->
+         forall (pa1 : PreparedAgent ctx.A ctx.P),
+           wr.decode (wr.mem wr0 (fst old)) = Some pa1 ->
+           exists (pa2 : PreparedAgent ctx.A ctx.P) (pf : port_field ctx.P),
+             wr.decode (wr.mem wr' (fst old)) = Some pa2 /\
+             pa_label pa2 = pa_label pa1 /\
+             nth_error (pa_ports pa2) (snd old) = Some pf /\
+             aux_target pf = Some new.
+
+  (** **encode_empty.** The empty delta encodes to no writes (65-S1b). *)
+  Parameter encode_empty : encode (mkApplyDesc nil nil) = nil.
 
   (**************************************************************************)
   (** ** The machine — the *how* — Moore (DECIDE-P5) *)
