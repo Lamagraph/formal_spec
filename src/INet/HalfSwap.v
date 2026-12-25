@@ -91,22 +91,6 @@ Qed.
     exchange — which is what makes [splice_links a b r] and [splice_links b a r]
     permutations of each other. *)
 
-(** [half_swap] is an involution on the boundary range [0 .. 2*K-1]. *)
-Lemma half_swap_involution (K i : nat) (Hi : i < 2 * K) :
-  half_swap K (half_swap K i) = i.
-Proof.
-  unfold half_swap.
-  destruct (Nat.ltb i K) eqn:Hlt.
-  - (* i < K: half_swap K i = K + i; then (K + i) - K = i. *)
-    destruct (K + i <? K) eqn:Hb.
-    + exfalso. apply (Nat.ltb_lt (K + i) K) in Hb. lia.
-    + exact (Nat.add_simpl_l K i).
-  - (* i >= K: half_swap K i = i - K; then K + (i - K) = i. *)
-    destruct (i - K <? K) eqn:Hb.
-    + assert (Hle : K <= i). { exact (proj1 (Nat.ltb_ge i K) Hlt). } lia.
-    + exfalso. rewrite (Nat.ltb_ge (i - K) K) in Hb. lia.
-Qed.
-
 (** Reindexing a connection by the half-swap carries its [EpBound i] endpoint to
     [EpBound (half_swap K i)]: containment of [i] implies containment of
     [half_swap K i]. *)
@@ -815,27 +799,6 @@ Proof.
            cj' cj Hcj'n Hcjn (half_swap K i) Hseg1 Hseg2). }
   subst cj'.
   symmetry. exact Hcj'e.
-Qed.
-
-(** Being a wire (a [EpBound]/[EpBound] connection) is invariant under the
-    half-swap reindexing: [sigma] only changes boundary positions, never endpoint
-    kinds. *)
-Lemma wire_positions_none_sigma (A : Type) (K : nat) (c : connection A) :
-  wire_positions A c = None <-> wire_positions A (sigma_conn A K c) = None.
-Proof.
-  split.
-  - intro H.
-    destruct c as [e1 e2]; destruct e1; destruct e2.
-    + simpl in H. discriminate H.
-    + simpl. reflexivity.
-    + simpl. reflexivity.
-    + simpl. reflexivity.
-  - intro H.
-    destruct c as [e1 e2]; destruct e1; destruct e2.
-    + simpl in H. discriminate H.
-    + simpl. reflexivity.
-    + simpl. reflexivity.
-    + simpl. reflexivity.
 Qed.
 
 (** [wire_positions c = None] is the same as [c] not being a wire ([is_wire_conn]). *)

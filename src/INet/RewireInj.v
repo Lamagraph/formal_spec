@@ -22,7 +22,6 @@ Require Import Freshen.
 Require Import LamaGraph.INet.Agent.
 Require Import Boundary.
 Require Import Rewire.
-Require Import RawSplice.
 Require Import SpliceLookup.
 Require Import RewireValid.
 

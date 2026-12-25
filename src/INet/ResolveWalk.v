@@ -485,16 +485,6 @@ Proof.
     discriminate Hc'eq.
 Qed.
 
-(** Unpacking a non-base [t_chain]: the first step and the tail chain. *)
-Lemma t_chain_cons_decomp (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
-      (aa ab : nat) (b b1 : port_ref) (tl' : list port_ref) :
-  t_chain A Ar N a1 a2 r aa ab b (b :: b1 :: tl') ->
-  t_step A Ar N a1 a2 r aa ab b = Some b1 /\
-  t_chain A Ar N a1 a2 r aa ab b1 (b1 :: tl').
-Proof.
-  inversion 1. subst b1 tl'. split; assumption.
-Qed.
-
 (** A [t_chain] list is never empty (it always starts with its head port). *)
 Lemma t_chain_nonempty (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
       (aa ab : nat) (b : port_ref) (l : list port_ref) :
@@ -695,84 +685,6 @@ Proof.
       * inversion Hwp.
     + inversion Hwp.
   - inversion Hwp.
-Qed.
-
-(** A resolution walk that returns to its start through a wire partner is
-    impossible: peeling both ends of the walk preserves the wire-closure and
-    shortens it, descending to a self-partner or a self-far-endpoint. *)
-Lemma w_closed_impossible (A : Type) (Ar : A -> nat) (N : Net A) (Hwf : well_formed A Ar N)
-      (a1 a2 : nat) (Hneq : a1 <> a2) (r : Rule A)
-      (Hconn : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
-      (aa ab : nat) :
-  forall (l : list port_ref) (b : port_ref) (last : port_ref),
-    t_chain A Ar N a1 a2 r aa ab b l ->
-    t_last l = Some last ->
-    wire_partner_of A Ar a1 a2 r last = Some b ->
-    False.
-Proof.
-  set (P := fun (n : nat) => forall (l' : list port_ref) (b : port_ref) (last : port_ref),
-       length l' = n ->
-       t_chain A Ar N a1 a2 r aa ab b l' ->
-       t_last l' = Some last ->
-       wire_partner_of A Ar a1 a2 r last = Some b -> False).
-  intros l b last Hchain Hlast Hwp.
-  refine (well_founded_induction (Nat.lt_wf 0) P _ (length l) l b last eq_refl Hchain Hlast Hwp).
-  (* induction step *)
-  intros n Hn l' b' last' Hlen' Hchain' Hlast' Hwp'.
-  destruct l' as [| b0 rest].
-  - (* l' = nil: a t_chain is never empty *)
-    inversion Hchain'.
-  - (* l' = b0 :: rest *)
-    inversion Hchain' as [Hsub | b1 tl Hstep1 Htail1].
-    + (* tc_base: b0 :: rest = b' :: nil, so l' = [b'], last' = b' *)
-      subst b0 rest.
-      simpl in Hlast'. injection Hlast' as Hbb. subst last'.
-      apply (wire_partner_distinct A Ar a1 a2 r Hneq Hconn b' b' Hwp'). reflexivity.
-    + (* tc_cons: b0 :: rest = b' :: b1 :: tl *)
-      subst b0 rest.
-      destruct tl as [| b2 tl''].
-      * (* tl = nil: l' = [b', b1], last' = b1 *)
-        simpl in Hlast'. injection Hlast' as Hb1. subst last'.
-        destruct (t_step_Some_char A Ar N a1 a2 r aa ab b' b1 Hstep1) as [f [Hfe [Hibp Hwpf]]].
-        assert (Hf_eq : f = b').
-        { assert (Hsym : wire_partner_of A Ar a1 a2 r b1 = Some f).
-          { exact (wire_partner_sym A Ar a1 a2 r Hneq Hconn f b1 Hwpf). }
-          injection (eq_trans (eq_sym Hsym) Hwp') as Hfb. exact Hfb. }
-        subst f.
-        apply (t_far_distinct A Ar N Hwf b' b' Hfe). reflexivity.
-      * (* tl = b2 :: tl'': the main descent step. Peel the head b' and the
-         last element last': the walk from b1 to the penultimate port prev is
-         closed, because the step prev -> last' resolves through b' (both f2
-         and b' are last''s wire partner), so far(prev) = b' = far(f1), giving
-         prev = f1 and wp(prev) = wp(f1) = b1. *)
-        assert (Hrest_len : 1 < length (b1 :: b2 :: tl'')).
-        { simpl. lia. }
-        destruct (t_chain_peel_last A Ar N a1 a2 r aa ab b1 (b1 :: b2 :: tl'') Htail1 Hrest_len)
-          as [prev [last'' [l_mid [Hlast_rest [Hlast_mid [Hstep_prev [Hchain_mid Hdecomp]]]]]]].
-        assert (Hlast'' : last'' = last').
-        { rewrite (t_last_cons b' (b1 :: b2 :: tl'') (cons_ne_nil b1 (b2 :: tl''))) in Hlast'.
-          rewrite Hlast_rest in Hlast'.
-          injection Hlast' as Hll. exact Hll. }
-        subst last''.
-        destruct (t_step_Some_char A Ar N a1 a2 r aa ab b' b1 Hstep1) as [f1 [Hfe1 [Hib1 Hwpf1]]].
-        destruct (t_step_Some_char A Ar N a1 a2 r aa ab prev last' Hstep_prev) as [f2 [Hfe2 [Hib2 Hwpf2]]].
-        assert (Hwpb : wire_partner_of A Ar a1 a2 r b' = Some last').
-        { exact (wire_partner_sym A Ar a1 a2 r Hneq Hconn last' b' Hwp'). }
-        assert (Hf2 : f2 = b').
-        { apply (wire_partner_inj A Ar a1 a2 r Hneq Hconn last' f2 b' Hwpf2 Hwpb). }
-        subst f2.
-        assert (Hfar_f1 : far_endpoint A N f1 = Some b').
-        { exact (far_endpoint_sym A Ar N Hwf b' f1 Hfe1). }
-        assert (Hprev : prev = f1).
-        { apply (far_endpoint_same_far_eq A Ar N Hwf prev f1 b').
-          exact Hfe2. exact Hfar_f1. }
-        subst prev.
-        assert (Hbound : 0 <= length l_mid < n).
-        { rewrite Hdecomp in Hlen'.
-          simpl in Hlen'.
-          rewrite (length_app l_mid (last' :: nil)) in Hlen'.
-          simpl in Hlen'. lia. }
-        apply (Hn (length l_mid) Hbound l_mid b1 f1 eq_refl Hchain_mid Hlast_mid Hwpf1).
 Qed.
 
 
@@ -1365,21 +1277,6 @@ Proof.
         exact Hflast.
 Qed.
 
-(** If f lies in a t_chain l from b, g = t_step f, and g is NOT in l, then f
-   is the last element of l. *)
-Lemma t_chain_last_of_not_in (A : Type) (Ar : A -> nat) (N : Net A)
-      (a1 a2 : nat) (r : Rule A) (aa ab : nat) (b : port_ref) (l : list port_ref)
-      (Hchain : t_chain A Ar N a1 a2 r aa ab b l)
-      (f g : port_ref) (Hf : In f l) (Hstep : t_step A Ar N a1 a2 r aa ab f = Some g)
-      (Hng : ~ In g l) :
-  t_last l = Some f.
-Proof.
-  pose proof (t_chain_step_in_or_last A Ar N a1 a2 r aa ab b l Hchain f g Hf Hstep) as Hdisj.
-  destruct Hdisj as [Hgin|Hflast].
-  - exfalso. apply Hng. exact Hgin.
-  - exact Hflast.
-Qed.
-
 (** If x is in a t_chain from b and t_step x = Some y, then there is a t_chain
    from b containing y. (We can "extend through" x to reach y.) *)
 Lemma t_chain_extend_through (A : Type) (Ar : A -> nat) (N : Net A)
@@ -1803,76 +1700,6 @@ Proof.
   { inversion H. }
 Qed.
 
-(** Mirror argument: if wire-boundary ports [bx] and [cy] (positions of two
-   wire connections) both resolve to the same external endpoint [pr], then
-   their wire partners [bxp] and [cyp] also resolve to the same endpoint.
-   The t_step walk from [bx] through [cy] mirrors to the t_step walk from
-   [cyp] through [bxp]. *)
-Lemma mirror_other_ends_equal (A : Type) (Ar : A -> nat) (N : Net A)
-      (a1 a2 : nat) (r : Rule A) (n : nat)
-      (Hneq : a1 <> a2)
-      (Hwf : well_formed A Ar N)
-      (Hconn : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
-      (bx bxp cy cyp : port_ref) (pr qxp qyp : port_ref)
-      (Hwpb : wire_partner_of A Ar a1 a2 r bx = Some bxp)
-      (Hwpc : wire_partner_of A Ar a1 a2 r cy = Some cyp)
-      (Hwbx : is_wire_bound_pos A Ar a1 a2 r bx = true)
-      (Hwcy : is_wire_bound_pos A Ar a1 a2 r cy = true)
-      (Hresx : resolve_wire_endpoint A Ar N a1 a2 r n bx = Some pr)
-      (Hresc : resolve_wire_endpoint A Ar N a1 a2 r n cy = Some pr)
-      (Hresxp : resolve_wire_endpoint A Ar N a1 a2 r n bxp = Some qxp)
-      (Hresyp : resolve_wire_endpoint A Ar N a1 a2 r n cyp = Some qyp) :
-  qxp = qyp.
-Proof.
-  set (aa := Ar (fst (ru_lhs r))).
-  set (ab := Ar (snd (ru_lhs r))).
-  destruct (resolve_gives_t_chain A Ar N a1 a2 r n bx pr Hresx)
-    as [tl1 [bterm1 [Hc1 [Hlast1 [Hfe1 Hnb1]]]]].
-  destruct (resolve_gives_t_chain A Ar N a1 a2 r n cy pr Hresc)
-    as [tl2 [bterm2 [Hc2 [Hlast2 [Hfe2 Hnb2]]]]].
-  assert (Hterm : bterm1 = bterm2).
-  { apply (far_endpoint_same_far_eq A Ar N Hwf bterm1 bterm2 pr Hfe1 Hfe2). }
-  subst bterm2.
-  destruct (t_chain_common_terminal A Ar N a1 a2 r aa ab Hneq Hwf Hconn
-           bx cy (bx :: tl1) (cy :: tl2) Hc1 Hc2 bterm1 Hlast1 Hlast2)
-    as [Hfwd|Hrev].
-  - (* cy lies on a t_chain from bx *)
-    destruct Hfwd as [l [Hcl Hcyin]].
-    assert (Hwb_all : forall x, In x l -> is_wire_bound_pos A Ar a1 a2 r x = true).
-    { apply (t_chain_elems_wire_bound A Ar N a1 a2 r aa ab Hneq Hconn bx l Hcl Hwbx). }
-    assert (Hbound : forall x, In x l -> is_bound_port aa ab a1 a2 x = true).
-    { intros x Hx. apply (wire_bound_implies_bound A Ar a1 a2 r x).
-      apply Hwb_all. exact Hx. }
-    assert (Hwire : forall x, In x l -> wire_partner_of A Ar a1 a2 r x <> None).
-    { intros x Hx. apply (wire_bound_pos_has_partner A Ar a1 a2 r x).
-      apply Hwb_all. exact Hx. }
-    destruct (t_step_mirror_reach A Ar N a1 a2 r aa ab Hneq Hwf Hconn
-               bx cy l Hcl Hcyin Hbound Hwire)
-      as [pu [pv [l' [Hwpu [Hwpv [Hcl' Hpuin]]]]]].
-    rewrite Hwpb in Hwpu. injection Hwpu as Hbpu. subst pu.
-    rewrite Hwpc in Hwpv. injection Hwpv as Hcvp. subst pv.
-    symmetry.
-    apply (t_chain_same_resolve A Ar N a1 a2 r n cyp bxp l' qyp qxp
-           Hcl' Hpuin Hresyp Hresxp).
-  - (* bx lies on a t_chain from cy *)
-    destruct Hrev as [l [Hcl Hbxin]].
-    assert (Hwb_all : forall x, In x l -> is_wire_bound_pos A Ar a1 a2 r x = true).
-    { apply (t_chain_elems_wire_bound A Ar N a1 a2 r aa ab Hneq Hconn cy l Hcl Hwcy). }
-    assert (Hbound : forall x, In x l -> is_bound_port aa ab a1 a2 x = true).
-    { intros x Hx. apply (wire_bound_implies_bound A Ar a1 a2 r x).
-      apply Hwb_all. exact Hx. }
-    assert (Hwire : forall x, In x l -> wire_partner_of A Ar a1 a2 r x <> None).
-    { intros x Hx. apply (wire_bound_pos_has_partner A Ar a1 a2 r x).
-      apply Hwb_all. exact Hx. }
-    destruct (t_step_mirror_reach A Ar N a1 a2 r aa ab Hneq Hwf Hconn
-               cy bx l Hcl Hbxin Hbound Hwire)
-      as [pu [pv [l' [Hwpu [Hwpv [Hcl' Hpuin]]]]]].
-    rewrite Hwpc in Hwpu. injection Hwpu as Hcpu. subst pu.
-    rewrite Hwpb in Hwpv. injection Hwpv as Hcbv. subst pv.
-    apply (t_chain_same_resolve A Ar N a1 a2 r n bxp cyp l' qxp qyp
-           Hcl' Hpuin Hresxp Hresyp).
-Qed.
-
 (** Monotonicity of the resolution walk in the step budget: if [bp] resolves
     to [qp] within [n] steps, then it also resolves to [qp] within [S n]
     steps. (Granting an extra step cannot lose a resolution.) *)
@@ -1921,73 +1748,6 @@ Proof.
           { simpl. simpl in Hres. exact Hres. } }
       * { simpl. simpl in Hres. exact Hres. }
     + simpl in Hres. discriminate Hres.
-Qed.
-
-(** Every boundary port on the [t_chain] from [y] resolves to the same
-    endpoint as [y]: the chain follows the resolution walk, so a port reached
-    after [m] chain steps needs at most [n - m] further steps to reach the
-    same terminal that [y] reaches in [n] steps. *)
-Lemma t_chain_on_resolves (A : Type) (Ar : A -> nat) (N : Net A)
-      (a1 a2 : nat) (r : Rule A) (n : nat)
-      (y x q : port_ref) (l : list port_ref)
-      (Hchain : t_chain A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) y l)
-      (Hvin : In x l)
-      (Hres : resolve_wire_endpoint A Ar N a1 a2 r n y = Some q) :
-  resolve_wire_endpoint A Ar N a1 a2 r n x = Some q.
-Proof.
-  generalize dependent Hres.
-  generalize dependent Hvin.
-  generalize dependent Hchain.
-  generalize dependent l.
-  generalize dependent y.
-  induction n as [|k IHn]; intros y l Hchain Hvin Hres.
-  - (* n = 0: resolve 0 y = None *)
-    unfold resolve_wire_endpoint in Hres. simpl in Hres. discriminate Hres.
-  - (* n = S k: one resolution step from y, then the chain continues *)
-    unfold resolve_wire_endpoint in Hres. simpl in Hres.
-    assert (HresS : resolve_wire_endpoint A Ar N a1 a2 r (S k) y = Some q).
-    { exact Hres. }
-    unfold resolve_wire_endpoint. simpl.
-    destruct (far_endpoint A N y) as [f|] eqn:Hfe.
-    + destruct (is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 f) eqn:Hib.
-      * { (* f bound: the walk follows the wire partner *)
-          destruct (wire_partner_of A Ar a1 a2 r f) as [f'|] eqn:Hwp.
-          { (* Some f': the walk continues at f' *)
-            simpl in Hres.
-            (* Hres : resolve k f' = Some q *)
-            assert (Hstep : t_step A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) y = Some f').
-            { unfold t_step. rewrite Hfe. simpl. rewrite Hib, Hwp. reflexivity. }
-            destruct Hchain.
-            { (* tc_base: l = y :: nil *)
-              destruct Hvin as [Hxy|Hnil].
-              { subst x. exact HresS. }
-              { exfalso. inversion Hnil. } }
-            { (* tc_cons: l = y :: b' :: tl, H : t_step y = Some b',
-                 Hchain : t_chain b' (b' :: tl) *)
-              rewrite Hstep in H.
-              injection H as Hbf.
-              subst b'.
-              destruct Hvin as [Hxy|Hvtl].
-              { subst x. exact HresS. }
-              { assert (Hresx : resolve_wire_endpoint A Ar N a1 a2 r k x = Some q).
-                { apply (IHn f' (f' :: tl) Hchain Hvtl Hres). }
-                apply (resolve_step_mono A Ar N a1 a2 r k x q Hresx). } } }
-          { (* None: resolve (S k) y = None *)
-            simpl in Hres. discriminate Hres. } }
-      * { (* f unbound: y is a terminal, resolve (S k) y = Some f *)
-          simpl in Hres.
-          change (Some f = Some q) in Hres.
-          injection Hres as Hfq. subst q.
-          assert (Hstep : t_step A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) y = None).
-          { unfold t_step. rewrite Hfe. simpl. rewrite Hib. reflexivity. }
-          assert (Hl : l = y :: nil).
-          { apply (t_chain_stop A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) y l Hchain). exact Hstep. }
-          subst l.
-          destruct Hvin as [Hxy|Hnil].
-          { subst x. exact HresS. }
-          { exfalso. inversion Hnil. } }
-    + { (* far_endpoint y = None: resolve (S k) y = None *)
-        simpl in Hres. discriminate Hres. }
 Qed.
 
 (** Every boundary port on the [t_chain] from [y] resolves to the same
@@ -2705,54 +2465,6 @@ Proof.
   pose proof (t_nodup_range_len (aa' + ab') (map (pos_of aa' ab' a1 a2) l) Hmapnodup Hmaprange) as Hlen.
   rewrite (List.length_map (pos_of aa' ab' a1 a2) l) in Hlen.
   exact Hlen.
-Qed.
-
-(** A terminating t_chain from [b] of length at most [n] whose terminal [t]
-    has unbound far endpoint [q] resolves to [q] within fuel [n]: the walk
-    makes [length l - 1] jumps and one final check, totalling [length l] fuel
-    units, which is at most [n]. *)
-Lemma t_chain_terminating_resolves (A : Type) (Ar : A -> nat) (N : Net A)
-      (a1 a2 : nat) (r : Rule A) (n : nat)
-      (b t : port_ref) (l : list port_ref) (q : port_ref)
-      (Hc : t_chain A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) b l)
-      (Hlast : t_last l = Some t)
-      (Hstep : t_step A Ar N a1 a2 r (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) t = None)
-      (Hfe : far_endpoint A N t = Some q)
-      (Hnb : is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 q = false)
-      (Hlen : length l <= n) :
-  resolve_wire_endpoint A Ar N a1 a2 r n b = Some q.
-Proof.
-  generalize dependent Hlast.
-  generalize dependent Hlen.
-  generalize dependent n.
-  induction Hc as [|b1 l1 Hs Hc1 IH1]; intros n Hlen Hlast.
-  - (* l = b :: nil; t = b; need n >= 1 *)
-    assert (Hn : n <> 0). { intro Hn0. subst n. simpl in Hlen. lia. }
-    destruct n as [|n0].
-    { exfalso. apply Hn. reflexivity. }
-    simpl.
-    assert (Htb : t = b).
-    { unfold t_last in Hlast. simpl in Hlast.
-      destruct t as [ta tp]. destruct b as [ba bp].
-      inversion Hlast. subst ta tp. reflexivity. }
-    subst t.
-    rewrite Hfe. simpl. rewrite Hnb. simpl. reflexivity.
-  - (* l = b1 :: l1 :: Hs; IH is IHIH1 (auto-named) *)
-    assert (Hlast' : t_last (l1 :: Hs) = Some t).
-    { rewrite (t_last_cons b1 (l1 :: Hs) (cons_ne_nil l1 Hs)) in Hlast. exact Hlast. }
-    assert (HnS : exists n0, n = S n0 /\ length (l1 :: Hs) <= n0).
-    { destruct n as [|n0].
-      { exfalso. simpl in Hlen. lia. }
-      { exists n0. split. { reflexivity. } { simpl. simpl in Hlen. lia. } } }
-    destruct HnS as [n0 [Hn Hlen']]. subst n.
-    simpl.
-    pose proof (t_step_Some_char A Ar N a1 a2 r
-               (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) b1 l1 Hc1) as Hchar.
-    destruct Hchar as [e [Hfeb [Hib Hwp]]].
-    rewrite Hfeb. simpl.
-    rewrite Hib. simpl.
-    rewrite Hwp. simpl.
-    exact (IHIH1 n0 Hlen' Hlast').
 Qed.
 
 Lemma t_chain_terminating_resolves_ho (A : Type) (Ar : A -> nat) (N : Net A)
