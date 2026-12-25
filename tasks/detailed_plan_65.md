@@ -850,6 +850,8 @@ law justifies each arm.
 
 ### 65-S2: Switch `rep_inv := rep_inv_phase`; re-prove `inv_preservation`
 
+> **Done (`76af497`).**
+
 **Code:** `src/Arch/Core.v` — both copies:
 `Definition rep_inv (s : t) (N : Net ctx.A) : Prop := rep_inv_phase s N.`
 `src/Arch/InfraBridge.v` — `inv_preservation` by 9-way dispatch on
@@ -867,6 +869,8 @@ law justifies each arm.
 is the alias.
 
 ### 65-S3: Completed-reduction pipeline lemma + terminal facts
+
+> **Done (`b0976fc`).**
 
 **Code:** `src/Arch/CUGlobal.v` (or a new `CURepInv.v` if
 soundness-specific):
@@ -890,6 +894,8 @@ return + forward-only controller) and the terminal-facts chain
 (which part law gives which conjunct).
 
 ### 65-S4: `one_step_soundness` assembly
+
+> **Done (`c8dae63`; Sig Idle-premise alignment deferred to S5).**
 
 **Code:** `src/Arch/MakeComputeUnit.v` (inside the functor, next to
 `unit_progress`) — `Lemma one_step_soundness` with the
