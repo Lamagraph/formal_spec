@@ -60,10 +60,6 @@ Module MakeAlloc
      simpl;
      repeat split.
 
-   Tactic Notation "cr_split" :=
-     unfold Inf.Core.completed_reduction;
-     split.
-
   Lemma alloc2_exit_alloc_eq_traj (s : Inf.t) (ast0 : Inf.Ctrl.PA.state) (n1 : nat) :
     Inf.Ctrl.cu_ctl s = CtlAlloc ->
     Inf.Ctrl.cu_proto s = Inf.Ctrl.PLAlloc ast0 ->
@@ -1512,19 +1508,21 @@ Module MakeAlloc
     pose proof (R.reduce_suffix_tight (iter Inf.step n1 s) Hwc1 Hctl1) as Hsuf.
     destruct Hsuf as [n2 [Hn2 Hcomp]].
     rewrite Hred1 in Hn2. rewrite Hproc1 in Hn2.
-    exists (n1 + n2).
-    split.
+    assert (Hiter : iter Inf.step (n1 + n2) s = iter Inf.step n2 (iter Inf.step n1 s)).
+    { rewrite (iter_add _ Inf.step n1 n2 s). reflexivity. }
+    assert (Hn1pos : 0 < n1).
+    { destruct n1 as [| n1'].
+      - cbn in Hctl1. rewrite Hctl in Hctl1. discriminate Hctl1.
+      - lia. }
+    assert (Hnonidle : Inf.Ctrl.cu_ctl s <> CtlIdle).
+    { intro Heq. rewrite Hctl in Heq. discriminate Heq. }
+    assert (HIdle : Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2) s) = CtlIdle).
+    { rewrite Hiter.
+      exact (H.completed_reduction_idle (iter Inf.step n1 s) (iter Inf.step n2 (iter Inf.step n1 s)) Hcomp). }
+    destruct (H.first_idle_completed s (n1 + n2) Hnonidle ltac:(lia) HIdle) as [m [Hmle Hmcomp]].
+    exists m. split.
     - lia.
-    - assert (Hiter : iter Inf.step (n1 + n2) s = iter Inf.step n2 (iter Inf.step n1 s)).
-      { rewrite (iter_add _ Inf.step n1 n2 s). reflexivity. }
-      cr_split.
-      + rewrite Hiter. unfold Inf.Core.completed_reduction in Hcomp. exact (proj1 Hcomp).
-      + intro Heq. rewrite Hiter in Heq.
-        unfold Inf.Core.completed_reduction in Hcomp.
-        assert (Hctl_end : Inf.Ctrl.cu_ctl (iter Inf.step n2 (iter Inf.step n1 s)) = CtlIdle)
-          by exact (proj1 Hcomp).
-        rewrite <- Heq in Hctl_end.
-        rewrite Hctl in Hctl_end. discriminate Hctl_end.
+    - exact Hmcomp.
   Qed.
 
   Lemma alloc_completed_from_loop (s : Inf.t) (i : nat) (prefix rem : list nat)

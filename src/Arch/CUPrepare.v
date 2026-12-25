@@ -57,10 +57,6 @@ Module MakePrepare
      simpl;
      repeat split.
 
-   Tactic Notation "cr_split" :=
-     unfold Inf.Core.completed_reduction;
-     split.
-
   Lemma prepare_red_proc_stor_alloc_invariant_lt (s : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlPrepare ->
     (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlPrepare) ->
@@ -262,26 +258,20 @@ Module MakePrepare
     rewrite Halloc_s1 in Hworst.
     pose proof (Inf.pf_cycle_bound_alloc_chain_eq (Inf.Ctrl.cu_alloc s)
                   (Inf.Ctrl.alloc_sizes (iter Inf.step n s))) as Hpfeq.
-    exists (n + n2).
-    split.
+    assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
+    {
+      rewrite (iter_add _ Inf.step n n2 s).
+      change (iter Inf.step n s) with s1.
+      reflexivity. }
+    assert (Hnonidle : Inf.Ctrl.cu_ctl s <> CtlIdle).
+    { intro Heq. rewrite Hctl in Heq. discriminate Heq. }
+    assert (HIdle : Inf.Ctrl.cu_ctl (iter Inf.step (n + n2) s) = CtlIdle).
+    { rewrite Hiter.
+      exact (H.completed_reduction_idle s1 (iter Inf.step n2 s1) Hcomp). }
+    destruct (H.first_idle_completed s (n + n2) Hnonidle ltac:(lia) HIdle) as [m [Hmle Hmcomp]].
+    exists m. split.
     - lia.
-    - assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
-      {
-        rewrite (iter_add _ Inf.step n n2 s).
-        change (iter Inf.step n s) with s1.
-        reflexivity. }
-      cr_split.
-      + rewrite Hiter.
-        unfold Inf.Core.completed_reduction in Hcomp.
-        exact (proj1 Hcomp).
-      + intro Heq.
-        rewrite Hiter in Heq.
-        unfold Inf.Core.completed_reduction in Hcomp.
-        assert (Hctl_end : Inf.Ctrl.cu_ctl (iter Inf.step n2 s1) = CtlIdle).
-        { exact (proj1 Hcomp). }
-        rewrite <- Heq in Hctl_end.
-        rewrite Hctl in Hctl_end.
-        discriminate Hctl_end.
+    - exact Hmcomp.
   Qed.
 
   Lemma unit_progress_CtlPrepare (s : Inf.t) :

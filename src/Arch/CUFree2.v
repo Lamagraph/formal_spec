@@ -58,9 +58,6 @@ Module MakeFree2
      simpl;
      repeat split.
 
-   Tactic Notation "cr_split" :=
-     unfold Inf.Core.completed_reduction;
-     split.
 
   Lemma unit_progress_CtlFree2 (s : Inf.t) :
     Inf.Core.well_configured s ->
@@ -92,10 +89,15 @@ Module MakeFree2
     assert (Hsave : Inf.Ctrl.cu_ctl (Inf.step s1) = CtlIdle).
     { exact (Inf.save_progress s1 Hctl_s1). }
     (* n = n1 + 1. *)
-    exists (n1 + 1).
-    split.
-    - (* n1 + 1 <= Inf.Core.global_cycle_bound s. *)
-      unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
+    assert (Hiter : iter Inf.step (n1 + 1) s = Inf.step (iter Inf.step n1 s)).
+    { assert (Hadd : n1 + 1 = S n1).
+      { lia. }
+      rewrite Hadd.
+      rewrite (iter_S _ Inf.step n1 s).
+      rewrite (iter_comm _ Inf.step n1 s).
+      reflexivity. }
+    assert (Hbound : n1 + 1 <= Inf.Core.global_cycle_bound s).
+    { unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
       cbn.
       set (A0 := Inf.Ctrl.cu_alloc s).
       (* Shrink the goal: bind each CB term to a short name so the
@@ -127,32 +129,14 @@ Module MakeFree2
           all CB terms and X are nat (>= 0) and 4 <= 19. *)
       apply Nat.le_trans with (X + 4).
       exact Hn1b.
-      lia.
-    - (* Inf.Core.completed_reduction s (iter step (n1 + 1) s). *)
-      unfold Inf.Core.completed_reduction.
-      (* iter step (n1 + 1) s = step (iter step n1 s) = step s1.
-          (Cannot [revert s]: s is used in Hwc. Use iter_S + iter_comm.) *)
-      assert (Hiter : iter Inf.step (n1 + 1) s = Inf.step (iter Inf.step n1 s)).
-      { assert (Hadd : n1 + 1 = S n1).
-        { lia. }
-        rewrite Hadd.
-        rewrite (iter_S _ Inf.step n1 s).
-        rewrite (iter_comm _ Inf.step n1 s).
-        reflexivity. }
-      split.
-      + (* cu_ctl (iter step (n1 + 1) s) = CtlIdle. *)
-        rewrite Hiter.
-        exact Hsave.
-      + (* s <> iter step (n1 + 1) s. *)
-        intro Heq.
-        assert (Hctl_eq : Inf.Ctrl.cu_ctl s = Inf.Ctrl.cu_ctl (iter Inf.step (n1 + 1) s)).
-        { f_equal. exact Heq. }
-        rewrite Hctl in Hctl_eq.
-        rewrite Hiter in Hctl_eq.
-        (* Bridge the [set] variable: step (iter step n1 s) = step s1. *)
-        change (Inf.step (iter Inf.step n1 s)) with (Inf.step s1) in Hctl_eq.
-        rewrite Hsave in Hctl_eq.
-        discriminate Hctl_eq.
+      lia. }
+    assert (Hendpoint : Inf.Ctrl.cu_ctl (iter Inf.step (n1 + 1) s) = CtlIdle).
+    { rewrite Hiter.
+      exact Hsave. }
+    assert (Hnonidle : Inf.Ctrl.cu_ctl s <> CtlIdle).
+    { rewrite Hctl. discriminate. }
+    destruct (H.first_idle_completed s (n1 + 1) Hnonidle ltac:(lia) Hendpoint) as [n [Hnle Hcomp]].
+    exists n. split; [lia | exact Hcomp].
   Qed.
 
 End MakeFree2.

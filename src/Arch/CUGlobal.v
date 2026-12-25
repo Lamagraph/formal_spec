@@ -114,13 +114,6 @@ Module MakeCUGlobal
     simpl;
     repeat split.
 
-  (* [cr_split] : unfold [completed_reduction] and split the resulting
-      two-conjunct goal ([cu_ctl s' = CtlIdle] /\ [s <> s']). Mirrors the
-      local notation in the [CU*] modules (dedup, #92 S7). *)
-  Tactic Notation "cr_split" :=
-    unfold Inf.Core.completed_reduction;
-    split.
-
   (**************************************************************************)
   (** ** The composite trace *)
 
@@ -1014,39 +1007,61 @@ Module MakeCUGlobal
         with (Inf.Ctrl.PF.Rp.cycle_bound
                 (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0))).
       lia. }
-    exists j9.
+    (* Truncate the chain's terminal [CtlIdle] at [j9] to its first
+       return from [sig_state s 1], then prepend the [CtlIdle -> CtlGet]
+       step. *)
+    assert (Hctl_get : Inf.Ctrl.cu_ctl (sig_state s 1) = CtlGet).
+    { unfold at_Get in HatGet. destruct HatGet as [_ [Hctl1 _]]. exact Hctl1. }
+    assert (Hterm_eq : iter Inf.step (j9 - 1) (sig_state s 1) = sig_state s j9).
+    { assert (Hadd : 1 + (j9 - 1) = j9). { lia. }
+      rewrite <- Hadd.
+      unfold sig_state.
+      unfold Ltl.trace_of_step.
+      assert (Hadd2 : 1 + (j9 - 1) - 1 = j9 - 1). { lia. }
+      rewrite Hadd2.
+      rewrite <- (iter_add _ Inf.step 1 (j9 - 1) s).
+      f_equal. }
+    assert (Hidle_term : Inf.Ctrl.cu_ctl (iter Inf.step (j9 - 1) (sig_state s 1)) = CtlIdle).
+    { rewrite Hterm_eq. unfold at_Idle in HatIdle. exact HatIdle. }
+    assert (Hj9_gt1 : 1 < j9).
+    { destruct (Nat.eq_dec j9 1) as [Hj9_1 | Hne].
+      - subst j9. cbn in Hidle_term.
+        change (Inf.step s) with (sig_state s 1) in Hidle_term.
+        rewrite Hctl_get in Hidle_term. discriminate Hidle_term.
+      - lia. }
+    assert (Hnonidle1 : Inf.Ctrl.cu_ctl (sig_state s 1) <> CtlIdle).
+    { intro Hbad. rewrite Hctl_get in Hbad. discriminate Hbad. }
+    assert (Hpos : 0 < j9 - 1). { lia. }
+    pose proof (H.first_idle_completed (sig_state s 1) (j9 - 1) Hnonidle1 Hpos Hidle_term) as [n [Hn_le Hcomp_n]].
+    assert (Hidle_n : Inf.Ctrl.cu_ctl (iter Inf.step n (sig_state s 1)) = CtlIdle).
+    { exact (H.completed_reduction_idle _ _ Hcomp_n). }
+    pose proof (terminal_loader_populated (sig_state s 1) n Hctl_get Hidle_n) as Hpop.
+    assert (Hiter_n : iter Inf.step (1 + n) s = iter Inf.step n (sig_state s 1)).
+    { rewrite (sig_state_iter s 1).
+      rewrite (iter_add _ Inf.step 1 n s). reflexivity. }
+    assert (Hstep_nonidle : Inf.Ctrl.cu_ctl (Inf.step s) <> CtlIdle).
+    { change (Inf.step s) with (iter Inf.step 1 s).
+      rewrite <- (sig_state_iter s 1). exact Hnonidle1. }
+    assert (Hloadout : Loader.out (Inf.Ctrl.cu_load s) = None).
+    { unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
+      destruct Hwc as [_ [Hloadout _]]. exact Hloadout. }
+    (* s <> iter step (1+n) s: the loader distinguishes the two [CtlIdle]
+       endpoints (out = None at the entry, populated at the terminal). *)
+    assert (Hneq : s <> iter Inf.step (1 + n) s).
+    { intro Heq.
+      assert (Hout_term : Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + n) s)) <> None).
+      { rewrite Hiter_n. exact Hpop. }
+      assert (Hload_eq : Inf.Ctrl.cu_load s = Inf.Ctrl.cu_load (iter Inf.step (1 + n) s)).
+      { rewrite <- Heq. reflexivity. }
+      assert (Hout_same : Loader.out (Inf.Ctrl.cu_load s) = Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + n) s))).
+      { rewrite Hload_eq. reflexivity. }
+      rewrite Hloadout in Hout_same.
+      exact (Hout_term (eq_sym Hout_same)). }
+    exists (1 + n).
     split.
-    - split. lia. lia.
-    - unfold Inf.Core.completed_reduction.
-      split.
-      + exact HatIdle.
-      + intro Heq.
-        assert (Hwc0 : Inf.Core.well_configured s). { exact Hwc. }
-        unfold Inf.Core.well_configured in Hwc0.
-        rewrite Hctl in Hwc0.
-        cbn in Hwc0.
-        destruct Hwc0 as [_ [Hloadout _]].
-        assert (Hctl_get : Inf.Ctrl.cu_ctl (sig_state s 1) = CtlGet).
-        { unfold at_Get in HatGet. destruct HatGet as [_ [Hctl1 _]]. exact Hctl1. }
-        assert (Hterm_eq : iter Inf.step (j9 - 1) (sig_state s 1) = sig_state s j9).
-        { assert (Hadd : 1 + (j9 - 1) = j9). { lia. }
-          rewrite <- Hadd.
-          unfold sig_state.
-          unfold Ltl.trace_of_step.
-          assert (Hadd2 : 1 + (j9 - 1) - 1 = j9 - 1). { lia. }
-          rewrite Hadd2.
-          rewrite <- (iter_add _ Inf.step 1 (j9 - 1) s).
-          f_equal. }
-        assert (Hidle_term : Inf.Ctrl.cu_ctl (iter Inf.step (j9 - 1) (sig_state s 1)) = CtlIdle).
-        { rewrite Hterm_eq. exact HatIdle. }
-        pose proof (terminal_loader_populated (sig_state s 1) (j9 - 1) Hctl_get Hidle_term) as Hpop.
-        rewrite Hterm_eq in Hpop.
-        assert (Hload_eq : Inf.Ctrl.cu_load s = Inf.Ctrl.cu_load (sig_state s j9)).
-        { rewrite <- Heq. reflexivity. }
-        assert (Hout_same : Loader.out (Inf.Ctrl.cu_load s) = Loader.out (Inf.Ctrl.cu_load (sig_state s j9))).
-        { rewrite Hload_eq. reflexivity. }
-        rewrite Hloadout in Hout_same.
-        exact (Hpop (eq_sym Hout_same)).
+    - split; lia.
+    - rewrite (sig_state_iter s (1 + n)).
+      exact (H.completed_reduction_cons s n Hstep_nonidle Hcomp_n Hneq).
   Qed.
 
 End MakeCUGlobal.

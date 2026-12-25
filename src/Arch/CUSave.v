@@ -57,9 +57,6 @@ Module MakeSave
      simpl;
      repeat split.
 
-   Tactic Notation "cr_split" :=
-     unfold Inf.Core.completed_reduction;
-     split.
 
 
   Lemma unit_progress_CtlSave (s : Inf.t) :
@@ -69,24 +66,16 @@ Module MakeSave
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
     intros Hwc Hctl.
-    exists 1.
-    split.
-    - (* 1 <= Inf.Core.global_cycle_bound s (the bound is >= 19). *)
-      unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
-      lia.
-    - (* Inf.Core.completed_reduction s (iter step 1 s). *)
-      cr_split.
-      + (* cu_ctl (iter step 1 s) = CtlIdle. *)
-        cbn.
-        exact (Inf.save_progress s Hctl).
-      + (* s <> iter step 1 s. *)
-        intro Heq.
-        cbn in Heq.
-        assert (Hctl_s : Inf.Ctrl.cu_ctl s = Inf.Ctrl.cu_ctl (Inf.step s)).
-        { f_equal. exact Heq. }
-        rewrite Hctl in Hctl_s.
-        rewrite (Inf.save_progress s Hctl) in Hctl_s.
-        discriminate Hctl_s.
+    assert (Hbound1 : 1 <= Inf.Core.global_cycle_bound s).
+    { unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
+      lia. }
+    assert (Hendpoint : Inf.Ctrl.cu_ctl (iter Inf.step 1 s) = CtlIdle).
+    { cbn.
+      exact (Inf.save_progress s Hctl). }
+    assert (Hnonidle : Inf.Ctrl.cu_ctl s <> CtlIdle).
+    { rewrite Hctl. discriminate. }
+    destruct (H.first_idle_completed s 1 Hnonidle ltac:(lia) Hendpoint) as [n [Hnle Hcomp]].
+    exists n. split; [lia | exact Hcomp].
   Qed.
 
 End MakeSave.

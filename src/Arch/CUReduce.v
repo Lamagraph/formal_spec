@@ -56,10 +56,6 @@ Module MakeReduce
      simpl;
      repeat split.
 
-   Tactic Notation "cr_split" :=
-     unfold Inf.Core.completed_reduction;
-     split.
-
   Lemma reduce_progress_stay (s : Inf.t) :
     Inf.Core.well_configured s ->
     Inf.Ctrl.cu_ctl s = CtlReduce ->
@@ -433,10 +429,34 @@ Module MakeReduce
     { exact Hctl4. }
     assert (Hsave : Inf.Ctrl.cu_ctl (Inf.step s4) = CtlIdle).
     { exact (Inf.save_progress s4 Hctl_s4). }
-    (* n = n1 + n2 + n3 + n4 + 1. *)
-    exists (n1 + n2 + n3 + n4 + 1).
+    (* First idle at or before n1 + n2 + n3 + n4 + 1 is a completed reduction. *)
+    assert (Hidle_total : Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2 + n3 + n4 + 1) s) = CtlIdle).
+    { assert (Hiter : iter Inf.step (n1 + n2 + n3 + n4 + 1) s = Inf.step (iter Inf.step (n1 + n2 + n3 + n4) s)).
+      { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
+        { lia. }
+        rewrite Hadd.
+        rewrite (iter_S _ Inf.step (n1 + n2 + n3 + n4) s).
+        rewrite (iter_comm _ Inf.step (n1 + n2 + n3 + n4) s).
+        reflexivity. }
+      assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
+      {
+        rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
+        rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
+        rewrite (iter_add _ Inf.step n1 n2 s).
+        change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
+        change (iter Inf.step n4 s3) with s4.
+        reflexivity. }
+      rewrite Hiter, Hiter2.
+      exact Hsave. }
+    destruct (H.first_idle_completed s (n1 + n2 + n3 + n4 + 1)
+                ltac:(rewrite Hctl; discriminate)
+                ltac:(lia)
+                Hidle_total) as [n [Hnle Hcomp]].
+    exists n.
     split.
-    - (* n1 + n2 + n3 + n4 + 1 <= Inf.Core.global_cycle_bound s. *)
+    - (* n <= bound: via Hnle and the total bound. *)
+      apply Nat.le_trans with (n1 + n2 + n3 + n4 + 1).
+      { exact Hnle. }
       cbn.
       set (A0 := Inf.Ctrl.cu_alloc s).
       set (A1 := fst (Alloc.alloc A0 1)).
@@ -495,47 +515,7 @@ Module MakeReduce
       apply Nat.le_trans with (CBr + CBa + T0 + T1 + 7).
       exact Hbound.
       lia.
-    - (* Inf.Core.completed_reduction s (iter step (n1 + n2 + n3 + n4 + 1) s). *)
-      unfold Inf.Core.completed_reduction.
-      (* iter step (n1 + n2 + n3 + n4 + 1) s = step (iter step (n1 + n2 + n3 + n4) s). *)
-      assert (Hiter : iter Inf.step (n1 + n2 + n3 + n4 + 1) s = Inf.step (iter Inf.step (n1 + n2 + n3 + n4) s)).
-      { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
-        { lia. }
-        rewrite Hadd.
-        rewrite (iter_S _ Inf.step (n1 + n2 + n3 + n4) s).
-        rewrite (iter_comm _ Inf.step (n1 + n2 + n3 + n4) s).
-        reflexivity. }
-      split.
-      + (* cu_ctl (iter step (n1 + n2 + n3 + n4 + 1) s) = CtlIdle. *)
-        rewrite Hiter.
-        (* iter step (n1 + n2 + n3 + n4) s = iter step n4 (iter step (n1 + n2 + n3) s) = iter step n4 s3 = s4. *)
-        assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
-        {
-          rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
-          rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
-          rewrite (iter_add _ Inf.step n1 n2 s).
-          change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
-          change (iter Inf.step n4 s3) with s4.
-          reflexivity. }
-        rewrite Hiter2.
-        exact Hsave.
-      + (* s <> iter step (n1 + n2 + n3 + n4 + 1) s. *)
-        intro Heq.
-        assert (Hctl_eq : Inf.Ctrl.cu_ctl s = Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2 + n3 + n4 + 1) s)).
-        { f_equal. exact Heq. }
-        rewrite Hctl in Hctl_eq.
-        rewrite Hiter in Hctl_eq.
-        assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
-        {
-          rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
-          rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
-          rewrite (iter_add _ Inf.step n1 n2 s).
-          change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
-          change (iter Inf.step n4 s3) with s4.
-          reflexivity. }
-        rewrite Hiter2 in Hctl_eq.
-        rewrite Hsave in Hctl_eq.
-        discriminate Hctl_eq.
+    - exact Hcomp.
   Qed.
 
 
@@ -703,10 +683,34 @@ Module MakeReduce
     { exact Hctl4. }
     assert (Hsave : Inf.Ctrl.cu_ctl (Inf.step s4) = CtlIdle).
     { exact (Inf.save_progress s4 Hctl_s4). }
-    (* n = n1 + n2 + n3 + n4 + 1. *)
-    exists (n1 + n2 + n3 + n4 + 1).
+    (* First idle at or before n1 + n2 + n3 + n4 + 1 is a completed reduction. *)
+    assert (Hidle_total : Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2 + n3 + n4 + 1) s) = CtlIdle).
+    { assert (Hiter : iter Inf.step (n1 + n2 + n3 + n4 + 1) s = Inf.step (iter Inf.step (n1 + n2 + n3 + n4) s)).
+      { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
+        { lia. }
+        rewrite Hadd.
+        rewrite (iter_S _ Inf.step (n1 + n2 + n3 + n4) s).
+        rewrite (iter_comm _ Inf.step (n1 + n2 + n3 + n4) s).
+        reflexivity. }
+      assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
+      {
+        rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
+        rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
+        rewrite (iter_add _ Inf.step n1 n2 s).
+        change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
+        change (iter Inf.step n4 s3) with s4.
+        reflexivity. }
+      rewrite Hiter, Hiter2.
+      exact Hsave. }
+    destruct (H.first_idle_completed s (n1 + n2 + n3 + n4 + 1)
+                ltac:(rewrite Hctl; discriminate)
+                ltac:(lia)
+                Hidle_total) as [n [Hnle Hcomp]].
+    exists n.
     split.
-    - (* n1 + n2 + n3 + n4 + 1 <= Inf.Core.global_cycle_bound s. *)
+    - (* n <= bound: via Hnle and the total bound. *)
+      apply Nat.le_trans with (n1 + n2 + n3 + n4 + 1).
+      { exact Hnle. }
       unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
       cbn.
       set (A0 := Inf.Ctrl.cu_alloc s).
@@ -765,47 +769,7 @@ Module MakeReduce
       apply Nat.le_trans with (CBr + CBa + X + X + 7).
       { lia. }
       lia.
-    - (* Inf.Core.completed_reduction s (iter step (n1 + n2 + n3 + n4 + 1) s). *)
-      unfold Inf.Core.completed_reduction.
-      (* iter step (n1 + n2 + n3 + n4 + 1) s = step (iter step (n1 + n2 + n3 + n4) s). *)
-      assert (Hiter : iter Inf.step (n1 + n2 + n3 + n4 + 1) s = Inf.step (iter Inf.step (n1 + n2 + n3 + n4) s)).
-      { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
-        { lia. }
-        rewrite Hadd.
-        rewrite (iter_S _ Inf.step (n1 + n2 + n3 + n4) s).
-        rewrite (iter_comm _ Inf.step (n1 + n2 + n3 + n4) s).
-        reflexivity. }
-      split.
-      + (* cu_ctl (iter step (n1 + n2 + n3 + n4 + 1) s) = CtlIdle. *)
-        rewrite Hiter.
-        (* iter step (n1 + n2 + n3 + n4) s = iter step n4 (iter step (n1 + n2 + n3) s) = iter step n4 s3 = s4. *)
-        assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
-        {
-          rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
-          rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
-          rewrite (iter_add _ Inf.step n1 n2 s).
-          change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
-          change (iter Inf.step n4 s3) with s4.
-          reflexivity. }
-        rewrite Hiter2.
-        exact Hsave.
-      + (* s <> iter step (n1 + n2 + n3 + n4 + 1) s. *)
-        intro Heq.
-        assert (Hctl_eq : Inf.Ctrl.cu_ctl s = Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2 + n3 + n4 + 1) s)).
-        { f_equal. exact Heq. }
-        rewrite Hctl in Hctl_eq.
-        rewrite Hiter in Hctl_eq.
-        assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
-        {
-          rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
-          rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
-          rewrite (iter_add _ Inf.step n1 n2 s).
-          change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
-          change (iter Inf.step n4 s3) with s4.
-          reflexivity. }
-        rewrite Hiter2 in Hctl_eq.
-        rewrite Hsave in Hctl_eq.
-        discriminate Hctl_eq.
+    - exact Hcomp.
   Qed.
 
 End MakeReduce.

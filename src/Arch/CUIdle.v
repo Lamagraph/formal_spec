@@ -57,10 +57,6 @@ Module MakeIdle
      simpl;
      repeat split.
 
-   Tactic Notation "cr_split" :=
-     unfold Inf.Core.completed_reduction;
-     split.
-
   Lemma step_idle_to_get (s : Inf.t) :
     Inf.Ctrl.cu_ctl s = CtlIdle ->
     Inf.Core.has_reducible_pair s ->
@@ -394,13 +390,11 @@ Module MakeIdle
 
   Lemma reduction_terminal_loader_populated (s1 : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s1 = CtlGet ->
-    Inf.Core.completed_reduction s1 (iter Inf.step n s1) ->
+    Inf.Ctrl.cu_ctl (iter Inf.step n s1) = CtlIdle ->
     Loader.out (Inf.Ctrl.cu_load (iter Inf.step n s1)) <> None.
   Proof.
-    intros Hctl Hcomp.
-    assert (Hctl_end : Inf.Ctrl.cu_ctl (iter Inf.step n s1) = CtlIdle).
-    { unfold Inf.Core.completed_reduction in Hcomp. exact (proj1 Hcomp). }
-    pose proof (reaches_alloc1 s1 n Hctl Hctl_end) as Hra.
+    intros Hctl Hidle.
+    pose proof (reaches_alloc1 s1 n Hctl Hidle) as Hra.
     destruct Hra as [q Hq].
     destruct Hq as [Hqpos Hqrest].
     destruct Hqrest as [Hqle Hqrest2].
@@ -523,38 +517,45 @@ Module MakeIdle
       rewrite Hrhs_s1.
       reflexivity.
     }
-    exists (1 + n).
+    (* Truncate the downstream completed reduction to its first [CtlIdle]
+       return, then prepend the [CtlIdle -> CtlGet] step. *)
+    assert (Hidle_endpoint : Inf.Ctrl.cu_ctl (iter Inf.step n s1) = CtlIdle).
+    { exact (H.completed_reduction_idle _ _ Hcomp). }
+    assert (Hn_pos : 0 < n).
+    { destruct n as [| n'].
+      - cbn in Hidle_endpoint. change s1 with (Inf.step s) in Hidle_endpoint.
+        rewrite Hctl_s1 in Hidle_endpoint. discriminate Hidle_endpoint.
+      - lia. }
+    assert (Hnonidle_s1 : Inf.Ctrl.cu_ctl s1 <> CtlIdle).
+    { intro Hbad. change s1 with (Inf.step s) in Hbad.
+      rewrite Hctl_s1 in Hbad. discriminate Hbad. }
+    pose proof (H.first_idle_completed s1 n Hnonidle_s1 Hn_pos Hidle_endpoint) as [m [Hm_le Hcomp_m]].
+    assert (Hidle_m : Inf.Ctrl.cu_ctl (iter Inf.step m s1) = CtlIdle).
+    { exact (H.completed_reduction_idle _ _ Hcomp_m). }
+    assert (Hctl_s1' : Inf.Ctrl.cu_ctl s1 = CtlGet). { exact Hctl_s1. }
+    pose proof (reduction_terminal_loader_populated s1 m Hctl_s1' Hidle_m) as Hpop.
+    assert (Hiter_m : iter Inf.step (1 + m) s = iter Inf.step m s1).
+    { cbn. change (Inf.step s) with s1. reflexivity. }
+    assert (Hstep_nonidle : Inf.Ctrl.cu_ctl (Inf.step s) <> CtlIdle).
+    { intro Hbad. rewrite Hctl_s1 in Hbad. discriminate Hbad. }
+    assert (Hcomp_m' : Inf.Core.completed_reduction (Inf.step s) (iter Inf.step m (Inf.step s))).
+    { exact Hcomp_m. }
+    (* s <> iter step (1+m) s: the loader distinguishes the two [CtlIdle]
+       endpoints (out = None at the entry, populated at the terminal). *)
+    assert (Hneq : s <> iter Inf.step (1 + m) s).
+    { intro Heq.
+      assert (Hout_term : Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + m) s)) <> None).
+      { rewrite Hiter_m. exact Hpop. }
+      assert (Hload_eq : Inf.Ctrl.cu_load s = Inf.Ctrl.cu_load (iter Inf.step (1 + m) s)).
+      { rewrite <- Heq. reflexivity. }
+      assert (Hout_same : Loader.out (Inf.Ctrl.cu_load s) = Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + m) s))).
+      { rewrite Hload_eq. reflexivity. }
+      rewrite Hloadout in Hout_same.
+      exact (Hout_term (eq_sym Hout_same)). }
+    exists (1 + m).
     split.
-    - (* 1 + n <= Inf.Core.global_cycle_bound s. *)
-      rewrite Hgcb in Hn.
-      lia.
-    - (* Inf.Core.completed_reduction s (iter step (1+n) s). *)
-      assert (Hiter : iter Inf.step (1 + n) s = iter Inf.step n s1).
-      { cbn.
-        change (Inf.step s) with s1.
-        reflexivity. }
-      cr_split.
-      + (* cu_ctl (iter step (1+n) s) = CtlIdle. *)
-        rewrite Hiter.
-        unfold Inf.Core.completed_reduction in Hcomp.
-        exact (proj1 Hcomp).
-      + (* s <> iter step (1+n) s: the loader distinguishes the two CtlIdle
-           endpoints (out = None at the entry, populated at the terminal). *)
-        intro Heq.
-        assert (Hout_term : Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + n) s)) <> None).
-        {
-          rewrite Hiter.
-          pose proof (reduction_terminal_loader_populated s1 n Hctl_s1 Hcomp) as Hpop.
-          exact Hpop.
-        }
-        (* From Heq, cu_load s = cu_load (iter step (1+n) s), so out agrees. *)
-        assert (Hload_eq : Inf.Ctrl.cu_load s = Inf.Ctrl.cu_load (iter Inf.step (1 + n) s)).
-        { rewrite <- Heq. reflexivity. }
-        assert (Hout_same : Loader.out (Inf.Ctrl.cu_load s) = Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + n) s))).
-        { rewrite Hload_eq. reflexivity. }
-        rewrite Hloadout in Hout_same.
-        change (None = Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + n) s))) in Hout_same.
-        exact (Hout_term (eq_sym Hout_same)).
+    - rewrite Hgcb in Hn. lia.
+    - exact (H.completed_reduction_cons s m Hstep_nonidle Hcomp_m' Hneq).
   Qed.
 
 End MakeIdle.

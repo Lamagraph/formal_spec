@@ -57,10 +57,6 @@ Module MakeGet
      simpl;
      repeat split.
 
-   Tactic Notation "cr_split" :=
-     unfold Inf.Core.completed_reduction;
-     split.
-
   Lemma get_preserves_parts (s : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlGet ->
     (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet) ->
@@ -180,9 +176,23 @@ Module MakeGet
     rewrite Hred_s1 in Hn2.
     rewrite Hproc_s1 in Hn2.
     rewrite Hrhs_s1 in Hn2.
-    exists (n + n2).
-    split.
-    - (* (n + n2) + 1 <= Inf.Core.global_cycle_bound s *)
+    assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
+    {
+      rewrite (iter_add _ Inf.step n n2 s).
+      change (iter Inf.step n s) with s1.
+      reflexivity. }
+    assert (Hnpos : 0 < n).
+    { destruct n as [| n'].
+      - cbn in Hctl_s1. rewrite Hctl in Hctl_s1. discriminate Hctl_s1.
+      - lia. }
+    assert (Hnonidle : Inf.Ctrl.cu_ctl s <> CtlIdle).
+    { intro Heq. rewrite Hctl in Heq. discriminate Heq. }
+    assert (HIdle : Inf.Ctrl.cu_ctl (iter Inf.step (n + n2) s) = CtlIdle).
+    { rewrite Hiter.
+      exact (H.completed_reduction_idle s1 (iter Inf.step n2 s1) Hcomp). }
+    destruct (H.first_idle_completed s (n + n2) Hnonidle ltac:(lia) HIdle) as [m [Hmle Hmcomp]].
+    exists m. split.
+    - (* m + 1 <= Inf.Core.global_cycle_bound s *)
       unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
       cbn.
       change (Inf.Core.alloc_worst_bound (Inf.Core.Ctrl.cu_alloc s))
@@ -194,24 +204,7 @@ Module MakeGet
       pose proof (Inf.pf_cycle_bound_alloc_chain_mono (Inf.Ctrl.cu_alloc s)
                     (Inf.Ctrl.alloc_sizes s)) as Hmono.
       lia.
-    - (* Inf.Core.completed_reduction s (iter step (n+n2) s). *)
-      assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
-      {
-        rewrite (iter_add _ Inf.step n n2 s).
-        change (iter Inf.step n s) with s1.
-        reflexivity. }
-      cr_split.
-      + rewrite Hiter.
-        unfold Inf.Core.completed_reduction in Hcomp.
-        exact (proj1 Hcomp).
-      + intro Heq.
-        rewrite Hiter in Heq.
-        unfold Inf.Core.completed_reduction in Hcomp.
-        assert (Hctl_end : Inf.Ctrl.cu_ctl (iter Inf.step n2 s1) = CtlIdle).
-        { exact (proj1 Hcomp). }
-        rewrite <- Heq in Hctl_end.
-        rewrite Hctl in Hctl_end.
-        discriminate Hctl_end.
+    - exact Hmcomp.
   Qed.
 
 End MakeGet.
