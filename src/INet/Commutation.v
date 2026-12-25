@@ -20494,6 +20494,270 @@ Section Commutation.
       + simpl in Hres. rewrite Hfe in Hres. discriminate Hres.
   Qed.
 
+  Local Lemma comb_next_Some_rule (u v : port_ref) :
+    comb_next u = Some v ->
+    (exists e, far_endpoint A N u = Some e /\
+       is_wire_bound_pos A Ar a b r1 e = true /\
+       wire_partner_of A Ar a b r1 e = Some v) \/
+    (exists e, far_endpoint A N u = Some e /\
+       is_wire_bound_pos A Ar c d r2 e = true /\
+       wire_partner_of A Ar c d r2 e = Some v).
+  Proof.
+    intro H. unfold comb_next in H.
+    destruct (far_endpoint A N u) as [e|] eqn:Hfe; [|discriminate H].
+    destruct (is_wire_bound_pos A Ar a b r1 e) eqn:Hb1.
+    - destruct (wire_partner_of A Ar a b r1 e) as [v'|] eqn:Hwp; [|discriminate H].
+      injection H as Hv. subst v'. left. exists e. auto.
+    - destruct (is_wire_bound_pos A Ar c d r2 e) eqn:Hb2.
+      + destruct (wire_partner_of A Ar c d r2 e) as [v'|] eqn:Hwp; [|discriminate H].
+        injection H as Hv. subst v'. right. exists e. auto.
+      + discriminate H.
+  Qed.
+
+  Local Lemma wire_partner_bound_partner (e fp : port_ref) :
+    wire_partner_of A Ar a b r1 e = Some fp ->
+    is_wire_bound_pos A Ar a b r1 fp = true.
+  Proof.
+    intro H. pose proof (wire_partner_sym A Ar a b r1 Hab Hc1 e fp H) as Hsym.
+    exact (wire_partner_Some_is_wire_bound A Ar a b r1 fp e Hsym).
+  Qed.
+
+  Local Lemma wire_partner_bound_partner_r2 (e fp : port_ref) :
+    wire_partner_of A Ar c d r2 e = Some fp ->
+    is_wire_bound_pos A Ar c d r2 fp = true.
+  Proof.
+    intro H. pose proof (wire_partner_sym A Ar c d r2 Hcd Hc2 e fp H) as Hsym.
+    exact (wire_partner_Some_is_wire_bound A Ar c d r2 fp e Hsym).
+  Qed.
+
+  Local Lemma not_both_wire_bound (x : port_ref) :
+    is_wire_bound_pos A Ar a b r1 x = true ->
+    is_wire_bound_pos A Ar c d r2 x = true -> False.
+  Proof.
+    intros H1 H2.
+    pose proof (wire_bound_implies_bound A Ar a b r1 x H1) as Hb1.
+    pose proof (wire_bound_implies_bound A Ar c d r2 x H2) as Hb2.
+    pose proof (r1bound_ab_port x Hb1) as Habx.
+    pose proof (r2bound_cd_port x Hb2) as Hcdx.
+    destruct Hdisj as [Hac [Had [Hbc Hbd]]].
+    destruct Habx as [Ha|Hbb]; destruct Hcdx as [Hc|Hd]; congruence.
+  Qed.
+
+  Local Lemma comb_next_Some_target_bound_r1 (u v : port_ref) :
+    is_wire_bound_pos A Ar a b r1 v = true ->
+    comb_next u = Some v ->
+    exists e, far_endpoint A N u = Some e /\
+      wire_partner_of A Ar a b r1 e = Some v /\
+      wire_partner_of A Ar a b r1 v = Some e.
+  Proof.
+    intros Hv1 H. destruct (comb_next_Some_rule u v H) as [[e [Hfe [Hb1 Hwp]]]|[e [Hfe [Hb2 Hwp]]]].
+    - exists e. split; [exact Hfe|split; [exact Hwp|]].
+      exact (wire_partner_sym A Ar a b r1 Hab Hc1 e v Hwp).
+    - exfalso. pose proof (wire_partner_bound_partner_r2 e v Hwp) as Hv2.
+      exact (not_both_wire_bound v Hv1 Hv2).
+  Qed.
+
+  Local Lemma comb_next_Some_target_bound_r2 (u v : port_ref) :
+    is_wire_bound_pos A Ar c d r2 v = true ->
+    comb_next u = Some v ->
+    exists e, far_endpoint A N u = Some e /\
+      wire_partner_of A Ar c d r2 e = Some v /\
+      wire_partner_of A Ar c d r2 v = Some e.
+  Proof.
+    intros Hv1 H. destruct (comb_next_Some_rule u v H) as [[e [Hfe [Hb1 Hwp]]]|[e [Hfe [Hb2 Hwp]]]].
+    - exfalso. pose proof (wire_partner_bound_partner e v Hwp) as Hv2.
+      exact (not_both_wire_bound v Hv2 Hv1).
+    - exists e. split; [exact Hfe|split; [exact Hwp|]].
+      exact (wire_partner_sym A Ar c d r2 Hcd Hc2 e v Hwp).
+  Qed.
+
+  Local Lemma walk_partner_prefix_far_aux (n : nat) :
+    (forall B p q q' pre rest,
+       length pre <= n ->
+       comb_walk B p = pre ++ q :: rest ->
+       is_wire_bound_pos A Ar a b r1 q = true ->
+       wire_partner_of A Ar a b r1 q = Some q' ->
+       exists B', forall x, In x pre ->
+         exists y, In y (comb_walk B' q') /\ far_endpoint A N y = Some x) /\
+    (forall B p q q' pre rest,
+       length pre <= n ->
+       comb_walk B p = pre ++ q :: rest ->
+       is_wire_bound_pos A Ar c d r2 q = true ->
+       wire_partner_of A Ar c d r2 q = Some q' ->
+       exists B', forall x, In x pre ->
+         exists y, In y (comb_walk B' q') /\ far_endpoint A N y = Some x).
+  Proof.
+    induction n as [|n' IH].
+    - split.
+      + intros B p q q' pre rest Hlen Hwalk Hbq Hwp. destruct pre as [|x pre].
+        * exists 0. intros x0 Hx0. destruct Hx0.
+        * simpl in Hlen. inversion Hlen.
+      + intros B p q q' pre rest Hlen Hwalk Hbq Hwp. destruct pre as [|x pre].
+        * exists 0. intros x0 Hx0. destruct Hx0.
+        * simpl in Hlen. inversion Hlen.
+    - destruct IH as [IH1 IH2]. split.
+      + intros B p q q' pre rest Hlen Hwalk Hbq Hwp.
+        destruct pre as [|x0 pre0].
+        * exists 0. intros x Hx. destruct Hx.
+        * assert (Hnon : x0 :: pre0 <> nil). { discriminate. }
+          destruct (list_last_decomp (x0 :: pre0) Hnon) as [pre00 [prev Hdecomp]].
+          rewrite Hdecomp in Hwalk. rewrite <- app_assoc in Hwalk. cbn [app] in Hwalk.
+          assert (Hnext_prev : comb_next prev = Some q).
+          { exact (comb_walk_succ_walk B p pre00 prev q rest Hwalk). }
+          destruct (comb_next_Some_target_bound_r1 prev q Hbq Hnext_prev) as [e [Hfe [Hwp_e Hwp_q]]].
+          assert (Hqpe : q' = e). { rewrite Hwp_q in Hwp. injection Hwp as Heq. symmetry. exact Heq. }
+          subst q'.
+          assert (Hfeq : far_endpoint A N e = Some prev).
+          { exact (far_endpoint_sym A Ar N Hwf prev e Hfe). }
+          destruct pre00 as [|x1 pre01].
+          -- exists 1. rewrite Hdecomp. cbn [app]. intros x [Hx|[]]. subst x. exists e. split.
+             ++ rewrite (comb_walk_step 0 e). destruct (comb_next e); simpl; left; reflexivity.
+             ++ exact Hfeq.
+          -- assert (Hnon2 : x1 :: pre01 <> nil). { discriminate. }
+             destruct (list_last_decomp (x1 :: pre01) Hnon2) as [pre01' [prev2 Hdecomp2]].
+             rewrite Hdecomp2 in Hwalk. rewrite <- app_assoc in Hwalk. cbn [app] in Hwalk.
+             assert (Hnext_prev2 : comb_next prev2 = Some prev).
+             { exact (comb_walk_succ_walk B p pre01' prev2 prev (q :: rest) Hwalk). }
+             assert (Hlen0 : length (pre01' ++ prev2 :: nil) <= n').
+             { assert (Heq : length (x0 :: pre0) = S (length (pre01' ++ prev2 :: nil))).
+               { rewrite Hdecomp, Hdecomp2. rewrite length_app. simpl. lia. }
+               rewrite Heq in Hlen. lia. }
+             assert (Hwalk_pre00 : comb_walk B p = (pre01' ++ prev2 :: nil) ++ prev :: q :: rest).
+             { rewrite Hwalk. rewrite <- app_assoc. cbn [app]. reflexivity. }
+             destruct (comb_next_Some_rule prev2 prev Hnext_prev2) as [[e2 [Hfe2 [Hb2 Hwp2]]]|[e2 [Hfe2 [Hb2 Hwp2]]]].
+             ++ assert (Hprev_bound : is_wire_bound_pos A Ar a b r1 prev = true).
+                { exact (wire_partner_bound_partner e2 prev Hwp2). }
+                assert (Hpartner_prev : wire_partner_of A Ar a b r1 prev = Some e2).
+                { exact (wire_partner_sym A Ar a b r1 Hab Hc1 e2 prev Hwp2). }
+                destruct (IH1 B p prev e2 (pre01' ++ prev2 :: nil) (q :: rest) Hlen0 Hwalk_pre00 Hprev_bound Hpartner_prev) as [B0' Hcov].
+                assert (Hnext_e : comb_next e = Some e2).
+                { unfold comb_next. rewrite Hfeq.
+                  destruct (is_wire_bound_pos A Ar a b r1 prev) eqn:Hbp.
+                  - rewrite Hpartner_prev. reflexivity.
+                  - discriminate Hprev_bound. }
+                exists (S B0'). intros x Hx. rewrite Hdecomp in Hx. rewrite Hdecomp2 in Hx.
+                apply in_app_iff in Hx. destruct Hx as [Hx_pre00|[Hx|[]]].
+                ** destruct (Hcov x Hx_pre00) as [y [Hyin Hyfe]]. exists y. split.
+                   --- rewrite (comb_walk_step_Some B0' e e2 Hnext_e). right. exact Hyin.
+                   --- exact Hyfe.
+                ** subst x. exists e. split.
+                   --- rewrite (comb_walk_step_Some B0' e e2 Hnext_e). left. reflexivity.
+                   --- exact Hfeq.
+             ++ assert (Hprev_bound : is_wire_bound_pos A Ar c d r2 prev = true).
+                { exact (wire_partner_bound_partner_r2 e2 prev Hwp2). }
+                assert (Hpartner_prev : wire_partner_of A Ar c d r2 prev = Some e2).
+                { exact (wire_partner_sym A Ar c d r2 Hcd Hc2 e2 prev Hwp2). }
+                destruct (IH2 B p prev e2 (pre01' ++ prev2 :: nil) (q :: rest) Hlen0 Hwalk_pre00 Hprev_bound Hpartner_prev) as [B0' Hcov].
+                assert (Hnext_e : comb_next e = Some e2).
+                { unfold comb_next. rewrite Hfeq.
+                  destruct (is_wire_bound_pos A Ar a b r1 prev) eqn:Hbp1.
+                  - exfalso. exact (not_both_wire_bound prev Hbp1 Hprev_bound).
+                  - destruct (is_wire_bound_pos A Ar c d r2 prev) eqn:Hbp2.
+                    + rewrite Hpartner_prev. reflexivity.
+                    + discriminate Hprev_bound. }
+                exists (S B0'). intros x Hx. rewrite Hdecomp in Hx. rewrite Hdecomp2 in Hx.
+                apply in_app_iff in Hx. destruct Hx as [Hx_pre00|[Hx|[]]].
+                ** destruct (Hcov x Hx_pre00) as [y [Hyin Hyfe]]. exists y. split.
+                   --- rewrite (comb_walk_step_Some B0' e e2 Hnext_e). right. exact Hyin.
+                   --- exact Hyfe.
+                ** subst x. exists e. split.
+                   --- rewrite (comb_walk_step_Some B0' e e2 Hnext_e). left. reflexivity.
+                   --- exact Hfeq.
+      + intros B p q q' pre rest Hlen Hwalk Hbq Hwp.
+        destruct pre as [|x0 pre0].
+        * exists 0. intros x Hx. destruct Hx.
+        * assert (Hnon : x0 :: pre0 <> nil). { discriminate. }
+          destruct (list_last_decomp (x0 :: pre0) Hnon) as [pre00 [prev Hdecomp]].
+          rewrite Hdecomp in Hwalk. rewrite <- app_assoc in Hwalk. cbn [app] in Hwalk.
+          assert (Hnext_prev : comb_next prev = Some q).
+          { exact (comb_walk_succ_walk B p pre00 prev q rest Hwalk). }
+          destruct (comb_next_Some_target_bound_r2 prev q Hbq Hnext_prev) as [e [Hfe [Hwp_e Hwp_q]]].
+          assert (Hqpe : q' = e). { rewrite Hwp_q in Hwp. injection Hwp as Heq. symmetry. exact Heq. }
+          subst q'.
+          assert (Hfeq : far_endpoint A N e = Some prev).
+          { exact (far_endpoint_sym A Ar N Hwf prev e Hfe). }
+          destruct pre00 as [|x1 pre01].
+          -- exists 1. rewrite Hdecomp. cbn [app]. intros x [Hx|[]]. subst x. exists e. split.
+             ++ rewrite (comb_walk_step 0 e). destruct (comb_next e); simpl; left; reflexivity.
+             ++ exact Hfeq.
+          -- assert (Hnon2 : x1 :: pre01 <> nil). { discriminate. }
+             destruct (list_last_decomp (x1 :: pre01) Hnon2) as [pre01' [prev2 Hdecomp2]].
+             rewrite Hdecomp2 in Hwalk. rewrite <- app_assoc in Hwalk. cbn [app] in Hwalk.
+             assert (Hnext_prev2 : comb_next prev2 = Some prev).
+             { exact (comb_walk_succ_walk B p pre01' prev2 prev (q :: rest) Hwalk). }
+             assert (Hlen0 : length (pre01' ++ prev2 :: nil) <= n').
+             { assert (Heq : length (x0 :: pre0) = S (length (pre01' ++ prev2 :: nil))).
+               { rewrite Hdecomp, Hdecomp2. rewrite length_app. simpl. lia. }
+               rewrite Heq in Hlen. lia. }
+             assert (Hwalk_pre00 : comb_walk B p = (pre01' ++ prev2 :: nil) ++ prev :: q :: rest).
+             { rewrite Hwalk. rewrite <- app_assoc. cbn [app]. reflexivity. }
+             destruct (comb_next_Some_rule prev2 prev Hnext_prev2) as [[e2 [Hfe2 [Hb2 Hwp2]]]|[e2 [Hfe2 [Hb2 Hwp2]]]].
+             ++ assert (Hprev_bound : is_wire_bound_pos A Ar a b r1 prev = true).
+                { exact (wire_partner_bound_partner e2 prev Hwp2). }
+                assert (Hpartner_prev : wire_partner_of A Ar a b r1 prev = Some e2).
+                { exact (wire_partner_sym A Ar a b r1 Hab Hc1 e2 prev Hwp2). }
+                destruct (IH1 B p prev e2 (pre01' ++ prev2 :: nil) (q :: rest) Hlen0 Hwalk_pre00 Hprev_bound Hpartner_prev) as [B0' Hcov].
+                assert (Hnext_e : comb_next e = Some e2).
+                { unfold comb_next. rewrite Hfeq.
+                  destruct (is_wire_bound_pos A Ar a b r1 prev) eqn:Hbp.
+                  - rewrite Hpartner_prev. reflexivity.
+                  - discriminate Hprev_bound. }
+                exists (S B0'). intros x Hx. rewrite Hdecomp in Hx. rewrite Hdecomp2 in Hx.
+                apply in_app_iff in Hx. destruct Hx as [Hx_pre00|[Hx|[]]].
+                ** destruct (Hcov x Hx_pre00) as [y [Hyin Hyfe]]. exists y. split.
+                   --- rewrite (comb_walk_step_Some B0' e e2 Hnext_e). right. exact Hyin.
+                   --- exact Hyfe.
+                ** subst x. exists e. split.
+                   --- rewrite (comb_walk_step_Some B0' e e2 Hnext_e). left. reflexivity.
+                   --- exact Hfeq.
+             ++ assert (Hprev_bound : is_wire_bound_pos A Ar c d r2 prev = true).
+                { exact (wire_partner_bound_partner_r2 e2 prev Hwp2). }
+                assert (Hpartner_prev : wire_partner_of A Ar c d r2 prev = Some e2).
+                { exact (wire_partner_sym A Ar c d r2 Hcd Hc2 e2 prev Hwp2). }
+                destruct (IH2 B p prev e2 (pre01' ++ prev2 :: nil) (q :: rest) Hlen0 Hwalk_pre00 Hprev_bound Hpartner_prev) as [B0' Hcov].
+                assert (Hnext_e : comb_next e = Some e2).
+                { unfold comb_next. rewrite Hfeq.
+                  destruct (is_wire_bound_pos A Ar a b r1 prev) eqn:Hbp1.
+                  - exfalso. exact (not_both_wire_bound prev Hbp1 Hprev_bound).
+                  - destruct (is_wire_bound_pos A Ar c d r2 prev) eqn:Hbp2.
+                    + rewrite Hpartner_prev. reflexivity.
+                    + discriminate Hprev_bound. }
+                exists (S B0'). intros x Hx. rewrite Hdecomp in Hx. rewrite Hdecomp2 in Hx.
+                apply in_app_iff in Hx. destruct Hx as [Hx_pre00|[Hx|[]]].
+                ** destruct (Hcov x Hx_pre00) as [y [Hyin Hyfe]]. exists y. split.
+                   --- rewrite (comb_walk_step_Some B0' e e2 Hnext_e). right. exact Hyin.
+                   --- exact Hyfe.
+                ** subst x. exists e. split.
+                   --- rewrite (comb_walk_step_Some B0' e e2 Hnext_e). left. reflexivity.
+                   --- exact Hfeq.
+  Qed.
+
+  Local Lemma walk_partner_prefix_far (B : nat) (p q q' : port_ref)
+      (pre rest : list port_ref) :
+    comb_walk B p = pre ++ q :: rest ->
+    is_wire_bound_pos A Ar a b r1 q = true ->
+    wire_partner_of A Ar a b r1 q = Some q' ->
+    exists B', forall x, In x pre ->
+      exists y, In y (comb_walk B' q') /\ far_endpoint A N y = Some x.
+  Proof.
+    intros Hwalk Hbq Hwp.
+    destruct (walk_partner_prefix_far_aux (length pre)) as [Haux _].
+    exact (Haux B p q q' pre rest (le_n (length pre)) Hwalk Hbq Hwp).
+  Qed.
+
+  Local Lemma walk_partner_prefix_far_r2 (B : nat) (p q q' : port_ref)
+      (pre rest : list port_ref) :
+    comb_walk B p = pre ++ q :: rest ->
+    is_wire_bound_pos A Ar c d r2 q = true ->
+    wire_partner_of A Ar c d r2 q = Some q' ->
+    exists B', forall x, In x pre ->
+      exists y, In y (comb_walk B' q') /\ far_endpoint A N y = Some x.
+  Proof.
+    intros Hwalk Hbq Hwp.
+    destruct (walk_partner_prefix_far_aux (length pre)) as [_ Haux].
+    exact (Haux B p q q' pre rest (le_n (length pre)) Hwalk Hbq Hwp).
+  Qed.
+
   (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
      The wire-link commutation block. The intended decomposition (see the
      PROOF PLAN comment above and tasks/detailed_plan.md) splits [wl1p] into a
