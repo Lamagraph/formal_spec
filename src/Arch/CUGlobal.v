@@ -574,7 +574,8 @@ Module MakeCUGlobal
           exact Hproto_s2.
         + change (Inf.Core.Ctrl.cu_alloc s2) with (Inf.Ctrl.cu_alloc (iter Inf.step n s1)).
           change (Inf.Core.Ctrl.alloc_sizes s2) with (Inf.Ctrl.alloc_sizes (iter Inf.step n s1)).
-          exact Hchain_s2. }
+          exact Hchain_s2.
+      - exact Hppair_s2. }
     assert (Hn' : n <= gcb_Loader s + gcb_Rhs s).
     { unfold gcb_Loader, gcb_Rhs.
       pose proof (Loader.cycle_bound_init p rs) as Hcb_init.
@@ -616,7 +617,7 @@ Module MakeCUGlobal
     destruct Hrest as [Hproc Hrest].
     destruct Hrest as [Hdone Hrest].
     destruct Hrest as [Hpf2 Hrest].
-    destruct Hrest as [Hpf2_2 Hdisj].
+    destruct Hrest as [Hpf2_2 [Hdisj _]].
     assert (Hiter_gen : forall n, iter Inf.step n s1 = sig_state s (k + n)).
     { intros n. unfold s1, sig_state.
       change (iter Inf.step n (iter Inf.step k s) = iter Inf.step (k + n) s).

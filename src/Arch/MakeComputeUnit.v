@@ -603,7 +603,11 @@ Open Scope bool_scope.
     - (* CtlPrepare *)
       exact (unit_progress_CtlPrepare s Hwc Hctl Hrhs_total Hppair).
     - (* CtlAlloc *)
-      exact (unit_progress_CtlAlloc s Hwc Hctl).
+      assert (Hppair0 : exists pa1 pa2, Loader.out (Inf.Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2)).
+      { pose proof Hwc as Hwc'. unfold Inf.Core.well_configured in Hwc'.
+        rewrite Hctl in Hwc'. cbn in Hwc'.
+        destruct Hwc' as [_ [_ [_ [_ [_ [_ [_ [_ [_ Hppair0]]]]]]]]]. exact Hppair0. }
+      exact (unit_progress_CtlAlloc s Hwc Hctl Hppair0).
     - (* CtlReduce *)
       exact (unit_progress_CtlReduce s Hwc Hctl).
     - (* CtlApply *)

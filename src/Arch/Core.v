@@ -251,6 +251,10 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
        fst (fst ast0) = CheckReady /\
        Ctrl.alloc_sizes s = prefix ++ rem /\
        alloc_chain_ok (Ctrl.cu_alloc s) rem)
+  (* The [CtlPrepare -> CtlAlloc] transition requires a [PPair] loader
+     output, so the [CtlAlloc] entry pins [Loader.out] to a [PPair]. *)
+  /\ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+        Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2))
     | CtlReduce =>
         Reducer.busy (Ctrl.cu_red s) = true /\
         Reducer.done (Ctrl.cu_red s) = false /\
@@ -888,6 +892,10 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
        fst (fst ast0) = CheckReady /\
        Ctrl.alloc_sizes s = prefix ++ rem /\
        alloc_chain_ok (Ctrl.cu_alloc s) rem)
+  (* The [CtlPrepare -> CtlAlloc] transition requires a [PPair] loader
+     output, so the [CtlAlloc] entry pins [Loader.out] to a [PPair]. *)
+  /\ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+        Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2))
       | CtlReduce =>
           Reducer.busy (Ctrl.cu_red s) = true /\
           Reducer.done (Ctrl.cu_red s) = false /\

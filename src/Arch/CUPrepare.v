@@ -312,7 +312,8 @@ Module MakePrepare
           destruct Hin as [lhs Hlhs].
           specialize (Hchain lhs).
           rewrite Hlhs in Hchain.
-          exact Hchain. }
+          exact Hchain.
+      - exact Hppair_s1. }
     pose proof (A.unit_progress_CtlAlloc_tight s1 Hwc_s1 Hctl_s1 Hproto_s1 Hppair_s1) as Hpipe.
     destruct Hpipe as [n2 Hrest_pipe].
     destruct Hrest_pipe as [Hn2 Hcomp].

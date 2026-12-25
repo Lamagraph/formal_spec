@@ -1619,7 +1619,8 @@ Module MakeAlloc
               * change (Inf.Core.Ctrl.alloc_sizes s1) with (Inf.Ctrl.alloc_sizes s1).
                 exact Hsizes1.
               * change (Inf.Core.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-                rewrite Hend_alloc. exact Hchain_rest. }
+                rewrite Hend_alloc. exact Hchain_rest.
+          - exact Hppair1. }
         assert (Hchain1 : Inf.alloc_chain_ok (Inf.Ctrl.cu_alloc s1) (a2 :: rem2)).
         { change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
           rewrite Hend_alloc. exact Hchain_rest. }
@@ -1753,7 +1754,7 @@ Module MakeAlloc
     intros Hwc Hctl Hproto_init Hppair.
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
     unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
-    destruct Hwc as [_ [_ [_ [_ [_ [_ [_ [_ Hdisj]]]]]]]].
+    destruct Hwc as [_ [_ [_ [_ [_ [_ [_ [_ [Hdisj _]]]]]]]]].
     destruct Hdisj as [Hleft | Hright].
     - destruct Hleft as [_ Hchain].
       unfold Inf.Ctrl.init_alloc_proto in Hproto_init.
@@ -1822,7 +1823,7 @@ Module MakeAlloc
     intros Hwc Hctl Hppair.
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
     unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
-    destruct Hwc as [_ [_ [_ [_ [_ [_ [_ [_ Hdisj]]]]]]]].
+    destruct Hwc as [_ [_ [_ [_ [_ [_ [_ [_ [Hdisj _]]]]]]]]].
     destruct Hdisj as [Hleft | Hright].
     - destruct Hleft as [Hproto Hchain].
       unfold Inf.Ctrl.init_alloc_proto in Hproto.
