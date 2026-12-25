@@ -47,7 +47,7 @@ Require Import Splice.
 Require Import SpliceProps.
 Require Import LamaGraph.INet.Agent.
 Require Import Step.
-Require Import Commutation.
+Require Import CommutationAssemble.
 Require Import Rewrite.
 Require Import NetSig.
 Require Import MakeMath.
@@ -164,7 +164,7 @@ Module ListNet (P : NetParam) : NetSig.
       r1] is unpacked into ([Hr1], [Hc1], [Hol1], [Hol2], [Hs1]) and [fires N
       c d r2] into ([Hr2], [Hc2], [Hol3], [Hol4], [Hs2]); the concrete
       witness's conclusion is definitionally the interface's double-[splice]
-      iso. Discharged by [LamaGraph.INet.Commutation.step_commuting]. *)
+      iso. Discharged by [LamaGraph.INet.CommutationAssemble.step_commuting]. *)
   Lemma step_commuting :
     forall (N : Net) (a b c d : id) (r1 r2 : Rule)
       (Hwf : well_formed N)
@@ -179,7 +179,7 @@ Module ListNet (P : NetParam) : NetSig.
     intros N a b c d r1 r2 Hwf Hap_ab Hap_cd Hdisj Hf1 Hf2.
     destruct Hf1 as [Hr1 [Hc1 [Hol1 [Hol2 Hs1]]]].
     destruct Hf2 as [Hr2 [Hc2 [Hol3 [Hol4 Hs2]]]].
-    exact (LamaGraph.INet.Commutation.step_commuting P.A Ar N a b c d r1 r2
+    exact (LamaGraph.INet.CommutationAssemble.step_commuting P.A Ar N a b c d r1 r2
            Hwf Hap_ab Hap_cd Hdisj Hr1 Hr2 Hc1 Hc2 Hol1 Hol2 Hol3 Hol4).
   Qed.
 

@@ -1,18 +1,11 @@
 (**
- * Commutation — the commutation isomorphism witnesses for disjoint-pair
- * reduction.
+ * CommutationAssemble — the assembly of the disjoint-pair commutation
+ * isomorphism.
  *
- * One concern: the law that two disjoint active pairs may fire in either
- * order, together with the explicit isomorphism witnessing it. This module
- * develops the commutation machinery — the signed translation [shift], the
- * witnessing renaming [comm_map], the one-step commutation witness
- * [step_commuting], and the combined-resolution helper [comb_resolve] — the
- * law that the representation-independent signature [NetSig] will abstract.
- *
- * This module sits in the middle of the [INet] stack in the
- * {@ docs/design.md} layout: it depends on [Step] (and through it on
- * [Splice] and [SpliceProps], and through them on [Net], [NetIso],
- * [Freshen] and [Agent]) and is depended on by [Rewrite].
+ * The terminal layer: the [canon_*] link-block lemmas, the wire-link
+ * permutation ([sc_wl_block]), the final [ni_links] assembly, and the
+ * [step_commuting] witness. Uses all earlier layers ([CommutationAgent],
+ * [CommutationLink], [CommutationCrux], [CommutationResolve]).
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -34,34 +27,15 @@ Require Import CommutationAgent.
 Require Import CommutationLink.
 Require Import CommutationCrux.
 Require Import CommutationResolve.
-
 (* [Net] opens [type_scope] globally, and that opens transitively here. In
-   Rocq 9.3 the notation [/\] is declared only in [type_scope], so it must
+   Rocq 9.3 the notation [/\\] is declared only in [type_scope], so it must
    stay open; but an open [type_scope] makes the infix [+] resolve to a
    type-level operator rather than [Nat.add], which would break the
    arithmetic below. Opening [nat_scope] afterwards restores [+]
-   to [Nat.add] (later-opened scopes win), while [/\] remains available from
+   to [Nat.add] (later-opened scopes win), while [/\\] remains available from
    [type_scope]. The product type [*] is unaffected: it appears in a type
    position, where it is interpreted as [prod] regardless of the open scopes. *)
 Open Scope nat_scope.
-
-(**************************************************************************)
-(** ** Disjoint-pair commutation: the isomorphism witness *)
-
-(** Reducing two DISJOINT active pairs commutes up to renaming: the two
-    double-splices [raw_splice (raw_splice N a b r1) c d r2] and
-    [raw_splice (raw_splice N c d r2) a b r1] are isomorphic. This Section
-    builds that isomorphism as a [net_iso] record, witnessing
-    [step_commuting].
-
-    The agents of the first double-splice split into three id-disjoint blocks:
-    the COMMON agents of [N] (those other than [a, b, c, d]), the freshened
-    [r1]-RHS agents, and the freshened [r2]-RHS agents. The second
-    double-splice has the same three blocks, with the [r1]- and [r2]-RHS
-    blocks freshened relative to different base maxima. [comm_map] is the
-    identity on the common block and a (possibly negative) shift on each RHS
-    block, landing it on the corresponding block of the other order. The
-    links follow by the endpoint-rewiring facts. *)
 
 Section CommutationAssemble.
   Variable (A : Type) (Ar : A -> nat) (N : Net A) (a b c d : nat) (r1 r2 : Rule A).

@@ -28,7 +28,7 @@ Require Import Splice.
 Require Import SpliceProps.
 Require Import LamaGraph.INet.Agent.
 Require Import Step.
-Require Import Commutation.
+Require Import Shift.
 
 (* [Net] opens [type_scope] globally, and that opens transitively here. In
    Rocq 9.3 the notation [/\] is declared only in [type_scope], so it must

@@ -38,7 +38,7 @@
  * - [splice_pres_pair]    <- LamaGraph.INet.SpliceProps.raw_splice_pres_pair
  * - [splice_wf]           <- LamaGraph.INet.SpliceWf.raw_splice_wf
  *                           (uses [fires])
- * - [step_commuting]      <- LamaGraph.INet.Commutation.step_commuting
+ * - [step_commuting]      <- LamaGraph.INet.CommutationAssemble.step_commuting
  *                           (uses [fires])
  * - [step_decomp]         <- the concrete [LamaGraph.INet.Step.step_intro]
  *                           decomposition
@@ -184,7 +184,7 @@ Module Type NetSig.
 
   (* NOTE: [step_commuting] (the two double-splices of disjoint pairs are
      isomorphic) is a Parameter below, lifted from
-     [LamaGraph.INet.Commutation.step_commuting]. *)
+     [LamaGraph.INet.CommutationAssemble.step_commuting]. *)
 
   (* NOTE: [pair_case_exists] is no longer a Parameter here. It is DERIVED in
      [MakeMath] from [pair_disjoint], [is_active_pair_sym], the derived
