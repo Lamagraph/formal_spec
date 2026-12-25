@@ -13812,6 +13812,67 @@ Section Commutation.
     { discriminate Hjump. }
   Qed.
 
+  (* Reverse commonality of the combined terminal, in [r1_jump] form:
+     if [j = r1_jump f] is [r2]-wire-bound and [j] combined-resolves
+     to [e], then [f] combined-resolves to the same [e]. Dual to
+     [comb_commonality_r1_jump]: the induction on the [r1res] fuel
+     walks the [resolve_wire_endpoint_ho] chain from the [r1] partner
+     of [f] to [j], inverting one [comb_resolve] step at each stage
+     (via [far_endpoint_sym] and [wire_partner_sym]) instead of
+     building one. The hand-off terminal is excluded by the
+     [r2]-wire-bound hypothesis on [j], as in
+     [comb_resolve_of_r1res]. *)
+  Local Lemma comb_commonality_r1_jump_rev (f e j : port_ref) (B : nat)
+    (Hjump : r1_jump f = Some j)
+    (Hcross : is_wire_bound_pos A Ar c d r2 j = true)
+    (Hcomb : comb_resolve B j = Some e) :
+    exists B', comb_resolve B' f = Some e.
+  Proof.
+    unfold r1_jump in Hjump. destruct (wire_partner_of A Ar a b r1 f) as [f'|] eqn:Hwp; simpl in Hjump.
+    - unfold r1res in Hjump.
+      assert (Hkey : forall n p s e0 j0 B0,
+        wire_partner_of A Ar a b r1 p = Some s ->
+        resolve_wire_endpoint_ho A Ar N a b r1 n p = Some j0 ->
+        is_wire_bound_pos A Ar c d r2 j0 = true ->
+        comb_resolve B0 j0 = Some e0 ->
+        exists B', comb_resolve B' s = Some e0).
+      + induction n as [|n' IH]; intros p s e0 j0 B0 Hwp0 Hres0 Hcross0 Hcomb0.
+        * simpl in Hres0. discriminate Hres0.
+        * destruct (far_endpoint A N p) as [q|] eqn:Hfe.
+          -- unfold resolve_wire_endpoint_ho in Hres0. simpl in Hres0. rewrite Hfe in Hres0. simpl in Hres0.
+             destruct (is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b q) eqn:Hb.
+             ++ destruct (wire_partner_of A Ar a b r1 q) as [p'|] eqn:Hwpq.
+                ** change (resolve_wire_endpoint_ho A Ar N a b r1 n' p' = Some j0) in Hres0.
+                   destruct (IH p' q e0 j0 B0 (wire_partner_sym A Ar a b r1 Hab Hc1 q p' Hwpq) Hres0 Hcross0 Hcomb0) as [B' Hcomb_q].
+                   destruct B' as [|B'']; [simpl in Hcomb_q; discriminate Hcomb_q|].
+                   exists B''.
+                   assert (Hfeq : far_endpoint A N q = Some p). { exact (far_endpoint_sym A Ar N Hwf p q Hfe). }
+                   assert (Hpb : is_wire_bound_pos A Ar a b r1 p = true). { exact (wire_partner_Some_is_wire_bound A Ar a b r1 p s Hwp0). }
+                   simpl in Hcomb_q. rewrite Hfeq in Hcomb_q. simpl in Hcomb_q. rewrite Hpb in Hcomb_q. simpl in Hcomb_q. rewrite Hwp0 in Hcomb_q. exact Hcomb_q.
+                ** destruct (bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b q) as [i|] eqn:Hbp; simpl in Hres0.
+                   --- destruct (conn_of_bound A (ru_conn r1) i) as [cc|] eqn:Hcc; simpl in Hres0.
+                       +++ destruct (handoff_port A cc) as [pr|] eqn:Hho; simpl in Hres0.
+                           *** injection Hres0 as Hj. subst j0.
+                               exfalso.
+                               assert (Hbd : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d (freshen_pr A N pr) = true).
+                               { exact (wire_bound_implies_bound A Ar c d r2 (freshen_pr A N pr) Hcross0). }
+                               destruct (r2bound_cd_port (freshen_pr A N pr) Hbd) as [Hfst|Hfst]; simpl in Hfst; unfold freshen_pr in Hfst; simpl in Hfst.
+                               ++++ pose proof (agent_id_le_max_agent_id A N c Hc). unfold fresh_id in Hfst. lia.
+                               ++++ pose proof (agent_id_le_max_agent_id A N d Hd). unfold fresh_id in Hfst. lia.
+                           *** discriminate Hres0.
+                       +++ discriminate Hres0.
+                   --- discriminate Hres0.
+             ++ injection Hres0 as Hj. subst j0.
+                destruct B0 as [|B']; [simpl in Hcomb0; discriminate Hcomb0|].
+                exists B'.
+                assert (Hfeq : far_endpoint A N q = Some p). { exact (far_endpoint_sym A Ar N Hwf p q Hfe). }
+                assert (Hpb : is_wire_bound_pos A Ar a b r1 p = true). { exact (wire_partner_Some_is_wire_bound A Ar a b r1 p s Hwp0). }
+                simpl in Hcomb0. rewrite Hfeq in Hcomb0. simpl in Hcomb0. rewrite Hpb in Hcomb0. simpl in Hcomb0. rewrite Hwp0 in Hcomb0. exact Hcomb0.
+          -- unfold resolve_wire_endpoint_ho in Hres0. simpl in Hres0. rewrite Hfe in Hres0. simpl in Hres0. discriminate Hres0.
+      + exact (Hkey sc_bb1 f' f e j B (wire_partner_sym A Ar a b r1 Hab Hc1 f f' Hwp) Hjump Hcross Hcomb).
+    - discriminate Hjump.
+  Qed.
+
   (* The [sc_N2] resolution of an [r1]-wire-bound port, under no
      hand-off, is the combined terminal of that port: the
      [comb_resolve] existence trichotomy kills the fresh
