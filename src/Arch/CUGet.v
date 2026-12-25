@@ -255,7 +255,9 @@ Module MakeGet
     assert (Hloadout_s1 : Loader.out (Inf.Ctrl.cu_load s1) = None).
     { rewrite Hload_init. apply Loader.init_out_none. }
     assert (Hwc_s1 : Inf.Core.well_configured s1).
-    { wc_reestablish s1 Hctl_s1. all: wc_close s1 Hloadout_s1 Hproto_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1. }
+    { wc_reestablish s1 Hctl_s1.
+      all: try (wc_close s1 Hloadout_s1 Hproto_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1).
+      exists p, rd. exact Hload_init. }
     assert (Hppair_s1 : forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1)) <> None ->
                exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1))
                                  = Some (PPair ctx.A ctx.P pa1 pa2)).
