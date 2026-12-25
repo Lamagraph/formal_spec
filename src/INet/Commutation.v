@@ -15235,6 +15235,105 @@ Section Commutation.
       split; [|split; [|split]]; lia.
   Qed.
 
+  Local Lemma comb_terminal_not_abcd (B : nat) (p e : port_ref)
+      (Hcomb : comb_resolve B p = Some e)
+      (Hwb   : is_wire_bound_pos A Ar a b r1 p = true \/ is_wire_bound_pos A Ar c d r2 p = true)
+      (Hnb1 : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e = false)
+      (Hnb2 : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = false)
+      (Hage : has_agent A N (fst e)) :
+  fst e <> a /\ fst e <> b /\ fst e <> c /\ fst e <> d.
+  Proof.
+    destruct (comb_walk_reaches_last B p e Hcomb) as [bl [pre [Hwalk [Hfe [He1 He2]]]]].
+    assert (Hbl_in : In bl (comb_walk B p)).
+    { rewrite Hwalk. apply in_or_app. right. simpl. left. reflexivity. }
+    assert (Hbl_wb : is_wire_bound_pos A Ar a b r1 bl = true \/ is_wire_bound_pos A Ar c d r2 bl = true).
+    { exact (comb_walk_wb_ports B p Hwb bl Hbl_in). }
+    assert (Hport0_r1 : forall x : nat, is_wire_bound_pos A Ar a b r1 (x, 0) = false).
+    { intros x. unfold is_wire_bound_pos, bound_pos_of. simpl.
+      destruct (Nat.eqb x a); destruct (Nat.eqb x b); reflexivity. }
+    assert (Hport0_r2 : forall x : nat, is_wire_bound_pos A Ar c d r2 (x, 0) = false).
+    { intros x. unfold is_wire_bound_pos, bound_pos_of. simpl.
+      destruct (Nat.eqb x c); destruct (Nat.eqb x d); reflexivity. }
+    assert (Hhl : has_link A N bl e).
+    { exact (has_link_of_far_Some bl e Hfe). }
+    assert (Hq_ar : forall lab : A, agent_label A N (fst e) = Some lab -> snd e <= Ar lab).
+    { destruct (far_endpoint_in_Some A (nt_links N) bl e Hfe) as [l [Hln [Hend_bl Hend_e]]].
+      exact (proj2 (link_end_arity l Hln e Hend_e)). }
+    split; [|split; [|split]].
+    + intro Hfq. destruct e as [ex ep]. simpl in Hfq. subst ex.
+      destruct ep as [|ep'].
+      * exfalso. assert (Heq : (b, 0) = bl).
+        { exact (link_unique A Ar N Hwf (a, 0) (b, 0) bl Hlink_ab
+                   (proj2 (has_link_sym A N (a, 0) bl) Hhl)). }
+        subst bl. destruct Hbl_wb as [Hwb_bl|Hwb_bl].
+        -- rewrite (Hport0_r1 b) in Hwb_bl. discriminate Hwb_bl.
+        -- rewrite (Hport0_r2 b) in Hwb_bl. discriminate Hwb_bl.
+      * exfalso. assert (Hpb : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (a, S ep') = true).
+        { unfold is_bound_port, bound_pos_of.
+          rewrite (proj2 (Nat.eqb_eq a a) eq_refl).
+          assert (Hle : (1 <=? S ep') && (S ep' <=? Ar (fst (ru_lhs r1))) = true).
+          { apply andb_true_iff. split. { simpl. reflexivity. }
+            { apply Nat.leb_le. exact (Hq_ar _ Hol1). } }
+          rewrite Hle. reflexivity. }
+        rewrite Hpb in Hnb1. discriminate Hnb1.
+    + intro Hfq. destruct e as [ex ep]. simpl in Hfq. subst ex.
+      destruct ep as [|ep'].
+      * exfalso. assert (Heq : (a, 0) = bl).
+        { exact (link_unique A Ar N Hwf (b, 0) (a, 0) bl
+                   (proj1 (has_link_sym A N (a, 0) (b, 0)) Hlink_ab)
+                   (proj2 (has_link_sym A N (b, 0) bl) Hhl)). }
+        subst bl. destruct Hbl_wb as [Hwb_bl|Hwb_bl].
+        -- rewrite (Hport0_r1 a) in Hwb_bl. discriminate Hwb_bl.
+        -- rewrite (Hport0_r2 a) in Hwb_bl. discriminate Hwb_bl.
+      * exfalso. assert (Hpb : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (b, S ep') = true).
+        { unfold is_bound_port, bound_pos_of.
+          assert (Hba : (b =? a) = false).
+          { apply (proj2 (Nat.eqb_neq b a)). apply not_eq_sym. exact (proj1 Hap_ab). }
+          rewrite Hba.
+          rewrite (proj2 (Nat.eqb_eq b b) eq_refl).
+          assert (Hle : (1 <=? S ep') && (S ep' <=? Ar (snd (ru_lhs r1))) = true).
+          { apply andb_true_iff. split. { simpl. reflexivity. }
+            { apply Nat.leb_le. exact (Hq_ar _ Hol2). } }
+          rewrite Hle. reflexivity. }
+        rewrite Hpb in Hnb1. discriminate Hnb1.
+    + intro Hfq. destruct e as [ex ep]. simpl in Hfq. subst ex.
+      destruct ep as [|ep'].
+      * exfalso. assert (Heq : (d, 0) = bl).
+        { exact (link_unique A Ar N Hwf (c, 0) (d, 0) bl Hlink_cd
+                   (proj2 (has_link_sym A N (c, 0) bl) Hhl)). }
+        subst bl. destruct Hbl_wb as [Hwb_bl|Hwb_bl].
+        -- rewrite (Hport0_r1 d) in Hwb_bl. discriminate Hwb_bl.
+        -- rewrite (Hport0_r2 d) in Hwb_bl. discriminate Hwb_bl.
+      * exfalso. assert (Hpb : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d (c, S ep') = true).
+        { unfold is_bound_port, bound_pos_of.
+          rewrite (proj2 (Nat.eqb_eq c c) eq_refl).
+          assert (Hle : (1 <=? S ep') && (S ep' <=? Ar (fst (ru_lhs r2))) = true).
+          { apply andb_true_iff. split. { simpl. reflexivity. }
+            { apply Nat.leb_le. exact (Hq_ar _ Hol3). } }
+          rewrite Hle. reflexivity. }
+        rewrite Hpb in Hnb2. discriminate Hnb2.
+    + intro Hfq. destruct e as [ex ep]. simpl in Hfq. subst ex.
+      destruct ep as [|ep'].
+      * exfalso. assert (Heq : (c, 0) = bl).
+        { exact (link_unique A Ar N Hwf (d, 0) (c, 0) bl
+                   (proj1 (has_link_sym A N (c, 0) (d, 0)) Hlink_cd)
+                   (proj2 (has_link_sym A N (d, 0) bl) Hhl)). }
+        subst bl. destruct Hbl_wb as [Hwb_bl|Hwb_bl].
+        -- rewrite (Hport0_r1 c) in Hwb_bl. discriminate Hwb_bl.
+        -- rewrite (Hport0_r2 c) in Hwb_bl. discriminate Hwb_bl.
+      * exfalso. assert (Hpb : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d (d, S ep') = true).
+        { unfold is_bound_port, bound_pos_of.
+          assert (Hdc : (d =? c) = false).
+          { apply (proj2 (Nat.eqb_neq d c)). apply not_eq_sym. exact (proj1 Hap_cd). }
+          rewrite Hdc.
+          rewrite (proj2 (Nat.eqb_eq d d) eq_refl).
+          assert (Hle : (1 <=? S ep') && (S ep' <=? Ar (snd (ru_lhs r2))) = true).
+          { apply andb_true_iff. split. { simpl. reflexivity. }
+            { apply Nat.leb_le. exact (Hq_ar _ Hol4). } }
+          rewrite Hle. reflexivity. }
+        rewrite Hpb in Hnb2. discriminate Hnb2.
+  Qed.
+
   (* Under [Hnoho], [rw2e] (rewiring one endpoint by [r2] on [sc_N1]) is
      the identity: [rewire_at_bound] only freshens hand-off ports. *)
   Local Lemma rw2e_id_of_noho (e : port_ref)
