@@ -206,11 +206,11 @@ Module MakeInfraBridge
      (forall k, k < n -> IA.Ctrl.cu_ctl (iter IA.step k s) = CtlAlloc) ->
      IA.Ctrl.cu_ctl (iter IA.step n s) = CtlAlloc ->
      IA.Ctrl.cu_proto (iter IA.step n s) = IA.Ctrl.PLAlloc ast0' ->
-     IA.pa_aux ast0' = Allocating (1, rest) ->
+     (exists b, IA.pa_aux ast0' = Allocating (1, rest, keep_first None b)) ->
      fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
         IA.pa_aux (fst (IA.alloc_traj (IA.Ctrl.init_alloc_proto s) (IA.Ctrl.cu_alloc s) k))
-        = Allocating (0, a :: rest)) ->
+        = Allocating (0, a :: rest, None)) ->
      IA.Ctrl.cu_alloc (iter IA.step n s) = fst (Alloc.alloc (IA.Ctrl.cu_alloc s) a).
    Proof.
      set (A0 := IA.Ctrl.cu_alloc s).
@@ -224,7 +224,7 @@ Module MakeInfraBridge
      cbn in Hwc.
      destruct Hwc as [Hidle [Hidle2 [Hidle_free _]]].
      (* ast0 = (CheckReady, Waiting1 1, A0). *)
-     assert (Hast0 : ast0 = (CheckReady, Allocating (0, a :: rest), A0)).
+     assert (Hast0 : ast0 = (CheckReady, Allocating (0, a :: rest, None), A0)).
      { unfold ast0, IA.Ctrl.init_alloc_proto. rewrite Halloc_sizes. reflexivity. }
      (* The bridge pins the endpoint proto + allocator to the alloc_traj. *)
      assert (Hrange_single : forall k, k <= n -> IA.Ctrl.cu_ctl (iter IA.step k s) = CtlAlloc).
@@ -248,16 +248,16 @@ Module MakeInfraBridge
        injection Heq as Hx.
        exact Hx.
      }
-     assert (Hauxn_traj : IA.pa_aux (fst (IA.alloc_traj ast0 A0 n)) = Allocating (1, rest)).
-     { rewrite Hast_n. exact Hauxn. }
+     assert (Hauxn_traj : exists b, IA.pa_aux (fst (IA.alloc_traj ast0 A0 n)) = Allocating (1, rest, keep_first None b)).
+     { destruct Hauxn as [b Hb]. exists b. rewrite Hast_n. exact Hb. }
      assert (Hphn_traj : fst (fst (fst (IA.alloc_traj ast0 A0 n))) = CheckReady).
      { rewrite Hast_n. exact Hphn. }
      (* Apply traj_alloc_shape. *)
      assert (Hph0 : fst (fst ast0) = CheckReady).
      { rewrite Hast0. cbn. reflexivity. }
-     assert (Haux0 : IA.pa_aux ast0 = Allocating (0, a :: rest)).
+     assert (Haux0 : IA.pa_aux ast0 = Allocating (0, a :: rest, None)).
      { rewrite Hast0. cbn. reflexivity. }
-     pose proof (IA.traj_alloc_shape ast0 A0 n 0 a rest
+     pose proof (IA.traj_alloc_shape ast0 A0 n 0 a rest None
                Hph0 Haux0 Hidle Hidle_free Haux_pre Hauxn_traj Hphn_traj Ha1ok) as Hshape.
      destruct Hshape as [m [Hnm [Hshape_alloc [Hresp Hfirst]]]].
      (* The endpoint allocator is Alloc.step (iter f m A0) None None. *)
@@ -407,36 +407,36 @@ Module MakeInfraBridge
    Qed.
    (** [alloc_suffix_endpoint_alloc_state]: the **suffix endpoint pin**. At a
        [CtlAlloc] state whose proto is [PLAlloc (CheckReady, Allocating (i,
-       a :: rest), snap)], after [n] steps the machine is still in [CtlAlloc]
-       with proto [PLAlloc ast0'] whose aux is [Allocating (S i, rest)] in
-       [CheckReady] (and the aux stayed [Allocating (i, a :: rest)] for all
+       a :: rest, first), snap)], after [n] steps the machine is still in [CtlAlloc]
+       with proto [PLAlloc ast0'] whose aux is [Allocating (S i, rest, first')] for some retained [first'] in
+       [CheckReady] (and the aux stayed [Allocating (i, a :: rest, first)] for all
        [k < n]), the live allocator is pinned to the pure-core result
        [fst (Alloc.alloc (cu_alloc s) a)]. Generalization of
        [alloc1_endpoint_alloc_state] from the first entry ([i = 0], fresh
        protocol) to any suffix entry. *)
    Lemma alloc_suffix_endpoint_alloc_state (s : IA.t) (n : nat)
        (ast0' : IA.Ctrl.PA.state) (i : nat) (snap : Alloc.t)
-       (a : nat) (rest : list nat) :
+       (a : nat) (rest : list nat) (first : option nat) :
      IA.well_configured s ->
      IA.Ctrl.cu_ctl s = CtlAlloc ->
-     IA.Ctrl.cu_proto s = IA.Ctrl.PLAlloc (CheckReady, Allocating (i, a :: rest), snap) ->
+     IA.Ctrl.cu_proto s = IA.Ctrl.PLAlloc (CheckReady, Allocating (i, a :: rest, first), snap) ->
      snd (Alloc.alloc (IA.Ctrl.cu_alloc s) a) <> Allocator.AOom ->
      (forall k, k <= n -> IA.Ctrl.cu_ctl (iter IA.step k s) = CtlAlloc \/
                          IA.Ctrl.cu_ctl (iter IA.step k s) = CtlAlloc) ->
      (forall k, k < n -> IA.Ctrl.cu_ctl (iter IA.step k s) = CtlAlloc) ->
      IA.Ctrl.cu_ctl (iter IA.step n s) = CtlAlloc ->
      IA.Ctrl.cu_proto (iter IA.step n s) = IA.Ctrl.PLAlloc ast0' ->
-     IA.pa_aux ast0' = Allocating (S i, rest) ->
+     (exists b, IA.pa_aux ast0' = Allocating (S i, rest, keep_first first b)) ->
      fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
-        IA.pa_aux (fst (IA.alloc_traj (CheckReady, Allocating (i, a :: rest), snap) (IA.Ctrl.cu_alloc s) k))
-        = Allocating (i, a :: rest)) ->
+        IA.pa_aux (fst (IA.alloc_traj (CheckReady, Allocating (i, a :: rest, first), snap) (IA.Ctrl.cu_alloc s) k))
+        = Allocating (i, a :: rest, first)) ->
      IA.Ctrl.cu_alloc (iter IA.step n s) = fst (Alloc.alloc (IA.Ctrl.cu_alloc s) a).
    Proof.
      set (A0 := IA.Ctrl.cu_alloc s).
      set (A1 := fst (Alloc.alloc A0 a)).
      set (f := fun s' : Alloc.t => Alloc.step s' (Some a) None).
-     set (ast0 := (CheckReady, Allocating (i, a :: rest), snap)).
+     set (ast0 := (CheckReady, Allocating (i, a :: rest, first), snap)).
      intros Hwc Hctl Hproto Ha1ok Hrange Hentry Hctln Hproto_n Hauxn Hphn Haux_pre.
      unfold IA.well_configured, Core.well_configured in Hwc.
      cbn in Hwc.
@@ -465,16 +465,16 @@ Module MakeInfraBridge
        injection Heq as Hx.
        exact Hx.
      }
-     assert (Hauxn_traj : IA.pa_aux (fst (IA.alloc_traj ast0 A0 n)) = Allocating (S i, rest)).
-     { rewrite Hast_n. exact Hauxn. }
+     assert (Hauxn_traj : exists b, IA.pa_aux (fst (IA.alloc_traj ast0 A0 n)) = Allocating (S i, rest, keep_first first b)).
+     { destruct Hauxn as [b Hb]. exists b. rewrite Hast_n. exact Hb. }
      assert (Hphn_traj : fst (fst (fst (IA.alloc_traj ast0 A0 n))) = CheckReady).
      { rewrite Hast_n. exact Hphn. }
      (* Apply traj_alloc_shape. *)
      assert (Hph0 : fst (fst ast0) = CheckReady).
      { unfold ast0. cbn. reflexivity. }
-     assert (Haux0 : IA.pa_aux ast0 = Allocating (i, a :: rest)).
+     assert (Haux0 : IA.pa_aux ast0 = Allocating (i, a :: rest, first)).
      { unfold ast0. cbn. reflexivity. }
-     pose proof (IA.traj_alloc_shape ast0 A0 n i a rest
+     pose proof (IA.traj_alloc_shape ast0 A0 n i a rest first
                Hph0 Haux0 Hidle Hidle_free Haux_pre Hauxn_traj Hphn_traj Ha1ok) as Hshape.
      destruct Hshape as [m [Hnm [Hshape_alloc [Hresp Hfirst]]]].
      (* The endpoint allocator is Alloc.step (iter f m A0) None None. *)
@@ -641,11 +641,11 @@ Module MakeInfraBridge
      (forall k, k < n -> IA.Ctrl.cu_ctl (iter IA.step k s) = CtlAlloc) ->
      IA.Ctrl.cu_ctl (iter IA.step n s) = CtlAlloc ->
      IA.Ctrl.cu_proto (iter IA.step n s) = IA.Ctrl.PLAlloc ast0' ->
-     IA.pa_aux ast0' = Allocating (1, a2 :: rest) ->
+     (exists b, IA.pa_aux ast0' = Allocating (1, a2 :: rest, keep_first None b)) ->
      fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
         IA.pa_aux (fst (IA.alloc_traj (IA.Ctrl.init_alloc_proto s) (IA.Ctrl.cu_alloc s) k))
-        = Allocating (0, a :: a2 :: rest)) ->
+        = Allocating (0, a :: a2 :: rest, None)) ->
      IA.alloc_chain_ok (IA.Ctrl.cu_alloc (iter IA.step n s)) (a2 :: rest).
    Proof.
      intros Hwc Hctl Hproto Halloc_sizes Hchain Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre.

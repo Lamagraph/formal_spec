@@ -385,11 +385,11 @@ Module MakeInfraEntry
      (forall k, k < n -> IB.IA.Ctrl.cu_ctl (iter IB.IA.step k s) = CtlAlloc) ->
      IB.IA.Ctrl.cu_ctl (iter IB.IA.step n s) = CtlAlloc ->
      IB.IA.Ctrl.cu_proto (iter IB.IA.step n s) = IB.IA.Ctrl.PLAlloc ast0' ->
-     IB.IA.pa_aux ast0' = Allocating (1, rest) ->
+     (exists b, IB.IA.pa_aux ast0' = Allocating (1, rest, keep_first None b)) ->
      fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
         IB.IA.pa_aux (fst (IB.IA.alloc_traj (IB.IA.Ctrl.init_alloc_proto s) (IB.IA.Ctrl.cu_alloc s) k))
-        = Allocating (0, a :: rest)) ->
+        = Allocating (0, a :: rest, None)) ->
      IB.IA.Ctrl.PA.Rp.in_flight (IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s)) = false.
    Proof.
      intros Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre.
@@ -426,11 +426,11 @@ Module MakeInfraEntry
      (forall k, k < n -> IB.IA.Ctrl.cu_ctl (iter IB.IA.step k s) = CtlAlloc) ->
      IB.IA.Ctrl.cu_ctl (iter IB.IA.step n s) = CtlAlloc ->
      IB.IA.Ctrl.cu_proto (iter IB.IA.step n s) = IB.IA.Ctrl.PLAlloc ast0' ->
-     IB.IA.pa_aux ast0' = Allocating (1, rest) ->
+     (exists b, IB.IA.pa_aux ast0' = Allocating (1, rest, keep_first None b)) ->
      fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
         IB.IA.pa_aux (fst (IB.IA.alloc_traj (IB.IA.Ctrl.init_alloc_proto s) (IB.IA.Ctrl.cu_alloc s) k))
-        = Allocating (0, a :: rest)) ->
+        = Allocating (0, a :: rest, None)) ->
      IB.IA.Ctrl.PF.Rp.in_flight (IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s)) = false.
    Proof.
      intros Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre.

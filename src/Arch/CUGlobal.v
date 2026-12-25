@@ -534,11 +534,11 @@ Module MakeCUGlobal
     - (* First entry: fresh [init_alloc_proto], sizes = [alloc_sizes s1]. *)
       destruct Hleft as [Hproto Hchain].
       assert (Hproto' : Inf.Ctrl.cu_proto s1
-                  = Inf.Ctrl.PLAlloc (ChannelSig.CheckReady, Allocating (0, Inf.Ctrl.alloc_sizes s1), Inf.Ctrl.cu_alloc s1)).
+                  = Inf.Ctrl.PLAlloc (ChannelSig.CheckReady, Allocating (0, Inf.Ctrl.alloc_sizes s1, None), Inf.Ctrl.cu_alloc s1)).
       { unfold Inf.Ctrl.init_alloc_proto in Hproto. exact Hproto. }
       assert (Hsizes0 : Inf.Ctrl.alloc_sizes s1 = nil ++ Inf.Ctrl.alloc_sizes s1)
         by (rewrite app_nil_l; reflexivity).
-      destruct (AL.alloc_loop_to_reduce (Inf.Ctrl.alloc_sizes s1) s1 0 nil (Inf.Ctrl.cu_alloc s1)
+      destruct (AL.alloc_loop_to_reduce (Inf.Ctrl.alloc_sizes s1) s1 0 nil (Inf.Ctrl.cu_alloc s1) None
                  Hwc_orig Hctl_s1 Hproto' Hsizes0 (eq_refl 0) Hchain)
         as [n [Hn [Hctl1 [Hstay [Hwc2 [Hred2 [Hproc2 Hpfb]]]]]]].
       assert (Hn' : n <= gcb_PA s + 1).
@@ -563,16 +563,17 @@ Module MakeCUGlobal
                    apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0))).
                    *** exact Hpfb.
                    *** unfold s1. rewrite Halloc_eq. apply Nat.le_refl.
-    - (* Suffix entry: [Allocating (length prefix, rem)] in [CheckReady]. *)
+    - (* Suffix entry: [Allocating (length prefix, rem, first)] in [CheckReady]. *)
       destruct Hright as [ast0 Hright].
       destruct Hright as [prefix Hright].
       destruct Hright as [rem Hright].
+      destruct Hright as [first Hright].
       destruct Hright as [Hproto_r Hright].
       destruct Hright as [Haux_r Hright].
       destruct Hright as [Hphase_r Hright].
       destruct Hright as [Hsizes_r Hchain_r].
       destruct ast0 as [[ph rq] snap]. cbn in Haux_r, Hphase_r. subst ph rq.
-      destruct (AL.alloc_loop_to_reduce rem s1 (length prefix) prefix snap
+      destruct (AL.alloc_loop_to_reduce rem s1 (length prefix) prefix snap first
                  Hwc_orig Hctl_s1 Hproto_r Hsizes_r (eq_refl (length prefix)) Hchain_r)
         as [n [Hn [Hctl1 [Hstay [Hwc2 [Hred2 [Hproc2 Hpfb]]]]]]].
       assert (Hn' : n <= gcb_PA s + 1).
