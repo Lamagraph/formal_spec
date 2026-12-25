@@ -58,6 +58,7 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Logic.Classical_Prop.
@@ -942,5 +943,442 @@ Module MakeInfraBridge
      cbn.
      reflexivity.
    Qed.
+
+  (**************************************************************************)
+  (** ** Terminal-pinning lemmas (65-S1) *)
+
+  (** [reduce_terminal]: at a done [CtlReduce] state, the reducer state is an
+      iterate from [init], its [result] is the pure-core [reduce], and when
+      [reduce] succeeds a rule exists for the pair's labels. The [None] case
+      is retained as a disjunct: [corr_reduce_done] alone does not imply
+      [reduce = Some _] (no law in [ReducerSig] forces a rule). *)
+  Lemma reduce_terminal (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlReduce ->
+    Ctrl.ctl_reduce_done s = true ->
+    exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat) (k : nat),
+      Ctrl.cu_red s = iter Reducer.step k (Reducer.init pa1 pa2 ba) /\
+      Reducer.result (Ctrl.cu_red s) = Reducer.reduce pa1 pa2 ba /\
+      ((exists res r, Reducer.reduce pa1 pa2 ba = Some res /\
+                      sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r) \/
+       Reducer.reduce pa1 pa2 ba = None).
+  Proof.
+    intros Hinv Hctl Hdone.
+    unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
+    rewrite Hctl in Hinv.
+    destruct Hinv as [_ H].
+    destruct H as [pa1 [pa2 [ba [k [p [Hnet [fired [Hred [Hpend Hrest]]]]]]]]].
+    exists pa1, pa2, ba, k.
+    split; [exact Hred|].
+    split.
+    { unfold Ctrl.ctl_reduce_done in Hdone. rewrite Hred in Hdone.
+      rewrite Hred. exact (Reducer.corr_reduce_done pa1 pa2 ba k Hdone). }
+    destruct (Reducer.reduce pa1 pa2 ba) as [res|] eqn:Hr.
+    - left. exists res. destruct (Reducer.reduce_rule pa1 pa2 ba res Hr) as [r Hr2].
+      exists r. split; [reflexivity | exact Hr2].
+    - right. reflexivity.
+  Qed.
+
+  (** [loader_terminal]: at a done [CtlPrepare] state, the loader's [out]
+      is a [PPair] (via [Loader.init_out_ppair] on the [iter ... init] pin). *)
+  Lemma loader_terminal (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlPrepare ->
+    Ctrl.ctl_prepare_done s = true ->
+    exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+      Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2).
+  Proof.
+    intros Hinv Hctl Hdone.
+    unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
+    rewrite Hctl in Hinv.
+    destruct Hinv as [_ H].
+    destruct H as [p [rd0 [k [Hload Hrest]]]].
+    unfold Ctrl.ctl_prepare_done in Hdone.
+    destruct (Loader.out (Ctrl.cu_load s)) as [r|] eqn:Hout; [| discriminate Hdone].
+    destruct (Rhs.out (Ctrl.cu_rhs s)) as [info|] eqn:Hrhs; [| discriminate Hdone].
+    rewrite Hload in Hout.
+    destruct (Loader.init_out_ppair p rd0 k r Hout) as [pa1 [pa2 Hr]].
+    exists pa1, pa2. rewrite Hr. reflexivity.
+  Qed.
+
+  (** [alloc_traj_allocdone_shape]: along an [alloc_traj] from a
+      [CheckReady] entry, the snapshot component is frozen and an
+      [AllocDone] aux occurs only in the [CheckReady] phase. *)
+  Lemma alloc_traj_allocdone_shape (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t)
+      (n : nat) :
+    fst (fst ast0) = CheckReady ->
+    snd ast0 = alloc0 ->
+    let (ast, _) := Core.alloc_traj ast0 alloc0 n in
+      snd ast = alloc0 /\
+      (match snd (fst ast) with
+       | AllocDone _ => fst (fst ast) = CheckReady
+       | _ => True end) /\
+      (Ctrl.PA.Rq.req (snd (fst ast)) = None -> fst (fst ast) = CheckReady).
+  Proof.
+    intros Hph0 Hsnap0. induction n as [| n IH].
+    - cbn. repeat split.
+      + exact Hsnap0.
+      + destruct (snd (fst ast0)) as [[[? ?] ?] | [? ?]]; [exact I | exact Hph0].
+      + intros _. exact Hph0.
+    - cbn [Core.alloc_traj].
+      destruct (Core.alloc_traj ast0 alloc0 n) as [ast live] eqn:Htraj.
+      destruct ast as [[ph aux] snap].
+      cbn in IH.
+      destruct IH as [Hsnap [Haux Hreq]].
+      destruct ph as [| | |]; destruct aux as [[[cnt sizes] first] | [cnt b]].
+      all: cbn [Ctrl.PA.pstep].
+      all: cbn.
+      + destruct sizes as [| size sizes0]; cbn.
+        * split; [exact Hsnap|].
+          split; [reflexivity|intros _; reflexivity].
+        * split; [exact Hsnap|].
+          split; [exact I|intros H; discriminate H].
+      + split; [exact Hsnap|].
+        split; [reflexivity|intros _; reflexivity].
+      + destruct sizes as [| size sizes0].
+        * exfalso. pose proof (Hreq eq_refl) as Hc. discriminate Hc.
+        * split; [exact Hsnap|].
+          split; [exact I|intros H; discriminate H].
+      + exfalso. discriminate Haux.
+      + destruct sizes as [| size sizes0].
+        * exfalso. pose proof (Hreq eq_refl) as Hc. discriminate Hc.
+        * split; [exact Hsnap|].
+          split; [exact I|intros H; discriminate H].
+      + exfalso. discriminate Haux.
+      + destruct (Ctrl.PA.Rp.out live (match sizes with | nil => None | hd :: _ => Some hd end)) as [s|].
+        * destruct sizes as [| size sizes0]; cbn.
+          -- split; [exact Hsnap|].
+             split; [reflexivity|intros _; reflexivity].
+          -- destruct s as [base|]; cbn.
+             ++ split; [exact Hsnap|].
+                split; [exact I|intros _; reflexivity].
+             ++ split; [exact Hsnap|].
+                split; [exact I|intros H; discriminate H].
+        * split; [exact Hsnap|].
+          destruct sizes as [| size sizes0]; cbn.
+          -- split; [exact I|intros _; reflexivity].
+          -- split; [exact I|intros H; discriminate H].
+      + exfalso. discriminate Haux.
+  Qed.
+
+  (** [alloc_terminal] (trajectory-terminal fallback): at a done
+      [CtlAlloc] state, the protocol state is the [alloc_traj] endpoint in
+      [AllocDone] and the allocator is quiescent. The stronger
+      [alloc_chain] form was not proved; see the report. *)
+  Lemma alloc_terminal (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlAlloc ->
+    Ctrl.ctl_alloc_done s = true ->
+    exists (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (sizes : list nat)
+           (n n0 ba : nat),
+      ast0 = (CheckReady, Allocating (0, sizes, None), alloc0) /\
+      Ctrl.cu_proto s = Ctrl.PLAlloc (fst (Core.alloc_traj ast0 alloc0 n)) /\
+      Ctrl.cu_alloc s = snd (Core.alloc_traj ast0 alloc0 n) /\
+      fst (Core.alloc_traj ast0 alloc0 n) = (CheckReady, AllocDone (n0, ba), alloc0) /\
+      Core.alloc_quiescent (Ctrl.cu_alloc s).
+  Proof.
+    intros Hinv Hctl Hdone.
+    unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
+    rewrite Hctl in Hinv.
+    destruct Hinv as [_ H].
+    destruct H as [ast0 [alloc0 [sizes [n [Hproto [Halloc [Hast0 [Hq0 Hrest]]]]]]]].
+    destruct (Ctrl.ctl_alloc_done_allocdone s Hdone) as [n0 [ba Haux0]].
+    unfold Ctrl.alloc_aux in Haux0.
+    rewrite Hproto in Haux0.
+    cbn in Haux0.
+    assert (Hsnap0 : snd ast0 = alloc0) by (rewrite Hast0; reflexivity).
+    pose proof (alloc_traj_allocdone_shape ast0 alloc0 n ltac:(rewrite Hast0; reflexivity) Hsnap0) as Hshape.
+    destruct (Core.alloc_traj ast0 alloc0 n) as [[ [ph aux] snap] live] eqn:Htraj.
+    cbn in Hshape.
+    cbn in Haux0.
+    destruct Hshape as [Hsnap [Hph Hreq]].
+    injection Haux0 as HauxEq.
+    subst aux.
+    cbn in Hph.
+    cbn in Hreq.
+    exists ast0, alloc0, sizes, n, n0, ba.
+    repeat split.
+    - exact Hast0.
+    - rewrite Htraj. exact Hproto.
+    - rewrite Htraj. exact Halloc.
+    - rewrite Htraj. cbn. rewrite Hph, Hsnap. reflexivity.
+    - unfold Core.alloc_quiescent in *.
+      destruct Hq0 as [Hqa0 Hqf0].
+      rewrite Halloc. cbn.
+      change (Core.alloc_traj ast0 alloc0 n) with (IA.alloc_traj ast0 alloc0 n) in Htraj.
+      pose proof (IA.alloc_traj_phase_inflight ast0 alloc0 n Hqa0 Hqf0 n (le_n n)) as Hinfl.
+      rewrite Htraj in Hinfl. cbn in Hinfl.
+      apply Hinfl. left. exact Hph.
+    - rewrite Halloc. cbn.
+      change (Core.alloc_traj ast0 alloc0 n) with (IA.alloc_traj ast0 alloc0 n) in Htraj.
+      unfold Core.alloc_quiescent in Hq0.
+      destruct Hq0 as [_ Hqf0].
+      pose proof (IA.in_flight_free_idle_alloc_traj ast0 alloc0 n Hqf0) as Hfree.
+      rewrite Htraj in Hfree. cbn in Hfree. exact Hfree.
+  Qed.
+
+  (** [free_traj_inflight_inv]: along a [free_traj] from a quiescent
+      [CheckReady] / [FreePending] entry, the alloc window stays closed,
+      the free window is open exactly in [Wait], and [Freed] occurs only
+      in [CheckReady]. *)
+  Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
+      (n : nat) :
+    (exists tg, frst0 = (CheckReady, FreePending tg, alloc0)) ->
+    Core.alloc_quiescent alloc0 ->
+    Alloc.in_flight_alloc (snd (Core.free_traj frst0 alloc0 n)) = false /\
+    (match fst (fst (fst (Core.free_traj frst0 alloc0 n))) with
+     | ChannelSig.Wait => Alloc.in_flight_free (snd (Core.free_traj frst0 alloc0 n)) = true
+     | _ => Alloc.in_flight_free (snd (Core.free_traj frst0 alloc0 n)) = false end) /\
+    (match snd (fst (fst (Core.free_traj frst0 alloc0 n))) with
+     | Freed => fst (fst (fst (Core.free_traj frst0 alloc0 n))) = CheckReady
+     | _ => True end).
+  Proof.
+    intros Hentry Hq0. induction n as [| n IH].
+    - cbn. destruct Hentry as [tg ->]. cbn.
+      unfold Core.alloc_quiescent in Hq0. destruct Hq0 as [Hqa Hqf].
+      repeat split; assumption.
+    - cbn [Core.free_traj].
+      destruct (Core.free_traj frst0 alloc0 n) as [[ [ph rq] snap] live] eqn:Htraj.
+      cbn in IH.
+      destruct IH as [Hqa [Hfree Hfreed]].
+      destruct ph as [| | |]; destruct rq as [tg | tg |].
+      all: cbn [Ctrl.PF.pstep].
+      all: cbn.
+      + destruct tg as [b sz]. cbn.
+        change (Core.Ctrl.PF.Rp.in_flight live) with (Alloc.in_flight_free live).
+        rewrite Hfree. cbn.
+        split; [| split].
+        * unfold Ctrl.PF.Rp.step. cbn.
+          exact (Alloc.idle_alloc_preserves_quiescence live None Hqa).
+        * unfold Ctrl.PF.Rp.step. cbn.
+          exact (Alloc.idle_free_preserves_quiescence live None Hfree).
+        * exact I.
+      + destruct tg as [b sz]. cbn.
+        change (Core.Ctrl.PF.Rp.in_flight live) with (Alloc.in_flight_free live).
+        rewrite Hfree. cbn.
+        split; [| split].
+        * unfold Ctrl.PF.Rp.step. cbn.
+          exact (Alloc.idle_alloc_preserves_quiescence live None Hqa).
+        * unfold Ctrl.PF.Rp.step. cbn.
+          exact (Alloc.idle_free_preserves_quiescence live None Hfree).
+        * exact I.
+      + split; [| split].
+        * unfold Ctrl.PF.Rp.step. cbn.
+          exact (Alloc.idle_alloc_preserves_quiescence live None Hqa).
+        * unfold Ctrl.PF.Rp.step. cbn.
+          exact (Alloc.idle_free_preserves_quiescence live None Hfree).
+        * reflexivity.
+      + assert (Hout : Alloc.free_out live None (Some tg) = false).
+        { apply Alloc.quiescent_no_free_response; assumption. }
+        unfold Ctrl.PF.Rp.out.
+        destruct tg as [b sz]. cbn. rewrite Hout. cbn.
+        split; [| split].
+        * unfold Ctrl.PF.Rp.step. cbn.
+          exact (Alloc.idle_alloc_preserves_quiescence live (Some (b, sz)) Hqa).
+        * unfold Ctrl.PF.Rp.step. cbn.
+          pose proof (Alloc.in_flight_free_consistent) as Hcons.
+          destruct Hcons as [_ Hforall].
+          pose proof (Hforall live None (Some (b, sz))) as [HB _].
+          apply HB; [exact Hfree | discriminate].
+        * exact I.
+      + assert (Hout : Alloc.free_out live None (Some tg) = false).
+        { apply Alloc.quiescent_no_free_response; assumption. }
+        destruct tg as [b sz]. cbn. unfold Ctrl.PF.Rp.out. rewrite Hout. cbn.
+        split; [| split].
+        * unfold Ctrl.PF.Rp.step. cbn.
+          exact (Alloc.idle_alloc_preserves_quiescence live (Some (b, sz)) Hqa).
+        * unfold Ctrl.PF.Rp.step. cbn.
+          pose proof (Alloc.in_flight_free_consistent) as Hcons.
+          destruct Hcons as [_ Hforall].
+          pose proof (Hforall live None (Some (b, sz))) as [HB _].
+          apply HB; [exact Hfree | discriminate].
+        * exact I.
+      + exfalso. discriminate Hfreed.
+      + destruct (Alloc.free_out live None (Some tg)) eqn:Hout.
+        * destruct tg as [b sz]. cbn. unfold Ctrl.PF.Rp.out. rewrite Hout. cbn.
+          split; [| split].
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.idle_alloc_preserves_quiescence live (Some (b, sz)) Hqa).
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             pose proof (Alloc.in_flight_free_consistent) as Hcons.
+             destruct Hcons as [_ Hforall].
+             pose proof (Hforall live None (Some (b, sz))) as [_ HC].
+             exact (HC Hfree Hout).
+          -- exact I.
+        * destruct tg as [b sz]. cbn. unfold Ctrl.PF.Rp.out. rewrite Hout. cbn.
+          split; [| split].
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.idle_alloc_preserves_quiescence live (Some (b, sz)) Hqa).
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.in_flight_free_held live (b, sz) Hfree Hout).
+          -- exact I.
+      + destruct (Alloc.free_out live None (Some tg)) eqn:Hout.
+        * destruct tg as [b sz]. cbn. unfold Ctrl.PF.Rp.out. rewrite Hout. cbn.
+          split; [| split].
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.idle_alloc_preserves_quiescence live (Some (b, sz)) Hqa).
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             pose proof (Alloc.in_flight_free_consistent) as Hcons.
+             destruct Hcons as [_ Hforall].
+             pose proof (Hforall live None (Some (b, sz))) as [_ HC].
+             exact (HC Hfree Hout).
+          -- exact I.
+        * destruct tg as [b sz]. cbn. unfold Ctrl.PF.Rp.out. rewrite Hout. cbn.
+          split; [| split].
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.idle_alloc_preserves_quiescence live (Some (b, sz)) Hqa).
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.in_flight_free_held live (b, sz) Hfree Hout).
+          -- exact I.
+      + exfalso. discriminate Hfreed.
+      + destruct (Alloc.free_out live None (Some tg)) eqn:Hout.
+        * destruct tg as [b sz]. cbn. unfold Ctrl.PF.Rp.out. rewrite Hout. cbn.
+          split; [| split].
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.idle_alloc_preserves_quiescence live None Hqa).
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.idle_free_preserves_quiescence live None Hfree).
+          -- exact I.
+        * destruct tg as [b sz]. cbn. unfold Ctrl.PF.Rp.out. rewrite Hout. cbn.
+          split; [| split].
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.idle_alloc_preserves_quiescence live None Hqa).
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.idle_free_preserves_quiescence live None Hfree).
+          -- exact I.
+      + destruct (Alloc.free_out live None (Some tg)) eqn:Hout.
+        * destruct tg as [b sz]. cbn. unfold Ctrl.PF.Rp.out. rewrite Hout. cbn.
+          split; [| split].
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.idle_alloc_preserves_quiescence live None Hqa).
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.idle_free_preserves_quiescence live None Hfree).
+          -- reflexivity.
+        * destruct tg as [b sz]. cbn. unfold Ctrl.PF.Rp.out. rewrite Hout. cbn.
+          split; [| split].
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.idle_alloc_preserves_quiescence live None Hqa).
+          -- unfold Ctrl.PF.Rp.step. cbn.
+             exact (Alloc.idle_free_preserves_quiescence live None Hfree).
+          -- exact I.
+      + exfalso. discriminate Hfreed.
+  Qed.
+
+  (** [free_traj_quiescent_of_freed]: a [free_traj] endpoint whose aux is
+      [Freed] has a quiescent allocator. *)
+  Lemma free_traj_quiescent_of_freed (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
+      (n : nat) :
+    (exists tg, frst0 = (CheckReady, FreePending tg, alloc0)) ->
+    Core.alloc_quiescent alloc0 ->
+    snd (fst (fst (Core.free_traj frst0 alloc0 n))) = Freed ->
+    Core.alloc_quiescent (snd (Core.free_traj frst0 alloc0 n)).
+  Proof.
+    intros Hentry Hq0 Hfreed.
+    pose proof (free_traj_inflight_inv frst0 alloc0 n Hentry Hq0) as [Hqa [Hfree Hph]].
+    unfold Core.alloc_quiescent. split; [exact Hqa|].
+    destruct (fst (fst (fst (Core.free_traj frst0 alloc0 n)))) eqn:HphE.
+    - exact Hfree.
+    - exact Hfree.
+    - rewrite Hfreed in Hph. discriminate Hph.
+    - exact Hfree.
+  Qed.
+
+  (** [free_quiescent_at_freed]: in a [CtlFree1]/[CtlFree2] state whose
+      protocol aux is [Freed], the allocator is quiescent. *)
+  Lemma free_quiescent_at_freed (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    (Ctrl.cu_ctl s = CtlFree1 \/ Ctrl.cu_ctl s = CtlFree2) ->
+    (exists (phase : ChannelPhase) (alloc0 : Alloc.t),
+       Ctrl.cu_proto s = Ctrl.PLFree (phase, Freed, alloc0)) ->
+    Core.alloc_quiescent (Ctrl.cu_alloc s).
+  Proof.
+    intros Hinv Hctl [phase [alloc0' Hproto']].
+    unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
+    destruct Hctl as [Hc | Hc].
+    - rewrite Hc in Hinv. destruct Hinv as [_ H].
+      destruct H as [tg H]. destruct H as [frst0 H]. destruct H as [alloc0 H].
+      destruct H as [n H].
+      destruct H as [Hproto H]. destruct H as [Halloc H].
+      destruct H as [Hfrst0 H]. destruct H as [Hq0 Hrest].
+      rewrite Hproto in Hproto'. injection Hproto' as Haux.
+      assert (Hex : exists tg0, frst0 = (CheckReady, FreePending tg0, alloc0))
+        by (exists tg; exact Hfrst0).
+      assert (Hfreed : snd (fst (fst (Core.free_traj frst0 alloc0 n))) = Freed).
+      { rewrite Haux. reflexivity. }
+      rewrite Halloc. eapply free_traj_quiescent_of_freed; eauto.
+    - rewrite Hc in Hinv. destruct Hinv as [_ H].
+      destruct H as [tg H]. destruct H as [frst0 H]. destruct H as [alloc0 H].
+      destruct H as [n H].
+      destruct H as [Hproto H]. destruct H as [Halloc H].
+      destruct H as [Hfrst0 H]. destruct H as [Hq0 Hrest].
+      rewrite Hproto in Hproto'. injection Hproto' as Haux.
+      assert (Hex : exists tg0, frst0 = (CheckReady, FreePending tg0, alloc0))
+        by (exists tg; exact Hfrst0).
+      assert (Hfreed : snd (fst (fst (Core.free_traj frst0 alloc0 n))) = Freed).
+      { rewrite Haux. reflexivity. }
+      rewrite Halloc. eapply free_traj_quiescent_of_freed; eauto.
+  Qed.
+
+  (** [get_traj_rd]: the reader-state component of a [get_traj] endpoint is
+      the entry state's (every [PG.pstep] preserves it). *)
+  Lemma get_traj_rd (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (n : nat) :
+    snd (fst (Core.get_traj gst0 stor0 n)) = snd gst0.
+  Proof.
+    induction n as [| n IH].
+    - reflexivity.
+    - cbn [Core.get_traj].
+      destruct (Core.get_traj gst0 stor0 n) as [gst live] eqn:Htraj.
+      destruct gst as [a b].
+      destruct a as [[ph rq] stor].
+      cbn in IH. rewrite IH.
+      destruct ph as [| | |]; cbn [Ctrl.PG.pstep]; cbn.
+      all: try reflexivity.
+      destruct (Ctrl.PG.Rp.out live (Ctrl.PG.Rq.req rq)); reflexivity.
+  Qed.
+
+  (** [get_terminal]: at a done [CtlGet] state, the fetched pair is
+      recorded in the [Loaded] protocol state, the protocol and storage are
+      the [get_traj] endpoint, and the loader's reader state is the frozen
+      [rd0]. The stronger exclusion [~ In (canon_pair p) (map canon_pair
+      (Stor.stored stor'))] is NOT included: [Stor.corr_get] pins the
+      storage only at one handling cycle and no [ActivePairsStorageSig] law
+      ties [get_out = Some (GPair p)] at a state to the removal of [p] from
+      [stored] by the next [step], so an early-response model is consistent
+      with the sigs. Closing it needs a sig strengthening (e.g. a law that
+      the step producing a [GPair] response already removes the pair). *)
+  Lemma get_terminal (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlGet ->
+    Ctrl.ctl_get_done s = true ->
+    exists (phase : ChannelPhase) (p : nat * nat) (stor' : Stor.t)
+           (rd0 : Rd.t),
+      Ctrl.cu_proto s = Ctrl.PLGet (phase, Loaded p, stor', rd0) /\
+      Loader.rd_state (Ctrl.cu_load s) = rd0 /\
+      exists (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (n : nat),
+        gst0 = (CheckReady, NotLoaded, stor0, rd0) /\
+        Ctrl.cu_proto s = Ctrl.PLGet (fst (Core.get_traj gst0 stor0 n)) /\
+        Ctrl.cu_stor s = snd (Core.get_traj gst0 stor0 n).
+  Proof.
+    intros Hinv Hctl Hdone.
+    destruct (Ctrl.ctl_get_done_loaded s Hdone) as [phase [stor' [rd [p Hproto']]]].
+    unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
+    rewrite Hctl in Hinv. destruct Hinv as [_ H].
+    destruct H as [gst0 H]. destruct H as [stor0 H]. destruct H as [rd0 H].
+    destruct H as [n H].
+    destruct H as [Hproto H]. destruct H as [Hstor H]. destruct H as [Hgst0 H].
+    destruct H as [Hsub H]. destruct H as [Hq H]. destruct H as [Ha H].
+    destruct H as [Hnet H]. destruct H as [Hfired H]. destruct H as [_ Hrd _].
+    assert (Hrd_eq : rd = rd0).
+    { assert (Heq : fst (Core.get_traj gst0 stor0 n) = (phase, Loaded p, stor', rd)).
+      { rewrite Hproto in Hproto'. injection Hproto' as Heq. exact Heq. }
+      pose proof (get_traj_rd gst0 stor0 n) as Hrdtr.
+      rewrite Heq in Hrdtr. rewrite Hgst0 in Hrdtr. cbn in Hrdtr. exact Hrdtr. }
+    rewrite Hrd_eq in Hproto'.
+    exists phase, p, stor', rd0.
+    split; [exact Hproto'|].
+    destruct Hrd as [Hrd _].
+    split; [exact Hrd|].
+    exists gst0, stor0, n. repeat split; assumption.
+  Qed.
 
 End MakeInfraBridge.
