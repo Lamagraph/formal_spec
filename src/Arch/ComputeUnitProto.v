@@ -3640,19 +3640,40 @@ Module MakeController (clk : ClockCfg)
     - simpl. apply agent_size.size_positive.
   Qed.
 
-  (** [save_pair st] is the boundary pair [(a1, a2)] for the save protocol,
-      derived from the reducer's [result] window (the previous phase's result,
-      [CtlFree2]). If the reducer has produced a result with at least one
-      node, [a1] is the first node's address and [a2] is [0] (a placeholder);
-      otherwise, the pair is [(0, 0)]. *)
+  (** [result_to_apply_desc rr] is the [ApplyDesc] of a reduction result
+      [rr]: its new nodes and rewiring. Defined here (before [save_pair],
+      which uses it) rather than with the dependent-part seeding below. *)
+  Definition result_to_apply_desc (rr : ReductionResult ctx.A ctx.P) : ApplyDesc ctx.A ctx.P :=
+    mkApplyDesc (rr_nodes rr) (rr_rewire rr).
+
+  (** [save_pair st] is the first boundary pair [(a1, a2)] of the delta for
+      the save protocol, derived from the reducer's [result] window (the
+      previous phase's result, [CtlFree2]): when the reducer has produced a
+      result, it is the first pair of
+      [Processor.new_boundary_pairs (result_to_apply_desc rr)] for that
+      result; when the delta has no boundary pairs (or there is no result),
+      the pair is [(0, 0)] — the one junk pair tolerated by the [CtlIdle]
+      storage clause (see 65-S1). *)
   Definition save_pair (st : cu_state) : nat * nat :=
     match Reducer.result (cu_red st) with
-    | Some rr => match rr_nodes rr with
-                 | (a1, _) :: _ => (a1, 0)
+    | Some rr => match Processor.new_boundary_pairs (result_to_apply_desc rr) with
+                 | (a1, a2) :: _ => (a1, a2)
                  | nil => (0, 0)
                  end
     | None => (0, 0)
     end.
+
+  Lemma save_pair_boundary (st : cu_state) (rr : ReductionResult ctx.A ctx.P) :
+    Reducer.result (cu_red st) = Some rr ->
+    Processor.new_boundary_pairs (result_to_apply_desc rr) <> nil ->
+    In (save_pair st) (Processor.new_boundary_pairs (result_to_apply_desc rr)).
+  Proof.
+    intros Hres Hne. unfold save_pair. rewrite Hres.
+    destruct (Processor.new_boundary_pairs (result_to_apply_desc rr))
+      as [|[a1 a2] rest] eqn:E.
+    - contradiction.
+    - simpl. left. reflexivity.
+  Qed.
 
   (**************************************************************************)
   (** ** Protocol joint-state initialization (S4) *)
@@ -3750,11 +3771,6 @@ Module MakeController (clk : ClockCfg)
     end.
 
   (** ** Dependent-part seeding (65-T3) *)
-
-  (** [result_to_apply_desc rr] is the [ApplyDesc] of a reduction result
-      [rr]: its new nodes and rewiring. *)
-  Definition result_to_apply_desc (rr : ReductionResult ctx.A ctx.P) : ApplyDesc ctx.A ctx.P :=
-    mkApplyDesc (rr_nodes rr) (rr_rewire rr).
 
   (** [seed_load st] seeds the loader from the driven get protocol: when
       the protocol has loaded a pair [(p)] with reader state [rd0], the
