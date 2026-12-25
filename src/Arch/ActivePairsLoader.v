@@ -434,6 +434,12 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       final reader state is added in S5). *)
   Parameter rd_state : state -> rd.t.
 
+  (** **init_rd_state.** A freshly seeded loader still holds the seed reader
+      state [rs] (consumer: 65-S1 [mem_represents_rd] transfer across the
+      [Get -> Prepare] seed). *)
+  Parameter init_rd_state : forall (p : nat * nat) (rs : rd.t),
+    rd_state (init p rs) = rs.
+
   (** [cycle_bound s] is the **uniform bound** on the number of cycles to
       handle the in-flight pair ([out <> None]), computable from the state
       [s]. *)
