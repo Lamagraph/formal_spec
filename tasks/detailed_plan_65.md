@@ -405,6 +405,8 @@ storage clause tolerates this one junk pair — see 65-S1).
 
 ### 65-T6: `Wr`→`Rd` memory bridge + `seed_load` from current memory (model fix, prerequisite for the address-based invariant)
 
+> **Done** (`d59997f` plumbing, `b708459` seed + `get_entry`).
+
 **Design decision (2026-12-25, user guidance on #65):** abstract ids are a
 proof-side abstraction only; the compute unit has **addresses** (finite
 allocator region `[rc_lo, rc_hi)`, `conserve`). The invariant must be
@@ -495,6 +497,39 @@ proved unprovable (fresh-id reuse makes `fired_removed` non-monotone).
   agent and no encode/decode law exists), `CtlIdle`/`CtlGet`
   `Wr`-side arms, `reduce_entry` N-switch, no-spurious-OOM net-level
   bridge.
+
+### 65-S1b: address-based `rep_inv_phase` restatement + `reduce_entry` N-switch
+
+**Code:**
+- `src/Arch/Core.v` — both copies: replace the history-based memory
+  clauses (`mem_represents_rd0 rd0 H` + `label_pres H N fired`,
+  `post_history`) with a forward-only, `wr_state`-based clause
+  `mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N`:
+  every `(a, la)` of `nt_agents N` decodes via
+  `Rd.decode (Bridge.transport_wr (Wr.mem w a))` to a
+  `PreparedAgent` with label `la`, plus the aux-target forward
+  implication. No reverse/iff clause (the Processor may free a live
+  RHS agent's block; memory, not allocator liveness, is the source
+  of truth). Drop `fired`/`label_pres` from the arms; `pending_splice`
+  stays net-only (ids, labels, `is_active_pair`).
+- `src/Arch/InfraBridge.v` — re-prove the entries/stays against the
+  new arms; `reduce_entry`'s `Some` branch takes
+  `N' := raw_splice ... N a1 a2 r` with `well_formed N'` via
+  `raw_splice_wf` (the `pa_label`↔net-label link now follows from
+  the forward-only clause: the fetched pair is active in `N`, hence
+  both endpoints decode with the net's labels).
+- `src/Arch/ReductionResultProcessor.v` — if `corr_apply`/`apply`
+  cannot maintain the forward-only clause alone, add the minimal
+  encode/decode law as a `Parameter` (T4-style) and use it for the
+  `CtlApply` memory preservation.
+
+**Tests:** `dune build` green; zero `Admitted` in `src/Arch`.
+
+**Spec:** memory clause is forward-only and stated against the
+current net `N` at every phase via `wr_state`; `N` switches at
+`CtlReduce → CtlApply` only. Resource precondition stays
+`alloc_chain_ok` (`well_configured`); no-spurious-OOM net-level
+bridge remains a correctness-layer follow-up.
 
 ### 65-S1: `rep_inv_phase` + helpers + stay/advance lemmas
 
