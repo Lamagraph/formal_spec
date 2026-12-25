@@ -4,8 +4,8 @@
  *
  * Extracted from [Infra] (which is rewritten as a thin composition in S18):
  * concern **C10 (big progress)** — the per-phase progress lemmas
- * ([alloc1_progress], [alloc2_progress], [free1_progress],
- * [free2_progress]) and the free-phase stay lemmas
+ * ([alloc_one_progress], [alloc_last_progress], [alloc_empty_progress],
+ * [free1_progress], [free2_progress]) and the free-phase stay lemmas
  * ([free1_stay_when_pending], [free2_stay_when_pending]).
  *
  * **Why a separate module.** [MakeInfraProgress] re-establishes the
@@ -43,7 +43,8 @@
  * entirely over that sub-functor's projections — a mechanical
  * module-qualifier change (the tactics are unchanged), not a proof-content
  * edit:
- * - the alloc cluster ([alloc1_progress], [alloc2_progress]) is over
+ * - the alloc cluster ([alloc_one_progress], [alloc_last_progress],
+ *   [alloc_empty_progress]) is over
  *   [ISP.IB.IA.*] (it calls [Core.joint_wiring_alloc] / [ISP.IB.step_alloc_eval],
  *   which are stated over [ISP.IB.IA.t], and the C9 auxiliary-step lemmas,
  *   which are stated over [ISP.IB.IA.Ctrl.PA.state]);
@@ -266,13 +267,6 @@ Module MakeInfraProgress
        reflexivity.
    Qed.
 
-                (** [alloc1_progress]: from a well-configured [CtlAlloc] entry state whose
-        proto is the freshly initialized alloc protocol, the composite machine
-        reaches [CtlAlloc] within [PA.Rp.cycle_bound (PA.Rp.step (cu_alloc s)
-        None) (Some 1) + 3] steps. Clone of [free1_progress] for the Alloc
-        protocol, with the OOM guard: the alloc response must be [AOk] (not
-        [AOom]) for the aux to advance, established via
-        [alloc_out_correct_on_traj] + [idle_preserves_alloc] + [a1ok]. *)
     (** [alloc_one_progress]: from a well-configured [CtlAlloc] entry state
         whose proto is the alloc protocol in [CheckReady] with aux
         [Allocating (i, a :: a2 :: rest)] (one agent [a] ahead of at least

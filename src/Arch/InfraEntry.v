@@ -7,7 +7,7 @@
  * helpers: the definitional bridges (responder [in_flight] = part
  * [in_flight]), the storage idle-step quiescence, and the per-phase
  * entry-quiescence lemmas ([get_entry_pg_quiescent],
- * [alloc1_entry_alloc_size], [alloc2_entry_pa_quiescent] /
+ * [alloc_entry_outs], [alloc2_entry_pa_quiescent] /
  * [alloc2_entry_pf_quiescent], [reduce_entry_pf_quiescent],
  * [free2_entry_pf_quiescent], [save_entry_ps_quiescent]).
  *
@@ -36,7 +36,7 @@
  * sub-functor's [t]-stated lemma is stated and proved entirely over that
  * sub-functor's projections — a mechanical module-qualifier change (the
  * tactics are unchanged), not a proof-content edit:
- * - [alloc1_entry_alloc_size] is over [IB.*] (it calls [IB.step_prepare_eval],
+ * - [alloc_entry_outs] is over [IB.*] (it calls [IB.step_prepare_eval],
  *   which is stated over [IB.t]);
  * - [alloc2_entry_pa_quiescent] / [alloc2_entry_pf_quiescent] are over
  *   [IB.IA.*] (they call [IB.alloc1_endpoint_alloc_state], which is stated
