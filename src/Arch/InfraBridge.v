@@ -134,6 +134,128 @@ Module MakeInfraBridge
    Definition rep_inv (s : t) (N : Net ctx.A) : Prop := Core.rep_inv s N.
    Definition well_configured (s : t) : Prop := Core.well_configured s.
 
+   (**************************************************************************)
+   (** ** Phase-aware representation invariant infrastructure (65-S1) *)
+
+   (** [rep_inv_phase] is the phase-aware representation invariant (65-S1),
+       re-aliased from the shared core (pattern of the aliases above). *)
+   Definition rep_inv_phase (s : t) (N : Net ctx.A) : Prop :=
+     Core.rep_inv_phase s N.
+
+   (** [rep_inv_wf]: the leading [well_formed] conjunct of
+       [rep_inv_phase], in every arm. *)
+   Lemma rep_inv_wf (s : t) (N : Net ctx.A) :
+     rep_inv_phase s N -> well_formed ctx.A (sys_arity reducer_cfg.S) N.
+   Proof.
+     unfold rep_inv_phase, Core.rep_inv_phase.
+     intros [H _]. exact H.
+   Qed.
+
+   (** [get_traj] / [save_traj] are the shared-core protocol trajectories,
+       re-aliased here (pattern of [InfraGet]). *)
+   Definition get_traj := Core.get_traj.
+   Definition save_traj := Core.save_traj.
+
+   (** [get_traj_S]: one-level expansion of [get_traj]. *)
+   Lemma get_traj_S (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (n : nat) :
+     get_traj gst0 stor0 (S n) =
+       let (gst, stor) := get_traj gst0 stor0 n in
+       let (gst', resp_in) := Ctrl.PG.pstep gst stor in
+       (gst', Ctrl.PG.Rp.step stor resp_in).
+   Proof. reflexivity. Qed.
+
+   (** [save_traj_S]: one-level expansion of [save_traj]. *)
+   Lemma save_traj_S (sst0 : Ctrl.PS.state) (stor0 : Stor.t) (n : nat) :
+     save_traj sst0 stor0 (S n) =
+       let (sst, stor) := save_traj sst0 stor0 n in
+       let (sst', resp_in) := Ctrl.PS.pstep sst stor in
+       (sst', Ctrl.PS.Rp.step stor resp_in).
+   Proof. reflexivity. Qed.
+
+   (** [step_idle_eval]: the [CtlIdle] branch of [Ctrl.cu_step]: [step st]
+       advances to [CtlGet] (initializing the get protocol) when the driven
+       state has a reducible pair, else it is the driven state. *)
+   Lemma step_idle_eval (st : t) :
+     Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlIdle ->
+     step st =
+       if Ctrl.ctl_has_reducible_pair (Ctrl.cu_drive st)
+       then Ctrl.mkCuState CtlGet (Ctrl.PLGet (Ctrl.init_get_proto (Ctrl.cu_drive st)))
+            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
+            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+       else Ctrl.cu_drive st.
+   Proof.
+     intro Hph.
+     unfold step, Core.step.
+     unfold Ctrl.cu_step.
+     cbv zeta.
+     rewrite Hph.
+     cbn.
+     reflexivity.
+   Qed.
+
+   (** [step_get_eval] is the [CtlGet] branch of [Ctrl.cu_step], delegating
+       to the shared-core lemma ([Core.step_get_eval]). *)
+   Lemma step_get_eval (st : t) :
+     Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlGet ->
+     step st =
+       if Ctrl.ctl_get_done (Ctrl.cu_drive st)
+       then Ctrl.mkCuState CtlPrepare Ctrl.PLNone
+            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
+            (Ctrl.seed_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+       else Ctrl.cu_drive st.
+   Proof.
+     intro Hph.
+     change (step st) with (Core.step st).
+     exact (Core.step_get_eval st Hph).
+   Qed.
+
+   (** [step_save_eval] is the [CtlSave] branch of [Ctrl.cu_step] (always
+       advances to [CtlIdle]), delegating to [Core.step_save_eval]. *)
+   Lemma step_save_eval (st : t) :
+     Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlSave ->
+     step st =
+       Ctrl.mkCuState CtlIdle Ctrl.PLNone
+         (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
+         (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+         (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)).
+   Proof.
+     intro Hph.
+     change (step st) with (Core.step st).
+     exact (Core.step_save_eval st Hph).
+   Qed.
+
+   (** [mem_iter_pres]: the memory representation over the seed reader
+       state [rs] is preserved along the loader trajectory from
+       [Loader.init p rs]: a loader step never changes the reader's
+       memory view ([Loader.rd_state_mem_stable]) and the seed holds
+       [rs] ([Loader.init_rd_state]), so every clause of
+       [Core.mem_represents_rd0] transfers by [Rd.mem] equality. *)
+   Lemma mem_iter_pres (p : nat * nat) (rs : Rd.t) (k : nat) (N : Net ctx.A) :
+     Core.mem_represents_rd0 rs N ->
+     Core.mem_represents_rd0 (Loader.rd_state (iter Loader.step k (Loader.init p rs))) N.
+   Proof.
+     induction k as [| k IH]; intros H.
+     - cbn. rewrite Loader.init_rd_state. exact H.
+     - rewrite (iter_S _ Loader.step k (Loader.init p rs)).
+       rewrite (iter_comm _ Loader.step k (Loader.init p rs)).
+       pose proof (IH H) as [H1 [H2 H3]].
+       repeat split.
+       + intros a la Hin.
+         destruct (H1 a la Hin) as [pa [Hdec Hlab]].
+         exists pa. split; [| exact Hlab].
+         rewrite (Loader.rd_state_mem_stable (iter Loader.step k (Loader.init p rs)) a).
+         exact Hdec.
+       + intros a pa Hdec.
+         rewrite (Loader.rd_state_mem_stable (iter Loader.step k (Loader.init p rs)) a) in Hdec.
+         destruct (H2 a pa Hdec) as [la [Hin Hlab]].
+         exists la. split; assumption.
+       + intros a pa pf i b q Hdec Hnth Hi Haux.
+         rewrite (Loader.rd_state_mem_stable (iter Loader.step k (Loader.init p rs)) a) in Hdec.
+         eapply H3; eassumption.
+   Qed.
+
 
    (** [IF] is the FREE/PF sub-functor ([MakeInfraFree]) instantiated over the
        *same* parameters, re-establishing the C3 free-protocol trajectory
