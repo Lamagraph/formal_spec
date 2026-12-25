@@ -1,0 +1,560 @@
+Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.micromega.Lia.
+Require Import Stdlib.Bool.Bool.
+Require Import Stdlib.Logic.Classical_Prop.
+Require Import LamaGraph.Basics.
+Require Import ClockDomain.
+Require Import Util.
+Require Import LamaGraph.Arch.Tactics.
+Require Import LamaGraph.Arch.Agent.
+Require Import Allocator.
+Require Import ActivePairsStorage.
+Require Import ActivePairsLoader.
+Require Import Reducer.
+Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.RhsShape.
+Require Import ReductionResultProcessor.
+Require Import Mem.
+Require Import AgentSizeSig.
+Require Import Protocol.
+Require Import ComputeUnit.
+Require Import LamaGraph.INet.Net.
+Require Import LamaGraph.INet.Agent.
+Require Import ComputeUnitProto.
+Require Import Core.
+Require Import Infra.
+Require Import CUHelpers.
+Require Import CUGet.
+
+Open Scope nat_scope.
+Open Scope bool_scope.
+
+Module MakeIdle
+    (clk : ClockCfg)
+    (ctx : ComputeUnitContext)
+    (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
+    (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
+    (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
+    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg)
+    (Loader : LoaderSig clk ctx loader_cfg Rd)
+    (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
+    (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+    (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
+                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+    (Rhs : RhsShapeSig clk ctx)
+    (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+    (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
+         ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
+         proc_cfg Wr Processor Rhs agent_size agent_tag).
+   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+   Module G := CUGet.MakeGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+
+
+   Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
+     unfold Inf.Core.well_configured;
+     first [ rewrite Hctl | unfold s1; rewrite Hctl ];
+     simpl;
+     repeat split.
+
+   Tactic Notation "cr_split" :=
+     unfold Inf.Core.completed_reduction;
+     split.
+
+  Lemma step_idle_to_get (s : Inf.t) :
+    Inf.Ctrl.cu_ctl s = CtlIdle ->
+    Inf.Core.has_reducible_pair s ->
+    Inf.Ctrl.cu_ctl (Inf.step s) = CtlGet /\
+    Inf.Ctrl.cu_proto (Inf.step s) = Inf.Ctrl.PLGet (Inf.Ctrl.init_get_proto s) /\
+    Inf.Ctrl.cu_stor (Inf.step s) = Inf.Ctrl.cu_stor s /\
+    Inf.Ctrl.cu_load (Inf.step s) = Inf.Ctrl.cu_load s /\
+    Inf.Ctrl.cu_alloc (Inf.step s) = Inf.Ctrl.cu_alloc s /\
+    Inf.Ctrl.cu_red (Inf.step s) = Inf.Ctrl.cu_red s /\
+    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s /\
+    Inf.Ctrl.cu_rhs (Inf.step s) = Inf.Ctrl.cu_rhs s.
+  Proof.
+    intros Hctl Hred.
+    unfold Inf.Core.has_reducible_pair, Inf.Core.has_reducible_pair in Hred.
+    assert (Hdrive : Inf.Ctrl.cu_drive s = s).
+    { exact (Inf.cu_drive_idle_noop s Hctl). }
+    unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
+    rewrite Hdrive.
+    cbn.
+    rewrite Hctl.
+    cbn.
+    destruct (Inf.Ctrl.ctl_has_reducible_pair s) eqn:Hhrp.
+    - cbn.
+      tauto.
+    - discriminate Hred.
+  Qed.
+
+  Lemma reaches_alloc1 (s1 : Inf.t) (n : nat) :
+    Inf.Ctrl.cu_ctl s1 = CtlGet ->
+    Inf.Ctrl.cu_ctl (iter Inf.step n s1) = CtlIdle ->
+    exists q, 0 < q /\ q <= n /\ Inf.Ctrl.cu_ctl (iter Inf.step q s1) = CtlAlloc /\
+      (forall j, j < q -> Inf.Ctrl.cu_ctl (iter Inf.step j s1) <> CtlAlloc).
+  Proof.
+    intros Hctl Hidle.
+    (* Isolate the first CtlIdle k <= n. *)
+    set (P := fun j : nat => Inf.Ctrl.cu_ctl (iter Inf.step j s1) = CtlIdle).
+    assert (Hexists_idle : exists k, k <= n /\ P k).
+    { exists n. split; auto. }
+    pose proof (H.first_of P n Hexists_idle) as Hfirst.
+    destruct Hfirst as [k Hk].
+    destruct Hk as [Hkle Hkrest].
+    destruct Hkrest as [Hkidle Hkmin].
+    set (r := fun j : nat => H.phase_rank (Inf.Ctrl.cu_ctl (iter Inf.step j s1))).
+    assert (Hr0 : r 0 = 0).
+    {
+      unfold r.
+      change (H.phase_rank (Inf.Ctrl.cu_ctl (iter Inf.step 0 s1)) = 0).
+      change (iter Inf.step 0 s1) with s1.
+      rewrite Hctl.
+      cbn.
+      reflexivity.
+    }
+    assert (Hrk : r k >= 2).
+    {
+      unfold r.
+      change (H.phase_rank (Inf.Ctrl.cu_ctl (iter Inf.step k s1)) >= 2).
+      assert (Hkidle' : Inf.Ctrl.cu_ctl (iter Inf.step k s1) = CtlIdle).
+      { exact Hkidle. }
+      rewrite Hkidle'.
+      cbn.
+      lia.
+    }
+    assert (Hstep : forall j, j < k -> r (j + 1) <= r j + 1).
+    {
+      intros j Hj.
+      unfold r.
+      assert (Hiter : iter Inf.step (j + 1) s1 = Inf.step (iter Inf.step j s1)).
+      {
+        assert (HjS : j + 1 = S j). { lia. }
+        rewrite HjS.
+        rewrite (iter_S _ Inf.step j s1).
+        rewrite (iter_comm _ Inf.step j s1).
+        reflexivity.
+      }
+      rewrite Hiter.
+      exact (H.rank_step_bound (iter Inf.step j s1)).
+    }
+    assert (Hmono : forall j, j < k -> r (j + 1) >= r j).
+    {
+      intros j Hj.
+      unfold r.
+      assert (Hiter : iter Inf.step (j + 1) s1 = Inf.step (iter Inf.step j s1)).
+      {
+        assert (HjS : j + 1 = S j). { lia. }
+        rewrite HjS.
+        rewrite (iter_S _ Inf.step j s1).
+        rewrite (iter_comm _ Inf.step j s1).
+        reflexivity.
+      }
+      rewrite Hiter.
+      assert (Hne_idle : Inf.Ctrl.cu_ctl (iter Inf.step j s1) <> CtlIdle).
+      { exact (Hkmin j Hj). }
+      exact (H.rank_step_mono (iter Inf.step j s1) Hne_idle).
+    }
+    pose proof (H.rank_ivt r k Hr0 Hrk Hstep Hmono) as Hir.
+    destruct Hir as [q Hq].
+    assert (Hq2 : r q = 2). { exact (proj1 (proj2 (proj2 Hq))). }
+    unfold r in Hq2.
+    cbn in Hq2.
+    assert (Hqmin : forall j, j < q -> Inf.Ctrl.cu_ctl (iter Inf.step j s1) <> CtlAlloc).
+    {
+      intros j Hj Hcontra.
+      assert (Hrj : r j <> 2). { exact (proj2 (proj2 (proj2 Hq)) j Hj). }
+      apply Hrj.
+      unfold r.
+      rewrite Hcontra.
+      cbn.
+      reflexivity.
+    }
+    exists q.
+    now (repeat split;
+      [exact (proj1 Hq) | lia |
+       exact (H.phase_rank_2_is_alloc1 (Inf.Ctrl.cu_ctl (iter Inf.step q s1)) Hq2) |
+       exact Hqmin]).
+  Qed.
+
+  Lemma step_to_alloc1_from_prepare (st : Inf.t) :
+    Inf.Ctrl.cu_ctl (Inf.step st) = CtlAlloc ->
+    Inf.Ctrl.cu_ctl st <> CtlAlloc ->
+    Inf.Ctrl.cu_ctl st = CtlPrepare.
+  Proof.
+    intros Halloc1 Hne.
+    unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step in *.
+    cbv zeta in *.
+    destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)) eqn:Hctl_drive.
+    - destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive st)) eqn:Hdone.
+      + simpl in Halloc1.
+        rewrite <- (Inf.cu_drive_preserves_ctl st).
+        exact Hctl_drive.
+      + simpl in Halloc1.
+        assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hctl_st : Inf.Ctrl.cu_ctl st = CtlAlloc).
+        { rewrite <- (Inf.cu_drive_preserves_ctl st). exact Hctl_drive. }
+        exfalso. apply Hne. exact Hctl_st.
+    - destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - destruct (Inf.Ctrl.ctl_free2_done (Inf.Ctrl.cu_drive st)); simpl in Halloc1.
+      + discriminate Halloc1.
+      + assert (Hh : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlAlloc). { exact Halloc1. }
+        rewrite Hctl_drive in Hh. discriminate Hh.
+    - simpl in Halloc1. discriminate Halloc1.
+  Qed.
+
+  Lemma loader_out_sticky_through_step (st : Inf.t) :
+    Loader.out (Inf.Ctrl.cu_load st) <> None ->
+    Loader.out (Inf.Ctrl.cu_load (Inf.step st)) <> None.
+  Proof.
+    intro Hout.
+    assert (H1 : Inf.Ctrl.cu_load (Inf.step st) = Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st)).
+    {
+      unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
+      cbv zeta.
+      destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)); cbn.
+      - destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_free2_done (Inf.Ctrl.cu_drive st)); cbn.
+        + repeat (rewrite let_pair_eq). cbn. reflexivity.
+        + reflexivity.
+      - repeat (rewrite let_pair_eq). cbn. reflexivity.
+    }
+    rewrite H1.
+    destruct (Inf.Ctrl.cu_ctl st) eqn:Hctl.
+    - (* CtlIdle: cu_drive is a no-op, cu_load preserved. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlGet: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlPrepare: the loader is stepped (PLNone) or carried (others). *)
+      destruct (Inf.Ctrl.cu_proto st) eqn:Hproto.
+      + (* PLNone: cu_load (cu_drive st) = Loader.step (cu_load st). *)
+        assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Loader.step (Inf.Ctrl.cu_load st)).
+        { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+          rewrite Hproto. cbn.
+          repeat (rewrite let_pair_eq). cbn. reflexivity. }
+        rewrite Heq.
+        exact (Loader.out_sticky (Inf.Ctrl.cu_load st) Hout).
+      + (* PLGet: cu_load carried. *)
+        assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+        { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+          rewrite Hproto. cbn. reflexivity. }
+        rewrite Heq. exact Hout.
+      + (* PLAlloc: cu_load carried. *)
+        assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+        { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+          rewrite Hproto. cbn. reflexivity. }
+        rewrite Heq. exact Hout.
+      + (* PLFree: cu_load carried. *)
+        assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+        { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+          rewrite Hproto. cbn. reflexivity. }
+        rewrite Heq. exact Hout.
+      + (* PLSave: cu_load carried. *)
+        assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+        { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+          rewrite Hproto. cbn. reflexivity. }
+        rewrite Heq. exact Hout.
+    - (* CtlAlloc: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlReduce: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlApply: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlFree1: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlFree2: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+    - (* CtlSave: cu_load carried. *)
+      assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
+      { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
+        destruct (Inf.Ctrl.cu_proto st); cbn.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      rewrite Heq. exact Hout.
+  Qed.
+
+  Lemma loader_out_sticky_iter (s1 : Inf.t) (q n : nat) :
+    q <= n ->
+    Loader.out (Inf.Ctrl.cu_load (iter Inf.step q s1)) <> None ->
+    Loader.out (Inf.Ctrl.cu_load (iter Inf.step n s1)) <> None.
+  Proof.
+    intros Hle Hout.
+    assert (Hiter : iter Inf.step n s1 = iter Inf.step (n - q) (iter Inf.step q s1)).
+    {
+      assert (Hn : n = q + (n - q)). { lia. }
+      rewrite Hn at 1.
+      rewrite (iter_add _ Inf.step q (n - q) s1).
+      reflexivity. }
+    rewrite Hiter.
+    apply (H.iter_sticky Inf.step (fun x => Loader.out (Inf.Ctrl.cu_load x) <> None) (iter Inf.step q s1) (n - q)).
+    - exact Hout.
+    - intros x Hx. exact (loader_out_sticky_through_step x Hx).
+  Qed.
+
+  Lemma reduction_terminal_loader_populated (s1 : Inf.t) (n : nat) :
+    Inf.Ctrl.cu_ctl s1 = CtlGet ->
+    Inf.Core.completed_reduction s1 (iter Inf.step n s1) ->
+    Loader.out (Inf.Ctrl.cu_load (iter Inf.step n s1)) <> None.
+  Proof.
+    intros Hctl Hcomp.
+    assert (Hctl_end : Inf.Ctrl.cu_ctl (iter Inf.step n s1) = CtlIdle).
+    { unfold Inf.Core.completed_reduction in Hcomp. exact (proj1 Hcomp). }
+    pose proof (reaches_alloc1 s1 n Hctl Hctl_end) as Hra.
+    destruct Hra as [q Hq].
+    destruct Hq as [Hqpos Hqrest].
+    destruct Hqrest as [Hqle Hqrest2].
+    destruct Hqrest2 as [Hqalloc1 Hqmin].
+    (* At the CtlAlloc entry q, the previous step is CtlPrepare. *)
+    assert (Hiter_q : iter Inf.step q s1 = Inf.step (iter Inf.step (q - 1) s1)).
+    { assert (HqS : q = S (q - 1)). { lia. }
+      rewrite HqS at 1.
+      transitivity (iter Inf.step (q - 1) (Inf.step s1)).
+      - exact (iter_S _ Inf.step (q - 1) s1).
+      - exact (iter_comm _ Inf.step (q - 1) s1). }
+    (* Minimality of q gives the previous step is not CtlAlloc. *)
+    assert (Hqminus1_lt_q : q - 1 < q). { lia. }
+    assert (Hne_alloc1 : Inf.Ctrl.cu_ctl (iter Inf.step (q - 1) s1) <> CtlAlloc).
+    { exact (Hqmin (q - 1) Hqminus1_lt_q). }
+    (* The CtlAlloc fact in "step form" for step_to_alloc1_from_prepare. *)
+    assert (Hqalloc1_step : Inf.Ctrl.cu_ctl (Inf.step (iter Inf.step (q - 1) s1)) = CtlAlloc).
+    { rewrite <- Hiter_q. exact Hqalloc1. }
+    assert (Hprep : Inf.Ctrl.cu_ctl (iter Inf.step (q - 1) s1) = CtlPrepare).
+    { exact (step_to_alloc1_from_prepare (iter Inf.step (q - 1) s1) Hqalloc1_step Hne_alloc1). }
+    (* At the CtlAlloc entry, the loader and [Rhs] outputs are populated. *)
+    pose proof (Inf.alloc_entry_outs s1 q Hqpos Hprep Hqalloc1) as Hentry.
+    destruct Hentry as [l [Houtq _]].
+    (* out = Some _: the goal is out (iter step n s1) <> None by stickiness. *)
+    apply (loader_out_sticky_iter s1 q n Hqle).
+    intro Heq.
+    rewrite Houtq in Heq.
+    inversion Heq.
+  Qed.
+
+  Lemma unit_progress_CtlIdle (s : Inf.t) :
+    Inf.Core.well_configured s ->
+    Inf.Ctrl.cu_ctl s = CtlIdle ->
+    Inf.Core.has_reducible_pair s ->
+    (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
+    (forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s)) <> None ->
+               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s))
+                                 = Some (PPair ctx.A ctx.P pa1 pa2)) ->
+    exists n, n <= Inf.Core.global_cycle_bound s /\
+              Inf.Core.completed_reduction s (iter Inf.step n s).
+  Proof.
+    intros Hwc Hctl Hred Hrhs_total Hppair.
+    assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
+    unfold Inf.Core.well_configured in Hwc.
+    rewrite Hctl in Hwc.
+    cbn in Hwc.
+    destruct Hwc as [Hpg1 Hwc_rest].
+    destruct Hwc_rest as [Hloadout Hwc_rest].
+    destruct Hwc_rest as [Hbusy Hwc_rest].
+    destruct Hwc_rest as [Hproc Hwc_rest].
+    destruct Hwc_rest as [Hsz1 Hwc_rest].
+    destruct Hwc_rest as [Hsz2 Hwc_rest].
+    destruct Hwc_rest as [Hps Hwc_rest].
+    destruct Hwc_rest as [Hpa Hwc_rest].
+    destruct Hwc_rest as [Hpa2 Hwc_rest].
+    destruct Hwc_rest as [Hfree Hwc_rest].
+    destruct Hwc_rest as [Hdone Hwc_rest].
+    destruct Hwc_rest as [Hpf Hwc_rest].
+    destruct Hwc_rest as [Hpf2 Hproto_none].
+    set (s1 := Inf.step s).
+    pose proof (step_idle_to_get s Hctl Hred) as Htrans.
+    repeat (rewrite let_pair_eq in Htrans).
+    cbn in Htrans.
+    destruct Htrans as [Hctl_s1 Htrans].
+    destruct Htrans as [Hproto_s1 Htrans].
+    destruct Htrans as [Hstor_s1 Htrans].
+    destruct Htrans as [Hload_s1 Htrans].
+    destruct Htrans as [Halloc_s1 Htrans].
+    destruct Htrans as [Hred_s1 Htrans].
+    destruct Htrans as [Hproc_s1 Hrhs_s1].
+    (* init_get_proto is preserved by the CtlIdle->CtlGet step. *)
+    assert (Hinit_eq : Inf.Ctrl.init_get_proto (Inf.step s) = Inf.Ctrl.init_get_proto s).
+    { unfold Inf.Ctrl.init_get_proto.
+      repeat (rewrite let_pair_eq).
+      rewrite Hstor_s1, Hload_s1.
+      reflexivity. }
+    (* The extra CtlGet conjunct: in_flight (step stor) = false. *)
+    pose proof (Inf.get_entry_pg_quiescent s Hwc_orig Hctl Hctl_s1) as Hpgq.
+    (* Inf.Core.well_configured s1 (CtlGet case, 15 conjuncts). *)
+    assert (Hwc_s1 : Inf.Core.well_configured s1).
+    { wc_reestablish s1 Hctl_s1. all: wc_close s1 Hstor_s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1 Hinit_eq. }
+    (* Inf.Core.has_reducible_pair s1: the storage is preserved, and
+       ctl_has_reducible_pair is a function of the storage alone. *)
+    assert (Hred_s1' : Inf.Core.has_reducible_pair s1).
+    {
+      unfold Inf.Core.has_reducible_pair, Inf.Core.has_reducible_pair.
+      unfold Inf.Core.has_reducible_pair, Inf.Core.has_reducible_pair in Hred.
+      assert (Hhrp_eq : Inf.Ctrl.ctl_has_reducible_pair s1 = Inf.Ctrl.ctl_has_reducible_pair s).
+      {
+        unfold Inf.Ctrl.ctl_has_reducible_pair, s1.
+        cbn.
+        rewrite Hstor_s1.
+        reflexivity.
+      }
+      rewrite Hhrp_eq.
+      exact Hred.
+    }
+    (* Downstream: the CtlGet -> ... -> CtlIdle pipeline (one cycle of slack). *)
+    assert (Hppair_s1 : forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1)) <> None ->
+               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1))
+                                 = Some (PPair ctx.A ctx.P pa1 pa2)).
+    { intros j Hj.
+      change (Inf.Ctrl.cu_load s1) with (Inf.Ctrl.cu_load (Inf.step s)) in Hj |- *.
+      rewrite Hload_s1 in Hj |- *. exact (Hppair j Hj). }
+    pose proof (G.unit_progress_CtlGet s1 Hwc_s1 Hred_s1' Hctl_s1 Hrhs_total Hppair_s1) as Hpipe.
+    destruct Hpipe as [n Hrest].
+    destruct Hrest as [Hn Hcomp].
+    (* Inf.Core.global_cycle_bound s1 = Inf.Core.global_cycle_bound s (the 5 bound-relevant parts
+       are preserved by the CtlIdle -> CtlGet step). *)
+    assert (Hgcb : Inf.Core.global_cycle_bound s1 = Inf.Core.global_cycle_bound s).
+    {
+      unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound, s1.
+      cbn.
+      unfold Inf.Core.Ctrl.alloc_sizes, Inf.Ctrl.alloc_sizes.
+      rewrite Hstor_s1.
+      rewrite Hload_s1.
+      rewrite Halloc_s1.
+      rewrite Hred_s1.
+      rewrite Hproc_s1.
+      rewrite Hrhs_s1.
+      reflexivity.
+    }
+    exists (1 + n).
+    split.
+    - (* 1 + n <= Inf.Core.global_cycle_bound s. *)
+      rewrite Hgcb in Hn.
+      lia.
+    - (* Inf.Core.completed_reduction s (iter step (1+n) s). *)
+      assert (Hiter : iter Inf.step (1 + n) s = iter Inf.step n s1).
+      { cbn.
+        change (Inf.step s) with s1.
+        reflexivity. }
+      cr_split.
+      + (* cu_ctl (iter step (1+n) s) = CtlIdle. *)
+        rewrite Hiter.
+        unfold Inf.Core.completed_reduction in Hcomp.
+        exact (proj1 Hcomp).
+      + (* s <> iter step (1+n) s: the loader distinguishes the two CtlIdle
+           endpoints (out = None at the entry, populated at the terminal). *)
+        intro Heq.
+        assert (Hout_term : Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + n) s)) <> None).
+        {
+          rewrite Hiter.
+          pose proof (reduction_terminal_loader_populated s1 n Hctl_s1 Hcomp) as Hpop.
+          exact Hpop.
+        }
+        (* From Heq, cu_load s = cu_load (iter step (1+n) s), so out agrees. *)
+        assert (Hload_eq : Inf.Ctrl.cu_load s = Inf.Ctrl.cu_load (iter Inf.step (1 + n) s)).
+        { rewrite <- Heq. reflexivity. }
+        assert (Hout_same : Loader.out (Inf.Ctrl.cu_load s) = Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + n) s))).
+        { rewrite Hload_eq. reflexivity. }
+        rewrite Hloadout in Hout_same.
+        change (None = Loader.out (Inf.Ctrl.cu_load (iter Inf.step (1 + n) s))) in Hout_same.
+        exact (Hout_term (eq_sym Hout_same)).
+  Qed.
+
+End MakeIdle.

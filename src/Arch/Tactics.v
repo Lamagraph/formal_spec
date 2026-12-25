@@ -1,0 +1,253 @@
+(**
+  Ltac2 references:
+  - API: https://rocq-prover.org/doc/V9.0.0/corelib/Ltac2.Ltac2.html
+  - Tutorial (programming + proof-state manipulation):
+    https://github.com/yiyunliu/ltac2-tutorial
+
+  Shared lemmas and custom tactics for the Arch layer.
+
+  Home for the recurring *mechanical* proof facts and the Ltac2 custom
+  tactics that remove boilerplate in the hot modules ([Memory],
+  [ComputeUnitProto], [Channel]) — task #68. Stdlib + [LamaGraph.Arch.Util]
+  only; layering-correct (required BY the hot modules, never the reverse).
+
+  The four shipped tactics (usable in proofs via their notations):
+  - [reduce_def c]         — unfold the constant [c] in the conclusion and simplify.
+  - [decide_eqb a b H]     — assert [H : Nat.eqb a b = true] (for convertible [a b]).
+  - [pair_proj_eq h Hf Hs] — from [h : (a, b) = (c, d)], add [Hf : a = c] and
+                             [Hs : b = d] as fresh hypotheses.
+  - [wc_close s1 p1 … pN]  — close ONE open conjunct: [assumption], then the
+                             preservation facts applied one at a time in any
+                             order (chained rewrites handled; [assumption]
+                             re-checked at every step), with an [unfold s1]
+                             fallback. Drive it over all conjuncts with
+                             [all: wc_close s1 p1 … pN] after [wc_reestablish]
+                             (task #78; see the focus-semantics note below).
+
+  [pq_unfold] (the fifth candidate) is not shipped: targeting a single
+  [S k] occurrence of a [PQ] trajectory requires [Std.change] with a
+  [pattern], which is an opaque primitive type not constructible from a
+  [constr] in the raw Ltac2 API. See docs/rocq-cheatsheet.md §(e).
+
+  Cross-module design (the key subtlety, discovered while building these):
+  Ltac2 tactics are NOT visible from a proof that runs in the default
+  (Ltac1) proof mode, and [Ltac2 Notation]s do not export out of a module.
+  Switching a whole hot module to [Set Default Proof Mode "Ltac2"] breaks
+  existing Ltac1 proofs (e.g. [unfold] on a local [set] binding). So each
+  tactic is split in two:
+  - a **non-[Local] [Ltac2]** implementation ([*_impl]) holding the real
+    logic; and
+  - a thin **Ltac1 [Tactic Notation]** bridge (the exported, user-facing
+    name) that invokes the [*_impl] through the [ltac2:(…)] quotation,
+    converting the captured arguments with [Ltac1.to_constr] /
+    [Ltac1.to_ident]. The [Tactic Notation] exports across modules (via the
+    [ltac.notations] import category) and runs in the caller's Ltac1 proof
+    mode, so hot modules can use the tactics with no proof-mode change.
+
+  Implementation notes (Ltac2 pitfalls discovered while building these):
+  - A tactic body with a parameter list may be an application; a body with
+    NO parameter list must be a "syntactical value". Never wrap the body in
+    [fun () => …] — that stores an uninvoked thunk (the "should have type
+    unit but has type unit -> unit" warning) and the tactic silently does
+    nothing.
+  - Sum-type constructors are space-separated: [Std.AssertValue hf proof],
+    not [Std.AssertValue (hf, proof)].
+  - [Std.pose] does not type-check its argument, so a term built with
+    [Constr.Unsafe.make] keeps unresolved evars; [Std.assert] does type-check
+    and resolves them. [pair_proj_eq] therefore delegates the [f_equal]
+    decomposition to Ltac1 via the [ltac1:(…)] quotation (which performs full
+    type inference) and then [Std.rename]s the fixed intermediate names to
+    the caller-chosen ones.
+  - In a [Tactic Notation] the entry type precedes the hole: [constr(c)],
+    [ident(h)] — NOT [c(constr)].
+  - The [ltac2:(x1 … xn |- tac)] quotation binds [x1 … xn] as
+    [Ltac2.Ltac1.t] values and yields an Ltac1 function of arity [n]; apply
+    it to the captured arguments. Convert with [Ltac1.to_constr] /
+    [Ltac1.to_ident] (wrapped in [Option.get]) to feed the [*_impl].
+***)
+Require Import Ltac2.Ltac2.
+From Stdlib Require Import Arith.
+Require Import LamaGraph.Arch.Util.
+
+(* ------------------------------------------------------------------ *)
+(* Clause helpers.                                                    *)
+(* ------------------------------------------------------------------ *)
+Ltac2 concl : Std.clause :=
+  { Std.on_hyps := None; Std.on_concl := Std.AllOccurrences }.
+
+(* ------------------------------------------------------------------ *)
+(* reduce_def c : unfold the constant [c] in the conclusion, then     *)
+(* simplify. Replaces the recurring [unfold X. simpl.] /              *)
+(* [cbv beta iota zeta] boilerplate.                                  *)
+(* ------------------------------------------------------------------ *)
+Ltac2 reduce_def_impl (c : constr) :=
+  match Constr.Unsafe.kind c with
+  | Constr.Unsafe.Constant k _ =>
+      Std.unfold [(Std.ConstRef k, Std.AllOccurrences)] concl;
+      Std.simpl RedFlags.all None concl
+  | _ => Control.assert_true false
+  end.
+Tactic Notation "reduce_def" constr(c) :=
+  let f := ltac2:(cc |- reduce_def_impl (Option.get (Ltac1.to_constr cc))) in
+  f c.
+
+(* ------------------------------------------------------------------ *)
+(* decide_eqb a b H : assert [H : Nat.eqb a b = true] when [a] and    *)
+(* [b] are convertible (the [Nat.eqb X X] pattern). Replaces the      *)
+(* recurring                                                          *)
+(* [assert (H : Nat.eqb a b = true) by (apply (proj2 (Nat.eqb_eq _ _)); *)
+(* reflexivity)] boilerplate.                                         *)
+(* ------------------------------------------------------------------ *)
+Ltac2 decide_eqb_impl (a : constr) (b : constr) (nm : ident) :=
+  let ty :=
+    Constr.Unsafe.make
+      (Constr.Unsafe.App '(eq)
+        [|Constr.Unsafe.make (Constr.Unsafe.App '(Nat.eqb) [|a; b|]);
+          '(true)|]) in
+  let ptac := fun () =>
+      Std.apply false false
+        [fun () =>
+           (Constr.Unsafe.make
+              (Constr.Unsafe.App '(Nat.eqb_refl) [|a|]),
+            Std.NoBindings)] None in
+  Std.assert
+    (Std.AssertType (Some (Std.IntroNaming (Std.IntroIdentifier nm)))
+       ty (Some ptac)).
+Tactic Notation "decide_eqb" constr(a) constr(b) ident(nm) :=
+  let f := ltac2:(aa bb nn |- decide_eqb_impl
+      (Option.get (Ltac1.to_constr aa))
+      (Option.get (Ltac1.to_constr bb))
+      (Option.get (Ltac1.to_ident nn))) in
+  f a b nm.
+
+(* ------------------------------------------------------------------ *)
+(* pair_proj_eq h Hf Hs : from [h : (a, b) = (c, d)], add             *)
+(* [Hf : a = c] and [Hs : b = d] as fresh hypotheses. Replaces the    *)
+(* recurring                                                          *)
+(* [pose proof (f_equal fst h) as Hf.  pose proof (f_equal snd h) as Hs.] *)
+(* boilerplate. The decomposition runs in Ltac1 (full type inference  *)
+(* for [f_equal]); the fixed intermediate names [Hppf]/[Hpps] are     *)
+(* renamed to the caller-chosen [Hf]/[Hs].                            *)
+(* ------------------------------------------------------------------ *)
+Ltac2 pair_proj_eq_impl (h : ident) (hf : ident) (hs : ident) :=
+  ltac1:(h |- pose proof (f_equal fst h) as Hppf;
+         pose proof (f_equal snd h) as Hpps) (Ltac1.of_ident h);
+  let p1 := Ident.of_string "Hppf" in
+  let p2 := Ident.of_string "Hpps" in
+  match (p1, p2) with
+  | (Some q1, Some q2) => Std.rename [(q1, hf); (q2, hs)]
+  | _ => ()
+  end.
+Tactic Notation "pair_proj_eq" ident(h) ident(hf) ident(hs) :=
+  let f := ltac2:(hh hf hs |- pair_proj_eq_impl
+      (Option.get (Ltac1.to_ident hh))
+      (Option.get (Ltac1.to_ident hf))
+      (Option.get (Ltac1.to_ident hs))) in
+  f h hf hs.
+
+(* ------------------------------------------------------------------ *)
+(* wc_close s1 p1 … pN : close ONE open conjunct. Try [assumption];   *)
+(* then apply the preservation facts ONE AT A TIME in ANY ORDER —     *)
+(* each [rewrite pi] is followed by retrying the closer on the        *)
+(* REMAINING facts, so CHAINED rewrites (where pi's LHS only appears  *)
+(* after pj has been applied) are handled; [assumption] is re-checked *)
+(* at every step, so a fact is never applied once the goal already    *)
+(* matches a hypothesis. An [unfold s1] fallback retries the whole    *)
+(* search with [s1] unfolded — the sub-family where the preservation  *)
+(* fact is stated with the [iter step n s] LHS and the goal's         *)
+(* [part s1] must first be unfolded to match. Factors the             *)
+(* per-conjunct boilerplate of the [well_configured] re-establishments*)
+(* in [MakeComputeUnit] (task #78).                                   *)
+(*                                                                    *)
+(* Rocq 9.3 focus semantics (why the call site is two lines):         *)
+(* [wc_close] closes a SINGLE goal. It must be driven over every open *)
+(* conjunct by the [all:] selector at the proof-script level:         *)
+(*                                                                    *)
+(*     wc_reestablish s1 Hctl.  all: wc_close s1 p1 … pN.           *)
+(*                                                                    *)
+(* No compound tactical ([repeat], [do], [;], or a [Ltac] definition)*)
+(* can close multiple goals in Rocq 9.3: once a sub-tactic closes the*)
+(* focused goal, the focus is dropped and the next sub-tactic has no *)
+(* goal to act on (focus advances only at proof-script command       *)
+(* boundaries). [all:] is a toplevel selector, so it cannot appear   *)
+(* inside a [Tactic Notation] body — hence the two-line form.        *)
+(*                                                                    *)
+(* Why separate [constr] facts (not a [constr_list] or a Coq list):  *)
+(* a [constr_list] element cannot be used in [rewrite]/[exact] in    *)
+(* Rocq 9.3 ("Must evaluate to a closed term"); a proper Coq list    *)
+(* requires homogeneous types, but the facts are heterogeneous       *)
+(* equalities. Separate [constr] arguments (overloaded notations)    *)
+(* sidestep both.                                                    *)
+(* ------------------------------------------------------------------ *)
+(* wc_close_N s1 p1 … pN : the per-goal closer for N facts. Each     *)
+(* branch applies ONE fact [pi] and recurses on the OTHER N-1 facts  *)
+(* ([wc_close_(N-1)]); [first] backtracks over the orderings, and    *)
+(* [assumption] is re-checked at every node, so a fact is never      *)
+(* applied once the goal already matches a hypothesis.              *)
+Ltac wc_close_0 s1 := assumption.
+Ltac wc_close_1 s1 p1 :=
+  first [ assumption
+        | rewrite p1; wc_close_0 s1
+        | unfold s1; first [ assumption | rewrite p1; wc_close_0 s1 ] ].
+Ltac wc_close_2 s1 p1 p2 :=
+  first [ assumption
+        | rewrite p1; wc_close_1 s1 p2
+        | rewrite p2; wc_close_1 s1 p1
+        | unfold s1; first [ assumption | rewrite p1; wc_close_1 s1 p2 | rewrite p2; wc_close_1 s1 p1 ] ].
+Ltac wc_close_3 s1 p1 p2 p3 :=
+  first [ assumption
+        | rewrite p1; wc_close_2 s1 p2 p3
+        | rewrite p2; wc_close_2 s1 p1 p3
+        | rewrite p3; wc_close_2 s1 p1 p2
+        | unfold s1; first [ assumption | rewrite p1; wc_close_2 s1 p2 p3 | rewrite p2; wc_close_2 s1 p1 p3 | rewrite p3; wc_close_2 s1 p1 p2 ] ].
+Ltac wc_close_4 s1 p1 p2 p3 p4 :=
+  first [ assumption
+        | rewrite p1; wc_close_3 s1 p2 p3 p4
+        | rewrite p2; wc_close_3 s1 p1 p3 p4
+        | rewrite p3; wc_close_3 s1 p1 p2 p4
+        | rewrite p4; wc_close_3 s1 p1 p2 p3
+        | unfold s1; first [ assumption | rewrite p1; wc_close_3 s1 p2 p3 p4 | rewrite p2; wc_close_3 s1 p1 p3 p4 | rewrite p3; wc_close_3 s1 p1 p2 p4 | rewrite p4; wc_close_3 s1 p1 p2 p3 ] ].
+Ltac wc_close_5 s1 p1 p2 p3 p4 p5 :=
+  first [ assumption
+        | rewrite p1; wc_close_4 s1 p2 p3 p4 p5
+        | rewrite p2; wc_close_4 s1 p1 p3 p4 p5
+        | rewrite p3; wc_close_4 s1 p1 p2 p4 p5
+        | rewrite p4; wc_close_4 s1 p1 p2 p3 p5
+        | rewrite p5; wc_close_4 s1 p1 p2 p3 p4
+        | unfold s1; first [ assumption | rewrite p1; wc_close_4 s1 p2 p3 p4 p5 | rewrite p2; wc_close_4 s1 p1 p3 p4 p5 | rewrite p3; wc_close_4 s1 p1 p2 p4 p5 | rewrite p4; wc_close_4 s1 p1 p2 p3 p5 | rewrite p5; wc_close_4 s1 p1 p2 p3 p4 ] ].
+Ltac wc_close_6 s1 p1 p2 p3 p4 p5 p6 :=
+  first [ assumption
+        | rewrite p1; wc_close_5 s1 p2 p3 p4 p5 p6
+        | rewrite p2; wc_close_5 s1 p1 p3 p4 p5 p6
+        | rewrite p3; wc_close_5 s1 p1 p2 p4 p5 p6
+        | rewrite p4; wc_close_5 s1 p1 p2 p3 p5 p6
+        | rewrite p5; wc_close_5 s1 p1 p2 p3 p4 p6
+        | rewrite p6; wc_close_5 s1 p1 p2 p3 p4 p5
+        | unfold s1; first [ assumption | rewrite p1; wc_close_5 s1 p2 p3 p4 p5 p6 | rewrite p2; wc_close_5 s1 p1 p3 p4 p5 p6 | rewrite p3; wc_close_5 s1 p1 p2 p4 p5 p6 | rewrite p4; wc_close_5 s1 p1 p2 p3 p5 p6 | rewrite p5; wc_close_5 s1 p1 p2 p3 p4 p6 | rewrite p6; wc_close_5 s1 p1 p2 p3 p4 p5 ] ].
+
+(* Overloaded notations: [wc_close s1 p1 … pN] for N = 0..6 facts.
+   Drive it with [all:] (see the focus-semantics note above). *)
+Tactic Notation "wc_close" ident(s1) := wc_close_0 s1.
+Tactic Notation "wc_close" ident(s1) constr(p1) := wc_close_1 s1 p1.
+Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) := wc_close_2 s1 p1 p2.
+Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) := wc_close_3 s1 p1 p2 p3.
+Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4) := wc_close_4 s1 p1 p2 p3 p4.
+Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4) constr(p5) := wc_close_5 s1 p1 p2 p3 p4 p5.
+Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4) constr(p5) constr(p6) := wc_close_6 s1 p1 p2 p3 p4 p5 p6.
+Ltac wc_close_7 s1 p1 p2 p3 p4 p5 p6 p7 :=
+  first [ assumption
+        | rewrite p1; wc_close_6 s1 p2 p3 p4 p5 p6 p7
+        | rewrite p2; wc_close_6 s1 p1 p3 p4 p5 p6 p7
+        | rewrite p3; wc_close_6 s1 p1 p2 p4 p5 p6 p7
+        | rewrite p4; wc_close_6 s1 p1 p2 p3 p5 p6 p7
+        | rewrite p5; wc_close_6 s1 p1 p2 p3 p4 p6 p7
+        | rewrite p6; wc_close_6 s1 p1 p2 p3 p4 p5 p7
+        | rewrite p7; wc_close_6 s1 p1 p2 p3 p4 p5 p6
+        | unfold s1; first [ assumption | rewrite p1; wc_close_6 s1 p2 p3 p4 p5 p6 p7 | rewrite p2; wc_close_6 s1 p1 p3 p4 p5 p6 p7 | rewrite p3; wc_close_6 s1 p1 p2 p4 p5 p6 p7 | rewrite p4; wc_close_6 s1 p1 p2 p3 p5 p6 p7 | rewrite p5; wc_close_6 s1 p1 p2 p3 p4 p6 p7 | rewrite p6; wc_close_6 s1 p1 p2 p3 p4 p5 p7 | rewrite p7; wc_close_6 s1 p1 p2 p3 p4 p5 p6 ] ].
+Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4) constr(p5) constr(p6) constr(p7) := wc_close_7 s1 p1 p2 p3 p4 p5 p6 p7.
+
+(* NOTE: the self-tests live in [TacticsSelfTest.v] (a separate module).
+   A [Tactic Notation] whose body invokes an [ltac2:(…)] quotation is not
+   usable from the *same* file in which it is defined (a parser-registration
+   quirk), but is fully available to modules that [Require Import] this one —
+   which is exactly how the hot modules consume these tactics. *)

@@ -1,0 +1,6 @@
+(rocq.theory
+ (name LamaGraph.Arch)
+ (package lamagraph-formal-spec)
+ (synopsis "The co-processor architecture (concrete RTL-like model)")
+ (plugins rocq-runtime.plugins.ltac2)
+ (theories LamaGraph Ltac2))

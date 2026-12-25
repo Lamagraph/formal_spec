@@ -11,6 +11,13 @@ commands live are documented in `docs/developer.md`. Read that section before
 running anything. This skill keeps only the machine-specific notes and the
 Rocq-specific framing below.
 
+**`dune build` is the final gate, never a debugger.** It is run once, when a
+proof is already closed in the rocq-mcp session. It is NOT a proof-debugging
+tool — developing and debugging proofs goes through rocq-mcp (the `proving`
+skill; the only proving method, per `AGENTS.md`). If `dune build` reports a
+proof error, the next action is `rocq_start` at the error position, not
+re-reading the build log.
+
 ## The build IS the test suite
 
 A module that compiles under `rocq` has all of its definitions and proofs
@@ -50,3 +57,12 @@ QuickChick properties and extraction tests run *inside* the build (a
 - **Stale state.** If the build behaves inconsistently after manual edits or
   partial deletes, `dune clean` and rebuild from scratch rather than debugging
   phantom dependencies.
+- **Unclear errors.** When a tactic or kernel error is unclear, consult the
+  references in `AGENTS.md` (References) — the project cheatsheet's
+  symptom → fix entries first, then the Rocq reference manual for
+  authoritative semantics — before guessing. To debug interactively (inspect
+  goal state, experiment with tactics), use the `proving` skill.
+
+- **Fast pre-pass on long files.** During iteration, `rocq_compile_file(file,
+  mode="check")` (the `proving` skill) rechecks only from the first changed
+  sentence — use it to converge before paying for a full `dune build`.

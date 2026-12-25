@@ -38,6 +38,7 @@ native_compute_profile_*.data
 _build/
 .merlin
 _RocqProject
+rocq_mcp_cache_*.v
 
 # coqdoc output
 html/
