@@ -17,12 +17,19 @@ increment (`dune build` green; `rocqchk` + `rocqdoc` at the end).
   section hypotheses `Hdisj`/`Hap_ab`/`Hap_cd`) up to the PRE context
   block after `Hlink_cd` (line 97), where `Ha`…`Hlink_cd` live.
 
-## S2: Layer the clusters
+## S2: Split the monolithic Section into five Sections (in file)
 
-- Reorder within the file so each cluster depends only on earlier
-  layers and reads as one concern (definitions before their lemmas,
-  context facts before rewiring facts). Only moves whose proofs use
-  strictly earlier material; gate each move batch.
+- Convert the single `Section Commutation` into five Sections
+  (PRE+C1, C2, C3, C4, C5), each re-declaring the identical
+  `Variable`/`Hypothesis` context. Proof bodies stay verbatim.
+- Cross-Section uses need discharged arguments; restore short names
+  with a generated `Local Abbreviation` prelude at the top of each
+  subsequent Section (one line per non-`Local` declaration from
+  earlier Sections, supplying exactly the discharged context args,
+  in declaration order). Discharged signatures derived by transitive
+  dependency analysis, spot-checked with `rocq_query Check`.
+- After S2, splitting files is a pure move: each Section becomes a
+  module, Abbreviation preludes stay, `Require` lines added.
 
 ## S3: Pilot split — Cluster 1 (AGENT)
 
