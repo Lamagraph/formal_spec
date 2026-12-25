@@ -347,7 +347,7 @@ loaded pair + first base → Reducer; result → Processor).
   lemmas (budget in S1). `well_configured`'s stale-part conjuncts at
   `CtlIdle`/`CtlGet` stay as-is in T3 (S1 drops them).
 
-### 65-T4: Sig laws for one-step preservation + D2 premise bridge
+### 65-T4: Sig laws for one-step preservation + D2 premise bridge [done] (5e6a856)
 
 **Code:** Definition-only (`Parameter` additions; no in-tree
 implementations exist, so build-safe):
