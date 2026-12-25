@@ -440,6 +440,62 @@ correctness-layer bridge from abstract "room" to a contiguous free run
 for capacity. Keeping `Rd`/`Wr` unbridged and tracking `fired` history —
 proved unprovable (fresh-id reuse makes `fired_removed` non-monotone).
 
+#### Proof Plan (synthesized from `tasks/proof_notes/65/T6/analysis-*.md`)
+
+- **Bridge shape (decision):** new threaded `MemoryBridge` module type
+  (in `ComputeUnitProto.v`, before `MakeController`), parameterized by
+  `clk`, `ctx`, `loader_cfg`, `proc_cfg`, `Rd`, `Wr`, carrying
+  `D_eq : proc_cfg.D = loader_cfg.D`, `rd_of_wr : Wr.t -> Rd.t`, and
+  `rd_of_wr_mem : forall (w : Wr.t) (a : nat), Rd.mem (rd_of_wr w) a =
+  transport_wr (Wr.mem w a)` where `transport_wr d := eq_rect _ (fun X =>
+  X) d D_eq`. The plan's bare `Rd.mem _ = Wr.mem _` is ill-typed
+  abstractly (`loader_cfg.D` vs `proc_cfg.D` are independent
+  `Parameter`s; unified only definitionally in the never-instantiated
+  seam functors). No decode-agreement law is statable (`Wr` has no
+  `decode`); mem equality suffices because `mem_represents_rd0` only
+  uses `Rd.decode (Rd.mem rs a)`. A bare `Parameter` inside
+  `MakeController` is rejected (axiom leak; breaks the S5
+  "only part-Sig parameters" gate). Threaded through `MakeController`
+  → `CoreSig`/`MakeCore` → `InfraCore` → `MakeInfra`/`InfraSig` → all
+  24 parameter-list files (one atomic mechanical pass, commit 1).
+- **`seed_load`:** `PLGet (_, Loaded p, _, _) => Loader.init p
+  (rd_of_wr (Processor.wr_state (cu_proc st)))`; snapshot `rd0` kept
+  only for `init_get_proto`/`get_traj` shape (do not touch
+  `ProtoGet`/`init_get_proto`). `cu_step` calls `seed_load`
+  symbolically — untouched. Restate `seed_load_loaded` (drop `rd`
+  binder), `seed_load_carry` (modulo dropped binding), and
+  `cu_step_loader_init` (conclusion `Loader.init p (rd_of_wr
+  (Processor.wr_state (cu_proc (cu_drive st))))`). Add named
+  `cu_drive_cu_proc_get` (`cu_drive` in `CtlGet` carries `cu_proc`
+  unchanged).
+- **Ripple:** `CUGet.get_exit_loader_init` restated (final
+  `seed_load_loaded` rewrite only; keep `phase`/`stor` existentials
+  to avoid touching `unit_progress_CtlGet`/`CUGlobal` destructuring).
+  `Core.step_get_eval`, `Infra`/`InfraGet`/`InfraBridge.step_get_eval`,
+  `CUGet.get_exit_seed_load`, `CUPrepare`, `CUGlobal`, `InfraEntry`,
+  `InfraBridge.prepare_entry`, `well_configured` `CtlPrepare` arm:
+  **no edits** (symbolic/generic in `rs`). New `InfraBridge`-local
+  `mem_represents_rd0_ext` (pointwise `Rd.mem` equality transfer).
+- **`get_entry` (statement change, caller-free — no callers in `src/`):**
+  add premise `(forall a, Rd.mem rd0 a = transport_wr (Wr.mem
+  (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s))) a))` tying the
+  driven processor's writer memory to the `CtlGet` snapshot `rd0`
+  (extracted from the destructured `get_traj`/`PLGet` hypotheses).
+  Proof: existing proof up to the final witness; witness becomes
+  `rd_of_wr (Processor.wr_state (cu_proc (cu_drive s)))`, memory
+  clause via `rd_of_wr_mem` + `mem_represents_rd0_ext` + old `Hmem`.
+  S1b discharges the premise from the new `Wr`-based arms.
+- **Commits (green at each):** (1) plumbing — `MemoryBridge` + all
+  header/instantiation threading, no behavior change; (2) `seed_load`
+  + seed lemmas + `CUGet.get_exit_loader_init` +
+  `mem_represents_rd0_ext`; (3) `InfraBridge.get_entry` restated +
+  re-proved.
+- **Deferred to 65-S1b:** forward-only `mem_represents_wr0`
+  (`Wr.mem`-based, no iff clause — `free_target` frees a live RHS
+  agent and no encode/decode law exists), `CtlIdle`/`CtlGet`
+  `Wr`-side arms, `reduce_entry` N-switch, no-spurious-OOM net-level
+  bridge.
+
 ### 65-S1: `rep_inv_phase` + helpers + stay/advance lemmas
 
 > **Status (2026-12-25):** helpers, terminals, and all 9 entry lemmas are
