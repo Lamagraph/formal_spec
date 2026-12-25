@@ -610,7 +610,9 @@ Module ListNet (P : NetParam) : NetSig.
 
   (* Iso-preservation lifts from the concrete [LamaGraph.INet.NetIso] and
      [LamaGraph.INet.Rewrite] lemmas; [net_iso], [iso_map] and [splice] are
-     definitionally the concrete [net_iso]/[ni_map]/[raw_splice]. *)
+     definitionally the concrete [net_iso]/[ni_map]/[raw_splice].
+     [net_iso_pres_active_pair] is lifted from
+     [LamaGraph.INet.NetIso.net_iso_pres_active_pair]. *)
   Lemma net_iso_pres_active_pair :
     forall (N1 N2 : Net) (a b : id) (Hiso : net_iso N1 N2),
       is_active_pair N1 a b
