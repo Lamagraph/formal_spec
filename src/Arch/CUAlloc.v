@@ -1320,9 +1320,9 @@ Module MakeAlloc
       + cbn in IH. exact IH.
   Qed.
 
-  Lemma alloc_traj_1_not_done (i a : nat) (first : option nat) (snap A0 : Alloc.t) :
+  Lemma alloc_traj_1_not_done (i a : nat) (bases_rev : list nat) (snap A0 : Alloc.t) :
     Inf.Ctrl.PA.Rp.in_flight A0 = false ->
-    Inf.pa_is_allocdone (fst (Inf.alloc_traj (CheckReady, Allocating (i, a :: nil, first), snap) A0 1)) = false.
+    Inf.pa_is_allocdone (fst (Inf.alloc_traj (CheckReady, Allocating (i, a :: nil, bases_rev), snap) A0 1)) = false.
   Proof.
     intro Hpa.
     change (Inf.Ctrl.PA.Rp.in_flight A0) with (Alloc.in_flight_alloc A0) in Hpa.
@@ -1332,9 +1332,9 @@ Module MakeAlloc
     reflexivity.
   Qed.
 
-  Lemma alloc_traj_1_empty_quiescent (i : nat) (first : option nat) (snap A0 : Alloc.t) :
+  Lemma alloc_traj_1_empty_quiescent (i : nat) (bases_rev : list nat) (snap A0 : Alloc.t) :
     Alloc.in_flight_alloc A0 = false ->
-    Alloc.in_flight_alloc (snd (Inf.alloc_traj (CheckReady, Allocating (i, nil, first), snap) A0 1)) = false.
+    Alloc.in_flight_alloc (snd (Inf.alloc_traj (CheckReady, Allocating (i, nil, bases_rev), snap) A0 1)) = false.
   Proof.
     intro Hqa.
     rewrite (Inf.alloc_traj_S _ A0 0). cbn.
@@ -1357,17 +1357,17 @@ Module MakeAlloc
 
   (** [alloc_loop_to_reduce]: induction on the remaining size list [rem]. From
       a well-configured [CtlAlloc] entry with proto
-      [(CheckReady, Allocating (i, rem, first), snap)], [alloc_sizes s = prefix ++ rem]
+      [(CheckReady, Allocating (i, rem, bases_rev), snap)], [alloc_sizes s = prefix ++ rem]
       and [length prefix = i], the machine reaches a well-configured
       [CtlReduce] entry within [alloc_loop_bound (cu_alloc s) rem] steps,
       staying in [CtlAlloc], preserving [cu_proc], seeding [cu_red] on the
       loaded pair at the [CtlReduce] entry, and with the free
       [cycle_bound] at the entry bounded by the one at [s] (issue #76, A7b). *)
   Lemma alloc_loop_to_reduce (rem : list nat) :
-    forall (s : Inf.t) (i : nat) (prefix : list nat) (snap : Alloc.t) (first : option nat),
+    forall (s : Inf.t) (i : nat) (prefix : list nat) (snap : Alloc.t) (bases_rev : list nat),
       Inf.Core.well_configured s ->
       Inf.Ctrl.cu_ctl s = CtlAlloc ->
-      Inf.Ctrl.cu_proto s = Inf.Ctrl.PLAlloc (CheckReady, Allocating (i, rem, first), snap) ->
+      Inf.Ctrl.cu_proto s = Inf.Ctrl.PLAlloc (CheckReady, Allocating (i, rem, bases_rev), snap) ->
       Inf.Ctrl.alloc_sizes s = prefix ++ rem ->
       length prefix = i ->
       Inf.alloc_chain_ok (Inf.Ctrl.cu_alloc s) rem ->
@@ -1381,10 +1381,10 @@ Module MakeAlloc
         /\ Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc (iter Inf.step n s)) (Some (0, 0))
            <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)).
   Proof.
-    induction rem as [| a rem IH]; intros s i prefix snap first Hwc Hctl Hproto Hsizes Hlen Hchain Hppair.
+    induction rem as [| a rem IH]; intros s i prefix snap bases_rev Hwc Hctl Hproto Hsizes Hlen Hchain Hppair.
     - (* rem = nil: one finalize step to [CtlReduce]. *)
       assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
-      pose proof (Inf.alloc_empty_progress s snap i first Hwc_orig Hctl Hproto) as Hp.
+      pose proof (Inf.alloc_empty_progress s snap i bases_rev Hwc_orig Hctl Hproto) as Hp.
       destruct Hp as [n [Hn [Hctl1 [Hstay Hfirst]]]].
       assert (Hnnz : n <> 0).
       { intro Hz. subst n. cbn in Hctl1. rewrite Hctl in Hctl1. discriminate Hctl1. }
@@ -1396,7 +1396,7 @@ Module MakeAlloc
       destruct Hrp as [Hproc1 _].
       pose proof (alloc_exit_red_init s 1 Hctl Hstay Hctl1 Hppair) as Hseed.
       destruct Hseed as [pa1 [pa2 [ba Hseed_eq]]].
-      pose proof (alloc2_exit_alloc_eq_traj s (CheckReady, Allocating (i, nil, first), snap) 1
+      pose proof (alloc2_exit_alloc_eq_traj s (CheckReady, Allocating (i, nil, bases_rev), snap) 1
                     Hctl Hproto Hstay Hctl1) as Hexit.
       assert (Hwc1 : Inf.Core.well_configured (iter Inf.step 1 s)).
       { unfold Inf.Core.well_configured. rewrite Hctl1. simpl. repeat split.
@@ -1409,24 +1409,24 @@ Module MakeAlloc
         - change (Inf.Core.Ctrl.PF.Rp.in_flight (Inf.Core.Ctrl.cu_alloc (Inf.step s)))
             with (Alloc.in_flight_free (Inf.Ctrl.cu_alloc (iter Inf.step 1 s))).
           rewrite Hexit.
-          exact (Inf.in_flight_free_idle_alloc_traj (CheckReady, Allocating (i, nil, first), snap)
+          exact (Inf.in_flight_free_idle_alloc_traj (CheckReady, Allocating (i, nil, bases_rev), snap)
                    (Inf.Ctrl.cu_alloc s) 1 Hpf).
         - change (Inf.Core.Ctrl.PF.Rp.in_flight (Inf.Core.Ctrl.PF.Rp.step (Inf.Core.Ctrl.cu_alloc (Inf.step s)) None))
             with (Alloc.in_flight_free (Alloc.step (Inf.Ctrl.cu_alloc (iter Inf.step 1 s)) None None)).
           rewrite Hexit.
           assert (Hqf : Alloc.in_flight_free
-                          (snd (Inf.alloc_traj (CheckReady, Allocating (i, nil, first), snap)
+                          (snd (Inf.alloc_traj (CheckReady, Allocating (i, nil, bases_rev), snap)
                                   (Inf.Ctrl.cu_alloc s) 1)) = false).
-          { exact (Inf.in_flight_free_idle_alloc_traj (CheckReady, Allocating (i, nil, first), snap)
+          { exact (Inf.in_flight_free_idle_alloc_traj (CheckReady, Allocating (i, nil, bases_rev), snap)
                      (Inf.Ctrl.cu_alloc s) 1 Hpf). }
           exact (Alloc.idle_free_preserves_quiescence
-                   (snd (Inf.alloc_traj (CheckReady, Allocating (i, nil, first), snap)
+                   (snd (Inf.alloc_traj (CheckReady, Allocating (i, nil, bases_rev), snap)
                            (Inf.Ctrl.cu_alloc s) 1)) None Hqf).
         - exact (alloc2_exit_proto_none s 1 Hctl Hstay Hctl1).
         - change (Inf.Core.Ctrl.PA.Rp.in_flight (Inf.Core.Ctrl.cu_alloc (Inf.step s)))
             with (Alloc.in_flight_alloc (Inf.Ctrl.cu_alloc (iter Inf.step 1 s))).
           rewrite Hexit.
-          apply (alloc_traj_1_empty_quiescent i first snap (Inf.Ctrl.cu_alloc s)).
+          apply (alloc_traj_1_empty_quiescent i bases_rev snap (Inf.Ctrl.cu_alloc s)).
           change (Alloc.in_flight_alloc (Inf.Ctrl.cu_alloc s) = false) with
             (Inf.Ctrl.PA.Rp.in_flight (Inf.Ctrl.cu_alloc s) = false). exact Hpa.
         - exists pa1, pa2, ba. exact Hseed_eq. }
@@ -1442,7 +1442,7 @@ Module MakeAlloc
       + exact Hproc1.
       + rewrite Hexit.
         apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))).
-        * exact (pf_cycle_bound_alloc_traj_mono (CheckReady, Allocating (i, nil, first), snap)
+        * exact (pf_cycle_bound_alloc_traj_mono (CheckReady, Allocating (i, nil, bases_rev), snap)
                    (Inf.Ctrl.cu_alloc s) 1).
         * apply Nat.le_refl.
     - (* rem = a :: rem. *)
@@ -1450,16 +1450,16 @@ Module MakeAlloc
       + (* rem = [a]: the last agent. *)
         destruct Hchain as [Hoomb _].
         assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
-        pose proof (Inf.alloc_last_progress s snap i a first Hwc_orig Hctl Hproto Hoomb) as Hp.
+        pose proof (Inf.alloc_last_progress s snap i a bases_rev Hwc_orig Hctl Hproto Hoomb) as Hp.
         destruct Hp as [n [Hn [Hctl1 [Hstay Hfirst]]]].
         assert (Hnnz : n <> 0).
         { intro Hz. subst n. cbn in Hctl1. rewrite Hctl in Hctl1. discriminate Hctl1. }
         assert (Hn_gt1 : n > 1).
         { assert (Hne1 : n <> 1).
           { intro H1. subst n.
-            pose proof (alloc2_ready_at_transition s (CheckReady, Allocating (i, a :: nil, first), snap) 1
+            pose proof (alloc2_ready_at_transition s (CheckReady, Allocating (i, a :: nil, bases_rev), snap) 1
                           Hctl Hproto Hstay Hctl1 Hnnz) as Hready.
-            pose proof (alloc_traj_1_not_done i a first snap (Inf.Ctrl.cu_alloc s)) as Hnd.
+            pose proof (alloc_traj_1_not_done i a bases_rev snap (Inf.Ctrl.cu_alloc s)) as Hnd.
             unfold Inf.Core.well_configured in Hwc_orig. rewrite Hctl in Hwc_orig. cbn in Hwc_orig.
             destruct Hwc_orig as [Hpa0 _].
             specialize (Hnd Hpa0).
@@ -1471,7 +1471,7 @@ Module MakeAlloc
         destruct Hrp as [Hproc1 _].
         pose proof (alloc_exit_red_init s n Hctl Hstay Hctl1 Hppair) as Hseed.
         destruct Hseed as [pa1 [pa2 [ba Hseed_eq]]].
-        pose proof (alloc2_exit_alloc_eq_traj s (CheckReady, Allocating (i, a :: nil, first), snap) n
+        pose proof (alloc2_exit_alloc_eq_traj s (CheckReady, Allocating (i, a :: nil, bases_rev), snap) n
                       Hctl Hproto Hstay Hctl1) as Hexit.
         assert (Hwc1 : Inf.Core.well_configured (iter Inf.step n s)).
         { unfold Inf.Core.well_configured. rewrite Hctl1. simpl. repeat split.
@@ -1484,30 +1484,30 @@ Module MakeAlloc
           - change (Inf.Core.Ctrl.PF.Rp.in_flight (Inf.Core.Ctrl.cu_alloc (iter Inf.step n s)))
               with (Alloc.in_flight_free (Inf.Ctrl.cu_alloc (iter Inf.step n s))).
             rewrite Hexit.
-            exact (Inf.in_flight_free_idle_alloc_traj (CheckReady, Allocating (i, a :: nil, first), snap)
+            exact (Inf.in_flight_free_idle_alloc_traj (CheckReady, Allocating (i, a :: nil, bases_rev), snap)
                      (Inf.Ctrl.cu_alloc s) n Hpf).
           - change (Inf.Core.Ctrl.PF.Rp.in_flight (Inf.Core.Ctrl.PF.Rp.step (Inf.Core.Ctrl.cu_alloc (iter Inf.step n s)) None))
               with (Alloc.in_flight_free (Alloc.step (Inf.Ctrl.cu_alloc (iter Inf.step n s)) None None)).
             rewrite Hexit.
             assert (Hqf : Alloc.in_flight_free
-                            (snd (Inf.alloc_traj (CheckReady, Allocating (i, a :: nil, first), snap)
+                            (snd (Inf.alloc_traj (CheckReady, Allocating (i, a :: nil, bases_rev), snap)
                                     (Inf.Ctrl.cu_alloc s) n)) = false).
-            { exact (Inf.in_flight_free_idle_alloc_traj (CheckReady, Allocating (i, a :: nil, first), snap)
+            { exact (Inf.in_flight_free_idle_alloc_traj (CheckReady, Allocating (i, a :: nil, bases_rev), snap)
                        (Inf.Ctrl.cu_alloc s) n Hpf). }
             exact (Alloc.idle_free_preserves_quiescence
-                     (snd (Inf.alloc_traj (CheckReady, Allocating (i, a :: nil, first), snap)
+                     (snd (Inf.alloc_traj (CheckReady, Allocating (i, a :: nil, bases_rev), snap)
                              (Inf.Ctrl.cu_alloc s) n)) None Hqf).
           - exact (alloc2_exit_proto_none s n Hctl Hstay Hctl1).
           - change (Inf.Core.Ctrl.PA.Rp.in_flight (Inf.Core.Ctrl.cu_alloc (iter Inf.step n s)))
               with (Alloc.in_flight_alloc (Inf.Ctrl.cu_alloc (iter Inf.step n s))).
             rewrite Hexit.
-            apply (alloc_traj_ready_quiescent (CheckReady, Allocating (i, a :: nil, first), snap)
+            apply (alloc_traj_ready_quiescent (CheckReady, Allocating (i, a :: nil, bases_rev), snap)
                      (Inf.Ctrl.cu_alloc s) n).
             + lia.
             + exact Hpf.
             + change (Alloc.in_flight_alloc (Inf.Ctrl.cu_alloc s) = false) with
                 (Inf.Ctrl.PA.Rp.in_flight (Inf.Ctrl.cu_alloc s) = false). exact Hpa.
-            + exact (alloc2_ready_at_transition s (CheckReady, Allocating (i, a :: nil, first), snap) n
+            + exact (alloc2_ready_at_transition s (CheckReady, Allocating (i, a :: nil, bases_rev), snap) n
                        Hctl Hproto Hstay Hctl1 Hnnz).
             + exact Hfirst.
           - exists pa1, pa2, ba. exact Hseed_eq. }
@@ -1529,13 +1529,13 @@ Module MakeAlloc
         * exact Hproc1.
         * rewrite Hexit.
           apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))).
-          -- exact (pf_cycle_bound_alloc_traj_mono (CheckReady, Allocating (i, a :: nil, first), snap)
+          -- exact (pf_cycle_bound_alloc_traj_mono (CheckReady, Allocating (i, a :: nil, bases_rev), snap)
                       (Inf.Ctrl.cu_alloc s) n).
           -- apply Nat.le_refl.
       + (* rem = a :: a2 :: rem2: allocate [a], then recurse on the suffix. *)
         destruct Hchain as [Hoomb Hchain_rest].
         assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
-        pose proof (Inf.alloc_one_progress s snap i a a2 rem2 first Hwc_orig Hctl Hproto Hoomb) as Hp.
+        pose proof (Inf.alloc_one_progress s snap i a a2 rem2 bases_rev Hwc_orig Hctl Hproto Hoomb) as Hp.
         destruct Hp as [n [Hn [Hctl1 [Hstay [Haux_pre Hendpoint]]]]].
         destruct Hendpoint as [ast0' [Hproto1 [Haux Hphase]]].
         destruct ast0' as [[ph rq] snap'].
@@ -1551,11 +1551,11 @@ Module MakeAlloc
           - right. assert (k = n) by lia. subst k. exact Hctl1. }
         assert (Hrange_le : forall k, k <= n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc).
         { intros k Hk. destruct (Hrange k Hk) as [H | H]; [exact H | exact H]. }
-        assert (Hend_aux : exists b0, Inf.pa_aux (CheckReady, Allocating (S i, a2 :: rem2, keep_first first b), snap')
-                     = Allocating (S i, a2 :: rem2, keep_first first b0)).
+        assert (Hend_aux : exists b0, Inf.pa_aux (CheckReady, Allocating (S i, a2 :: rem2, b :: bases_rev), snap')
+                     = Allocating (S i, a2 :: rem2, b0 :: bases_rev)).
         { exists b. reflexivity. }
-        pose proof (Inf.alloc_suffix_endpoint_alloc_state s n (CheckReady, Allocating (S i, a2 :: rem2, keep_first first b), snap')
-                      i snap a (a2 :: rem2) first Hwc_orig Hctl Hproto Hoomb Hrange Hstay Hctl1
+        pose proof (Inf.alloc_suffix_endpoint_alloc_state s n (CheckReady, Allocating (S i, a2 :: rem2, b :: bases_rev), snap')
+                      i snap a (a2 :: rem2) bases_rev Hwc_orig Hctl Hproto Hoomb Hrange Hstay Hctl1
                       Hproto1 Hend_aux (eq_refl _) Haux_pre) as Hend_alloc.
         assert (Hqa1 : Alloc.in_flight_alloc (Inf.Ctrl.cu_alloc (iter Inf.step n s)) = false).
         { rewrite Hend_alloc. exact (proj1 (Alloc.alloc_result_quiescent (Inf.Ctrl.cu_alloc s) a)). }
@@ -1610,11 +1610,11 @@ Module MakeAlloc
               with (Alloc.in_flight_free (Alloc.step (Inf.Ctrl.cu_alloc s1) None None)).
             change (Inf.Core.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)) in Hqf1 |- *.
             exact (Alloc.idle_free_preserves_quiescence (Inf.Ctrl.cu_alloc (iter Inf.step n s)) None Hqf1).
-          - right. exists (CheckReady, Allocating (S i, a2 :: rem2, keep_first first b), snap'), (prefix ++ [a]), (a2 :: rem2), (keep_first first b).
+          - right. exists (CheckReady, Allocating (S i, a2 :: rem2, b :: bases_rev), snap'), (prefix ++ [a]), (a2 :: rem2), (b :: bases_rev).
             split; [exact Hproto1|].
             split.
-            + change (snd (fst (CheckReady, Allocating (S i, a2 :: rem2, keep_first first b), snap')))
-                with (Allocating (S i, a2 :: rem2, keep_first first b)).
+            + change (snd (fst (CheckReady, Allocating (S i, a2 :: rem2, b :: bases_rev), snap')))
+                with (Allocating (S i, a2 :: rem2, b :: bases_rev)).
               rewrite Hlen1. reflexivity.
             + split; [cbn; reflexivity|].
               split.
@@ -1626,12 +1626,12 @@ Module MakeAlloc
         assert (Hchain1 : Inf.alloc_chain_ok (Inf.Ctrl.cu_alloc s1) (a2 :: rem2)).
         { change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
           rewrite Hend_alloc. exact Hchain_rest. }
-        destruct (IH s1 (S i) (prefix ++ [a]) snap' (keep_first first b) Hwc_s1 Hctl_s1 Hproto1 Hsizes1 Hlen1
+        destruct (IH s1 (S i) (prefix ++ [a]) snap' (b :: bases_rev) Hwc_s1 Hctl_s1 Hproto1 Hsizes1 Hlen1
                     Hchain1 Hppair1) as [n2 [Hn2 [Hctl2 [Hstay2 [Hwc2 [Hseed2 [Hproc2 Hpfb2]]]]]]].
         assert (Hdec : Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s1) (a2 :: rem2)
                   <= Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (a2 :: rem2)).
         { change (Inf.Core.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-          apply (Inf.alloc_loop_bound_decreasing s (CheckReady, Allocating (i, a :: a2 :: rem2, first), snap)
+          apply (Inf.alloc_loop_bound_decreasing s (CheckReady, Allocating (i, a :: a2 :: rem2, bases_rev), snap)
                    n (a2 :: rem2) Hctl Hproto Hrange_le). }
         assert (Hstep_le : Inf.Ctrl.PA.Rp.cycle_bound
                              (Inf.Ctrl.PA.Rp.step (Inf.Ctrl.cu_alloc s) None) (Some a)
@@ -1712,10 +1712,10 @@ Module MakeAlloc
   Qed.
 
   Lemma alloc_completed_from_loop (s : Inf.t) (i : nat) (prefix rem : list nat)
-      (snap : Alloc.t) (first : option nat) :
+      (snap : Alloc.t) (bases_rev : list nat) :
     Inf.Core.well_configured s ->
     Inf.Ctrl.cu_ctl s = CtlAlloc ->
-    Inf.Ctrl.cu_proto s = Inf.Ctrl.PLAlloc (CheckReady, Allocating (i, rem, first), snap) ->
+    Inf.Ctrl.cu_proto s = Inf.Ctrl.PLAlloc (CheckReady, Allocating (i, rem, bases_rev), snap) ->
     Inf.Ctrl.alloc_sizes s = prefix ++ rem ->
     length prefix = i ->
     Inf.alloc_chain_ok (Inf.Ctrl.cu_alloc s) rem ->
@@ -1728,7 +1728,7 @@ Module MakeAlloc
               /\ Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
     intros Hwc Hctl Hproto Hsizes Hlen Hchain Hppair.
-    destruct (alloc_loop_to_reduce rem s i prefix snap first Hwc Hctl Hproto Hsizes Hlen Hchain Hppair)
+    destruct (alloc_loop_to_reduce rem s i prefix snap bases_rev Hwc Hctl Hproto Hsizes Hlen Hchain Hppair)
       as [n1 [Hn1 [Hctl1 [Hstay [Hwc1 [Hseed [Hproc1 Hpfb]]]]]]].
     assert (Hn1' : n1 <= Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s) + 1).
     { rewrite Hsizes. apply Nat.le_trans with (Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) rem + 1).
@@ -1760,17 +1760,17 @@ Module MakeAlloc
     destruct Hdisj as [Hleft | Hright].
     - destruct Hleft as [_ Hchain].
       unfold Inf.Ctrl.init_alloc_proto in Hproto_init.
-      apply (alloc_completed_from_loop s 0 nil (Inf.Ctrl.alloc_sizes s) (Inf.Ctrl.cu_alloc s) None
+      apply (alloc_completed_from_loop s 0 nil (Inf.Ctrl.alloc_sizes s) (Inf.Ctrl.cu_alloc s) nil
                Hwc_orig Hctl Hproto_init).
       + rewrite app_nil_l. reflexivity.
       + cbn. reflexivity.
       + exact Hchain.
       + exact Hppair.
-    - destruct Hright as [ast0 [prefix [rem [first Hright]]]].
+    - destruct Hright as [ast0 [prefix [rem [bases_rev Hright]]]].
       destruct Hright as [Hproto_r [Haux_r [Hphase_r [Hsizes_r Hchain_r]]]].
       destruct ast0 as [[ph rq] snap]. cbn in Haux_r, Hphase_r. subst ph rq.
       unfold Inf.Ctrl.init_alloc_proto in Hproto_init.
-      apply (alloc_completed_from_loop s (length prefix) prefix rem snap first
+      apply (alloc_completed_from_loop s (length prefix) prefix rem snap bases_rev
                Hwc_orig Hctl Hproto_r Hsizes_r).
       + reflexivity.
       + exact Hchain_r.
@@ -1781,9 +1781,9 @@ Module MakeAlloc
     Inf.Core.well_configured s ->
     Inf.Ctrl.cu_ctl s = CtlAlloc ->
     (exists pa1 pa2, Loader.out (Inf.Ctrl.cu_load s) = Some (PPair _ _ pa1 pa2)) ->
-    (exists (ast0 : Inf.Ctrl.PA.state) (prefix rem : list nat) (first : option nat),
+    (exists (ast0 : Inf.Ctrl.PA.state) (prefix rem : list nat) (bases_rev : list nat),
         Inf.Ctrl.cu_proto s = Inf.Ctrl.PLAlloc ast0 /\
-        Inf.pa_aux ast0 = Allocating (length prefix, rem, first) /\
+        Inf.pa_aux ast0 = Allocating (length prefix, rem, bases_rev) /\
         fst (fst ast0) = CheckReady /\
         Inf.Ctrl.alloc_sizes s = prefix ++ rem /\
         Inf.alloc_chain_ok (Inf.Ctrl.cu_alloc s) rem) ->
@@ -1794,13 +1794,13 @@ Module MakeAlloc
     destruct Hadv as [ast0 Hadv].
     destruct Hadv as [prefix Hadv].
     destruct Hadv as [rem Hadv].
-    destruct Hadv as [first Hadv].
+    destruct Hadv as [bases_rev Hadv].
     destruct Hadv as [Hproto Hadv].
     destruct Hadv as [Haux Hadv].
     destruct Hadv as [Hphase Hadv].
     destruct Hadv as [Hsizes Hchain].
     destruct ast0 as [[ph rq] snap]. cbn in Haux, Hphase. subst ph rq.
-    destruct (alloc_completed_from_loop s (length prefix) prefix rem snap first
+    destruct (alloc_completed_from_loop s (length prefix) prefix rem snap bases_rev
                 Hwc Hctl Hproto Hsizes (eq_refl (length prefix)) Hchain Hppair) as [n [Hn Hcomp]].
     exists n. split.
     - unfold Inf.Core.global_cycle_bound.
@@ -1831,7 +1831,7 @@ Module MakeAlloc
       unfold Inf.Ctrl.init_alloc_proto in Hproto.
       assert (Hsizes0 : Inf.Ctrl.alloc_sizes s = nil ++ Inf.Ctrl.alloc_sizes s)
         by (rewrite app_nil_l; reflexivity).
-      destruct (alloc_completed_from_loop s 0 nil (Inf.Ctrl.alloc_sizes s) (Inf.Ctrl.cu_alloc s) None
+      destruct (alloc_completed_from_loop s 0 nil (Inf.Ctrl.alloc_sizes s) (Inf.Ctrl.cu_alloc s) nil
                   Hwc_orig Hctl Hproto Hsizes0 (eq_refl 0) Hchain Hppair) as [n [Hn Hcomp]].
       exists n. split.
       + unfold Inf.Core.global_cycle_bound.
@@ -1844,10 +1844,10 @@ Module MakeAlloc
                   (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0))).
         lia.
       + exact Hcomp.
-    - destruct Hright as [ast0 [prefix [rem [first Hright]]]].
+    - destruct Hright as [ast0 [prefix [rem [bases_rev Hright]]]].
       destruct Hright as [Hproto_r [Haux_r [Hphase_r [Hsizes_r Hchain_r]]]].
       destruct ast0 as [[ph rq] snap]. cbn in Haux_r, Hphase_r. subst ph rq.
-      destruct (alloc_completed_from_loop s (length prefix) prefix rem snap first
+      destruct (alloc_completed_from_loop s (length prefix) prefix rem snap bases_rev
                   Hwc_orig Hctl Hproto_r Hsizes_r (eq_refl (length prefix)) Hchain_r Hppair)
         as [n [Hn Hcomp]].
       exists n. split.

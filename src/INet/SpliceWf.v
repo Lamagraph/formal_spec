@@ -21,10 +21,10 @@ Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.Lists.Finite.
 Require Import Stdlib.Sorting.Permutation.
-Require Import Net.
-Require Import NetIso.
-Require Import Freshen.
-Require Import Splice.
+Require Import LamaGraph.INet.Net.
+Require Import LamaGraph.INet.NetIso.
+Require Import LamaGraph.INet.Freshen.
+Require Import LamaGraph.INet.Splice.
 Require Import LamaGraph.INet.Agent.
 
 (* [Net] opens [type_scope] globally, and that opens transitively here. In
@@ -884,17 +884,18 @@ Qed.
     here, not in [RawSplice], because [raw_splice_wf] is proved here and
     [SpliceWf] depends on [RawSplice] (not vice versa). The range-
     disjointness hypothesis is inherited from [splice_at_iso] (65-T7). *)
-Lemma splice_at_wf (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) (ba : nat) (alpha beta : A) :
+Lemma splice_at_wf (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) (bases : list nat) (alpha beta : A) :
   agent_label A N a1 = Some alpha -> agent_label A N a2 = Some beta ->
   ru_lhs r = (alpha, beta) -> well_formed A Ar N ->
   is_active_pair A Ar N a1 a2 -> well_formed A Ar (ru_rhs r) ->
   conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r) ->
-  (forall (a : nat) (la : A), In (a, la) (nt_agents (ru_rhs r)) ->
-     ~ has_agent A N (ba + a)) ->
-  well_formed A Ar (splice_at A Ar N a1 a2 r ba).
+  NoDup bases ->
+  (forall b, In b bases -> ~ has_agent A N b) ->
+  length bases = length (nt_agents (ru_rhs r)) ->
+  well_formed A Ar (splice_at A Ar N a1 a2 r bases).
 Proof.
-  intros Hla Hlb Hlhs Hwf Hap Hrhs Hconn Hdisj.
-  apply (net_iso_pres_wf A Ar (raw_splice A Ar N a1 a2 r) (splice_at A Ar N a1 a2 r ba)).
-  - exact (splice_at_iso A Ar N a1 a2 r ba Hdisj).
+  intros Hla Hlb Hlhs Hwf Hap Hrhs Hconn Hnd Hdisj Hlen.
+  apply (net_iso_pres_wf A Ar (raw_splice A Ar N a1 a2 r) (splice_at A Ar N a1 a2 r bases)).
+  - exact (splice_at_iso A Ar N a1 a2 r bases Hnd Hdisj Hlen (wf_ids Hrhs)).
   - exact (raw_splice_wf A Ar N a1 a2 r alpha beta Hla Hlb Hlhs Hwf Hap Hrhs Hconn).
 Qed.

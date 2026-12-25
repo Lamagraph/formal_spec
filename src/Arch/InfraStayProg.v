@@ -1440,7 +1440,7 @@ Module MakeInfraStayProg
     Qed.
 
     (** [pa_aux_w0_step_to_w1]: one [PA.pstep] from the two-size entry aux
-        [Allocating (0, 1 :: 1 :: nil, None)] reaches progress >= 1 **iff** the phase
+        [Allocating (0, 1 :: 1 :: nil, nil)] reaches progress >= 1 **iff** the phase
         is [Done] and the response is [AOk], in which case the aux becomes
         [Allocating (1, 1 :: nil, Some b)] for the returned base [b] (the first size consumed). This is the only
         one-step transition that raises the done-count from 0 to 1: the
@@ -1449,9 +1449,9 @@ Module MakeInfraStayProg
         applies [Rq.consume], which raises the count only on [AOk] (holding it
         on [AOom]/[None]). *)
     Lemma pa_aux_w0_step_to_w1 (ast : IB.IA.Ctrl.PA.state) (live : Alloc.t) :
-      IB.IA.pa_aux ast = Allocating (0, 1 :: 1 :: nil, None) ->
+      IB.IA.pa_aux ast = Allocating (0, 1 :: 1 :: nil, nil) ->
       IB.IA.pa_is_waiting2 (fst (IB.IA.Ctrl.PA.pstep ast live)) = true ->
-      (exists b, IB.IA.pa_aux (fst (IB.IA.Ctrl.PA.pstep ast live)) = Allocating (1, 1 :: nil, Some b))
+      (exists b, IB.IA.pa_aux (fst (IB.IA.Ctrl.PA.pstep ast live)) = Allocating (1, 1 :: nil, b :: nil))
       /\ fst (fst ast) = Done.
     Proof.
       intros Haux0 Hwait.
@@ -1479,7 +1479,7 @@ Module MakeInfraStayProg
         destruct (IB.IA.Ctrl.PA.Rp.out live (Some 1)) as [resp |] eqn:Hout.
         - (* Some resp. *)
           destruct resp as [b |].
-          * (* AOk: aux' = consume (0, [1,1], None) (AOk b) = (1, [1], Some b); phase = Done. *)
+          * (* AOk: aux' = consume (0, [1,1], nil) (AOk b) = (1, [1], b :: nil); phase = Done. *)
             split.
             { exists b. unfold IB.IA.Ctrl.PA.pstep. cbn. rewrite Hout. cbn. reflexivity. }
             { reflexivity. }
@@ -1500,17 +1500,16 @@ Module MakeInfraStayProg
     Qed.
 
     (** [pa_aux_checkready_allocating2_step_to_done]: from a [CheckReady] phase
-        whose aux is [Allocating (2, [], first)] (both agents allocated, the size list
-        exhausted), one [pstep] finalizes the aux to [AllocDone (2, b)] carrying the
-        retained first base: the
-        [CheckReady -> Request] transition applies [Rq.step], and
-        [step (Allocating (n, nil, first)) = AllocDone (n, b)]. This is the
+        whose aux is [Allocating (2, [], bases_rev)] (both agents allocated, the size list
+        exhausted), one [pstep] finalizes the aux to [AllocDone (2, rev bases_rev)]:
+        the [CheckReady -> Request] transition applies [Rq.step], and
+        [step (Allocating (n, nil, bases_rev)) = AllocDone (n, rev bases_rev)]. This is the
         [CtlAlloc -> CtlReduce] exit step for the second alloc protocol
         (issue #76). *)
     Lemma pa_aux_checkready_allocating2_step_to_done (ast : IB.IA.Ctrl.PA.state) (live : Alloc.t)
-        (first : option nat) :
+        (bases_rev : list nat) :
       fst (fst ast) = CheckReady ->
-      IB.IA.pa_aux ast = Allocating (2, nil, first) ->
+      IB.IA.pa_aux ast = Allocating (2, nil, bases_rev) ->
       IB.IA.pa_is_allocdone (fst (IB.IA.Ctrl.PA.pstep ast live)) = true.
     Proof.
       intros Hph Haux2.

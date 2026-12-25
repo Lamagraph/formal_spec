@@ -350,7 +350,7 @@ Module MakeInfra
     | AllocDone _ => True
     end.
   Lemma pa_aux_len_progress (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (n : nat) :
-    pa_aux ast0 = Allocating (0, 1 :: 1 :: nil, None) ->
+    pa_aux ast0 = Allocating (0, 1 :: 1 :: nil, nil) ->
     forall k, k <= n ->
       match pa_aux (fst (alloc_traj ast0 alloc0 k)) with
       | Allocating (n', szs, _) => length szs + n' = 2
@@ -360,7 +360,7 @@ Module MakeInfra
     exact (IA.pa_aux_len_progress ast0 alloc0 n).
   Qed.
   Lemma pa_aux_always_one (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (n : nat) :
-    pa_aux ast0 = Allocating (0, 1 :: 1 :: nil, None) ->
+    pa_aux ast0 = Allocating (0, 1 :: 1 :: nil, nil) ->
     forall k, k <= n ->
       pa_aux_sizes_one (fst (alloc_traj ast0 alloc0 k)).
   Proof.
@@ -450,35 +450,35 @@ Module MakeInfra
     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
-    (exists b, pa_aux ast0' = Allocating (1, rest, keep_first None b)) ->
+    (exists b, pa_aux ast0' = Allocating (1, rest, b :: nil)) ->
     fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
        pa_aux (fst (alloc_traj (Ctrl.init_alloc_proto s) (Ctrl.cu_alloc s) k))
-       = Allocating (0, a :: rest, None)) ->
+       = Allocating (0, a :: rest, nil)) ->
     Ctrl.cu_alloc (iter step n s) = fst (Alloc.alloc (Ctrl.cu_alloc s) a).
   Proof.
     exact (IB.alloc1_endpoint_alloc_state s n ast0' a rest).
   Qed.
   Lemma alloc_suffix_endpoint_alloc_state (s : t) (n : nat)
       (ast0' : Ctrl.PA.state) (i : nat) (snap : Alloc.t)
-      (a : nat) (rest : list nat) (first : option nat) :
+      (a : nat) (rest : list nat) (bases_rev : list nat) :
     well_configured s ->
     Ctrl.cu_ctl s = CtlAlloc ->
-    Ctrl.cu_proto s = Ctrl.PLAlloc (CheckReady, Allocating (i, a :: rest, first), snap) ->
+    Ctrl.cu_proto s = Ctrl.PLAlloc (CheckReady, Allocating (i, a :: rest, bases_rev), snap) ->
     snd (Alloc.alloc (Ctrl.cu_alloc s) a) <> Allocator.AOom ->
     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc \/
                           Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
-    (exists b, pa_aux ast0' = Allocating (S i, rest, keep_first first b)) ->
+    (exists b, pa_aux ast0' = Allocating (S i, rest, b :: bases_rev)) ->
     fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
-       pa_aux (fst (alloc_traj (CheckReady, Allocating (i, a :: rest, first), snap) (Ctrl.cu_alloc s) k))
-       = Allocating (i, a :: rest, first)) ->
+       pa_aux (fst (alloc_traj (CheckReady, Allocating (i, a :: rest, bases_rev), snap) (Ctrl.cu_alloc s) k))
+       = Allocating (i, a :: rest, bases_rev)) ->
     Ctrl.cu_alloc (iter step n s) = fst (Alloc.alloc (Ctrl.cu_alloc s) a).
   Proof.
-    exact (IB.alloc_suffix_endpoint_alloc_state s n ast0' i snap a rest first).
+    exact (IB.alloc_suffix_endpoint_alloc_state s n ast0' i snap a rest bases_rev).
   Qed.
   Lemma alloc_traj_cb_decreasing (ast0 : Ctrl.PA.state) (A0 : Alloc.t)
       (n : nat) (a : nat) :
@@ -526,11 +526,11 @@ Module MakeInfra
     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
-    (exists b, pa_aux ast0' = Allocating (1, a2 :: rest, keep_first None b)) ->
+    (exists b, pa_aux ast0' = Allocating (1, a2 :: rest, b :: nil)) ->
     fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
        pa_aux (fst (alloc_traj (Ctrl.init_alloc_proto s) (Ctrl.cu_alloc s) k))
-       = Allocating (0, a :: a2 :: rest, None)) ->
+       = Allocating (0, a :: a2 :: rest, nil)) ->
     alloc_chain_ok (Ctrl.cu_alloc (iter step n s)) (a2 :: rest).
   Proof.
     exact (IB.alloc2_entry_oom_guard s n ast0' a a2 rest).
@@ -607,54 +607,54 @@ Module MakeInfra
 
   (** C10 — [MakeInfraProgress]: the alloc progress. *)
   Lemma alloc_one_progress (s : t) (snap : Alloc.t)
-      (i a a2 : nat) (rest : list nat) (first : option nat) :
+      (i a a2 : nat) (rest : list nat) (bases_rev : list nat) :
     well_configured s ->
     Ctrl.cu_ctl s = CtlAlloc ->
     Ctrl.cu_proto s =
-      Ctrl.PLAlloc (CheckReady, Allocating (i, a :: a2 :: rest, first), snap) ->
+      Ctrl.PLAlloc (CheckReady, Allocating (i, a :: a2 :: rest, bases_rev), snap) ->
     snd (Alloc.alloc (Ctrl.cu_alloc s) a) <> Allocator.AOom ->
     exists n,
       n <= Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some a) + 3
       /\ Ctrl.cu_ctl (iter step n s) = CtlAlloc
       /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc)
       /\ (forall k, k < n ->
-            pa_aux (fst (alloc_traj (CheckReady, Allocating (i, a :: a2 :: rest, first), snap) (Ctrl.cu_alloc s) k))
-            = Allocating (i, a :: a2 :: rest, first))
+            pa_aux (fst (alloc_traj (CheckReady, Allocating (i, a :: a2 :: rest, bases_rev), snap) (Ctrl.cu_alloc s) k))
+            = Allocating (i, a :: a2 :: rest, bases_rev))
       /\ exists (ast0' : Ctrl.PA.state),
             Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0'
-            /\ (exists b, pa_aux ast0' = Allocating (S i, a2 :: rest, keep_first first b))
+            /\ (exists b, pa_aux ast0' = Allocating (S i, a2 :: rest, b :: bases_rev))
             /\ fst (fst ast0') = CheckReady.
   Proof.
-    exact (IP.alloc_one_progress s snap i a a2 rest first).
+    exact (IP.alloc_one_progress s snap i a a2 rest bases_rev).
   Qed.
-  Lemma alloc_last_progress (s : t) (snap : Alloc.t) (i a : nat) (first : option nat) :
+  Lemma alloc_last_progress (s : t) (snap : Alloc.t) (i a : nat) (bases_rev : list nat) :
     well_configured s ->
     Ctrl.cu_ctl s = CtlAlloc ->
     Ctrl.cu_proto s =
-      Ctrl.PLAlloc (CheckReady, Allocating (i, a :: nil, first), snap) ->
+      Ctrl.PLAlloc (CheckReady, Allocating (i, a :: nil, bases_rev), snap) ->
     snd (Alloc.alloc (Ctrl.cu_alloc s) a) <> Allocator.AOom ->
     exists n,
       n <= Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some a) + 4
       /\ Ctrl.cu_ctl (iter step n s) = CtlReduce
       /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc)
       /\ (forall k, k < n ->
-            pa_is_allocdone (fst (alloc_traj (CheckReady, Allocating (i, a :: nil, first), snap) (Ctrl.cu_alloc s) k)) = false).
+            pa_is_allocdone (fst (alloc_traj (CheckReady, Allocating (i, a :: nil, bases_rev), snap) (Ctrl.cu_alloc s) k)) = false).
   Proof.
-    exact (IP.alloc_last_progress s snap i a first).
+    exact (IP.alloc_last_progress s snap i a bases_rev).
   Qed.
-  Lemma alloc_empty_progress (s : t) (snap : Alloc.t) (i : nat) (first : option nat) :
+  Lemma alloc_empty_progress (s : t) (snap : Alloc.t) (i : nat) (bases_rev : list nat) :
     well_configured s ->
     Ctrl.cu_ctl s = CtlAlloc ->
     Ctrl.cu_proto s =
-      Ctrl.PLAlloc (CheckReady, Allocating (i, nil, first), snap) ->
+      Ctrl.PLAlloc (CheckReady, Allocating (i, nil, bases_rev), snap) ->
     exists n,
       n <= 1
       /\ Ctrl.cu_ctl (iter step n s) = CtlReduce
       /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc)
       /\ (forall k, k < n ->
-            pa_is_allocdone (fst (alloc_traj (CheckReady, Allocating (i, nil, first), snap) (Ctrl.cu_alloc s) k)) = false).
+            pa_is_allocdone (fst (alloc_traj (CheckReady, Allocating (i, nil, bases_rev), snap) (Ctrl.cu_alloc s) k)) = false).
   Proof.
-    exact (IP.alloc_empty_progress s snap i first).
+    exact (IP.alloc_empty_progress s snap i bases_rev).
   Qed.
   Lemma free1_stay_when_pending (s : t) (frst : Ctrl.PF.state) (k : nat) :
     Ctrl.cu_ctl s = CtlFree1 ->
@@ -717,11 +717,11 @@ Module MakeInfra
     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
-    (exists b, pa_aux ast0' = Allocating (1, rest, keep_first None b)) ->
+    (exists b, pa_aux ast0' = Allocating (1, rest, b :: nil)) ->
     fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
        pa_aux (fst (alloc_traj (Ctrl.init_alloc_proto s) (Ctrl.cu_alloc s) k))
-       = Allocating (0, a :: rest, None)) ->
+       = Allocating (0, a :: rest, nil)) ->
     Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc (iter step n s)) = false.
   Proof.
     exact (IE.alloc2_entry_pa_quiescent s n ast0' a rest).
@@ -738,11 +738,11 @@ Module MakeInfra
     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
-    (exists b, pa_aux ast0' = Allocating (1, rest, keep_first None b)) ->
+    (exists b, pa_aux ast0' = Allocating (1, rest, b :: nil)) ->
     fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
        pa_aux (fst (alloc_traj (Ctrl.init_alloc_proto s) (Ctrl.cu_alloc s) k))
-       = Allocating (0, a :: rest, None)) ->
+       = Allocating (0, a :: rest, nil)) ->
     Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc (iter step n s)) = false.
   Proof.
     exact (IE.alloc2_entry_pf_quiescent s n ast0' a rest).

@@ -19,13 +19,13 @@ Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.Sorting.Permutation.
 Require Import Stdlib.micromega.Lia.
-Require Import Net.
-Require Import NetIso.
-Require Import Freshen.
+Require Import LamaGraph.INet.Net.
+Require Import LamaGraph.INet.NetIso.
+Require Import LamaGraph.INet.Freshen.
 Require Import LamaGraph.INet.Agent.
-Require Import Boundary.
-Require Import WireResolve.
-Require Import Rewire.
+Require Import LamaGraph.INet.Boundary.
+Require Import LamaGraph.INet.WireResolve.
+Require Import LamaGraph.INet.Rewire.
 
 (**************************************************************************)
 (** ** The raw splice *)
@@ -86,15 +86,94 @@ Definition raw_splice (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : 
   mkNet A (splice_agents A N a1 a2 r) (splice_links A Ar N a1 a2 r).
 
 (**************************************************************************)
-(** ** The [ba]-based splice (65-S1b) *)
+(** ** The bases-based splice (65-T9) *)
 
-(** [splice_map A N ba x] is the renaming from [raw_splice] ids to
-    [ba]-based ids: ids at or below [max_agent_id A N] (the survivors) are
-    kept, and ids above it (the freshened RHS ids, [fresh_id A N a =
-    max_agent_id A N + 1 + a]) are sent to [ba + a]. *)
-Definition splice_map (A : Type) (N : Net A) (ba : nat) (x : nat) : nat :=
+(** [rhs_pos A agents x] is the position of the agent with id [x] in
+    [agents] (the [i]-th entry, 0-based), or [None] when no entry has id
+    [x]. The [splice_map] below uses it to send the freshened id of the
+    [i]-th RHS agent to the [i]-th granted base. *)
+Fixpoint rhs_pos (A : Type) (agents : list (nat * A)) (x : nat) : option nat :=
+  match agents with
+  | nil => None
+  | (y, _) :: rest =>
+      if Nat.eqb y x then Some 0
+      else match rhs_pos A rest x with
+           | None => None
+           | Some i => Some (S i)
+           end
+  end.
+
+Lemma rhs_pos_nth_error (A : Type) (agents : list (nat * A)) (i : nat)
+    (x : nat) (la : A) :
+  NoDup (map fst agents) ->
+  nth_error agents i = Some (x, la) -> rhs_pos A agents x = Some i.
+Proof.
+  revert i. induction agents as [| [y ly] rest IH]; intros i Hnd Hnth.
+  - destruct i; discriminate Hnth.
+  - destruct i as [| i'].
+    + simpl in Hnth. injection Hnth as Hx Hly. subst x. simpl. rewrite Nat.eqb_refl. reflexivity.
+    + simpl in Hnth. assert (Hyx : y <> x).
+      { intro Hy. subst y.
+        destruct (proj1 (NoDup_cons_iff _ _) Hnd) as [Hnotin _].
+        apply Hnotin. apply (in_map fst _ (x, la)).
+        apply (nth_error_In _ _ Hnth). }
+      simpl. rewrite (proj2 (Nat.eqb_neq _ _) Hyx). simpl.
+      assert (Hpos : rhs_pos A rest x = Some i').
+      { apply (IH i').
+        - destruct (proj1 (NoDup_cons_iff _ _) Hnd) as [_ Hndrest]. exact Hndrest.
+        - exact Hnth. }
+      rewrite Hpos. reflexivity.
+Qed.
+
+Lemma rhs_pos_Some (A : Type) (agents : list (nat * A)) (x : nat) (i : nat) :
+  rhs_pos A agents x = Some i ->
+  exists la, nth_error agents i = Some (x, la).
+Proof.
+  revert i. induction agents as [| [y ly] rest IH]; intros i Hpos.
+  - discriminate Hpos.
+  - destruct i as [| i'].
+    + simpl in Hpos. destruct (Nat.eqb y x) eqn:Heq.
+      * exists ly. simpl. apply Nat.eqb_eq in Heq. subst y. reflexivity.
+      * destruct (rhs_pos A rest x); discriminate.
+    + simpl in Hpos. destruct (Nat.eqb y x) eqn:Heq.
+      * discriminate Hpos.
+      * remember (rhs_pos A rest x) as rp eqn:Hrest.
+        -- destruct rp as [j|].
+           ++ injection Hpos as Hji. subst j.
+              destruct (IH i' eq_refl) as [la Hnth].
+              exists la. simpl. exact Hnth.
+           ++ discriminate Hpos.
+Qed.
+
+Lemma rhs_pos_In (A : Type) (agents : list (nat * A)) (x : nat) (la : A) :
+  In (x, la) agents ->
+  exists i, nth_error agents i = Some (x, la).
+Proof.
+  induction agents as [| [y ly] rest IH]; intros Hin.
+  - destruct Hin.
+  - destruct Hin as [Heq|Hin].
+    + injection Heq as Hx Hly. subst x. subst la.
+      exists 0. simpl. reflexivity.
+    + destruct (IH Hin) as [i Hnth].
+      exists (S i). simpl. exact Hnth.
+Qed.
+
+(** [splice_map A N r bases x] is the renaming from [raw_splice] ids to
+    bases-based ids: ids at or below [max_agent_id A N] (the survivors) are
+    kept, and freshened RHS ids ([fresh_id A N a = max_agent_id A N + 1 + a])
+    are sent to the granted base at the position of [a] in
+    [nt_agents (ru_rhs r)] (fallback: identity, only reachable when [a] is
+    not an RHS agent id or [bases] is too short). *)
+Definition splice_map (A : Type) (N : Net A) (r : Rule A) (bases : list nat)
+    (x : nat) : nat :=
   (if Nat.ltb (max_agent_id A N) x
-   then ba + (x - S (max_agent_id A N))
+   then match rhs_pos A (nt_agents (ru_rhs r)) (x - S (max_agent_id A N)) with
+        | Some i => match nth_error bases i with
+                    | Some b => b
+                    | None => x
+                    end
+        | None => x
+        end
    else x)%nat.
 
 (** Renaming one port reference by [f] on its agent id. *)
@@ -111,50 +190,84 @@ Definition rename_net (A : Type) (f : nat -> nat) (N : Net A) : Net A :=
   mkNet A (map (fun p => (f (fst p), snd p)) (nt_agents N))
            (map (rename_link f) (nt_links N)).
 
-(** [splice_at A Ar N a1 a2 r ba] is the [ba]-based splice: [raw_splice]
-    renamed by [splice_map A N ba], so the RHS agents (and every freshened
-    endpoint, including the rewired and wire-materialized links) sit at
-    [ba + x] for RHS id [x], while survivors keep their ids. Defining it as
-    the renaming of [raw_splice] (rather than by re-freshening each
-    construction site) makes [splice_at_iso] unconditional in the link
-    endpoints: a freshened id and a dangling original id above
-    [max_agent_id] are indistinguishable by value alone. On well-formed
-    nets the two descriptions coincide, since every non-freshened endpoint
-    is an agent id, hence at most [max_agent_id A N]. *)
-Definition splice_at (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) (ba : nat) : Net A :=
-  rename_net A (splice_map A N ba) (raw_splice A Ar N a1 a2 r).
+(** [splice_at A Ar N a1 a2 r bases] is the bases-based splice: [raw_splice]
+    renamed by [splice_map A N r bases], so the [i]-th RHS agent sits at
+    [bases[i]], while survivors keep their ids. Defining it as the renaming
+    of [raw_splice] (rather than by re-freshening each construction site)
+    makes [splice_at_iso] unconditional in the link endpoints: a freshened
+    id and a dangling original id above [max_agent_id] are
+    indistinguishable by value alone. On well-formed nets the two
+    descriptions coincide, since every non-freshened endpoint is an agent
+    id, hence at most [max_agent_id A N]. *)
+Definition splice_at (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat)
+    (r : Rule A) (bases : list nat) : Net A :=
+  rename_net A (splice_map A N r bases) (raw_splice A Ar N a1 a2 r).
 
-Lemma splice_map_fresh (A : Type) (N : Net A) (ba a : nat) :
-  splice_map A N ba (fresh_id A N a) = (ba + a)%nat.
+Lemma splice_map_fresh (A : Type) (N : Net A) (r : Rule A) (bases : list nat)
+    (a : nat) (la : A) (i : nat) (b : nat) :
+  NoDup (map fst (nt_agents (ru_rhs r))) ->
+  nth_error (nt_agents (ru_rhs r)) i = Some (a, la) ->
+  nth_error bases i = Some b ->
+  splice_map A N r bases (fresh_id A N a) = b.
 Proof.
-  unfold splice_map, fresh_id.
+  intros Hnd Hnth Hb. unfold splice_map, fresh_id.
   assert (Hlt : (max_agent_id A N < max_agent_id A N + 1 + a)%nat) by lia.
   rewrite (proj2 (Nat.ltb_lt _ _) Hlt).
-  lia.
+  assert (Hpos : rhs_pos A (nt_agents (ru_rhs r)) a = Some i).
+  { apply (rhs_pos_nth_error A (nt_agents (ru_rhs r)) i a la Hnd). exact Hnth. }
+  assert (Hsub : (max_agent_id A N + 1 + a - S (max_agent_id A N) = a)%nat) by lia.
+  rewrite Hsub, Hpos, Hb. reflexivity.
 Qed.
 
-Lemma splice_map_le (A : Type) (N : Net A) (ba x : nat) :
-  (x <= max_agent_id A N)%nat -> splice_map A N ba x = x.
+Lemma splice_map_le (A : Type) (N : Net A) (r : Rule A) (bases : list nat) (x : nat) :
+  (x <= max_agent_id A N)%nat -> splice_map A N r bases x = x.
 Proof.
   intros Hx. unfold splice_map.
   rewrite (proj2 (Nat.ltb_ge _ _) Hx). reflexivity.
 Qed.
 
-Lemma rename_pr_fresh (A : Type) (N : Net A) (ba : nat) (pr : port_ref) :
-  rename_pr (splice_map A N ba) (freshen_pr A N pr) = (ba + fst pr, snd pr)%nat.
+Lemma splice_map_fresh_cases (A : Type) (N : Net A) (r : Rule A)
+    (bases : list nat) (a : nat) :
+  splice_map A N r bases (fresh_id A N a) = fresh_id A N a \/
+  exists (i : nat) (b : nat) (la : A),
+    nth_error (nt_agents (ru_rhs r)) i = Some (a, la) /\
+    nth_error bases i = Some b /\
+    splice_map A N r bases (fresh_id A N a) = b.
 Proof.
-  unfold rename_pr, freshen_pr. simpl.
-  rewrite splice_map_fresh. reflexivity.
+  unfold splice_map, fresh_id.
+  assert (Hlt : (max_agent_id A N < max_agent_id A N + 1 + a)%nat) by lia.
+  rewrite (proj2 (Nat.ltb_lt _ _) Hlt).
+  assert (Hsub : (max_agent_id A N + 1 + a - S (max_agent_id A N) = a)%nat) by lia.
+  rewrite Hsub.
+  destruct (rhs_pos A (nt_agents (ru_rhs r)) a) as [i|] eqn:Hrp.
+  - destruct (nth_error bases i) as [b|] eqn:Hnb.
+    + right. destruct (rhs_pos_Some A (nt_agents (ru_rhs r)) a i Hrp) as [la Hnth].
+      exists i, b, la. split; [exact Hnth|]. split; [exact Hnb|reflexivity].
+    + left. reflexivity.
+  - left. reflexivity.
 Qed.
 
-Lemma splice_at_agents (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) (ba : nat) :
-  nt_agents (splice_at A Ar N a1 a2 r ba)
-  = map (fun p => (splice_map A N ba (fst p), snd p)) (splice_agents A N a1 a2 r).
+Lemma rename_pr_fresh (A : Type) (N : Net A) (r : Rule A) (bases : list nat)
+    (pr : port_ref) (i : nat) (b : nat) (la : A) :
+  NoDup (map fst (nt_agents (ru_rhs r))) ->
+  nth_error (nt_agents (ru_rhs r)) i = Some (fst pr, la) ->
+  nth_error bases i = Some b ->
+  rename_pr (splice_map A N r bases) (freshen_pr A N pr) = (b, snd pr)%nat.
+Proof.
+  intros Hnd Hnth Hb. unfold rename_pr, freshen_pr. simpl.
+  rewrite (splice_map_fresh A N r bases (fst pr) la i b Hnd Hnth Hb). reflexivity.
+Qed.
+
+Lemma splice_at_agents (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat)
+    (r : Rule A) (bases : list nat) :
+  nt_agents (splice_at A Ar N a1 a2 r bases)
+  = map (fun p => (splice_map A N r bases (fst p), snd p)) (splice_agents A N a1 a2 r).
 Proof. unfold splice_at, rename_net, raw_splice. reflexivity. Qed.
 
-Lemma splice_at_links (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) (ba : nat) :
-  nt_links (splice_at A Ar N a1 a2 r ba)
-  = map (rename_link (splice_map A N ba)) (splice_links A Ar N a1 a2 r).
+Lemma splice_at_links (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat)
+    (r : Rule A) (bases : list nat) :
+  nt_links (splice_at A Ar N a1 a2 r bases)
+  = map (rename_link (splice_map A N r bases)) (splice_links A Ar N a1 a2 r).
 Proof. unfold splice_at, rename_net, raw_splice. reflexivity. Qed.
 
 (** Every agent id of [raw_splice] is either a survivor id of [N] or a
@@ -176,20 +289,43 @@ Proof.
     + exact Hin.
 Qed.
 
-(** [splice_at] is isomorphic to [raw_splice], via [splice_map]. The
-    hypothesis is range-disjointness (65-T7): no fresh target [ba + a] for
-    an RHS agent [a] is a survivor id of [N]. The earlier
-    [max_agent_id A N < ba] hypothesis is strictly stronger; the
-    length-bounded form [x < length (nt_agents (ru_rhs r)) -> ~ has_agent
-    A N (ba + x)] would not suffice, since a RHS agent id [a] need not be
-    below the length of the RHS agent list. *)
-Lemma splice_at_iso (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) (ba : nat) :
-  (forall (a : nat) (la : A), In (a, la) (nt_agents (ru_rhs r)) ->
-     ~ has_agent A N (ba + a)) ->
-  net_iso A Ar (raw_splice A Ar N a1 a2 r) (splice_at A Ar N a1 a2 r ba).
+
+Lemma nth_error_lt (A : Type) (l : list A) (i : nat) (x : A) :
+  nth_error l i = Some x -> (i < length l)%nat.
+Proof. intros H. apply (proj1 (nth_error_Some l i)). rewrite H. discriminate. Qed.
+
+Lemma nth_error_some_of_lt (A : Type) (l : list A) (i : nat) :
+  (i < length l)%nat -> exists x, nth_error l i = Some x.
 Proof.
-  intros Hdisj.
-  refine (mkNetIso (splice_map A N ba) _ _ _).
+  intros H. destruct (nth_error l i) as [x|] eqn:E.
+  - exists x. reflexivity.
+  - exfalso. apply (proj2 (nth_error_Some l i)) in H. rewrite E in H.
+    apply H. reflexivity.
+Qed.
+
+Lemma NoDup_nth_error_some (A : Type) (l : list A) :
+  NoDup l -> forall (i j : nat) (x : A),
+    nth_error l i = Some x -> nth_error l j = Some x -> i = j.
+Proof.
+  intros Hnd i j x Hi Hj.
+  apply (proj1 (NoDup_nth_error l) Hnd).
+  - apply (nth_error_lt _ _ _ _ Hi).
+  - rewrite Hi, Hj. reflexivity.
+Qed.
+
+(** [splice_at] is isomorphic to [raw_splice], via [splice_map]. The
+    hypotheses are: the granted bases are distinct, none of them is a
+    survivor id of [N], and there is one base per RHS agent. *)
+Lemma splice_at_iso (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat)
+    (r : Rule A) (bases : list nat) :
+  NoDup bases ->
+  (forall b, In b bases -> ~ has_agent A N b) ->
+  length bases = length (nt_agents (ru_rhs r)) ->
+  NoDup (map fst (nt_agents (ru_rhs r))) ->
+  net_iso A Ar (raw_splice A Ar N a1 a2 r) (splice_at A Ar N a1 a2 r bases).
+Proof.
+  intros Hnd Hdisj Hlen Hndrhs.
+  refine (mkNetIso (splice_map A N r bases) _ _ _).
   - unfold splice_at, rename_net. reflexivity.
   - intros x y Hx Hy Hxy.
     assert (HxIn : exists lx, In (x, lx) (nt_agents (raw_splice A Ar N a1 a2 r))).
@@ -207,25 +343,80 @@ Proof.
         assert (Hyle : (y <= max_agent_id A N)%nat).
         { apply (agent_id_le_max_agent_id A N y).
           apply (proj2 (has_agent_In A N y)). apply (in_map fst _ _ HyN). }
-        rewrite (splice_map_le A N ba x Hxle), (splice_map_le A N ba y Hyle) in Hxy. exact Hxy.
+        rewrite (splice_map_le A N r bases x Hxle), (splice_map_le A N r bases y Hyle) in Hxy. exact Hxy.
       * assert (Hxle : (x <= max_agent_id A N)%nat).
         { apply (agent_id_le_max_agent_id A N x).
           apply (proj2 (has_agent_In A N x)). apply (in_map fst _ _ HxN). }
-        rewrite (splice_map_le A N ba x Hxle) in Hxy.
-        rewrite Hyb in Hxy. rewrite splice_map_fresh in Hxy.
-        exfalso. apply (Hdisj b lb HbIn).
-        rewrite <- Hxy.
-        apply (proj2 (has_agent_In A N x)). apply (in_map fst _ _ HxN).
+        rewrite (splice_map_le A N r bases x Hxle) in Hxy.
+        destruct (splice_map_fresh_cases A N r bases b) as [Hfb|[i [bb [lb' [Hnth [Hb Hmap]]]]]].
+        -- rewrite Hyb, Hfb in Hxy. unfold fresh_id in Hxy. lia.
+        -- rewrite Hyb, Hmap in Hxy.
+           exfalso. apply (Hdisj bb).
+           ++ apply (nth_error_In _ _ Hb).
+           ++ rewrite <- Hxy.
+             apply (proj2 (has_agent_In A N x)). apply (in_map fst _ _ HxN).
     + destruct (raw_splice_agent_id_cases A Ar N a1 a2 r y ly HyIn) as [HyN|[b [lb [Hyb HbIn]]]].
       * assert (Hyle : (y <= max_agent_id A N)%nat).
         { apply (agent_id_le_max_agent_id A N y).
           apply (proj2 (has_agent_In A N y)). apply (in_map fst _ _ HyN). }
-        rewrite Hxa in Hxy. rewrite splice_map_fresh in Hxy.
-        rewrite (splice_map_le A N ba y Hyle) in Hxy.
-        exfalso. apply (Hdisj a la HaIn).
-        rewrite Hxy.
-        apply (proj2 (has_agent_In A N y)). apply (in_map fst _ _ HyN).
-      * rewrite Hxa, Hyb in Hxy. rewrite !splice_map_fresh in Hxy.
-        rewrite Hxa, Hyb. unfold fresh_id. lia.
+        destruct (splice_map_fresh_cases A N r bases a) as [Hfa|[i [bb [la' [Hnth [Hb Hmap]]]]]].
+        -- rewrite Hxa, Hfa in Hxy. unfold fresh_id in Hxy.
+           rewrite (splice_map_le A N r bases y Hyle) in Hxy. lia.
+        -- rewrite Hxa, Hmap in Hxy.
+           rewrite (splice_map_le A N r bases y Hyle) in Hxy.
+           exfalso. apply (Hdisj bb).
+           ++ apply (nth_error_In _ _ Hb).
+           ++ rewrite Hxy.
+             apply (proj2 (has_agent_In A N y)). apply (in_map fst _ _ HyN).
+      * destruct (splice_map_fresh_cases A N r bases a) as [Hfa|[i [bb [la' [Hnth [Hb Hmap]]]]]].
+        -- rewrite Hxa, Hfa in Hxy. unfold fresh_id in Hxy.
+           destruct (splice_map_fresh_cases A N r bases b) as [Hfb|[j [cc [lb' [Hnth2 [Hc Hmap2]]]]]].
+           ++ rewrite Hyb, Hfb in Hxy. unfold fresh_id in Hxy.
+              assert (a = b) by lia. subst b. rewrite Hxa, Hyb. reflexivity.
+           ++ rewrite Hyb, Hmap2 in Hxy.
+              (* x maps to its fresh id, y maps to base cc; equality forces
+                 cc > max_agent_id, but cc is a base and x is a fresh id
+                 (not a survivor) — no contradiction from Hdisj alone; use
+                 the length hypothesis: a has a position i_a < length bases,
+                 so its map is a base, contradicting the fallback case. *)
+              destruct (rhs_pos_In A (nt_agents (ru_rhs r)) a la HaIn) as [ia HnthA].
+              assert (Hia_lt : (ia < length bases)%nat).
+              { rewrite Hlen. apply (nth_error_lt _ _ _ _ HnthA). }
+              destruct (nth_error bases ia) as [ba_|] eqn:Hnthb.
+              ** assert (HmapA : splice_map A N r bases (fresh_id A N a) = ba_).
+                 { apply (splice_map_fresh A N r bases a la ia ba_); assumption. }
+                 assert (Hba_cc : ba_ = cc).
+                 { rewrite <- HmapA. rewrite Hfa. exact Hxy. }
+                 rewrite Hba_cc in Hnthb.
+                 assert (Hia_j : ia = j).
+                 { apply (NoDup_nth_error_some _ _ Hnd ia j cc); assumption. }
+                 subst j. rewrite HnthA in Hnth2. injection Hnth2 as Ha_eq _.
+                 subst b. rewrite Hxa, Hyb. reflexivity.
+              ** exfalso. destruct (nth_error_some_of_lt _ _ _ Hia_lt) as [bb2 Hbb2].
+                 rewrite Hnthb in Hbb2. discriminate.
+        -- destruct (splice_map_fresh_cases A N r bases b) as [Hfb|[j [cc [lb' [Hnth2 [Hc Hmap2]]]]]].
+           ++ rewrite Hyb, Hfb in Hxy. unfold fresh_id in Hxy.
+              destruct (rhs_pos_In A (nt_agents (ru_rhs r)) b lb HbIn) as [jb HnthB].
+              assert (Hjb_lt : (jb < length bases)%nat).
+              { rewrite Hlen. apply (nth_error_lt _ _ _ _ HnthB). }
+              destruct (nth_error bases jb) as [bc_|] eqn:Hnthb.
+              ** assert (HmapB : splice_map A N r bases (fresh_id A N b) = bc_).
+                 { apply (splice_map_fresh A N r bases b lb jb bc_); assumption. }
+                 assert (Hbc_bb : bc_ = bb).
+                 { rewrite <- HmapB. rewrite Hfb. unfold fresh_id.
+                   rewrite <- Hxy. rewrite Hxa. exact Hmap. }
+                 rewrite Hbc_bb in Hnthb.
+                 assert (Hjb_i : jb = i).
+                 { apply (NoDup_nth_error_some _ _ Hnd jb i bb); assumption. }
+                 subst jb. rewrite HnthB in Hnth. injection Hnth as Hb_eq _.
+                 subst b. rewrite Hxa, Hyb. reflexivity.
+              ** exfalso. destruct (nth_error_some_of_lt _ _ _ Hjb_lt) as [bb2 Hbb2].
+                 rewrite Hnthb in Hbb2. discriminate.
+           ++ rewrite Hxa, Hmap in Hxy. rewrite Hyb, Hmap2 in Hxy.
+              rewrite <- Hxy in Hc.
+              assert (Hij : i = j).
+              { apply (NoDup_nth_error_some _ _ Hnd i j bb); assumption. }
+              subst j. rewrite Hnth in Hnth2. injection Hnth2 as Ha_eq _. subst b.
+              rewrite Hxa, Hyb. reflexivity.
   - unfold splice_at, rename_net. reflexivity.
 Qed.

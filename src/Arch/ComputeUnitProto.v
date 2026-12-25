@@ -987,27 +987,19 @@ Inductive loader_rq_aux := NotLoaded | Loaded of nat * nat.
 
 (** The **reducer** requester's auxiliary state (issue #76, generalized from
     the two-alloc [Waiting1]/[Waiting2]/[Ready] to a variable count):
-    [Allocating (n, sizes, first)] — [n] is the number of agents allocated so
-    far (the progress counter), [sizes] the list of per-agent sizes still to
-    allocate (one per RHS agent, in order), and [first] the base of the first
-    allocation so far ([None] before any [AOk]); [AllocDone (n, b)] — all
-    agents allocated, [n] the total count and [b] the first base ([0] when
-    [sizes] was initially empty, so no allocation ever happened). The request
+    [Allocating (n, sizes, bases_rev)] — [n] is the number of agents allocated
+    so far (the progress counter), [sizes] the list of per-agent sizes still to
+    allocate (one per RHS agent, in order), and [bases_rev] the granted bases
+    accumulated in reverse (each [AOk] conses its base); [AllocDone (n, bases)]
+    — all agents allocated, [n] the total count and [bases] the granted bases
+    in allocation order ([rev] of [bases_rev] at finalization). The request
     pops the head of [sizes]; on [AOk] the count is incremented and the size
     list shortened; when [sizes] is empty the state is [AllocDone], carrying
-    the retained first base. The first base is retained because [CtlReduce]
-    seeds [Reducer.init] with it (65-T3); later bases remain untracked
-    (the allocator clause is count/trajectory-form). *)
+    the granted bases. [CtlReduce] seeds [Reducer.init] with the bases list
+    (65-T9). *)
 Inductive reducer_rq_aux :=
-  Allocating of nat * list nat * option nat | AllocDone of nat * nat.
+  Allocating of nat * list nat * list nat | AllocDone of nat * list nat.
 
-(** [keep_first first b] retains the first base: an already-retained [first]
-    is kept, otherwise the new base [b] becomes the first base. *)
-Definition keep_first (first : option nat) (b : nat) : option nat :=
-  match first with
-  | Some _ => first
-  | None => Some b
-  end.
 
 (** The **processor** requester's auxiliary state: [NotSaved (a1, a2)] (before
     the save protocol, carrying the boundary pair) or [Saved] (after). *)
@@ -1085,24 +1077,25 @@ End MakeLoaderRequester.
 (** [MakeReducerRequester] adapts the **reducer** to
     [RequesterSig p_alloc]: the reducer is the requester of the **alloc**
     protocol. The auxiliary state tracks the variable-count allocation loop
-    (issue #76, A7b): [Allocating (n, sizes, first)] carries the number [n]
-    of agents allocated so far, the per-agent sizes [sizes] still to
-    allocate (one per RHS agent, in order), and the retained first base
-    [first]; [AllocDone (n, b)] carries the total count [n] and the first
-    base [b]. On the first [AOk base], [first] becomes [Some base] and is
-    never replaced by later [AOk]s; [AOom] leaves the state unchanged
+    (issue #76, A7b, 65-T9): [Allocating (n, sizes, bases_rev)] carries the
+    number [n] of agents allocated so far, the per-agent sizes [sizes] still
+    to allocate (one per RHS agent, in order), and the granted bases
+    [bases_rev] accumulated in reverse; [AllocDone (n, bases)] carries the
+    total count [n] and the granted bases in allocation order. On [AOk base],
+    [base] is consed onto [bases_rev]; [AOom] leaves the state unchanged
     (retry). The reducer's machine state is carried externally (by the
-    controller / composite machine), not here. The retained first base is
-    exposed through the [allocated_base] window. *)
+    controller / composite machine), not here. The granted bases are
+    exposed through the [allocated_bases] window. *)
 Module MakeReducerRequester (clk : ClockCfg).
 
   (** The auxiliary state (issue #76, generalized from the two-alloc
       [Waiting1]/[Waiting2]/[Ready] to a variable count): [Allocating (n,
-      sizes, first)] — [n] is the number of agents allocated so far (the
+      sizes, bases_rev)] — [n] is the number of agents allocated so far (the
       progress counter), [sizes] the list of per-agent sizes still to
-      allocate (one per RHS agent, in order), and [first] the retained first
-      base ([None] before any [AOk]); [AllocDone (n, b)] — all agents
-      allocated, [n] the total count and [b] the retained first base. The
+      allocate (one per RHS agent, in order), and [bases_rev] the granted
+      bases accumulated in reverse; [AllocDone (n, bases)] — all agents
+      allocated, [n] the total count and [bases] the granted bases in
+      allocation order. The
       reducer's machine state is carried externally (by the controller /
       composite machine), not here. [t] is the top-level [reducer_rq_aux]
       inductive (defined outside the module so its constructors are
@@ -1111,17 +1104,16 @@ Module MakeReducerRequester (clk : ClockCfg).
 
   (** [step] is the Moore per-cycle advance. It is the identity except that it
       **finalizes** the transaction: when the size list is exhausted
-      ([Allocating (n, nil, first)]) the state moves to [AllocDone (n, b)]
-      where [b] is the retained first base, or [0] when no allocation
-      happened ([first = None]) (the [ctl_alloc_done] exit condition). This
+      ([Allocating (n, nil, bases_rev)]) the state moves to [AllocDone (n, bases)]
+      where [bases] is [rev bases_rev] (the [ctl_alloc_done] exit condition). This
       is needed because [consume] (which also finalizes) is only invoked on a
       protocol [Done], which requires a pending request; with an empty size
       list there is no request, so the finalize must happen here.
       [req_stable] still holds: the finalizing state has [req = None]. *)
   Definition step (s : t) : t :=
     match s with
-    | Allocating (n, nil, first) =>
-        AllocDone (n, match first with Some b => b | None => 0 end)
+    | Allocating (n, nil, bases_rev) =>
+        AllocDone (n, rev bases_rev)
     | _ => s
     end.
 
@@ -1134,13 +1126,13 @@ Module MakeReducerRequester (clk : ClockCfg).
 
   Definition consume (s : t) (resp : AllocRes) : t :=
     match s, resp with
-    | Allocating (n, size :: sizes, first), Allocator.AOk base =>
-        Allocating (S n, sizes, keep_first first base)
-    | Allocating (n, size :: sizes, first), Allocator.AOom =>
-        Allocating (n, size :: sizes, first)
-    | Allocating (n, nil, first), _ =>
-        AllocDone (n, match first with Some b => b | None => 0 end)
-    | AllocDone (n, b), _ => AllocDone (n, b)
+    | Allocating (n, size :: sizes, bases_rev), Allocator.AOk base =>
+        Allocating (S n, sizes, base :: bases_rev)
+    | Allocating (n, size :: sizes, bases_rev), Allocator.AOom =>
+        Allocating (n, size :: sizes, bases_rev)
+    | Allocating (n, nil, bases_rev), _ =>
+        AllocDone (n, rev bases_rev)
+    | AllocDone (n, bases), _ => AllocDone (n, bases)
     end.
 
   Definition progress (s : t) : nat :=
@@ -1152,47 +1144,46 @@ Module MakeReducerRequester (clk : ClockCfg).
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
   Proof.
     intros H.
-    destruct s as [[[n l] first] | [n b]].
+    destruct s as [[[n l] bases_rev] | [n b]].
     - destruct l as [sz |]; cbn.
       + reflexivity.
       + reflexivity.
     - cbn in *. exfalso; apply H; reflexivity.
   Qed.
 
-  (** First-base retention by [consume] / [step]: the first [AOk] base is
-      retained, later [AOk]s never replace it, and finalization carries the
-      retained base (or [0] when none was ever allocated). *)
-  Lemma consume_first_base_none (n : nat) (size : nat) (sizes : list nat)
-      (base : nat) :
-    consume (Allocating (n, size :: sizes, None)) (Allocator.AOk base) =
-    Allocating (S n, sizes, Some base).
+  (** Bases accumulation by [consume] / [step]: an [AOk] base is consed onto
+      the reversed bases list, and finalization reverses it into allocation
+      order. *)
+  Lemma consume_aok (n : nat) (size : nat) (sizes : list nat)
+      (bases_rev : list nat) (base : nat) :
+    consume (Allocating (n, size :: sizes, bases_rev)) (Allocator.AOk base) =
+    Allocating (S n, sizes, base :: bases_rev).
   Proof. cbn. reflexivity. Qed.
 
-  Lemma consume_first_base_some (n : nat) (size : nat) (sizes : list nat)
-      (b base : nat) :
-    consume (Allocating (n, size :: sizes, Some b)) (Allocator.AOk base) =
-    Allocating (S n, sizes, Some b).
+  Lemma consume_aok_nil (n : nat) (size : nat) (sizes : list nat) (base : nat) :
+    consume (Allocating (n, size :: sizes, nil)) (Allocator.AOk base) =
+    Allocating (S n, sizes, base :: nil).
   Proof. cbn. reflexivity. Qed.
 
-  Lemma step_first_base_some (n : nat) (b : nat) :
-    step (Allocating (n, nil, Some b)) = AllocDone (n, b).
+  Lemma step_finalize (n : nat) (bases_rev : list nat) :
+    step (Allocating (n, nil, bases_rev)) = AllocDone (n, rev bases_rev).
   Proof. cbn. reflexivity. Qed.
 
-  Lemma step_first_base_none (n : nat) :
-    step (Allocating (n, nil, None)) = AllocDone (n, 0).
-  Proof. cbn. reflexivity. Qed.
+  Lemma consume_finalize (n : nat) (bases_rev : list nat) (resp : AllocRes) :
+    consume (Allocating (n, nil, bases_rev)) resp = AllocDone (n, rev bases_rev).
+  Proof. destruct resp; cbn; reflexivity. Qed.
 
-  Lemma consume_allocdone_stable (n b : nat) (resp : AllocRes) :
-    consume (AllocDone (n, b)) resp = AllocDone (n, b).
+  Lemma consume_allocdone_stable (n : nat) (bases : list nat) (resp : AllocRes) :
+    consume (AllocDone (n, bases)) resp = AllocDone (n, bases).
   Proof. destruct resp; reflexivity. Qed.
 
-  (** Window: the allocated (first) base, exposed for the composite machine.
-      While allocating, the retained first base ([None] before the first
-      [AOk]); once done, the final first base. *)
-  Definition allocated_base (s : t) : option nat :=
+  (** Window: the allocated bases, exposed for the composite machine. While
+      allocating, the granted bases in allocation order ([rev] of the
+      accumulated reversed list); once done, the final bases list. *)
+  Definition allocated_bases (s : t) : list nat :=
     match s with
-    | Allocating (_, _, first) => first
-    | AllocDone (_, b) => Some b
+    | Allocating (_, _, bases_rev) => rev bases_rev
+    | AllocDone (_, bases) => bases
     end.
 
 End MakeReducerRequester.
@@ -3424,7 +3415,7 @@ Module MakeController (clk : ClockCfg)
       Alloc.init
       Stor.init
       (Loader.init (0, 0) rs0)
-      (Reducer.init pa1 pa2 0)
+      (Reducer.init pa1 pa2 nil)
       (Processor.init (mkApplyDesc nil nil) wr0 Stor.init)
       Rhs.init.
 
@@ -3726,11 +3717,11 @@ Module MakeController (clk : ClockCfg)
 
   (** [init_alloc_proto st] is the initial joint state of the alloc protocol
       (entered from [CtlPrepare]): phase [CheckReady], aux state
-      [Allocating (0, alloc_sizes st, None)] (issue #76, A7b: one size per RHS
+      [Allocating (0, alloc_sizes st, nil)] (issue #76, A7b: one size per RHS
       agent, from the [Rhs] part's [out] window; no base allocated yet),
       snapshot = the allocator state. *)
   Definition init_alloc_proto (st : cu_state) : PA.state :=
-    (CheckReady, Allocating (0, alloc_sizes st, None), cu_alloc st).
+    (CheckReady, Allocating (0, alloc_sizes st, nil), cu_alloc st).
 
   (** [init_free_proto st] is the initial joint state of the free protocol
       (entered from [CtlApply]): phase [CheckReady], aux state
@@ -3849,11 +3840,11 @@ Module MakeController (clk : ClockCfg)
 
   (** [seed_red st] seeds the reducer from the driven loader / alloc
       protocol: when the loader produced a [PPair] and the alloc protocol
-      finished with first base [ba], the reducer is (re-)initialized on
-      that pair and base; otherwise the reducer state is carried. *)
+      finished with a bases list, the reducer is (re-)initialized on
+      that pair and bases list; otherwise the reducer state is carried. *)
   Definition seed_red (st : cu_state) : Reducer.state :=
     match Loader.out (cu_load st), alloc_aux st with
-    | Some (PPair _ _ pa1 pa2), Some (AllocDone (_, ba)) => Reducer.init pa1 pa2 ba
+    | Some (PPair _ _ pa1 pa2), Some (AllocDone (_, bases)) => Reducer.init pa1 pa2 bases
     | _, _ => cu_red st end.
 
   (** [seed_proc st] always (re-)initializes the processor on the driven
@@ -3964,14 +3955,14 @@ Module MakeController (clk : ClockCfg)
       with an [AllocDone] auxiliary state. *)
   Lemma ctl_alloc_done_allocdone (st : cu_state) :
     ctl_alloc_done st = true ->
-    exists (n : nat) (ba : nat), alloc_aux st = Some (AllocDone (n, ba)).
+    exists (n : nat) (bases : list nat), alloc_aux st = Some (AllocDone (n, bases)).
   Proof.
     intros Hdone. unfold ctl_alloc_done, alloc_aux in Hdone.
     destruct (cu_proto st) as [| | [[phase rq] alloc] | |] eqn:E;
       simpl in Hdone; try discriminate.
-    destruct rq as [[[n sizes] first] | [n ba]]; simpl in Hdone;
+    destruct rq as [[[n sizes] bases_rev] | [n bases]]; simpl in Hdone;
       try discriminate.
-    exists n, ba. unfold alloc_aux. rewrite E. reflexivity.
+    exists n, bases. unfold alloc_aux. rewrite E. reflexivity.
   Qed.
 
   (** [seed_load_loaded]: on a loaded get joint state, [seed_load]
@@ -4002,10 +3993,10 @@ Module MakeController (clk : ClockCfg)
       [AllocDone] auxiliary state, [seed_red] re-initializes the reducer
       on the pair and the first allocation base. *)
   Lemma seed_red_ppair_allocdone (st : cu_state)
-      (pa1 pa2 : PreparedAgent ctx.A ctx.P) (n ba : nat) :
+      (pa1 pa2 : PreparedAgent ctx.A ctx.P) (n : nat) (bases : list nat) :
     Loader.out (cu_load st) = Some (PPair ctx.A ctx.P pa1 pa2) ->
-    alloc_aux st = Some (AllocDone (n, ba)) ->
-    seed_red st = Reducer.init pa1 pa2 ba.
+    alloc_aux st = Some (AllocDone (n, bases)) ->
+    seed_red st = Reducer.init pa1 pa2 bases.
   Proof.
     intros Ho Ha. unfold seed_red. rewrite Ho, Ha. reflexivity.
   Qed.
@@ -4014,17 +4005,17 @@ Module MakeController (clk : ClockCfg)
       [AllocDone] auxiliary state, [seed_red] carries the reducer state
       unchanged. *)
   Lemma seed_red_carry (st : cu_state) :
-    ~ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (n ba : nat),
+    ~ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (n : nat) (bases : list nat),
          Loader.out (cu_load st) = Some (PPair ctx.A ctx.P pa1 pa2) /\
-         alloc_aux st = Some (AllocDone (n, ba))) ->
+         alloc_aux st = Some (AllocDone (n, bases))) ->
     seed_red st = cu_red st.
   Proof.
     intros H. unfold seed_red.
     destruct (Loader.out (cu_load st)) as [r |] eqn:Ho; [| reflexivity].
     destruct r as [pa1 pa2 |]; [| reflexivity].
     destruct (alloc_aux st) as [a |] eqn:Ha; [| reflexivity].
-    destruct a as [[[n sizes] first] | [n ba]]; [reflexivity |].
-    exfalso. apply H. exists pa1, pa2, n, ba. split; reflexivity.
+    destruct a as [[[n sizes] bases_rev] | [n bases]]; [reflexivity |].
+    exfalso. apply H. exists pa1, pa2, n, bases. split; reflexivity.
   Qed.
 
   (** [seed_proc_result]: on a reducer result, [seed_proc]
@@ -4065,17 +4056,17 @@ Module MakeController (clk : ClockCfg)
       [PPair] and an [AllocDone] auxiliary state seeds the reducer on
       the pair and the first allocation base. *)
   Lemma cu_step_reducer_init (st : cu_state)
-      (pa1 pa2 : PreparedAgent ctx.A ctx.P) (n ba : nat) :
+      (pa1 pa2 : PreparedAgent ctx.A ctx.P) (n : nat) (bases : list nat) :
     cu_ctl (cu_drive st) = CtlAlloc ->
     ctl_alloc_done (cu_drive st) = true ->
     Loader.out (cu_load (cu_drive st)) = Some (PPair ctx.A ctx.P pa1 pa2) ->
-    alloc_aux (cu_drive st) = Some (AllocDone (n, ba)) ->
-    cu_red (cu_step st) = Reducer.init pa1 pa2 ba.
+    alloc_aux (cu_drive st) = Some (AllocDone (n, bases)) ->
+    cu_red (cu_step st) = Reducer.init pa1 pa2 bases.
   Proof.
     intros Hph Hdone Ho Ha.
     unfold cu_step. cbv zeta. rewrite Hph, Hdone.
     cbn [cu_red].
-    rewrite (seed_red_ppair_allocdone (cu_drive st) pa1 pa2 n ba Ho Ha).
+    rewrite (seed_red_ppair_allocdone (cu_drive st) pa1 pa2 n bases Ho Ha).
     reflexivity.
   Qed.
 
