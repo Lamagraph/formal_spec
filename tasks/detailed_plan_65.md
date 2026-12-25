@@ -75,7 +75,7 @@ does not mention `s`, so the proof is `exists N; exact Href`.
 
 ---
 
-### 65-T1: Redefine `completed_reduction` (reachability + first return)
+### 65-T1: Redefine `completed_reduction` (reachability + first return) [done] (86998be + 83e1afa)
 
 **Code:** `src/Arch/Core.v` — both copies (`CoreSig` and `MakeCore`):
 ```coq
