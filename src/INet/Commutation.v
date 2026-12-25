@@ -20390,6 +20390,110 @@ Section Commutation.
           -- cbn [app] in Hp. injection Hp as Hxp Htail. exfalso. apply (app_cons_ne_nil pre0 nil bl). symmetry. exact Htail.
   Qed.
 
+  Local Definition comb_jump_is_r2 (x : port_ref) : bool :=
+    match far_endpoint A N x with
+    | Some e => negb (is_wire_bound_pos A Ar a b r1 e)
+                && is_wire_bound_pos A Ar c d r2 e
+    | None => false
+    end.
+
+  Local Definition walk_has_r2_jump (l : list port_ref) : Prop :=
+    exists x, In x l /\ comb_jump_is_r2 x = true.
+
+  Local Lemma crossing_ep_iff_walk_r2 (n : nat) (p qN : port_ref) :
+    resolve_wire_endpoint_ho A Ar N a b r1 n p = Some qN ->
+    (is_wire_bound_pos A Ar c d r2 qN = true <->
+     exists x, In x (comb_walk n p) /\ comb_jump_is_r2 x = true).
+  Proof.
+    revert p qN. induction n as [|n' IH]; intros p qN Hres.
+    - simpl in Hres. discriminate Hres.
+    - destruct (far_endpoint A N p) as [e|] eqn:Hfe.
+      + destruct (is_wire_bound_pos A Ar a b r1 e) eqn:Hb1.
+        * assert (Hbound : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e = true).
+          { exact (wire_bound_implies_bound A Ar a b r1 e Hb1). }
+          destruct (wire_partner_of A Ar a b r1 e) as [e'|] eqn:Hwp.
+          -- assert (Hres' : resolve_wire_endpoint_ho A Ar N a b r1 n' e' = Some qN).
+             { simpl in Hres. rewrite Hfe, Hbound, Hwp in Hres. exact Hres. }
+             assert (Hnext : comb_next p = Some e').
+             { unfold comb_next. rewrite Hfe. rewrite Hb1. rewrite Hwp. reflexivity. }
+             rewrite (comb_walk_step_Some n' p e' Hnext).
+             pose proof (IH e' qN Hres') as IHiff.
+             assert (Hjump_p : comb_jump_is_r2 p = false).
+             { unfold comb_jump_is_r2. rewrite Hfe. rewrite Hb1. simpl. reflexivity. }
+             split.
+             --- intro Hwb. destruct (proj1 IHiff Hwb) as [x [Hx_in Hx_jump]].
+                 exists x. split; [right; exact Hx_in|exact Hx_jump].
+             --- intros [x [Hx_in Hx_jump]].
+                 destruct Hx_in as [Hpx|Hx_in]; [subst x|].
+                 +++ rewrite Hjump_p in Hx_jump. discriminate Hx_jump.
+                 +++ apply (proj2 IHiff). exists x. split; assumption.
+          -- exfalso. pose proof (wire_bound_pos_has_partner A Ar a b r1 e Hb1) as Hhas.
+             rewrite Hwp in Hhas. exact (Hhas eq_refl).
+        * destruct (is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e) eqn:Hbound.
+          -- assert (HwpNone : wire_partner_of A Ar a b r1 e = None).
+             { destruct (wire_partner_of A Ar a b r1 e) as [e'|] eqn:Hwp; [|reflexivity].
+               pose proof (wire_partner_Some_is_wire_bound A Ar a b r1 e e' Hwp) as Hwb.
+               rewrite Hb1 in Hwb. discriminate Hwb. }
+             assert (Hnotr2 : is_wire_bound_pos A Ar c d r2 e = false).
+             { destruct (is_wire_bound_pos A Ar c d r2 e) eqn:Hb2; [|reflexivity].
+               pose proof (is_wire_bound_pos_cd e Hb2) as Hcd.
+               pose proof (r1bound_ab_port e Hbound) as Hab.
+               destruct Hcd as [Hc|Hd]; destruct Hab as [Ha|Hbb]; destruct Hdisj as [Hac [Had [Hbc Hbd]]]; congruence. }
+             assert (Hres2 : match bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e with
+                | Some i => match conn_of_bound A (ru_conn r1) i with
+                            | Some cc => match handoff_port A cc with
+                                         | Some pr => Some (freshen_pr A N pr)
+                                         | None => None end
+                            | None => None end
+                | None => None end = Some qN).
+             { simpl in Hres. rewrite Hfe, Hbound, HwpNone in Hres. exact Hres. }
+             destruct (bound_pos_of (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e) as [i|] eqn:Hbp.
+             ++ destruct (conn_of_bound A (ru_conn r1) i) as [cc|] eqn:Hcc.
+                ** destruct (handoff_port A cc) as [pr|] eqn:Hho.
+                   --- injection Hres2 as Hq. subst qN.
+                       assert (Hfresh : is_wire_bound_pos A Ar c d r2 (freshen_pr A N pr) = false).
+                       { destruct (is_wire_bound_pos A Ar c d r2 (freshen_pr A N pr)) eqn:Hwb; [|reflexivity].
+                         pose proof (wire_bound_implies_bound A Ar c d r2 (freshen_pr A N pr) Hwb) as Hbd.
+                         pose proof (fresh_port_not_r2bound pr) as Hnb.
+                         rewrite Hnb in Hbd. discriminate Hbd. }
+                       assert (Hnext : comb_next p = None).
+                       { unfold comb_next. rewrite Hfe. rewrite Hb1. rewrite Hnotr2. reflexivity. }
+                       rewrite (comb_walk_step_None n' p Hnext).
+                       assert (Hjump_p : comb_jump_is_r2 p = false).
+                       { unfold comb_jump_is_r2. rewrite Hfe. rewrite Hb1. rewrite Hnotr2. simpl. reflexivity. }
+                       split.
+                       ++++ rewrite Hfresh. intro Hcon. discriminate Hcon.
+                       ++++ intros [x [Hx_in Hx_jump]].
+                            destruct Hx_in as [Hpx|Hfalse]; [subst x; rewrite Hjump_p in Hx_jump; discriminate Hx_jump | destruct Hfalse].
+                   --- discriminate Hres2.
+                ** discriminate Hres2.
+             ++ discriminate Hres2.
+          -- simpl in Hres. rewrite Hfe, Hbound in Hres.
+             injection Hres as Hq. subst qN.
+             destruct (is_wire_bound_pos A Ar c d r2 e) eqn:Hb2.
+             ++ destruct (wire_partner_of A Ar c d r2 e) as [e'|] eqn:Hwp.
+                ** assert (Hnext : comb_next p = Some e').
+                   { unfold comb_next. rewrite Hfe. rewrite Hb1. rewrite Hb2. rewrite Hwp. reflexivity. }
+                   rewrite (comb_walk_step_Some n' p e' Hnext).
+                   split.
+                   --- intros _. exists p. split; [left; reflexivity|].
+                       unfold comb_jump_is_r2. rewrite Hfe. rewrite Hb1. rewrite Hb2. simpl. reflexivity.
+                   --- intros _. reflexivity.
+                ** assert (Hhas : wire_partner_of A Ar c d r2 e <> None).
+                   { exact (wire_bound_pos_has_partner A Ar c d r2 e Hb2). }
+                   rewrite Hwp in Hhas. exfalso. exact (Hhas eq_refl).
+             ++ assert (Hnext : comb_next p = None).
+                { unfold comb_next. rewrite Hfe. rewrite Hb1. rewrite Hb2. reflexivity. }
+                rewrite (comb_walk_step_None n' p Hnext).
+                assert (Hjump_p : comb_jump_is_r2 p = false).
+                { unfold comb_jump_is_r2. rewrite Hfe. rewrite Hb1. rewrite Hb2. simpl. reflexivity. }
+                split.
+                ** intro Hcon. discriminate Hcon.
+                ** intros [x [Hx_in Hx_jump]].
+                   destruct Hx_in as [Hpx|Hfalse]; [subst x; rewrite Hjump_p in Hx_jump; discriminate Hx_jump | destruct Hfalse].
+      + simpl in Hres. rewrite Hfe in Hres. discriminate Hres.
+  Qed.
+
   (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
      The wire-link commutation block. The intended decomposition (see the
      PROOF PLAN comment above and tasks/detailed_plan.md) splits [wl1p] into a
