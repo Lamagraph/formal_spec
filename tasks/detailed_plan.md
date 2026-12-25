@@ -116,7 +116,7 @@ unchanged. Note that the size is oracle-derived, so it feeds
   `free_target`), fix it by abstracting over `free_target` — do not revert
   the definition. Expect zero breakage per the grounding audit.
 
-### 70-S2: Free-side acceptance sweep + close-out docs
+### 70-S2: Free-side acceptance sweep + close-out docs [done] (de1eee0)
 
 **Code:** `src/Arch/ComputeUnit.v` (agent_size comment at lines 121-126:
 replace "currently the size-1 oracle `AgentSizeOne` … PART 2" with the
