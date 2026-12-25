@@ -17,9 +17,7 @@ Require Import Net.
 Require Import NetIso.
 Require Import Freshen.
 Require Import Splice.
-Require Import SpliceProps.
 Require Import LamaGraph.INet.Agent.
-Require Import Step.
 Require Export Shift.
 Require Import CommutationAgent.
 Require Import CommutationLink.

@@ -17,9 +17,7 @@ Require Import Net.
 Require Import NetIso.
 Require Import Freshen.
 Require Import Splice.
-Require Import SpliceProps.
 Require Import LamaGraph.INet.Agent.
-Require Import Step.
 Require Export Shift.
 Require Import CommutationAgent.
 (* [Net] opens [type_scope] globally, and that opens transitively here. In
@@ -153,11 +151,6 @@ Section CommutationLink.
              negb (is_main_main_link c d l)
              && negb (link_incident_wire_bound A Ar c d r2 l)) (nt_links N).
 
-  (* The kept links: links of [N] that are neither of the two fired main–main links. *)
-  Local Definition Lk :=
-    filter (fun l : port_ref * port_ref =>
-             negb (is_main_main_link a b l) && negb (is_main_main_link c d l)) (nt_links N).
-
   (* The links of [N] that survive **both** splices: neither fired main–main link
      and incident to neither rule's wire-boundary ports. Grouped as the two
      single-splice kept-predicates conjoined, so that [filter_fusion_link] lands
@@ -168,21 +161,6 @@ Section CommutationLink.
               && negb (link_incident_wire_bound A Ar a b r1 l))
              && (negb (is_main_main_link c d l)
               && negb (link_incident_wire_bound A Ar c d r2 l))) (nt_links N).
-
-  (* The [r1] wire links that survive the [c d] splice (kept and rewired by
-     [rw2]) and the [r2] wire links that survive the [a b] splice (kept and
-     rewired by [rw1']). These are the "old" wire links that the second splice
-     does not drop; the dropped ones are rejoined by the second splice's own
-     wire materialization ([wl2p] / [wl1p]). *)
-  Local Definition wl1s :=
-    map rw2 (filter (fun l : port_ref * port_ref =>
-             negb (is_main_main_link c d l)
-             && negb (link_incident_wire_bound A Ar c d r2 l)) wl1).
-  Local Definition wl2s :=
-    map rw1' (filter (fun l : port_ref * port_ref =>
-             negb (is_main_main_link a b l)
-             && negb (link_incident_wire_bound A Ar a b r1 l)) wl2).
-
 
   (* Canonicalized counterparts of the rewire and freshen maps: [splice_links]
      stores every link in its [mk_link] orientation, so the link blocks of the
@@ -1328,12 +1306,6 @@ Section CommutationLink.
       reflexivity.
   Qed.
 
-  Local Lemma map_rw2_fl1 : map rw2 fl1 = fl1.
-  Proof.
-    unfold fl1.
-    exact (map_rw2_fl1_gen (nt_links (ru_rhs r1))).
-  Qed.
-
   (* [rw1'] is the identity on the fresh links of [r2] (elementwise). *)
   Local Lemma rw1'_fixes_fl2_elem (l : port_ref * port_ref) :
     rw1' ((freshen_pr A N (fst l), freshen_pr A N (snd l)))
@@ -1361,12 +1333,6 @@ Section CommutationLink.
       rewrite Hh.
       rewrite IH.
       reflexivity.
-  Qed.
-
-  Local Lemma map_rw1'_fl2 : map rw1' fl2 = fl2.
-  Proof.
-    unfold fl2.
-    exact (map_rw1'_fl2_gen (nt_links (ru_rhs r2))).
   Qed.
 
   (* A fresh link of [r1] is never the [c d] main–main link: both endpoint agent
@@ -1507,83 +1473,6 @@ Section CommutationLink.
     rewrite H1, H2. simpl. reflexivity.
   Qed.
 
-  (* The [c d] main–main filter keeps all of [fl1] (and the [a b] filter keeps
-     all of [fl2]). *)
-  Local Lemma filter_fl1_mm_cd :
-    filter (fun l : port_ref * port_ref => negb (is_main_main_link c d l)) fl1 = fl1.
-  Proof.
-    rewrite <- filter_true.
-    apply filter_ext_in.
-    intros l Hl.
-    apply (proj1 (in_map_iff (fun l' : port_ref * port_ref =>
-             (freshen_pr A N (fst l'), freshen_pr A N (snd l')))
-           (nt_links (ru_rhs r1)) l)) in Hl.
-    destruct Hl as [l' [Hleq Hlin]].
-    subst l.
-    destruct l' as [[x u] [y v]].
-    simpl.
-    exact (proj2 (negb_true_iff
-             (is_main_main_link c d ((fresh_id A N x, u), (fresh_id A N y, v))))
-             (fl1_mm_cd_false x y u v)).
-  Qed.
-
-  Local Lemma filter_fl2_mm_ab :
-    filter (fun l : port_ref * port_ref => negb (is_main_main_link a b l)) fl2 = fl2.
-  Proof.
-    rewrite <- filter_true.
-    apply filter_ext_in.
-    intros l Hl.
-    apply (proj1 (in_map_iff (fun l' : port_ref * port_ref =>
-             (freshen_pr A N (fst l'), freshen_pr A N (snd l')))
-           (nt_links (ru_rhs r2)) l)) in Hl.
-    destruct Hl as [l' [Hleq Hlin]].
-    subst l.
-    destruct l' as [[x u] [y v]].
-    simpl.
-    exact (proj2 (negb_true_iff
-             (is_main_main_link a b ((fresh_id A N x, u), (fresh_id A N y, v))))
-             (fl2_mm_ab_false x y u v)).
-  Qed.
-
-  (* The [c d] wire-boundary filter keeps all of [fl1] (and the [a b] filter
-     keeps all of [fl2]): fresh links are never incident to the other rule's
-     wire-boundary ports. *)
-  Local Lemma filter_fl1_wb2 :
-    filter (fun l : port_ref * port_ref => negb (link_incident_wire_bound A Ar c d r2 l)) fl1 = fl1.
-  Proof.
-    rewrite <- filter_true.
-    apply filter_ext_in.
-    intros l Hl.
-    apply (proj1 (in_map_iff (fun l' : port_ref * port_ref =>
-             (freshen_pr A N (fst l'), freshen_pr A N (snd l')))
-           (nt_links (ru_rhs r1)) l)) in Hl.
-    destruct Hl as [l' [Hleq Hlin]].
-    subst l.
-    destruct l' as [[x u] [y v]].
-    simpl.
-    exact (proj2 (negb_true_iff
-             (link_incident_wire_bound A Ar c d r2 ((fresh_id A N x, u), (fresh_id A N y, v))))
-             (fl1_wb2_false x y u v)).
-  Qed.
-
-  Local Lemma filter_fl2_wb1 :
-    filter (fun l : port_ref * port_ref => negb (link_incident_wire_bound A Ar a b r1 l)) fl2 = fl2.
-  Proof.
-    rewrite <- filter_true.
-    apply filter_ext_in.
-    intros l Hl.
-    apply (proj1 (in_map_iff (fun l' : port_ref * port_ref =>
-             (freshen_pr A N (fst l'), freshen_pr A N (snd l')))
-           (nt_links (ru_rhs r2)) l)) in Hl.
-    destruct Hl as [l' [Hleq Hlin]].
-    subst l.
-    destruct l' as [[x u] [y v]].
-    simpl.
-    exact (proj2 (negb_true_iff
-             (link_incident_wire_bound A Ar a b r1 ((fresh_id A N x, u), (fresh_id A N y, v))))
-             (fl2_wb1_false x y u v)).
-  Qed.
-
   (* --- Filter machinery --- *)
 
   (* Filtering twice is filtering with the conjunction (the [port_ref * port_ref]
@@ -1605,100 +1494,6 @@ Section CommutationLink.
       + change (filter g (filter f t)
                 = filter (fun x : port_ref * port_ref => f x && g x) t).
         rewrite IH. reflexivity.
-  Qed.
-
-  (* [rw1] commutes with the [c d] main–main filter: [rw1] preserves the test
-     ([rw1_pres_mm_cd]), so a link survives the filter after [rw1] iff it did
-     before. *)
-  Local Lemma filter_map_rw1 (L : list (port_ref * port_ref)) :
-    filter (fun l : port_ref * port_ref => negb (is_main_main_link c d l)) (map rw1 L)
-      = map rw1 (filter (fun l : port_ref * port_ref => negb (is_main_main_link c d l)) L).
-  Proof.
-    set (P := fun l : port_ref * port_ref => negb (is_main_main_link c d l)).
-    induction L as [|h t IH]; simpl.
-    - reflexivity.
-    - change ((if P (rw1 h) then rw1 h :: filter P (map rw1 t) else filter P (map rw1 t))
-              = map rw1 (if P h then h :: filter P t else filter P t)).
-      assert (HP : P (rw1 h) = P h).
-      { unfold P. exact (f_equal negb (rw1_pres_mm_cd h)). }
-      rewrite HP.
-      destruct (P h) eqn:HpH.
-      + simpl. rewrite IH. reflexivity.
-      + simpl. rewrite IH. reflexivity.
-  Qed.
-
-  (* [rw2'] commutes with the [a b] main–main filter (symmetric). *)
-  Local Lemma filter_map_rw2' (L : list (port_ref * port_ref)) :
-    filter (fun l : port_ref * port_ref => negb (is_main_main_link a b l)) (map rw2' L)
-      = map rw2' (filter (fun l : port_ref * port_ref => negb (is_main_main_link a b l)) L).
-  Proof.
-    set (P := fun l : port_ref * port_ref => negb (is_main_main_link a b l)).
-    induction L as [|h t IH]; simpl.
-    - reflexivity.
-    - change ((if P (rw2' h) then rw2' h :: filter P (map rw2' t) else filter P (map rw2' t))
-              = map rw2' (if P h then h :: filter P t else filter P t)).
-      assert (HP : P (rw2' h) = P h).
-      { unfold P. exact (f_equal negb (rw2'_pres_mm_ab h)). }
-      rewrite HP.
-      destruct (P h) eqn:HpH.
-      + simpl. rewrite IH. reflexivity.
-      + simpl. rewrite IH. reflexivity.
-  Qed.
-
-  (* [rw1] commutes with the combined [c d] main–main + wire-boundary filter:
-     [rw1] preserves both tests ([rw1_pres_mm_cd], [rw1_pres_wb2]). *)
-  Local Lemma filter_map_rw1_wb2 (L : list (port_ref * port_ref)) :
-    filter (fun l : port_ref * port_ref => negb (is_main_main_link c d l)
-            && negb (link_incident_wire_bound A Ar c d r2 l)) (map rw1 L)
-      = map rw1 (filter (fun l : port_ref * port_ref => negb (is_main_main_link c d l)
-              && negb (link_incident_wire_bound A Ar c d r2 l)) L).
-  Proof.
-    set (P := fun l : port_ref * port_ref => negb (is_main_main_link c d l)
-            && negb (link_incident_wire_bound A Ar c d r2 l)).
-    induction L as [|h t IH]; simpl.
-    - reflexivity.
-    - change ((if P (rw1 h) then rw1 h :: filter P (map rw1 t) else filter P (map rw1 t))
-              = map rw1 (if P h then h :: filter P t else filter P t)).
-      assert (HP : P (rw1 h) = P h).
-      { unfold P.
-        assert (H1 : negb (is_main_main_link c d (rw1 h)) = negb (is_main_main_link c d h)).
-        { exact (f_equal negb (rw1_pres_mm_cd h)). }
-        assert (H2 : negb (link_incident_wire_bound A Ar c d r2 (rw1 h))
-                    = negb (link_incident_wire_bound A Ar c d r2 h)).
-        { exact (f_equal negb (rw1_pres_wb2 h)). }
-        rewrite H1, H2. reflexivity. }
-      rewrite HP.
-      destruct (P h) eqn:HpH.
-      + simpl. rewrite IH. reflexivity.
-      + simpl. rewrite IH. reflexivity.
-  Qed.
-
-  (* [rw2'] commutes with the combined [a b] main–main + wire-boundary filter
-     (symmetric). *)
-  Local Lemma filter_map_rw2'_wb1 (L : list (port_ref * port_ref)) :
-    filter (fun l : port_ref * port_ref => negb (is_main_main_link a b l)
-            && negb (link_incident_wire_bound A Ar a b r1 l)) (map rw2' L)
-      = map rw2' (filter (fun l : port_ref * port_ref => negb (is_main_main_link a b l)
-              && negb (link_incident_wire_bound A Ar a b r1 l)) L).
-  Proof.
-    set (P := fun l : port_ref * port_ref => negb (is_main_main_link a b l)
-            && negb (link_incident_wire_bound A Ar a b r1 l)).
-    induction L as [|h t IH]; simpl.
-    - reflexivity.
-    - change ((if P (rw2' h) then rw2' h :: filter P (map rw2' t) else filter P (map rw2' t))
-              = map rw2' (if P h then h :: filter P t else filter P t)).
-      assert (HP : P (rw2' h) = P h).
-      { unfold P.
-        assert (H1 : negb (is_main_main_link a b (rw2' h)) = negb (is_main_main_link a b h)).
-        { exact (f_equal negb (rw2'_pres_mm_ab h)). }
-        assert (H2 : negb (link_incident_wire_bound A Ar a b r1 (rw2' h))
-                    = negb (link_incident_wire_bound A Ar a b r1 h)).
-        { exact (f_equal negb (rw2'_pres_wb1 h)). }
-        rewrite H1, H2. reflexivity. }
-      rewrite HP.
-      destruct (P h) eqn:HpH.
-      + simpl. rewrite IH. reflexivity.
-      + simpl. rewrite IH. reflexivity.
   Qed.
 
   (* [filter P (filter Q l)] commutes (the [port_ref * port_ref] analogue of
@@ -2249,34 +2044,6 @@ Section CommutationLink.
     lia.
   Qed.
 
-  (* [cm_pair_link] sends the [r1] fresh links (freshened rel. [N]) to the
-     [r1] fresh links freshened rel. [sc_N2] (= [fl1p]). *)
-  Local Lemma map_cm_fl1 : map cm_pair_link fl1 = fl1p.
-  Proof.
-    unfold fl1, fl1p.
-    rewrite map_map.
-    apply map_ptw_link.
-    intros l Hl.
-    destruct l as [[x u] [y v]].
-    assert (Hx : In x (map fst (nt_agents (ru_rhs r1)))).
-    { apply (proj1 (has_agent_In A (ru_rhs r1) x)).
-      exact (proj1 (wf_links Hr1 x y u v Hl)). }
-    assert (Hy : In y (map fst (nt_agents (ru_rhs r1)))).
-    { apply (proj1 (has_agent_In A (ru_rhs r1) y)).
-      exact (proj1 (proj2 (wf_links Hr1 x y u v Hl))). }
-    assert (Hcx : cm_pair_link ((fresh_id A N x, u), (fresh_id A N y, v))
-             = ((fresh_id A sc_N2 x, u), (fresh_id A sc_N2 y, v))).
-    { unfold cm_pair_link.
-      simpl.
-      assert (H1 : comm_map sc_M sc_M1 sc_M2 (fresh_id A N x) = fresh_id A sc_N2 x).
-      { apply cm_fresh1. exact Hx. }
-      assert (H2 : comm_map sc_M sc_M1 sc_M2 (fresh_id A N y) = fresh_id A sc_N2 y).
-      { apply cm_fresh1. exact Hy. }
-      rewrite H1, H2.
-      reflexivity. }
-    exact Hcx.
-  Qed.
-
   (* A fresh id of [sc_N1] is strictly above [sc_M1]. *)
   Local Lemma fresh_id_scN1_gt_scM1 (x : nat) : fresh_id A sc_N1 x > sc_M1.
   Proof.
@@ -2301,28 +2068,6 @@ Section CommutationLink.
     rewrite (shift_r2 x).
     unfold sc_M.
     lia.
-  Qed.
-
-  (* [cm_pair_link] sends the [r2] fresh links (freshened rel. [sc_N1]) back
-     to the [r2] fresh links freshened rel. [N] (= [fl2]). *)
-  Local Lemma map_cm_fl2p : map cm_pair_link fl2p = fl2.
-  Proof.
-    unfold fl2p, fl2.
-    rewrite map_map.
-    apply map_ptw_link.
-    intros l Hl.
-    destruct l as [[x u] [y v]].
-    assert (Hcx : cm_pair_link ((fresh_id A sc_N1 x, u), (fresh_id A sc_N1 y, v))
-             = ((fresh_id A N x, u), (fresh_id A N y, v))).
-    { unfold cm_pair_link.
-      simpl.
-      assert (H1 : comm_map sc_M sc_M1 sc_M2 (fresh_id A sc_N1 x) = fresh_id A N x).
-      { exact (cm_fresh2p x). }
-      assert (H2 : comm_map sc_M sc_M1 sc_M2 (fresh_id A sc_N1 y) = fresh_id A N y).
-      { exact (cm_fresh2p y). }
-      rewrite H1, H2.
-      reflexivity. }
-    exact Hcx.
   Qed.
 
 End CommutationLink.

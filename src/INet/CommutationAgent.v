@@ -21,9 +21,7 @@ Require Import Net.
 Require Import NetIso.
 Require Import Freshen.
 Require Import Splice.
-Require Import SpliceProps.
 Require Import LamaGraph.INet.Agent.
-Require Import Step.
 Require Export Shift.
 
 (* [Net] opens [type_scope] globally, and that opens transitively here. In
