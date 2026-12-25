@@ -551,9 +551,6 @@ Section RawSpliceIso.
   (* natural with respect to the iso.                                           *)
   (* ========================================================================== *)
 
-  (* [X] is well-formed: the iso preserves well-formedness. *)
-  Local Definition HwfX := net_iso_pres_wf A Ar Y X H HwfY.
-
   (* Membership is invariant under permutation: [l1] and [l2] are the same
      multiset, so an element is in one iff it is in the other. *)
   Local Lemma in_Permutation_iff (l1 l2 : list (port_ref * port_ref)) (x : port_ref * port_ref) :
@@ -797,35 +794,6 @@ Section RawSpliceIso.
   (* natural w.r.t. the iso, which follows from [far_endpoint_iso] and the      *)
   (* naturality of the boundary tests.                                          *)
   (* ========================================================================== *)
-
-  (* [ni_map H x = ma] iff [x = a] (injectivity of [ni_map H] on agents of [Y]). *)
-  Local Lemma ni_map_eq_ma (x : nat) (Hx : has_agent A Y x) :
-    Nat.eqb (ni_map H x) ma = true <-> x = a.
-  Proof.
-    unfold ma.
-    split.
-    - intros Heqb.
-      apply (proj1 (Nat.eqb_eq (ni_map H x) (ni_map H a))) in Heqb.
-      apply (ni_inj H x a Hx Ha) in Heqb.
-      exact Heqb.
-    - intros Hxa. subst x.
-      apply (proj2 (Nat.eqb_eq (ni_map H a) (ni_map H a))).
-      reflexivity.
-  Qed.
-
-  Local Lemma ni_map_eq_mb (x : nat) (Hx : has_agent A Y x) :
-    Nat.eqb (ni_map H x) mb = true <-> x = b.
-  Proof.
-    unfold mb.
-    split.
-    - intros Heqb.
-      apply (proj1 (Nat.eqb_eq (ni_map H x) (ni_map H b))) in Heqb.
-      apply (ni_inj H x b Hx Hb) in Heqb.
-      exact Heqb.
-    - intros Hxb. subst x.
-      apply (proj2 (Nat.eqb_eq (ni_map H b) (ni_map H b))).
-      reflexivity.
-  Qed.
 
   (* [bound_port_of_pos] is natural w.r.t. the iso: the boundary port at
      position [i] of [a, b], renamed, is the boundary port at position [i] of
@@ -1211,13 +1179,6 @@ Section RawSpliceIso.
         reflexivity.
   Qed.
 
-
-  (* [H_ep_opt] applied to both endpoints of a link. *)
-  Local Definition H_ep_opt_pair (o : option (port_ref * port_ref)) : option (port_ref * port_ref) :=
-    match o with
-    | None => None
-    | Some (p, q) => Some (H_ep p, H_ep q)
-    end.
 
   (* The kept-link and fresh-link blocks of [rsY] and [rsX]. *)
   Local Definition kept_Y : list (port_ref * port_ref) :=

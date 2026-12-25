@@ -16,7 +16,7 @@
  * half-swap invariance lemmas).
  *
  * This module holds no definitions of its own: it exists so that modules
- * that [Require Import Splice] (e.g. [SpliceProps], [Step], [Commutation],
+ * that [Require Import Splice] (e.g. [SpliceProps], [Step], the [Commutation*] layers,
  * [Rewrite], [ListNet]) can use the split modules' definitions unqualified —
  * [Require Import] does not transitively expose a module's imports, so the
  * explicit [Export] block is the compatibility surface.
@@ -24,7 +24,7 @@
  * This module sits between [Freshen] and [Rewrite] in the
  * {@ docs/design.md} layout: it depends on [Net], [NetIso], [Freshen],
  * [Agent] and the eleven split splice modules and is depended on by
- * [SpliceProps], [Step], [Commutation], [Rewrite] and [ListNet].
+ * [SpliceProps], [Step], the [Commutation*] layers, [Rewrite] and [ListNet].
  *)
 
 Require Import Boundary.
@@ -40,7 +40,7 @@ Require Import ResolveWalk.
 Require Import HalfSwap.
 
 (* Re-export the split splice modules so that modules that [Require Import
-   Splice] (e.g. [SpliceProps], [Step], [Commutation], [Rewrite], [ListNet])
+   Splice] (e.g. [SpliceProps], [Step], the [Commutation*] layers, [Rewrite], [ListNet])
    can use their definitions unqualified: [Require Import] does not
    transitively expose a module's imports, so the explicit [Export] is
    needed. *)
