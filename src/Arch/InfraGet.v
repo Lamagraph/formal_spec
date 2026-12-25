@@ -112,7 +112,7 @@ Open Scope bool_scope.
        if Ctrl.ctl_get_done (Ctrl.cu_drive st)
        then Ctrl.mkCuState CtlPrepare Ctrl.PLNone
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+            (Ctrl.seed_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
             (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.

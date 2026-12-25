@@ -184,7 +184,7 @@ Module MakeInfraBridge
        if IA.Ctrl.ctl_alloc_done (IA.Ctrl.cu_drive st)
        then IA.Ctrl.mkCuState CtlReduce IA.Ctrl.PLNone
             (IA.Ctrl.cu_alloc (IA.Ctrl.cu_drive st)) (IA.Ctrl.cu_stor (IA.Ctrl.cu_drive st))
-            (IA.Ctrl.cu_load (IA.Ctrl.cu_drive st)) (IA.Ctrl.cu_red (IA.Ctrl.cu_drive st))
+            (IA.Ctrl.cu_load (IA.Ctrl.cu_drive st)) (IA.Ctrl.seed_red (IA.Ctrl.cu_drive st))
             (IA.Ctrl.cu_proc (IA.Ctrl.cu_drive st)) (IA.Ctrl.cu_rhs (IA.Ctrl.cu_drive st))
        else IA.Ctrl.cu_drive st.
    Proof.
@@ -785,7 +785,7 @@ Module MakeInfraBridge
        then Ctrl.mkCuState CtlApply Ctrl.PLNone
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+            (Ctrl.seed_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.

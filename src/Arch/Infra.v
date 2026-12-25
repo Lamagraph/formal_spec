@@ -226,7 +226,7 @@ Module MakeInfra
       if Ctrl.ctl_get_done (Ctrl.cu_drive st)
       then Ctrl.mkCuState CtlPrepare Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.seed_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
@@ -396,7 +396,7 @@ Module MakeInfra
       if Ctrl.ctl_alloc_done (Ctrl.cu_drive st)
       then Ctrl.mkCuState CtlReduce Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.seed_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
@@ -552,7 +552,7 @@ Module MakeInfra
       then Ctrl.mkCuState CtlApply Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.seed_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
     exact (IB.step_reduce_eval st).
@@ -773,10 +773,18 @@ Module MakeInfra
   Qed.
   Lemma step_preserves_alloc_proc_in_reduce (s : t) :
     Ctrl.cu_ctl s = CtlReduce ->
+    Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s.
+  Proof.
+    exact (IPS.step_preserves_alloc_proc_in_reduce s).
+  Qed.
+  Lemma step_preserves_alloc_proc_in_reduce_stay (s : t) :
+    Ctrl.cu_ctl s = CtlReduce ->
+    Ctrl.ctl_reduce_done (Ctrl.cu_drive s) = false ->
     Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s /\
     Ctrl.cu_proc (step s) = Ctrl.cu_proc s.
   Proof.
-    exact (IPS.step_preserves_alloc_proc_in_reduce s).
+    intros Hctl Hdone.
+    exact (IPS.step_preserves_alloc_proc_in_reduce_stay s Hctl Hdone).
   Qed.
   Lemma step_preserves_alloc_red_proc_stor_in_prepare (s : t) :
     Ctrl.cu_ctl s = CtlPrepare ->
@@ -789,28 +797,56 @@ Module MakeInfra
   Qed.
   Lemma step_preserves_load_alloc_red_proc_mem_in_get (s : t) :
     Ctrl.cu_ctl s = CtlGet ->
-    Ctrl.cu_load (step s) = Ctrl.cu_load s /\
     Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s /\
     Ctrl.cu_red (step s) = Ctrl.cu_red s /\
     Ctrl.cu_proc (step s) = Ctrl.cu_proc s.
   Proof.
     exact (IPS.step_preserves_load_alloc_red_proc_mem_in_get s).
   Qed.
+  Lemma step_preserves_load_alloc_red_proc_mem_in_get_stay (s : t) :
+    Ctrl.cu_ctl s = CtlGet ->
+    Ctrl.ctl_get_done (Ctrl.cu_drive s) = false ->
+    Ctrl.cu_load (step s) = Ctrl.cu_load s /\
+    Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s /\
+    Ctrl.cu_red (step s) = Ctrl.cu_red s /\
+    Ctrl.cu_proc (step s) = Ctrl.cu_proc s.
+  Proof.
+    intros Hctl Hdone.
+    exact (IPS.step_preserves_load_alloc_red_proc_mem_in_get_stay s Hctl Hdone).
+  Qed.
   Lemma step_preserves_red_proc_stor_in_alloc1 (s : t) :
     Ctrl.cu_ctl s = CtlAlloc ->
-    Ctrl.cu_red (step s) = Ctrl.cu_red s /\
     Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
     Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
   Proof.
     exact (IPS.step_preserves_red_proc_stor_in_alloc1 s).
   Qed.
-  Lemma step_preserves_red_proc_stor_in_alloc2 (s : t) :
+  Lemma step_preserves_red_proc_stor_in_alloc1_stay (s : t) :
     Ctrl.cu_ctl s = CtlAlloc ->
+    Ctrl.ctl_alloc_done (Ctrl.cu_drive s) = false ->
     Ctrl.cu_red (step s) = Ctrl.cu_red s /\
     Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
     Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
   Proof.
+    intros Hctl Hdone.
+    exact (IPS.step_preserves_red_proc_stor_in_alloc1_stay s Hctl Hdone).
+  Qed.
+  Lemma step_preserves_red_proc_stor_in_alloc2 (s : t) :
+    Ctrl.cu_ctl s = CtlAlloc ->
+    Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
+    Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
+  Proof.
     exact (IPS.step_preserves_red_proc_stor_in_alloc2 s).
+  Qed.
+  Lemma step_preserves_red_proc_stor_in_alloc2_stay (s : t) :
+    Ctrl.cu_ctl s = CtlAlloc ->
+    Ctrl.ctl_alloc_done (Ctrl.cu_drive s) = false ->
+    Ctrl.cu_red (step s) = Ctrl.cu_red s /\
+    Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
+    Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
+  Proof.
+    intros Hctl Hdone.
+    exact (IPS.step_preserves_red_proc_stor_in_alloc2_stay s Hctl Hdone).
   Qed.
   Lemma step_preserves_rhs_in_alloc (s : t) :
     Ctrl.cu_ctl s = CtlAlloc ->
