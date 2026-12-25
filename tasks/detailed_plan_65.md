@@ -407,48 +407,117 @@ storage clause tolerates this one junk pair — see 65-S1).
 
 **Code:**
 - `src/INet/Net.v` — `active_pairs_list (A Ar N) : list (nat * nat)`
-  (canonical orientation `a < b`, enumerated from `nt_agents N` via
-  `is_active_pair`), with `active_pairs_list_sound`/`_complete`/
-  `_nodup` (under `well_formed`).
+  (canonical orientation `a < b`, seq enumeration over
+  `seq 0 (S (max_agent_id A N))`), with `active_pairs_list_sound`/
+  `_complete`/`_nodup` (unconditional — no `well_formed` premise).
+- `src/Arch/ActivePairsLoader.v` — `LoaderSig.init_rd_state :
+  forall p rs, rd_state (init p rs) = rs` (definition-only).
 - `src/Arch/Core.v` — both copies (duplicated verbatim, as
-  `well_configured`): helpers `canon_pair`, `stored_ok`
-  (`Permutation (map canon_pair (Stor.stored (Ctrl.cu_stor s)))
-  (remove_opt missing (active_pairs_list ...))`),
-  `mem_represents_rd` (reader-side decode-back: every agent id of
-  `N` decodes via `Rd.decode (Rd.mem (Loader.rd_state (cu_load s)))`
-  to a `PreparedAgent` with the right label and link targets, and
-  vice versa for live addresses), `alloc_ok` (count-form:
-  `live_count (cu_alloc s) = list_sum (map (fun p => agent_size.size
-  (agent_tag.tag (snd p))) (nt_agents N))`, plus trajectory-form
-  variants for `CtlAlloc`/`CtlFree*`), `splice_witness` (reducer
-  vocabulary: `exists res r a1 a2, Reducer.result ... = Some res /\
-  sys_rules ... = Some r /\ rr_nodes/rr_rewire match the splice`),
-  and `rep_inv_phase` (9-arm `match Ctrl.cu_ctl s`, `well_formed`
-  conjunct in every arm; memory = pre-splice `mem_represents_rd`;
-  post-`CtlApply` arms carry the splice witness; storage =
-  `stored_ok` with the in-flight pair removed pre-`CtlApply`,
-  sub-multiset post-`CtlApply`).
+  `well_configured`): helpers `canon_pair`, `stored_sub` /
+  `stored_sub_excl` (no-fabrication inclusion + fetched-pair
+  exclusion), `mem_represents_rd0` / `mem_represents_rd`
+  (label-only iff + forward-only aux-target implication, over an
+  explicit `Rd.t` snapshot), `alloc_quiescent` / `stor_quiescent`,
+  `label_pres`, `pending_splice_static`, and `rep_inv_phase` (9-arm
+  `match Ctrl.cu_ctl s`, `well_formed` conjunct in every arm).
+  `N` switches at `CtlReduce → CtlApply`: pre-splice before, post-
+  splice (`raw_splice`, orientation witness, `well_formed N'` inside
+  the arm) from `CtlApply` onward; post-`CtlApply` arms carry
+  `exists N0` (pre-net) with `mem_represents_rd` vs `N0` and
+  `label_pres N0 N fired`. `rep_inv_wf` proved in `MakeCore` and
+  locally in `InfraBridge`. Imports `RawSplice`/`SpliceWf`/
+  `SpliceProps` (layer-legal).
 - `src/Arch/InfraBridge.v` — local `step_idle_eval`/`step_get_eval`/
   `step_save_eval`, `get_traj_S`/`save_traj_S`, terminal-pinning
-  lemmas (`get_terminal`, `alloc_terminal`, `free_terminal`,
-  `save_terminal`, `reduce_terminal`, `apply_terminal` via the
-  65-T4 laws), entry lemmas, and 18 stay/advance lemmas against
+  lemmas (`get_terminal`, `alloc_terminal`, `free_quiescent_at_freed`,
+  `reduce_terminal`, `loader_terminal`), entry lemmas, and 17
+  stay/advance lemmas + `rep_inv_pres_save_stay_impossible` against
   `rep_inv_phase`. `rep_inv` and `inv_preservation` stay untouched
   (build stays green). No `InfraStepPres` import (dune cycle).
 
 **Tests:** `dune build` green; `rocq_assumptions` on the stay/advance
-lemmas shows only part-Sig parameters + stdlib `classic`.
+lemmas shows only part-Sig parameters + stdlib `classic` (+ the
+`AgentSizeSig` axioms where `free_target` bounds are used).
 
 **Docs:** `rep_inv_phase` comment in both copies: per-arm meaning,
-the pre-splice memory limitation, and the splice-witness role.
-InfraBridge lemma comments: which part law justifies each arm.
+the pre-splice memory limitation, the `CtlReduce → CtlApply` switch,
+and the splice-witness role. InfraBridge lemma comments: which part
+law justifies each arm.
 
 **Spec:**
 - Trajectory-form clauses for protocol phases (`*_traj` iterate from
   the `cu_proto` snapshot); `iter ... (init ...)` forms for direct
   phases. Stay steps advance the iterate index; advance steps use
-  terminal pinning. `CtlApply` is the only `N' ≠ N` arm.
+  terminal pinning. `CtlApply` is the only `N' ≠ N` arm (the switch
+  happens in the `CtlReduce` advance).
 - `rep_inv_wf` projection (`rep_inv_phase s N -> well_formed ... N`).
+- No `has_reducible_pair` premise: `rep_inv_phase` is a pure
+  representation fact (no-pair/no-rule states included).
+
+#### Proof Plan (synthesized from `tasks/proof_notes/65/S1-2/analysis-*.md`)
+
+- **Foundation (build-safe, definition-only):**
+  1. `LoaderSig.init_rd_state` (one `Parameter`).
+  2. `INet/Net.v`: `is_active_pair_b` + spec, `active_pairs_list`
+     (seq/`list_prod` enumeration), sound/complete/nodup
+     (unconditional). Then `mem_iter_pres` (induction on `k` over
+     `rd_state_mem_stable` + `init_rd_state`) — InfraBridge-side.
+  3. `Core.v` (both copies, byte-identical): `canon_pair`,
+     `stored_sub`, `stored_sub_excl`, `mem_represents_rd0`,
+     `mem_represents_rd`, `alloc_quiescent`, `stor_quiescent`,
+     `label_pres`, `pending_splice_static`, `rep_inv_phase`;
+     `rep_inv_wf` in `MakeCore`.
+  4. `InfraBridge.v` infra: `rep_inv_phase` alias, local `rep_inv_wf`,
+     `step_idle_eval` (unfold `cu_step`/`cu_drive`), `step_get_eval`/
+     `step_save_eval` (delegate to `Core.*`), `get_traj_S`/
+     `save_traj_S` (`reflexivity` on the Fixpoint).
+- **Terminals (InfraBridge):** `reduce_terminal` (`corr_reduce_done`,
+  one line) → `get_terminal` (PG `PQ` bridging + `Stor.corr_get` +
+  `stable_get` + `get_some_removes`; heaviest) → `alloc_terminal`
+  (induction on `sizes`; no-OOM variant of `traj_alloc_shape` deriving
+  `<> AOom` from aux advancement; long pole) → `loader_terminal`
+  (minimal-`k` first-handling; `corr_prepare` + `prepare_correct` +
+  `Rd.read_correct` + `init_out_ppair`) → `free_quiescent_at_freed`
+  (`PF` `Freed` ⇒ quiescence). `corr_apply_done`/`step_wr_state_local`/
+  `result_stable` are **not** needed in S1.
+- **Entries:** `get_entry` (n=0), `prepare_entry` (`get_terminal` +
+  `seed_load_loaded`), `alloc_entry` (`init_alloc_proto`, n=0),
+  `reduce_entry` (`alloc_terminal` + `seed_red_ppair_allocdone`),
+  `apply_entry` (the only `N`-switch: `reduce_rule` + orientation
+  case split + `raw_splice_wf` + `raw_splice_pres_pair`/`_label`),
+  `free_entry`, `save_entry` (entry-only shape + `idle_noop`),
+  `idle_entry`.
+- **Stay/advance (17 + 1):** `rep_inv_pres_<P>_stay` for Idle, Get,
+  Prepare, Alloc, Reduce, Apply, Free1, Free2 (eval else-branch +
+  `*_traj_S`/`iter_S` + frozen rewrites); `rep_inv_pres_<P>_advance`
+  for all 9 phases (eval then-branch + terminal + entry); plus
+  `rep_inv_pres_save_stay_impossible` (`step_save_eval` is
+  unconditional). Stay lemmas need only Wave-0 infra — prove them
+  first to validate arm shapes; advances depend on their phase's
+  terminal/entry lemma. Groups: {Idle, Get, Save}, {Prepare, Reduce,
+  Apply}, {Alloc, Free1, Free2} (Free1+Free2 share the `free_traj`
+  snapshot).
+- **Dependency graph:** Net → Core helpers → `rep_inv_phase` →
+  InfraBridge infra → terminals → entries → stays ∥ advances.
+  All InfraBridge lemmas append to one file — disjoint regions or
+  sequential integration.
+- **Rejected alternatives:** pre-net `N` in all arms (S4's iterated
+  preservation cannot reach post-splice `rep_inv s' N'`); exact
+  `Permutation` `stored_ok` in arms (false post-transaction:
+  `Processor.st_state` never merges into `cu_stor`, `CtlSave` never
+  actually saves); count-form `alloc_ok` (false: LHS agents never
+  freed, `alloc_sizes` untied to oracle sizes); link-target iff in
+  memory clause (unstatable: main port drops addr/port); `CtlSave`
+  `save_traj` arm (unprovable: `cu_step` advances unconditionally
+  after one `cu_drive`, `resp_in = None`); carrying `cu_red`/`cu_proc`
+  pins past `CtlApply`/`CtlFree1` (not consumed — transitions read
+  the driven state).
+- **Notes:** `alloc_terminal` full `alloc_chain` strength vs
+  trajectory-terminal fallback — if the no-OOM induction stalls,
+  weaken the `CtlReduce`/`CtlApply` alloc clause to the
+  `alloc_traj … AllocDone` form (still preservable, S3 unaffected).
+  Satisfiability from `cu_init` is **not** proved by S1 (preservation
+  is conditional).
 
 ### 65-S2: Switch `rep_inv := rep_inv_phase`; re-prove `inv_preservation`
 
