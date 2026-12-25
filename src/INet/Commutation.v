@@ -21051,6 +21051,231 @@ Section Commutation.
         * left. exact Hj'.
   Qed.
 
+  (* Mirror of [surv_scN1] for [sc_N2]: an agent of [N] other than
+     [c d] survives in [sc_N2], hence is bounded by [sc_M2]. *)
+  Local Lemma surv_scN2 (x : nat) (Hx : has_agent A N x) (Hxc : x <> c) (Hxd : x <> d) :
+    x <= sc_M2.
+  Proof.
+    apply (proj1 (has_agent_In A N x)) in Hx.
+    apply (proj1 (in_map_iff fst (nt_agents N) x)) in Hx.
+    destruct Hx as [q [Hqx Hqin]].
+    subst x.
+    assert (Hqf : In q (filter (fun p : nat * A => negb (Nat.eqb (fst p) c) && negb (Nat.eqb (fst p) d)) (nt_agents N))).
+    { apply (proj2 (filter_In (fun p : nat * A => negb (Nat.eqb (fst p) c) && negb (Nat.eqb (fst p) d)) q (nt_agents N))).
+      split.
+      - exact Hqin.
+      - assert (Hnc : negb (Nat.eqb (fst q) c) = true).
+        { destruct (Nat.eqb (fst q) c) eqn:Hb.
+          + exfalso. apply (proj1 (Nat.eqb_eq (fst q) c)) in Hb. apply Hxc. exact Hb.
+          + reflexivity. }
+        assert (Hnd : negb (Nat.eqb (fst q) d) = true).
+        { destruct (Nat.eqb (fst q) d) eqn:Hb.
+          + exfalso. apply (proj1 (Nat.eqb_eq (fst q) d)) in Hb. apply Hxd. exact Hb.
+          + reflexivity. }
+        rewrite Hnc, Hnd. simpl. reflexivity. }
+    assert (HxN2 : In (fst q) (map fst (nt_agents sc_N2))).
+    { change (In (fst q) (map fst (filter (fun p : nat * A => negb (Nat.eqb (fst p) c) && negb (Nat.eqb (fst p) d)) (nt_agents N)
+                                     ++ map (fun p : nat * A => (fresh_id A N (fst p), snd p)) (nt_agents (ru_rhs r2))))).
+      rewrite map_app.
+      apply in_or_app. left.
+      apply (proj2 (in_map_iff fst (filter (fun p : nat * A => negb (Nat.eqb (fst p) c) && negb (Nat.eqb (fst p) d)) (nt_agents N)) (fst q))).
+      exists q. split. - reflexivity. - exact Hqf. }
+    apply (agent_id_le_max_agent_id A sc_N2 (fst q)).
+    apply (proj2 (has_agent_In A sc_N2 (fst q))).
+    exact HxN2.
+  Qed.
+
+  (* Mirror of [sc_M1_ge_fresh1] for [sc_N2]: a freshened id of [N]
+     (relative to the [r2] RHS) is an agent of [sc_N2], hence bounded
+     by [sc_M2]. *)
+  Local Lemma sc_M2_ge_fresh2 (q : nat * A) (Hq : In q (nt_agents (ru_rhs r2))) :
+    fresh_id A N (fst q) <= sc_M2.
+  Proof.
+    assert (Hag : In (fresh_id A N (fst q), snd q) (nt_agents sc_N2)).
+    { unfold sc_N2, raw_splice, splice_agents.
+      apply in_or_app. right.
+      apply (proj2 (in_map_iff (fun p : nat * A => (fresh_id A N (fst p), snd p))
+             (nt_agents (ru_rhs r2)) (fresh_id A N (fst q), snd q))).
+      exists q. split. - reflexivity. - exact Hq. }
+    apply (agent_id_le_max_agent_id A sc_N2 (fresh_id A N (fst q))).
+    apply (proj2 (has_agent_In A sc_N2 (fresh_id A N (fst q)))).
+    exact (In_map fst (nt_agents sc_N2) (fresh_id A N (fst q), snd q) Hag).
+  Qed.
+
+  (* A comb terminal from an [r1]-wire-bound start has an [N] agent id. *)
+  Local Lemma comb_terminal_has_agent_r1 (p e : port_ref) (B : nat)
+    (Hp : is_wire_bound_pos A Ar a b r1 p = true)
+    (Hcomb : comb_resolve B p = Some e) :
+    has_agent A N (fst e).
+  Proof.
+    assert (Hage_p : has_agent A N (fst p)).
+    { assert (Hfab : fst p = a \/ fst p = b).
+      { exact (r1bound_ab_port p (wire_bound_implies_bound A Ar a b r1 p Hp)). }
+      destruct Hfab as [Hq|Hq]; rewrite Hq. { exact Ha. } { exact Hb. } }
+    exact (comb_resolve_result_in_N B p Hage_p e Hcomb).
+  Qed.
+
+  (* If [rw2'e e = e] and [e] is not [r2]-wire-bound, then [e] is
+     not [r2]-bound at all: a bound port would be either a wire
+     (contradicting non-wire-boundness) or a hand-off (making
+     [rw2'e e] a freshening relative to [N], above [max_agent_id]). *)
+  Local Lemma is_bound_port_r2_false_of_rw2e_id (e : port_ref)
+    (Hid : rw2'e e = e)
+    (Hnb : is_wire_bound_pos A Ar c d r2 e = false)
+    (Hage : has_agent A N (fst e)) :
+    is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = false.
+  Proof.
+    assert (Hle : fst e <= max_agent_id A N).
+    { exact (agent_id_le_max_agent_id A N (fst e) Hage). }
+    destruct (is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e) eqn:Hbd; [|reflexivity].
+    exfalso.
+    unfold is_bound_port in Hbd.
+    destruct (bound_pos_of (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e) as [i|] eqn:Hbp; [|discriminate Hbd].
+    destruct (conn_of_bound_Some A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2) Hc2 i
+                (bound_pos_of_Some_range _ _ _ _ _ _ Hbp)) as [cc [Hcc Hccin]].
+    destruct (handoff_port A cc) as [pho0|] eqn:Hho.
+    - assert (Hwp_none : wire_partner_of A Ar c d r2 e = None).
+      { destruct (wire_partner_of A Ar c d r2 e) as [fp|] eqn:Hwp; [|reflexivity].
+        pose proof (wire_partner_Some_is_wire_bound A Ar c d r2 e fp Hwp) as Hw.
+        rewrite Hnb in Hw. discriminate Hw. }
+      assert (Hrw : rw2'e e = freshen_pr A N pho0).
+      { exact (rw2e_fresh_of_handoff e pho0 i cc Hbp Hcc Hccin Hho Hwp_none). }
+      rewrite Hid in Hrw.
+      assert (HgtN : max_agent_id A N < fst e).
+      { unfold freshen_pr in Hrw. assert (Hfst : fst e = fresh_id A N (fst pho0)).
+        { rewrite Hrw. reflexivity. } rewrite Hfst.
+        exact (fresh_id_gt_max A N (fst pho0)). }
+      lia.
+    - assert (Hwic : is_wire_conn A cc = true).
+      { assert (Hcin : conn_contains_bound A cc i = true).
+        { unfold conn_of_bound in Hcc. exact (proj2 (find_some _ _ Hcc)). }
+        exact (handoff_port_None_wire A cc i Hcin Hho). }
+      assert (Hwb : is_wire_bound_pos A Ar c d r2 e = true).
+      { rewrite (is_wire_bound_pos_of_conn A Ar c d r2 i e Hbp cc Hcc). exact Hwic. }
+      rewrite Hnb in Hwb. discriminate Hwb.
+  Qed.
+
+  (* A comb terminal [e] (from an [r1]-wire-bound start) is never
+     [rw2'e]-mapped to a port freshened relative to [sc_N2]: the
+     [rw2'e]-identity case puts [fst e] above [sc_M2], impossible for
+     a terminal (survival / [comb_terminal_not_abcd]), and the
+     [rw2'e]-freshen case puts a freshening relative to [N] equal to
+     one relative to [sc_N2], impossible by the [sc_M2] bounds. *)
+  Local Lemma rw2e_not_freshen_scN2 (p e pr : port_ref) (B : nat)
+    (Hp : is_wire_bound_pos A Ar a b r1 p = true)
+    (Hcomb : comb_resolve B p = Some e) :
+    rw2'e e <> freshen_pr A sc_N2 pr.
+  Proof.
+    intros Heq.
+    assert (Hage_e : has_agent A N (fst e)).
+    { exact (comb_terminal_has_agent_r1 p e B Hp Hcomb). }
+    assert (Hle_e : fst e <= max_agent_id A N).
+    { exact (agent_id_le_max_agent_id A N (fst e) Hage_e). }
+    destruct (proj1 (comb_resolve_from_walk B p e) Hcomb)
+      as [bl [pre [Hwalk [Hfe [Hnb1 Hnb2]]]]].
+    destruct (rewire_endpoint_char N c d r2 e) as [Hid | [pho Hfresh]].
+    - unfold rw2'e in Heq. rewrite Hid in Heq.
+      assert (Hgt : sc_M2 < fst e).
+      { unfold freshen_pr in Heq.
+        assert (Hfst : fst e = fresh_id A sc_N2 (fst pr)). { rewrite Heq. reflexivity. }
+        rewrite Hfst. unfold sc_M2. exact (fresh_id_gt_max A sc_N2 (fst pr)). }
+      assert (Hbd2 : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = false).
+      { exact (is_bound_port_r2_false_of_rw2e_id e Hid Hnb2 Hage_e). }
+      destruct (Nat.eq_dec (fst e) c) as [Hfc|Hfc].
+      + exfalso.
+        assert (Hbd1 : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e = false).
+        { destruct e as [x p0]. simpl in Hfc. subst x.
+          unfold is_bound_port, bound_pos_of. simpl.
+          assert (Hxa : Nat.eqb c a = false).
+          { apply (proj2 (Nat.eqb_neq c a)). apply not_eq_sym. exact (proj1 Hdisj). }
+          assert (Hxb : Nat.eqb c b = false).
+          { apply (proj2 (Nat.eqb_neq c b)). apply not_eq_sym. exact (proj1 (proj2 (proj2 Hdisj))). }
+          rewrite Hxa, Hxb. reflexivity. }
+        destruct (comb_terminal_not_abcd B p e Hcomb (or_introl Hp) Hbd1 Hbd2 Hage_e) as [_ [_ [Hnc _]]].
+        rewrite Hfc in Hnc. exact (Hnc eq_refl).
+      + destruct (Nat.eq_dec (fst e) d) as [Hfd|Hfd].
+        * exfalso.
+          assert (Hbd1 : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e = false).
+          { destruct e as [x p0]. simpl in Hfd. subst x.
+            unfold is_bound_port, bound_pos_of. simpl.
+            assert (Hxa : Nat.eqb d a = false).
+            { apply (proj2 (Nat.eqb_neq d a)). apply not_eq_sym. exact (proj1 (proj2 Hdisj)). }
+            assert (Hxb : Nat.eqb d b = false).
+            { apply (proj2 (Nat.eqb_neq d b)). apply not_eq_sym. exact (proj2 (proj2 (proj2 Hdisj))). }
+            rewrite Hxa, Hxb. reflexivity. }
+          destruct (comb_terminal_not_abcd B p e Hcomb (or_introl Hp) Hbd1 Hbd2 Hage_e) as [_ [_ [_ Hnd]]].
+          rewrite Hfd in Hnd. exact (Hnd eq_refl).
+        * assert (Hle : fst e <= sc_M2).
+          { exact (surv_scN2 (fst e) Hage_e Hfc Hfd). }
+          lia.
+    - unfold rw2'e in Heq. rewrite Hfresh in Heq.
+      assert (Hho : exists pos cc0, e = bound_port_of_pos (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d pos
+                      /\ conn_of_bound A (ru_conn r2) pos = Some cc0 /\ In cc0 (ru_conn r2)
+                      /\ handoff_port A cc0 = Some pho).
+      { exact (rewire_to_freshen_is_handoff_bound A Ar N c d r2 (proj1 Hap_cd) Hc2 Hr2 e pho Hage_e Hfresh). }
+      destruct Hho as [pos [cc0 [He_bp [Hcc0 [Hcin0 Hho0]]]]].
+      assert (Hpho_rhs : In (fst pho) (map fst (nt_agents (ru_rhs r2)))).
+      { exact (handoff_port_in_rhs_r2 cc0 Hcin0 pho Hho0). }
+      destruct (proj1 (in_map_iff fst (nt_agents (ru_rhs r2)) (fst pho)) Hpho_rhs) as [q [Hqeq Hqin]].
+      assert (Hle : fresh_id A N (fst pho) <= sc_M2).
+      { rewrite <- Hqeq. exact (sc_M2_ge_fresh2 q Hqin). }
+      assert (Hgt : sc_M2 < fresh_id A sc_N2 (fst pr)).
+      { unfold sc_M2. exact (fresh_id_gt_max A sc_N2 (fst pr)). }
+      unfold freshen_pr in Heq.
+      assert (Hfst : fresh_id A N (fst pho) = fresh_id A sc_N2 (fst pr)).
+      { injection Heq as Hfst _. exact Hfst. }
+      lia.
+  Qed.
+
+  (* If two comb terminals from [r1]-wire-bound starts have the same
+     [rw2'e]-image, they are equal: the identity/fresh mix is excluded
+     by the [max_agent_id] bound, and the fresh/fresh case by distinct
+     hand-off positions. *)
+  Local Lemma rw2e_eq_of_comb_terminals (p p' e e' : port_ref) (B B' : nat)
+    (Hp : is_wire_bound_pos A Ar a b r1 p = true)
+    (Hp' : is_wire_bound_pos A Ar a b r1 p' = true)
+    (Hcomb : comb_resolve B p = Some e)
+    (Hcomb' : comb_resolve B' p' = Some e') :
+    rw2'e e = rw2'e e' -> e = e'.
+  Proof.
+    intros Heq.
+    assert (Hage_e : has_agent A N (fst e)).
+    { exact (comb_terminal_has_agent_r1 p e B Hp Hcomb). }
+    assert (Hage_e' : has_agent A N (fst e')).
+    { exact (comb_terminal_has_agent_r1 p' e' B' Hp' Hcomb'). }
+    assert (Hle_e : fst e <= max_agent_id A N).
+    { exact (agent_id_le_max_agent_id A N (fst e) Hage_e). }
+    assert (Hle_e' : fst e' <= max_agent_id A N).
+    { exact (agent_id_le_max_agent_id A N (fst e') Hage_e'). }
+    destruct (rewire_endpoint_char N c d r2 e) as [Hid | [pho Hf]].
+    - destruct (rewire_endpoint_char N c d r2 e') as [Hid' | [pho' Hf']].
+      + unfold rw2'e in Heq. rewrite Hid, Hid' in Heq. exact Heq.
+      + unfold rw2'e in Heq. rewrite Hid, Hf' in Heq.
+        assert (Hgt : max_agent_id A N < fst e).
+        { unfold freshen_pr in Heq.
+          assert (Hfst : fst e = fresh_id A N (fst pho')). { rewrite Heq. reflexivity. }
+          rewrite Hfst. exact (fresh_id_gt_max A N (fst pho')). }
+        lia.
+    - destruct (rewire_endpoint_char N c d r2 e') as [Hid' | [pho' Hf']].
+      + unfold rw2'e in Heq. rewrite Hf, Hid' in Heq.
+        assert (Hgt : max_agent_id A N < fst e').
+        { unfold freshen_pr in Heq.
+          assert (Hfst : fst e' = fresh_id A N (fst pho)). { rewrite <- Heq. reflexivity. }
+          rewrite Hfst. exact (fresh_id_gt_max A N (fst pho)). }
+        lia.
+      + unfold rw2'e in Heq. rewrite Hf, Hf' in Heq.
+        assert (Hpho_eq : pho = pho').
+        { exact (freshen_pr_inj A N pho pho' Heq). }
+        destruct (rewire_to_freshen_is_handoff_bound A Ar N c d r2 (proj1 Hap_cd) Hc2 Hr2
+                    e pho Hage_e Hf) as [pos [cc [He_bp [Hcc [Hcin Hho]]]]].
+        destruct (rewire_to_freshen_is_handoff_bound A Ar N c d r2 (proj1 Hap_cd) Hc2 Hr2
+                    e' pho' Hage_e' Hf') as [pos' [cc' [He'_bp [Hcc' [Hcin' Hho']]]]].
+        assert (Hpos_eq : pos = pos').
+        { exact (handoff_ports_distinct_positions A Ar r2 Hc2 Hr2 pos pos' cc cc'
+                   Hcc Hcc' Hcin Hcin' pho pho' Hho Hho' Hpho_eq). }
+        rewrite He_bp, He'_bp, Hpos_eq. reflexivity.
+  Qed.
+
   (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
      The wire-link commutation block. The intended decomposition (see the
      PROOF PLAN comment above and tasks/detailed_plan.md) splits [wl1p] into a
