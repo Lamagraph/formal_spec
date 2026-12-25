@@ -2054,18 +2054,20 @@ Section RawSpliceIso.
     exact (agent_id_le_max_agent_id A Y (fst e) (resolve_Some_has_agent n bd e Hres)).
   Qed.
 
-  (* Ho-resolver version: a [Some] result of the hand-off-aware resolver
-     gives a port whose agent is in [Y] (the freshened-hand-off-target case
-     is excluded by the well-formedness of the materialized wire link). *)
-  Local Lemma resolve_ho_Some_has_agent (n : nat) (bd e : port_ref)
+  (* Dichotomy for [resolve_wire_endpoint_ho] results in this section:
+     a plain resolution lands on an agent of [Y] at or below [M], while a
+     hand-off terminal lands on a freshened RHS port above [M]
+     ([freshen_pr A Y pr], hence not an agent of [Y]). *)
+  Local Lemma resolve_ho_Some_cases (n : nat) (bd e : port_ref)
              (Hres : resolve_wire_endpoint_ho A Ar Y a b r n bd = Some e) :
-    has_agent A Y (fst e).
+    (has_agent A Y (fst e) /\ fst e <= M) \/ is_fresh_handoff_target A Ar Y r e.
   Proof.
-    pose proof (resolve_ho_split A Ar Y a b r n bd e Hres) as Hsplit.
-    destruct Hsplit as [Hplain | Hfresh].
-    - exact (resolve_Some_has_agent n bd e Hplain).
-    - admit.
-  Admitted.
+    destruct (resolve_ho_split A Ar Y a b r n bd e Hres) as [Hplain | Hfresh].
+    - left. split.
+      + exact (resolve_Some_has_agent n bd e Hplain).
+      + exact (resolve_Some_le_M n bd e Hplain).
+    - right. exact Hfresh.
+  Qed.
 
   (* [In x (match o with None => nil | Some l => l :: nil end)] pins [o] to
      [Some l] with [x = l]. *)
@@ -2485,7 +2487,8 @@ Section RawSpliceIso.
      of [rsX]: the per-connection blocks correspond positionally
      ([wire_phi_map]), and [Gcl] is injective on the wire links of [Y] (their
      endpoints are agents of [Y] at or below [M], where [rs_map] agrees with
-     the injective [ni_map H]). *)
+     the injective [ni_map H], or freshened hand-off targets above [M],
+     where [rs_map] is the injective [shift] — see [resolve_ho_Some_cases]). *)
   Local Lemma wire_block_iso :
     Permutation (map Gcl (wire_links A Ar Y a b r)) (wire_links A Ar X ma mb r).
   Proof.
@@ -2543,108 +2546,82 @@ Section RawSpliceIso.
       { rewrite Gcl_def. exact (mk_link_img img_rs qi2 qj2). }
       rewrite H1, H2 in HG.
       apply (mk_link_eq_cases (img_rs qi1) (img_rs qj1) (img_rs qi2) (img_rs qj2)) in HG.
+      (* Endpoint injectivity under [img_rs]: plain endpoints are handled by
+         [ni_inj], fresh hand-off endpoints by [shift] injectivity, and the
+         mixed case is impossible ([ni_map] stays [<= Mx], a shifted fresh
+         id exceeds [Mx]). *)
+      assert (Himg_inj : forall p q : port_ref, forall bdp bdq : port_ref,
+                resolve_wire_endpoint_ho A Ar Y a b r ms bdp = Some p ->
+                resolve_wire_endpoint_ho A Ar Y a b r ms bdq = Some q ->
+                img_rs p = img_rs q -> fst p = fst q).
+      { intros p q bdp bdq Hp Hq Himg.
+        unfold img_rs in Himg. injection Himg as Hrs _.
+        destruct (resolve_ho_Some_cases ms bdp p Hp) as [[Hpa Hple] | Hfres_p];
+        destruct (resolve_ho_Some_cases ms bdq q Hq) as [[Hqa Hqle] | Hfres_q].
+        - rewrite (rs_map_surv (fst p) Hple), (rs_map_surv (fst q) Hqle) in Hrs.
+          exact (ni_inj H (fst p) (fst q) Hpa Hqa Hrs).
+        - unfold is_fresh_handoff_target in Hfres_q.
+          destruct Hfres_q as [pr [_ Hqpr]].
+          assert (Hqfst : fst q = fresh_id A Y (fst pr)). { rewrite Hqpr. reflexivity. }
+          rewrite (rs_map_surv (fst p) Hple), Hqfst in Hrs.
+          assert (Hgt : M < fresh_id A Y (fst pr)). { unfold M, fresh_id. lia. }
+          rewrite (rs_map_shift (fresh_id A Y (fst pr)) Hgt) in Hrs.
+          assert (Hle : ni_map H (fst p) <= Mx). { exact (ni_map_bound (fst p) Hpa). }
+          unfold shift in Hrs. destruct (Nat.leb M Mx) eqn:Hlm;
+            [apply Nat.leb_le in Hlm | apply Nat.leb_gt in Hlm]; lia.
+        - unfold is_fresh_handoff_target in Hfres_p.
+          destruct Hfres_p as [pr [_ Hqpr]].
+          assert (Hpfst : fst p = fresh_id A Y (fst pr)). { rewrite Hqpr. reflexivity. }
+          rewrite (rs_map_surv (fst q) Hqle), Hpfst in Hrs.
+          assert (Hgt : M < fresh_id A Y (fst pr)). { unfold M, fresh_id. lia. }
+          rewrite (rs_map_shift (fresh_id A Y (fst pr)) Hgt) in Hrs.
+          assert (Hle : ni_map H (fst q) <= Mx). { exact (ni_map_bound (fst q) Hqa). }
+          unfold shift in Hrs. destruct (Nat.leb M Mx) eqn:Hlm;
+            [apply Nat.leb_le in Hlm | apply Nat.leb_gt in Hlm]; lia.
+        - unfold is_fresh_handoff_target in Hfres_p, Hfres_q.
+          destruct Hfres_p as [pr1 [_ Hpr1]]. destruct Hfres_q as [pr2 [_ Hpr2]].
+          assert (Hpfst : fst p = fresh_id A Y (fst pr1)). { rewrite Hpr1. reflexivity. }
+          assert (Hqfst : fst q = fresh_id A Y (fst pr2)). { rewrite Hpr2. reflexivity. }
+          rewrite Hpfst, Hqfst.
+          rewrite Hpfst, Hqfst in Hrs.
+          assert (Hgt1 : M < fresh_id A Y (fst pr1)). { unfold M, fresh_id. lia. }
+          assert (Hgt2 : M < fresh_id A Y (fst pr2)). { unfold M, fresh_id. lia. }
+          rewrite (rs_map_shift (fresh_id A Y (fst pr1)) Hgt1),
+                  (rs_map_shift (fresh_id A Y (fst pr2)) Hgt2) in Hrs.
+          unfold shift in Hrs. destruct (Nat.leb M Mx) eqn:Hlm;
+            [apply Nat.leb_le in Hlm | apply Nat.leb_gt in Hlm]; lia. }
       destruct HG as [HG1 | HG1].
       - (* [img_rs qi1 = img_rs qi2 /\ img_rs qj1 = img_rs qj2] *)
         destruct HG1 as [Hq1 Hq2].
-        assert (Hqi1M : fst qi1 <= M).
-        { pose proof (resolve_ho_split A Ar Y a b r ms (bound_port_of_pos aa ab a b i1) qi1 Hfe1a) as Hs1.
-          destruct Hs1 as [Hp1 | Hf1].
-          - exact (resolve_Some_le_M ms (bound_port_of_pos aa ab a b i1) qi1 Hp1).
-          - admit. }
-        assert (Hqj1M : fst qj1 <= M).
-        { pose proof (resolve_ho_split A Ar Y a b r ms (bound_port_of_pos aa ab a b j1) qj1 Hfe1b) as Hs2.
-          destruct Hs2 as [Hp2 | Hf2].
-          - exact (resolve_Some_le_M ms (bound_port_of_pos aa ab a b j1) qj1 Hp2).
-          - admit. }
-        assert (Hqi2M : fst qi2 <= M).
-        { pose proof (resolve_ho_split A Ar Y a b r ms (bound_port_of_pos aa ab a b i2) qi2 Hfe2a) as Hs3.
-          destruct Hs3 as [Hp3 | Hf3].
-          - exact (resolve_Some_le_M ms (bound_port_of_pos aa ab a b i2) qi2 Hp3).
-          - admit. }
-        assert (Hqj2M : fst qj2 <= M).
-        { pose proof (resolve_ho_split A Ar Y a b r ms (bound_port_of_pos aa ab a b j2) qj2 Hfe2b) as Hs4.
-          destruct Hs4 as [Hp4 | Hf4].
-          - exact (resolve_Some_le_M ms (bound_port_of_pos aa ab a b j2) qj2 Hp4).
-          - admit. }
-        unfold img_rs in Hq1, Hq2.
-        injection Hq1 as Hq1a Hq1p.
-        injection Hq2 as Hq2a Hq2p.
-        assert (Hq1a' : ni_map H (fst qi1) = ni_map H (fst qi2)).
-        { rewrite (rs_map_surv (fst qi1) Hqi1M), (rs_map_surv (fst qi2) Hqi2M) in Hq1a.
-          exact Hq1a. }
-        assert (Hq2a' : ni_map H (fst qj1) = ni_map H (fst qj2)).
-        { rewrite (rs_map_surv (fst qj1) Hqj1M), (rs_map_surv (fst qj2) Hqj2M) in Hq2a.
-          exact Hq2a. }
         assert (Hq12 : qi1 = qi2).
         { destruct qi1 as [a1 b1]. destruct qi2 as [a2 b2].
           f_equal.
-          - exact (ni_inj H a1 a2
-                    (resolve_ho_Some_has_agent ms (bound_port_of_pos aa ab a b i1) (a1, b1) Hfe1a)
-                    (resolve_ho_Some_has_agent ms (bound_port_of_pos aa ab a b i2) (a2, b2) Hfe2a)
-                    Hq1a').
-          - exact Hq1p. }
+          - exact (Himg_inj (a1, b1) (a2, b2) _ _ Hfe1a Hfe2a Hq1).
+          - unfold img_rs in Hq1. injection Hq1 as _ Hp. exact Hp. }
         assert (Hj12 : qj1 = qj2).
         { destruct qj1 as [c1 d1]. destruct qj2 as [c2 d2].
           f_equal.
-          - exact (ni_inj H c1 c2
-                    (resolve_ho_Some_has_agent ms (bound_port_of_pos aa ab a b j1) (c1, d1) Hfe1b)
-                    (resolve_ho_Some_has_agent ms (bound_port_of_pos aa ab a b j2) (c2, d2) Hfe2b)
-                    Hq2a').
-          - exact Hq2p. }
+          - exact (Himg_inj (c1, d1) (c2, d2) _ _ Hfe1b Hfe2b Hq2).
+          - unfold img_rs in Hq2. injection Hq2 as _ Hp. exact Hp. }
         rewrite Hq12, Hj12.
         reflexivity.
       - (* Swapped: [img_rs qi1 = img_rs qj2 /\ img_rs qj1 = img_rs qi2] *)
         destruct HG1 as [Hq1 Hq2].
-        assert (Hqi1M : fst qi1 <= M).
-        { pose proof (resolve_ho_split A Ar Y a b r ms (bound_port_of_pos aa ab a b i1) qi1 Hfe1a) as Hs1.
-          destruct Hs1 as [Hp1 | Hf1].
-          - exact (resolve_Some_le_M ms (bound_port_of_pos aa ab a b i1) qi1 Hp1).
-          - admit. }
-        assert (Hqj2M : fst qj2 <= M).
-        { pose proof (resolve_ho_split A Ar Y a b r ms (bound_port_of_pos aa ab a b j2) qj2 Hfe2b) as Hs2.
-          destruct Hs2 as [Hp2 | Hf2].
-          - exact (resolve_Some_le_M ms (bound_port_of_pos aa ab a b j2) qj2 Hp2).
-          - admit. }
-        assert (Hqj1M : fst qj1 <= M).
-        { pose proof (resolve_ho_split A Ar Y a b r ms (bound_port_of_pos aa ab a b j1) qj1 Hfe1b) as Hs3.
-          destruct Hs3 as [Hp3 | Hf3].
-          - exact (resolve_Some_le_M ms (bound_port_of_pos aa ab a b j1) qj1 Hp3).
-          - admit. }
-        assert (Hqi2M : fst qi2 <= M).
-        { pose proof (resolve_ho_split A Ar Y a b r ms (bound_port_of_pos aa ab a b i2) qi2 Hfe2a) as Hs4.
-          destruct Hs4 as [Hp4 | Hf4].
-          - exact (resolve_Some_le_M ms (bound_port_of_pos aa ab a b i2) qi2 Hp4).
-          - admit. }
-        unfold img_rs in Hq1, Hq2.
-        injection Hq1 as Hq1a Hq1p.
-        injection Hq2 as Hq2a Hq2p.
-        assert (Hq1a' : ni_map H (fst qi1) = ni_map H (fst qj2)).
-        { rewrite (rs_map_surv (fst qi1) Hqi1M), (rs_map_surv (fst qj2) Hqj2M) in Hq1a.
-          exact Hq1a. }
-        assert (Hq2a' : ni_map H (fst qj1) = ni_map H (fst qi2)).
-        { rewrite (rs_map_surv (fst qj1) Hqj1M), (rs_map_surv (fst qi2) Hqi2M) in Hq2a.
-          exact Hq2a. }
         assert (Hq12 : qi1 = qj2).
         { destruct qi1 as [a1 b1]. destruct qj2 as [a2 b2].
           f_equal.
-          - exact (ni_inj H a1 a2
-                    (resolve_ho_Some_has_agent ms (bound_port_of_pos aa ab a b i1) (a1, b1) Hfe1a)
-                    (resolve_ho_Some_has_agent ms (bound_port_of_pos aa ab a b j2) (a2, b2) Hfe2b)
-                    Hq1a').
-          - exact Hq1p. }
+          - exact (Himg_inj (a1, b1) (a2, b2) _ _ Hfe1a Hfe2b Hq1).
+          - unfold img_rs in Hq1. injection Hq1 as _ Hp. exact Hp. }
         assert (Hj12 : qj1 = qi2).
         { destruct qj1 as [c1 d1]. destruct qi2 as [c2 d2].
           f_equal.
-          - exact (ni_inj H c1 c2
-                    (resolve_ho_Some_has_agent ms (bound_port_of_pos aa ab a b j1) (c1, d1) Hfe1b)
-                    (resolve_ho_Some_has_agent ms (bound_port_of_pos aa ab a b i2) (c2, d2) Hfe2a)
-                    Hq2a').
-          - exact Hq2p. }
+          - exact (Himg_inj (c1, d1) (c2, d2) _ _ Hfe1b Hfe2a Hq2).
+          - unfold img_rs in Hq2. injection Hq2 as _ Hp. exact Hp. }
         rewrite Hq12, Hj12.
         exact (eq_sym (mk_link_comm qi2 qj2)). }
     rewrite <- (f_equal remove_dup_links Hfm).
     apply (remove_dup_links_map_perm Gcl (flat_map phiY (ru_conn r)) Hinje).
-  Admitted.
+  Qed.
 
   (* The [ni_links] field: the links of [rsY], renamed by [rs_map] and
      re-canonicalized ([Gcl]), are a permutation of the links of [rsX]. Both
