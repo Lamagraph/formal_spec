@@ -5,7 +5,7 @@
  * boundary of an interacting pair, and the lookups on it. [bound_pos_of] /
  * [bound_port_of_pos] convert between boundary positions (0-based) and port
  * references; [conn_contains_bound] / [conn_of_bound] find the connection of
- * a boundary position in the rule's unified interface; [is_handoff_conn] /
+ * a boundary position in the rule's unified interface; 
  * [is_wire_conn] / [handoff_port] / [wire_positions] classify a connection
  * and read off its ports; [far_endpoint_in] / [far_endpoint] find the far
  * end of the link incident to a port; and [is_bound_port] /
@@ -74,18 +74,6 @@ Definition conn_contains_bound (A : Type) (c : connection A) (i : nat) : bool :=
     default keeps this Definition total. *)
 Definition conn_of_bound (A : Type) (conn : list (connection A)) (i : nat) : option (connection A) :=
   find (fun c => conn_contains_bound A c i) conn.
-
-(** [is_handoff_conn A c] is [true] exactly when [c] is a hand-off: one
-    [EpBound] endpoint and one [EpAgent] endpoint. *)
-Definition is_handoff_conn (A : Type) (c : connection A) : bool :=
-  match c with
-  | (e1, e2) =>
-      match e1, e2 with
-      | EpBound _, EpAgent _ => true
-      | EpAgent _, EpBound _ => true
-      | _, _ => false
-      end
-  end.
 
 (** [is_wire_conn A c] is [true] exactly when [c] is a wire: both endpoints are
     [EpBound]. *)
