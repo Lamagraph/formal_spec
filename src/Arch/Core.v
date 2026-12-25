@@ -161,11 +161,11 @@ Module Type CoreSig
   Definition global_cycle_bound (s : t) : nat :=
     20
     + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
-    + Loader.cycle_bound (Ctrl.cu_load s)
+    + Loader.init_cycle_bound
     + Rhs.cycle_bound (Ctrl.cu_rhs s) None
     + alloc_worst_bound (Ctrl.cu_alloc s)
-    + Reducer.cycle_bound (Ctrl.cu_red s)
-    + Processor.cycle_bound (Ctrl.cu_proc s)
+    + Reducer.init_cycle_bound
+    + Processor.init_cycle_bound
     + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0))
     + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0)).
   Definition rep_inv (s : t) (N : Net ctx.A) : Prop :=
@@ -362,10 +362,13 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
   Parameter wiring_alloc : forall (s : t) (k : nat),
     Ctrl.cu_alloc (cu_sig s k) = alloc_sig s k.
   Parameter wiring_load : forall (s : t) (k : nat),
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlPrepare) ->
     Ctrl.cu_load (cu_sig s k) = load_sig s k.
   Parameter wiring_red : forall (s : t) (k : nat),
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlReduce) ->
     Ctrl.cu_red (cu_sig s k) = red_sig s k.
   Parameter wiring_proc : forall (s : t) (k : nat),
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlApply) ->
     Ctrl.cu_proc (cu_sig s k) = proc_sig s k.
 
   (**************************************************************************)
@@ -433,7 +436,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       if Ctrl.ctl_get_done (Ctrl.cu_drive st)
       then Ctrl.mkCuState CtlPrepare Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.seed_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Parameter step_alloc_eval : forall (st : t),
@@ -442,7 +445,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       if Ctrl.ctl_alloc_done (Ctrl.cu_drive st)
       then Ctrl.mkCuState CtlReduce Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.seed_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Parameter step_free1_eval : forall (st : t),
@@ -744,11 +747,11 @@ End CoreSig.
   Definition global_cycle_bound (s : t) : nat :=
      20
      + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
-     + Loader.cycle_bound (Ctrl.cu_load s)
+     + Loader.init_cycle_bound
      + Rhs.cycle_bound (Ctrl.cu_rhs s) None
      + alloc_worst_bound (Ctrl.cu_alloc s)
-     + Reducer.cycle_bound (Ctrl.cu_red s)
-     + Processor.cycle_bound (Ctrl.cu_proc s)
+     + Reducer.init_cycle_bound
+     + Processor.init_cycle_bound
      + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0))
      + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0)).
 
@@ -946,37 +949,79 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       simpl; reflexivity.
   Qed.
 
-  Lemma cu_step_load (st : t) :
+  Lemma cu_step_load_stay (st : t) :
+    Ctrl.ctl_get_done (Ctrl.cu_drive st) = false ->
     Ctrl.cu_load (step st) = Ctrl.cu_load (Ctrl.cu_drive st).
   Proof.
-    unfold step, Ctrl.cu_step.
+    intro Hdone.
+    unfold step, Ctrl.cu_step. cbv zeta.
     destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
+      destruct (Ctrl.ctl_get_done (Ctrl.cu_drive st)) eqn:Hd;
+      try discriminate Hdone;
       repeat (match goal with
              | |- context [if ?c then _ else _] => destruct c
              end);
       simpl; reflexivity.
   Qed.
 
-  Lemma cu_step_red (st : t) :
+  Lemma cu_step_load_seed (st : t) :
+    Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlGet ->
+    Ctrl.ctl_get_done (Ctrl.cu_drive st) = true ->
+    Ctrl.cu_load (step st) = Ctrl.seed_load (Ctrl.cu_drive st).
+  Proof.
+    intros Hph Hdone.
+    unfold step. unfold Ctrl.cu_step. cbv zeta.
+    rewrite Hph. rewrite Hdone. cbn. reflexivity.
+  Qed.
+
+  Lemma cu_step_red_stay (st : t) :
+    Ctrl.ctl_alloc_done (Ctrl.cu_drive st) = false ->
     Ctrl.cu_red (step st) = Ctrl.cu_red (Ctrl.cu_drive st).
   Proof.
-    unfold step, Ctrl.cu_step.
+    intro Hdone.
+    unfold step, Ctrl.cu_step. cbv zeta.
     destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
+      destruct (Ctrl.ctl_alloc_done (Ctrl.cu_drive st)) eqn:Hd;
+      try discriminate Hdone;
       repeat (match goal with
              | |- context [if ?c then _ else _] => destruct c
              end);
       simpl; reflexivity.
   Qed.
 
-  Lemma cu_step_proc (st : t) :
+  Lemma cu_step_red_seed (st : t) :
+    Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlAlloc ->
+    Ctrl.ctl_alloc_done (Ctrl.cu_drive st) = true ->
+    Ctrl.cu_red (step st) = Ctrl.seed_red (Ctrl.cu_drive st).
+  Proof.
+    intros Hph Hdone.
+    unfold step. unfold Ctrl.cu_step. cbv zeta.
+    rewrite Hph. rewrite Hdone. cbn. reflexivity.
+  Qed.
+
+  Lemma cu_step_proc_stay (st : t) :
+    Ctrl.ctl_reduce_done (Ctrl.cu_drive st) = false ->
     Ctrl.cu_proc (step st) = Ctrl.cu_proc (Ctrl.cu_drive st).
   Proof.
-    unfold step, Ctrl.cu_step.
+    intro Hdone.
+    unfold step, Ctrl.cu_step. cbv zeta.
     destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
+      destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive st)) eqn:Hd;
+      try discriminate Hdone;
       repeat (match goal with
              | |- context [if ?c then _ else _] => destruct c
              end);
       simpl; reflexivity.
+  Qed.
+
+  Lemma cu_step_proc_seed (st : t) :
+    Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlReduce ->
+    Ctrl.ctl_reduce_done (Ctrl.cu_drive st) = true ->
+    Ctrl.cu_proc (step st) = Ctrl.seed_proc (Ctrl.cu_drive st).
+  Proof.
+    intros Hph Hdone.
+    unfold step. unfold Ctrl.cu_step. cbv zeta.
+    rewrite Hph. rewrite Hdone. cbn. reflexivity.
   Qed.
 
   (**************************************************************************)
@@ -1139,21 +1184,29 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
 
   (** [wiring_generic]: the generic [reg_en] wiring law — the projection of
       the [iter] trace equals the [reg_en] register, given the per-step
-      projection law ([Hpf]) and the relational law ([Hrel]). *)
+      projection law ([Hpf], only needed for indices below [k]) and the
+      relational law ([Hrel]). The bounded [Hpf] form lets seeded parts
+      ([load] / [red] / [proc]) use the phase-stay premise: their per-step
+      carry holds on the trace prefix that stays in the part's own phase,
+      even though the seeding transition into that phase does not carry. *)
   Lemma wiring_generic (A : Type) (p : t -> A) (s : t)
       (en : nat -> bool) (cand : nat -> A)
-      (Hpf : forall st, p (step st) = p (Ctrl.cu_drive st))
       (Hrel : forall k, p (Ctrl.cu_drive (iter step k s)) =
                      if en k then cand k else p (iter step k s)) :
-    forall k, p (iter step k s) = Rtl.reg_en (p s) en cand k.
+    forall k, (forall j, j < k ->
+               p (step (iter step j s)) = p (Ctrl.cu_drive (iter step j s))) ->
+              p (iter step k s) = Rtl.reg_en (p s) en cand k.
   Proof.
     intros k. induction k as [|k IH].
-    - symmetry. apply Rtl.reg_en_0.
-    - rewrite Rtl.reg_en_spec.
-      rewrite <- IH.
+    - intros _. symmetry. apply Rtl.reg_en_0.
+    - intros Hpf.
+      assert (Hk : p (iter step k s) = Rtl.reg_en (p s) en cand k).
+      { apply IH. intros j Hj. apply Hpf. lia. }
+      rewrite Rtl.reg_en_spec.
+      rewrite <- Hk.
       rewrite (Util.iter_S _ step k s).
       rewrite (Util.iter_comm _ step k s).
-      rewrite (Hpf (iter step k s)).
+      rewrite (Hpf k (Nat.lt_succ_diag_r k)).
       exact (Hrel k).
   Qed.
 
@@ -1167,8 +1220,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
     unfold cu_sig, stor_sig.
     change (Ctrl.cu_stor (iter step k s) =
             Rtl.reg_en (Ctrl.cu_stor s) (en_stor s) (stor_cand s) k).
-    apply (wiring_generic _ (fun st => Ctrl.cu_stor st) s (en_stor s) (stor_cand s));
-      [intros; apply cu_step_stor | intros; apply hrel_stor].
+    apply (wiring_generic _ (fun st => Ctrl.cu_stor st) s (en_stor s) (stor_cand s)
+               (fun k0 => hrel_stor s k0) k).
+    intros j _. apply cu_step_stor.
   Qed.
 
   Lemma wiring_alloc : forall (s : t) (k : nat),
@@ -1178,41 +1232,66 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
     unfold cu_sig, alloc_sig.
     change (Ctrl.cu_alloc (iter step k s) =
             Rtl.reg_en (Ctrl.cu_alloc s) (en_alloc s) (alloc_cand s) k).
-    apply (wiring_generic _ (fun st => Ctrl.cu_alloc st) s (en_alloc s) (alloc_cand s));
-      [intros; apply cu_step_alloc | intros; apply hrel_alloc].
+    apply (wiring_generic _ (fun st => Ctrl.cu_alloc st) s (en_alloc s) (alloc_cand s)
+               (fun k0 => hrel_alloc s k0) k).
+    intros j _. apply cu_step_alloc.
   Qed.
 
   Lemma wiring_load : forall (s : t) (k : nat),
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlPrepare) ->
     Ctrl.cu_load (cu_sig s k) = load_sig s k.
   Proof.
-    intros s k.
+    intros s k Hstay.
     unfold cu_sig, load_sig.
     change (Ctrl.cu_load (iter step k s) =
             Rtl.reg_en (Ctrl.cu_load s) (en_load s) (load_cand s) k).
-    apply (wiring_generic _ (fun st => Ctrl.cu_load st) s (en_load s) (load_cand s));
-      [intros; apply cu_step_load | intros; apply hrel_load].
+    apply (wiring_generic _ (fun st => Ctrl.cu_load st) s (en_load s) (load_cand s)
+               (fun k0 => hrel_load s k0) k).
+    intros j Hj.
+    set (st := iter step j s).
+    assert (Hctl : Ctrl.cu_ctl st = CtlPrepare) by (apply Hstay; lia).
+    unfold step, Ctrl.cu_step. cbv zeta.
+    rewrite (cu_drive_ctl st). rewrite Hctl.
+    destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive st));
+      simpl; reflexivity.
   Qed.
 
   Lemma wiring_red : forall (s : t) (k : nat),
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlReduce) ->
     Ctrl.cu_red (cu_sig s k) = red_sig s k.
   Proof.
-    intros s k.
+    intros s k Hstay.
     unfold cu_sig, red_sig.
     change (Ctrl.cu_red (iter step k s) =
             Rtl.reg_en (Ctrl.cu_red s) (en_red s) (red_cand s) k).
-    apply (wiring_generic _ (fun st => Ctrl.cu_red st) s (en_red s) (red_cand s));
-      [intros; apply cu_step_red | intros; apply hrel_red].
+    apply (wiring_generic _ (fun st => Ctrl.cu_red st) s (en_red s) (red_cand s)
+               (fun k0 => hrel_red s k0) k).
+    intros j Hj.
+    set (st := iter step j s).
+    assert (Hctl : Ctrl.cu_ctl st = CtlReduce) by (apply Hstay; lia).
+    unfold step, Ctrl.cu_step. cbv zeta.
+    rewrite (cu_drive_ctl st). rewrite Hctl.
+    destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive st));
+      simpl; reflexivity.
   Qed.
 
   Lemma wiring_proc : forall (s : t) (k : nat),
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlApply) ->
     Ctrl.cu_proc (cu_sig s k) = proc_sig s k.
   Proof.
-    intros s k.
+    intros s k Hstay.
     unfold cu_sig, proc_sig.
     change (Ctrl.cu_proc (iter step k s) =
             Rtl.reg_en (Ctrl.cu_proc s) (en_proc s) (proc_cand s) k).
-    apply (wiring_generic _ (fun st => Ctrl.cu_proc st) s (en_proc s) (proc_cand s));
-      [intros; apply cu_step_proc | intros; apply hrel_proc].
+    apply (wiring_generic _ (fun st => Ctrl.cu_proc st) s (en_proc s) (proc_cand s)
+               (fun k0 => hrel_proc s k0) k).
+    intros j Hj.
+    set (st := iter step j s).
+    assert (Hctl : Ctrl.cu_ctl st = CtlApply) by (apply Hstay; lia).
+    unfold step, Ctrl.cu_step. cbv zeta.
+    rewrite (cu_drive_ctl st). rewrite Hctl.
+    destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive st));
+      simpl; reflexivity.
   Qed.
 
   (**************************************************************************)
@@ -1314,7 +1393,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       if Ctrl.ctl_get_done (Ctrl.cu_drive st)
       then Ctrl.mkCuState CtlPrepare Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.seed_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
@@ -1339,7 +1418,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       if Ctrl.ctl_alloc_done (Ctrl.cu_drive st)
       then Ctrl.mkCuState CtlReduce Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.seed_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
@@ -1982,7 +2061,15 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       rewrite Hdrive.
       rewrite (Util.iter_comm _ Loader.step n' (Ctrl.cu_load s)).
       f_equal.
-      rewrite (wiring_load s n').
+      assert (Hstay : forall j, j <= n' ->
+                      Ctrl.cu_ctl (iter step j s) = CtlPrepare).
+      { intros j Hj.
+        assert (Henj : en_load s j = true) by (apply Hen; lia).
+        unfold en_load, cu_sig, Ltl.trace_of_step in Henj.
+        destruct (Ctrl.cu_ctl (iter step j s)) eqn:E;
+          destruct (Ctrl.cu_proto (iter step j s)) eqn:P;
+          simpl in Henj; try discriminate Henj; reflexivity. }
+      rewrite (wiring_load s n' Hstay).
       apply IH. intros j Hj. apply Hen. lia.
   Qed.
 
@@ -2003,7 +2090,15 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       rewrite Hdrive.
       rewrite (Util.iter_comm _ Reducer.step n' (Ctrl.cu_red s)).
       f_equal.
-      rewrite (wiring_red s n').
+      assert (Hstay : forall j, j <= n' ->
+                      Ctrl.cu_ctl (iter step j s) = CtlReduce).
+      { intros j Hj.
+        assert (Henj : en_red s j = true) by (apply Hen; lia).
+        unfold en_red, cu_sig, Ltl.trace_of_step in Henj.
+        destruct (Ctrl.cu_ctl (iter step j s)) eqn:E;
+          destruct (Ctrl.cu_proto (iter step j s)) eqn:P;
+          simpl in Henj; try discriminate Henj; reflexivity. }
+      rewrite (wiring_red s n' Hstay).
       apply IH. intros j Hj. apply Hen. lia.
   Qed.
 
@@ -2024,7 +2119,15 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       rewrite Hdrive.
       rewrite (Util.iter_comm _ Processor.step n' (Ctrl.cu_proc s)).
       f_equal.
-      rewrite (wiring_proc s n').
+      assert (Hstay : forall j, j <= n' ->
+                      Ctrl.cu_ctl (iter step j s) = CtlApply).
+      { intros j Hj.
+        assert (Henj : en_proc s j = true) by (apply Hen; lia).
+        unfold en_proc, cu_sig, Ltl.trace_of_step in Henj.
+        destruct (Ctrl.cu_ctl (iter step j s)) eqn:E;
+          destruct (Ctrl.cu_proto (iter step j s)) eqn:P;
+          simpl in Henj; try discriminate Henj; reflexivity. }
+      rewrite (wiring_proc s n' Hstay).
       apply IH. intros j Hj. apply Hen. lia.
   Qed.
 
