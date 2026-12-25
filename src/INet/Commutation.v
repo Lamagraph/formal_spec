@@ -20210,6 +20210,184 @@ Section Commutation.
         apply filter_In in Hx as [Hx _]. apply filter_In in Hy as [Hy _].
         exact (crw2_inj_on_wl1 x y Hx Hy Heq).
       + apply NoDup_filter. unfold wl1. apply NoDup_remove_dup_links.
+  (* #94 S3 Step 1: [comb_next] is injective. *)
+  Local Lemma comb_next_Some_char (x z : port_ref) :
+    comb_next x = Some z ->
+    exists e, far_endpoint A N x = Some e /\
+      ((is_wire_bound_pos A Ar a b r1 e = true /\ wire_partner_of A Ar a b r1 e = Some z) \/
+       (is_wire_bound_pos A Ar a b r1 e = false /\
+        is_wire_bound_pos A Ar c d r2 e = true /\ wire_partner_of A Ar c d r2 e = Some z)).
+  Proof.
+    intros H. unfold comb_next in H.
+    destruct (far_endpoint A N x) as [e|] eqn:Hfe; [|discriminate].
+    destruct (is_wire_bound_pos A Ar a b r1 e) eqn:Hb1.
+    - destruct (wire_partner_of A Ar a b r1 e) as [z'|] eqn:Hwp; [|discriminate].
+      injection H as Hz. subst z.
+      exists e. split; [reflexivity|]. left. split; assumption.
+    - destruct (is_wire_bound_pos A Ar c d r2 e) eqn:Hb2; [|discriminate].
+      destruct (wire_partner_of A Ar c d r2 e) as [z'|] eqn:Hwp; [|discriminate].
+      injection H as Hz. subst z.
+      exists e. split; [reflexivity|]. right. repeat split; assumption.
+  Qed.
+
+  Local Lemma comb_walk_cons_of_S (n : nat) (x : port_ref) :
+    exists rest, comb_walk (S n) x = x :: rest.
+  Proof.
+    rewrite (comb_walk_step n x). destruct (comb_next x) as [e'|] eqn:Hnext.
+    - exists (comb_walk n e'). reflexivity.
+    - exists nil. reflexivity.
+  Qed.
+
+  Local Lemma list_last_decomp (K : list port_ref) :
+    K <> nil -> exists K0 prev, K = K0 ++ prev :: nil.
+  Proof.
+    induction K as [|k0 K0 IH].
+    - intro Hnil. exfalso. apply Hnil. reflexivity.
+    - intro Hnon. destruct K0 as [|k1 K1].
+      + exists nil. exists k0. simpl. reflexivity.
+      + assert (HK1 : k1 :: K1 <> nil). { discriminate. }
+        destruct (IH HK1) as [K0' [prev Hdecomp]].
+        exists (k0 :: K0'). exists prev. simpl. rewrite Hdecomp. reflexivity.
+  Qed.
+
+  Local Lemma comb_walk_succ_walk (B : nat) (p : port_ref) :
+    forall (pre : list port_ref) (q r : port_ref) (rest : list port_ref),
+      comb_walk B p = pre ++ q :: r :: rest -> comb_next q = Some r.
+  Proof.
+    intros pre q r rest H.
+    pose proof (comb_walk_suffix B p q pre (r :: rest) H) as Hq.
+    destruct (B - length pre) as [|n'] eqn:Hlen.
+    - simpl in Hq. discriminate Hq.
+    - rewrite (comb_walk_step n' q) in Hq.
+      destruct (comb_next q) as [e'|] eqn:Hnext.
+      + injection Hq as Htail. destruct n' as [|n''].
+        * simpl in Htail. discriminate Htail.
+        * rewrite (comb_walk_step n'' e') in Htail.
+          destruct (comb_next e') as [e2|] eqn:Hnext2.
+          -- injection Htail as Hr _. rewrite Hr. reflexivity.
+          -- injection Htail as Hr Hrest. destruct rest as [|p0 rest'].
+             ++ rewrite Hr. reflexivity.
+             ++ discriminate Hrest.
+      + discriminate Hq.
+  Qed.
+
+  Local Lemma comb_next_inj (x y z : port_ref) :
+    comb_next x = Some z -> comb_next y = Some z -> x = y.
+  Proof.
+    intros Hx Hy.
+    destruct (comb_next_Some_char x z Hx) as [ex [Hfx [[Hb1 Hwp1]|[Hb1f [Hb2 Hwp1]]]]];
+    destruct (comb_next_Some_char y z Hy) as [ey [Hfy [[Hb1y Hwp1y]|[Hb1fy [Hb2y Hwp1y]]]]].
+    - assert (Hexy : ex = ey). { exact (wire_partner_inj A Ar a b r1 (proj1 Hap_ab) Hc1 z ex ey Hwp1 Hwp1y). }
+      rewrite Hexy in Hfx. exact (far_endpoint_same_far_eq A Ar N Hwf x y ey Hfx Hfy).
+    - exfalso. assert (Hz1 : is_wire_bound_pos A Ar a b r1 z = true). { exact (wire_partner_preserves_wire_bound A Ar a b r1 (proj1 Hap_ab) Hc1 ex z Hb1 Hwp1). }
+      assert (Hz2 : is_wire_bound_pos A Ar c d r2 z = true). { exact (wire_partner_preserves_wire_bound A Ar c d r2 (proj1 Hap_cd) Hc2 ey z Hb2y Hwp1y). }
+      pose proof (r1wb_not_r2wb z Hz1) as Hfalse. rewrite Hfalse in Hz2. discriminate Hz2.
+    - exfalso. assert (Hz2 : is_wire_bound_pos A Ar c d r2 z = true). { exact (wire_partner_preserves_wire_bound A Ar c d r2 (proj1 Hap_cd) Hc2 ex z Hb2 Hwp1). }
+      assert (Hz1 : is_wire_bound_pos A Ar a b r1 z = true). { exact (wire_partner_preserves_wire_bound A Ar a b r1 (proj1 Hap_ab) Hc1 ey z Hb1y Hwp1y). }
+      pose proof (r1wb_not_r2wb z Hz1) as Hfalse. rewrite Hfalse in Hz2. discriminate Hz2.
+    - assert (Hexy : ex = ey). { exact (wire_partner_inj A Ar c d r2 (proj1 Hap_cd) Hc2 z ex ey Hwp1 Hwp1y). }
+      rewrite Hexy in Hfx. exact (far_endpoint_same_far_eq A Ar N Hwf x y ey Hfx Hfy).
+  Qed.
+
+  Local Lemma comb_walk_suffix_compat :
+    forall (B B' : nat) (p q bl : port_ref) (pre pre' : list port_ref),
+      comb_walk B p = pre ++ bl :: nil ->
+      comb_walk B' q = pre' ++ bl :: nil ->
+      comb_next bl = None ->
+      (exists K, comb_walk B' q = K ++ comb_walk B p) \/
+      (exists K, comb_walk B p = K ++ comb_walk B' q).
+  Proof.
+    intros B. induction B as [|B0 IH].
+    - intros B' p q bl pre pre' Hp Hq Hbl. simpl in Hp. exfalso.
+      apply (app_cons_ne_nil pre nil bl). symmetry. exact Hp.
+    - intros B' p q bl pre pre' Hp Hq Hbl.
+      destruct B' as [|B0'].
+      + simpl in Hq. exfalso. apply (app_cons_ne_nil pre' nil bl). symmetry. exact Hq.
+      + destruct (comb_next p) as [p'|] eqn:Hnp.
+        * destruct (comb_next q) as [q'|] eqn:Hnq.
+          -- rewrite (comb_walk_step_Some B0 p p' Hnp) in Hp.
+             rewrite (comb_walk_step_Some B0' q q' Hnq) in Hq.
+             destruct pre as [|x pre0]; destruct pre' as [|y pre0'].
+             ++ injection Hp as Hpb _. rewrite Hpb in Hnp. rewrite Hbl in Hnp. discriminate Hnp.
+             ++ injection Hp as Hpb _. rewrite Hpb in Hnp. rewrite Hbl in Hnp. discriminate Hnp.
+             ++ injection Hq as Hqb _. rewrite Hqb in Hnq. rewrite Hbl in Hnq. discriminate Hnq.
+             ++ injection Hp as Hxp Hptail. subst x. injection Hq as Hyq Hqtail. subst y.
+                pose proof (IH B0' p' q' bl pre0 pre0' Hptail Hqtail Hbl) as IHres.
+                destruct IHres as [[K HK]|[K HK]].
+                destruct K as [|k0 K0].
+                ** destruct B0 as [|B00].
+                   --- simpl in Hptail. exfalso. apply (app_cons_ne_nil pre0 nil bl). symmetry. exact Hptail.
+                   --- destruct B0' as [|B00'].
+                       ++++ simpl in Hqtail. exfalso. apply (app_cons_ne_nil pre0' nil bl). symmetry. exact Hqtail.
+                       ++++ destruct (comb_walk_cons_of_S B00 p') as [restp Hrestp].
+                            destruct (comb_walk_cons_of_S B00' q') as [restq Hrestq].
+                            assert (Hqpp : q' = p').
+                            { rewrite Hrestq in HK. rewrite Hrestp in HK. simpl in HK. injection HK as Heq _. exact Heq. }
+                            assert (Hpq : p = q).
+                            { apply (comb_next_inj p q p'). exact Hnp. rewrite <- Hqpp. exact Hnq. }
+                            left. exists nil. rewrite app_nil_l.
+                            rewrite (comb_walk_step_Some (S B00') q q' Hnq).
+                            rewrite (comb_walk_step_Some (S B00) p p' Hnp).
+                            rewrite Hpq. rewrite HK. rewrite app_nil_l. reflexivity.
+                ** assert (HKnon : k0 :: K0 <> nil). { discriminate. }
+                   destruct (list_last_decomp (k0 :: K0) HKnon) as [Kpre [prev Hkdecomp]].
+                   rewrite Hkdecomp in HK.
+                   destruct B0 as [|B00].
+                   --- simpl in Hptail. exfalso. apply (app_cons_ne_nil pre0 nil bl). symmetry. exact Hptail.
+                   --- destruct (comb_walk_cons_of_S B00 p') as [restp Hrestp].
+                       assert (HKform : comb_walk B0' q' = Kpre ++ prev :: p' :: restp).
+                       { rewrite HK. rewrite <- app_assoc. cbn [app]. rewrite Hrestp. reflexivity. }
+                       assert (Hqform : comb_walk (S B0') q = (q :: Kpre) ++ prev :: p' :: restp).
+                       { rewrite (comb_walk_step_Some B0' q q' Hnq). rewrite HKform. cbn [app]. reflexivity. }
+                       assert (Hprev : comb_next prev = Some p').
+                       { exact (comb_walk_succ_walk (S B0') q (q :: Kpre) prev p' restp Hqform). }
+                       assert (Hprevp : prev = p).
+                       { exact (comb_next_inj prev p p' Hprev Hnp). }
+                       left. exists (q :: Kpre).
+                       rewrite (comb_walk_step_Some B0' q q' Hnq). rewrite HKform. rewrite Hprevp.
+                       rewrite (comb_walk_step_Some (S B00) p p' Hnp). rewrite Hrestp. reflexivity.
+                ** destruct K as [|k0 K0].
+                --- destruct B0' as [|B00'].
+                    ++++ simpl in Hqtail. exfalso. apply (app_cons_ne_nil pre0' nil bl). symmetry. exact Hqtail.
+                    ++++ destruct B0 as [|B00].
+                         ***** simpl in Hptail. exfalso. apply (app_cons_ne_nil pre0 nil bl). symmetry. exact Hptail.
+                         ***** destruct (comb_walk_cons_of_S B00' q') as [restq Hrestq].
+                               destruct (comb_walk_cons_of_S B00 p') as [restp Hrestp].
+                               assert (Hpqp : p' = q').
+                               { rewrite Hrestp in HK. rewrite Hrestq in HK. simpl in HK. injection HK as Heq _. exact Heq. }
+                               assert (Hpq : p = q).
+                               { apply (comb_next_inj p q q'). rewrite <- Hpqp. exact Hnp. exact Hnq. }
+                               right. exists nil. rewrite app_nil_l.
+                               rewrite (comb_walk_step_Some (S B00) p p' Hnp).
+                               rewrite (comb_walk_step_Some (S B00') q q' Hnq).
+                               rewrite Hpq. rewrite HK. rewrite app_nil_l. reflexivity.
+                --- assert (HKnon : k0 :: K0 <> nil). { discriminate. }
+                    destruct (list_last_decomp (k0 :: K0) HKnon) as [Kpre [prev Hkdecomp]].
+                    rewrite Hkdecomp in HK.
+                    destruct B0' as [|B00'].
+                    ++++ simpl in Hqtail. exfalso. apply (app_cons_ne_nil pre0' nil bl). symmetry. exact Hqtail.
+                    ++++ destruct (comb_walk_cons_of_S B00' q') as [restq Hrestq].
+                         assert (HKform : comb_walk B0 p' = Kpre ++ prev :: q' :: restq).
+                         { rewrite HK. rewrite <- app_assoc. cbn [app]. rewrite Hrestq. reflexivity. }
+                         assert (Hpform : comb_walk (S B0) p = (p :: Kpre) ++ prev :: q' :: restq).
+                         { rewrite (comb_walk_step_Some B0 p p' Hnp). rewrite HKform. cbn [app]. reflexivity. }
+                         assert (Hprev : comb_next prev = Some q').
+                         { exact (comb_walk_succ_walk (S B0) p (p :: Kpre) prev q' restq Hpform). }
+                         assert (Hprevq : prev = q).
+                         { exact (comb_next_inj prev q q' Hprev Hnq). }
+                         right. exists (p :: Kpre).
+                         rewrite (comb_walk_step_Some B0 p p' Hnp). rewrite HKform. rewrite Hprevq.
+                         rewrite (comb_walk_step_Some (S B00') q q' Hnq). rewrite Hrestq. reflexivity.
+          -- rewrite (comb_walk_step_None B0' q Hnq) in Hq.
+             destruct pre' as [|y pre0'].
+             ++ cbn [app] in Hq. injection Hq as Hqb.
+                right. exists pre. rewrite (comb_walk_step_None B0' q Hnq). rewrite Hp. rewrite Hqb. reflexivity.
+             ++ cbn [app] in Hq. injection Hq as Hqy Htail. exfalso. apply (app_cons_ne_nil pre0' nil bl). symmetry. exact Htail.
+        * rewrite (comb_walk_step_None B0 p Hnp) in Hp.
+          destruct pre as [|x pre0].
+          -- cbn [app] in Hp. injection Hp as Hpb.
+             left. exists pre'. rewrite (comb_walk_step_None B0 p Hnp). rewrite Hq. rewrite Hpb. reflexivity.
+          -- cbn [app] in Hp. injection Hp as Hxp Htail. exfalso. apply (app_cons_ne_nil pre0 nil bl). symmetry. exact Htail.
   Qed.
 
   (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
