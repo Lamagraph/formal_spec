@@ -293,6 +293,19 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
       NoDup (map fst (rr_nodes res)) /\
       forall p, In p (rr_nodes res) -> ba <= fst p /\ fst p < ba + length (rr_nodes res).
 
+  (** **Law 2b — result_nodes_at (65-S1b).** The pointwise form of
+      [result_nodes]: every RHS agent [(x, la)] is placed at the
+      [ba]-based address [ba + x] in [rr_nodes], with a prepared agent
+      of the same label. This is the address scheme [splice_at] uses
+      for its new agents, so [apply] writes decode exactly at the
+      [splice_at] agent addresses (consumer: 65-S1b [apply_entry]). *)
+  Parameter result_nodes_at : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat)
+        (res : ReductionResult ctx.A ctx.P) (r : Rule ctx.A),
+    sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+    reduce pa1 pa2 ba = Some res ->
+      forall (x : nat) (la : ctx.A), In (x, la) (nt_agents (ru_rhs r)) ->
+        exists pa, In (ba + x, pa) (rr_nodes res) /\ pa_label pa = la.
+
   (** **Law 3 — rewire_old.** If [reduce pa1 pa2 ba] succeeds with [res], then
       the **old→new** pairs' old endpoints are exactly the connected boundary
       ports of the two prepared agents, in boundary order. (The old→new pairs

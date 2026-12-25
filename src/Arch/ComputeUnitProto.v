@@ -3818,6 +3818,25 @@ Module MakeController (clk : ClockCfg)
     destruct (PG.pstep gst (cu_stor st)) as [gst' resp_in]; reflexivity.
   Qed.
 
+  (** [cu_drive_cu_proc_carry]: in every phase except [CtlApply], [cu_drive]
+      carries [cu_proc] unchanged (only [CtlApply] steps the processor), so
+      the writer state is carried too. *)
+  Lemma cu_drive_cu_proc_carry (st : cu_state) :
+    cu_ctl st <> CtlApply ->
+    Processor.wr_state (cu_proc (cu_drive st)) =
+    Processor.wr_state (cu_proc st).
+  Proof.
+    intros Hne. unfold cu_drive.
+    destruct (cu_ctl st) eqn:Hctl.
+    all: destruct (cu_proto st) as [| gst | ast | frst | sst]; try reflexivity.
+    all: cbn [cu_proc].
+    all: try (destruct (PG.pstep gst (cu_stor st)); reflexivity).
+    all: try (destruct (PA.pstep ast (cu_alloc st)); reflexivity).
+    all: try (destruct (PF.pstep frst (cu_alloc st)); reflexivity).
+    all: try (destruct (PS.pstep sst (cu_stor st)); reflexivity).
+    exfalso. apply Hne. reflexivity.
+  Qed.
+
   (** [seed_red st] seeds the reducer from the driven loader / alloc
       protocol: when the loader produced a [PPair] and the alloc protocol
       finished with first base [ba], the reducer is (re-)initialized on
