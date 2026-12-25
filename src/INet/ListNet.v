@@ -620,6 +620,9 @@ Module ListNet (P : NetParam) : NetSig.
     exact (net_iso_pres_active_pair P.A Ar N1 N2 Hiso a b H).
   Qed.
 
+  (* Fires is preserved across an isomorphism: the source must be
+     well-formed, since label preservation ([net_iso_label]) needs it.
+     Lifted from [LamaGraph.INet.NetIso.net_iso_label]. *)
   Lemma net_iso_pres_fires :
     forall (N1 N2 : Net) (a b : id) (r : Rule)
       (Hiso : net_iso N1 N2) (Hwf : well_formed N1),
@@ -640,6 +643,9 @@ Module ListNet (P : NetParam) : NetSig.
       exact Hlb.
   Qed.
 
+  (* Splicing commutes with a source isomorphism: the source must be
+     well-formed, as required by [raw_splice_iso_compat]. Lifted from
+     [LamaGraph.INet.Rewrite.raw_splice_iso_compat]. *)
   Lemma splice_iso_compat :
     forall (N1 N2 : Net) (a b : id) (r : Rule)
       (Hiso : net_iso N1 N2)
