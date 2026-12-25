@@ -28,6 +28,7 @@ Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.Sorting.Permutation.
 Require Import Stdlib.Logic.FunctionalExtensionality.
+Require Import Stdlib.Logic.Classical.
 Require Import Stdlib.micromega.Lia.
 Require Import LamaGraph.LambdaCalculus.Huet.Terms.
 Require Import LamaGraph.LambdaCalculus.Huet.Reduction.
@@ -43,6 +44,7 @@ Require Import LamaGraph.INet.SpliceLookup.
 Require Import LamaGraph.INet.Rewire.
 Require Import LamaGraph.INet.WireResolve.
 Require Import LamaGraph.INet.WireResolveProps.
+Require Import LamaGraph.INet.RewireValid.
 Require Import LamaGraph.INet.Boundary.
 Require Import LamaGraph.INet.Freshen.
 
@@ -2141,4 +2143,467 @@ Proof.
                 { injection Hfresh_eq as Hfy _. symmetry. exact Hfy. }
                 pose proof (fresh_id_gt_max lam_agent N (fst pr0)) as Hgt. lia. }
         { simpl in Hwl. destruct Hwl. }
+Qed.
+
+(** A fresh hand-off target produced by [resolve_wire_endpoint_ho] comes from
+    a link of [N] ending at a boundary port whose connection hands off to
+    that target. *)
+Lemma resolve_ho_fresh_link (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat)
+    (r : Rule A) (Hwf : well_formed A Ar N) :
+  forall n b e, resolve_wire_endpoint_ho A Ar N a1 a2 r n b = Some e ->
+    is_fresh_handoff_target A Ar N r e ->
+    exists j f li pr, bound_pos_of (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 f = Some j
+                   /\ exists c, conn_of_bound A (ru_conn r) j = Some c /\ In c (ru_conn r)
+                              /\ handoff_port A c = Some pr /\ e = freshen_pr A N pr
+                   /\ In li (nt_links N) /\ link_end li f.
+Proof.
+  induction n as [|n' IH]; intros b e Hres Hfresh.
+  - inversion Hres.
+  - simpl in Hres.
+    destruct (far_endpoint A N b) as [f | ] eqn:Hfe; [|inversion Hres].
+    destruct (is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 f) eqn:Hib.
+    + destruct (wire_partner_of A Ar a1 a2 r f) as [fp | ] eqn:Hwp.
+      * exact (IH fp e Hres Hfresh).
+      * destruct (bound_pos_of (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 f) as [i | ] eqn:Hbp.
+        -- destruct (conn_of_bound A (ru_conn r) i) as [c | ] eqn:Hcb; [|inversion Hres].
+           destruct (handoff_port A c) as [pr | ] eqn:Hhp; [|inversion Hres].
+           change (Some (freshen_pr A N pr) = Some e) in Hres.
+           injection Hres as He. subst e.
+           destruct (far_endpoint_in_Some A (nt_links N) b f Hfe) as [li [Hli [Hli_b Hli_f]]].
+           exists i, f, li, pr. split; [exact Hbp | ].
+           exists c. split; [exact Hcb | split].
+           { exact (proj1 (find_some (fun c0 : connection A => conn_contains_bound A c0 i) (ru_conn r) Hcb)). }
+           { split; [exact Hhp | split; [reflexivity | split; [exact Hli | exact Hli_f]]]. }
+        -- inversion Hres.
+    + change (Some f = Some e) in Hres. injection Hres as He. subst e.
+      exfalso.
+      destruct Hfresh as [pr [[c0 [Hc0 Hhp0]] Hfresh_eq]].
+      unfold freshen_pr in Hfresh_eq. simpl in Hfresh_eq.
+      destruct f as [u v]. simpl in Hfresh_eq. injection Hfresh_eq as Hfy _.
+      destruct (far_endpoint_in_Some A (nt_links N) b (u, v) Hfe) as [li [Hli [Hli_b Hli_f]]].
+      assert (Hag : has_agent A N u).
+      { destruct li as [[x p] [y q]]. simpl in Hli_f.
+        destruct (wf_link_agents A Ar N Hwf x y p q Hli) as [Hx Hy].
+        destruct Hli_f as [Heq | Heq]; injection Heq as He _; [subst x | subst y]; assumption. }
+      pose proof (fresh_id_gt_max A N (fst pr)) as Hgt.
+      pose proof (agent_id_le_max_agent_id A N u Hag) as Hle. lia.
+Qed.
+
+(** [freshen_pr] is injective in the port reference ([fresh_id] is
+    [max_agent_id + 1 + x]). *)
+Lemma freshen_pr_inj (N : Net lam_agent) (pr1 pr2 : port_ref)
+    (H : freshen_pr lam_agent N pr1 = freshen_pr lam_agent N pr2) : pr1 = pr2.
+Proof.
+  destruct pr1 as [u1 v1]. destruct pr2 as [u2 v2].
+  unfold freshen_pr, fresh_id in H. simpl in H.
+  injection H as H1 H2. f_equal; lia.
+Qed.
+
+(** A hand-off port determines its connection uniquely (the [agent_flat]
+    list of a [conn_valid] rule is duplicate-free). *)
+Lemma handoff_port_unique_conn (r : Rule lam_agent)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (Hrhs : well_formed lam_agent lam_arity (ru_rhs r))
+    (c1 c2 : connection lam_agent) (pr : port_ref)
+    (Hin1 : In c1 (ru_conn r)) (Hin2 : In c2 (ru_conn r))
+    (Hhp1 : handoff_port lam_agent c1 = Some pr)
+    (Hhp2 : handoff_port lam_agent c2 = Some pr) : c1 = c2.
+Proof.
+  apply NNPP. intro Hneq.
+  assert (Hnd : NoDup (agent_flat lam_agent (ru_conn r))).
+  { exact (conn_valid_agent_nodup lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r) Hconn Hrhs). }
+  rewrite (agent_flat_unfold lam_agent (ru_conn r)) in Hnd.
+  apply (flat_map_nodup_disjoint_segments (connection lam_agent) port_ref
+           (agent_ports_of lam_agent) (ru_conn r) c1 c2 pr Hnd Hin1 Hin2 Hneq).
+  - exact (handoff_port_Some_in_ports lam_agent c1 pr Hhp1).
+  - exact (handoff_port_Some_in_ports lam_agent c2 pr Hhp2).
+Qed.
+
+(** If rewiring an endpoint of an agent of [N] lands on a freshened port,
+    the endpoint was a boundary port whose connection is a hand-off to that
+    port. *)
+Lemma rewire_endpoint_fresh_inv (N : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (Ha1 : has_agent lam_agent N a1) (Ha2 : has_agent lam_agent N a2)
+    (e pr' : port_ref) (He : has_agent lam_agent N (fst e))
+    (H : rewire_endpoint lam_agent lam_arity N a1 a2 r e = freshen_pr lam_agent N pr') :
+  exists i c, bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e = Some i
+              /\ conn_of_bound lam_agent (ru_conn r) i = Some c
+              /\ In c (ru_conn r) /\ handoff_port lam_agent c = Some pr'.
+Proof.
+  assert (Hle1 : a1 <= max_agent_id lam_agent N).
+  { exact (agent_id_le_max_agent_id lam_agent N a1 Ha1). }
+  assert (Hle2 : a2 <= max_agent_id lam_agent N).
+  { exact (agent_id_le_max_agent_id lam_agent N a2 Ha2). }
+  destruct e as [x p]. simpl in He.
+  assert (Hle : x <= max_agent_id lam_agent N).
+  { exact (agent_id_le_max_agent_id lam_agent N x He). }
+  unfold rewire_endpoint in H.
+  destruct (Nat.eqb x a1) eqn:Hx1.
+  - apply (proj1 (Nat.eqb_eq x a1)) in Hx1. subst x.
+    destruct (Nat.leb 1 p && Nat.leb p (lam_arity (fst (ru_lhs r)))) eqn:Hrange.
+    + apply (proj1 (andb_true_iff _ _)) in Hrange.
+      destruct Hrange as [Hlo Hhi].
+      destruct (rewire_at_bound_cases lam_agent lam_arity N r (p - 1) (a1, p)) as [Hkeep | [pr0 Hfresh]].
+      * rewrite Hkeep in H. destruct pr' as [u v]. unfold freshen_pr in H. simpl in H.
+        injection H as H1 _. pose proof (fresh_id_gt_max lam_agent N u) as Hgt. lia.
+      * assert (Hpr : pr0 = pr').
+        { rewrite Hfresh in H. apply (freshen_pr_inj N pr0 pr'). exact H. }
+        subst pr0.
+        destruct (conn_of_bound lam_agent (ru_conn r) (p - 1)) as [c | ] eqn:Hc.
+        -- destruct (handoff_port lam_agent c) as [pr1 | ] eqn:Hhp.
+           ++ assert (Hpr : pr1 = pr').
+              { assert (Hr : rewire_at_bound lam_agent lam_arity N r (p - 1) (a1, p) = freshen_pr lam_agent N pr1).
+                { exact (rewire_at_bound_handoff lam_agent lam_arity N r (p - 1) (a1, p) c pr1 Hc Hhp). }
+                rewrite Hr in Hfresh. apply (freshen_pr_inj N pr1 pr'). exact Hfresh. }
+              subst pr1.
+              exists (p - 1), c.
+              split; [|split; [|split]].
+              +++ unfold bound_pos_of. rewrite Nat.eqb_refl.
+                  assert (Hr : (1 <=? p) && (p <=? lam_arity (fst (ru_lhs r))) = true).
+                  { apply andb_true_iff. split; assumption. }
+                  rewrite Hr. reflexivity.
+              +++ exact Hc.
+              +++ exact (proj1 (find_some (fun c0 : connection lam_agent => conn_contains_bound lam_agent c0 (p - 1)) (ru_conn r) Hc)).
+              +++ exact Hhp.
+           ++ unfold rewire_at_bound in Hfresh. rewrite Hc, Hhp in Hfresh. simpl in Hfresh.
+              destruct pr' as [u v]. unfold freshen_pr in Hfresh. simpl in Hfresh.
+              injection Hfresh as H1 _. pose proof (fresh_id_gt_max lam_agent N u) as Hgt. lia.
+        -- unfold rewire_at_bound in Hfresh. rewrite Hc in Hfresh. simpl in Hfresh.
+           destruct pr' as [u v]. unfold freshen_pr in Hfresh. simpl in Hfresh.
+           injection Hfresh as H1 _. pose proof (fresh_id_gt_max lam_agent N u) as Hgt. lia.
+    + destruct pr' as [u v]. unfold freshen_pr in H. simpl in H.
+      injection H as H1 _. pose proof (fresh_id_gt_max lam_agent N u) as Hgt. lia.
+  - destruct (Nat.eqb x a2) eqn:Hx2.
+    + apply (proj1 (Nat.eqb_eq x a2)) in Hx2. subst x.
+      destruct (Nat.leb 1 p && Nat.leb p (lam_arity (snd (ru_lhs r)))) eqn:Hrange.
+      * apply (proj1 (andb_true_iff _ _)) in Hrange.
+        destruct Hrange as [Hlo Hhi].
+        destruct (rewire_at_bound_cases lam_agent lam_arity N r (lam_arity (fst (ru_lhs r)) + (p - 1)) (a2, p)) as [Hkeep | [pr0 Hfresh]].
+        -- rewrite Hkeep in H. destruct pr' as [u v]. unfold freshen_pr in H. simpl in H.
+           injection H as H1 _. pose proof (fresh_id_gt_max lam_agent N u) as Hgt. lia.
+        -- assert (Hpr : pr0 = pr').
+           { rewrite Hfresh in H. apply (freshen_pr_inj N pr0 pr'). exact H. }
+           subst pr0.
+           destruct (conn_of_bound lam_agent (ru_conn r) (lam_arity (fst (ru_lhs r)) + (p - 1))) as [c | ] eqn:Hc.
+           ++ destruct (handoff_port lam_agent c) as [pr1 | ] eqn:Hhp.
+              ** assert (Hpr : pr1 = pr').
+                 { assert (Hr : rewire_at_bound lam_agent lam_arity N r (lam_arity (fst (ru_lhs r)) + (p - 1)) (a2, p) = freshen_pr lam_agent N pr1).
+                   { exact (rewire_at_bound_handoff lam_agent lam_arity N r (lam_arity (fst (ru_lhs r)) + (p - 1)) (a2, p) c pr1 Hc Hhp). }
+                   rewrite Hr in Hfresh. apply (freshen_pr_inj N pr1 pr'). exact Hfresh. }
+                 subst pr1.
+                 exists (lam_arity (fst (ru_lhs r)) + (p - 1)), c.
+                 split; [|split; [|split]].
+                 +++ unfold bound_pos_of. rewrite Hx1. rewrite Nat.eqb_refl.
+                     assert (Hr : (1 <=? p) && (p <=? lam_arity (snd (ru_lhs r))) = true).
+                     { apply andb_true_iff. split; assumption. }
+                     rewrite Hr. reflexivity.
+                 +++ exact Hc.
+                 +++ exact (proj1 (find_some (fun c0 : connection lam_agent => conn_contains_bound lam_agent c0 (lam_arity (fst (ru_lhs r)) + (p - 1))) (ru_conn r) Hc)).
+                 +++ exact Hhp.
+              ** unfold rewire_at_bound in Hfresh. rewrite Hc, Hhp in Hfresh. simpl in Hfresh.
+                 destruct pr' as [u v]. unfold freshen_pr in Hfresh. simpl in Hfresh.
+                 injection Hfresh as H1 _. pose proof (fresh_id_gt_max lam_agent N u) as Hgt. lia.
+           ++ unfold rewire_at_bound in Hfresh. rewrite Hc in Hfresh. simpl in Hfresh.
+              destruct pr' as [u v]. unfold freshen_pr in Hfresh. simpl in Hfresh.
+              injection Hfresh as H1 _. pose proof (fresh_id_gt_max lam_agent N u) as Hgt. lia.
+      * destruct pr' as [u v]. unfold freshen_pr in H. simpl in H.
+        injection H as H1 _. pose proof (fresh_id_gt_max lam_agent N u) as Hgt. lia.
+    + destruct pr' as [u v]. unfold freshen_pr in H. simpl in H.
+      injection H as H1 _. pose proof (fresh_id_gt_max lam_agent N u) as Hgt. lia.
+Qed.
+
+(** A freshened hand-off target stays free after a splice when the boundary
+    port of the corresponding hand-off connection is free in the source net:
+    no kept link, freshened RHS link, or materialized wire can end there, by
+    uniqueness of hand-off connections and of boundary positions. *)
+Lemma raw_splice_pres_free_handoff (N : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (Hwf : well_formed lam_agent lam_arity N)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (Hrhs : well_formed lam_agent lam_arity (ru_rhs r))
+    (Ha1 : has_agent lam_agent N a1) (Ha2 : has_agent lam_agent N a2)
+    (Hneq : a1 <> a2)
+    (pr f : port_ref) (i : nat) (c : connection lam_agent)
+    (Hfree_f : is_free lam_agent lam_arity N f)
+    (Hbp : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 f = Some i)
+    (Hcb : conn_of_bound lam_agent (ru_conn r) i = Some c)
+    (Hcin : In c (ru_conn r))
+    (Hhp : handoff_port lam_agent c = Some pr) :
+  is_free lam_agent lam_arity (raw_splice lam_agent lam_arity N a1 a2 r) (freshen_pr lam_agent N pr).
+Proof.
+  assert (Hin : In pr (interface lam_agent lam_arity (ru_rhs r))).
+  { apply (Permutation_in pr (conn_valid_agent lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r) Hconn)).
+    exact (handoff_port_in_agent_flat lam_agent (ru_conn r) c pr Hcin Hhp). }
+  destruct (interface_free lam_agent lam_arity (ru_rhs r) Hrhs pr Hin) as [la [Hla [Hrange Hpu_rhs]]].
+  change (agent_of pr) with (fst pr) in Hla.
+  change (port_of pr) with (snd pr) in Hrange.
+  destruct pr as [u v]. simpl in Hla, Hrange.
+  exists la. split; [|split].
+  - unfold agent_label in Hla.
+    exact (raw_splice_agent_label_fresh lam_agent lam_arity N a1 a2 r Hrhs u la
+             (agent_label_lookup_Some_In lam_agent u (nt_agents (ru_rhs r)) la Hla)).
+  - exact Hrange.
+  - intros [l [Hl Hend]].
+    unfold raw_splice, splice_links in Hl. simpl in Hl.
+    apply in_app_iff in Hl. destruct Hl as [Hl | Hl].
+    + apply in_map_iff in Hl.
+      destruct Hl as [l0 [Hl0 Hl0in]].
+      apply filter_In in Hl0in. destruct Hl0in as [Hl0in _].
+      rewrite <- Hl0 in Hend. unfold link_end, mk_link in Hend.
+      destruct (PortRefOrder.leb (rewire_endpoint lam_agent lam_arity N a1 a2 r (fst l0))
+                                 (rewire_endpoint lam_agent lam_arity N a1 a2 r (snd l0))); simpl in Hend.
+      * destruct Hend as [Hend | Hend].
+        -- assert (Hag : has_agent lam_agent N (fst (fst l0))).
+           { destruct l0 as [[x p] [y q]].
+             destruct (wf_link_agents lam_agent lam_arity N Hwf x y p q Hl0in) as [Hx _]. exact Hx. }
+           destruct (rewire_endpoint_fresh_inv N a1 a2 r Ha1 Ha2 (fst l0) (u, v) Hag Hend)
+             as [i' [c' [Hbp' [Hcb' [Hcin' Hhp']]]]].
+           assert (Hii : i = i').
+           { exact (handoff_ports_distinct_positions lam_agent lam_arity r Hconn Hrhs i i' c c' Hcb Hcb' Hcin Hcin' (u, v) (u, v) Hhp Hhp' eq_refl). }
+           assert (Hi_range : i < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+           { exact (bound_pos_of_Some_range _ _ _ _ f i Hbp). }
+           assert (Hi'_range : i' < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+           { exact (bound_pos_of_Some_range _ _ _ _ (fst l0) i' Hbp'). }
+           assert (Hfe : f = fst l0).
+           { rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq f i Hi_range Hbp).
+             rewrite Hii.
+             rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq (fst l0) i' Hi'_range Hbp'). reflexivity. }
+           rewrite Hfe in Hfree_f.
+           destruct Hfree_f as [la0 [Hlab [Hrang Hpu_f]]].
+           apply Hpu_f. exists l0. split; [exact Hl0in | left; reflexivity].
+        -- assert (Hag : has_agent lam_agent N (fst (snd l0))).
+           { destruct l0 as [[x p] [y q]].
+             destruct (wf_link_agents lam_agent lam_arity N Hwf x y p q Hl0in) as [_ Hy]. exact Hy. }
+           destruct (rewire_endpoint_fresh_inv N a1 a2 r Ha1 Ha2 (snd l0) (u, v) Hag Hend)
+             as [i' [c' [Hbp' [Hcb' [Hcin' Hhp']]]]].
+           assert (Hii : i = i').
+           { exact (handoff_ports_distinct_positions lam_agent lam_arity r Hconn Hrhs i i' c c' Hcb Hcb' Hcin Hcin' (u, v) (u, v) Hhp Hhp' eq_refl). }
+           assert (Hi_range : i < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+           { exact (bound_pos_of_Some_range _ _ _ _ f i Hbp). }
+           assert (Hi'_range : i' < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+           { exact (bound_pos_of_Some_range _ _ _ _ (snd l0) i' Hbp'). }
+           assert (Hfe : f = snd l0).
+           { rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq f i Hi_range Hbp).
+             rewrite Hii.
+             rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq (snd l0) i' Hi'_range Hbp'). reflexivity. }
+           rewrite Hfe in Hfree_f.
+           destruct Hfree_f as [la0 [Hlab [Hrang Hpu_f]]].
+           apply Hpu_f. exists l0. split; [exact Hl0in | right; reflexivity].
+      * destruct Hend as [Hend | Hend].
+        -- assert (Hag : has_agent lam_agent N (fst (snd l0))).
+           { destruct l0 as [[x p] [y q]].
+             destruct (wf_link_agents lam_agent lam_arity N Hwf x y p q Hl0in) as [_ Hy]. exact Hy. }
+           destruct (rewire_endpoint_fresh_inv N a1 a2 r Ha1 Ha2 (snd l0) (u, v) Hag Hend)
+             as [i' [c' [Hbp' [Hcb' [Hcin' Hhp']]]]].
+           assert (Hii : i = i').
+           { exact (handoff_ports_distinct_positions lam_agent lam_arity r Hconn Hrhs i i' c c' Hcb Hcb' Hcin Hcin' (u, v) (u, v) Hhp Hhp' eq_refl). }
+           assert (Hi_range : i < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+           { exact (bound_pos_of_Some_range _ _ _ _ f i Hbp). }
+           assert (Hi'_range : i' < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+           { exact (bound_pos_of_Some_range _ _ _ _ (snd l0) i' Hbp'). }
+           assert (Hfe : f = snd l0).
+           { rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq f i Hi_range Hbp).
+             rewrite Hii.
+             rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq (snd l0) i' Hi'_range Hbp'). reflexivity. }
+           rewrite Hfe in Hfree_f.
+           destruct Hfree_f as [la0 [Hlab [Hrang Hpu_f]]].
+           apply Hpu_f. exists l0. split; [exact Hl0in | right; reflexivity].
+        -- assert (Hag : has_agent lam_agent N (fst (fst l0))).
+           { destruct l0 as [[x p] [y q]].
+             destruct (wf_link_agents lam_agent lam_arity N Hwf x y p q Hl0in) as [Hx _]. exact Hx. }
+           destruct (rewire_endpoint_fresh_inv N a1 a2 r Ha1 Ha2 (fst l0) (u, v) Hag Hend)
+             as [i' [c' [Hbp' [Hcb' [Hcin' Hhp']]]]].
+           assert (Hii : i = i').
+           { exact (handoff_ports_distinct_positions lam_agent lam_arity r Hconn Hrhs i i' c c' Hcb Hcb' Hcin Hcin' (u, v) (u, v) Hhp Hhp' eq_refl). }
+           assert (Hi_range : i < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+           { exact (bound_pos_of_Some_range _ _ _ _ f i Hbp). }
+           assert (Hi'_range : i' < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+           { exact (bound_pos_of_Some_range _ _ _ _ (fst l0) i' Hbp'). }
+           assert (Hfe : f = fst l0).
+           { rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq f i Hi_range Hbp).
+             rewrite Hii.
+             rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq (fst l0) i' Hi'_range Hbp'). reflexivity. }
+           rewrite Hfe in Hfree_f.
+           destruct Hfree_f as [la0 [Hlab [Hrang Hpu_f]]].
+           apply Hpu_f. exists l0. split; [exact Hl0in | left; reflexivity].
+    + apply in_app_iff in Hl. destruct Hl as [Hl | Hl].
+      * apply in_map_iff in Hl.
+        destruct Hl as [l0 [Hl0 Hl0in]].
+        rewrite <- Hl0 in Hend. unfold link_end, mk_link in Hend.
+        destruct (PortRefOrder.leb (freshen_pr lam_agent N (fst l0)) (freshen_pr lam_agent N (snd l0))); simpl in Hend.
+        -- destruct Hend as [Hend | Hend].
+          ++ assert (Hpr : fst l0 = (u, v)).
+             { apply (freshen_pr_inj N (fst l0) (u, v)). exact Hend. }
+             apply Hpu_rhs. exists l0. split; [exact Hl0in | left; exact Hpr].
+          ++ assert (Hpr : snd l0 = (u, v)).
+             { apply (freshen_pr_inj N (snd l0) (u, v)). exact Hend. }
+             apply Hpu_rhs. exists l0. split; [exact Hl0in | right; exact Hpr].
+        -- destruct Hend as [Hend | Hend].
+          ++ assert (Hpr : snd l0 = (u, v)).
+             { apply (freshen_pr_inj N (snd l0) (u, v)). exact Hend. }
+             apply Hpu_rhs. exists l0. split; [exact Hl0in | right; exact Hpr].
+          ++ assert (Hpr : fst l0 = (u, v)).
+             { apply (freshen_pr_inj N (fst l0) (u, v)). exact Hend. }
+             apply Hpu_rhs. exists l0. split; [exact Hl0in | left; exact Hpr].
+      * apply In_remove_dup_links in Hl.
+        unfold wire_links in Hl.
+        apply in_flat_map in Hl.
+        destruct Hl as [c0 [Hc0 Hwl]].
+        destruct (wire_link lam_agent lam_arity N a1 a2 r c0) as [l' | ] eqn:Hwl_eq.
+        { simpl in Hwl. destruct Hwl as [Heq | []]. subst l'.
+          destruct (wire_link_Some_char lam_agent lam_arity N a1 a2 r c0 l Hwl_eq)
+            as [i0 [j0 [qi [qj [Hwp [Hri [Hrj Hl_mk]]]]]]].
+          rewrite Hl_mk in Hend. unfold link_end, mk_link in Hend.
+          destruct (PortRefOrder.leb qi qj); simpl in Hend.
+          - destruct Hend as [Hend | Hend].
+            + destruct (resolve_ho_split lam_agent lam_arity N a1 a2 r
+                   (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+                   (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 i0) qi Hri)
+                 as [Hplain | Hfresh].
+              * destruct (resolve_wire_endpoint_Some_in_N lam_agent lam_arity N a1 a2 r
+                            (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+                            (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 i0) qi Hplain)
+                   as [li [Hli Hend_li]].
+                rewrite Hend in Hend_li. unfold freshen_pr in Hend_li. simpl in Hend_li.
+                destruct li as [[x p] [y q]].
+                destruct (wf_link_agents lam_agent lam_arity N Hwf x y p q Hli) as [Hx Hy].
+                destruct Hend_li as [Heq | Heq]; injection Heq as He _; [subst x | subst y].
+                -- pose proof (fresh_id_gt_max lam_agent N u) as Hgt.
+                   pose proof (agent_id_le_max_agent_id lam_agent N (fresh_id lam_agent N u) Hx) as Hle. lia.
+                -- pose proof (fresh_id_gt_max lam_agent N u) as Hgt.
+                   pose proof (agent_id_le_max_agent_id lam_agent N (fresh_id lam_agent N u) Hy) as Hle. lia.
+              * destruct (resolve_ho_fresh_link lam_agent lam_arity N a1 a2 r Hwf
+                            (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+                            (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 i0) qi Hri Hfresh)
+                   as [j1 [f' [li [pr1 [Hbp' Hrest]]]]].
+                destruct Hrest as [c' [Hcb' [Hcin' [Hhp1' [Heq1' [Hli Hli_f']]]]]].
+                assert (Hpr1 : pr1 = (u, v)).
+                { apply (freshen_pr_inj N pr1 (u, v)). rewrite <- Heq1'. exact Hend. }
+                rewrite Hpr1 in Hhp1'.
+                assert (Hii : i = j1).
+                { exact (handoff_ports_distinct_positions lam_agent lam_arity r Hconn Hrhs i j1 c c' Hcb Hcb' Hcin Hcin' (u, v) (u, v) Hhp Hhp1' eq_refl). }
+                assert (Hi_range : i < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+                { exact (bound_pos_of_Some_range _ _ _ _ f i Hbp). }
+                assert (Hj_range : j1 < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+                { exact (bound_pos_of_Some_range _ _ _ _ f' j1 Hbp'). }
+                assert (Hfe : f = f').
+                { rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq f i Hi_range Hbp).
+                  rewrite Hii.
+                  rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq f' j1 Hj_range Hbp'). reflexivity. }
+                rewrite Hfe in Hfree_f.
+                destruct Hfree_f as [la0 [Hlab [Hrang Hpu_f]]].
+                apply Hpu_f. exists li. split; [exact Hli | exact Hli_f'].
+            + destruct (resolve_ho_split lam_agent lam_arity N a1 a2 r
+                   (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+                   (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j0) qj Hrj)
+                 as [Hplain | Hfresh].
+              * destruct (resolve_wire_endpoint_Some_in_N lam_agent lam_arity N a1 a2 r
+                            (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+                            (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j0) qj Hplain)
+                   as [li [Hli Hend_li]].
+                rewrite Hend in Hend_li. unfold freshen_pr in Hend_li. simpl in Hend_li.
+                destruct li as [[x p] [y q]].
+                destruct (wf_link_agents lam_agent lam_arity N Hwf x y p q Hli) as [Hx Hy].
+                destruct Hend_li as [Heq | Heq]; injection Heq as He _; [subst x | subst y].
+                -- pose proof (fresh_id_gt_max lam_agent N u) as Hgt.
+                   pose proof (agent_id_le_max_agent_id lam_agent N (fresh_id lam_agent N u) Hx) as Hle. lia.
+                -- pose proof (fresh_id_gt_max lam_agent N u) as Hgt.
+                   pose proof (agent_id_le_max_agent_id lam_agent N (fresh_id lam_agent N u) Hy) as Hle. lia.
+              * destruct (resolve_ho_fresh_link lam_agent lam_arity N a1 a2 r Hwf
+                            (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+                            (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j0) qj Hrj Hfresh)
+                   as [j1 [f' [li [pr1 [Hbp' Hrest]]]]].
+                destruct Hrest as [c' [Hcb' [Hcin' [Hhp1' [Heq1' [Hli Hli_f']]]]]].
+                assert (Hpr1 : pr1 = (u, v)).
+                { apply (freshen_pr_inj N pr1 (u, v)). rewrite <- Heq1'. exact Hend. }
+                rewrite Hpr1 in Hhp1'.
+                assert (Hii : i = j1).
+                { exact (handoff_ports_distinct_positions lam_agent lam_arity r Hconn Hrhs i j1 c c' Hcb Hcb' Hcin Hcin' (u, v) (u, v) Hhp Hhp1' eq_refl). }
+                assert (Hi_range : i < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+                { exact (bound_pos_of_Some_range _ _ _ _ f i Hbp). }
+                assert (Hj_range : j1 < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+                { exact (bound_pos_of_Some_range _ _ _ _ f' j1 Hbp'). }
+                assert (Hfe : f = f').
+                { rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq f i Hi_range Hbp).
+                  rewrite Hii.
+                  rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq f' j1 Hj_range Hbp'). reflexivity. }
+                rewrite Hfe in Hfree_f.
+                destruct Hfree_f as [la0 [Hlab [Hrang Hpu_f]]].
+                apply Hpu_f. exists li. split; [exact Hli | exact Hli_f'].
+          - destruct Hend as [Hend | Hend].
+            + destruct (resolve_ho_split lam_agent lam_arity N a1 a2 r
+                   (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+                   (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j0) qj Hrj)
+                 as [Hplain | Hfresh].
+              * destruct (resolve_wire_endpoint_Some_in_N lam_agent lam_arity N a1 a2 r
+                            (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+                            (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j0) qj Hplain)
+                   as [li [Hli Hend_li]].
+                rewrite Hend in Hend_li. unfold freshen_pr in Hend_li. simpl in Hend_li.
+                destruct li as [[x p] [y q]].
+                destruct (wf_link_agents lam_agent lam_arity N Hwf x y p q Hli) as [Hx Hy].
+                destruct Hend_li as [Heq | Heq]; injection Heq as He _; [subst x | subst y].
+                -- pose proof (fresh_id_gt_max lam_agent N u) as Hgt.
+                   pose proof (agent_id_le_max_agent_id lam_agent N (fresh_id lam_agent N u) Hx) as Hle. lia.
+                -- pose proof (fresh_id_gt_max lam_agent N u) as Hgt.
+                   pose proof (agent_id_le_max_agent_id lam_agent N (fresh_id lam_agent N u) Hy) as Hle. lia.
+              * destruct (resolve_ho_fresh_link lam_agent lam_arity N a1 a2 r Hwf
+                            (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+                            (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j0) qj Hrj Hfresh)
+                   as [j1 [f' [li [pr1 [Hbp' Hrest]]]]].
+                destruct Hrest as [c' [Hcb' [Hcin' [Hhp1' [Heq1' [Hli Hli_f']]]]]].
+                assert (Hpr1 : pr1 = (u, v)).
+                { apply (freshen_pr_inj N pr1 (u, v)). rewrite <- Heq1'. exact Hend. }
+                rewrite Hpr1 in Hhp1'.
+                assert (Hii : i = j1).
+                { exact (handoff_ports_distinct_positions lam_agent lam_arity r Hconn Hrhs i j1 c c' Hcb Hcb' Hcin Hcin' (u, v) (u, v) Hhp Hhp1' eq_refl). }
+                assert (Hi_range : i < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+                { exact (bound_pos_of_Some_range _ _ _ _ f i Hbp). }
+                assert (Hj_range : j1 < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+                { exact (bound_pos_of_Some_range _ _ _ _ f' j1 Hbp'). }
+                assert (Hfe : f = f').
+                { rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq f i Hi_range Hbp).
+                  rewrite Hii.
+                  rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq f' j1 Hj_range Hbp'). reflexivity. }
+                rewrite Hfe in Hfree_f.
+                destruct Hfree_f as [la0 [Hlab [Hrang Hpu_f]]].
+                apply Hpu_f. exists li. split; [exact Hli | exact Hli_f'].
+            + destruct (resolve_ho_split lam_agent lam_arity N a1 a2 r
+                   (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+                   (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 i0) qi Hri)
+                 as [Hplain | Hfresh].
+              * destruct (resolve_wire_endpoint_Some_in_N lam_agent lam_arity N a1 a2 r
+                            (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+                            (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 i0) qi Hplain)
+                   as [li [Hli Hend_li]].
+                rewrite Hend in Hend_li. unfold freshen_pr in Hend_li. simpl in Hend_li.
+                destruct li as [[x p] [y q]].
+                destruct (wf_link_agents lam_agent lam_arity N Hwf x y p q Hli) as [Hx Hy].
+                destruct Hend_li as [Heq | Heq]; injection Heq as He _; [subst x | subst y].
+                -- pose proof (fresh_id_gt_max lam_agent N u) as Hgt.
+                   pose proof (agent_id_le_max_agent_id lam_agent N (fresh_id lam_agent N u) Hx) as Hle. lia.
+                -- pose proof (fresh_id_gt_max lam_agent N u) as Hgt.
+                   pose proof (agent_id_le_max_agent_id lam_agent N (fresh_id lam_agent N u) Hy) as Hle. lia.
+              * destruct (resolve_ho_fresh_link lam_agent lam_arity N a1 a2 r Hwf
+                            (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+                            (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 i0) qi Hri Hfresh)
+                   as [j1 [f' [li [pr1 [Hbp' Hrest]]]]].
+                destruct Hrest as [c' [Hcb' [Hcin' [Hhp1' [Heq1' [Hli Hli_f']]]]]].
+                assert (Hpr1 : pr1 = (u, v)).
+                { apply (freshen_pr_inj N pr1 (u, v)). rewrite <- Heq1'. exact Hend. }
+                rewrite Hpr1 in Hhp1'.
+                assert (Hii : i = j1).
+                { exact (handoff_ports_distinct_positions lam_agent lam_arity r Hconn Hrhs i j1 c c' Hcb Hcb' Hcin Hcin' (u, v) (u, v) Hhp Hhp1' eq_refl). }
+                assert (Hi_range : i < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+                { exact (bound_pos_of_Some_range _ _ _ _ f i Hbp). }
+                assert (Hj_range : j1 < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))).
+                { exact (bound_pos_of_Some_range _ _ _ _ f' j1 Hbp'). }
+                assert (Hfe : f = f').
+                { rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq f i Hi_range Hbp).
+                  rewrite Hii.
+                  rewrite (bound_pos_of_Some_inv _ _ _ _ Hneq f' j1 Hj_range Hbp'). reflexivity. }
+                rewrite Hfe in Hfree_f.
+                destruct Hfree_f as [la0 [Hlab [Hrang Hpu_f]]].
+                apply Hpu_f. exists li. split; [exact Hli | exact Hli_f'].
+          }
+          simpl in Hwl. destruct Hwl.
 Qed.
