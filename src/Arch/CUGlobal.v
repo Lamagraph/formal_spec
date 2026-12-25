@@ -334,7 +334,7 @@ Module MakeCUGlobal
     { rewrite Hiter_pred, Hproc_one. exact Hproc_pred. }
     assert (Hrhs_s2 : Inf.Ctrl.cu_rhs (iter Inf.step n s1) = Inf.Ctrl.cu_rhs s1).
     { rewrite Hiter_pred, Hrhs_one. exact Hrhs_pred. }
-    destruct (G.get_exit_loader_init s1 n Hctl_s1 Hstay Hctl1) as [phase [stor [rd [p Hload_init]]]].
+    destruct (G.get_exit_loader_init s1 n Hctl_s1 Hstay Hctl1) as [phase [stor [p Hload_init]]].
     assert (Hloadout_s2 : Loader.out (Inf.Ctrl.cu_load (iter Inf.step n s1)) = None).
     { rewrite Hload_init. apply Loader.init_out_none. }
     assert (Hiter : iter Inf.step n s1 = sig_state s (k + n)).
@@ -394,7 +394,10 @@ Module MakeCUGlobal
               try (rewrite Hproc_s2; assumption);
               try (rewrite Hrhs_s2; assumption);
               try (rewrite Hproto_s2; reflexivity);
-              try (exists p, rd; exact Hload_init);
+              try (exists p,
+                     (Bridge.rd_of_wr
+                        (Processor.wr_state
+                           (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s1)))); exact Hload_init);
               try (rewrite Halloc_s2; exact Hsz1);
               try (rewrite Hrhs_s2; exact Hsz2);
               try (rewrite Halloc_s2; exact Hpa);

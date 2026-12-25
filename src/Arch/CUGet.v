@@ -149,8 +149,11 @@ Module MakeGet
     Inf.Ctrl.cu_ctl s = CtlGet ->
     (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet) ->
     Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlPrepare ->
-    exists (phase : ChannelPhase) (stor : Stor.t) (rd : Rd.t) (p : nat * nat),
-      Inf.Ctrl.cu_load (iter Inf.step n s) = Loader.init p rd.
+    exists (phase : ChannelPhase) (stor : Stor.t) (p : nat * nat),
+      Inf.Ctrl.cu_load (iter Inf.step n s) =
+        Loader.init p
+          (Bridge.rd_of_wr
+             (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s)))).
   Proof.
     intros Hctl Hstay Hfinal.
     destruct n as [| n'].
@@ -172,12 +175,15 @@ Module MakeGet
         rewrite Hctl_drive in Hfinal. discriminate Hfinal. }
       destruct (Inf.Ctrl.ctl_get_done_loaded (Inf.Ctrl.cu_drive (iter Inf.step n' s)) Hdone_true)
         as [phase [stor [rd [p Hproto]]]].
+      replace (S n' - 1) with n' by lia.
       rewrite Hiter.
       pose proof (Inf.step_get_eval (iter Inf.step n' s) Hctl_drive) as Hsge.
       rewrite Hsge, Hdone_true.
       cbn.
-      rewrite (Inf.Ctrl.seed_load_loaded (Inf.Ctrl.cu_drive (iter Inf.step n' s)) phase stor rd p Hproto).
-      exists phase, stor, rd, p. reflexivity.
+      rewrite (Inf.Ctrl.seed_load_loaded (Inf.Ctrl.cu_drive (iter Inf.step n' s)) phase stor p rd Hproto).
+      exists phase, stor, p.
+      rewrite (Inf.Ctrl.cu_drive_cu_proc_get (iter Inf.step n' s) Hctl_pred).
+      reflexivity.
   Qed.
 
   Lemma unit_progress_CtlGet (s : Inf.t) :
@@ -250,22 +256,32 @@ Module MakeGet
         rewrite Hctl_drive_pred in Hctl_s1.
         discriminate Hctl_s1.
     }
-    destruct (get_exit_loader_init s n Hctl Hstay Hctl1) as [phase [stor [rd [p Hload_init0]]]].
-    assert (Hload_init : Inf.Ctrl.cu_load s1 = Loader.init p rd).
+    destruct (get_exit_loader_init s n Hctl Hstay Hctl1) as [phase [stor [p Hload_init0]]].
+    assert (Hload_init : Inf.Ctrl.cu_load s1 =
+      Loader.init p
+        (Bridge.rd_of_wr
+           (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s))))).
     { exact Hload_init0. }
     assert (Hloadout_s1 : Loader.out (Inf.Ctrl.cu_load s1) = None).
     { rewrite Hload_init. apply Loader.init_out_none. }
     assert (Hwc_s1 : Inf.Core.well_configured s1).
     { wc_reestablish s1 Hctl_s1.
       all: try (wc_close s1 Hloadout_s1 Hproto_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1).
-      exists p, rd. exact Hload_init. }
+      exists p,
+        (Bridge.rd_of_wr
+           (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s)))). exact Hload_init. }
     assert (Hppair_s1 : forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1)) <> None ->
                exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1))
                                  = Some (PPair ctx.A ctx.P pa1 pa2)).
     { intros j Hj.
       rewrite Hload_init in Hj |- *.
-      destruct (Loader.out (iter Loader.step j (Loader.init p rd))) as [r |] eqn:E.
-      - destruct (Loader.init_out_ppair p rd j r E) as [pa1 [pa2 Hpair]].
+      destruct (Loader.out (iter Loader.step j
+        (Loader.init p
+           (Bridge.rd_of_wr
+              (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s))))))) as [r |] eqn:E.
+      - destruct (Loader.init_out_ppair p
+           (Bridge.rd_of_wr
+              (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s)))) j r E) as [pa1 [pa2 Hpair]].
         exists pa1, pa2.
         rewrite Hpair.
         reflexivity.
@@ -276,7 +292,9 @@ Module MakeGet
     destruct Hpipe as [n2 Hrest_pipe].
     destruct Hrest_pipe as [Hn2 Hcomp].
     rewrite Halloc_s1, Hrhs_s1, Hload_init in Hn2.
-    pose proof (Loader.cycle_bound_init p rd) as Hcb_init.
+    pose proof (Loader.cycle_bound_init p
+      (Bridge.rd_of_wr
+         (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s))))) as Hcb_init.
     assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
     {
       rewrite (iter_add _ Inf.step n n2 s).

@@ -3796,13 +3796,29 @@ Module MakeController (clk : ClockCfg)
   (** ** Dependent-part seeding (65-T3) *)
 
   (** [seed_load st] seeds the loader from the driven get protocol: when
-      the protocol has loaded a pair [(p)] with reader state [rd0], the
-      loader is (re-)initialized on that pair; otherwise the loader state
-      is carried unchanged. *)
+      the protocol has loaded a pair [(p)], the loader is (re-)initialized
+      on that pair with the reader state derived from the **current**
+      processor writer state ([Bridge.rd_of_wr (Processor.wr_state
+      (cu_proc st))]) — not from the frozen snapshot [rd0] in the [PLGet]
+      joint state; otherwise the loader state is carried unchanged. *)
   Definition seed_load (st : cu_state) : Loader.state :=
     match cu_proto st with
-    | PLGet (_, Loaded p, _, rd0) => Loader.init p rd0
+    | PLGet (_, Loaded p, _, _) =>
+        Loader.init p (Bridge.rd_of_wr (Processor.wr_state (cu_proc st)))
     | _ => cu_load st end.
+
+  (** [cu_drive_cu_proc_get]: in [CtlGet], [cu_drive] carries [cu_proc]
+      unchanged (only the get protocol and the storage are stepped). *)
+  Lemma cu_drive_cu_proc_get (st : cu_state) :
+    cu_ctl st = CtlGet ->
+    Processor.wr_state (cu_proc (cu_drive st)) =
+    Processor.wr_state (cu_proc st).
+  Proof.
+    intros H. unfold cu_drive. rewrite H.
+    destruct (cu_proto st) as [| gst | | |]; cbn [cu_proc];
+      try reflexivity.
+    destruct (PG.pstep gst (cu_stor st)) as [gst' resp_in]; reflexivity.
+  Qed.
 
   (** [seed_red st] seeds the reducer from the driven loader / alloc
       protocol: when the loader produced a [PPair] and the alloc protocol
@@ -3934,10 +3950,11 @@ Module MakeController (clk : ClockCfg)
   (** [seed_load_loaded]: on a loaded get joint state, [seed_load]
       re-initializes the loader on the fetched pair. *)
   Lemma seed_load_loaded (st : cu_state) (phase : ChannelPhase) (stor : Stor.t)
-      (rd : Rd.t) (p : nat * nat) :
-    cu_proto st = PLGet (phase, Loaded p, stor, rd) ->
-    seed_load st = Loader.init p rd.
-  Proof. intros H. unfold seed_load. rewrite H. reflexivity. Qed.
+      (p : nat * nat) :
+    forall rd : Rd.t, cu_proto st = PLGet (phase, Loaded p, stor, rd) ->
+    seed_load st = Loader.init p
+      (Bridge.rd_of_wr (Processor.wr_state (cu_proc st))).
+  Proof. intros rd H. unfold seed_load. rewrite H. reflexivity. Qed.
 
   (** [seed_load_carry]: without a loaded get joint state, [seed_load]
       carries the loader state unchanged. *)
@@ -4002,16 +4019,18 @@ Module MakeController (clk : ClockCfg)
   (** [cu_step_loader_init]: a [CtlGet → CtlPrepare] step with a loaded
       get joint state seeds the loader on the fetched pair. *)
   Lemma cu_step_loader_init (st : cu_state) (phase : ChannelPhase) (stor : Stor.t)
-      (rd : Rd.t) (p : nat * nat) :
+      (p : nat * nat) :
+    forall rd : Rd.t,
     cu_ctl (cu_drive st) = CtlGet ->
     ctl_get_done (cu_drive st) = true ->
     cu_proto (cu_drive st) = PLGet (phase, Loaded p, stor, rd) ->
-    cu_load (cu_step st) = Loader.init p rd.
+    cu_load (cu_step st) = Loader.init p
+      (Bridge.rd_of_wr (Processor.wr_state (cu_proc (cu_drive st)))).
   Proof.
-    intros Hph Hdone Hproto.
+    intros rd Hph Hdone Hproto.
     unfold cu_step. cbv zeta. rewrite Hph, Hdone.
     cbn [cu_load].
-    rewrite (seed_load_loaded (cu_drive st) phase stor rd p Hproto).
+    rewrite (seed_load_loaded (cu_drive st) phase stor p rd Hproto).
     reflexivity.
   Qed.
 

@@ -261,6 +261,27 @@ Module MakeInfraBridge
          eapply H3; eassumption.
    Qed.
 
+   (** [mem_represents_rd0_ext]: [Core.mem_represents_rd0] transfers
+       along pointwise [Rd.mem] equality — every clause only uses
+       [Rd.decode (Rd.mem rs a)]. *)
+   Lemma mem_represents_rd0_ext (rs1 rs2 : Rd.t) (N : Net ctx.A) :
+     (forall a, Rd.mem rs1 a = Rd.mem rs2 a) ->
+     Core.mem_represents_rd0 rs1 N -> Core.mem_represents_rd0 rs2 N.
+   Proof.
+     intros Heq H. destruct H as [H1 [H2 H3]]. repeat split.
+     - intros a la Hin.
+       destruct (H1 a la Hin) as [pa [Hdec Hlab]].
+       exists pa. split; [| exact Hlab].
+       rewrite <- (Heq a). exact Hdec.
+     - intros a pa Hdec.
+       rewrite <- (Heq a) in Hdec.
+       destruct (H2 a pa Hdec) as [la [Hin Hlab]].
+       exists la. split; assumption.
+     - intros a pa pf i b q Hdec Hnth Hi Haux.
+       rewrite <- (Heq a) in Hdec.
+       eapply H3; eassumption.
+   Qed.
+
 
    (** [IF] is the FREE/PF sub-functor ([MakeInfraFree]) instantiated over the
        *same* parameters, re-establishing the C3 free-protocol trajectory
@@ -2045,13 +2066,22 @@ Module MakeInfraBridge
       all: exact (get_out_gpair_stored live0 a1 a2 HoutS).
   Qed.
 
+  (** [get_entry]: the [CtlGet -> CtlPrepare] advance. The [CtlPrepare]
+      arm's seed is now [Bridge.rd_of_wr] of the driven processor, so a
+      premise tying the driven writer memory (transported along
+      [Bridge.D_eq]) to the current loader reader state — the [CtlGet]
+      arm's snapshot [rd0], via [Loader.rd_state (Ctrl.cu_load s) = rd0] —
+      is needed to transfer [Hmem] to the bridged reader state. *)
   Lemma get_entry (s : t) (N : Net ctx.A) :
     rep_inv_phase s N ->
     Ctrl.cu_ctl s = CtlGet ->
     Ctrl.ctl_get_done s = true ->
+    (forall a, Rd.mem (Loader.rd_state (Ctrl.cu_load s)) a =
+               Bridge.transport_wr
+                 (Wr.mem (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s))) a)) ->
     rep_inv_phase (step s) N.
   Proof.
-    intros Hinv Hctl Hdone.
+    intros Hinv Hctl Hdone Hlink.
     destruct (Ctrl.ctl_get_done_loaded s Hdone) as [phase [stor' [rd [p Hproto']]]].
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
@@ -2061,6 +2091,16 @@ Module MakeInfraBridge
       { rewrite Hproto in Hproto'. injection Hproto' as Heq. exact Heq. }
       pose proof (get_traj_rd gst0 stor0 n) as Hrdtr.
       rewrite Heq in Hrdtr. rewrite Hgst0 in Hrdtr. cbn in Hrdtr. exact Hrdtr. }
+    rewrite Hrd in Hlink.
+    assert (Hmem_bridge :
+      Core.mem_represents_rd0
+        (Bridge.rd_of_wr (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s)))) H).
+    { apply (mem_represents_rd0_ext rd0
+               (Bridge.rd_of_wr (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s)))) H).
+      - intros a. rewrite (Bridge.rd_of_wr_mem
+                             (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s))) a).
+        exact (Hlink a).
+      - exact Hmem. }
     rewrite Hrd_eq in Hproto'.
     assert (Htraj : Core.get_traj gst0 stor0 n = ((phase, Loaded p, stor', rd0), Ctrl.cu_stor s)).
     { destruct (Core.get_traj gst0 stor0 n) as [gst' live'] eqn:E.
@@ -2097,12 +2137,13 @@ Module MakeInfraBridge
     rewrite Hstep, Hdone_drive.
     unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
     split; [exact Hwf|].
-    exists p, rd0, 0.
+    exists p,
+      (Bridge.rd_of_wr (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s)))), 0.
     split.
     { destruct Hdrive_proto as [phase' Hdp]. cbn.
-      exact (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase' stor' rd0 p Hdp). }
+      exact (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase' stor' p rd0 Hdp). }
     exists H, fired.
-    split; [exact Hmem|]. split; [exact Hlab|].
+    split; [exact Hmem_bridge|]. split; [exact Hlab|].
     split.
     { unfold Core.stored_sub_excl, Core.stored_sub.
       split.
