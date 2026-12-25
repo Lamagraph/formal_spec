@@ -68,7 +68,7 @@ plus a bounded re-proof sweep — no new protocol machinery.
 
 ---
 
-### 70-S1: Oracle-sized `free_target` + size bounds lemmas
+### 70-S1: Oracle-sized `free_target` + size bounds lemmas [done] (e33e642)
 
 **Code:** `src/Arch/ComputeUnitProto.v` — rewrite `free_target` to take the
 size from the oracle; add two lemmas immediately after it:
