@@ -107,14 +107,16 @@ Module MakeInfraProgress
      (Loader : LoaderSig clk ctx loader_cfg Rd)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+     (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-       Rhs agent_size agent_tag).
+       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+       Rhs agent_size agent_tag align).
 
    (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
@@ -150,8 +152,8 @@ Module MakeInfraProgress
        cluster is stated over [ISP.IB.IA.*] (see the module header). *)
    Module ISP := MakeInfraStayProg clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     Rhs agent_size agent_tag Core.
+     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+     Rhs agent_size agent_tag align Core.
 
    (** [IB] is the BRIDGE sub-functor ([MakeInfraBridge]) instantiated over
        the *same* parameters, re-establishing the C5/C7 step-evaluation lemmas
@@ -160,8 +162,8 @@ Module MakeInfraProgress
        cluster is stated over [IB.IF.*] (see the module header). *)
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     Rhs agent_size agent_tag Core.
+     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+     Rhs agent_size agent_tag align Core.
 
 
    (** [pf_phase_checkready_after_done]: the free-protocol analogue of
@@ -269,9 +271,9 @@ Module MakeInfraProgress
 
     (** [alloc_one_progress]: from a well-configured [CtlAlloc] entry state
         whose proto is the alloc protocol in [CheckReady] with aux
-        [Allocating (i, a :: a2 :: rest)] (one agent [a] ahead of at least
+        [Allocating (i, a :: a2 :: rest, bases_rev)] (one agent [a] ahead of at least
         one more agent), the composite machine advances the aux to
-        [Allocating (S i, a2 :: rest)] within
+        [Allocating (S i, a2 :: rest, first')] for some retained [first'] within
         [PA.Rp.cycle_bound (PA.Rp.step (cu_alloc s) None) (Some a) + 3]
         steps, staying in [CtlAlloc]. The aux stays at the entry value for
         every earlier cycle. The entry snapshot [snap] is the protocol's
@@ -406,91 +408,91 @@ Module MakeInfraProgress
     Qed.
 
     Lemma alloc_one_progress (s : ISP.IB.IA.t) (snap : Alloc.t)
-        (i a a2 : nat) (rest : list nat) :
+        (i a a2 : nat) (rest : list nat) (bases_rev : list nat) :
       ISP.IB.IA.well_configured s ->
       ISP.IB.IA.Ctrl.cu_ctl s = CtlAlloc ->
       ISP.IB.IA.Ctrl.cu_proto s =
-        ISP.IB.IA.Ctrl.PLAlloc (CheckReady, Allocating (i, a :: a2 :: rest), snap) ->
+        ISP.IB.IA.Ctrl.PLAlloc (CheckReady, Allocating (i, a :: a2 :: rest, bases_rev), snap) ->
       snd (Alloc.alloc (ISP.IB.IA.Ctrl.cu_alloc s) a) <> Allocator.AOom ->
       exists n,
         n <= ISP.IB.IA.Ctrl.PA.Rp.cycle_bound (ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None) (Some a) + 3
         /\ ISP.IB.IA.Ctrl.cu_ctl (iter ISP.IB.IA.step n s) = CtlAlloc
         /\ (forall k, k < n -> ISP.IB.IA.Ctrl.cu_ctl (iter ISP.IB.IA.step k s) = CtlAlloc)
         /\ (forall k, k < n ->
-              ISP.IB.IA.pa_aux (fst (ISP.IB.IA.alloc_traj (CheckReady, Allocating (i, a :: a2 :: rest), snap) (ISP.IB.IA.Ctrl.cu_alloc s) k))
-              = Allocating (i, a :: a2 :: rest))
+              ISP.IB.IA.pa_aux (fst (ISP.IB.IA.alloc_traj (CheckReady, Allocating (i, a :: a2 :: rest, bases_rev), snap) (ISP.IB.IA.Ctrl.cu_alloc s) k))
+              = Allocating (i, a :: a2 :: rest, bases_rev))
         /\ exists (ast0' : ISP.IB.IA.Ctrl.PA.state),
               ISP.IB.IA.Ctrl.cu_proto (iter ISP.IB.IA.step n s) = ISP.IB.IA.Ctrl.PLAlloc ast0'
-              /\ ISP.IB.IA.pa_aux ast0' = Allocating (S i, a2 :: rest)
+              /\ (exists b, ISP.IB.IA.pa_aux ast0' = Allocating (S i, a2 :: rest, b :: bases_rev))
               /\ fst (fst ast0') = CheckReady.
     Proof.
       intros Hwc Hctl Hproto Hoomb.
-      set (ast0 := (CheckReady, Allocating (i, a :: a2 :: rest), snap)).
-      change (ISP.IB.IA.Ctrl.PLAlloc (CheckReady, Allocating (i, a :: a2 :: rest), snap))
+      set (ast0 := (CheckReady, Allocating (i, a :: a2 :: rest, bases_rev), snap)).
+      change (ISP.IB.IA.Ctrl.PLAlloc (CheckReady, Allocating (i, a :: a2 :: rest, bases_rev), snap))
         with (ISP.IB.IA.Ctrl.PLAlloc ast0) in Hproto.
       unfold ISP.IB.IA.well_configured, Core.well_configured in Hwc.
       rewrite Hctl in Hwc.
       cbn in Hwc.
       destruct Hwc as [Hidle [Hidle2 [Hidle_free _]]].
-      assert (Hreq : ISP.IB.IA.Ctrl.PA.Rq.req (Allocating (i, a :: a2 :: rest)) = Some a).
+      assert (Hreq : ISP.IB.IA.Ctrl.PA.Rq.req (Allocating (i, a :: a2 :: rest, bases_rev)) = Some a).
       { cbn. reflexivity. }
-      assert (Hstep_id : ISP.IB.IA.Ctrl.PA.Rq.step (Allocating (i, a :: a2 :: rest)) = Allocating (i, a :: a2 :: rest)).
+      assert (Hstep_id : ISP.IB.IA.Ctrl.PA.Rq.step (Allocating (i, a :: a2 :: rest, bases_rev)) = Allocating (i, a :: a2 :: rest, bases_rev)).
       { cbn. reflexivity. }
       assert (Hstep_idle : ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None = ISP.IB.IA.Ctrl.cu_alloc s).
       { change (ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None) with (Alloc.step (ISP.IB.IA.Ctrl.cu_alloc s) None None).
         apply (Alloc.idle_preserves_alloc_state (ISP.IB.IA.Ctrl.cu_alloc s)).
         - exact Hidle.
         - exact Hidle_free. }
-      pose proof (ISP.IB.IA.Ctrl.PA.pprogress (Allocating (i, a :: a2 :: rest)) snap
+      pose proof (ISP.IB.IA.Ctrl.PA.pprogress (Allocating (i, a :: a2 :: rest, bases_rev)) snap
                  (ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None) a Hreq Hidle2) as Hprog.
       destruct Hprog as [c [Hcb [Hdone [Hcpos [Hconn [Hph_c' Hfirst]]]]]].
       set (live0 := ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None).
       change (ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None) with live0 in Hdone, Hconn, Hfirst, Hph_c'.
       (* Bridge: alloc_traj (S j) = PQ j over live0. *)
       assert (Hbr : forall j, ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (S j)
-                  = ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 j).
+                  = ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 j).
       { intros j.
         unfold ast0.
-        pose proof (ISP.IB.IA.alloc_traj_from_checkready (Allocating (i, a :: a2 :: rest)) a snap
+        pose proof (ISP.IB.IA.alloc_traj_from_checkready (Allocating (i, a :: a2 :: rest, bases_rev)) a snap
                     (ISP.IB.IA.Ctrl.cu_alloc s) j Hreq Hidle) as Htraj.
         rewrite Hstep_id in Htraj.
         unfold live0. exact Htraj. }
       (* The aux is the entry aux at every PQ index <= c (no Done before c). *)
       assert (Haux_pq : forall j, j <= c ->
-                snd (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 j)))
-                = Allocating (i, a :: a2 :: rest)).
+                snd (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 j)))
+                = Allocating (i, a :: a2 :: rest, bases_rev)).
       { intros j Hj.
-        apply (ISP.IB.IA.pa_pq_no_done_before_impl_initial_aux (Allocating (i, a :: a2 :: rest)) snap live0 j Hstep_id).
+        apply (ISP.IB.IA.pa_pq_no_done_before_impl_initial_aux (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 j Hstep_id).
         intros c' Hc'lt. apply Hfirst. lia. }
       (* Same, in alloc_traj form, for k <= c. *)
       assert (Haux_before : forall k, k <= c + 1 ->
                 ISP.IB.IA.pa_aux (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) k))
-                = Allocating (i, a :: a2 :: rest)).
+                = Allocating (i, a :: a2 :: rest, bases_rev)).
       { intros k Hk.
         destruct k as [| k'].
         - cbn. unfold ISP.IB.IA.pa_aux. unfold ast0. cbn. reflexivity.
         - rewrite Hbr.
           apply Haux_pq. lia. }
       (* Endpoint: the aux advances at cycle c + 2. *)
-      assert (Haux_end : ISP.IB.IA.pa_aux (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (c + 2)))
-                     = Allocating (S i, a2 :: rest)).
+      assert (Haux_end : exists b, ISP.IB.IA.pa_aux (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (c + 2)))
+                     = Allocating (S i, a2 :: rest, b :: bases_rev)).
       { assert (HcS : c + 2 = S (c + 1)). { lia. }
         rewrite HcS. rewrite Hbr.
         assert (Hc1 : c + 1 = S c). { lia. } rewrite Hc1.
         (* Expand PQ (S c) via PA_PQ_S. *)
-        rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest)) snap live0 c).
+        rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c).
         repeat (rewrite let_pair_eq).
-        assert (Haux_c : snd (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 c)))
-                        = Allocating (i, a :: a2 :: rest)).
+        assert (Haux_c : snd (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c)))
+                        = Allocating (i, a :: a2 :: rest, bases_rev)).
         { apply Haux_pq. lia. }
-        assert (Hph_c : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 c))) = Done).
-        { destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 c) as [state_c live_prev] eqn:Hdestr2.
+        assert (Hph_c : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c))) = Done).
+        { destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c) as [state_c live_prev] eqn:Hdestr2.
           destruct state_c as [[ph_c aux_c] snap_c].
           destruct ph_c as [| | |];
             [ exfalso | exfalso | exfalso | reflexivity ];
             unfold ISP.IB.IA.Ctrl.PA.is_done_at in Hdone;
             rewrite Hdestr2 in Hdone; simpl in Hdone; exact Hdone. }
-        destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 c)
+        destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c)
           as [state_c live_prev] eqn:Hdestr.
         destruct state_c as [[ph_c aux_c] snap_c].
         cbn in Hph_c. cbn in Haux_c. subst ph_c. subst aux_c.
@@ -499,7 +501,7 @@ Module MakeInfraProgress
            response is stable along the held-request iterate. *)
         assert (Hresp : exists r, ISP.IB.IA.Ctrl.PA.Rp.out live_prev (Some a) = Some r).
         { assert (Hc1m : c = S (c - 1)) by lia.
-          destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 (c - 1))
+          destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 (c - 1))
             as [state_prev live_prev0] eqn:Hdprev.
           destruct state_prev as [[ph_prev aux_prev] snap_prev].
           assert (Hph_prev : ph_prev = Request \/ ph_prev = Wait).
@@ -507,19 +509,19 @@ Module MakeInfraProgress
             rewrite Hdprev in Hph_c'.
             destruct ph_prev as [| | |]; cbn in Hph_c';
               [ exfalso; exact Hph_c' | left; reflexivity | right; reflexivity | exfalso; exact Hph_c' ]. }
-          assert (Haux_prev : aux_prev = Allocating (i, a :: a2 :: rest)).
+          assert (Haux_prev : aux_prev = Allocating (i, a :: a2 :: rest, bases_rev)).
           { pose proof (Haux_pq (c - 1) ltac:(lia)) as Ha. rewrite Hdprev in Ha. cbn in Ha. exact Ha. }
           assert (Hlive_prev0 : live_prev0
                       = iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0).
-          { pose proof (proj1 (pq_live_iter_before_done (Allocating (i, a :: a2 :: rest)) snap live0 a c
+          { pose proof (proj1 (pq_live_iter_before_done (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 a c
                               Hreq Haux_pq Hfirst (c - 1) ltac:(lia))) as Hlv.
             rewrite Hdprev in Hlv. cbn in Hlv. exact Hlv. }
-          assert (Hphase_c : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 c))) = Done).
+          assert (Hphase_c : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c))) = Done).
           { rewrite Hdestr. cbn. reflexivity. }
-          assert (Hphase_c_S : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 (S (c - 1))))) = Done).
+          assert (Hphase_c_S : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 (S (c - 1))))) = Done).
           { rewrite <- Hc1m. exact Hphase_c. }
           clear Hphase_c. rename Hphase_c_S into Hphase_c.
-          rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest)) snap live0 (c - 1)) in Hphase_c.
+          rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 (c - 1)) in Hphase_c.
           repeat (rewrite let_pair_eq in Hphase_c).
           rewrite Hdprev in Hphase_c.
           cbn in Hphase_c.
@@ -530,9 +532,9 @@ Module MakeInfraProgress
             destruct (ISP.IB.IA.Ctrl.PA.Rp.out live_prev0 (Some a)) as [r0 | ] eqn:Ho;
             [ | cbn in Hphase_c; discriminate Hphase_c ].
             assert (Hlive_eq : live_prev = ISP.IB.IA.Ctrl.PA.Rp.step live_prev0 (Some a)).
-            { assert (Hdestr_S : ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 (S (c - 1)) = (Done, Allocating (i, a :: a2 :: rest), snap_c, live_prev)).
+            { assert (Hdestr_S : ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 (S (c - 1)) = (Done, Allocating (i, a :: a2 :: rest, bases_rev), snap_c, live_prev)).
               { rewrite <- Hc1m. exact Hdestr. }
-              rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest)) snap live0 (c - 1)) in Hdestr_S.
+              rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 (c - 1)) in Hdestr_S.
               clear Hdestr. rename Hdestr_S into Hdestr.
               repeat (rewrite let_pair_eq in Hdestr).
               rewrite Hdprev in Hdestr. cbn in Hdestr.
@@ -556,9 +558,9 @@ Module MakeInfraProgress
             destruct (ISP.IB.IA.Ctrl.PA.Rp.out live_prev0 (Some a)) as [r0 | ] eqn:Ho;
             [ | cbn in Hphase_c; discriminate Hphase_c ].
             assert (Hlive_eq : live_prev = ISP.IB.IA.Ctrl.PA.Rp.step live_prev0 (Some a)).
-            { assert (Hdestr_S : ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 (S (c - 1)) = (Done, Allocating (i, a :: a2 :: rest), snap_c, live_prev)).
+            { assert (Hdestr_S : ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 (S (c - 1)) = (Done, Allocating (i, a :: a2 :: rest, bases_rev), snap_c, live_prev)).
               { rewrite <- Hc1m. exact Hdestr. }
-              rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest)) snap live0 (c - 1)) in Hdestr_S.
+              rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 (c - 1)) in Hdestr_S.
               clear Hdestr. rename Hdestr_S into Hdestr.
               repeat (rewrite let_pair_eq in Hdestr).
               rewrite Hdprev in Hdestr. cbn in Hdestr.
@@ -580,9 +582,9 @@ Module MakeInfraProgress
             exists r0. exact Hstable. }
         destruct Hresp as [r_prev Hr_prev].
         assert (Hoom : r_prev <> Allocator.AOom).
-        { assert (Hlive_c : snd (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 c)
+        { assert (Hlive_c : snd (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c)
                       = iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) c live0).
-          { exact (proj1 (pq_live_iter_before_done (Allocating (i, a :: a2 :: rest)) snap live0 a c
+          { exact (proj1 (pq_live_iter_before_done (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 a c
                           Hreq Haux_pq Hfirst c (le_n c))). }
           rewrite Hdestr in Hlive_c. cbn in Hlive_c.
           assert (Hcorr : r_prev = snd (Alloc.alloc live0 a)).
@@ -597,19 +599,19 @@ Module MakeInfraProgress
         cbn.
         rewrite Hr_prev.
         destruct r_prev as [a1' | ].
-        - cbn. reflexivity.
+        - exists a1'. cbn. reflexivity.
         - exfalso. apply Hoom. reflexivity. }
       assert (Hphase_end : fst (fst (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (c + 2)))) = CheckReady).
       { assert (HcS : c + 2 = S (c + 1)). { lia. }
         rewrite HcS. rewrite Hbr.
         assert (Hc1 : c + 1 = S c). { lia. } rewrite Hc1.
-        rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest)) snap live0 c).
+        rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c).
         repeat (rewrite let_pair_eq).
-        destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 c)
+        destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c)
           as [state_c live_prev] eqn:Hdestr.
         destruct state_c as [[ph_c aux_c] snap_c].
-        assert (Hph_c : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 c))) = Done).
-        { destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest)) snap live0 c) as [state_c' live_prev'] eqn:Hdestr2.
+        assert (Hph_c : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c))) = Done).
+        { destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c) as [state_c' live_prev'] eqn:Hdestr2.
           destruct state_c' as [[ph_c' aux_c'] snap_c'].
           destruct ph_c' as [| | |];
             [ exfalso | exfalso | exfalso | reflexivity ];
@@ -623,7 +625,7 @@ Module MakeInfraProgress
                 ISP.IB.IA.pa_is_allocdone (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) j)) = false).
       { intros j Hj.
         destruct (Nat.eq_dec j (c + 2)) as [-> | Hjne].
-        - unfold ISP.IB.IA.pa_is_allocdone. rewrite Haux_end. cbn. reflexivity.
+        - destruct Haux_end as [b Hb]. unfold ISP.IB.IA.pa_is_allocdone. rewrite Hb. cbn. reflexivity.
         - assert (Hjle : j <= c + 1). { lia. }
           unfold ISP.IB.IA.pa_is_allocdone. rewrite (Haux_before j Hjle). cbn. reflexivity. }
       assert (Hstay : forall k, k <= c + 2 -> ISP.IB.IA.Ctrl.cu_ctl (iter ISP.IB.IA.step k s) = CtlAlloc).
@@ -654,92 +656,92 @@ Module MakeInfraProgress
     Qed.
 
     (** [alloc_last_progress]: from a well-configured [CtlAlloc] state whose
-        proto is [PLAlloc (CheckReady, Allocating (i, [a]), snap)], the
+        proto is [PLAlloc (CheckReady, Allocating (i, [a], bases_rev), snap)], the
         composite machine reaches [CtlReduce] within
         [PA.Rp.cycle_bound (PA.Rp.step (cu_alloc s) None) (Some a) + 4] steps:
         the protocol reaches [Done] for agent [a], consumes the [AOk]
         response (OOM guard [snd (Alloc.alloc (cu_alloc s) a) <> AOom]),
         and the [CheckReady] finalize moves the aux to [AllocDone]. *)
-    Lemma alloc_last_progress (s : ISP.IB.IA.t) (snap : Alloc.t) (i a : nat) :
+    Lemma alloc_last_progress (s : ISP.IB.IA.t) (snap : Alloc.t) (i a : nat) (bases_rev : list nat) :
       ISP.IB.IA.well_configured s ->
       ISP.IB.IA.Ctrl.cu_ctl s = CtlAlloc ->
       ISP.IB.IA.Ctrl.cu_proto s =
-        ISP.IB.IA.Ctrl.PLAlloc (CheckReady, Allocating (i, a :: nil), snap) ->
+        ISP.IB.IA.Ctrl.PLAlloc (CheckReady, Allocating (i, a :: nil, bases_rev), snap) ->
       snd (Alloc.alloc (ISP.IB.IA.Ctrl.cu_alloc s) a) <> Allocator.AOom ->
       exists n,
         n <= ISP.IB.IA.Ctrl.PA.Rp.cycle_bound (ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None) (Some a) + 4
         /\ ISP.IB.IA.Ctrl.cu_ctl (iter ISP.IB.IA.step n s) = CtlReduce
         /\ (forall k, k < n -> ISP.IB.IA.Ctrl.cu_ctl (iter ISP.IB.IA.step k s) = CtlAlloc)
         /\ (forall k, k < n ->
-              ISP.IB.IA.pa_is_allocdone (fst (ISP.IB.IA.alloc_traj (CheckReady, Allocating (i, a :: nil), snap) (ISP.IB.IA.Ctrl.cu_alloc s) k)) = false).
+              ISP.IB.IA.pa_is_allocdone (fst (ISP.IB.IA.alloc_traj (CheckReady, Allocating (i, a :: nil, bases_rev), snap) (ISP.IB.IA.Ctrl.cu_alloc s) k)) = false).
     Proof.
       intros Hwc Hctl Hproto Hoomb.
-      set (ast0 := (CheckReady, Allocating (i, a :: nil), snap)).
-      change (ISP.IB.IA.Ctrl.PLAlloc (CheckReady, Allocating (i, a :: nil), snap))
+      set (ast0 := (CheckReady, Allocating (i, a :: nil, bases_rev), snap)).
+      change (ISP.IB.IA.Ctrl.PLAlloc (CheckReady, Allocating (i, a :: nil, bases_rev), snap))
         with (ISP.IB.IA.Ctrl.PLAlloc ast0) in Hproto.
       unfold ISP.IB.IA.well_configured, Core.well_configured in Hwc.
       rewrite Hctl in Hwc.
       cbn in Hwc.
       destruct Hwc as [Hidle [Hidle2 [Hidle_free _]]].
-      assert (Hreq : ISP.IB.IA.Ctrl.PA.Rq.req (Allocating (i, a :: nil)) = Some a).
+      assert (Hreq : ISP.IB.IA.Ctrl.PA.Rq.req (Allocating (i, a :: nil, bases_rev)) = Some a).
       { cbn. reflexivity. }
-      assert (Hstep_id : ISP.IB.IA.Ctrl.PA.Rq.step (Allocating (i, a :: nil)) = Allocating (i, a :: nil)).
+      assert (Hstep_id : ISP.IB.IA.Ctrl.PA.Rq.step (Allocating (i, a :: nil, bases_rev)) = Allocating (i, a :: nil, bases_rev)).
       { cbn. reflexivity. }
       assert (Hstep_idle : ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None = ISP.IB.IA.Ctrl.cu_alloc s).
       { change (ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None) with (Alloc.step (ISP.IB.IA.Ctrl.cu_alloc s) None None).
         apply (Alloc.idle_preserves_alloc_state (ISP.IB.IA.Ctrl.cu_alloc s)).
         - exact Hidle.
         - exact Hidle_free. }
-      pose proof (ISP.IB.IA.Ctrl.PA.pprogress (Allocating (i, a :: nil)) snap
+      pose proof (ISP.IB.IA.Ctrl.PA.pprogress (Allocating (i, a :: nil, bases_rev)) snap
                  (ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None) a Hreq Hidle2) as Hprog.
       destruct Hprog as [c [Hcb [Hdone [Hcpos [Hconn [Hph_c' Hfirst]]]]]].
       set (live0 := ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None).
       change (ISP.IB.IA.Ctrl.PA.Rp.step (ISP.IB.IA.Ctrl.cu_alloc s) None) with live0 in Hdone, Hconn, Hfirst, Hph_c'.
       (* Bridge: alloc_traj (S j) = PQ j over live0. *)
       assert (Hbr : forall j, ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (S j)
-                  = ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 j).
+                  = ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 j).
       { intros j.
         unfold ast0.
-        pose proof (ISP.IB.IA.alloc_traj_from_checkready (Allocating (i, a :: nil)) a snap
+        pose proof (ISP.IB.IA.alloc_traj_from_checkready (Allocating (i, a :: nil, bases_rev)) a snap
                     (ISP.IB.IA.Ctrl.cu_alloc s) j Hreq Hidle) as Htraj.
         rewrite Hstep_id in Htraj.
         unfold live0. exact Htraj. }
       (* The aux is the entry aux at every PQ index <= c (no Done before c). *)
       assert (Haux_pq : forall j, j <= c ->
-                snd (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 j)))
-                = Allocating (i, a :: nil)).
+                snd (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 j)))
+                = Allocating (i, a :: nil, bases_rev)).
       { intros j Hj.
-        apply (ISP.IB.IA.pa_pq_no_done_before_impl_initial_aux (Allocating (i, a :: nil)) snap live0 j Hstep_id).
+        apply (ISP.IB.IA.pa_pq_no_done_before_impl_initial_aux (Allocating (i, a :: nil, bases_rev)) snap live0 j Hstep_id).
         intros c' Hc'lt. apply Hfirst. lia. }
       (* Same, in alloc_traj form, for k <= c. *)
       assert (Haux_before : forall k, k <= c + 1 ->
                 ISP.IB.IA.pa_aux (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) k))
-                = Allocating (i, a :: nil)).
+                = Allocating (i, a :: nil, bases_rev)).
       { intros k Hk.
         destruct k as [| k'].
         - cbn. unfold ISP.IB.IA.pa_aux. unfold ast0. cbn. reflexivity.
         - rewrite Hbr.
           apply Haux_pq. lia. }
       (* Endpoint: the aux advances at cycle c + 2. *)
-      assert (Haux_end : ISP.IB.IA.pa_aux (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (c + 2)))
-                     = Allocating (S i, nil)).
+      assert (Haux_end : exists b, ISP.IB.IA.pa_aux (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (c + 2)))
+                     = Allocating (S i, nil, b :: bases_rev)).
       { assert (HcS : c + 2 = S (c + 1)). { lia. }
         rewrite HcS. rewrite Hbr.
         assert (Hc1 : c + 1 = S c). { lia. } rewrite Hc1.
         (* Expand PQ (S c) via PA_PQ_S. *)
-        rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil)) snap live0 c).
+        rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil, bases_rev)) snap live0 c).
         repeat (rewrite let_pair_eq).
-        assert (Haux_c : snd (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 c)))
-                        = Allocating (i, a :: nil)).
+        assert (Haux_c : snd (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 c)))
+                        = Allocating (i, a :: nil, bases_rev)).
         { apply Haux_pq. lia. }
-        assert (Hph_c : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 c))) = Done).
-        { destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 c) as [state_c live_prev] eqn:Hdestr2.
+        assert (Hph_c : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 c))) = Done).
+        { destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 c) as [state_c live_prev] eqn:Hdestr2.
           destruct state_c as [[ph_c aux_c] snap_c].
           destruct ph_c as [| | |];
             [ exfalso | exfalso | exfalso | reflexivity ];
             unfold ISP.IB.IA.Ctrl.PA.is_done_at in Hdone;
             rewrite Hdestr2 in Hdone; simpl in Hdone; exact Hdone. }
-        destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 c)
+        destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 c)
           as [state_c live_prev] eqn:Hdestr.
         destruct state_c as [[ph_c aux_c] snap_c].
         cbn in Hph_c. cbn in Haux_c. subst ph_c. subst aux_c.
@@ -748,7 +750,7 @@ Module MakeInfraProgress
            response is stable along the held-request iterate. *)
         assert (Hresp : exists r, ISP.IB.IA.Ctrl.PA.Rp.out live_prev (Some a) = Some r).
         { assert (Hc1m : c = S (c - 1)) by lia.
-          destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 (c - 1))
+          destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 (c - 1))
             as [state_prev live_prev0] eqn:Hdprev.
           destruct state_prev as [[ph_prev aux_prev] snap_prev].
           assert (Hph_prev : ph_prev = Request \/ ph_prev = Wait).
@@ -756,19 +758,19 @@ Module MakeInfraProgress
             rewrite Hdprev in Hph_c'.
             destruct ph_prev as [| | |]; cbn in Hph_c';
               [ exfalso; exact Hph_c' | left; reflexivity | right; reflexivity | exfalso; exact Hph_c' ]. }
-          assert (Haux_prev : aux_prev = Allocating (i, a :: nil)).
+          assert (Haux_prev : aux_prev = Allocating (i, a :: nil, bases_rev)).
           { pose proof (Haux_pq (c - 1) ltac:(lia)) as Ha. rewrite Hdprev in Ha. cbn in Ha. exact Ha. }
           assert (Hlive_prev0 : live_prev0
                       = iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0).
-          { pose proof (proj1 (pq_live_iter_before_done (Allocating (i, a :: nil)) snap live0 a c
+          { pose proof (proj1 (pq_live_iter_before_done (Allocating (i, a :: nil, bases_rev)) snap live0 a c
                               Hreq Haux_pq Hfirst (c - 1) ltac:(lia))) as Hlv.
             rewrite Hdprev in Hlv. cbn in Hlv. exact Hlv. }
-          assert (Hphase_c : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 c))) = Done).
+          assert (Hphase_c : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 c))) = Done).
           { rewrite Hdestr. cbn. reflexivity. }
-          assert (Hphase_c_S : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 (S (c - 1))))) = Done).
+          assert (Hphase_c_S : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 (S (c - 1))))) = Done).
           { rewrite <- Hc1m. exact Hphase_c. }
           clear Hphase_c. rename Hphase_c_S into Hphase_c.
-          rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil)) snap live0 (c - 1)) in Hphase_c.
+          rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil, bases_rev)) snap live0 (c - 1)) in Hphase_c.
           repeat (rewrite let_pair_eq in Hphase_c).
           rewrite Hdprev in Hphase_c.
           cbn in Hphase_c.
@@ -779,9 +781,9 @@ Module MakeInfraProgress
             destruct (ISP.IB.IA.Ctrl.PA.Rp.out live_prev0 (Some a)) as [r0 | ] eqn:Ho;
             [ | cbn in Hphase_c; discriminate Hphase_c ].
             assert (Hlive_eq : live_prev = ISP.IB.IA.Ctrl.PA.Rp.step live_prev0 (Some a)).
-            { assert (Hdestr_S : ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 (S (c - 1)) = (Done, Allocating (i, a :: nil), snap_c, live_prev)).
+            { assert (Hdestr_S : ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 (S (c - 1)) = (Done, Allocating (i, a :: nil, bases_rev), snap_c, live_prev)).
               { rewrite <- Hc1m. exact Hdestr. }
-              rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil)) snap live0 (c - 1)) in Hdestr_S.
+              rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil, bases_rev)) snap live0 (c - 1)) in Hdestr_S.
               clear Hdestr. rename Hdestr_S into Hdestr.
               repeat (rewrite let_pair_eq in Hdestr).
               rewrite Hdprev in Hdestr. cbn in Hdestr.
@@ -805,9 +807,9 @@ Module MakeInfraProgress
             destruct (ISP.IB.IA.Ctrl.PA.Rp.out live_prev0 (Some a)) as [r0 | ] eqn:Ho;
             [ | cbn in Hphase_c; discriminate Hphase_c ].
             assert (Hlive_eq : live_prev = ISP.IB.IA.Ctrl.PA.Rp.step live_prev0 (Some a)).
-            { assert (Hdestr_S : ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 (S (c - 1)) = (Done, Allocating (i, a :: nil), snap_c, live_prev)).
+            { assert (Hdestr_S : ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 (S (c - 1)) = (Done, Allocating (i, a :: nil, bases_rev), snap_c, live_prev)).
               { rewrite <- Hc1m. exact Hdestr. }
-              rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil)) snap live0 (c - 1)) in Hdestr_S.
+              rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil, bases_rev)) snap live0 (c - 1)) in Hdestr_S.
               clear Hdestr. rename Hdestr_S into Hdestr.
               repeat (rewrite let_pair_eq in Hdestr).
               rewrite Hdprev in Hdestr. cbn in Hdestr.
@@ -829,9 +831,9 @@ Module MakeInfraProgress
             exists r0. exact Hstable. }
         destruct Hresp as [r_prev Hr_prev].
         assert (Hoom : r_prev <> Allocator.AOom).
-        { assert (Hlive_c : snd (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 c)
+        { assert (Hlive_c : snd (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 c)
                       = iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) c live0).
-          { exact (proj1 (pq_live_iter_before_done (Allocating (i, a :: nil)) snap live0 a c
+          { exact (proj1 (pq_live_iter_before_done (Allocating (i, a :: nil, bases_rev)) snap live0 a c
                           Hreq Haux_pq Hfirst c (le_n c))). }
           rewrite Hdestr in Hlive_c. cbn in Hlive_c.
           assert (Hcorr : r_prev = snd (Alloc.alloc live0 a)).
@@ -846,19 +848,19 @@ Module MakeInfraProgress
         cbn.
         rewrite Hr_prev.
         destruct r_prev as [a1' | ].
-        - cbn. reflexivity.
+        - exists a1'. cbn. reflexivity.
         - exfalso. apply Hoom. reflexivity. }
       assert (Hphase_end : fst (fst (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (c + 2)))) = CheckReady).
       { assert (HcS : c + 2 = S (c + 1)). { lia. }
         rewrite HcS. rewrite Hbr.
         assert (Hc1 : c + 1 = S c). { lia. } rewrite Hc1.
-        rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil)) snap live0 c).
+        rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil, bases_rev)) snap live0 c).
         repeat (rewrite let_pair_eq).
-        destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 c)
+        destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 c)
           as [state_c live_prev] eqn:Hdestr.
         destruct state_c as [[ph_c aux_c] snap_c].
-        assert (Hph_c : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 c))) = Done).
-        { destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 c) as [state_c' live_prev'] eqn:Hdestr2.
+        assert (Hph_c : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 c))) = Done).
+        { destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 c) as [state_c' live_prev'] eqn:Hdestr2.
           destruct state_c' as [[ph_c' aux_c'] snap_c'].
           destruct ph_c' as [| | |];
             [ exfalso | exfalso | exfalso | reflexivity ];
@@ -872,32 +874,34 @@ Module MakeInfraProgress
                 ISP.IB.IA.pa_is_allocdone (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) j)) = false).
       { intros j Hj.
         destruct (Nat.eq_dec j (c + 2)) as [-> | Hjne].
-        - unfold ISP.IB.IA.pa_is_allocdone. rewrite Haux_end. cbn. reflexivity.
+        - destruct Haux_end as [b Hb]. unfold ISP.IB.IA.pa_is_allocdone. rewrite Hb. cbn. reflexivity.
         - assert (Hjle : j <= c + 1). { lia. }
           unfold ISP.IB.IA.pa_is_allocdone. rewrite (Haux_before j Hjle). cbn. reflexivity. }
       assert (Hstay : forall k, k <= c + 2 -> ISP.IB.IA.Ctrl.cu_ctl (iter ISP.IB.IA.step k s) = CtlAlloc).
       { exact (ISP.alloc1_stay_when_waiting1 s ast0 (c + 2) Hctl Hproto Hnotdone). }
       (* At c + 3 the aux finalizes to AllocDone: PQ (c + 2) is one pstep
          from PQ (c + 1), whose phase is CheckReady and whose aux is
-         Allocating (S i, nil); the CheckReady arm applies Rq.step. *)
+         Allocating (S i, nil, first'); the CheckReady arm applies Rq.step. *)
       assert (Hdone_final : ISP.IB.IA.pa_is_allocdone (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (c + 3))) = true).
       { assert (Hc3 : c + 3 = S (c + 2)). { lia. }
         rewrite Hc3. rewrite Hbr.
         assert (Hc2 : c + 2 = S (c + 1)). { lia. }
         rewrite Hc2 at 1.
-        rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil)) snap live0 (c + 1)).
+        rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil, bases_rev)) snap live0 (c + 1)).
         repeat (rewrite let_pair_eq).
-        destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 (c + 1)) as [state1 live1] eqn:Hd1.
+        destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 (c + 1)) as [state1 live1] eqn:Hd1.
         destruct state1 as [[ph1 aux1] snap1].
         assert (Hph1 : ph1 = CheckReady).
-        { assert (Ht : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 (c + 1)))) = CheckReady).
+        { assert (Ht : fst (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 (c + 1)))) = CheckReady).
           { rewrite <- (Hbr (c + 1)). replace (S (c + 1)) with (c + 2) by lia. exact Hphase_end. }
           rewrite Hd1 in Ht. cbn in Ht. exact Ht. }
-        assert (Haux1 : aux1 = Allocating (S i, nil)).
-        { assert (Ht : ISP.IB.IA.pa_aux (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil)) snap live0 (c + 1))) = Allocating (S i, nil)).
-          { rewrite <- (Hbr (c + 1)). replace (S (c + 1)) with (c + 2) by lia. exact Haux_end. }
+        assert (Haux1 : exists b, aux1 = Allocating (S i, nil, b :: bases_rev)).
+        { destruct Haux_end as [b Hb].
+          exists b.
+          assert (Ht : ISP.IB.IA.pa_aux (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 (c + 1))) = Allocating (S i, nil, b :: bases_rev)).
+          { rewrite <- (Hbr (c + 1)). replace (S (c + 1)) with (c + 2) by lia. exact Hb. }
           rewrite Hd1 in Ht. cbn in Ht. exact Ht. }
-        subst ph1. subst aux1.
+        destruct Haux1 as [b Hb]. subst ph1. subst aux1.
         unfold ISP.IB.IA.pa_is_allocdone, ISP.IB.IA.Ctrl.PA.pstep. cbn. reflexivity. }
       pose proof (Core.joint_wiring_alloc s ast0 (c + 2) Hctl Hproto
                  (fun k Hk => Hstay k Hk)) as Hbridge.
@@ -942,24 +946,24 @@ Module MakeInfraProgress
     Qed.
 
     (** [alloc_empty_progress]: from a well-configured [CtlAlloc] state whose
-        proto is [PLAlloc (CheckReady, Allocating (i, nil), snap)], the
+        proto is [PLAlloc (CheckReady, Allocating (i, nil, bases_rev), snap)], the
         composite machine reaches [CtlReduce] in one step: the [CheckReady]
         arm of [pstep] applies [Rq.step], finalizing the aux to [AllocDone]. *)
-    Lemma alloc_empty_progress (s : ISP.IB.IA.t) (snap : Alloc.t) (i : nat) :
+    Lemma alloc_empty_progress (s : ISP.IB.IA.t) (snap : Alloc.t) (i : nat) (bases_rev : list nat) :
       ISP.IB.IA.well_configured s ->
       ISP.IB.IA.Ctrl.cu_ctl s = CtlAlloc ->
       ISP.IB.IA.Ctrl.cu_proto s =
-        ISP.IB.IA.Ctrl.PLAlloc (CheckReady, Allocating (i, nil), snap) ->
+        ISP.IB.IA.Ctrl.PLAlloc (CheckReady, Allocating (i, nil, bases_rev), snap) ->
       exists n,
         n <= 1
         /\ ISP.IB.IA.Ctrl.cu_ctl (iter ISP.IB.IA.step n s) = CtlReduce
         /\ (forall k, k < n -> ISP.IB.IA.Ctrl.cu_ctl (iter ISP.IB.IA.step k s) = CtlAlloc)
         /\ (forall k, k < n ->
-              ISP.IB.IA.pa_is_allocdone (fst (ISP.IB.IA.alloc_traj (CheckReady, Allocating (i, nil), snap) (ISP.IB.IA.Ctrl.cu_alloc s) k)) = false).
+              ISP.IB.IA.pa_is_allocdone (fst (ISP.IB.IA.alloc_traj (CheckReady, Allocating (i, nil, bases_rev), snap) (ISP.IB.IA.Ctrl.cu_alloc s) k)) = false).
     Proof.
       intros Hwc Hctl Hproto.
-      set (ast0 := (CheckReady, Allocating (i, nil), snap)).
-      change (ISP.IB.IA.Ctrl.PLAlloc (CheckReady, Allocating (i, nil), snap))
+      set (ast0 := (CheckReady, Allocating (i, nil, bases_rev), snap)).
+      change (ISP.IB.IA.Ctrl.PLAlloc (CheckReady, Allocating (i, nil, bases_rev), snap))
         with (ISP.IB.IA.Ctrl.PLAlloc ast0) in Hproto.
       assert (Hph_drive : ISP.IB.IA.Ctrl.cu_ctl (ISP.IB.IA.Ctrl.cu_drive s) = CtlAlloc).
       { unfold ISP.IB.IA.Ctrl.cu_drive. rewrite Hctl, Hproto.

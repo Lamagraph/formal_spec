@@ -67,13 +67,12 @@
  * **region-agnostic** (no [Layout], no [Memory] bundle) — it reasons about
  * bare addresses and decoded agents.
  *
- * **The contract (three laws).** Every implementation of [LoaderSig] must
- * prove the three laws:
+ * **The contract (two laws).** Every implementation of [LoaderSig] must
+ * prove the two laws:
  * * [prepare_failure] — the loader fails iff a load fails.
- * * [prepare_correct] — the output is exactly the two loaded agents, in some
- *   order (no fabrication, no loss).
- * * [prepare_oriented] — the output is oriented by agent type
- *   ([le (pa_label pa1) (pa_label pa2) = true]).
+ * * [prepare_correct] — the output is exactly the two loaded agents, in
+ *   input order: [pa1] is the agent at [a1] and [pa2] the agent at [a2]
+ *   (no fabrication, no loss).
  *
  * **The progress law.** The machine carries one progress law ([progress]):
  * from any state where the in-flight pair is not yet handled ([out = None]),
@@ -121,7 +120,7 @@ Require Import ClockDomain.
 Require Import Util.
 Require Import Rtl.
 Require Import Ltl.
-Require Import Agent.
+Require Import LamaGraph.Arch.Agent.
 Require Import LamaGraph.Arch.ComputeUnitContext.
 
 Open Scope nat_scope.
@@ -346,21 +345,20 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
 Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
     (cfg : LoaderParams ctx) (rd : MemoryReaderSig clk ctx cfg).
 
-  (** [prepare s (a1, a2)] is the **load + orient**: it reads the two agents
+  (** [prepare s (a1, a2)] is the **load**: it reads the two agents
       at addresses [a1] and [a2] through the reader (threading the reader
-      state [s] in and out) and returns them **oriented by agent type**:
-      * [(s', Some (pa1, pa2))] — success: both addresses decoded, and the
-        pair is oriented so that
-        [cfg.le (pa_label pa1) (pa_label pa2) = true];
+      state [s] in and out) and returns them **in input order**:
+      * [(s', Some (pa1, pa2))] — success: both addresses decoded, with
+        [pa1] the agent loaded at [a1] and [pa2] the agent loaded at [a2];
       * [(_, None)] — failure: at least one address did not decode to an
         agent.
       The load strategy (two-phase, pipelined, ...) is an implementation
-      detail; the contract is the three laws below. *)
+      detail; the contract is the two laws below. *)
   Parameter prepare : rd.t -> (nat * nat)
                    -> rd.t * option (PreparedAgent ctx.A ctx.P * PreparedAgent ctx.A ctx.P).
 
   (**************************************************************************)
-  (** ** The contract — the three laws *)
+  (** ** The contract — the two laws *)
 
   (** **Law 1 — prepare_failure.** [prepare s (a1, a2)] fails ([None])
       **iff** one of the two loads fails: the first load [rd.read s a1]
@@ -373,28 +371,13 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
 
   (** **Law 2 — prepare_correct.** If [prepare s (a1, a2)] succeeds with
       [(pa1, pa2)], then the output is **exactly** the two loaded agents, in
-      some order: [pa1] is the agent loaded at [a1] and [pa2] the one loaded
-      at [a2], or [pa1] the one loaded at [a2] and [pa2] the one loaded at
-      [a1]. No fabrication, no loss. *)
+      input order: [pa1] is the agent loaded at [a1] and [pa2] the one
+      loaded at [a2]. No fabrication, no loss. *)
   Parameter prepare_correct : forall (s : rd.t) (a1 a2 : nat)
         (pa1 pa2 : PreparedAgent ctx.A ctx.P),
     snd (prepare s (a1, a2)) = Some (pa1, pa2) ->
-      (snd (rd.read s a1) = Some pa1 /\
-         snd (rd.read (fst (rd.read s a1)) a2) = Some pa2)
-      \/ (snd (rd.read s a1) = Some pa2 /\
-         snd (rd.read (fst (rd.read s a1)) a2) = Some pa1).
-
-  (** **Law 3 — prepare_oriented.** If [prepare s (a1, a2)] succeeds with
-      [(pa1, pa2)], then the output is **oriented by agent type**:
-      [cfg.le (pa_label pa1) (pa_label pa2) = true]. Because [cfg.le] is
-      reflexive
-      (DECIDE-L4), **same-type pairs are orientable in either order** — there
-      is no tie-break; the order among equal types is irrelevant to the
-      reducer, which absorbs symmetry. *)
-  Parameter prepare_oriented : forall (s : rd.t) (a1 a2 : nat)
-        (pa1 pa2 : PreparedAgent ctx.A ctx.P),
-    snd (prepare s (a1, a2)) = Some (pa1, pa2)
-    -> cfg.le (pa_label pa1) (pa_label pa2) = true.
+      snd (rd.read s a1) = Some pa1 /\
+        snd (rd.read (fst (rd.read s a1)) a2) = Some pa2.
 
   (**************************************************************************)
   (** ** The machine — the *how* — added (DECIDE-L5) *)
@@ -427,6 +410,16 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       mirrors the storage's [GetRes].) *)
   Parameter out : state -> option (PrepareRes ctx.A ctx.P).
 
+  (** [fetched_pair s] is the address pair fetched at [init] (65-T7: retained
+      so [free_target] can free the first LHS agent at Free time). *)
+  Parameter fetched_pair : state -> nat * nat.
+
+  (** **fetched_pair_init.** A freshly seeded loader retains its pair (65-T7). *)
+  Parameter fetched_pair_init : forall (p : nat * nat) (rs : rd.t), fetched_pair (init p rs) = p.
+
+  (** **fetched_pair_step.** The retained pair is stable under [step] (65-T7). *)
+  Parameter fetched_pair_step : forall (s : state), fetched_pair (step s) = fetched_pair s.
+
   (** [rd_state s] is the **reader state** threaded through the loader's
       machine state [s]: the final reader state the load has reached. It is
       the window that lets the composition read back the reader state the loader
@@ -434,10 +427,36 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       final reader state is added in S5). *)
   Parameter rd_state : state -> rd.t.
 
+  (** **init_rd_state.** A freshly seeded loader still holds the seed reader
+      state [rs] (consumer: 65-S1 [mem_represents_rd] transfer across the
+      [Get -> Prepare] seed). *)
+  Parameter init_rd_state : forall (p : nat * nat) (rs : rd.t),
+    rd_state (init p rs) = rs.
+
   (** [cycle_bound s] is the **uniform bound** on the number of cycles to
       handle the in-flight pair ([out <> None]), computable from the state
       [s]. *)
   Parameter cycle_bound : state -> nat.
+
+  (** **init_out_none.** A freshly seeded loader has handled nothing yet
+      (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
+  Parameter init_out_none : forall (p : nat * nat) (rs : rd.t),
+    out (init p rs) = None.
+
+  (** **init_out_ppair.** The first non-[None] output on the [step]
+      trajectory from [init] is a [PPair] (consumer: 65-T3 seeded-loader
+      entry, 65-S1/S2 [Hppair] transfer). *)
+  Parameter init_out_ppair : forall (p : nat * nat) (rs : rd.t) (k : nat)
+      (r : PrepareRes ctx.A ctx.P),
+    out (iter step k (init p rs)) = Some r ->
+    exists pa1 pa2, r = PPair ctx.A ctx.P pa1 pa2.
+
+  (** **init_cycle_bound.** Uniform cap on [cycle_bound] at seeded
+      initial states (consumer: 65-T3 [global_cycle_bound] caps, 65-S1/S2). *)
+  Parameter init_cycle_bound : nat.
+
+  Parameter cycle_bound_init : forall (p : nat * nat) (rs : rd.t),
+    cycle_bound (init p rs) <= init_cycle_bound.
 
   (**************************************************************************)
   (** ** The progress law (DECIDE-L5) *)
@@ -502,6 +521,15 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
           rd_state (iter step k (init (a1, a2) rs)) = rs'
       end.
 
+  (** **corr_prepare_done.** At any iterate whose [out] is a [PPair], the
+      pure core [prepare] produced exactly that pair and that [rd_state]
+      (done-iterate analogue of [corr_prepare]; consumer: 65-S1b). *)
+  Parameter corr_prepare_done : forall (a1 a2 : nat) (rs : rd.t) (k : nat)
+        (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+    out (iter step k (init (a1, a2) rs)) = Some (PPair ctx.A ctx.P pa1 pa2) ->
+    exists rs', prepare rs (a1, a2) = (rs', Some (pa1, pa2)) /\
+      rd_state (iter step k (init (a1, a2) rs)) = rs'.
+
   (**************************************************************************)
   (** ** The in-flight window (A10) *)
 
@@ -536,5 +564,10 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       while [Rhs] runs its progress iteration. *)
   Parameter out_stable : forall (s : state),
     out s <> None -> out (step s) = out s.
+
+  (** **rd_state_mem_stable.** A loader step never changes the reader's
+      memory view (consumer: 65-S1/S2 stay/advance lemmas, 65-S5 packaging). *)
+  Parameter rd_state_mem_stable : forall (s : state) (b : nat),
+    rd.mem (rd_state (step s)) b = rd.mem (rd_state s) b.
 
 End LoaderSig.

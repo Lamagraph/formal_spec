@@ -23,6 +23,7 @@ Require Import LamaGraph.INet.Agent.
 Require Import ComputeUnitProto.
 Require Import Core.
 Require Import Infra.
+Require Import CUHelpers.
 
 
 Open Scope nat_scope.
@@ -39,13 +40,16 @@ Module MakeSave
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+    (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
          ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-         proc_cfg Wr Processor Rhs agent_size agent_tag).
+         proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align).
+   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
 
 
 
@@ -55,9 +59,6 @@ Module MakeSave
      simpl;
      repeat split.
 
-   Tactic Notation "cr_split" :=
-     unfold Inf.Core.completed_reduction;
-     split.
 
 
   Lemma unit_progress_CtlSave (s : Inf.t) :
@@ -67,24 +68,16 @@ Module MakeSave
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
     intros Hwc Hctl.
-    exists 1.
-    split.
-    - (* 1 <= Inf.Core.global_cycle_bound s (the bound is >= 19). *)
-      unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
-      lia.
-    - (* Inf.Core.completed_reduction s (iter step 1 s). *)
-      cr_split.
-      + (* cu_ctl (iter step 1 s) = CtlIdle. *)
-        cbn.
-        exact (Inf.save_progress s Hctl).
-      + (* s <> iter step 1 s. *)
-        intro Heq.
-        cbn in Heq.
-        assert (Hctl_s : Inf.Ctrl.cu_ctl s = Inf.Ctrl.cu_ctl (Inf.step s)).
-        { f_equal. exact Heq. }
-        rewrite Hctl in Hctl_s.
-        rewrite (Inf.save_progress s Hctl) in Hctl_s.
-        discriminate Hctl_s.
+    assert (Hbound1 : 1 <= Inf.Core.global_cycle_bound s).
+    { unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
+      lia. }
+    assert (Hendpoint : Inf.Ctrl.cu_ctl (iter Inf.step 1 s) = CtlIdle).
+    { cbn.
+      exact (Inf.save_progress s Hctl). }
+    assert (Hnonidle : Inf.Ctrl.cu_ctl s <> CtlIdle).
+    { rewrite Hctl. discriminate. }
+    destruct (H.first_idle_completed s 1 Hnonidle ltac:(lia) Hendpoint) as [n [Hnle Hcomp]].
+    exists n. split; [lia | exact Hcomp].
   Qed.
 
 End MakeSave.

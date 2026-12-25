@@ -86,54 +86,56 @@ Module MakeInfra
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
-    (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size).
+    (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+    (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
 
   (**************************************************************************)
   (** ** The sub-functor instantiations (one concern per file, S10–S17) *)
 
   Module IC := MakeInfraCore clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-    Rhs agent_size agent_tag.
+    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+    Rhs agent_size agent_tag align.
   Module IG := MakeInfraGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-    Rhs agent_size agent_tag IC.Core.
+    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+    Rhs agent_size agent_tag align IC.Core.
   Module IF := MakeInfraFree clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-    Rhs agent_size agent_tag IC.Core.
+    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+    Rhs agent_size agent_tag align IC.Core.
   Module IA := MakeInfraAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-    Rhs agent_size agent_tag IC.Core.
+    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+    Rhs agent_size agent_tag align IC.Core.
   Module IS := MakeInfraSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-    Rhs agent_size agent_tag IC.Core.
+    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+    Rhs agent_size agent_tag align IC.Core.
   Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-    Rhs agent_size agent_tag IC.Core.
+    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+    Rhs agent_size agent_tag align IC.Core.
   Module ISP := MakeInfraStayProg clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-    Rhs agent_size agent_tag IC.Core.
+    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+    Rhs agent_size agent_tag align IC.Core.
   Module IP := MakeInfraProgress clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-    Rhs agent_size agent_tag IC.Core.
+    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+    Rhs agent_size agent_tag align IC.Core.
   Module IE := MakeInfraEntry clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-    Rhs agent_size agent_tag IC.Core.
+    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+    Rhs agent_size agent_tag align IC.Core.
   Module IPS := MakeInfraStepPres clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-    Rhs agent_size agent_tag IC.Core.
+    loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+    Rhs agent_size agent_tag align IC.Core.
 
   (**************************************************************************)
   (** ** The local aliases (re-established from [MakeInfraCore]) *)
@@ -226,7 +228,7 @@ Module MakeInfra
       if Ctrl.ctl_get_done (Ctrl.cu_drive st)
       then Ctrl.mkCuState CtlPrepare Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.seed_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
@@ -344,21 +346,21 @@ Module MakeInfra
     end.
   Definition pa_aux_sizes_one (ast : Ctrl.PA.state) : Prop :=
     match pa_aux ast with
-    | Allocating (n, sizes) => forall x, List.In x sizes -> x = 1
-    | AllocDone n => True
+    | Allocating (n, sizes, _) => forall x, List.In x sizes -> x = 1
+    | AllocDone _ => True
     end.
   Lemma pa_aux_len_progress (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (n : nat) :
-    pa_aux ast0 = Allocating (0, 1 :: 1 :: nil) ->
+    pa_aux ast0 = Allocating (0, 1 :: 1 :: nil, nil) ->
     forall k, k <= n ->
       match pa_aux (fst (alloc_traj ast0 alloc0 k)) with
-      | Allocating (n', szs) => length szs + n' = 2
-      | AllocDone n' => n' = 2
+      | Allocating (n', szs, _) => length szs + n' = 2
+      | AllocDone (n', _) => n' = 2
       end.
   Proof.
     exact (IA.pa_aux_len_progress ast0 alloc0 n).
   Qed.
   Lemma pa_aux_always_one (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (n : nat) :
-    pa_aux ast0 = Allocating (0, 1 :: 1 :: nil) ->
+    pa_aux ast0 = Allocating (0, 1 :: 1 :: nil, nil) ->
     forall k, k <= n ->
       pa_aux_sizes_one (fst (alloc_traj ast0 alloc0 k)).
   Proof.
@@ -396,7 +398,7 @@ Module MakeInfra
       if Ctrl.ctl_alloc_done (Ctrl.cu_drive st)
       then Ctrl.mkCuState CtlReduce Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.seed_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
@@ -448,35 +450,35 @@ Module MakeInfra
     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
-    pa_aux ast0' = Allocating (1, rest) ->
+    (exists b, pa_aux ast0' = Allocating (1, rest, b :: nil)) ->
     fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
        pa_aux (fst (alloc_traj (Ctrl.init_alloc_proto s) (Ctrl.cu_alloc s) k))
-       = Allocating (0, a :: rest)) ->
+       = Allocating (0, a :: rest, nil)) ->
     Ctrl.cu_alloc (iter step n s) = fst (Alloc.alloc (Ctrl.cu_alloc s) a).
   Proof.
     exact (IB.alloc1_endpoint_alloc_state s n ast0' a rest).
   Qed.
   Lemma alloc_suffix_endpoint_alloc_state (s : t) (n : nat)
       (ast0' : Ctrl.PA.state) (i : nat) (snap : Alloc.t)
-      (a : nat) (rest : list nat) :
+      (a : nat) (rest : list nat) (bases_rev : list nat) :
     well_configured s ->
     Ctrl.cu_ctl s = CtlAlloc ->
-    Ctrl.cu_proto s = Ctrl.PLAlloc (CheckReady, Allocating (i, a :: rest), snap) ->
+    Ctrl.cu_proto s = Ctrl.PLAlloc (CheckReady, Allocating (i, a :: rest, bases_rev), snap) ->
     snd (Alloc.alloc (Ctrl.cu_alloc s) a) <> Allocator.AOom ->
     (forall k, k <= n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc \/
                           Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
-    pa_aux ast0' = Allocating (S i, rest) ->
+    (exists b, pa_aux ast0' = Allocating (S i, rest, b :: bases_rev)) ->
     fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
-       pa_aux (fst (alloc_traj (CheckReady, Allocating (i, a :: rest), snap) (Ctrl.cu_alloc s) k))
-       = Allocating (i, a :: rest)) ->
+       pa_aux (fst (alloc_traj (CheckReady, Allocating (i, a :: rest, bases_rev), snap) (Ctrl.cu_alloc s) k))
+       = Allocating (i, a :: rest, bases_rev)) ->
     Ctrl.cu_alloc (iter step n s) = fst (Alloc.alloc (Ctrl.cu_alloc s) a).
   Proof.
-    exact (IB.alloc_suffix_endpoint_alloc_state s n ast0' i snap a rest).
+    exact (IB.alloc_suffix_endpoint_alloc_state s n ast0' i snap a rest bases_rev).
   Qed.
   Lemma alloc_traj_cb_decreasing (ast0 : Ctrl.PA.state) (A0 : Alloc.t)
       (n : nat) (a : nat) :
@@ -524,11 +526,11 @@ Module MakeInfra
     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
-    pa_aux ast0' = Allocating (1, a2 :: rest) ->
+    (exists b, pa_aux ast0' = Allocating (1, a2 :: rest, b :: nil)) ->
     fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
        pa_aux (fst (alloc_traj (Ctrl.init_alloc_proto s) (Ctrl.cu_alloc s) k))
-       = Allocating (0, a :: a2 :: rest)) ->
+       = Allocating (0, a :: a2 :: rest, nil)) ->
     alloc_chain_ok (Ctrl.cu_alloc (iter step n s)) (a2 :: rest).
   Proof.
     exact (IB.alloc2_entry_oom_guard s n ast0' a a2 rest).
@@ -552,7 +554,7 @@ Module MakeInfra
       then Ctrl.mkCuState CtlApply Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.seed_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
     exact (IB.step_reduce_eval st).
@@ -605,54 +607,54 @@ Module MakeInfra
 
   (** C10 — [MakeInfraProgress]: the alloc progress. *)
   Lemma alloc_one_progress (s : t) (snap : Alloc.t)
-      (i a a2 : nat) (rest : list nat) :
+      (i a a2 : nat) (rest : list nat) (bases_rev : list nat) :
     well_configured s ->
     Ctrl.cu_ctl s = CtlAlloc ->
     Ctrl.cu_proto s =
-      Ctrl.PLAlloc (CheckReady, Allocating (i, a :: a2 :: rest), snap) ->
+      Ctrl.PLAlloc (CheckReady, Allocating (i, a :: a2 :: rest, bases_rev), snap) ->
     snd (Alloc.alloc (Ctrl.cu_alloc s) a) <> Allocator.AOom ->
     exists n,
       n <= Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some a) + 3
       /\ Ctrl.cu_ctl (iter step n s) = CtlAlloc
       /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc)
       /\ (forall k, k < n ->
-            pa_aux (fst (alloc_traj (CheckReady, Allocating (i, a :: a2 :: rest), snap) (Ctrl.cu_alloc s) k))
-            = Allocating (i, a :: a2 :: rest))
+            pa_aux (fst (alloc_traj (CheckReady, Allocating (i, a :: a2 :: rest, bases_rev), snap) (Ctrl.cu_alloc s) k))
+            = Allocating (i, a :: a2 :: rest, bases_rev))
       /\ exists (ast0' : Ctrl.PA.state),
             Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0'
-            /\ pa_aux ast0' = Allocating (S i, a2 :: rest)
+            /\ (exists b, pa_aux ast0' = Allocating (S i, a2 :: rest, b :: bases_rev))
             /\ fst (fst ast0') = CheckReady.
   Proof.
-    exact (IP.alloc_one_progress s snap i a a2 rest).
+    exact (IP.alloc_one_progress s snap i a a2 rest bases_rev).
   Qed.
-  Lemma alloc_last_progress (s : t) (snap : Alloc.t) (i a : nat) :
+  Lemma alloc_last_progress (s : t) (snap : Alloc.t) (i a : nat) (bases_rev : list nat) :
     well_configured s ->
     Ctrl.cu_ctl s = CtlAlloc ->
     Ctrl.cu_proto s =
-      Ctrl.PLAlloc (CheckReady, Allocating (i, a :: nil), snap) ->
+      Ctrl.PLAlloc (CheckReady, Allocating (i, a :: nil, bases_rev), snap) ->
     snd (Alloc.alloc (Ctrl.cu_alloc s) a) <> Allocator.AOom ->
     exists n,
       n <= Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) (Some a) + 4
       /\ Ctrl.cu_ctl (iter step n s) = CtlReduce
       /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc)
       /\ (forall k, k < n ->
-            pa_is_allocdone (fst (alloc_traj (CheckReady, Allocating (i, a :: nil), snap) (Ctrl.cu_alloc s) k)) = false).
+            pa_is_allocdone (fst (alloc_traj (CheckReady, Allocating (i, a :: nil, bases_rev), snap) (Ctrl.cu_alloc s) k)) = false).
   Proof.
-    exact (IP.alloc_last_progress s snap i a).
+    exact (IP.alloc_last_progress s snap i a bases_rev).
   Qed.
-  Lemma alloc_empty_progress (s : t) (snap : Alloc.t) (i : nat) :
+  Lemma alloc_empty_progress (s : t) (snap : Alloc.t) (i : nat) (bases_rev : list nat) :
     well_configured s ->
     Ctrl.cu_ctl s = CtlAlloc ->
     Ctrl.cu_proto s =
-      Ctrl.PLAlloc (CheckReady, Allocating (i, nil), snap) ->
+      Ctrl.PLAlloc (CheckReady, Allocating (i, nil, bases_rev), snap) ->
     exists n,
       n <= 1
       /\ Ctrl.cu_ctl (iter step n s) = CtlReduce
       /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc)
       /\ (forall k, k < n ->
-            pa_is_allocdone (fst (alloc_traj (CheckReady, Allocating (i, nil), snap) (Ctrl.cu_alloc s) k)) = false).
+            pa_is_allocdone (fst (alloc_traj (CheckReady, Allocating (i, nil, bases_rev), snap) (Ctrl.cu_alloc s) k)) = false).
   Proof.
-    exact (IP.alloc_empty_progress s snap i).
+    exact (IP.alloc_empty_progress s snap i bases_rev).
   Qed.
   Lemma free1_stay_when_pending (s : t) (frst : Ctrl.PF.state) (k : nat) :
     Ctrl.cu_ctl s = CtlFree1 ->
@@ -715,11 +717,11 @@ Module MakeInfra
     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
-    pa_aux ast0' = Allocating (1, rest) ->
+    (exists b, pa_aux ast0' = Allocating (1, rest, b :: nil)) ->
     fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
        pa_aux (fst (alloc_traj (Ctrl.init_alloc_proto s) (Ctrl.cu_alloc s) k))
-       = Allocating (0, a :: rest)) ->
+       = Allocating (0, a :: rest, nil)) ->
     Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc (iter step n s)) = false.
   Proof.
     exact (IE.alloc2_entry_pa_quiescent s n ast0' a rest).
@@ -736,11 +738,11 @@ Module MakeInfra
     (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlAlloc) ->
     Ctrl.cu_ctl (iter step n s) = CtlAlloc ->
     Ctrl.cu_proto (iter step n s) = Ctrl.PLAlloc ast0' ->
-    pa_aux ast0' = Allocating (1, rest) ->
+    (exists b, pa_aux ast0' = Allocating (1, rest, b :: nil)) ->
     fst (fst ast0') = CheckReady ->
     (forall k, k < n ->
        pa_aux (fst (alloc_traj (Ctrl.init_alloc_proto s) (Ctrl.cu_alloc s) k))
-       = Allocating (0, a :: rest)) ->
+       = Allocating (0, a :: rest, nil)) ->
     Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc (iter step n s)) = false.
   Proof.
     exact (IE.alloc2_entry_pf_quiescent s n ast0' a rest).
@@ -773,10 +775,18 @@ Module MakeInfra
   Qed.
   Lemma step_preserves_alloc_proc_in_reduce (s : t) :
     Ctrl.cu_ctl s = CtlReduce ->
+    Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s.
+  Proof.
+    exact (IPS.step_preserves_alloc_proc_in_reduce s).
+  Qed.
+  Lemma step_preserves_alloc_proc_in_reduce_stay (s : t) :
+    Ctrl.cu_ctl s = CtlReduce ->
+    Ctrl.ctl_reduce_done (Ctrl.cu_drive s) = false ->
     Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s /\
     Ctrl.cu_proc (step s) = Ctrl.cu_proc s.
   Proof.
-    exact (IPS.step_preserves_alloc_proc_in_reduce s).
+    intros Hctl Hdone.
+    exact (IPS.step_preserves_alloc_proc_in_reduce_stay s Hctl Hdone).
   Qed.
   Lemma step_preserves_alloc_red_proc_stor_in_prepare (s : t) :
     Ctrl.cu_ctl s = CtlPrepare ->
@@ -789,28 +799,56 @@ Module MakeInfra
   Qed.
   Lemma step_preserves_load_alloc_red_proc_mem_in_get (s : t) :
     Ctrl.cu_ctl s = CtlGet ->
-    Ctrl.cu_load (step s) = Ctrl.cu_load s /\
     Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s /\
     Ctrl.cu_red (step s) = Ctrl.cu_red s /\
     Ctrl.cu_proc (step s) = Ctrl.cu_proc s.
   Proof.
     exact (IPS.step_preserves_load_alloc_red_proc_mem_in_get s).
   Qed.
+  Lemma step_preserves_load_alloc_red_proc_mem_in_get_stay (s : t) :
+    Ctrl.cu_ctl s = CtlGet ->
+    Ctrl.ctl_get_done (Ctrl.cu_drive s) = false ->
+    Ctrl.cu_load (step s) = Ctrl.cu_load s /\
+    Ctrl.cu_alloc (step s) = Ctrl.cu_alloc s /\
+    Ctrl.cu_red (step s) = Ctrl.cu_red s /\
+    Ctrl.cu_proc (step s) = Ctrl.cu_proc s.
+  Proof.
+    intros Hctl Hdone.
+    exact (IPS.step_preserves_load_alloc_red_proc_mem_in_get_stay s Hctl Hdone).
+  Qed.
   Lemma step_preserves_red_proc_stor_in_alloc1 (s : t) :
     Ctrl.cu_ctl s = CtlAlloc ->
-    Ctrl.cu_red (step s) = Ctrl.cu_red s /\
     Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
     Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
   Proof.
     exact (IPS.step_preserves_red_proc_stor_in_alloc1 s).
   Qed.
-  Lemma step_preserves_red_proc_stor_in_alloc2 (s : t) :
+  Lemma step_preserves_red_proc_stor_in_alloc1_stay (s : t) :
     Ctrl.cu_ctl s = CtlAlloc ->
+    Ctrl.ctl_alloc_done (Ctrl.cu_drive s) = false ->
     Ctrl.cu_red (step s) = Ctrl.cu_red s /\
     Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
     Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
   Proof.
+    intros Hctl Hdone.
+    exact (IPS.step_preserves_red_proc_stor_in_alloc1_stay s Hctl Hdone).
+  Qed.
+  Lemma step_preserves_red_proc_stor_in_alloc2 (s : t) :
+    Ctrl.cu_ctl s = CtlAlloc ->
+    Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
+    Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
+  Proof.
     exact (IPS.step_preserves_red_proc_stor_in_alloc2 s).
+  Qed.
+  Lemma step_preserves_red_proc_stor_in_alloc2_stay (s : t) :
+    Ctrl.cu_ctl s = CtlAlloc ->
+    Ctrl.ctl_alloc_done (Ctrl.cu_drive s) = false ->
+    Ctrl.cu_red (step s) = Ctrl.cu_red s /\
+    Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
+    Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
+  Proof.
+    intros Hctl Hdone.
+    exact (IPS.step_preserves_red_proc_stor_in_alloc2_stay s Hctl Hdone).
   Qed.
   Lemma step_preserves_rhs_in_alloc (s : t) :
     Ctrl.cu_ctl s = CtlAlloc ->
@@ -849,11 +887,13 @@ Module Type InfraSig
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
-    (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size).
+    (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+    (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
   Include (MakeInfra clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-    ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr
-    Processor Rhs agent_size agent_tag).
+    ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge
+    Processor Rhs agent_size agent_tag align).
 End InfraSig.

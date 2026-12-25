@@ -848,6 +848,7 @@ End MakeReaderSeam.
 Module Type WriterSeamData (clk : ClockCfg) (ctx : ComputeUnitContext)
     (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
   Parameter write : Mem.t -> nat -> mem_cfg.D -> Mem.t.
+  Parameter decode : mem_cfg.D -> option (PreparedAgent ctx.A ctx.P).
   Parameter write_correct : forall (s : Mem.t) (a : nat) (d : mem_cfg.D),
     Mem.mem (write s a d) a = d.
   Parameter write_local : forall (s : Mem.t) (a : nat) (d : mem_cfg.D) (b : nat),
@@ -876,6 +877,7 @@ Module MakeWriterSeam (clk : ClockCfg) (ctx : ComputeUnitContext)
     (** The pure write: the [Mem] implementation's set op (the [Mem] is a
         clocked machine with no pure set op, so it is supplied as a parameter). *)
     Definition write (s : t) (a : nat) (d : Pcfg.D) : t := Data.write s a d.
+    Definition decode (w : Pcfg.D) : option (PreparedAgent ctx.A ctx.P) := Data.decode w.
 
     (**************************************************************************)
     (** ** The clocked port (the write port driven, the read port idle) *)
@@ -985,15 +987,19 @@ Inductive loader_rq_aux := NotLoaded | Loaded of nat * nat.
 
 (** The **reducer** requester's auxiliary state (issue #76, generalized from
     the two-alloc [Waiting1]/[Waiting2]/[Ready] to a variable count):
-    [Allocating (n, sizes)] — [n] is the number of agents allocated so far
-    (the progress counter), [sizes] the list of per-agent sizes still to
-    allocate (one per RHS agent, in order); [AllocDone n] — all agents
-    allocated, [n] the total count. The request pops the head of [sizes]; on
-    [AOk] the count is incremented and the size list shortened; when [sizes]
-    is empty the state is [AllocDone]. The allocated bases are tracked by the
-    composite machine (not here). *)
+    [Allocating (n, sizes, bases_rev)] — [n] is the number of agents allocated
+    so far (the progress counter), [sizes] the list of per-agent sizes still to
+    allocate (one per RHS agent, in order), and [bases_rev] the granted bases
+    accumulated in reverse (each [AOk] conses its base); [AllocDone (n, bases)]
+    — all agents allocated, [n] the total count and [bases] the granted bases
+    in allocation order ([rev] of [bases_rev] at finalization). The request
+    pops the head of [sizes]; on [AOk] the count is incremented and the size
+    list shortened; when [sizes] is empty the state is [AllocDone], carrying
+    the granted bases. [CtlReduce] seeds [Reducer.init] with the bases list
+    (65-T9). *)
 Inductive reducer_rq_aux :=
-  Allocating of nat * list nat | AllocDone of nat.
+  Allocating of nat * list nat * list nat | AllocDone of nat * list nat.
+
 
 (** The **processor** requester's auxiliary state: [NotSaved (a1, a2)] (before
     the save protocol, carrying the boundary pair) or [Saved] (after). *)
@@ -1046,6 +1052,12 @@ Module MakeLoaderRequester (clk : ClockCfg) (ctx : ComputeUnitContext)
     | Loaded _ => 1
     end.
 
+  (** [progress_loaded]: a [progress] of at least 1 means the requester
+      has loaded a pair (consumer: 65-T3 [ctl_get_done_loaded], [seed_load]). *)
+  Lemma progress_loaded (a : t) :
+    1 <=? progress a = true -> exists p, a = Loaded p.
+  Proof. destruct a; simpl; discriminate || eauto. Qed.
+
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
   Proof.
     destruct s; simpl; intros H; try discriminate; reflexivity.
@@ -1064,87 +1076,114 @@ End MakeLoaderRequester.
 
 (** [MakeReducerRequester] adapts the **reducer** to
     [RequesterSig p_alloc]: the reducer is the requester of the **alloc**
-    protocol. The reducer needs **two** allocations (Alloc1 and Alloc2): the
-    auxiliary state tracks which allocation is in progress — [Waiting1 n]
-    (before Alloc1, carrying the requested size [n]), [Waiting2 (a1, n)]
-    (between Alloc1 and Alloc2, carrying the first base [a1] and the size [n]),
-    [Ready (a1, n)] (after both, carrying the first base [a1] and the size
-    [n]). The reducer's machine state is carried externally (by the controller
-    / composite machine), not here. The requested size [n] is carried in the
-    auxiliary state (D1 / D2: the per-transaction input the [req] needs is in
-    the aux state, not a packaging module). The request is the requested size
-    [n] (held across both allocations). On the first [AOk a1], the state moves
-    to [Waiting2 (a1, n)]; on the second [AOk], the state moves to
-    [Ready (a1, n)] (the first base [a1]; the second address is not used by the
-    reducer — it is carried by the controller for the processor). [AOom] leaves
-    the state unchanged (retry). The allocated base is exposed through the
-    [allocated_base] window. *)
+    protocol. The auxiliary state tracks the variable-count allocation loop
+    (issue #76, A7b, 65-T9): [Allocating (n, sizes, bases_rev)] carries the
+    number [n] of agents allocated so far, the per-agent sizes [sizes] still
+    to allocate (one per RHS agent, in order), and the granted bases
+    [bases_rev] accumulated in reverse; [AllocDone (n, bases)] carries the
+    total count [n] and the granted bases in allocation order. On [AOk base],
+    [base] is consed onto [bases_rev]; [AOom] leaves the state unchanged
+    (retry). The reducer's machine state is carried externally (by the
+    controller / composite machine), not here. The granted bases are
+    exposed through the [allocated_bases] window. *)
 Module MakeReducerRequester (clk : ClockCfg).
 
   (** The auxiliary state (issue #76, generalized from the two-alloc
       [Waiting1]/[Waiting2]/[Ready] to a variable count): [Allocating (n,
-      sizes)] — [n] is the number of agents allocated so far (the progress
-      counter), [sizes] the list of per-agent sizes still to allocate (one per
-      RHS agent, in order); [AllocDone n] — all agents allocated, [n] the total
-      count. The per-agent allocated bases are tracked by the composite machine
-      (not here). The reducer's machine state is carried externally (by the
-      controller / composite machine), not here. [t] is the top-level
-      [reducer_rq_aux] inductive (defined outside the module so its
-      constructors are accessible to the composite machine, S4). *)
+      sizes, bases_rev)] — [n] is the number of agents allocated so far (the
+      progress counter), [sizes] the list of per-agent sizes still to
+      allocate (one per RHS agent, in order), and [bases_rev] the granted
+      bases accumulated in reverse; [AllocDone (n, bases)] — all agents
+      allocated, [n] the total count and [bases] the granted bases in
+      allocation order. The
+      reducer's machine state is carried externally (by the controller /
+      composite machine), not here. [t] is the top-level [reducer_rq_aux]
+      inductive (defined outside the module so its constructors are
+      accessible to the composite machine, S4). *)
   Definition t := reducer_rq_aux.
 
   (** [step] is the Moore per-cycle advance. It is the identity except that it
       **finalizes** the transaction: when the size list is exhausted
-      ([Allocating (n, nil)]) the state moves to [AllocDone n] (the [ctl_alloc_done]
-      exit condition). This is needed because [consume] (which also finalizes)
-      is only invoked on a protocol [Done], which requires a pending request;
-      with an empty size list there is no request, so the finalize must happen
-      here. [req_stable] still holds: the finalizing state has [req = None]. *)
+      ([Allocating (n, nil, bases_rev)]) the state moves to [AllocDone (n, bases)]
+      where [bases] is [rev bases_rev] (the [ctl_alloc_done] exit condition). This
+      is needed because [consume] (which also finalizes) is only invoked on a
+      protocol [Done], which requires a pending request; with an empty size
+      list there is no request, so the finalize must happen here.
+      [req_stable] still holds: the finalizing state has [req = None]. *)
   Definition step (s : t) : t :=
     match s with
-    | Allocating (n, nil) => AllocDone n
+    | Allocating (n, nil, bases_rev) =>
+        AllocDone (n, rev bases_rev)
     | _ => s
     end.
 
   Definition req (s : t) : option nat :=
     match s with
-    | Allocating (_, size :: _) => Some size
-    | Allocating (_, nil) => None
+    | Allocating (_, size :: _, _) => Some size
+    | Allocating (_, nil, _) => None
     | AllocDone _ => None
     end.
 
   Definition consume (s : t) (resp : AllocRes) : t :=
     match s, resp with
-    | Allocating (n, size :: sizes), Allocator.AOk _ => Allocating (S n, sizes)
-    | Allocating (n, size :: sizes), Allocator.AOom => Allocating (n, size :: sizes)
-    | Allocating (n, nil), _ => AllocDone n
-    | AllocDone n, _ => AllocDone n
+    | Allocating (n, size :: sizes, bases_rev), Allocator.AOk base =>
+        Allocating (S n, sizes, base :: bases_rev)
+    | Allocating (n, size :: sizes, bases_rev), Allocator.AOom =>
+        Allocating (n, size :: sizes, bases_rev)
+    | Allocating (n, nil, bases_rev), _ =>
+        AllocDone (n, rev bases_rev)
+    | AllocDone (n, bases), _ => AllocDone (n, bases)
     end.
 
   Definition progress (s : t) : nat :=
     match s with
-    | Allocating (n, _) => n
-    | AllocDone n => n
+    | Allocating (n, _, _) => n
+    | AllocDone (n, _) => n
     end.
 
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
   Proof.
     intros H.
-    destruct s as [p | n].
-    - destruct p as [n l]; destruct l as [sz |]; cbn.
+    destruct s as [[[n l] bases_rev] | [n b]].
+    - destruct l as [sz |]; cbn.
       + reflexivity.
       + reflexivity.
     - cbn in *. exfalso; apply H; reflexivity.
   Qed.
 
-  (** Window: the allocated base, exposed for the composite machine. In the
-      generalized (issue #76) requester the per-agent bases are tracked by the
-      composite machine, not here, so this window is [None] (the legacy
-      single-base window is superseded). *)
-  Definition allocated_base (s : t) : option nat :=
+  (** Bases accumulation by [consume] / [step]: an [AOk] base is consed onto
+      the reversed bases list, and finalization reverses it into allocation
+      order. *)
+  Lemma consume_aok (n : nat) (size : nat) (sizes : list nat)
+      (bases_rev : list nat) (base : nat) :
+    consume (Allocating (n, size :: sizes, bases_rev)) (Allocator.AOk base) =
+    Allocating (S n, sizes, base :: bases_rev).
+  Proof. cbn. reflexivity. Qed.
+
+  Lemma consume_aok_nil (n : nat) (size : nat) (sizes : list nat) (base : nat) :
+    consume (Allocating (n, size :: sizes, nil)) (Allocator.AOk base) =
+    Allocating (S n, sizes, base :: nil).
+  Proof. cbn. reflexivity. Qed.
+
+  Lemma step_finalize (n : nat) (bases_rev : list nat) :
+    step (Allocating (n, nil, bases_rev)) = AllocDone (n, rev bases_rev).
+  Proof. cbn. reflexivity. Qed.
+
+  Lemma consume_finalize (n : nat) (bases_rev : list nat) (resp : AllocRes) :
+    consume (Allocating (n, nil, bases_rev)) resp = AllocDone (n, rev bases_rev).
+  Proof. destruct resp; cbn; reflexivity. Qed.
+
+  Lemma consume_allocdone_stable (n : nat) (bases : list nat) (resp : AllocRes) :
+    consume (AllocDone (n, bases)) resp = AllocDone (n, bases).
+  Proof. destruct resp; reflexivity. Qed.
+
+  (** Window: the allocated bases, exposed for the composite machine. While
+      allocating, the granted bases in allocation order ([rev] of the
+      accumulated reversed list); once done, the final bases list. *)
+  Definition allocated_bases (s : t) : list nat :=
     match s with
-    | Allocating _ => None
-    | AllocDone _ => None
+    | Allocating (_, _, bases_rev) => rev bases_rev
+    | AllocDone (_, bases) => bases
     end.
 
 End MakeReducerRequester.
@@ -1756,10 +1795,10 @@ End ProtoGet.
 
 (** [ProtoAlloc] is the **alloc** protocol, **generalized** (D1): the reducer
     (requester) drives the allocator's alloc port (responder). The reducer
-    requests a block of size [n] (twice — Alloc1 and Alloc2); the allocator
-    responds with [AOk base] or [AOom]; the first base is exposed through the
-    requester's [allocated_base] window (the reducer's machine state is carried
-    externally).
+    requests one block per RHS agent (in order); the allocator responds with
+    [AOk base] or [AOom]; the first base is retained by the requester and
+    exposed through its [allocated_base] window (the reducer's machine state
+    is carried externally).
     * The **joint state** [state] is [ChannelPhase * Rq.t * Alloc.t]: the protocol
       [phase], the requester's auxiliary state (carrying the requested size
       [n]), and the **snapshot** of the allocator state at the **start of the
@@ -3252,6 +3291,31 @@ Inductive ctl_phase :=
 
 (**************************************************************************)
 
+(** [MemoryBridge] is the [Wr]-to-[Rd] memory bridge (issue #65, T6): the
+    Loader reads through [Rd] while the Processor writes through [Wr], and
+    the two memory signatures carry independent data types ([loader_cfg.D]
+    vs [proc_cfg.D]). A bridge instance states that the two data types are
+    equal ([D_eq]), maps a writer state to a reader state ([rd_of_wr]), and
+    that the reader's memory view of the mapped state agrees with the
+    writer's memory view, transported along [D_eq] ([rd_of_wr_mem]). The
+    bridge is threaded through the controller / core / infra / [CU*] functors
+    (accepted, currently unused inside [MakeController]); commit 2 of T6
+    seeds the Loader from it. *)
+Module Type MemoryBridge (clk : ClockCfg) (ctx : ComputeUnitContext)
+    (loader_cfg : LoaderParams ctx) (proc_cfg : ProcessorParams ctx)
+    (Rd : MemoryReaderSig clk ctx loader_cfg)
+    (Wr : MemoryWriterSig clk ctx proc_cfg).
+  Parameter D_eq : proc_cfg.D = loader_cfg.D.
+  Parameter rd_of_wr : Wr.t -> Rd.t.
+  Definition transport_wr (d : proc_cfg.D) : loader_cfg.D :=
+    match D_eq in _ = X return X with eq_refl => d end.
+  Parameter rd_of_wr_mem : forall (w : Wr.t) (a : nat),
+    Rd.mem (rd_of_wr w) a = transport_wr (Wr.mem w a).
+  (** Decoding is preserved by the transport (65-S1b). *)
+  Parameter decode_transport : forall (d : proc_cfg.D),
+    Rd.decode (transport_wr d) = Wr.decode d.
+End MemoryBridge.
+
 (** [MakeController] packages the controller FSM over the six parts + the two
     active-pairs components (the active-pairs allocator + memory). The parts'
     state types are **opaque** (from the part Sigs), so the composite
@@ -3269,6 +3333,7 @@ Module MakeController (clk : ClockCfg)
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
@@ -3350,7 +3415,7 @@ Module MakeController (clk : ClockCfg)
       Alloc.init
       Stor.init
       (Loader.init (0, 0) rs0)
-      (Reducer.init pa1 pa2 0)
+      (Reducer.init pa1 pa2 nil)
       (Processor.init (mkApplyDesc nil nil) wr0 Stor.init)
       Rhs.init.
 
@@ -3415,7 +3480,7 @@ Module MakeController (clk : ClockCfg)
     end.
 
   (** [alloc_aux st] is the alloc protocol's requester auxiliary state (the
-      reducer's [Waiting1] / [Waiting2] / [Ready] state), if the alloc protocol
+      reducer's [Allocating] / [AllocDone] state), if the alloc protocol
       is active ([cu_proto = PLAlloc _]); [None] otherwise. *)
   Definition alloc_aux (st : cu_state) : option (PA.Rq.t) :=
     match cu_proto st with
@@ -3548,65 +3613,89 @@ Module MakeController (clk : ClockCfg)
     end.
 
   (** [free_target st] is the [(base, size)] for the free protocol, derived
-      from the reducer's [result] window (the previous phase's result,
-      [CtlApply]) and the **agent-size oracle** (issue #70): if the reducer
-      has produced a result with at least one node, the base is the first
-      node's address and the size is the oracle's size of the agent to free,
-      [agent_size.size (agent_tag.tag (pa_label p))] for that node's prepared
-      agent [p]; otherwise, the target is [(0, 0)]. The oracle's
-      [size_bounded] guardrail bounds the freed size by
-      [agent_size.size_bound] (see [free_target_size_bounded]). *)
+      from the loader's fetched pair (65-T7): if the loader has produced a
+      [PPair], the base is the first **LHS** agent [a1] of the fetched pair
+      (retained via [Loader.fetched_pair]) and the size is the
+      **agent-size oracle**'s size of that agent,
+      [agent_size.size (agent_tag.tag (pa_label pa1))], for the first
+      prepared agent [pa1] of the pair; otherwise, the target is [(0, 0)].
+      Freeing only the LHS agent (not a live RHS agent) keeps the freed
+      block reusable without stale decode; the second LHS agent leaks,
+      as before. The oracle's [size_bounded] guardrail bounds the freed
+      size by [agent_size.size_bound] (see [free_target_size_bounded]).
+      Guard (65-T8): free only when [Reducer.result (cu_red st)] is
+      [Some _]; when it is [None] (no rule fired) the LHS pair is still
+      live, so free nothing: [(0, 0)]. *)
   Definition free_target (st : cu_state) : nat * nat :=
-    match Reducer.result (cu_red st) with
-    | Some rr => match rr_nodes rr with
-                 | (base, p) :: _ =>
-                     (base, agent_size.size (agent_tag.tag (pa_label p)))
-                 | nil => (0, 0)
-                 end
-    | None => (0, 0)
+    match Reducer.result (cu_red st),
+          Loader.out (cu_load st), Loader.fetched_pair (cu_load st) with
+    | Some _, Some (PPair _ _ pa1 _), (a1, _) =>
+        (a1, agent_size.size (agent_tag.tag (pa_label pa1)))
+    | _, _, _ => (0, 0)
     end.
 
-  (** [free_target_size_bounded]: when the reducer's result has a node, the
-      freed size is bounded by the oracle's [size_bound]. *)
-  Lemma free_target_size_bounded (st : cu_state)
-      (rr : ReductionResult ctx.A ctx.P) :
-    Reducer.result (cu_red st) = Some rr -> rr_nodes rr <> nil ->
+  (** [free_target_size_bounded]: when a rule has fired (the reducer
+      has produced a result) and the loader has produced a [PPair],
+      the freed size is bounded by the oracle's [size_bound]. *)
+  Lemma free_target_size_bounded (st : cu_state) (rr : ReductionResult ctx.A ctx.P)
+      (pa1 pa2 : PreparedAgent ctx.A ctx.P) :
+    Reducer.result (cu_red st) = Some rr ->
+    Loader.out (cu_load st) = Some (PPair ctx.A ctx.P pa1 pa2) ->
     snd (free_target st) <= agent_size.size_bound.
   Proof.
-    intros Hres Hne.
-    unfold free_target. rewrite Hres.
-    destruct (rr_nodes rr) as [| [base p] rest] eqn:E.
-    - contradiction.
-    - simpl. apply agent_size.size_bounded.
+    intros Hres Hout. unfold free_target. rewrite Hres, Hout.
+    destruct (Loader.fetched_pair (cu_load st)) as [a1 a2]. simpl.
+    apply agent_size.size_bounded.
   Qed.
 
-  (** [free_target_size_positive]: when the reducer's result has a node, the
-      freed size is positive (the oracle's [size_positive] guardrail). *)
-  Lemma free_target_size_positive (st : cu_state)
-      (rr : ReductionResult ctx.A ctx.P) :
-    Reducer.result (cu_red st) = Some rr -> rr_nodes rr <> nil ->
+  (** [free_target_size_positive]: when a rule has fired (the reducer
+      has produced a result) and the loader has produced a [PPair],
+      the freed size is positive (the oracle's [size_positive] guardrail). *)
+  Lemma free_target_size_positive (st : cu_state) (rr : ReductionResult ctx.A ctx.P)
+      (pa1 pa2 : PreparedAgent ctx.A ctx.P) :
+    Reducer.result (cu_red st) = Some rr ->
+    Loader.out (cu_load st) = Some (PPair ctx.A ctx.P pa1 pa2) ->
     0 < snd (free_target st).
   Proof.
-    intros Hres Hne.
-    unfold free_target. rewrite Hres.
-    destruct (rr_nodes rr) as [| [base p] rest] eqn:E.
-    - contradiction.
-    - simpl. apply agent_size.size_positive.
+    intros Hres Hout. unfold free_target. rewrite Hres, Hout.
+    destruct (Loader.fetched_pair (cu_load st)) as [a1 a2]. simpl.
+    apply agent_size.size_positive.
   Qed.
 
-  (** [save_pair st] is the boundary pair [(a1, a2)] for the save protocol,
-      derived from the reducer's [result] window (the previous phase's result,
-      [CtlFree2]). If the reducer has produced a result with at least one
-      node, [a1] is the first node's address and [a2] is [0] (a placeholder);
-      otherwise, the pair is [(0, 0)]. *)
+  (** [result_to_apply_desc rr] is the [ApplyDesc] of a reduction result
+      [rr]: its new nodes and rewiring. Defined here (before [save_pair],
+      which uses it) rather than with the dependent-part seeding below. *)
+  Definition result_to_apply_desc (rr : ReductionResult ctx.A ctx.P) : ApplyDesc ctx.A ctx.P :=
+    mkApplyDesc (rr_nodes rr) (rr_rewire rr).
+
+  (** [save_pair st] is the first boundary pair [(a1, a2)] of the delta for
+      the save protocol, derived from the reducer's [result] window (the
+      previous phase's result, [CtlFree2]): when the reducer has produced a
+      result, it is the first pair of
+      [Processor.new_boundary_pairs (result_to_apply_desc rr)] for that
+      result; when the delta has no boundary pairs (or there is no result),
+      the pair is [(0, 0)] — the one junk pair tolerated by the [CtlIdle]
+      storage clause (see 65-S1). *)
   Definition save_pair (st : cu_state) : nat * nat :=
     match Reducer.result (cu_red st) with
-    | Some rr => match rr_nodes rr with
-                 | (a1, _) :: _ => (a1, 0)
+    | Some rr => match Processor.new_boundary_pairs (result_to_apply_desc rr) with
+                 | (a1, a2) :: _ => (a1, a2)
                  | nil => (0, 0)
                  end
     | None => (0, 0)
     end.
+
+  Lemma save_pair_boundary (st : cu_state) (rr : ReductionResult ctx.A ctx.P) :
+    Reducer.result (cu_red st) = Some rr ->
+    Processor.new_boundary_pairs (result_to_apply_desc rr) <> nil ->
+    In (save_pair st) (Processor.new_boundary_pairs (result_to_apply_desc rr)).
+  Proof.
+    intros Hres Hne. unfold save_pair. rewrite Hres.
+    destruct (Processor.new_boundary_pairs (result_to_apply_desc rr))
+      as [|[a1 a2] rest] eqn:E.
+    - contradiction.
+    - simpl. left. reflexivity.
+  Qed.
 
   (**************************************************************************)
   (** ** Protocol joint-state initialization (S4) *)
@@ -3628,11 +3717,11 @@ Module MakeController (clk : ClockCfg)
 
   (** [init_alloc_proto st] is the initial joint state of the alloc protocol
       (entered from [CtlPrepare]): phase [CheckReady], aux state
-      [Allocating (0, alloc_sizes st)] (issue #76, A7b: one size per RHS
-      agent, from the [Rhs] part's [out] window), snapshot = the
-      allocator state. *)
+      [Allocating (0, alloc_sizes st, nil)] (issue #76, A7b: one size per RHS
+      agent, from the [Rhs] part's [out] window; no base allocated yet),
+      snapshot = the allocator state. *)
   Definition init_alloc_proto (st : cu_state) : PA.state :=
-    (CheckReady, Allocating (0, alloc_sizes st), cu_alloc st).
+    (CheckReady, Allocating (0, alloc_sizes st, nil), cu_alloc st).
 
   (** [init_free_proto st] is the initial joint state of the free protocol
       (entered from [CtlApply]): phase [CheckReady], aux state
@@ -3703,6 +3792,70 @@ Module MakeController (clk : ClockCfg)
     | _, _ => st
     end.
 
+  (** ** Dependent-part seeding (65-T3) *)
+
+  (** [seed_load st] seeds the loader from the driven get protocol: when
+      the protocol has loaded a pair [(p)], the loader is (re-)initialized
+      on that pair with the reader state derived from the **current**
+      processor writer state ([Bridge.rd_of_wr (Processor.wr_state
+      (cu_proc st))]) — not from the frozen snapshot [rd0] in the [PLGet]
+      joint state; otherwise the loader state is carried unchanged. *)
+  Definition seed_load (st : cu_state) : Loader.state :=
+    match cu_proto st with
+    | PLGet (_, Loaded p, _, _) =>
+        Loader.init p (Bridge.rd_of_wr (Processor.wr_state (cu_proc st)))
+    | _ => cu_load st end.
+
+  (** [cu_drive_cu_proc_get]: in [CtlGet], [cu_drive] carries [cu_proc]
+      unchanged (only the get protocol and the storage are stepped). *)
+  Lemma cu_drive_cu_proc_get (st : cu_state) :
+    cu_ctl st = CtlGet ->
+    Processor.wr_state (cu_proc (cu_drive st)) =
+    Processor.wr_state (cu_proc st).
+  Proof.
+    intros H. unfold cu_drive. rewrite H.
+    destruct (cu_proto st) as [| gst | | |]; cbn [cu_proc];
+      try reflexivity.
+    destruct (PG.pstep gst (cu_stor st)) as [gst' resp_in]; reflexivity.
+  Qed.
+
+  (** [cu_drive_cu_proc_carry]: in every phase except [CtlApply], [cu_drive]
+      carries [cu_proc] unchanged (only [CtlApply] steps the processor), so
+      the writer state is carried too. *)
+  Lemma cu_drive_cu_proc_carry (st : cu_state) :
+    cu_ctl st <> CtlApply ->
+    Processor.wr_state (cu_proc (cu_drive st)) =
+    Processor.wr_state (cu_proc st).
+  Proof.
+    intros Hne. unfold cu_drive.
+    destruct (cu_ctl st) eqn:Hctl.
+    all: destruct (cu_proto st) as [| gst | ast | frst | sst]; try reflexivity.
+    all: cbn [cu_proc].
+    all: try (destruct (PG.pstep gst (cu_stor st)); reflexivity).
+    all: try (destruct (PA.pstep ast (cu_alloc st)); reflexivity).
+    all: try (destruct (PF.pstep frst (cu_alloc st)); reflexivity).
+    all: try (destruct (PS.pstep sst (cu_stor st)); reflexivity).
+    exfalso. apply Hne. reflexivity.
+  Qed.
+
+  (** [seed_red st] seeds the reducer from the driven loader / alloc
+      protocol: when the loader produced a [PPair] and the alloc protocol
+      finished with a bases list, the reducer is (re-)initialized on
+      that pair and bases list; otherwise the reducer state is carried. *)
+  Definition seed_red (st : cu_state) : Reducer.state :=
+    match Loader.out (cu_load st), alloc_aux st with
+    | Some (PPair _ _ pa1 pa2), Some (AllocDone (_, bases)) => Reducer.init pa1 pa2 bases
+    | _, _ => cu_red st end.
+
+  (** [seed_proc st] always (re-)initializes the processor on the driven
+      state: on a reducer [result] it applies the result's delta, on
+      [None] an empty delta; in both cases the writer state is threaded
+      from the current processor and the storage is the driven one. *)
+  Definition seed_proc (st : cu_state) : Processor.state :=
+    match Reducer.result (cu_red st) with
+    | Some rr => Processor.init (result_to_apply_desc rr) (Processor.wr_state (cu_proc st)) (cu_stor st)
+    | None => Processor.init (mkApplyDesc nil nil) (Processor.wr_state (cu_proc st)) (cu_stor st) end.
+
   (**************************************************************************)
   (** ** The composite step (S4) *)
 
@@ -3717,10 +3870,13 @@ Module MakeController (clk : ClockCfg)
       existing protocol ([CtlAlloc → CtlAlloc], [CtlFree1 → CtlFree2]), the
       joint state is carried unchanged. If the phase does not advance (the
       completion condition is not met), the driven state is returned unchanged.
-      The dependent part's machine-state initialization (the loader / reducer /
-      processor [init] from the transaction result) is deferred to a later
-      subtask: the live part states are carried unchanged except for the driven
-      (responder) part. *)
+      On a phase advance, the dependent part is seeded from the previous
+      phase's result (65-T3): [CtlGet → CtlPrepare] seeds the loader via
+      [seed_load] (fetched pair + reader state), [CtlAlloc → CtlReduce]
+      seeds the reducer via [seed_red] (loaded pair + first allocation
+      base), and [CtlReduce → CtlApply] seeds the processor via [seed_proc]
+      (reduction result, or an empty delta on [None]); all other arms carry
+      the part states unchanged. *)
   Definition cu_step (st : cu_state) : cu_state :=
     let st' := cu_drive st in
     match cu_ctl st' with
@@ -3733,7 +3889,7 @@ Module MakeController (clk : ClockCfg)
     | CtlGet =>
         if ctl_get_done st'
         then mkCuState CtlPrepare PLNone
-               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_alloc st') (cu_stor st') (seed_load st') (cu_red st')
                (cu_proc st') (cu_rhs st')
         else st'
     | CtlPrepare =>
@@ -3745,14 +3901,14 @@ Module MakeController (clk : ClockCfg)
     | CtlAlloc =>
         if ctl_alloc_done st'
         then mkCuState CtlReduce PLNone
-               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_alloc st') (cu_stor st') (cu_load st') (seed_red st')
                (cu_proc st') (cu_rhs st')
         else st'
     | CtlReduce =>
         if ctl_reduce_done st'
         then mkCuState CtlApply PLNone
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st') (cu_rhs st')
+               (seed_proc st') (cu_rhs st')
         else st'
     | CtlApply =>
         if ctl_apply_done st'
@@ -3777,6 +3933,159 @@ Module MakeController (clk : ClockCfg)
           (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
           (cu_proc st') (cu_rhs st')
     end.
+
+  (**************************************************************************)
+  (** ** Seed extraction and [cu_step] initialization lemmas (65-T3) *)
+
+  (** [ctl_get_done_loaded]: a done get protocol has loaded a pair in
+      its joint state. *)
+  Lemma ctl_get_done_loaded (st : cu_state) :
+    ctl_get_done st = true ->
+    exists (phase : ChannelPhase) (stor : Stor.t) (rd : Rd.t) (p : nat * nat),
+      cu_proto st = PLGet (phase, Loaded p, stor, rd).
+  Proof.
+    intros Hdone. unfold ctl_get_done, get_aux in Hdone.
+    destruct (cu_proto st) as [| [[[phase rq] stor] rd] | | |] eqn:E;
+      simpl in Hdone; try discriminate.
+    destruct (PG.Rq.progress_loaded rq Hdone) as [p Hp]. subst rq.
+    exists phase, stor, rd, p. reflexivity.
+  Qed.
+
+  (** [ctl_alloc_done_allocdone]: a done alloc protocol has finished
+      with an [AllocDone] auxiliary state. *)
+  Lemma ctl_alloc_done_allocdone (st : cu_state) :
+    ctl_alloc_done st = true ->
+    exists (n : nat) (bases : list nat), alloc_aux st = Some (AllocDone (n, bases)).
+  Proof.
+    intros Hdone. unfold ctl_alloc_done, alloc_aux in Hdone.
+    destruct (cu_proto st) as [| | [[phase rq] alloc] | |] eqn:E;
+      simpl in Hdone; try discriminate.
+    destruct rq as [[[n sizes] bases_rev] | [n bases]]; simpl in Hdone;
+      try discriminate.
+    exists n, bases. unfold alloc_aux. rewrite E. reflexivity.
+  Qed.
+
+  (** [seed_load_loaded]: on a loaded get joint state, [seed_load]
+      re-initializes the loader on the fetched pair. *)
+  Lemma seed_load_loaded (st : cu_state) (phase : ChannelPhase) (stor : Stor.t)
+      (p : nat * nat) :
+    forall rd : Rd.t, cu_proto st = PLGet (phase, Loaded p, stor, rd) ->
+    seed_load st = Loader.init p
+      (Bridge.rd_of_wr (Processor.wr_state (cu_proc st))).
+  Proof. intros rd H. unfold seed_load. rewrite H. reflexivity. Qed.
+
+  (** [seed_load_carry]: without a loaded get joint state, [seed_load]
+      carries the loader state unchanged. *)
+  Lemma seed_load_carry (st : cu_state) :
+    (forall (phase : ChannelPhase) (stor : Stor.t) (rd : Rd.t) (p : nat * nat),
+       cu_proto st <> PLGet (phase, Loaded p, stor, rd)) ->
+    seed_load st = cu_load st.
+  Proof.
+    intros H. unfold seed_load.
+    destruct (cu_proto st) as [| [[[phase rq] stor] rd] | | |] eqn:E;
+      [reflexivity | | reflexivity | reflexivity | reflexivity].
+    destruct rq as [| p].
+    - reflexivity.
+    - exfalso. apply (H phase stor rd p). reflexivity.
+  Qed.
+
+  (** [seed_red_ppair_allocdone]: on a loader [PPair] with an
+      [AllocDone] auxiliary state, [seed_red] re-initializes the reducer
+      on the pair and the first allocation base. *)
+  Lemma seed_red_ppair_allocdone (st : cu_state)
+      (pa1 pa2 : PreparedAgent ctx.A ctx.P) (n : nat) (bases : list nat) :
+    Loader.out (cu_load st) = Some (PPair ctx.A ctx.P pa1 pa2) ->
+    alloc_aux st = Some (AllocDone (n, bases)) ->
+    seed_red st = Reducer.init pa1 pa2 bases.
+  Proof.
+    intros Ho Ha. unfold seed_red. rewrite Ho, Ha. reflexivity.
+  Qed.
+
+  (** [seed_red_carry]: without a loader [PPair] together with an
+      [AllocDone] auxiliary state, [seed_red] carries the reducer state
+      unchanged. *)
+  Lemma seed_red_carry (st : cu_state) :
+    ~ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (n : nat) (bases : list nat),
+         Loader.out (cu_load st) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+         alloc_aux st = Some (AllocDone (n, bases))) ->
+    seed_red st = cu_red st.
+  Proof.
+    intros H. unfold seed_red.
+    destruct (Loader.out (cu_load st)) as [r |] eqn:Ho; [| reflexivity].
+    destruct r as [pa1 pa2 |]; [| reflexivity].
+    destruct (alloc_aux st) as [a |] eqn:Ha; [| reflexivity].
+    destruct a as [[[n sizes] bases_rev] | [n bases]]; [reflexivity |].
+    exfalso. apply H. exists pa1, pa2, n, bases. split; reflexivity.
+  Qed.
+
+  (** [seed_proc_result]: on a reducer result, [seed_proc]
+      re-initializes the processor on the result's delta. *)
+  Lemma seed_proc_result (st : cu_state) (rr : ReductionResult ctx.A ctx.P) :
+    Reducer.result (cu_red st) = Some rr ->
+    seed_proc st = Processor.init (result_to_apply_desc rr)
+                                  (Processor.wr_state (cu_proc st)) (cu_stor st).
+  Proof. intros H. unfold seed_proc. rewrite H. reflexivity. Qed.
+
+  (** [seed_proc_none]: on no reducer result, [seed_proc]
+      re-initializes the processor on an empty delta. *)
+  Lemma seed_proc_none (st : cu_state) :
+    Reducer.result (cu_red st) = None ->
+    seed_proc st = Processor.init (mkApplyDesc nil nil)
+                                  (Processor.wr_state (cu_proc st)) (cu_stor st).
+  Proof. intros H. unfold seed_proc. rewrite H. reflexivity. Qed.
+
+  (** [cu_step_loader_init]: a [CtlGet → CtlPrepare] step with a loaded
+      get joint state seeds the loader on the fetched pair. *)
+  Lemma cu_step_loader_init (st : cu_state) (phase : ChannelPhase) (stor : Stor.t)
+      (p : nat * nat) :
+    forall rd : Rd.t,
+    cu_ctl (cu_drive st) = CtlGet ->
+    ctl_get_done (cu_drive st) = true ->
+    cu_proto (cu_drive st) = PLGet (phase, Loaded p, stor, rd) ->
+    cu_load (cu_step st) = Loader.init p
+      (Bridge.rd_of_wr (Processor.wr_state (cu_proc (cu_drive st)))).
+  Proof.
+    intros rd Hph Hdone Hproto.
+    unfold cu_step. cbv zeta. rewrite Hph, Hdone.
+    cbn [cu_load].
+    rewrite (seed_load_loaded (cu_drive st) phase stor p rd Hproto).
+    reflexivity.
+  Qed.
+
+  (** [cu_step_reducer_init]: a [CtlAlloc → CtlReduce] step with a loader
+      [PPair] and an [AllocDone] auxiliary state seeds the reducer on
+      the pair and the first allocation base. *)
+  Lemma cu_step_reducer_init (st : cu_state)
+      (pa1 pa2 : PreparedAgent ctx.A ctx.P) (n : nat) (bases : list nat) :
+    cu_ctl (cu_drive st) = CtlAlloc ->
+    ctl_alloc_done (cu_drive st) = true ->
+    Loader.out (cu_load (cu_drive st)) = Some (PPair ctx.A ctx.P pa1 pa2) ->
+    alloc_aux (cu_drive st) = Some (AllocDone (n, bases)) ->
+    cu_red (cu_step st) = Reducer.init pa1 pa2 bases.
+  Proof.
+    intros Hph Hdone Ho Ha.
+    unfold cu_step. cbv zeta. rewrite Hph, Hdone.
+    cbn [cu_red].
+    rewrite (seed_red_ppair_allocdone (cu_drive st) pa1 pa2 n bases Ho Ha).
+    reflexivity.
+  Qed.
+
+  (** [cu_step_processor_init]: a [CtlReduce → CtlApply] step with a
+      reducer result seeds the processor on the result's delta. *)
+  Lemma cu_step_processor_init (st : cu_state) (rr : ReductionResult ctx.A ctx.P) :
+    cu_ctl (cu_drive st) = CtlReduce ->
+    ctl_reduce_done (cu_drive st) = true ->
+    Reducer.result (cu_red (cu_drive st)) = Some rr ->
+    cu_proc (cu_step st) = Processor.init (result_to_apply_desc rr)
+                                          (Processor.wr_state (cu_proc (cu_drive st)))
+                                          (cu_stor (cu_drive st)).
+  Proof.
+    intros Hph Hdone Hres.
+    unfold cu_step. cbv zeta. rewrite Hph, Hdone.
+    cbn [cu_proc].
+    rewrite (seed_proc_result (cu_drive st) rr Hres).
+    reflexivity.
+  Qed.
 
   (**************************************************************************)
   (** ** The phase-transition invariants *)

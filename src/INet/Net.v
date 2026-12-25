@@ -968,6 +968,168 @@ Qed.
 Definition is_active_pair (A : Type) (Ar : A -> nat) (N : Net A) (a b : nat) : Prop :=
   a <> b /\ has_agent A N a /\ has_agent A N b /\ has_link A N (a, 0) (b, 0).
 
+(** Boolean test for [has_agent]: the id occurs among the agent ids. *)
+Definition has_agent_b (A : Type) (N : Net A) (a : nat) : bool :=
+  existsb (fun id => Nat.eqb id a) (map fst (nt_agents N)).
+
+(** Boolean equality on port references, componentwise. *)
+Definition port_ref_eqb (p q : port_ref) : bool :=
+  Nat.eqb (fst p) (fst q) && Nat.eqb (snd p) (snd q).
+
+(** Boolean test for [has_link] between the main ports of [a] and [b],
+    accepting either stored orientation of the link. *)
+Definition has_link_b (A : Type) (N : Net A) (a b : nat) : bool :=
+  existsb (fun l =>
+    (port_ref_eqb (fst l) (a, 0) && port_ref_eqb (snd l) (b, 0)) ||
+    (port_ref_eqb (fst l) (b, 0) && port_ref_eqb (snd l) (a, 0)))
+    (nt_links N).
+
+(** Boolean test for an active pair in canonical orientation [a < b]:
+    [is_active_pair_b A N a b = true] iff [a < b] and the two agents
+    are joined by a main-port link. [Ar] is unused, as in
+    [is_active_pair]. *)
+Definition is_active_pair_b (A : Type) (N : Net A) (a b : nat) : bool :=
+  Nat.ltb a b && has_agent_b A N a && has_agent_b A N b && has_link_b A N a b.
+
+Lemma has_agent_b_spec (A : Type) (N : Net A) (a : nat) :
+  has_agent_b A N a = true <-> has_agent A N a.
+Proof.
+  unfold has_agent_b. rewrite existsb_exists.
+  split.
+  - intros [id [Hin Heq]]. apply Nat.eqb_eq in Heq. subst id.
+    apply (proj2 (has_agent_In A N a)). exact Hin.
+  - intros H. apply (proj1 (has_agent_In A N a)) in H.
+    exists a. split; [exact H | apply Nat.eqb_refl].
+Qed.
+
+Lemma port_ref_eqb_spec (p q : port_ref) :
+  port_ref_eqb p q = true <-> p = q.
+Proof.
+  destruct p as [p1 p2]; destruct q as [q1 q2]. simpl.
+  unfold port_ref_eqb. simpl. rewrite !andb_true_iff, !Nat.eqb_eq.
+  split.
+  - intros [H1 H2]. subst q1 q2. reflexivity.
+  - intros H. injection H as H2 H1. subst q1 q2. split; reflexivity.
+Qed.
+
+Lemma has_link_b_spec (A : Type) (N : Net A) (a b : nat) :
+  has_link_b A N a b = true <-> has_link A N (a, 0) (b, 0).
+Proof.
+  unfold has_link_b, has_link. rewrite existsb_exists.
+  split.
+  - intros [l [Hin Hl]]. destruct l as [[x p] [y q]]. simpl in Hl.
+    destruct (proj1 (orb_true_iff _ _) Hl) as [H|H];
+      apply andb_true_iff in H; destruct H as [H1 H2];
+      apply port_ref_eqb_spec in H1; apply port_ref_eqb_spec in H2;
+      injection H1 as Hx Hp; injection H2 as Hy Hq; subst x; subst p; subst y; subst q.
+    + left. exact Hin.
+    + right. exact Hin.
+  - intros [Hin|Hin].
+    + exists ((a, 0), (b, 0)). split; [exact Hin|]. simpl.
+      assert (H1 : port_ref_eqb (a, 0) (a, 0) = true)
+        by (apply port_ref_eqb_spec; reflexivity).
+      assert (H2 : port_ref_eqb (b, 0) (b, 0) = true)
+        by (apply port_ref_eqb_spec; reflexivity).
+      rewrite H1, H2. simpl. reflexivity.
+    + exists ((b, 0), (a, 0)). split; [exact Hin|]. simpl.
+      assert (H1 : port_ref_eqb (b, 0) (b, 0) = true)
+        by (apply port_ref_eqb_spec; reflexivity).
+      assert (H2 : port_ref_eqb (a, 0) (a, 0) = true)
+        by (apply port_ref_eqb_spec; reflexivity).
+      rewrite H1, H2. simpl. apply orb_true_r.
+Qed.
+
+Lemma is_active_pair_b_spec (A : Type) (N : Net A) (a b : nat) :
+  is_active_pair_b A N a b = true <->
+  a < b /\ has_agent A N a /\ has_agent A N b /\ has_link A N (a, 0) (b, 0).
+Proof.
+  unfold is_active_pair_b. repeat rewrite andb_true_iff.
+  rewrite Nat.ltb_lt, has_agent_b_spec, has_agent_b_spec, has_link_b_spec.
+  tauto.
+Qed.
+
+(** The canonical list of active pairs of [N]: every pair of agent ids
+    in the range [0 .. max_agent_id A N] (both orientations are
+    enumerated, then the filter keeps exactly the canonical [a < b]
+    orientation), filtered by [is_active_pair_b]. [Ar] is carried for
+    signature uniformity with [is_active_pair]; the test does not
+    consult it. *)
+Definition active_pairs_list (A : Type) (Ar : A -> nat) (N : Net A) : list (nat * nat) :=
+  filter (fun p => is_active_pair_b A N (fst p) (snd p))
+         (list_prod (seq 0 (S (max_agent_id A N))) (seq 0 (S (max_agent_id A N)))).
+
+Lemma NoDup_list_prod (l l' : list nat) :
+  NoDup l -> NoDup l' -> NoDup (list_prod l l').
+Proof.
+  induction l as [|x t IH]; intros Hnd Hnd'.
+  - simpl. apply NoDup_nil.
+  - simpl. apply NoDup_cons_iff in Hnd. destruct Hnd as [Hx Hnd].
+    apply NoDup_app.
+    + apply Injective_map_NoDup.
+      * intros y1 y2 H. injection H as ->. reflexivity.
+      * exact Hnd'.
+    + apply IH; assumption.
+    + intros p Hp Hp2. apply in_map_iff in Hp.
+      destruct Hp as [y [Hpe _]]. subst p.
+      apply in_prod_iff in Hp2. destruct Hp2 as [Hx' _].
+      contradiction.
+Qed.
+
+Lemma active_pairs_list_sound (A : Type) (Ar : A -> nat) (N : Net A) (p : nat * nat) :
+  In p (active_pairs_list A Ar N) ->
+  fst p < snd p /\ is_active_pair A Ar N (fst p) (snd p).
+Proof.
+  intros Hin. unfold active_pairs_list in Hin.
+  apply filter_In in Hin. destruct Hin as [_ Hf].
+  apply (proj1 (is_active_pair_b_spec A N (fst p) (snd p))) in Hf.
+  destruct Hf as [Hlt [Ha [Hb Hl]]].
+  split; [exact Hlt|].
+  unfold is_active_pair. repeat split.
+  - lia.
+  - exact Ha.
+  - exact Hb.
+  - exact Hl.
+Qed.
+
+Lemma active_pairs_list_complete (A : Type) (Ar : A -> nat) (N : Net A) (a b : nat) :
+  is_active_pair A Ar N a b ->
+  In (Nat.min a b, Nat.max a b) (active_pairs_list A Ar N).
+Proof.
+  intros Hap. unfold is_active_pair in Hap.
+  destruct Hap as [Hne [Ha [Hb Hl]]].
+  assert (Ha_le : a <= max_agent_id A N) by (apply (agent_id_le_max_agent_id A N a Ha)).
+  assert (Hb_le : b <= max_agent_id A N) by (apply (agent_id_le_max_agent_id A N b Hb)).
+  assert (Hagent_min : has_agent A N (Nat.min a b)).
+  { assert (Nat.min a b = a \/ Nat.min a b = b) by lia.
+    destruct H as [Hmin|Hmin]; rewrite Hmin; assumption. }
+  assert (Hagent_max : has_agent A N (Nat.max a b)).
+  { assert (Nat.max a b = a \/ Nat.max a b = b) by lia.
+    destruct H as [Hmax|Hmax]; rewrite Hmax; assumption. }
+  assert (Hlink : has_link A N (Nat.min a b, 0) (Nat.max a b, 0)).
+  { assert (Nat.min a b = a /\ Nat.max a b = b \/
+            Nat.min a b = b /\ Nat.max a b = a) by lia.
+    destruct H as [[H1 H2]|[H1 H2]]; rewrite H1, H2.
+    - exact Hl.
+    - exact (proj1 (has_link_sym A N (a, 0) (b, 0)) Hl). }
+  unfold active_pairs_list.
+  apply filter_In. split.
+  - apply in_prod;
+      apply (proj2 (in_seq _ _ _)); lia.
+  - simpl. apply (proj2 (is_active_pair_b_spec A N (Nat.min a b) (Nat.max a b))).
+    repeat split.
+    + lia.
+    + exact Hagent_min.
+    + exact Hagent_max.
+    + exact Hlink.
+Qed.
+
+Lemma active_pairs_list_nodup (A : Type) (Ar : A -> nat) (N : Net A) :
+  NoDup (active_pairs_list A Ar N).
+Proof.
+  unfold active_pairs_list. apply NoDup_filter.
+  apply NoDup_list_prod; apply seq_NoDup.
+Qed.
+
 (** In a well-formed net, a port is the end of at most one link: if [pr1] is
     linked to [pr2] and to [pr3], then [pr2 = pr3]. This restates the
     port-injectivity condition [wf_ports] for linked ports and is the key fact

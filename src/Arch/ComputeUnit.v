@@ -39,7 +39,9 @@
  * [MakeComputeUnit] functor that instantiates the protocols (adapting the
  * 2-port modules to [ResponderSig]), defines the controller/scheduler, and
  * **discharges the core-three laws from the part contracts** (the guardrail) —
- * is #57. The **termination / empty-stack-on-success / no-spurious-OOM**
+ * is #57, packaged as a [ComputeUnitSig] implementation by
+ * [MakeComputeUnitImpl] in [ComputeUnitImpl.v] (65-S5). The
+ * **termination / empty-stack-on-success / no-spurious-OOM**
  * properties are B5-level, deferred. The **concrete status refinement**
  * (carrying the result / error code in [cu_status]) is deferred to #57. The
  * **cfg.D unification** (the word type appears in three config module types) is
@@ -60,6 +62,7 @@ Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import LamaGraph.INet.Net.
+Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.Step.
 
 Open Scope nat_scope.
@@ -197,8 +200,10 @@ Module Type ComputeUnitSig
 
   (** [completed_reduction s s'] holds iff the state [s'] is reached from [s] by
       **one completed reduction** (one reduction started and finished — the
-      status may still be reducing, since more reducible pairs may remain). It
-      is the relation the [unit_progress] and [one_step_soundness] laws state. *)
+      status may still be reducing, since more reducible pairs may remain):
+      a positive number of [step]s, ending in [CtlIdle] for the first time,
+      with [s <> s']. It is the relation the [unit_progress] and
+      [one_step_soundness] laws state. *)
   Parameter completed_reduction : t -> t -> Prop.
 
   (** [global_cycle_bound s] is the **global bound** on the number of global
@@ -255,19 +260,26 @@ Module Type ComputeUnitSig
     exists (n : nat), n <= global_cycle_bound s /\
       completed_reduction s (iter step n s).
 
-  (** **one_step_soundness (partial correctness).** From a state [s]
-      **representing** [N] with a **reducible pair**, after **one completed
+  (** **one_step_soundness (partial correctness).** From an idle state
+      ([status s = CuIdle]) **representing** [N], after **one completed
       reduction** (to [s']) the new state represents [N'] with [N → N'] one
       **abstract** step ([N'] isomorphic to [raw_splice N a1 a2 r] —
-      encapsulated by the [Step.step] relation). This is the global
-      soundness law DECIDE-R7 deferred to "where the composition is built". The
-      abstract one-step relation is qualified as [Step.step] to avoid
-      shadowing by the module type's concrete [Parameter step : t -> t]. It is a
-      **guardrail**: the composition (#57) discharges it black-box from the part
-      contracts, so it transfers to any conforming part. A [Parameter] every
-      implementation must prove. *)
+      encapsulated by the [Step.step] relation). The idleness premise is
+      essential: from a mid-transaction phase [rep_inv] already describes
+      the post-splice net, so the abstract step has already fired and the
+      conclusion (which needs a fresh [Step.step] from [N]) is not
+      available. The abstract one-step relation is qualified as [Step.step]
+      to avoid shadowing by the module type's concrete [Parameter step : t -> t].
+      It is a **guardrail**: the composition (#57) discharges it black-box
+      from the part contracts, so it transfers to any conforming part. A
+      [Parameter] every implementation must prove. *)
   Parameter one_step_soundness : forall (s s' : t) (N : Net ctx.A),
-    rep_inv s N -> has_reducible_pair s -> completed_reduction s s' ->
+    rep_inv s N -> status s = CuIdle -> completed_reduction s s' ->
+    (forall a b, is_active_pair ctx.A (sys_arity reducer_cfg.S) N a b ->
+       exists (r : Rule ctx.A) (alpha beta : ctx.A),
+         agent_label ctx.A N a = Some alpha /\
+         agent_label ctx.A N b = Some beta /\
+         sys_rules reducer_cfg.S alpha beta = Some r) ->
     exists (N' : Net ctx.A)
       (w : Step.step ctx.A reducer_cfg.S N N'), rep_inv s' N'.
 

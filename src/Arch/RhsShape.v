@@ -28,10 +28,10 @@
  * composition (task #76, A7b).
  *
  * **Layering.** [RhsShape] is a **leaf** in [Arch]: it requires only Stdlib +
- * [LamaGraph.Arch.ClockDomain] + [LamaGraph.Arch.ComputeUnitContext]. It does
- * **not** depend on [INet] (the map is a parameter, so the rule table is not
- * needed here). It sits at the same layer as the other parts ([LoaderSig],
- * [ReducerSig], [ReductionResultProcessorSig]).
+ * [LamaGraph.Arch.ClockDomain] + [LamaGraph.Arch.ComputeUnitContext] (the
+ * [RhsSizeAlignment] module type of 65-T8 additionally references the
+ * [INet] rule/net vocabulary). It sits at the same layer as the other
+ * parts ([LoaderSig], [ReducerSig], [ReductionResultProcessorSig]).
  *)
 
 Require Import Stdlib.Lists.List.
@@ -40,6 +40,10 @@ Require Import Stdlib.micromega.Lia.
 Require Import LamaGraph.Arch.ClockDomain.
 Require Import LamaGraph.Arch.Util.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.AgentSizeSig.
+Require Import LamaGraph.Arch.Reducer.
+Require Import LamaGraph.INet.Net.
+Require Import LamaGraph.INet.Agent.
 
 (**************************************************************************)
 (** ** The RHS-sizes info record *)
@@ -105,6 +109,10 @@ End RhsMapLaws.
 Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
   (** The LHS→RHS-sizes map (a design parameter). *)
   Parameter rhs_map : ctx.A * ctx.A -> option RhsSizesInfo.
+  (** **rhs_map_total.** Every LHS has an RHS-sizes image, discharging
+      [progress]'s premise (D2 premise bridge; consumer: 65-S1/S2
+      stay/advance lemmas, 65-S5 packaging). *)
+  Parameter rhs_map_total : forall lhs, exists info, rhs_map lhs = Some info.
   (** The machine's state. *)
   Parameter state : Type.
   (** The initial state. *)
@@ -117,12 +125,14 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
   Parameter out : state -> option RhsSizesInfo.
   (** [init_out_none]: the initial state has no output yet. *)
   Parameter init_out_none : out init = None.
-  (** [none_input_preserves_out]: stepping with no input ([None]) leaves a
-      not-yet-populated output unpopulated. The controller drives [Rhs]
-      with [None] until the loader handles the pair; this law keeps [Rhs]
-      unpopulated in that window (issue #76, A7b). *)
-  Parameter none_input_preserves_out : forall (s : state),
-    out s = None -> out (step s None) = None.
+  (** **out_step_none**: stepping with no input ([None]) produces no
+      output, whatever the previous output was. The controller drives
+      [Rhs] with [None] until the loader handles the pair; this law
+      keeps [Rhs] unpopulated in that window, and rules out a stale
+      output firing [ctl_prepare_done] on the loader's first handled
+      step (issue #76, A7b; strengthened in 65-T9b). *)
+  Parameter out_step_none : forall (s : state),
+    out (step s None) = None.
   (** [out_in_map]: any produced output is the image of [rhs_map] for some
       LHS. The [CtlAlloc] entry condition's [alloc_chain_ok] guardrail is
       quantified over [rhs_map] images, so the entry proof transports it to
@@ -132,6 +142,17 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
     | Some info => exists lhs, rhs_map lhs = Some info
     | None => True
     end.
+  (** **out_step_pinned** (65-T9b): one step fed [lhs] that produces
+      [info] has produced exactly the [rhs_map] image of [lhs],
+      whatever the previous output was. This pins the emitted sizes
+      to the fed LHS pair, which [out_in_map] alone (existential over
+      the LHS) does not. The previous output is unrestricted: [Rhs]
+      is never reset between transactions, so a stale [Some] output
+      from an earlier transaction is the normal case. *)
+  Parameter out_step_pinned : forall (s : state) (lhs : ctx.A * ctx.A)
+      (info : RhsSizesInfo),
+    out (step s (Some lhs)) = Some info ->
+    rhs_map lhs = Some info.
   (** [max_agents]: a uniform bound on the number of RHS agents in any
       [rhs_map] image. Together with [cycle_bound_alloc_uniform] on the
       allocator, it makes the alloc loop's worst-case bound computable
@@ -176,3 +197,28 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
     | None => True
     end.
 End RhsShapeSig.
+
+(** [RhsSizeAlignment] is the **size-by-tag alignment** (65-T8): the
+    per-agent sizes [Rhs.rhs_map] emits are the oracle sizes of the rule's
+    RHS agents, and distinct RHS agents' blocks are disjoint. The system
+    is taken via [reducer_cfg.S]: a module type cannot take a [System]
+    term binder, so the [ReducerParams] module is the binder. *)
+Module Type RhsSizeAlignment (clk : ClockCfg) (ctx : ComputeUnitContext)
+    (reducer_cfg : ReducerParams ctx) (agent_size : AgentSizeSig)
+    (agent_tag : AgentTag ctx agent_size) (Rhs : RhsShapeSig clk ctx).
+  (** The per-agent sizes [rhs_map] emits for a LHS pair are exactly the
+      oracle sizes of the rule's RHS agents, in [nt_agents] order. (65-T8) *)
+  Parameter rhs_per_agent_sizes : forall (l1 l2 : ctx.A) (r : Rule ctx.A)
+      (info : RhsSizesInfo),
+    sys_rules reducer_cfg.S l1 l2 = Some r -> Rhs.rhs_map (l1, l2) = Some info ->
+    rsi_per_agent info = map (fun p => agent_size.size (agent_tag.tag (snd p)))
+                             (nt_agents (ru_rhs r)).
+  (** RHS agent ids are cumulative block offsets: distinct RHS agents'
+      blocks [x, x + size(tag lx)) are disjoint. (65-T8) *)
+  Parameter rhs_ids_spaced : forall (r : Rule ctx.A) (x y : nat) (lx ly : ctx.A),
+    In (x, lx) (nt_agents (ru_rhs r)) -> In (y, ly) (nt_agents (ru_rhs r)) ->
+    x <> y ->
+    x + agent_size.size (agent_tag.tag lx) <= y \/
+    y + agent_size.size (agent_tag.tag ly) <= x.
+End RhsSizeAlignment.
+

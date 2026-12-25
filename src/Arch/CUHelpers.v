@@ -40,13 +40,15 @@ Module MakeHelpers
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+    (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
          ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-         proc_cfg Wr Processor Rhs agent_size agent_tag).
+         proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align).
 
 
 
@@ -55,10 +57,6 @@ Module MakeHelpers
      first [ rewrite Hctl | unfold s1; rewrite Hctl ];
      simpl;
      repeat split.
-
-   Tactic Notation "cr_split" :=
-     unfold Inf.Core.completed_reduction;
-     split.
 
   Definition phase_next (p : ctl_phase) : ctl_phase :=
     match p with
@@ -397,6 +395,90 @@ Module MakeHelpers
             split; auto.
           }
           now (repeat split; [lia | exact HPsn' | exact HnoP]).
+  Qed.
+
+  (** [completed_reduction_idle]: the endpoint of a completed reduction is
+      in [CtlIdle]. *)
+  Lemma completed_reduction_idle (s s' : Inf.t) :
+    Inf.Core.completed_reduction s s' -> Inf.Ctrl.cu_ctl s' = CtlIdle.
+  Proof.
+    intros [n [_ [_ [Hidle _]]]].
+    exact Hidle.
+  Qed.
+
+  (** [completed_reduction_witness]: a completed reduction is witnessed by a
+      positive number of [Inf.step]s reaching [s']. *)
+  Lemma completed_reduction_witness (s s' : Inf.t) :
+    Inf.Core.completed_reduction s s' ->
+    exists n, 0 < n /\ s' = iter Inf.step n s.
+  Proof.
+    intros [n [Hpos [Heq _]]].
+    exists n.
+    split; assumption.
+  Qed.
+
+  (** [first_idle_completed]: from a non-[CtlIdle] start, if [CtlIdle] is
+      reached within [N] steps, then some first return [n <= N] is a
+      completed reduction (first return, endpoint [CtlIdle], and
+      [s <> iter Inf.step n s] by phase discrimination). *)
+  Lemma first_idle_completed (s : Inf.t) (N : nat) :
+    Inf.Ctrl.cu_ctl s <> CtlIdle -> 0 < N ->
+    Inf.Ctrl.cu_ctl (iter Inf.step N s) = CtlIdle ->
+    exists n, n <= N /\ Inf.Core.completed_reduction s (iter Inf.step n s).
+  Proof.
+    intros Hnonidle HN HIdleN.
+    assert (Hex : exists k, k <= N /\ (0 < k /\ Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlIdle)).
+    { exists N.
+      split; [lia | split; assumption]. }
+    destruct (first_of _ N Hex) as [k [Hkle [[Hkpos Hkidle] Hmin]]].
+    exists k.
+    split; [exact Hkle |].
+    unfold Inf.Core.completed_reduction.
+    exists k.
+    repeat split.
+    - exact Hkpos.
+    - exact Hkidle.
+    - intros Heq. apply Hnonidle. rewrite Heq. exact Hkidle.
+    - intros j Hj Hidle_j. apply (Hmin j (proj2 Hj)). split; [lia | exact Hidle_j].
+  Qed.
+
+  (** [completed_reduction_cons]: prepending one non-[CtlIdle] step to a
+      completed reduction from [Inf.step s] gives a completed reduction
+      from [s] (the first return is the suffix's first return shifted by
+      one; the [j = 1] case is excluded by the step's non-idleness). *)
+  Lemma completed_reduction_cons (s : Inf.t) (k : nat) :
+    Inf.Ctrl.cu_ctl (Inf.step s) <> CtlIdle ->
+    Inf.Core.completed_reduction (Inf.step s) (iter Inf.step k (Inf.step s)) ->
+    s <> iter Inf.step (1 + k) s ->
+    Inf.Core.completed_reduction s (iter Inf.step (1 + k) s).
+  Proof.
+    intros Hstep_nonidle Hcomp Hneq.
+    destruct Hcomp as [m [Hmpos [Hmeq [Hmidle [Hmneq Hmfirst]]]]].
+    unfold Inf.Core.completed_reduction.
+    exists (1 + m).
+    assert (Hend : iter Inf.step (1 + k) s = iter Inf.step k (Inf.step s)).
+    { rewrite (iter_add _ Inf.step 1 k s). reflexivity. }
+    assert (Hendm : iter Inf.step (1 + m) s = iter Inf.step m (Inf.step s)).
+    { rewrite (iter_add _ Inf.step 1 m s). reflexivity. }
+    repeat split.
+    - lia.
+    - rewrite Hend.
+      change (iter Inf.Core.step (1 + m) s) with (iter Inf.step (1 + m) s).
+      rewrite Hendm. exact Hmeq.
+    - rewrite Hend. exact Hmidle.
+    - exact Hneq.
+    - intros j Hj Hidle_j.
+      destruct (Nat.eq_dec j 1) as [Hj1 | Hj1].
+      + subst j. cbn in Hidle_j. apply Hstep_nonidle. exact Hidle_j.
+      + assert (Hjgt : 1 < j) by lia.
+        assert (Hjeq : j = 1 + (j - 1)) by lia.
+        rewrite Hjeq in Hidle_j.
+        change (iter Inf.Core.step (1 + (j - 1)) s) with (iter Inf.step (1 + (j - 1)) s) in Hidle_j.
+        rewrite (iter_add _ Inf.step 1 (j - 1) s) in Hidle_j.
+        cbn in Hidle_j.
+        apply (Hmfirst (j - 1)).
+        * lia.
+        * exact Hidle_j.
   Qed.
 
 

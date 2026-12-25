@@ -97,7 +97,7 @@ Require Import ClockDomain.
 Require Import Util.
 Require Import Rtl.
 Require Import Ltl.
-Require Import Agent.
+Require Import LamaGraph.Arch.Agent.
 Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.INet.Net.
 Require Import Allocator.
@@ -151,6 +151,8 @@ Module Type MemoryWriterSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   Parameter t : Type.
   Parameter mem : t -> nat -> cfg.D.
   Parameter write : t -> nat -> cfg.D -> t.
+  (** [decode w] is the decode function for writer words (65-S1b). *)
+  Parameter decode : cfg.D -> option (PreparedAgent ctx.A ctx.P).
 
   (**************************************************************************)
   (** ** The clocked port (the per-cycle trajectory) *)
@@ -445,6 +447,36 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
        /\ (new_boundary_pairs d = nil -> res = AApplied).
 
   (**************************************************************************)
+  (** ** Decode laws (65-S1b) *)
+
+  (** **apply_decode_nodes.** In the final state of [apply], every node
+      [d] writes decodes to its [pa] (final-state law; consumer: 65-S1b). *)
+  Parameter apply_decode_nodes : forall (wr0 : wr.t) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+    apply wr0 st0 d = (wr', st', res)
+    -> forall (a : nat) (pa : PreparedAgent ctx.A ctx.P),
+         In (a, pa) (ad_nodes d) -> wr.decode (wr.mem wr' a) = Some pa.
+
+  (** **apply_decode_rewire.** A rewire entry whose old endpoint decoded
+      before [apply] still decodes after, with the same label and with the
+      rewired aux target at port [snd old] (consumer: 65-S1b). *)
+  Parameter apply_decode_rewire : forall (wr0 : wr.t) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+    apply wr0 st0 d = (wr', st', res)
+    -> forall (old new : port_ref),
+         In (old, new) (ad_rewire d) ->
+         forall (pa1 : PreparedAgent ctx.A ctx.P),
+           wr.decode (wr.mem wr0 (fst old)) = Some pa1 ->
+           exists (pa2 : PreparedAgent ctx.A ctx.P) (pf : port_field ctx.P),
+             wr.decode (wr.mem wr' (fst old)) = Some pa2 /\
+             pa_label pa2 = pa_label pa1 /\
+             nth_error (pa_ports pa2) (snd old) = Some pf /\
+             aux_target pf = Some new.
+
+  (** **encode_empty.** The empty delta encodes to no writes (65-S1b). *)
+  Parameter encode_empty : encode (mkApplyDesc nil nil) = nil.
+
+  (**************************************************************************)
   (** ** The machine — the *how* — Moore (DECIDE-P5) *)
 
   (** [state] is the processor's **opaque machine state**. It is **local**: it
@@ -498,6 +530,28 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       [done] from [s]. The bound is a function of the state (the size of the
       delta), not a fixed parameter. *)
   Parameter cycle_bound : state -> nat.
+
+  (** **init_done_false.** A freshly seeded processor is not done yet
+      (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
+  Parameter init_done_false : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+    done (init d wr0 st0) = false.
+
+  (** **init_wr_state.** A freshly seeded processor threads the initial
+      writer state (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
+  Parameter init_wr_state : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+    wr_state (init d wr0 st0) = wr0.
+
+  (** **init_st_state.** A freshly seeded processor threads the initial
+      storage state (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
+  Parameter init_st_state : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+    st_state (init d wr0 st0) = st0.
+
+  (** **init_cycle_bound.** Uniform cap on [cycle_bound] at seeded
+      initial states (consumer: 65-T3 [global_cycle_bound] caps, 65-S1/S2). *)
+  Parameter init_cycle_bound : nat.
+
+  Parameter cycle_bound_init : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+    cycle_bound (init d wr0 st0) <= init_cycle_bound.
 
   (** [progress] is the **progress law** (A10): from any non-done state [s],
       the delta is fully applied within [cycle_bound s] cycles. It is
@@ -560,5 +614,40 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
           st_state (iter step k (init d wr0 st0)) = st' /\
           res (iter step k (init d wr0 st0)) = Some ares
       end.
+
+  (** **corr_apply_done.** At any [done] iterate from [init d wr0 st0], the
+      [wr_state]/[st_state]/[res] windows equal the pure core
+      [apply wr0 st0 d] (consumer: 65-S1/S2 stay/advance lemmas, 65-S5
+      packaging). *)
+  Parameter corr_apply_done : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t) (k : nat),
+    done (iter step k (init d wr0 st0)) = true ->
+    match apply wr0 st0 d with
+    | (wr', st', ares) =>
+        wr_state (iter step k (init d wr0 st0)) = wr' /\
+        st_state (iter step k (init d wr0 st0)) = st' /\
+        res (iter step k (init d wr0 st0)) = Some ares
+    end.
+
+  (** **step_wr_state_local.** One step from an [init d wr0 st0] iterate
+      changes [wr_state] only at addresses in [encode d] (consumer: 65-S1/S2
+      stay/advance lemmas, 65-S5 packaging). *)
+  (** **step_wr_state_local.** One step from an [init d wr0 st0] iterate
+      changes [wr_state] only at addresses in [encode d] (consumer: 65-S1/S2
+      stay/advance lemmas, 65-S5 packaging). *)
+  Parameter step_wr_state_local : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t) (k : nat) (b : nat),
+    ~ In b (map fst (encode d)) ->
+    wr.mem (wr_state (step (iter step k (init d wr0 st0)))) b =
+    wr.mem (wr_state (iter step k (init d wr0 st0))) b.
+
+  (** **step_decode_rewire_label.** One machine step preserves the decode
+      label at a rewire old endpoint (consumer: 65-S2 [apply_stay];
+      placed here, next to [step_wr_state_local], since [step]/[init]/
+      [wr_state] are only declared in the machine section above). *)
+  Parameter step_decode_rewire_label : forall (d : ApplyDesc ctx.A ctx.P)
+      (wr0 : wr.t) (st0 : st.t) (k : nat) (old new : port_ref),
+    In (old, new) (ad_rewire d) ->
+    forall pa, wr.decode (wr.mem (wr_state (iter step k (init d wr0 st0))) (fst old)) = Some pa ->
+    exists pa', wr.decode (wr.mem (wr_state (step (iter step k (init d wr0 st0)))) (fst old)) = Some pa' /\
+                pa_label pa' = pa_label pa.
 
 End ReductionResultProcessorSig.

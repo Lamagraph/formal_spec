@@ -61,6 +61,8 @@ Require Import Protocol.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
+Require Import LamaGraph.INet.RawSplice.
+Require Import LamaGraph.INet.Step.
 Require Import ComputeUnitProto.
 Require Import Core.
 Require Import Infra.
@@ -92,18 +94,22 @@ Open Scope bool_scope.
      [step], the status window [status], and the auxiliary predicates
      ([has_reducible_pair], [completed_reduction], [global_cycle_bound],
      [rep_inv]).
-     **Plain module (not a [ComputeUnitSig] implementation).** The core-three
-     unit laws are the guardrail: [inv_preservation] is proved here (S7);
-     [unit_progress] and [one_step_soundness] are deferred to the follow-up
-     task (they require [step] to actually drive the parts, which is a
-     placeholder). A [ComputeUnitSig] implementation packaging all three laws
-     is built in the follow-up task. This functor defines only the composite
-     machine (the laws' subject matter), so the deferred laws are not declared
-     here (avoiding unchecked placeholders).
-     **Placeholders.** [init] and [completed_reduction] are placeholders
-     deferred to the follow-up task; [global_cycle_bound] is a placeholder
-     constant (S8); [rep_inv] is the well-formedness condition (S7). See their
-     individual comments. *)
+     **Packaging.** [MakeComputeUnit] itself is a plain module, not a
+     [ComputeUnitSig] implementation: it exposes the composite machine and
+     proves the core-three laws in their internal forms ([unit_progress]
+     with the [Hrhs_total]/[Hppair] part-contract premises,
+     [one_step_soundness] with the [cu_ctl = CtlIdle] premise,
+     [inv_preservation] in [Inf.IB]). The [ComputeUnitSig] packaging
+     functor [MakeComputeUnitImpl] ([ComputeUnitImpl.v], 65-S5)
+     instantiates this functor and discharges every [ComputeUnitSig]
+     [Parameter] from those internal forms, bridging the premise gaps
+     from the part contracts. This functor defines only the composite
+     machine (the laws' subject matter), so the laws are not re-declared
+     here in signature form.
+     **Status.** [init] remains a [Parameter] (deferred to the follow-up
+     task); [completed_reduction], [global_cycle_bound], and [rep_inv] are
+     concrete definitions (the phase-aware representation invariant, S2).
+     See their individual comments. *)
  Module MakeComputeUnit
      (clk : ClockCfg)
      (ctx : ComputeUnitContext)
@@ -115,22 +121,24 @@ Open Scope bool_scope.
      (Loader : LoaderSig clk ctx loader_cfg Rd)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+     (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
-     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size).
-   Module Inf := Infra.MakeInfra clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag.
-   Module Idle := CUIdle.MakeIdle clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
-   Module Get := CUGet.MakeGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
-   Module Prepare := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
-   Module Alloc := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
-   Module Reduce := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
-   Module Apply := CUApply.MakeApply clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
-   Module Free1 := CUFree1.MakeFree1 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
-   Module Free2 := CUFree2.MakeFree2 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
-   Module Save := CUSave.MakeSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
-   Module Helpers := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
-   Module Global := MakeCUGlobal clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
+   Module Inf := Infra.MakeInfra clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align.
+   Module Idle := CUIdle.MakeIdle clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+   Module Get := CUGet.MakeGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+   Module Prepare := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+   Module Alloc := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+   Module Reduce := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+   Module Apply := CUApply.MakeApply clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+   Module Free1 := CUFree1.MakeFree1 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+   Module Free2 := CUFree2.MakeFree2 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+   Module Save := CUSave.MakeSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+   Module Helpers := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+   Module Global := MakeCUGlobal clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
 
 
    (** Local aliases for the core type/predicate names. The generic iteration
@@ -215,15 +223,6 @@ Open Scope bool_scope.
      first [ rewrite Hctl | unfold s1; rewrite Hctl ];
      simpl;
      repeat split.
-
-   (* [cr_split] : unfold [completed_reduction] (the local alias and the
-       underlying [Inf.Core.completed_reduction]) and split the resulting
-       two-conjunct goal ([cu_ctl s' = CtlIdle] /\ [s <> s']). Factors the
-       repeated [unfold completed_reduction, Inf.Core.completed_reduction.
-       split.] boilerplate in the [unit_progress_Ctl*] proofs (dedup, #92 S7). *)
-   Tactic Notation "cr_split" :=
-     unfold completed_reduction, Inf.Core.completed_reduction;
-     split.
 
   (** [phase_next p] is the **successor** of phase [p] in the cyclic
       controller order [CtlIdle -> CtlGet -> CtlPrepare -> CtlAlloc ->
@@ -565,7 +564,7 @@ Open Scope bool_scope.
       later step ([loader_out_sticky_iter]). *)
 
   (**************************************************************************)
-  (** ** unit_progress_CtlIdle (10th per-phase lemma) *)
+  (** ** unit_progress_CtlIdle (the 9th per-phase lemma) *)
 
   (** [unit_progress_CtlIdle]: from a well-configured [CtlIdle] state with a
       reducible pair, one completed reduction (the **full** pipeline
@@ -579,7 +578,7 @@ Open Scope bool_scope.
       ([reduction_terminal_loader_populated]). *)
 
   (**************************************************************************)
-  (** ** [unit_progress] (10-case assembly) *)
+  (** ** [unit_progress] (9-case assembly) *)
 
   (** [unit_progress]: from a well-configured state with a reducible pair,
       one completed reduction lands within [global_cycle_bound s]. The proof
@@ -600,9 +599,9 @@ Open Scope bool_scope.
     intros Hwc Hred Hrhs_total Hppair.
     destruct (Inf.Ctrl.cu_ctl s) eqn:Hctl.
     - (* CtlIdle *)
-      exact (unit_progress_CtlIdle s Hwc Hctl Hred Hrhs_total Hppair).
+      exact (unit_progress_CtlIdle s Hwc Hctl Hred Hrhs_total).
     - (* CtlGet: n + 1 <= gcb implies n <= gcb. *)
-      pose proof (unit_progress_CtlGet s Hwc Hred Hctl Hrhs_total Hppair) as Hres.
+      pose proof (unit_progress_CtlGet s Hwc Hred Hctl Hrhs_total) as Hres.
       destruct Hres as [n Hrest].
       destruct Hrest as [Hn Hcomp].
       exists n.
@@ -612,7 +611,11 @@ Open Scope bool_scope.
     - (* CtlPrepare *)
       exact (unit_progress_CtlPrepare s Hwc Hctl Hrhs_total Hppair).
     - (* CtlAlloc *)
-      exact (unit_progress_CtlAlloc s Hwc Hctl).
+      assert (Hppair0 : exists pa1 pa2, Loader.out (Inf.Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2)).
+      { pose proof Hwc as Hwc'. unfold Inf.Core.well_configured in Hwc'.
+        rewrite Hctl in Hwc'. cbn in Hwc'.
+        destruct Hwc' as [_ [_ [_ [_ [_ [_ [_ [_ [_ Hppair0]]]]]]]]]. exact Hppair0. }
+      exact (unit_progress_CtlAlloc s Hwc Hctl Hppair0).
     - (* CtlReduce *)
       exact (unit_progress_CtlReduce s Hwc Hctl).
     - (* CtlApply *)
@@ -623,6 +626,46 @@ Open Scope bool_scope.
       exact (unit_progress_CtlFree2 s Hwc Hctl).
     - (* CtlSave *)
       exact (unit_progress_CtlSave s Hwc Hctl).
+  Qed.
+
+  (**************************************************************************)
+  (** ** [one_step_soundness] (partial correctness) *)
+
+  (** [one_step_soundness]: from a [CtlIdle] state representing [N], one
+      completed reduction ends representing a net one abstract [Step.step]
+      from [N]. The [CtlIdle] premise is essential: from a mid-transaction
+      phase (e.g. [CtlFree1]) [rep_inv] already describes the post-splice
+      net, so the abstract step has already fired and the conclusion (which
+      needs a fresh [Step.step] from [N]) is not available. The pipeline
+      ([Inf.IB.completed_reduction_pipeline]) gives either the splice
+      witness or a no-op endpoint; the latter is excluded by
+      [Inf.IB.completed_reduction_noop_no_rule] under the rule-existence
+      premise. *)
+  Lemma one_step_soundness (s s' : Inf.t) (N : Net ctx.A) :
+    rep_inv s N ->
+    Inf.Ctrl.cu_ctl s = CtlIdle ->
+    completed_reduction s s' ->
+    (forall a b, is_active_pair ctx.A (sys_arity reducer_cfg.S) N a b ->
+       exists (r : Rule ctx.A) (alpha beta : ctx.A),
+         agent_label ctx.A N a = Some alpha /\
+         agent_label ctx.A N b = Some beta /\
+         sys_rules reducer_cfg.S alpha beta = Some r) ->
+    exists (N' : Net ctx.A) (w : Step.step ctx.A reducer_cfg.S N N'),
+      rep_inv s' N'.
+  Proof.
+    intros Hinv Hidle Hcomp HC2.
+    destruct (Inf.IB.completed_reduction_pipeline s N Hinv Hidle s' Hcomp)
+      as [[N' [a [b [r [bases [alpha [beta [Hrep [HNeq [Hla [Hlb [Hap [Hsys [Hlhs [Hnd [Hdisj Hlen]]]]]]]]]]]]]]]] | Hrep].
+    - assert (Hiso : NetIso.net_iso ctx.A (sys_arity reducer_cfg.S)
+      (raw_splice ctx.A (sys_arity reducer_cfg.S) N a b r) N').
+      { rewrite HNeq.
+        apply (splice_at_iso ctx.A (sys_arity reducer_cfg.S) N a b r bases Hnd Hdisj Hlen).
+        exact (wf_ids (sys_valid_wf ctx.A reducer_cfg.S alpha beta r Hsys)). }
+      exists N'. exists (Step.step_intro ctx.A reducer_cfg.S N N' a b alpha beta r
+        (Inf.IB.rep_inv_wf s N Hinv) Hap Hla Hlb Hsys Hlhs Hiso).
+      exact Hrep.
+    - exfalso.
+      exact (Inf.IB.completed_reduction_noop_no_rule s s' N Hinv Hidle Hcomp HC2 Hrep).
   Qed.
 
   (**************************************************************************)

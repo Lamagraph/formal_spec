@@ -253,6 +253,15 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     snd (alloc s n) = AOk b ->
     forall i, cfg.rc_lo <= i -> i < b + n -> b <= i -> is_free s i = true.
 
+  (** **alloc_rc_lo** (65-T9b): a successful allocation returns a base
+      inside the region: [cfg.rc_lo <= b] and [b + n <= cfg.rc_hi].
+      Without this law the per-grant facts below [rc_lo] are not
+      provable; with it, granted bases are always at or above [rc_lo],
+      so [alloc_from_free] / [alloc_now_live] apply to every cell of a
+      granted range. *)
+  Parameter alloc_rc_lo : forall (s : t) (n : nat) (b : nat),
+    snd (alloc s n) = AOk b -> cfg.rc_lo <= b /\ b + n <= cfg.rc_hi.
+
   (** **Law 2 — alloc makes the range live.** If [alloc s n] succeeds with
       base [b], then every cell of the allocated range [b <= i < b + n] is
       **live** (not free) in the state *after* the allocation. Together
@@ -267,6 +276,25 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
   Parameter free_restores : forall (s : t) (b n : nat),
     (forall i, b <= i -> i < b + n -> is_free s i = false) ->
     forall i, b <= i -> i < b + n -> is_free (free s b n) i = true.
+
+  (** **free_makes_free** (65-S4): [free s b n] makes every cell of the
+      range [b <= i < b + n] **free**, unconditionally. The unconditional
+      companion of [free_restores] (whose liveness premise fails when the
+      range is already partly free, e.g. a second free of the same range):
+      the [CtlFree1]/[CtlFree2] exclusion argument frees a cell that may
+      already have been freed by the first free. *)
+  Parameter free_makes_free : forall (s : t) (b n i : nat),
+    b <= i -> i < b + n -> is_free (free s b n) i = true.
+
+  (** **alloc_preserves_live** (65-T7): allocation leaves already-live cells
+      live (liveness bridge for [alloc_live]). *)
+  Parameter alloc_preserves_live : forall (s : t) (n : nat) (i : nat),
+    is_free s i = false -> is_free (fst (alloc s n)) i = false.
+
+  (** **free_preserves_outside** (65-T7): freeing a block leaves cells
+      outside the block unchanged (liveness bridge for [alloc_live]). *)
+  Parameter free_preserves_outside : forall (s : t) (b n i : nat),
+    i < b \/ b + n <= i -> is_free (free s b n) i = is_free s i.
 
   (** **Law 4 — no overlap.** Two **successive** successful allocations
       never return overlapping ranges: if [alloc s n1] returns base [b1]
@@ -778,6 +806,27 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     | None => True
     end.
 
+  (** **free_state_stable_after_handling.** The free-port analogue of
+      [alloc_state_stable_after_handling]: on a **held-request** trajectory
+      (the free request [(b, n)] held on the free port, the alloc port idle),
+      the allocator **state**, once the free is acked, is stable — if the ack
+      ([free_out = true]) is given at cycle [k], the state at every later
+      cycle [m] with [S k <= m] equals the state at [S k], the quiescent
+      post-handling state. Combined with [corr_free] (which pins the acked
+      state to the pure-core [free s b n] at the handling cycle), this
+      ensures [is_free] of a freed cell stays [true] from the post-handling
+      cycle onward. Needed by the 65-S4 no-op exclusion: the fired agent's
+      cell, freed in [CtlFree1]/[CtlFree2], must still be free at the
+      [CtlIdle] endpoint to contradict [alloc_live] for the original net. *)
+  Parameter free_state_stable_after_handling :
+    forall (s : t) (b n : nat),
+    forall (k m : nat), S k <= m ->
+    match free_out (iter (fun s' => step s' None (Some (b, n))) k s) None (Some (b, n)) with
+    | true => iter (fun s' => step s' None (Some (b, n))) m s =
+              iter (fun s' => step s' None (Some (b, n))) (S k) s
+    | false => True
+    end.
+
   (** **stable_free.** On a **held-request** trajectory (the alloc request
       [ar] and the free request [fr] held on the ports across [n] then [m]
       cycles, [n <= m]), the free ack, **once it is given**, is **stable** —
@@ -806,5 +855,26 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       [is_free] window, so every implementation inherits it. *)
   Definition region_full (s : t) : Prop :=
     forall i, cfg.rc_lo <= i -> i < cfg.rc_hi -> is_free s i = false.
+
+  (** **is_free_step_inflight.** One step from a held-request iterate
+      changes [is_free] only inside the presented block(s): the alloc
+      block is the pure-core [alloc s n] result block (no cell may change
+      on [AOom]), and the free block is the presented [(b, m)] (consumer:
+      65-S1/S2 stay/advance lemmas, 65-S5 packaging). *)
+  Parameter is_free_step_inflight :
+    forall (s : t) (ar : option nat) (fr : option (nat * nat)) (k : nat) (i : nat),
+      (match ar with
+       | Some n => match alloc s n with
+                   | (_, AOk b) => ~ (b <= i /\ i < b + n)
+                   | _ => True
+                   end
+       | None => True
+       end) ->
+      (match fr with
+       | Some (b, m) => ~ (b <= i /\ i < b + m)
+       | None => True
+       end) ->
+      is_free (step (iter (fun s' => step s' ar fr) k s) ar fr) i =
+      is_free (iter (fun s' => step s' ar fr) k s) i.
 
 End AllocatorSig.

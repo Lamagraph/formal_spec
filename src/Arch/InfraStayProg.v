@@ -103,14 +103,16 @@ Module MakeInfraStayProg
      (Loader : LoaderSig clk ctx loader_cfg Rd)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+     (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-       Rhs agent_size agent_tag).
+       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+       Rhs agent_size agent_tag align).
 
    (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
@@ -147,8 +149,8 @@ Module MakeInfraStayProg
        the module header). *)
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     Rhs agent_size agent_tag Core.
+     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+     Rhs agent_size agent_tag align Core.
 
    (** [IG] is the GET/PG sub-functor ([MakeInfraGet]) instantiated over the
        *same* parameters, re-establishing the C2 [first_true] helper used by
@@ -156,8 +158,8 @@ Module MakeInfraStayProg
        any instance serves; [IG] is the C2 home. *)
    Module IG := MakeInfraGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     Rhs agent_size agent_tag Core.
+     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+     Rhs agent_size agent_tag align Core.
 
 
    (** [step_ctl]: one [step] advances the controller phase to
@@ -313,7 +315,10 @@ Module MakeInfraStayProg
              cbn. reflexivity. }
            pose proof (Core.wiring_all_true_load s k Hen) as Hsig.
            change (iter IB.step k s) with (Core.cu_sig s k).
-           rewrite (Core.wiring_load s k).
+           assert (Hstay : forall j, j <= k ->
+                           Core.Ctrl.cu_ctl (iter Core.step j s) = CtlPrepare).
+           { intros j Hj. exact (proj1 (IH Hout_k j Hj)). }
+           rewrite (Core.wiring_load s k Hstay).
            rewrite Hsig.
            (* Loader.step (iter Loader.step k s0) = iter Loader.step (S k) s0. *)
            assert (HstepS : Loader.step (iter Loader.step k (IB.Ctrl.cu_load s))
@@ -404,7 +409,7 @@ Module MakeInfraStayProg
      induction k as [| k IH]; intro H0.
      - cbn. exact H0.
      - rewrite (iter_S _ _ k s0). rewrite (iter_comm _ (fun s' : Rhs.state => Rhs.step s' None) k s0).
-       apply Rhs.none_input_preserves_out. apply IH. exact H0.
+       apply Rhs.out_step_none.
    Qed.
 
    (** [prepare_rhs_none_traj]: while the loader's [out] stays [None] along
@@ -655,7 +660,7 @@ Module MakeInfraStayProg
                       = Rhs.step (IB.Ctrl.cu_rhs (iter IB.step (m - 1) s)) None).
           { unfold IB.Ctrl.cu_drive. rewrite Hctl_m1, Hproto_m1. cbn.
             unfold IB.Ctrl.rhs_input. rewrite Hload_m1, Hout_m1. reflexivity. }
-          rewrite Heq. apply Rhs.none_input_preserves_out. exact Hrhs_m1_none. }
+          rewrite Heq. apply Rhs.out_step_none. }
         destruct (Loader.out (IB.Ctrl.cu_load (IB.Ctrl.cu_drive (iter IB.step (m - 1) s)))) eqn:Hld;
         [ rewrite Hrhs_drive; cbn; reflexivity | reflexivity ]. }
       assert (Hstep_m1 : IB.step (iter IB.step (m - 1) s) = IB.Ctrl.cu_drive (iter IB.step (m - 1) s)).
@@ -841,7 +846,10 @@ Module MakeInfraStayProg
              cbn. reflexivity. }
            pose proof (Core.wiring_all_true_red s k Hen) as Hsig.
            change (iter IB.step k s) with (Core.cu_sig s k).
-           rewrite (Core.wiring_red s k).
+           assert (Hstay : forall j, j <= k ->
+                           Core.Ctrl.cu_ctl (iter Core.step j s) = CtlReduce).
+           { intros j Hj. exact (proj1 (IH Hdone_k j Hj)). }
+           rewrite (Core.wiring_red s k Hstay).
            rewrite Hsig.
            (* Reducer.step (iter Reducer.step k s0) = iter Reducer.step (S k) s0. *)
            assert (HstepS : Reducer.step (iter Reducer.step k (IB.Ctrl.cu_red s))
@@ -972,7 +980,10 @@ Module MakeInfraStayProg
            cbn. reflexivity. }
          pose proof (Core.wiring_all_true_red s (m - 1) Hen) as Hsig.
          change (iter IB.step (m - 1) s) with (Core.cu_sig s (m - 1)).
-         rewrite (Core.wiring_red s (m - 1)).
+         assert (Hstay_w : forall j, j <= m - 1 ->
+                           Core.Ctrl.cu_ctl (iter Core.step j s) = CtlReduce).
+         { intros j Hjle. exact (proj1 (Hstay j Hjle)). }
+         rewrite (Core.wiring_red s (m - 1) Hstay_w).
          rewrite Hsig.
          assert (HstepS : Reducer.step (iter Reducer.step (m - 1) (IB.Ctrl.cu_red s))
                        = iter Reducer.step m (IB.Ctrl.cu_red s)).
@@ -1072,7 +1083,10 @@ Module MakeInfraStayProg
              cbn. reflexivity. }
            pose proof (Core.wiring_all_true_proc s k Hen) as Hsig.
            change (iter IB.step k s) with (Core.cu_sig s k).
-           rewrite (Core.wiring_proc s k).
+           assert (Hstay : forall j, j <= k ->
+                           Core.Ctrl.cu_ctl (iter Core.step j s) = CtlApply).
+           { intros j Hj. exact (proj1 (IH Hdone_k j Hj)). }
+           rewrite (Core.wiring_proc s k Hstay).
            rewrite Hsig.
            (* Processor.step (iter Processor.step k s0) = iter Processor.step (S k) s0. *)
            assert (HstepS : Processor.step (iter Processor.step k (IB.Ctrl.cu_proc s))
@@ -1215,7 +1229,10 @@ Module MakeInfraStayProg
         pose proof (Core.wiring_all_true_proc s (m - 1) Hen) as Hsig.
         change (Processor.done (Processor.step (IB.Ctrl.cu_proc st)))
         with (Processor.done (Processor.step (IB.Ctrl.cu_proc (Core.cu_sig s (m - 1))))).
-        rewrite (Core.wiring_proc s (m - 1)).
+        assert (Hstay_w : forall j, j <= m - 1 ->
+                          Core.Ctrl.cu_ctl (iter Core.step j s) = CtlApply).
+        { intros j Hjle. exact (proj1 (Hstay j Hjle)). }
+        rewrite (Core.wiring_proc s (m - 1) Hstay_w).
         rewrite Hsig.
         assert (HstepS : Processor.step (iter Processor.step (m - 1) (IB.Ctrl.cu_proc s))
                       = iter Processor.step m (IB.Ctrl.cu_proc s)).
@@ -1423,18 +1440,18 @@ Module MakeInfraStayProg
     Qed.
 
     (** [pa_aux_w0_step_to_w1]: one [PA.pstep] from the two-size entry aux
-        [Allocating (0, 1 :: 1 :: nil)] reaches progress >= 1 **iff** the phase
+        [Allocating (0, 1 :: 1 :: nil, nil)] reaches progress >= 1 **iff** the phase
         is [Done] and the response is [AOk], in which case the aux becomes
-        [Allocating (1, 1 :: nil)] (the first size consumed). This is the only
+        [Allocating (1, 1 :: nil, Some b)] for the returned base [b] (the first size consumed). This is the only
         one-step transition that raises the done-count from 0 to 1: the
         [CheckReady]/[Request]/[Wait] phases apply [Rq.step] (the identity on a
         non-empty size list, holding the count at 0), and the [Done] phase
         applies [Rq.consume], which raises the count only on [AOk] (holding it
         on [AOom]/[None]). *)
     Lemma pa_aux_w0_step_to_w1 (ast : IB.IA.Ctrl.PA.state) (live : Alloc.t) :
-      IB.IA.pa_aux ast = Allocating (0, 1 :: 1 :: nil) ->
+      IB.IA.pa_aux ast = Allocating (0, 1 :: 1 :: nil, nil) ->
       IB.IA.pa_is_waiting2 (fst (IB.IA.Ctrl.PA.pstep ast live)) = true ->
-      IB.IA.pa_aux (fst (IB.IA.Ctrl.PA.pstep ast live)) = Allocating (1, 1 :: nil)
+      (exists b, IB.IA.pa_aux (fst (IB.IA.Ctrl.PA.pstep ast live)) = Allocating (1, 1 :: nil, b :: nil))
       /\ fst (fst ast) = Done.
     Proof.
       intros Haux0 Hwait.
@@ -1462,9 +1479,9 @@ Module MakeInfraStayProg
         destruct (IB.IA.Ctrl.PA.Rp.out live (Some 1)) as [resp |] eqn:Hout.
         - (* Some resp. *)
           destruct resp as [b |].
-          * (* AOk: aux' = consume (0, [1,1]) (AOk b) = (1, [1]); phase = Done. *)
+          * (* AOk: aux' = consume (0, [1,1], nil) (AOk b) = (1, [1], b :: nil); phase = Done. *)
             split.
-            { unfold IB.IA.Ctrl.PA.pstep. cbn. rewrite Hout. cbn. reflexivity. }
+            { exists b. unfold IB.IA.Ctrl.PA.pstep. cbn. rewrite Hout. cbn. reflexivity. }
             { reflexivity. }
           * (* AOom: aux' = (0, [1,1]); progress 0 < 1. *)
             exfalso.
@@ -1483,15 +1500,16 @@ Module MakeInfraStayProg
     Qed.
 
     (** [pa_aux_checkready_allocating2_step_to_done]: from a [CheckReady] phase
-        whose aux is [Allocating (2, [])] (both agents allocated, the size list
-        exhausted), one [pstep] finalizes the aux to [AllocDone 2]: the
-        [CheckReady -> Request] transition applies [Rq.step], and
-        [step (Allocating (n, nil)) = AllocDone n]. This is the
+        whose aux is [Allocating (2, [], bases_rev)] (both agents allocated, the size list
+        exhausted), one [pstep] finalizes the aux to [AllocDone (2, rev bases_rev)]:
+        the [CheckReady -> Request] transition applies [Rq.step], and
+        [step (Allocating (n, nil, bases_rev)) = AllocDone (n, rev bases_rev)]. This is the
         [CtlAlloc -> CtlReduce] exit step for the second alloc protocol
         (issue #76). *)
-    Lemma pa_aux_checkready_allocating2_step_to_done (ast : IB.IA.Ctrl.PA.state) (live : Alloc.t) :
+    Lemma pa_aux_checkready_allocating2_step_to_done (ast : IB.IA.Ctrl.PA.state) (live : Alloc.t)
+        (bases_rev : list nat) :
       fst (fst ast) = CheckReady ->
-      IB.IA.pa_aux ast = Allocating (2, nil) ->
+      IB.IA.pa_aux ast = Allocating (2, nil, bases_rev) ->
       IB.IA.pa_is_allocdone (fst (IB.IA.Ctrl.PA.pstep ast live)) = true.
     Proof.
       intros Hph Haux2.

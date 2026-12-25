@@ -36,23 +36,27 @@ Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Logic.Classical_Prop.
 Require Import LamaGraph.Basics.
-Require Import ClockDomain.
-Require Import Util.
+Require Import LamaGraph.Arch.ClockDomain.
+Require Import LamaGraph.Arch.Util.
 Require Import LamaGraph.Arch.Agent.
-Require Import Allocator.
-Require Import ActivePairsStorage.
-Require Import ActivePairsLoader.
-Require Import Reducer.
+Require Import LamaGraph.Arch.Allocator.
+Require Import LamaGraph.Arch.ActivePairsStorage.
+Require Import LamaGraph.Arch.ActivePairsLoader.
+Require Import LamaGraph.Arch.Reducer.
 Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.Arch.RhsShape.
-Require Import ReductionResultProcessor.
-Require Import Mem.
-Require Import AgentSizeSig.
-Require Import Protocol.
-Require Import ChannelSig.
-Require Import ComputeUnit.
+Require Import LamaGraph.Arch.ReductionResultProcessor.
+Require Import LamaGraph.Arch.Mem.
+Require Import LamaGraph.Arch.AgentSizeSig.
+Require Import LamaGraph.Arch.Protocol.
+Require Import LamaGraph.Arch.ChannelSig.
+Require Import LamaGraph.Arch.ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
+Require Import LamaGraph.INet.RawSplice.
+Require Import LamaGraph.INet.Freshen.
+Require Import LamaGraph.INet.SpliceWf.
+Require Import LamaGraph.INet.SpliceProps.
 Require Import ComputeUnitProto.
 Require Import Rtl.
 Require Import Ltl.
@@ -92,16 +96,19 @@ Module Type CoreSig
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
-    (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size).
+    (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+    (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
+  Include (RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
 
   (** [Ctrl] is the controller FSM ([MakeController]) over the six parts. *)
   Module Ctrl.
     Include (MakeController clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
       ap_mem_cfg ApMem Stor
-      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
       Rhs agent_size agent_tag).
   End Ctrl.
 
@@ -120,7 +127,9 @@ Module Type CoreSig
   Definition has_reducible_pair (s : t) : Prop :=
     Ctrl.ctl_has_reducible_pair s = true.
   Definition completed_reduction (s s' : t) : Prop :=
-    Ctrl.cu_ctl s' = CtlIdle /\ s <> s'.
+    exists n, 0 < n /\ s' = iter step n s /\ Ctrl.cu_ctl s' = CtlIdle /\
+      s <> s' /\
+      (forall k, 0 < k < n -> Ctrl.cu_ctl (iter step k s) <> CtlIdle).
   (** [alloc_chain a sizes] is the allocator state after allocating every
       size in [sizes] in order (pure-core [Alloc.alloc] steps). *)
   Fixpoint alloc_chain (a : Alloc.t) (sizes : list nat) : Alloc.t :=
@@ -159,18 +168,142 @@ Module Type CoreSig
   Definition global_cycle_bound (s : t) : nat :=
     20
     + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
-    + Loader.cycle_bound (Ctrl.cu_load s)
+    + Loader.init_cycle_bound
     + Rhs.cycle_bound (Ctrl.cu_rhs s) None
     + alloc_worst_bound (Ctrl.cu_alloc s)
-    + Reducer.cycle_bound (Ctrl.cu_red s)
-    + Processor.cycle_bound (Ctrl.cu_proc s)
+    + Reducer.init_cycle_bound
+    + Processor.init_cycle_bound
     + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0))
     + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0)).
-  Definition rep_inv (s : t) (N : Net ctx.A) : Prop :=
-    well_formed ctx.A (sys_arity (reducer_cfg.S)) N.
+  (** Helpers for [rep_inv_phase] (65-S1). [canon_pair] orders a pair
+      canonically (min, max), matching [active_pairs_list]'s [a < b]
+      orientation. [stored_sub] is the no-fabrication inclusion: every
+      stored pair, canonicalized, is an active pair of [N].
+      [stored_sub_excl] adds the fetched-pair exclusion: the pair [p]
+      currently being handled has been removed from storage, so its
+      canonical form must not occur among the canonicalized stored
+      pairs. [mem_represents_wr0] is the label-only writer-memory
+      representation (65-S1b): every agent of [N] decodes, via the
+      bridge transport of the writer word, to a prepared agent with
+      the net's label. [alloc_quiescent] / [stor_quiescent] are the
+      per-part idle windows. [pending_splice_static_wr] pins the
+      pre-splice facts of a pair being handled (ids, labels, activity,
+      reducer init form). *)
+  Definition canon_pair (p : nat * nat) : nat * nat :=
+    (Nat.min (fst p) (snd p), Nat.max (fst p) (snd p)).
+
+  Definition stored_sub_stor (st : Stor.t) (N : Net ctx.A) : Prop :=
+    forall p, In p (Stor.stored st) ->
+      In (canon_pair p) (active_pairs_list ctx.A (sys_arity reducer_cfg.S) N).
+
+  Definition stored_sub (s : t) (N : Net ctx.A) : Prop :=
+    stored_sub_stor (Ctrl.cu_stor s) N.
+
+  Definition stored_sub_excl (s : t) (N : Net ctx.A) (p : nat * nat) : Prop :=
+    stored_sub s N /\
+    ~ In (canon_pair p) (map canon_pair (Stor.stored (Ctrl.cu_stor s))).
+
+
+  (** Forward-only writer-memory representation (65-S1b): every agent of
+      [N] decodes, via the bridge transport of the writer word, to a
+      prepared agent with the net's label. *)
+  Definition mem_represents_wr0 (w : Wr.t) (N : Net ctx.A) : Prop :=
+    forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+      exists pa, Rd.decode (Bridge.transport_wr (Wr.mem w a)) = Some pa /\
+        pa_label pa = la.
+
+  (** [alloc_live a N]: every agent address of [N] is live in allocator
+      state [a] (not free). The address-based companion of
+      [mem_represents_wr0] in [rep_inv_phase] (65-S1b): the current
+      net's agents occupy allocator cells, so a future allocation
+      cannot hand one of their addresses to a new agent. *)
+  Definition alloc_live (a : Alloc.t) (N : Net ctx.A) : Prop :=
+    forall (x : nat) (la : ctx.A), In (x, la) (nt_agents N) ->
+      Alloc.is_free a x = false.
+
+  (** [agent_block_size la] is the allocator block size of an agent with
+      label [la]: the oracle size of the agent's tag (65-S1b commit 3). *)
+  Definition agent_block_size (la : ctx.A) : nat := agent_size.size (agent_tag.tag la).
+
+  (** [blocks_disjoint N]: distinct agents of [N] occupy disjoint
+      allocator blocks [[x, x + agent_block_size lx)] (65-S1b commit 3:
+      the 65-T8 size-by-tag alignment, carried in every
+      [rep_inv_phase] arm). *)
+  Definition blocks_disjoint (N : Net ctx.A) : Prop :=
+    forall (x y : nat) (lx ly : ctx.A), In (x, lx) (nt_agents N) -> In (y, ly) (nt_agents N) ->
+    x <> y -> x + agent_block_size lx <= y \/ y + agent_block_size ly <= x.
+
+  (** [alloc_live_block a N]: every cell of every agent block of [N] is
+      live in allocator state [a] (65-S1b commit 3). *)
+  Definition alloc_live_block (a : Alloc.t) (N : Net ctx.A) : Prop :=
+    forall (x : nat) (lx : ctx.A), In (x, lx) (nt_agents N) ->
+    forall i, i < agent_block_size lx -> Alloc.is_free a (x + i) = false.
+
+  (** [grant_facts_final a N r bases]: the distilled per-base facts
+      about the *final* allocator state [a] for the granted bases of
+      rule [r] (65-T9b): every granted base is not a net address, its
+      whole block is live, its block is disjoint from every survivor
+      block, and distinct granted blocks are pairwise disjoint. This
+      is what [apply_entry] discharges its address facts from, in
+      place of the old big premise. *)
+  Definition grant_facts_final (a : Alloc.t) (N : Net ctx.A) (r : Rule ctx.A)
+      (bases : list nat) : Prop :=
+    (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+       nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+       nth_error bases i = Some b -> ~ has_agent ctx.A N b) /\
+    (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+       nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+       nth_error bases i = Some b ->
+       forall j, j < agent_block_size la -> Alloc.is_free a (b + j) = false) /\
+    (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+       nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+       nth_error bases i = Some b ->
+       forall (a0 : nat) (lb : ctx.A), In (a0, lb) (nt_agents N) ->
+         b + agent_block_size la <= a0 \/ a0 + agent_block_size lb <= b) /\
+    (forall (i1 i2 : nat) (x1 x2 : nat) (la1 la2 : ctx.A) (b1 b2 : nat),
+       nth_error (nt_agents (ru_rhs r)) i1 = Some (x1, la1) ->
+       nth_error bases i1 = Some b1 ->
+       nth_error (nt_agents (ru_rhs r)) i2 = Some (x2, la2) ->
+       nth_error bases i2 = Some b2 ->
+       b1 <> b2 ->
+       b1 + agent_block_size la1 <= b2 \/ b2 + agent_block_size la2 <= b1).
+
+  (** [pending_splice_wr] (65-S1b): the prepared agents' labels are
+      the net labels of the active pair. No history is carried — the
+      current net [N] is the source of truth. *)
+  Definition pending_splice_wr (pa1 pa2 : PreparedAgent ctx.A ctx.P)
+      (N : Net ctx.A) (p : nat * nat) : Prop :=
+    exists (a1 a2 : nat) (alpha beta : ctx.A),
+      p = (a1, a2) /\
+      agent_label ctx.A N a1 = Some alpha /\
+      agent_label ctx.A N a2 = Some beta /\
+      pa_label pa1 = alpha /\
+      pa_label pa2 = beta /\
+      is_active_pair ctx.A (sys_arity reducer_cfg.S) N a1 a2.
+
+  Definition pending_splice_static_wr (s : t) (pa1 pa2 : PreparedAgent ctx.A ctx.P)
+      (bases : list nat) (k : nat) (N : Net ctx.A) (p : nat * nat) : Prop :=
+    Ctrl.cu_red s = iter Reducer.step k (Reducer.init pa1 pa2 bases) /\
+    pending_splice_wr pa1 pa2 N p.
+
+
+  Definition alloc_quiescent (a : Alloc.t) : Prop :=
+    Alloc.in_flight_alloc a = false /\ Alloc.in_flight_free a = false.
+
+  Definition stor_quiescent (st : Stor.t) : Prop :=
+    Stor.in_flight_get st = false /\ Stor.in_flight_save st = false.
+
+
+
+
+
   (** [well_configured] is the phase-aware entry condition. It is a
       [Definition] (not a [Parameter]) so the sub-functors can [unfold] it
-      (the [MakeCore] implementation restates this exact body). *)
+      (the [MakeCore] implementation restates this exact body). The
+      [CtlPrepare] / [CtlReduce] / [CtlApply] arms pin the seeded part to
+      init form ([Loader.init] / [Reducer.init] / [Processor.init]):
+      this reflects the [cu_step] seeding (65-T3), so entry progress
+      bounds via the [init_cycle_bound] caps apply at entry. *)
   Definition well_configured (s : t) : Prop :=
     let chainok :=
       (forall lhs, match Rhs.rhs_map lhs with
@@ -217,7 +350,8 @@ Module Type CoreSig
         Reducer.done (Ctrl.cu_red s) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-        Ctrl.cu_proto s = Ctrl.PLNone
+        Ctrl.cu_proto s = Ctrl.PLNone /\
+        (exists (p : nat * nat) (rs : Rd.t), Ctrl.cu_load s = Loader.init p rs)
      | CtlAlloc =>
          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -230,7 +364,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
 (* The active protocol is the alloc protocol, in one of the
    entry shapes of the per-agent loop (issue #76, A7b): the
    **first** entry (freshly initialized protocol, sizes from
-   [alloc_sizes]) or a **later** entry ([Allocating (i, rem)]
+   [alloc_sizes]) or a **later** entry ([Allocating (i, rem, bases_rev)]
    in [CheckReady], where [rem] is the unconsumed suffix of
    [alloc_sizes] and [i] agents have been allocated). This
    excludes the stuck [cu_ctl = CtlAlloc] /
@@ -238,12 +372,16 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
    leaves unchanged, so no reduction completes). *)
 ((Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) /\
    alloc_chain_ok (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s))
-  \/ exists (ast0 : Ctrl.PA.state) (prefix rem : list nat),
+  \/ exists (ast0 : Ctrl.PA.state) (prefix rem : list nat) (bases_rev : list nat),
        Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
-       snd (fst ast0) = Allocating (length prefix, rem) /\
+       snd (fst ast0) = Allocating (length prefix, rem, bases_rev) /\
        fst (fst ast0) = CheckReady /\
        Ctrl.alloc_sizes s = prefix ++ rem /\
        alloc_chain_ok (Ctrl.cu_alloc s) rem)
+  (* The [CtlPrepare -> CtlAlloc] transition requires a [PPair] loader
+     output, so the [CtlAlloc] entry pins [Loader.out] to a [PPair]. *)
+  /\ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+        Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2))
     | CtlReduce =>
         Reducer.busy (Ctrl.cu_red s) = true /\
         Reducer.done (Ctrl.cu_red s) = false /\
@@ -251,13 +389,17 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
         Ctrl.cu_proto s = Ctrl.PLNone /\
-        Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false
+        Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat),
+           Ctrl.cu_red s = Reducer.init pa1 pa2 bases)
     | CtlApply =>
         Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Processor.done (Ctrl.cu_proc s) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-        Ctrl.cu_proto s = Ctrl.PLNone
+        Ctrl.cu_proto s = Ctrl.PLNone /\
+        (exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Wr.t) (st0 : Stor.t),
+           Ctrl.cu_proc s = Processor.init d wr0 st0)
     | CtlFree1 =>
         Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
@@ -360,10 +502,13 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
   Parameter wiring_alloc : forall (s : t) (k : nat),
     Ctrl.cu_alloc (cu_sig s k) = alloc_sig s k.
   Parameter wiring_load : forall (s : t) (k : nat),
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlPrepare) ->
     Ctrl.cu_load (cu_sig s k) = load_sig s k.
   Parameter wiring_red : forall (s : t) (k : nat),
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlReduce) ->
     Ctrl.cu_red (cu_sig s k) = red_sig s k.
   Parameter wiring_proc : forall (s : t) (k : nat),
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlApply) ->
     Ctrl.cu_proc (cu_sig s k) = proc_sig s k.
 
   (**************************************************************************)
@@ -415,6 +560,211 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
     end.
 
   (**************************************************************************)
+  (** [rep_inv_phase s N] is the phase-aware representation invariant
+      (65-S1, address-based form of 65-S1b commit 3): [s] represents [N]
+      in the controller phase [Ctrl.cu_ctl s]. The leading [well_formed]
+      conjunct holds in every arm. The memory clause is forward-only and
+      stated against the current net [N] via the processor's writer state
+      ([mem_represents_wr0]), with no history. Every arm carries
+      [alloc_live] and the 65-T8 block facts [blocks_disjoint N] and
+      [alloc_live_block (Ctrl.cu_alloc s) N]. [N] is the pre-splice net
+      up to [CtlReduce] and the post-splice net from [CtlFree1] onward:
+      the [CtlApply] arm is stated against the pre-splice net [N] (its
+      [Some] witness pins the reducer result, the fired pair/rule, the
+      fired-pair exclusion, and the loader pins), and the switch to
+      [splice_at ... N a1 a2 r bases] happens at the [CtlApply] advance.
+      The [CtlApply] [None] disjunct keeps [N] at the done advance, and
+      the [CtlFree1]/[CtlFree2]/[CtlSave] arms record the post-splice
+      witness (with the freed block pinned to the first fired agent's
+      block in the [Some] case) or the [None] no-op (net unchanged,
+      [free_target = (0, 0)] by the T8 guard). *)
+
+  Definition rep_inv_phase (s : t) (N : Net ctx.A) : Prop :=
+    well_formed ctx.A (sys_arity reducer_cfg.S) N /\
+    match Ctrl.cu_ctl s with
+    | CtlIdle =>
+        stored_sub s N /\
+        alloc_quiescent (Ctrl.cu_alloc s) /\
+        stor_quiescent (Ctrl.cu_stor s) /\
+        mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+        alloc_live (Ctrl.cu_alloc s) N /\
+        blocks_disjoint N /\
+        alloc_live_block (Ctrl.cu_alloc s) N
+    | CtlGet =>
+        exists (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (rd0 : Rd.t) (n : nat),
+          Ctrl.cu_proto s = Ctrl.PLGet (fst (get_traj gst0 stor0 n)) /\
+          Ctrl.cu_stor s = snd (get_traj gst0 stor0 n) /\
+          gst0 = (CheckReady, NotLoaded, stor0, rd0) /\
+          stored_sub_stor stor0 N /\
+          stor_quiescent stor0 /\
+          alloc_quiescent (Ctrl.cu_alloc s) /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N
+    | CtlPrepare =>
+        exists (p : nat * nat) (rd0 : Rd.t) (k : nat),
+          Ctrl.cu_load s = iter Loader.step k (Loader.init p rd0) /\
+          rd0 = Bridge.rd_of_wr (Processor.wr_state (Ctrl.cu_proc s)) /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          stored_sub_excl s N p /\
+          is_active_pair ctx.A (sys_arity reducer_cfg.S) N (fst p) (snd p) /\
+          alloc_quiescent (Ctrl.cu_alloc s) /\
+          stor_quiescent (Ctrl.cu_stor s) /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          (Loader.out (Ctrl.cu_load s) = None \/
+           exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+             Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+             forall info, Rhs.out (Ctrl.cu_rhs s) = Some info ->
+                          Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info)
+    | CtlAlloc =>
+        exists (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (sizes : list nat) (n : nat),
+          Ctrl.cu_proto s = Ctrl.PLAlloc (fst (alloc_traj ast0 alloc0 n)) /\
+          Ctrl.cu_alloc s = snd (alloc_traj ast0 alloc0 n) /\
+          ast0 = (CheckReady, Allocating (0, sizes, nil), alloc0) /\
+          alloc_quiescent alloc0 /\
+          alloc_live_block alloc0 N /\
+          exists info, Rhs.out (Ctrl.cu_rhs s) = Some info /\
+                       sizes = rsi_per_agent info /\
+          exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+            Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+            Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info /\
+            exists (bases : list nat) (p : nat * nat),
+              pending_splice_wr pa1 pa2 N p /\
+              stored_sub_excl s N p /\
+              stor_quiescent (Ctrl.cu_stor s) /\
+              mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+              alloc_live (Ctrl.cu_alloc s) N /\
+              blocks_disjoint N /\
+              alloc_live_block (Ctrl.cu_alloc s) N /\
+              Loader.fetched_pair (Ctrl.cu_load s) = p /\
+              forall (r : Rule ctx.A),
+                sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+                grant_facts_final (Ctrl.cu_alloc s) N r bases
+    | CtlReduce =>
+        exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat) (k : nat)
+               (p : nat * nat),
+          pending_splice_static_wr s pa1 pa2 bases k N p /\
+          alloc_quiescent (Ctrl.cu_alloc s) /\
+          stored_sub_excl s N p /\
+          stor_quiescent (Ctrl.cu_stor s) /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+          Loader.fetched_pair (Ctrl.cu_load s) = p /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          forall (r : Rule ctx.A),
+            sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+            grant_facts_final (Ctrl.cu_alloc s) N r bases
+    | CtlApply =>
+        exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Wr.t) (st0 : Stor.t) (k : nat),
+          Ctrl.cu_proc s = iter Processor.step k (Processor.init d wr0 st0) /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          stored_sub s N /\
+          stor_quiescent (Ctrl.cu_stor s) /\
+          alloc_quiescent (Ctrl.cu_alloc s) /\
+          ((exists (rr : ReductionResult ctx.A ctx.P) (a1 a2 : nat)
+                   (r : Rule ctx.A) (bases : list nat)
+                   (pa1 pa2 : PreparedAgent ctx.A ctx.P)
+                   (alpha beta : ctx.A),
+              Reducer.result (Ctrl.cu_red s) = Some rr /\
+              d = Ctrl.result_to_apply_desc rr /\
+              Reducer.reduce pa1 pa2 bases = Some rr /\
+              sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r /\
+              agent_label ctx.A N a1 = Some alpha /\
+              agent_label ctx.A N a2 = Some beta /\
+              pa_label pa1 = alpha /\
+              pa_label pa2 = beta /\
+              is_active_pair ctx.A (sys_arity reducer_cfg.S) N a1 a2 /\
+              ~ In (canon_pair (a1, a2)) (map canon_pair (Stor.stored (Ctrl.cu_stor s))) /\
+              Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+              grant_facts_final (Ctrl.cu_alloc s) N r bases /\
+              Loader.fetched_pair (Ctrl.cu_load s) = (a1, a2))
+           \/ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat)
+                      (k : nat) (p : nat * nat),
+                 Ctrl.cu_red s = iter Reducer.step k (Reducer.init pa1 pa2 bases) /\
+                 Reducer.done (Ctrl.cu_red s) = true /\
+                 Reducer.result (Ctrl.cu_red s) = None /\
+                 d = mkApplyDesc nil nil /\
+                 Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+                 Loader.fetched_pair (Ctrl.cu_load s) = p /\
+                 pending_splice_wr pa1 pa2 N p))
+    | CtlFree1 =>
+        exists (tg : nat * nat) (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat),
+          Ctrl.cu_proto s = Ctrl.PLFree (fst (free_traj frst0 alloc0 n)) /\
+          Ctrl.cu_alloc s = snd (free_traj frst0 alloc0 n) /\
+          frst0 = (CheckReady, FreePending tg, alloc0) /\
+          alloc_quiescent alloc0 /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          (forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+             a < fst tg \/ fst tg + snd tg <= a) /\
+          stored_sub s N /\
+          stor_quiescent (Ctrl.cu_stor s) /\
+          ((exists (Npre : Net ctx.A) (a1 a2 : nat) (r : Rule ctx.A) (bases : list nat) (alpha : ctx.A),
+             N = splice_at ctx.A (sys_arity reducer_cfg.S) Npre a1 a2 r bases /\
+             agent_label ctx.A Npre a1 = Some alpha /\
+             blocks_disjoint Npre /\
+             (forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+                forall i, i < agent_block_size la ->
+                ~ (fst tg <= a + i /\ a + i < fst tg + snd tg)))
+           \/ (exists (Npre : Net ctx.A), N = Npre /\ tg = (0, 0) /\
+             Reducer.result (Ctrl.cu_red s) = None))
+    | CtlFree2 =>
+        exists (tg : nat * nat) (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat),
+          Ctrl.cu_proto s = Ctrl.PLFree (fst (free_traj frst0 alloc0 n)) /\
+          Ctrl.cu_alloc s = snd (free_traj frst0 alloc0 n) /\
+          frst0 = (CheckReady, FreePending tg, alloc0) /\
+          alloc_quiescent alloc0 /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          (forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+             a < fst tg \/ fst tg + snd tg <= a) /\
+          stored_sub s N /\
+          stor_quiescent (Ctrl.cu_stor s) /\
+          ((exists (Npre : Net ctx.A) (a1 a2 : nat) (r : Rule ctx.A) (bases : list nat) (alpha : ctx.A),
+             N = splice_at ctx.A (sys_arity reducer_cfg.S) Npre a1 a2 r bases /\
+             agent_label ctx.A Npre a1 = Some alpha /\
+             blocks_disjoint Npre /\
+             (forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+                forall i, i < agent_block_size la ->
+                ~ (fst tg <= a + i /\ a + i < fst tg + snd tg)))
+           \/ (exists (Npre : Net ctx.A), N = Npre /\ tg = (0, 0) /\
+             Reducer.result (Ctrl.cu_red s) = None))
+    | CtlSave =>
+        exists (stor0 : Stor.t),
+          Ctrl.cu_proto s = Ctrl.PLSave (Ctrl.init_save_proto s) /\
+          Ctrl.cu_stor s = stor0 /\
+          stor_quiescent stor0 /\
+          alloc_quiescent (Ctrl.cu_alloc s) /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          stored_sub s N /\
+          ((exists (Npre : Net ctx.A) (a1 a2 : nat) (r : Rule ctx.A) (bases : list nat) (alpha : ctx.A),
+             N = splice_at ctx.A (sys_arity reducer_cfg.S) Npre a1 a2 r bases /\
+             agent_label ctx.A Npre a1 = Some alpha /\
+             blocks_disjoint Npre)
+           \/ (exists (Npre : Net ctx.A), N = Npre /\
+             Reducer.result (Ctrl.cu_red s) = None))
+    end.
+
+  (** [rep_inv] is the representation invariant (65-S2): the phase-aware
+      invariant [rep_inv_phase] of the current controller phase. Defined
+      after [rep_inv_phase] since it aliases it. *)
+  Definition rep_inv (s : t) (N : Net ctx.A) : Prop := rep_inv_phase s N.
+
   (** ** Per-phase [step] evaluation laws (issue #92 S29b) *)
 
   (** [step_get_eval] / [step_alloc_eval] / [step_free1_eval] /
@@ -431,7 +781,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       if Ctrl.ctl_get_done (Ctrl.cu_drive st)
       then Ctrl.mkCuState CtlPrepare Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.seed_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Parameter step_alloc_eval : forall (st : t),
@@ -440,7 +790,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       if Ctrl.ctl_alloc_done (Ctrl.cu_drive st)
       then Ctrl.mkCuState CtlReduce Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.seed_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Parameter step_free1_eval : forall (st : t),
@@ -606,14 +956,18 @@ End CoreSig.
      (Loader : LoaderSig clk ctx loader_cfg Rd)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+     (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      : CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-       Rhs agent_size agent_tag.
+       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+       Rhs agent_size agent_tag align.
+
+  Include align.
 
    (** [Ctrl] is the controller FSM (S5) over the six parts: it provides the
        composite state [cu_state], the initial-state factory [cu_init], the
@@ -623,7 +977,7 @@ End CoreSig.
        the free size from [Ctrl.free_target]. *)
    Module Ctrl := MakeController clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
      Rhs agent_size agent_tag.
 
    (** [t] is the **opaque composite state** of the whole unit: the controller
@@ -664,16 +1018,20 @@ End CoreSig.
      Ctrl.ctl_has_reducible_pair s = true.
 
    (** [completed_reduction s s'] holds iff [s'] is reached from [s] by one
-       **completed reduction**: the controller has run the current transaction
-       to completion, i.e. [s'] is in [CtlIdle] (the transaction
-       [… → CtlSave → CtlIdle] has finished) and the state actually changed
-       ([s <> s']). The start state [s] is **not** required to be in
-       [CtlIdle]: a transaction may be entered mid-sequence (the
-       [well_configured] entry condition is phase-aware), so only the
-       **terminal** phase is pinned. This is the relation the [unit_progress]
+       **completed reduction**: [s'] is reached by a positive number [n] of
+       [step]s, [s'] is in [CtlIdle] (the transaction
+       [… → CtlSave → CtlIdle] has finished), the state actually changed
+       ([s <> s']), and [CtlIdle] is returned to for the first time: no
+       intermediate [iter step k s] with [0 < k < n] is in [CtlIdle].
+       The start state [s] is **not** required to be in [CtlIdle]: a
+       transaction may be entered mid-sequence (the [well_configured]
+       entry condition is phase-aware), so only the **first-return**
+       terminal phase is pinned. This is the relation the [unit_progress]
        and [one_step_soundness] laws state. *)
    Definition completed_reduction (s s' : t) : Prop :=
-     Ctrl.cu_ctl s' = CtlIdle /\ s <> s'.
+     exists n, 0 < n /\ s' = iter step n s /\ Ctrl.cu_ctl s' = CtlIdle /\
+       s <> s' /\
+       (forall k, 0 < k < n -> Ctrl.cu_ctl (iter step k s) <> CtlIdle).
 
    (** [global_cycle_bound s] is the **global bound** on the number of global
        cycles for one completed reduction from [s]: the **sum** of the
@@ -691,7 +1049,7 @@ End CoreSig.
        bounds are evaluated at **pure-core proxy states**, because the
        allocator is driven between the two phases of each protocol (so the
        responder's [cycle_bound] at the second phase's entry state is not the
-       same as at the first). The proxies are:
+       same as at the bases_rev). The proxies are:
        * [A0 = cu_alloc s] — the alloc1 entry state.
        * [A1 = fst (Alloc.alloc A0 1)] — the pure-core result after alloc1.
        * [A2 = fst (Alloc.alloc A1 1)] — the pure-core result after alloc2.
@@ -738,11 +1096,11 @@ End CoreSig.
   Definition global_cycle_bound (s : t) : nat :=
      20
      + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
-     + Loader.cycle_bound (Ctrl.cu_load s)
+     + Loader.init_cycle_bound
      + Rhs.cycle_bound (Ctrl.cu_rhs s) None
      + alloc_worst_bound (Ctrl.cu_alloc s)
-     + Reducer.cycle_bound (Ctrl.cu_red s)
-     + Processor.cycle_bound (Ctrl.cu_proc s)
+     + Reducer.init_cycle_bound
+     + Processor.init_cycle_bound
      + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0))
      + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0)).
 
@@ -755,8 +1113,127 @@ End CoreSig.
        refined as the composition matures; for now, the well-formedness
        condition is the load-bearing part (the guardrail proofs in the
        follow-up task rely on it). *)
-   Definition rep_inv (s : t) (N : Net ctx.A) : Prop :=
-     well_formed ctx.A (sys_arity (reducer_cfg.S)) N.
+  (** Helpers for [rep_inv_phase] (65-S1). [canon_pair] orders a pair
+      canonically (min, max), matching [active_pairs_list]'s [a < b]
+      orientation. [stored_sub] is the no-fabrication inclusion: every
+      stored pair, canonicalized, is an active pair of [N].
+      [stored_sub_excl] adds the fetched-pair exclusion: the pair [p]
+      currently being handled has been removed from storage, so its
+      canonical form must not occur among the canonicalized stored
+      pairs. [mem_represents_wr0] is the label-only writer-memory
+      representation (65-S1b): every agent of [N] decodes, via the
+      bridge transport of the writer word, to a prepared agent with
+      the net's label. [alloc_quiescent] / [stor_quiescent] are the
+      per-part idle windows. [pending_splice_static_wr] pins the
+      pre-splice facts of a pair being handled (ids, labels, activity,
+      reducer init form). *)
+  Definition canon_pair (p : nat * nat) : nat * nat :=
+    (Nat.min (fst p) (snd p), Nat.max (fst p) (snd p)).
+
+  Definition stored_sub_stor (st : Stor.t) (N : Net ctx.A) : Prop :=
+    forall p, In p (Stor.stored st) ->
+      In (canon_pair p) (active_pairs_list ctx.A (sys_arity reducer_cfg.S) N).
+
+  Definition stored_sub (s : t) (N : Net ctx.A) : Prop :=
+    stored_sub_stor (Ctrl.cu_stor s) N.
+
+  Definition stored_sub_excl (s : t) (N : Net ctx.A) (p : nat * nat) : Prop :=
+    stored_sub s N /\
+    ~ In (canon_pair p) (map canon_pair (Stor.stored (Ctrl.cu_stor s))).
+
+
+  (** Forward-only writer-memory representation (65-S1b): every agent of
+      [N] decodes, via the bridge transport of the writer word, to a
+      prepared agent with the net's label. *)
+  Definition mem_represents_wr0 (w : Wr.t) (N : Net ctx.A) : Prop :=
+    forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+      exists pa, Rd.decode (Bridge.transport_wr (Wr.mem w a)) = Some pa /\
+        pa_label pa = la.
+
+  (** [alloc_live a N]: every agent address of [N] is live in allocator
+      state [a] (not free). The address-based companion of
+      [mem_represents_wr0] in [rep_inv_phase] (65-S1b): the current
+      net's agents occupy allocator cells, so a future allocation
+      cannot hand one of their addresses to a new agent. *)
+  Definition alloc_live (a : Alloc.t) (N : Net ctx.A) : Prop :=
+    forall (x : nat) (la : ctx.A), In (x, la) (nt_agents N) ->
+      Alloc.is_free a x = false.
+
+  (** [agent_block_size la] is the allocator block size of an agent with
+      label [la]: the oracle size of the agent's tag (65-S1b commit 3). *)
+  Definition agent_block_size (la : ctx.A) : nat := agent_size.size (agent_tag.tag la).
+
+  (** [blocks_disjoint N]: distinct agents of [N] occupy disjoint
+      allocator blocks [[x, x + agent_block_size lx)] (65-S1b commit 3:
+      the 65-T8 size-by-tag alignment, carried in every
+      [rep_inv_phase] arm). *)
+  Definition blocks_disjoint (N : Net ctx.A) : Prop :=
+    forall (x y : nat) (lx ly : ctx.A), In (x, lx) (nt_agents N) -> In (y, ly) (nt_agents N) ->
+    x <> y -> x + agent_block_size lx <= y \/ y + agent_block_size ly <= x.
+
+  (** [alloc_live_block a N]: every cell of every agent block of [N] is
+      live in allocator state [a] (65-S1b commit 3). *)
+  Definition alloc_live_block (a : Alloc.t) (N : Net ctx.A) : Prop :=
+    forall (x : nat) (lx : ctx.A), In (x, lx) (nt_agents N) ->
+    forall i, i < agent_block_size lx -> Alloc.is_free a (x + i) = false.
+
+  (** [grant_facts_final a N r bases]: the distilled per-base facts
+      about the *final* allocator state [a] for the granted bases of
+      rule [r] (65-T9b): every granted base is not a net address, its
+      whole block is live, its block is disjoint from every survivor
+      block, and distinct granted blocks are pairwise disjoint. This
+      is what [apply_entry] discharges its address facts from, in
+      place of the old big premise. *)
+  Definition grant_facts_final (a : Alloc.t) (N : Net ctx.A) (r : Rule ctx.A)
+      (bases : list nat) : Prop :=
+    (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+       nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+       nth_error bases i = Some b -> ~ has_agent ctx.A N b) /\
+    (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+       nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+       nth_error bases i = Some b ->
+       forall j, j < agent_block_size la -> Alloc.is_free a (b + j) = false) /\
+    (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+       nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+       nth_error bases i = Some b ->
+       forall (a0 : nat) (lb : ctx.A), In (a0, lb) (nt_agents N) ->
+         b + agent_block_size la <= a0 \/ a0 + agent_block_size lb <= b) /\
+    (forall (i1 i2 : nat) (x1 x2 : nat) (la1 la2 : ctx.A) (b1 b2 : nat),
+       nth_error (nt_agents (ru_rhs r)) i1 = Some (x1, la1) ->
+       nth_error bases i1 = Some b1 ->
+       nth_error (nt_agents (ru_rhs r)) i2 = Some (x2, la2) ->
+       nth_error bases i2 = Some b2 ->
+       b1 <> b2 ->
+       b1 + agent_block_size la1 <= b2 \/ b2 + agent_block_size la2 <= b1).
+
+  (** [pending_splice_wr] (65-S1b): the prepared agents' labels are
+      the net labels of the active pair. No history is carried — the
+      current net [N] is the source of truth. *)
+  Definition pending_splice_wr (pa1 pa2 : PreparedAgent ctx.A ctx.P)
+      (N : Net ctx.A) (p : nat * nat) : Prop :=
+    exists (a1 a2 : nat) (alpha beta : ctx.A),
+      p = (a1, a2) /\
+      agent_label ctx.A N a1 = Some alpha /\
+      agent_label ctx.A N a2 = Some beta /\
+      pa_label pa1 = alpha /\
+      pa_label pa2 = beta /\
+      is_active_pair ctx.A (sys_arity reducer_cfg.S) N a1 a2.
+
+  Definition pending_splice_static_wr (s : t) (pa1 pa2 : PreparedAgent ctx.A ctx.P)
+      (bases : list nat) (k : nat) (N : Net ctx.A) (p : nat * nat) : Prop :=
+    Ctrl.cu_red s = iter Reducer.step k (Reducer.init pa1 pa2 bases) /\
+    pending_splice_wr pa1 pa2 N p.
+
+
+  Definition alloc_quiescent (a : Alloc.t) : Prop :=
+    Alloc.in_flight_alloc a = false /\ Alloc.in_flight_free a = false.
+
+  Definition stor_quiescent (st : Stor.t) : Prop :=
+    Stor.in_flight_get st = false /\ Stor.in_flight_save st = false.
+
+
+
+
 
    (**************************************************************************)
    (** ** The well-configured predicate (S5) *)
@@ -792,7 +1269,10 @@ End CoreSig.
        [unit_progress] proof tracks progress with per-phase helpers instead.
        It is a **guardrail**: the composition (#57) discharges [unit_progress]
        from [well_configured] + the part contracts, so it transfers to any
-       conforming part. *)
+       conforming part. The [CtlPrepare] / [CtlReduce] / [CtlApply] arms pin
+       the seeded part to init form ([Loader.init] / [Reducer.init] /
+       [Processor.init]): this reflects the [cu_step] seeding (65-T3), so
+       entry progress bounds via the [init_cycle_bound] caps apply at entry. *)
     Definition well_configured (s : t) : Prop :=
       let chainok :=
         (forall lhs, match Rhs.rhs_map lhs with
@@ -839,7 +1319,8 @@ End CoreSig.
           Reducer.done (Ctrl.cu_red s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLNone
+          Ctrl.cu_proto s = Ctrl.PLNone /\
+          (exists (p : nat * nat) (rs : Rd.t), Ctrl.cu_load s = Loader.init p rs)
        | CtlAlloc =>
            Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
            Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -852,7 +1333,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
 (* The active protocol is the alloc protocol, in one of the
    entry shapes of the per-agent loop (issue #76, A7b): the
    **first** entry (freshly initialized protocol, sizes from
-   [alloc_sizes]) or a **later** entry ([Allocating (i, rem)]
+   [alloc_sizes]) or a **later** entry ([Allocating (i, rem, bases_rev)]
    in [CheckReady], where [rem] is the unconsumed suffix of
    [alloc_sizes] and [i] agents have been allocated). This
    excludes the stuck [cu_ctl = CtlAlloc] /
@@ -860,12 +1341,16 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
    leaves unchanged, so no reduction completes). *)
 ((Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) /\
    alloc_chain_ok (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s))
-  \/ exists (ast0 : Ctrl.PA.state) (prefix rem : list nat),
+  \/ exists (ast0 : Ctrl.PA.state) (prefix rem : list nat) (bases_rev : list nat),
        Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
-       snd (fst ast0) = Allocating (length prefix, rem) /\
+       snd (fst ast0) = Allocating (length prefix, rem, bases_rev) /\
        fst (fst ast0) = CheckReady /\
        Ctrl.alloc_sizes s = prefix ++ rem /\
        alloc_chain_ok (Ctrl.cu_alloc s) rem)
+  (* The [CtlPrepare -> CtlAlloc] transition requires a [PPair] loader
+     output, so the [CtlAlloc] entry pins [Loader.out] to a [PPair]. *)
+  /\ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+        Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2))
       | CtlReduce =>
           Reducer.busy (Ctrl.cu_red s) = true /\
           Reducer.done (Ctrl.cu_red s) = false /\
@@ -873,13 +1358,17 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone /\
-          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false
+          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat),
+             Ctrl.cu_red s = Reducer.init pa1 pa2 bases)
       | CtlApply =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Processor.done (Ctrl.cu_proc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLNone
+          Ctrl.cu_proto s = Ctrl.PLNone /\
+          (exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Wr.t) (st0 : Stor.t),
+             Ctrl.cu_proc s = Processor.init d wr0 st0)
       | CtlFree1 =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
@@ -940,37 +1429,79 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       simpl; reflexivity.
   Qed.
 
-  Lemma cu_step_load (st : t) :
+  Lemma cu_step_load_stay (st : t) :
+    Ctrl.ctl_get_done (Ctrl.cu_drive st) = false ->
     Ctrl.cu_load (step st) = Ctrl.cu_load (Ctrl.cu_drive st).
   Proof.
-    unfold step, Ctrl.cu_step.
+    intro Hdone.
+    unfold step, Ctrl.cu_step. cbv zeta.
     destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
+      destruct (Ctrl.ctl_get_done (Ctrl.cu_drive st)) eqn:Hd;
+      try discriminate Hdone;
       repeat (match goal with
              | |- context [if ?c then _ else _] => destruct c
              end);
       simpl; reflexivity.
   Qed.
 
-  Lemma cu_step_red (st : t) :
+  Lemma cu_step_load_seed (st : t) :
+    Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlGet ->
+    Ctrl.ctl_get_done (Ctrl.cu_drive st) = true ->
+    Ctrl.cu_load (step st) = Ctrl.seed_load (Ctrl.cu_drive st).
+  Proof.
+    intros Hph Hdone.
+    unfold step. unfold Ctrl.cu_step. cbv zeta.
+    rewrite Hph. rewrite Hdone. cbn. reflexivity.
+  Qed.
+
+  Lemma cu_step_red_stay (st : t) :
+    Ctrl.ctl_alloc_done (Ctrl.cu_drive st) = false ->
     Ctrl.cu_red (step st) = Ctrl.cu_red (Ctrl.cu_drive st).
   Proof.
-    unfold step, Ctrl.cu_step.
+    intro Hdone.
+    unfold step, Ctrl.cu_step. cbv zeta.
     destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
+      destruct (Ctrl.ctl_alloc_done (Ctrl.cu_drive st)) eqn:Hd;
+      try discriminate Hdone;
       repeat (match goal with
              | |- context [if ?c then _ else _] => destruct c
              end);
       simpl; reflexivity.
   Qed.
 
-  Lemma cu_step_proc (st : t) :
+  Lemma cu_step_red_seed (st : t) :
+    Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlAlloc ->
+    Ctrl.ctl_alloc_done (Ctrl.cu_drive st) = true ->
+    Ctrl.cu_red (step st) = Ctrl.seed_red (Ctrl.cu_drive st).
+  Proof.
+    intros Hph Hdone.
+    unfold step. unfold Ctrl.cu_step. cbv zeta.
+    rewrite Hph. rewrite Hdone. cbn. reflexivity.
+  Qed.
+
+  Lemma cu_step_proc_stay (st : t) :
+    Ctrl.ctl_reduce_done (Ctrl.cu_drive st) = false ->
     Ctrl.cu_proc (step st) = Ctrl.cu_proc (Ctrl.cu_drive st).
   Proof.
-    unfold step, Ctrl.cu_step.
+    intro Hdone.
+    unfold step, Ctrl.cu_step. cbv zeta.
     destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
+      destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive st)) eqn:Hd;
+      try discriminate Hdone;
       repeat (match goal with
              | |- context [if ?c then _ else _] => destruct c
              end);
       simpl; reflexivity.
+  Qed.
+
+  Lemma cu_step_proc_seed (st : t) :
+    Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlReduce ->
+    Ctrl.ctl_reduce_done (Ctrl.cu_drive st) = true ->
+    Ctrl.cu_proc (step st) = Ctrl.seed_proc (Ctrl.cu_drive st).
+  Proof.
+    intros Hph Hdone.
+    unfold step. unfold Ctrl.cu_step. cbv zeta.
+    rewrite Hph. rewrite Hdone. cbn. reflexivity.
   Qed.
 
   (**************************************************************************)
@@ -1133,21 +1664,29 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
 
   (** [wiring_generic]: the generic [reg_en] wiring law — the projection of
       the [iter] trace equals the [reg_en] register, given the per-step
-      projection law ([Hpf]) and the relational law ([Hrel]). *)
+      projection law ([Hpf], only needed for indices below [k]) and the
+      relational law ([Hrel]). The bounded [Hpf] form lets seeded parts
+      ([load] / [red] / [proc]) use the phase-stay premise: their per-step
+      carry holds on the trace prefix that stays in the part's own phase,
+      even though the seeding transition into that phase does not carry. *)
   Lemma wiring_generic (A : Type) (p : t -> A) (s : t)
       (en : nat -> bool) (cand : nat -> A)
-      (Hpf : forall st, p (step st) = p (Ctrl.cu_drive st))
       (Hrel : forall k, p (Ctrl.cu_drive (iter step k s)) =
                      if en k then cand k else p (iter step k s)) :
-    forall k, p (iter step k s) = Rtl.reg_en (p s) en cand k.
+    forall k, (forall j, j < k ->
+               p (step (iter step j s)) = p (Ctrl.cu_drive (iter step j s))) ->
+              p (iter step k s) = Rtl.reg_en (p s) en cand k.
   Proof.
     intros k. induction k as [|k IH].
-    - symmetry. apply Rtl.reg_en_0.
-    - rewrite Rtl.reg_en_spec.
-      rewrite <- IH.
+    - intros _. symmetry. apply Rtl.reg_en_0.
+    - intros Hpf.
+      assert (Hk : p (iter step k s) = Rtl.reg_en (p s) en cand k).
+      { apply IH. intros j Hj. apply Hpf. lia. }
+      rewrite Rtl.reg_en_spec.
+      rewrite <- Hk.
       rewrite (Util.iter_S _ step k s).
       rewrite (Util.iter_comm _ step k s).
-      rewrite (Hpf (iter step k s)).
+      rewrite (Hpf k (Nat.lt_succ_diag_r k)).
       exact (Hrel k).
   Qed.
 
@@ -1161,8 +1700,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
     unfold cu_sig, stor_sig.
     change (Ctrl.cu_stor (iter step k s) =
             Rtl.reg_en (Ctrl.cu_stor s) (en_stor s) (stor_cand s) k).
-    apply (wiring_generic _ (fun st => Ctrl.cu_stor st) s (en_stor s) (stor_cand s));
-      [intros; apply cu_step_stor | intros; apply hrel_stor].
+    apply (wiring_generic _ (fun st => Ctrl.cu_stor st) s (en_stor s) (stor_cand s)
+               (fun k0 => hrel_stor s k0) k).
+    intros j _. apply cu_step_stor.
   Qed.
 
   Lemma wiring_alloc : forall (s : t) (k : nat),
@@ -1172,41 +1712,66 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
     unfold cu_sig, alloc_sig.
     change (Ctrl.cu_alloc (iter step k s) =
             Rtl.reg_en (Ctrl.cu_alloc s) (en_alloc s) (alloc_cand s) k).
-    apply (wiring_generic _ (fun st => Ctrl.cu_alloc st) s (en_alloc s) (alloc_cand s));
-      [intros; apply cu_step_alloc | intros; apply hrel_alloc].
+    apply (wiring_generic _ (fun st => Ctrl.cu_alloc st) s (en_alloc s) (alloc_cand s)
+               (fun k0 => hrel_alloc s k0) k).
+    intros j _. apply cu_step_alloc.
   Qed.
 
   Lemma wiring_load : forall (s : t) (k : nat),
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlPrepare) ->
     Ctrl.cu_load (cu_sig s k) = load_sig s k.
   Proof.
-    intros s k.
+    intros s k Hstay.
     unfold cu_sig, load_sig.
     change (Ctrl.cu_load (iter step k s) =
             Rtl.reg_en (Ctrl.cu_load s) (en_load s) (load_cand s) k).
-    apply (wiring_generic _ (fun st => Ctrl.cu_load st) s (en_load s) (load_cand s));
-      [intros; apply cu_step_load | intros; apply hrel_load].
+    apply (wiring_generic _ (fun st => Ctrl.cu_load st) s (en_load s) (load_cand s)
+               (fun k0 => hrel_load s k0) k).
+    intros j Hj.
+    set (st := iter step j s).
+    assert (Hctl : Ctrl.cu_ctl st = CtlPrepare) by (apply Hstay; lia).
+    unfold step, Ctrl.cu_step. cbv zeta.
+    rewrite (cu_drive_ctl st). rewrite Hctl.
+    destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive st));
+      simpl; reflexivity.
   Qed.
 
   Lemma wiring_red : forall (s : t) (k : nat),
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlReduce) ->
     Ctrl.cu_red (cu_sig s k) = red_sig s k.
   Proof.
-    intros s k.
+    intros s k Hstay.
     unfold cu_sig, red_sig.
     change (Ctrl.cu_red (iter step k s) =
             Rtl.reg_en (Ctrl.cu_red s) (en_red s) (red_cand s) k).
-    apply (wiring_generic _ (fun st => Ctrl.cu_red st) s (en_red s) (red_cand s));
-      [intros; apply cu_step_red | intros; apply hrel_red].
+    apply (wiring_generic _ (fun st => Ctrl.cu_red st) s (en_red s) (red_cand s)
+               (fun k0 => hrel_red s k0) k).
+    intros j Hj.
+    set (st := iter step j s).
+    assert (Hctl : Ctrl.cu_ctl st = CtlReduce) by (apply Hstay; lia).
+    unfold step, Ctrl.cu_step. cbv zeta.
+    rewrite (cu_drive_ctl st). rewrite Hctl.
+    destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive st));
+      simpl; reflexivity.
   Qed.
 
   Lemma wiring_proc : forall (s : t) (k : nat),
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlApply) ->
     Ctrl.cu_proc (cu_sig s k) = proc_sig s k.
   Proof.
-    intros s k.
+    intros s k Hstay.
     unfold cu_sig, proc_sig.
     change (Ctrl.cu_proc (iter step k s) =
             Rtl.reg_en (Ctrl.cu_proc s) (en_proc s) (proc_cand s) k).
-    apply (wiring_generic _ (fun st => Ctrl.cu_proc st) s (en_proc s) (proc_cand s));
-      [intros; apply cu_step_proc | intros; apply hrel_proc].
+    apply (wiring_generic _ (fun st => Ctrl.cu_proc st) s (en_proc s) (proc_cand s)
+               (fun k0 => hrel_proc s k0) k).
+    intros j Hj.
+    set (st := iter step j s).
+    assert (Hctl : Ctrl.cu_ctl st = CtlApply) by (apply Hstay; lia).
+    unfold step, Ctrl.cu_step. cbv zeta.
+    rewrite (cu_drive_ctl st). rewrite Hctl.
+    destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive st));
+      simpl; reflexivity.
   Qed.
 
   (**************************************************************************)
@@ -1295,6 +1860,217 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
     end.
 
   (**************************************************************************)
+  (** [rep_inv_phase s N] is the phase-aware representation invariant
+      (65-S1, address-based form of 65-S1b commit 3): [s] represents [N]
+      in the controller phase [Ctrl.cu_ctl s]. The leading [well_formed]
+      conjunct holds in every arm. The memory clause is forward-only and
+      stated against the current net [N] via the processor's writer state
+      ([mem_represents_wr0]), with no history. Every arm carries
+      [alloc_live] and the 65-T8 block facts [blocks_disjoint N] and
+      [alloc_live_block (Ctrl.cu_alloc s) N]. [N] is the pre-splice net
+      up to [CtlReduce] and the post-splice net from [CtlFree1] onward:
+      the [CtlApply] arm is stated against the pre-splice net [N] (its
+      [Some] witness pins the reducer result, the fired pair/rule, the
+      fired-pair exclusion, and the loader pins), and the switch to
+      [splice_at ... N a1 a2 r bases] happens at the [CtlApply] advance.
+      The [CtlApply] [None] disjunct keeps [N] at the done advance, and
+      the [CtlFree1]/[CtlFree2]/[CtlSave] arms record the post-splice
+      witness (with the freed block pinned to the first fired agent's
+      block in the [Some] case) or the [None] no-op (net unchanged,
+      [free_target = (0, 0)] by the T8 guard). *)
+
+  Definition rep_inv_phase (s : t) (N : Net ctx.A) : Prop :=
+    well_formed ctx.A (sys_arity reducer_cfg.S) N /\
+    match Ctrl.cu_ctl s with
+    | CtlIdle =>
+        stored_sub s N /\
+        alloc_quiescent (Ctrl.cu_alloc s) /\
+        stor_quiescent (Ctrl.cu_stor s) /\
+        mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+        alloc_live (Ctrl.cu_alloc s) N /\
+        blocks_disjoint N /\
+        alloc_live_block (Ctrl.cu_alloc s) N
+    | CtlGet =>
+        exists (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (rd0 : Rd.t) (n : nat),
+          Ctrl.cu_proto s = Ctrl.PLGet (fst (get_traj gst0 stor0 n)) /\
+          Ctrl.cu_stor s = snd (get_traj gst0 stor0 n) /\
+          gst0 = (CheckReady, NotLoaded, stor0, rd0) /\
+          stored_sub_stor stor0 N /\
+          stor_quiescent stor0 /\
+          alloc_quiescent (Ctrl.cu_alloc s) /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N
+    | CtlPrepare =>
+        exists (p : nat * nat) (rd0 : Rd.t) (k : nat),
+          Ctrl.cu_load s = iter Loader.step k (Loader.init p rd0) /\
+          rd0 = Bridge.rd_of_wr (Processor.wr_state (Ctrl.cu_proc s)) /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          stored_sub_excl s N p /\
+          is_active_pair ctx.A (sys_arity reducer_cfg.S) N (fst p) (snd p) /\
+          alloc_quiescent (Ctrl.cu_alloc s) /\
+          stor_quiescent (Ctrl.cu_stor s) /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          (Loader.out (Ctrl.cu_load s) = None \/
+           exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+             Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+             forall info, Rhs.out (Ctrl.cu_rhs s) = Some info ->
+                          Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info)
+    | CtlAlloc =>
+        exists (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) (sizes : list nat) (n : nat),
+          Ctrl.cu_proto s = Ctrl.PLAlloc (fst (alloc_traj ast0 alloc0 n)) /\
+          Ctrl.cu_alloc s = snd (alloc_traj ast0 alloc0 n) /\
+          ast0 = (CheckReady, Allocating (0, sizes, nil), alloc0) /\
+          alloc_quiescent alloc0 /\
+          alloc_live_block alloc0 N /\
+          exists info, Rhs.out (Ctrl.cu_rhs s) = Some info /\
+                       sizes = rsi_per_agent info /\
+          exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+            Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+            Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info /\
+            exists (bases : list nat) (p : nat * nat),
+              pending_splice_wr pa1 pa2 N p /\
+              stored_sub_excl s N p /\
+              stor_quiescent (Ctrl.cu_stor s) /\
+              mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+              alloc_live (Ctrl.cu_alloc s) N /\
+              blocks_disjoint N /\
+              alloc_live_block (Ctrl.cu_alloc s) N /\
+              Loader.fetched_pair (Ctrl.cu_load s) = p /\
+              forall (r : Rule ctx.A),
+                sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+                grant_facts_final (Ctrl.cu_alloc s) N r bases
+    | CtlReduce =>
+        exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat) (k : nat)
+               (p : nat * nat),
+          pending_splice_static_wr s pa1 pa2 bases k N p /\
+          alloc_quiescent (Ctrl.cu_alloc s) /\
+          stored_sub_excl s N p /\
+          stor_quiescent (Ctrl.cu_stor s) /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+          Loader.fetched_pair (Ctrl.cu_load s) = p /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          forall (r : Rule ctx.A),
+            sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+            grant_facts_final (Ctrl.cu_alloc s) N r bases
+    | CtlApply =>
+        exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Wr.t) (st0 : Stor.t) (k : nat),
+          Ctrl.cu_proc s = iter Processor.step k (Processor.init d wr0 st0) /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          stored_sub s N /\
+          stor_quiescent (Ctrl.cu_stor s) /\
+          alloc_quiescent (Ctrl.cu_alloc s) /\
+          ((exists (rr : ReductionResult ctx.A ctx.P) (a1 a2 : nat)
+                   (r : Rule ctx.A) (bases : list nat)
+                   (pa1 pa2 : PreparedAgent ctx.A ctx.P)
+                   (alpha beta : ctx.A),
+              Reducer.result (Ctrl.cu_red s) = Some rr /\
+              d = Ctrl.result_to_apply_desc rr /\
+              Reducer.reduce pa1 pa2 bases = Some rr /\
+              sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r /\
+              agent_label ctx.A N a1 = Some alpha /\
+              agent_label ctx.A N a2 = Some beta /\
+              pa_label pa1 = alpha /\
+              pa_label pa2 = beta /\
+              is_active_pair ctx.A (sys_arity reducer_cfg.S) N a1 a2 /\
+              ~ In (canon_pair (a1, a2)) (map canon_pair (Stor.stored (Ctrl.cu_stor s))) /\
+              Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+              grant_facts_final (Ctrl.cu_alloc s) N r bases /\
+              Loader.fetched_pair (Ctrl.cu_load s) = (a1, a2))
+           \/ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat)
+                      (k : nat) (p : nat * nat),
+                 Ctrl.cu_red s = iter Reducer.step k (Reducer.init pa1 pa2 bases) /\
+                 Reducer.done (Ctrl.cu_red s) = true /\
+                 Reducer.result (Ctrl.cu_red s) = None /\
+                 d = mkApplyDesc nil nil /\
+                 Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+                 Loader.fetched_pair (Ctrl.cu_load s) = p /\
+                 pending_splice_wr pa1 pa2 N p))
+    | CtlFree1 =>
+        exists (tg : nat * nat) (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat),
+          Ctrl.cu_proto s = Ctrl.PLFree (fst (free_traj frst0 alloc0 n)) /\
+          Ctrl.cu_alloc s = snd (free_traj frst0 alloc0 n) /\
+          frst0 = (CheckReady, FreePending tg, alloc0) /\
+          alloc_quiescent alloc0 /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          (forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+             a < fst tg \/ fst tg + snd tg <= a) /\
+          stored_sub s N /\
+          stor_quiescent (Ctrl.cu_stor s) /\
+          ((exists (Npre : Net ctx.A) (a1 a2 : nat) (r : Rule ctx.A) (bases : list nat) (alpha : ctx.A),
+             N = splice_at ctx.A (sys_arity reducer_cfg.S) Npre a1 a2 r bases /\
+             agent_label ctx.A Npre a1 = Some alpha /\
+             blocks_disjoint Npre /\
+             (forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+                forall i, i < agent_block_size la ->
+                ~ (fst tg <= a + i /\ a + i < fst tg + snd tg)))
+           \/ (exists (Npre : Net ctx.A), N = Npre /\ tg = (0, 0) /\
+             Reducer.result (Ctrl.cu_red s) = None))
+    | CtlFree2 =>
+        exists (tg : nat * nat) (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat),
+          Ctrl.cu_proto s = Ctrl.PLFree (fst (free_traj frst0 alloc0 n)) /\
+          Ctrl.cu_alloc s = snd (free_traj frst0 alloc0 n) /\
+          frst0 = (CheckReady, FreePending tg, alloc0) /\
+          alloc_quiescent alloc0 /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          (forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+             a < fst tg \/ fst tg + snd tg <= a) /\
+          stored_sub s N /\
+          stor_quiescent (Ctrl.cu_stor s) /\
+          ((exists (Npre : Net ctx.A) (a1 a2 : nat) (r : Rule ctx.A) (bases : list nat) (alpha : ctx.A),
+             N = splice_at ctx.A (sys_arity reducer_cfg.S) Npre a1 a2 r bases /\
+             agent_label ctx.A Npre a1 = Some alpha /\
+             blocks_disjoint Npre /\
+             (forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+                forall i, i < agent_block_size la ->
+                ~ (fst tg <= a + i /\ a + i < fst tg + snd tg)))
+           \/ (exists (Npre : Net ctx.A), N = Npre /\ tg = (0, 0) /\
+             Reducer.result (Ctrl.cu_red s) = None))
+    | CtlSave =>
+        exists (stor0 : Stor.t),
+          Ctrl.cu_proto s = Ctrl.PLSave (Ctrl.init_save_proto s) /\
+          Ctrl.cu_stor s = stor0 /\
+          stor_quiescent stor0 /\
+          alloc_quiescent (Ctrl.cu_alloc s) /\
+          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          alloc_live (Ctrl.cu_alloc s) N /\
+          blocks_disjoint N /\
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          stored_sub s N /\
+          ((exists (Npre : Net ctx.A) (a1 a2 : nat) (r : Rule ctx.A) (bases : list nat) (alpha : ctx.A),
+             N = splice_at ctx.A (sys_arity reducer_cfg.S) Npre a1 a2 r bases /\
+             agent_label ctx.A Npre a1 = Some alpha /\
+             blocks_disjoint Npre)
+           \/ (exists (Npre : Net ctx.A), N = Npre /\
+             Reducer.result (Ctrl.cu_red s) = None))
+    end.
+
+  (** [rep_inv] is the representation invariant (65-S2): the phase-aware
+      invariant [rep_inv_phase] of the current controller phase. Defined
+      after [rep_inv_phase] since it aliases it. *)
+  Definition rep_inv (s : t) (N : Net ctx.A) : Prop := rep_inv_phase s N.
+
+  Lemma rep_inv_wf (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N -> well_formed ctx.A (sys_arity reducer_cfg.S) N.
+  Proof.
+    unfold rep_inv_phase. intros [H _]. exact H.
+  Qed.
+
   (** ** Per-phase [step] evaluation laws (issue #92 S29b) *)
 
   (** [step_get_eval]: in [CtlGet], [step st] (= [Ctrl.cu_step st]) is the
@@ -1308,7 +2084,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       if Ctrl.ctl_get_done (Ctrl.cu_drive st)
       then Ctrl.mkCuState CtlPrepare Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.seed_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
@@ -1333,7 +2109,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       if Ctrl.ctl_alloc_done (Ctrl.cu_drive st)
       then Ctrl.mkCuState CtlReduce Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
-           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.seed_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
@@ -1976,7 +2752,15 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       rewrite Hdrive.
       rewrite (Util.iter_comm _ Loader.step n' (Ctrl.cu_load s)).
       f_equal.
-      rewrite (wiring_load s n').
+      assert (Hstay : forall j, j <= n' ->
+                      Ctrl.cu_ctl (iter step j s) = CtlPrepare).
+      { intros j Hj.
+        assert (Henj : en_load s j = true) by (apply Hen; lia).
+        unfold en_load, cu_sig, Ltl.trace_of_step in Henj.
+        destruct (Ctrl.cu_ctl (iter step j s)) eqn:E;
+          destruct (Ctrl.cu_proto (iter step j s)) eqn:P;
+          simpl in Henj; try discriminate Henj; reflexivity. }
+      rewrite (wiring_load s n' Hstay).
       apply IH. intros j Hj. apply Hen. lia.
   Qed.
 
@@ -1997,7 +2781,15 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       rewrite Hdrive.
       rewrite (Util.iter_comm _ Reducer.step n' (Ctrl.cu_red s)).
       f_equal.
-      rewrite (wiring_red s n').
+      assert (Hstay : forall j, j <= n' ->
+                      Ctrl.cu_ctl (iter step j s) = CtlReduce).
+      { intros j Hj.
+        assert (Henj : en_red s j = true) by (apply Hen; lia).
+        unfold en_red, cu_sig, Ltl.trace_of_step in Henj.
+        destruct (Ctrl.cu_ctl (iter step j s)) eqn:E;
+          destruct (Ctrl.cu_proto (iter step j s)) eqn:P;
+          simpl in Henj; try discriminate Henj; reflexivity. }
+      rewrite (wiring_red s n' Hstay).
       apply IH. intros j Hj. apply Hen. lia.
   Qed.
 
@@ -2018,7 +2810,15 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       rewrite Hdrive.
       rewrite (Util.iter_comm _ Processor.step n' (Ctrl.cu_proc s)).
       f_equal.
-      rewrite (wiring_proc s n').
+      assert (Hstay : forall j, j <= n' ->
+                      Ctrl.cu_ctl (iter step j s) = CtlApply).
+      { intros j Hj.
+        assert (Henj : en_proc s j = true) by (apply Hen; lia).
+        unfold en_proc, cu_sig, Ltl.trace_of_step in Henj.
+        destruct (Ctrl.cu_ctl (iter step j s)) eqn:E;
+          destruct (Ctrl.cu_proto (iter step j s)) eqn:P;
+          simpl in Henj; try discriminate Henj; reflexivity. }
+      rewrite (wiring_proc s n' Hstay).
       apply IH. intros j Hj. apply Hen. lia.
   Qed.
 

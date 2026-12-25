@@ -88,14 +88,16 @@ Module MakeInfraEntry
      (Loader : LoaderSig clk ctx loader_cfg Rd)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+     (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-       Rhs agent_size agent_tag).
+       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+       Rhs agent_size agent_tag align).
 
 
 
@@ -133,8 +135,8 @@ Module MakeInfraEntry
        [IB.*] / [IB.IA.*] (see the module header). *)
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     Rhs agent_size agent_tag Core.
+     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+     Rhs agent_size agent_tag align Core.
 
 
    (**************************************************************************)
@@ -385,11 +387,11 @@ Module MakeInfraEntry
      (forall k, k < n -> IB.IA.Ctrl.cu_ctl (iter IB.IA.step k s) = CtlAlloc) ->
      IB.IA.Ctrl.cu_ctl (iter IB.IA.step n s) = CtlAlloc ->
      IB.IA.Ctrl.cu_proto (iter IB.IA.step n s) = IB.IA.Ctrl.PLAlloc ast0' ->
-     IB.IA.pa_aux ast0' = Allocating (1, rest) ->
+     (exists b, IB.IA.pa_aux ast0' = Allocating (1, rest, b :: nil)) ->
      fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
         IB.IA.pa_aux (fst (IB.IA.alloc_traj (IB.IA.Ctrl.init_alloc_proto s) (IB.IA.Ctrl.cu_alloc s) k))
-        = Allocating (0, a :: rest)) ->
+        = Allocating (0, a :: rest, nil)) ->
      IB.IA.Ctrl.PA.Rp.in_flight (IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s)) = false.
    Proof.
      intros Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre.
@@ -426,11 +428,11 @@ Module MakeInfraEntry
      (forall k, k < n -> IB.IA.Ctrl.cu_ctl (iter IB.IA.step k s) = CtlAlloc) ->
      IB.IA.Ctrl.cu_ctl (iter IB.IA.step n s) = CtlAlloc ->
      IB.IA.Ctrl.cu_proto (iter IB.IA.step n s) = IB.IA.Ctrl.PLAlloc ast0' ->
-     IB.IA.pa_aux ast0' = Allocating (1, rest) ->
+     (exists b, IB.IA.pa_aux ast0' = Allocating (1, rest, b :: nil)) ->
      fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
         IB.IA.pa_aux (fst (IB.IA.alloc_traj (IB.IA.Ctrl.init_alloc_proto s) (IB.IA.Ctrl.cu_alloc s) k))
-        = Allocating (0, a :: rest)) ->
+        = Allocating (0, a :: rest, nil)) ->
      IB.IA.Ctrl.PF.Rp.in_flight (IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s)) = false.
    Proof.
      intros Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre.

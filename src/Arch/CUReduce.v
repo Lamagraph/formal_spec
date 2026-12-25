@@ -40,14 +40,16 @@ Module MakeReduce
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+    (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
          ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-         proc_cfg Wr Processor Rhs agent_size agent_tag).
-   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+         proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align).
+   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
 
 
    Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
@@ -55,10 +57,6 @@ Module MakeReduce
      first [ rewrite Hctl | unfold s1; rewrite Hctl ];
      simpl;
      repeat split.
-
-   Tactic Notation "cr_split" :=
-     unfold Inf.Core.completed_reduction;
-     split.
 
   Lemma reduce_progress_stay (s : Inf.t) :
     Inf.Core.well_configured s ->
@@ -151,6 +149,7 @@ Module MakeReduce
           pose proof (Inf.Core.wiring_all_true_red s (m - 1) Hen) as Hsig.
           change (iter Inf.step (m - 1) s) with (Inf.Core.cu_sig s (m - 1)).
           rewrite (Inf.Core.wiring_red s (m - 1)).
+          2: { intros j' Hj'. exact (proj1 (Hstay j' Hj')). }
           rewrite Hsig.
           assert (HstepS : Reducer.step (iter Reducer.step (m - 1) (Inf.Ctrl.cu_red s))
                         = iter Reducer.step m (Inf.Ctrl.cu_red s)).
@@ -182,35 +181,29 @@ Module MakeReduce
   Lemma reduce_alloc_proc_invariant_lt (s : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlReduce ->
     (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlReduce) ->
-    Inf.Ctrl.cu_alloc (iter Inf.step n s) = Inf.Ctrl.cu_alloc s /\
-    Inf.Ctrl.cu_proc (iter Inf.step n s) = Inf.Ctrl.cu_proc s.
+    Inf.Ctrl.cu_alloc (iter Inf.step n s) = Inf.Ctrl.cu_alloc s.
   Proof.
     intros Hctl Hstay.
     induction n as [| n' IH].
-    - cbn. split; reflexivity.
+    - cbn. reflexivity.
     - (* n = S n'. *)
       assert (Hstay' : forall k, k < n' ->
         Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlReduce).
       { intros k Hk.
         apply Hstay. lia. }
-      pose proof (IH Hstay') as Halloc_proc'.
-      destruct Halloc_proc' as [Halloc' Hproc'].
+      pose proof (IH Hstay') as Halloc'.
       (* Halloc' : cu_alloc (iter step n' s) = cu_alloc s. *)
-      (* Hproc' : cu_proc (iter step n' s) = cu_proc s. *)
       assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlReduce).
       { apply Hstay. lia. }
-      pose proof (Inf.step_preserves_alloc_proc_in_reduce (iter Inf.step n' s) Hctln') as Hone.
-      destruct Hone as [Halloc_one Hproc_one].
-      (* Halloc_one : cu_alloc (step (iter step n' s)) = cu_alloc (iter step n' s). *)
-      (* Hproc_one : cu_proc (step (iter step n' s)) = cu_proc (iter step n' s). *)
+      pose proof (Inf.step_preserves_alloc_proc_in_reduce (iter Inf.step n' s) Hctln') as Halloc_one.
+      (* Halloc_one : cu_alloc (step (iter step n' s)) = cu_alloc (iter step n' s).
+         The exit step seeds cu_proc, so no cu_proc conjunct is claimed. *)
       (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
       { rewrite (iter_S _ Inf.step n' s).
         rewrite (iter_comm _ Inf.step n' s).
         reflexivity. }
-      split.
-      + rewrite Hiter_S. rewrite Halloc_one. exact Halloc'.
-      + rewrite Hiter_S. rewrite Hproc_one. exact Hproc'.
+      rewrite Hiter_S. rewrite Halloc_one. exact Halloc'.
   Qed.
 
   Lemma reduce_exit_proto_none (s : Inf.t) (n : nat) :
@@ -250,7 +243,7 @@ Module MakeReduce
              (Inf.Ctrl.cu_stor (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
              (Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
              (Inf.Ctrl.cu_red (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
-             (Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive (iter Inf.step n' s))) (Inf.Ctrl.cu_rhs (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
+             (Inf.Ctrl.seed_proc (Inf.Ctrl.cu_drive (iter Inf.step n' s))) (Inf.Ctrl.cu_rhs (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
         else Inf.Ctrl.cu_drive (iter Inf.step n' s)).
       { exact (Inf.step_reduce_eval (iter Inf.step n' s) Hctl_drive). }
       rewrite Hstep_eq.
@@ -266,11 +259,54 @@ Module MakeReduce
         discriminate Hctln.
   Qed.
 
+  Lemma reduce_exit_proc_init (s : Inf.t) (n : nat) :
+    Inf.Ctrl.cu_ctl s = CtlReduce ->
+    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlReduce) ->
+    Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlApply ->
+    exists d wr0 st0,
+      Inf.Ctrl.cu_proc (iter Inf.step n s) = Processor.init d wr0 st0.
+  Proof.
+    intros Hctl Hstay Hctln.
+    destruct n as [| n'].
+    - cbn in Hctln. rewrite Hctl in Hctln. discriminate Hctln.
+    - assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
+      { rewrite (iter_S _ Inf.step n' s).
+        rewrite (iter_comm _ Inf.step n' s).
+        reflexivity. }
+      rewrite Hiter_S in Hctln.
+      assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlReduce).
+      { apply Hstay. lia. }
+      assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step n' s)) = CtlReduce).
+      { rewrite <- Hctln'. exact (Inf.cu_drive_preserves_ctl (iter Inf.step n' s)). }
+      pose proof (Inf.step_reduce_eval (iter Inf.step n' s) Hctl_drive) as Hstep_eq.
+      rewrite Hstep_eq in Hctln.
+      destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive (iter Inf.step n' s))) eqn:Hd.
+      + (* Transition fired: the entry processor is seed_proc of the driven state. *)
+        assert (Hproc_seed : Inf.Ctrl.cu_proc (Inf.step (iter Inf.step n' s))
+                            = Inf.Ctrl.seed_proc (Inf.Ctrl.cu_drive (iter Inf.step n' s))).
+        { rewrite Hstep_eq. cbn. reflexivity. }
+        destruct (Reducer.result (Inf.Ctrl.cu_red (Inf.Ctrl.cu_drive (iter Inf.step n' s)))) as [rr|] eqn:Hres.
+        * rewrite Hiter_S. rewrite Hproc_seed.
+          rewrite (Inf.Ctrl.seed_proc_result (Inf.Ctrl.cu_drive (iter Inf.step n' s)) rr Hres).
+          exists (Inf.Ctrl.result_to_apply_desc rr).
+          exists (Processor.wr_state (Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive (iter Inf.step n' s)))).
+          exists (Inf.Ctrl.cu_stor (Inf.Ctrl.cu_drive (iter Inf.step n' s))).
+          reflexivity.
+        * rewrite Hiter_S. rewrite Hproc_seed.
+          rewrite (Inf.Ctrl.seed_proc_none (Inf.Ctrl.cu_drive (iter Inf.step n' s)) Hres).
+          exists {| ad_nodes := nil; ad_rewire := nil |}.
+          exists (Processor.wr_state (Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive (iter Inf.step n' s)))).
+          exists (Inf.Ctrl.cu_stor (Inf.Ctrl.cu_drive (iter Inf.step n' s))).
+          reflexivity.
+      + (* No transition: the driven state is in CtlReduce, not CtlApply. *)
+        cbn in Hctln. rewrite Hctl_drive in Hctln. discriminate Hctln.
+  Qed.
+
   Lemma reduce_suffix_tight (s : Inf.t) :
     Inf.Core.well_configured s ->
     Inf.Ctrl.cu_ctl s = CtlReduce ->
     exists n, n <= (Reducer.cycle_bound (Inf.Ctrl.cu_red s)
-                   + Processor.cycle_bound (Inf.Ctrl.cu_proc s)
+                   + Processor.init_cycle_bound
                    + 2 * Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))
                    + 7) /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
@@ -279,11 +315,13 @@ Module MakeReduce
     (* Keep a copy of Hwc for reduce_progress_stay. *)
     assert (Hwc_orig : Inf.Core.well_configured s).
     { exact Hwc. }
-    (* Extract the conjuncts from Inf.Core.well_configured (CtlReduce case: 7 conjuncts). *)
+    (* Extract the conjuncts from Inf.Core.well_configured (CtlReduce case: 8 conjuncts;
+       the last is the Reducer.init pinning, discarded here -- only the
+       PA quiescence conjunct Hpa is needed below). *)
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto Hpa]]]]]].
+    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto [Hpa _]]]]]]].
     (* reduce_progress_stay: CtlReduce -> CtlApply (with bound + stay). *)
     pose proof (reduce_progress_stay s Hwc_orig Hctl Hproto) as Hr.
     destruct Hr as [n1 Hrest_r].
@@ -297,13 +335,19 @@ Module MakeReduce
     (* Proto: PLNone at the CtlApply entry. *)
     assert (Hproto_s1 : Inf.Ctrl.cu_proto s1 = Inf.Ctrl.PLNone).
     { exact (reduce_exit_proto_none s n1 Hctl Hproto Hstay Hctl1). }
-    (* Alloc + Proc: preserved during CtlReduce. *)
-    pose proof (reduce_alloc_proc_invariant_lt s n1 Hctl Hstay) as Halloc_proc.
-    destruct Halloc_proc as [Halloc_s1 Hproc_s1].
-    (* Processor.done at the CtlApply entry. *)
+    (* Alloc is preserved during CtlReduce; the exit step seeds cu_proc. *)
+    pose proof (reduce_alloc_proc_invariant_lt s n1 Hctl Hstay) as Halloc_s1.
+    pose proof (reduce_exit_proc_init s n1 Hctl Hstay Hctl1) as Hinit_s1.
+    destruct Hinit_s1 as [d0 [wr0 [st0 Hinit_s1]]].
+    (* Processor.done at the CtlApply entry: the seeded processor. *)
     assert (Hproc_done_s1 : Processor.done (Inf.Ctrl.cu_proc s1) = false).
     { change (Processor.done (Inf.Ctrl.cu_proc (iter Inf.step n1 s)) = false).
-      rewrite Hproc_s1. exact Hproc. }
+      rewrite Hinit_s1. exact (Processor.init_done_false d0 wr0 st0). }
+    assert (Hcb_s1 : Processor.cycle_bound (Inf.Ctrl.cu_proc s1)
+                     <= Processor.init_cycle_bound).
+    { change (Processor.cycle_bound (Inf.Ctrl.cu_proc (iter Inf.step n1 s))
+              <= Processor.init_cycle_bound).
+      rewrite Hinit_s1. exact (Processor.cycle_bound_init d0 wr0 st0). }
     (* apply_to_free1: CtlApply -> CtlFree1 (with bound + stay + proto transition). *)
     pose proof (Inf.apply_to_free1 s1 Hctl_s1 Hproto_s1 Hproc_done_s1) as Hatf.
     destruct Hatf as [n2 Hrest_atf].
@@ -433,10 +477,34 @@ Module MakeReduce
     { exact Hctl4. }
     assert (Hsave : Inf.Ctrl.cu_ctl (Inf.step s4) = CtlIdle).
     { exact (Inf.save_progress s4 Hctl_s4). }
-    (* n = n1 + n2 + n3 + n4 + 1. *)
-    exists (n1 + n2 + n3 + n4 + 1).
+    (* First idle at or before n1 + n2 + n3 + n4 + 1 is a completed reduction. *)
+    assert (Hidle_total : Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2 + n3 + n4 + 1) s) = CtlIdle).
+    { assert (Hiter : iter Inf.step (n1 + n2 + n3 + n4 + 1) s = Inf.step (iter Inf.step (n1 + n2 + n3 + n4) s)).
+      { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
+        { lia. }
+        rewrite Hadd.
+        rewrite (iter_S _ Inf.step (n1 + n2 + n3 + n4) s).
+        rewrite (iter_comm _ Inf.step (n1 + n2 + n3 + n4) s).
+        reflexivity. }
+      assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
+      {
+        rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
+        rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
+        rewrite (iter_add _ Inf.step n1 n2 s).
+        change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
+        change (iter Inf.step n4 s3) with s4.
+        reflexivity. }
+      rewrite Hiter, Hiter2.
+      exact Hsave. }
+    destruct (H.first_idle_completed s (n1 + n2 + n3 + n4 + 1)
+                ltac:(rewrite Hctl; discriminate)
+                ltac:(lia)
+                Hidle_total) as [n [Hnle Hcomp]].
+    exists n.
     split.
-    - (* n1 + n2 + n3 + n4 + 1 <= Inf.Core.global_cycle_bound s. *)
+    - (* n <= bound: via Hnle and the total bound. *)
+      apply Nat.le_trans with (n1 + n2 + n3 + n4 + 1).
+      { exact Hnle. }
       cbn.
       set (A0 := Inf.Ctrl.cu_alloc s).
       set (A1 := fst (Alloc.alloc A0 1)).
@@ -446,7 +514,7 @@ Module MakeReduce
       set (CBA1 := Inf.Ctrl.PA.Rp.cycle_bound (Inf.Ctrl.PA.Rp.step A0 None) (Some 1)).
       set (CBA2 := Inf.Ctrl.PA.Rp.cycle_bound A1 (Some 1)).
       set (CBr := Reducer.cycle_bound (Inf.Ctrl.cu_red s)).
-      set (CBa := Processor.cycle_bound (Inf.Ctrl.cu_proc s)).
+      set (CBa := Processor.init_cycle_bound).
       set (X := Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
       (* T0: free1 bound (at CtlFree1 entry) chains to X. *)
       set (T0 := Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc s2) None) (Some (0, 0))).
@@ -485,9 +553,9 @@ Module MakeReduce
           + exact Hcb_dec.
           + rewrite Halloc_s2_A0.
             reflexivity. }
-      (* Bridge Hn2 to CBa: cu_proc s1 = cu_proc s (processor undriven in CtlReduce). *)
-      change (n2 <= Processor.cycle_bound (Inf.Ctrl.cu_proc (iter Inf.step n1 s))) in Hn2.
-      rewrite Hproc_s1 in Hn2.
+      (* Bridge Hn2 to CBa: the seeded processor is capped by init_cycle_bound. *)
+      assert (Hn2_cap : n2 <= CBa).
+      { unfold CBa. eapply Nat.le_trans; [exact Hn2 | exact Hcb_s1]. }
       (* n1 + n2 + n3 + n4 + 1 <= CBr + CBa + T0 + T1 + 7. *)
       assert (Hbound : n1 + n2 + n3 + n4 + 1 <= CBr + CBa + T0 + T1 + 7).
       { lia. }
@@ -495,47 +563,7 @@ Module MakeReduce
       apply Nat.le_trans with (CBr + CBa + T0 + T1 + 7).
       exact Hbound.
       lia.
-    - (* Inf.Core.completed_reduction s (iter step (n1 + n2 + n3 + n4 + 1) s). *)
-      unfold Inf.Core.completed_reduction.
-      (* iter step (n1 + n2 + n3 + n4 + 1) s = step (iter step (n1 + n2 + n3 + n4) s). *)
-      assert (Hiter : iter Inf.step (n1 + n2 + n3 + n4 + 1) s = Inf.step (iter Inf.step (n1 + n2 + n3 + n4) s)).
-      { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
-        { lia. }
-        rewrite Hadd.
-        rewrite (iter_S _ Inf.step (n1 + n2 + n3 + n4) s).
-        rewrite (iter_comm _ Inf.step (n1 + n2 + n3 + n4) s).
-        reflexivity. }
-      split.
-      + (* cu_ctl (iter step (n1 + n2 + n3 + n4 + 1) s) = CtlIdle. *)
-        rewrite Hiter.
-        (* iter step (n1 + n2 + n3 + n4) s = iter step n4 (iter step (n1 + n2 + n3) s) = iter step n4 s3 = s4. *)
-        assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
-        {
-          rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
-          rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
-          rewrite (iter_add _ Inf.step n1 n2 s).
-          change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
-          change (iter Inf.step n4 s3) with s4.
-          reflexivity. }
-        rewrite Hiter2.
-        exact Hsave.
-      + (* s <> iter step (n1 + n2 + n3 + n4 + 1) s. *)
-        intro Heq.
-        assert (Hctl_eq : Inf.Ctrl.cu_ctl s = Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2 + n3 + n4 + 1) s)).
-        { f_equal. exact Heq. }
-        rewrite Hctl in Hctl_eq.
-        rewrite Hiter in Hctl_eq.
-        assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
-        {
-          rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
-          rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
-          rewrite (iter_add _ Inf.step n1 n2 s).
-          change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
-          change (iter Inf.step n4 s3) with s4.
-          reflexivity. }
-        rewrite Hiter2 in Hctl_eq.
-        rewrite Hsave in Hctl_eq.
-        discriminate Hctl_eq.
+    - exact Hcomp.
   Qed.
 
 
@@ -549,11 +577,13 @@ Module MakeReduce
     (* Keep a copy of Hwc for reduce_progress_stay. *)
     assert (Hwc_orig : Inf.Core.well_configured s).
     { exact Hwc. }
-    (* Extract the conjuncts from Inf.Core.well_configured (CtlReduce case: 7 conjuncts). *)
+    (* Extract the conjuncts from Inf.Core.well_configured (CtlReduce case: 8 conjuncts;
+       the last pins cu_red s to Reducer.init form, used for the
+       Reducer.init_cycle_bound cap at the final bound). *)
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto Hpa]]]]]].
+    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto [Hpa [pa1 [pa2 [ba Hred_eq]]]]]]]]]].
     (* reduce_progress_stay: CtlReduce -> CtlApply (with bound + stay). *)
     pose proof (reduce_progress_stay s Hwc_orig Hctl Hproto) as Hr.
     destruct Hr as [n1 Hrest_r].
@@ -567,13 +597,19 @@ Module MakeReduce
     (* Proto: PLNone at the CtlApply entry. *)
     assert (Hproto_s1 : Inf.Ctrl.cu_proto s1 = Inf.Ctrl.PLNone).
     { exact (reduce_exit_proto_none s n1 Hctl Hproto Hstay Hctl1). }
-    (* Alloc + Proc: preserved during CtlReduce. *)
-    pose proof (reduce_alloc_proc_invariant_lt s n1 Hctl Hstay) as Halloc_proc.
-    destruct Halloc_proc as [Halloc_s1 Hproc_s1].
-    (* Processor.done at the CtlApply entry. *)
+    (* Alloc is preserved during CtlReduce; the exit step seeds cu_proc. *)
+    pose proof (reduce_alloc_proc_invariant_lt s n1 Hctl Hstay) as Halloc_s1.
+    pose proof (reduce_exit_proc_init s n1 Hctl Hstay Hctl1) as Hinit_s1.
+    destruct Hinit_s1 as [d0 [wr0 [st0 Hinit_s1]]].
+    (* Processor.done at the CtlApply entry: the seeded processor. *)
     assert (Hproc_done_s1 : Processor.done (Inf.Ctrl.cu_proc s1) = false).
     { change (Processor.done (Inf.Ctrl.cu_proc (iter Inf.step n1 s)) = false).
-      rewrite Hproc_s1. exact Hproc. }
+      rewrite Hinit_s1. exact (Processor.init_done_false d0 wr0 st0). }
+    assert (Hcb_s1 : Processor.cycle_bound (Inf.Ctrl.cu_proc s1)
+                     <= Processor.init_cycle_bound).
+    { change (Processor.cycle_bound (Inf.Ctrl.cu_proc (iter Inf.step n1 s))
+              <= Processor.init_cycle_bound).
+      rewrite Hinit_s1. exact (Processor.cycle_bound_init d0 wr0 st0). }
     (* apply_to_free1: CtlApply -> CtlFree1 (with bound + stay + proto transition). *)
     pose proof (Inf.apply_to_free1 s1 Hctl_s1 Hproto_s1 Hproc_done_s1) as Hatf.
     destruct Hatf as [n2 Hrest_atf].
@@ -703,17 +739,41 @@ Module MakeReduce
     { exact Hctl4. }
     assert (Hsave : Inf.Ctrl.cu_ctl (Inf.step s4) = CtlIdle).
     { exact (Inf.save_progress s4 Hctl_s4). }
-    (* n = n1 + n2 + n3 + n4 + 1. *)
-    exists (n1 + n2 + n3 + n4 + 1).
+    (* First idle at or before n1 + n2 + n3 + n4 + 1 is a completed reduction. *)
+    assert (Hidle_total : Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2 + n3 + n4 + 1) s) = CtlIdle).
+    { assert (Hiter : iter Inf.step (n1 + n2 + n3 + n4 + 1) s = Inf.step (iter Inf.step (n1 + n2 + n3 + n4) s)).
+      { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
+        { lia. }
+        rewrite Hadd.
+        rewrite (iter_S _ Inf.step (n1 + n2 + n3 + n4) s).
+        rewrite (iter_comm _ Inf.step (n1 + n2 + n3 + n4) s).
+        reflexivity. }
+      assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
+      {
+        rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
+        rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
+        rewrite (iter_add _ Inf.step n1 n2 s).
+        change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
+        change (iter Inf.step n4 s3) with s4.
+        reflexivity. }
+      rewrite Hiter, Hiter2.
+      exact Hsave. }
+    destruct (H.first_idle_completed s (n1 + n2 + n3 + n4 + 1)
+                ltac:(rewrite Hctl; discriminate)
+                ltac:(lia)
+                Hidle_total) as [n [Hnle Hcomp]].
+    exists n.
     split.
-    - (* n1 + n2 + n3 + n4 + 1 <= Inf.Core.global_cycle_bound s. *)
+    - (* n <= bound: via Hnle and the total bound. *)
+      apply Nat.le_trans with (n1 + n2 + n3 + n4 + 1).
+      { exact Hnle. }
       unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
       cbn.
       set (A0 := Inf.Ctrl.cu_alloc s).
       set (CBg := Inf.Ctrl.PG.Rp.cycle_bound (Inf.Ctrl.PG.Rp.step (Inf.Ctrl.cu_stor s) None) (Some tt)).
       set (CBp := Loader.cycle_bound (Inf.Ctrl.cu_load s)).
       set (CBr := Reducer.cycle_bound (Inf.Ctrl.cu_red s)).
-      set (CBa := Processor.cycle_bound (Inf.Ctrl.cu_proc s)).
+      set (CBa := Processor.init_cycle_bound).
       set (AC := Inf.Core.alloc_chain A0 (Inf.Core.Ctrl.alloc_sizes s)).
       set (X := Inf.Core.Ctrl.PF.Rp.cycle_bound AC (Some (0, 0))).
       (* T0: free1 bound (at CtlFree1 entry) chains to X. *)
@@ -753,9 +813,9 @@ Module MakeReduce
           + exact Hcb_dec.
           + rewrite Halloc_s2_A0.
             exact (Inf.pf_cycle_bound_alloc_chain_mono A0 (Inf.Core.Ctrl.alloc_sizes s)). }
-      (* Bridge Hn2 to CBa: cu_proc s1 = cu_proc s (processor undriven in CtlReduce). *)
-      change (n2 <= Processor.cycle_bound (Inf.Ctrl.cu_proc (iter Inf.step n1 s))) in Hn2.
-      rewrite Hproc_s1 in Hn2.
+      (* Bridge Hn2 to CBa: the seeded processor is capped by init_cycle_bound. *)
+      assert (Hn2_cap : n2 <= CBa).
+      { unfold CBa. eapply Nat.le_trans; [exact Hn2 | exact Hcb_s1]. }
       (* n1 + n2 + n3 + n4 + 1 <= CBr + CBa + T0 + T1 + 7. *)
       assert (Hbound : n1 + n2 + n3 + n4 + 1 <= CBr + CBa + T0 + T1 + 7).
       { lia. }
@@ -764,48 +824,11 @@ Module MakeReduce
       exact Hbound.
       apply Nat.le_trans with (CBr + CBa + X + X + 7).
       { lia. }
+      (* CBr <= Reducer.init_cycle_bound: cu_red s is in Reducer.init form. *)
+      assert (HCBr : CBr <= Reducer.init_cycle_bound).
+      { unfold CBr. rewrite Hred_eq. exact (Reducer.cycle_bound_init pa1 pa2 ba). }
       lia.
-    - (* Inf.Core.completed_reduction s (iter step (n1 + n2 + n3 + n4 + 1) s). *)
-      unfold Inf.Core.completed_reduction.
-      (* iter step (n1 + n2 + n3 + n4 + 1) s = step (iter step (n1 + n2 + n3 + n4) s). *)
-      assert (Hiter : iter Inf.step (n1 + n2 + n3 + n4 + 1) s = Inf.step (iter Inf.step (n1 + n2 + n3 + n4) s)).
-      { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
-        { lia. }
-        rewrite Hadd.
-        rewrite (iter_S _ Inf.step (n1 + n2 + n3 + n4) s).
-        rewrite (iter_comm _ Inf.step (n1 + n2 + n3 + n4) s).
-        reflexivity. }
-      split.
-      + (* cu_ctl (iter step (n1 + n2 + n3 + n4 + 1) s) = CtlIdle. *)
-        rewrite Hiter.
-        (* iter step (n1 + n2 + n3 + n4) s = iter step n4 (iter step (n1 + n2 + n3) s) = iter step n4 s3 = s4. *)
-        assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
-        {
-          rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
-          rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
-          rewrite (iter_add _ Inf.step n1 n2 s).
-          change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
-          change (iter Inf.step n4 s3) with s4.
-          reflexivity. }
-        rewrite Hiter2.
-        exact Hsave.
-      + (* s <> iter step (n1 + n2 + n3 + n4 + 1) s. *)
-        intro Heq.
-        assert (Hctl_eq : Inf.Ctrl.cu_ctl s = Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2 + n3 + n4 + 1) s)).
-        { f_equal. exact Heq. }
-        rewrite Hctl in Hctl_eq.
-        rewrite Hiter in Hctl_eq.
-        assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
-        {
-          rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
-          rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
-          rewrite (iter_add _ Inf.step n1 n2 s).
-          change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
-          change (iter Inf.step n4 s3) with s4.
-          reflexivity. }
-        rewrite Hiter2 in Hctl_eq.
-        rewrite Hsave in Hctl_eq.
-        discriminate Hctl_eq.
+    - exact Hcomp.
   Qed.
 
 End MakeReduce.
