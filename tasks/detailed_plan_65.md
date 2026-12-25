@@ -80,36 +80,90 @@ does not mention `s`, so the proof is `exists N; exact Href`.
 **Code:** `src/Arch/Core.v` — both copies (`CoreSig` and `MakeCore`):
 ```coq
 Definition completed_reduction (s s' : t) : Prop :=
-  exists n, 0 < n /\ s' = iter step n s /\
+  exists n, 0 < n /\ s' = iter step n s /\ Ctrl.cu_ctl s' = CtlIdle /\
+    s <> s' /\
     (forall k, 0 < k < n -> Ctrl.cu_ctl (iter step k s) <> CtlIdle).
 ```
 `iter` is `Util.iter` (already imported by `Core.v`); `step` is the
-`Core` step. Re-proof the consumers that unfold it: `CUIdle.v:61,397`,
-`CUApply.v:60`, `CUReduce.v:60` and their endpoint lemmas
-(`CUIdle.v:443`, `CUApply.v:67`, `CUReduce.v:276,546`). The new
-definition needs a first-return argument: from the existing chain
-lemmas exhibiting `s' = iter step n s` with `cu_ctl s' = CtlIdle`,
-take a minimal such `n` (classical, `well_founded`/`Nat` minimality)
-and show no intermediate `CtlIdle` — use the forward-only phase rank
-(`ctl_next_phase` order) if the chain lemmas already expose phase
-order; otherwise prove a rank lemma first. `InfraFree.v:90` only
-aliases `Core.completed_reduction` — no change.
+`Core` step. The endpoint `CtlIdle` and `s <> s'` conjuncts are
+**required** (Phase-1 audit, all four lenses): without the endpoint,
+`n = 1` from `CtlIdle` to `CtlGet` satisfies the form; without
+`s <> s'`, the `CtlIdle` no-pair self-loop (`step s = s`) satisfies
+reachability + endpoint + first return. Re-proof the consumers that
+unfold it (full grep list, not just `CUIdle`/`CUApply`/`CUReduce`):
+`CUIdle.v:61,397,443,531,539`, `CUApply.v:60,67,268,269`,
+`CUReduce.v:60,276,498,499,546,768,769`, `CUGet.v:58-59,201-212`,
+`CUPrepare.v:58-59,271-282`, `CUAlloc.v:63-64,1520-1527`,
+`CUFree1.v:59-60,248-287`, `CUFree2.v:59-60,129-154`,
+`CUSave.v:58-59,76-87`, `CUGlobal.v:120-122,1020-1040`; delete all 12
+`cr_split` notations. `InfraFree.v:90` only aliases
+`Core.completed_reduction` — no change.
 
-**Tests:** `dune build` green; `rocq_assumptions` on the re-proved
-endpoint lemmas shows only part-Sig parameters + stdlib `classic`.
+#### Proof Plan (synthesized from `tasks/proof_notes/65/T1/analysis-*.md`)
 
-**Docs:** `completed_reduction` comment in both `Core.v` copies:
-reachability + first return, and why the old form made
-`one_step_soundness` false (audit C1). Update `ComputeUnit.v`
-`completed_reduction` comment to match.
-
-**Spec:**
-- Both copies byte-identical apart from comments.
-- `has_reducible_pair` unchanged (C2 is handled by the 65-S4 premise).
-- Do not weaken: the new definition must imply the old one
-  (`cu_ctl s' = CtlIdle /\ s <> s'` — consequence of `0 < n` and the
-  `cu_ctl` at `n`); prove `completed_reduction_old` corollary if any
-  consumer used the old form directly.
+- **Final statement:** the corrected definition above (endpoint
+  `CtlIdle` + `s <> s'` + first return).
+- **Helper `first_idle_completed`** (`CUHelpers.MakeHelpers`, via the
+  existing `first_of` on `P k := 0 < k /\ cu_ctl (iter step k s) =
+  CtlIdle`):
+  ```coq
+  Lemma first_idle_completed (s : Inf.t) (N : nat) :
+    Ctrl.cu_ctl s <> CtlIdle -> 0 < N ->
+    Ctrl.cu_ctl (iter Inf.step N s) = CtlIdle ->
+    exists n, n <= N /\ Inf.Core.completed_reduction s (iter Inf.step n s).
+  ```
+  `s <> iter step k s` by phase discrimination. Existential
+  weakening: the witness may be a smaller `n` than `N` — sufficient
+  because every consumer concludes `exists n, n <= bound /\ …`.
+- **Helper `completed_reduction_cons`** (`CUHelpers.MakeHelpers`):
+  ```coq
+  Lemma completed_reduction_cons (s : Inf.t) (k : nat) :
+    Ctrl.cu_ctl (Inf.step s) <> CtlIdle ->
+    Inf.Core.completed_reduction (Inf.step s) (iter Inf.step k (Inf.step s)) ->
+    s <> iter Inf.step (1 + k) s ->
+    Inf.Core.completed_reduction s (iter Inf.step (1 + k) s).
+  ```
+  For `CtlIdle` starts only (first_of's guarded `P` still returns the
+  least positive Idle index; `cons` prepends the dispatch step and
+  uses the existing loader-populated `s <> endpoint` argument).
+- **Projections** in `CUHelpers`: `completed_reduction_idle`
+  (endpoint), `completed_reduction_witness`. No unconditional
+  old-form corollary (false without a start-phase hypothesis);
+  `completed_reduction_old_of_nonidle` only if a downstream file
+  needs it.
+- **Lemma decomposition:** (1) definition ×2 + `ComputeUnit.v`
+  comment; (2) `CUHelpers` helpers + delete its `cr_split` + add
+  `CUHelpers` imports to `CUGet`/`CUPrepare`/`CUSave`/`CUFree2`;
+  (3) leaf producers `CUSave` (`N=1`), `CUFree2`, `CUFree1`,
+  `CUApply`, `CUReduce` ×2 — keep chain proofs, replace final
+  `unfold; split` + `s <> s'` blocks with `first_idle_completed`;
+  (4) delegations `CUGet`, `CUPrepare_tight`, `CUAlloc.alloc_loop_completed`
+  — destruct upstream `Hcomp`, extract endpoint via projection,
+  `first_idle_completed` from own start; (5) `CUIdle`
+  (`reduction_terminal_loader_populated` premise restated to
+  `cu_ctl (iter step n s1) = CtlIdle`; `unit_progress_CtlIdle` via
+  `step_idle_to_get` + helper + `cons`); (6) `CUGlobal.unit_progress_sig`
+  via `sig_state_iter` + helper from `sig_state s 1` + `cons`;
+  (7) pass-throughs (`CUPrepare`, `CUAlloc` ×3, `MakeComputeUnit.unit_progress`)
+  need no work.
+- **Dependency graph:** definition → helpers → leaves/delegations/
+  Idle/CUGlobal; pass-throughs last (statement-only).
+- **Independent groups (parallel workers, after foundation):**
+  CUIdle+CUGlobal; CUApply+CUFree1+CUFree2+CUSave; CUReduce;
+  CUGet+CUPrepare+CUAlloc. Foundation (definition + helpers +
+  imports) is sequential first.
+- **Rejected alternatives:** same-`s'` minimal-`n` (false: minimal
+  Idle index gives a different endpoint; minimal `iter step n s = s'`
+  does not exclude intermediate Idle); rank/`free2_stay` segment
+  glue in `MakeCore` (heavier, needs `free2_progress` strengthening);
+  rank argument (circular: `rank_step_mono` requires `<> CtlIdle`,
+  which is what first-return asserts).
+- **Notes for 65-S3:** the pipeline lemma needs `cu_ctl s = CtlIdle`
+  (or a rank-indexed suffix form) + `has_reducible_pair s` premises;
+  `rank_ivt`/`phase_rank` injectivity must be generalised beyond
+  rank 2.
+- **Axiom budget:** `first_of` brings in stdlib `classic` (allowed by
+  the Tests section below).
 
 ### 65-T2: PA first-base retention
 
