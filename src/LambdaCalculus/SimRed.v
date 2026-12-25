@@ -487,3 +487,85 @@ Proof.
   - simpl.
     exact Hl.
 Qed.
+
+(** Prepending an agent never removes one: an agent of [N] is still an agent of
+    [add_agent N k A] (no freshness needed — the lookup may find [a] at the head
+    [(k, A)] or in the tail). *)
+Lemma add_agent_pres_has_agent (N : Net lam_agent) (k a : nat) :
+  has_agent lam_agent N a -> has_agent lam_agent (add_agent N k A) a.
+Proof.
+  intros Hha.
+  unfold has_agent, agent_label, add_agent in *.
+  simpl in *.
+  destruct (Nat.eqb k a) eqn:Hb.
+  { intro Hc. discriminate Hc. }
+  { simpl. exact Hha. }
+Qed.
+
+(** Conversely, when [k <> a], the label of [a] in [add_agent N k A] is the
+    label in [N] (the head [(k, A)] is skipped). *)
+Lemma add_agent_pres_agent_label_inv (N : Net lam_agent) (k a : nat) (α : lam_agent)
+    (H : agent_label lam_agent (add_agent N k A) a = Some α) (Hk : k <> a) :
+  agent_label lam_agent N a = Some α.
+Proof.
+  unfold add_agent, agent_label in H.
+  simpl in H.
+  destruct (Nat.eqb k a) eqn:Hb.
+  { exfalso. apply Hk. apply (proj1 (Nat.eqb_eq k a)). exact Hb. }
+  simpl in H.
+  exact H.
+Qed.
+
+(** Adding a fresh agent ([k] not in [N]) preserves well-formedness: the only
+    change is the prepended [(k, A)]; links and their ports are untouched, and
+    existing agents keep their labels (so port bounds are unchanged). *)
+Lemma add_agent_pres_wf (N : Net lam_agent) (k : nat)
+    (H : well_formed lam_agent lam_arity N) (Hfresh : ~ has_agent lam_agent N k) :
+  well_formed lam_agent lam_arity (add_agent N k A).
+Proof.
+  destruct H as [Hids Hlinks Hports Hcan Hends].
+  refine (mkWellFormed lam_agent lam_arity (add_agent N k A) _ _ _ _ _).
+  - (* wf_ids *)
+    unfold add_agent.
+    simpl.
+    apply NoDup_cons.
+    { intros Hk.
+      apply Hfresh.
+      exact (proj2 (has_agent_In lam_agent N k) Hk). }
+    exact Hids.
+  - (* wf_links *)
+    intros a b p q Hl.
+    unfold add_agent in Hl.
+    simpl in Hl.
+    pose (Hlink := Hlinks a b p q Hl).
+    destruct Hlink as [Hha [Hhb Hbounds]].
+    split.
+    { apply add_agent_pres_has_agent. exact Hha. }
+    { split.
+      { apply add_agent_pres_has_agent. exact Hhb. }
+      { intros x y Hx Hy.
+        apply Hbounds.
+        { assert (Hak : k <> a).
+          { intros Heq. subst k. apply Hfresh. exact Hha. }
+          apply (add_agent_pres_agent_label_inv N k a x).
+          exact Hx. exact Hak. }
+        { assert (Hbk : k <> b).
+          { intros Heq. subst k. apply Hfresh. exact Hhb. }
+          apply (add_agent_pres_agent_label_inv N k b y).
+          exact Hy. exact Hbk. } } }
+  - (* wf_ports *)
+    intros pr l1 l2 Hl1 Hl2 Hneq.
+    unfold add_agent in Hl1, Hl2.
+    simpl in Hl1, Hl2.
+    apply (Hports pr l1 l2 Hl1 Hl2 Hneq).
+  - (* wf_canonical *)
+    intros l Hl.
+    unfold add_agent in Hl.
+    simpl in Hl.
+    apply (Hcan l Hl).
+  - (* wf_ends *)
+    intros l Hl.
+    unfold add_agent in Hl.
+    simpl in Hl.
+    apply (Hends l Hl).
+Qed.
