@@ -31,6 +31,7 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Logic.Classical_Prop.
@@ -120,37 +121,68 @@ Module Type CoreSig
     Ctrl.ctl_has_reducible_pair s = true.
   Definition completed_reduction (s s' : t) : Prop :=
     Ctrl.cu_ctl s' = CtlIdle /\ s <> s'.
+  (** [alloc_chain a sizes] is the allocator state after allocating every
+      size in [sizes] in order (pure-core [Alloc.alloc] steps). *)
+  Fixpoint alloc_chain (a : Alloc.t) (sizes : list nat) : Alloc.t :=
+    match sizes with
+    | nil => a
+    | n :: ns => alloc_chain (fst (Alloc.alloc a n)) ns
+    end.
+  (** [alloc_chain_ok a sizes] holds iff every allocation in [sizes] in
+      order succeeds from [a] (no [AOom] at any step). *)
+  Fixpoint alloc_chain_ok (a : Alloc.t) (sizes : list nat) : Prop :=
+    match sizes with
+    | nil => True
+    | n :: ns => snd (Alloc.alloc a n) <> Allocator.AOom /\
+                 alloc_chain_ok (fst (Alloc.alloc a n)) ns
+    end.
+  (** [alloc_loop_bound a sizes] is the per-agent alloc bound: the sum over
+      [sizes] of the [PA] responder bound at the initial state [a] plus the
+      +3 protocol overhead. Later agents' entry states are reached by
+      [Alloc.step]s, so [cycle_bound_step_mono] iteration bounds each
+      agent's bound by the bound at [a] (issue #76, A7b). *)
+  Definition alloc_loop_bound (a : Alloc.t) (sizes : list nat) : nat :=
+    list_sum (map (fun n => Ctrl.PA.Rp.cycle_bound a (Some n) + 4) sizes).
+  (** [alloc_worst_bound a] is the **size-independent worst case** of
+      [alloc_loop_bound]: at most [Rhs.max_agents] agents, each bounded by
+      the placeholder alloc bound at [a] (via
+      [Alloc.cycle_bound_alloc_uniform]) plus the +4 protocol overhead.
+      [global_cycle_bound] uses this form (not [alloc_loop_bound] at
+      [alloc_sizes s]) because before [CtlPrepare] emits the sizes
+      [alloc_sizes s] is [nil], while the loop that runs in [CtlAlloc]
+      allocates an [rhs_map] image, whose length is bounded by
+      [Rhs.max_agents] (issue #76, A7b). The [CtlAlloc]-entry lemmas use the
+      exact [alloc_loop_bound] and bound it by this worst case. *)
+  Definition alloc_worst_bound (a : Alloc.t) : nat :=
+    Rhs.max_agents * (Ctrl.PA.Rp.cycle_bound a (Some 0) + 4).
+
   Definition global_cycle_bound (s : t) : nat :=
-    let A0 := Ctrl.cu_alloc s in
-    let A1 := fst (Alloc.alloc A0 1) in
-    let A2 := fst (Alloc.alloc A1 1) in
     20
     + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
     + Loader.cycle_bound (Ctrl.cu_load s)
-    + Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step A0 None) (Some 1)
-    + Ctrl.PA.Rp.cycle_bound A1 (Some 1)
+    + Rhs.cycle_bound (Ctrl.cu_rhs s) None
+    + alloc_worst_bound (Ctrl.cu_alloc s)
     + Reducer.cycle_bound (Ctrl.cu_red s)
     + Processor.cycle_bound (Ctrl.cu_proc s)
-    + Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))
-    + Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0)).
+    + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0))
+    + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0)).
   Definition rep_inv (s : t) (N : Net ctx.A) : Prop :=
     well_formed ctx.A (sys_arity (reducer_cfg.S)) N.
   (** [well_configured] is the phase-aware entry condition. It is a
       [Definition] (not a [Parameter]) so the sub-functors can [unfold] it
       (the [MakeCore] implementation restates this exact body). *)
   Definition well_configured (s : t) : Prop :=
-    let a1ok :=
-          snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom in
-    let a2ok :=
-          snd (Alloc.alloc (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) 1)
-          <> Allocator.AOom in
+    let chainok :=
+      (forall lhs, match Rhs.rhs_map lhs with
+       | Some info => alloc_chain_ok (Ctrl.cu_alloc s) (rsi_per_agent info)
+       | None => True end) in
     match Ctrl.cu_ctl s with
     | CtlIdle =>
         Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
         Loader.out (Ctrl.cu_load s) = None /\
         Reducer.busy (Ctrl.cu_red s) = true /\
         Processor.done (Ctrl.cu_proc s) = false /\
-        a1ok /\ a2ok /\
+        chainok /\ Rhs.out (Ctrl.cu_rhs s) = None /\
         Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
         Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -166,7 +198,7 @@ Module Type CoreSig
         Loader.out (Ctrl.cu_load s) = None /\
         Reducer.busy (Ctrl.cu_red s) = true /\
         Processor.done (Ctrl.cu_proc s) = false /\
-        a1ok /\ a2ok /\
+        chainok /\ Rhs.out (Ctrl.cu_rhs s) = None /\
         Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
         Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
@@ -178,7 +210,7 @@ Module Type CoreSig
         Loader.out (Ctrl.cu_load s) = None /\
         Reducer.busy (Ctrl.cu_red s) = true /\
         Processor.done (Ctrl.cu_proc s) = false /\
-        a1ok /\ a2ok /\
+        chainok /\ Rhs.out (Ctrl.cu_rhs s) = None /\
         Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
         Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
@@ -192,23 +224,26 @@ Module Type CoreSig
          Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
          Reducer.busy (Ctrl.cu_red s) = true /\
          Processor.done (Ctrl.cu_proc s) = false /\
-         a1ok /\
-         (Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) -> a2ok) /\
          Reducer.done (Ctrl.cu_red s) = false /\
-         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-         Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-         (* The active protocol is the alloc protocol, in one of the two
-            entry shapes of the per-agent loop (issue #76): the **first**
-            entry (freshly initialized protocol, [alloc_size = 1]) or the
-            **second** entry (one agent allocated, aux [Allocating (1,
-            [1])], phase [CheckReady]). This excludes the stuck
-            [cu_ctl = CtlAlloc] / [cu_proto <> PLAlloc _] combinations
-            (which [cu_drive] leaves unchanged, so no reduction completes). *)
-         (Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) /\ Ctrl.alloc_size s = 1
-          \/ exists (ast0 : Ctrl.PA.state),
-               Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
-               snd (fst ast0) = Allocating (1, 1 :: nil) /\
-               fst (fst ast0) = CheckReady)
+Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+(* The active protocol is the alloc protocol, in one of the
+   entry shapes of the per-agent loop (issue #76, A7b): the
+   **first** entry (freshly initialized protocol, sizes from
+   [alloc_sizes]) or a **later** entry ([Allocating (i, rem)]
+   in [CheckReady], where [rem] is the unconsumed suffix of
+   [alloc_sizes] and [i] agents have been allocated). This
+   excludes the stuck [cu_ctl = CtlAlloc] /
+   [cu_proto <> PLAlloc _] combinations (which [cu_drive]
+   leaves unchanged, so no reduction completes). *)
+((Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) /\
+   alloc_chain_ok (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s))
+  \/ exists (ast0 : Ctrl.PA.state) (prefix rem : list nat),
+       Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
+       snd (fst ast0) = Allocating (length prefix, rem) /\
+       fst (fst ast0) = CheckReady /\
+       Ctrl.alloc_sizes s = prefix ++ rem /\
+       alloc_chain_ok (Ctrl.cu_alloc s) rem)
     | CtlReduce =>
         Reducer.busy (Ctrl.cu_red s) = true /\
         Reducer.done (Ctrl.cu_red s) = false /\
@@ -668,19 +703,51 @@ End CoreSig.
        [cycle_bound_free_uniform] laws of [AllocatorSig] ensure each proxy
        upper-bounds the actual phase-entry [cycle_bound]. It replaces the
        placeholder constant; the [unit_progress] law discharges it. *)
-   Definition global_cycle_bound (s : t) : nat :=
-     let A0 := Ctrl.cu_alloc s in
-     let A1 := fst (Alloc.alloc A0 1) in
-     let A2 := fst (Alloc.alloc A1 1) in
+   (** [alloc_chain a sizes] is the allocator state after allocating every
+      size in [sizes] in order (pure-core [Alloc.alloc] steps). *)
+  Fixpoint alloc_chain (a : Alloc.t) (sizes : list nat) : Alloc.t :=
+    match sizes with
+    | nil => a
+    | n :: ns => alloc_chain (fst (Alloc.alloc a n)) ns
+    end.
+  (** [alloc_chain_ok a sizes] holds iff every allocation in [sizes] in
+      order succeeds from [a] (no [AOom] at any step). *)
+  Fixpoint alloc_chain_ok (a : Alloc.t) (sizes : list nat) : Prop :=
+    match sizes with
+    | nil => True
+    | n :: ns => snd (Alloc.alloc a n) <> Allocator.AOom /\
+                 alloc_chain_ok (fst (Alloc.alloc a n)) ns
+    end.
+  (** [alloc_loop_bound a sizes] is the per-agent alloc bound: the sum over
+      [sizes] of the [PA] responder bound at the initial state [a] plus the
+      +3 protocol overhead. Later agents' entry states are reached by
+      [Alloc.step]s, so [cycle_bound_step_mono] iteration bounds each
+      agent's bound by the bound at [a] (issue #76, A7b). *)
+  Definition alloc_loop_bound (a : Alloc.t) (sizes : list nat) : nat :=
+    list_sum (map (fun n => Ctrl.PA.Rp.cycle_bound a (Some n) + 4) sizes).
+  (** [alloc_worst_bound a] is the **size-independent worst case** of
+      [alloc_loop_bound]: at most [Rhs.max_agents] agents, each bounded by
+      the placeholder alloc bound at [a] (via
+      [Alloc.cycle_bound_alloc_uniform]) plus the +4 protocol overhead.
+      [global_cycle_bound] uses this form (not [alloc_loop_bound] at
+      [alloc_sizes s]) because before [CtlPrepare] emits the sizes
+      [alloc_sizes s] is [nil], while the loop that runs in [CtlAlloc]
+      allocates an [rhs_map] image, whose length is bounded by
+      [Rhs.max_agents] (issue #76, A7b). The [CtlAlloc]-entry lemmas use the
+      exact [alloc_loop_bound] and bound it by this worst case. *)
+  Definition alloc_worst_bound (a : Alloc.t) : nat :=
+    Rhs.max_agents * (Ctrl.PA.Rp.cycle_bound a (Some 0) + 4).
+
+  Definition global_cycle_bound (s : t) : nat :=
      20
      + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
      + Loader.cycle_bound (Ctrl.cu_load s)
-     + Ctrl.PA.Rp.cycle_bound (Ctrl.PA.Rp.step A0 None) (Some 1)
-     + Ctrl.PA.Rp.cycle_bound A1 (Some 1)
+     + Rhs.cycle_bound (Ctrl.cu_rhs s) None
+     + alloc_worst_bound (Ctrl.cu_alloc s)
      + Reducer.cycle_bound (Ctrl.cu_red s)
      + Processor.cycle_bound (Ctrl.cu_proc s)
-     + Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))
-     + Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0)).
+     + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0))
+     + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0)).
 
    (** [rep_inv s N] is the **representation invariant** (D3): the composite
        state [s] represents the abstract net [N]. Formally, the net [N] is
@@ -730,18 +797,17 @@ End CoreSig.
        from [well_configured] + the part contracts, so it transfers to any
        conforming part. *)
     Definition well_configured (s : t) : Prop :=
-      let a1ok :=
-            snd (Alloc.alloc (Ctrl.cu_alloc s) 1) <> Allocator.AOom in
-      let a2ok :=
-            snd (Alloc.alloc (fst (Alloc.alloc (Ctrl.cu_alloc s) 1)) 1)
-            <> Allocator.AOom in
+      let chainok :=
+        (forall lhs, match Rhs.rhs_map lhs with
+         | Some info => alloc_chain_ok (Ctrl.cu_alloc s) (rsi_per_agent info)
+         | None => True end) in
       match Ctrl.cu_ctl s with
       | CtlIdle =>
           Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
           Loader.out (Ctrl.cu_load s) = None /\
           Reducer.busy (Ctrl.cu_red s) = true /\
           Processor.done (Ctrl.cu_proc s) = false /\
-          a1ok /\ a2ok /\
+          chainok /\ Rhs.out (Ctrl.cu_rhs s) = None /\
           Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -757,7 +823,7 @@ End CoreSig.
           Loader.out (Ctrl.cu_load s) = None /\
           Reducer.busy (Ctrl.cu_red s) = true /\
           Processor.done (Ctrl.cu_proc s) = false /\
-          a1ok /\ a2ok /\
+          chainok /\ Rhs.out (Ctrl.cu_rhs s) = None /\
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
@@ -769,7 +835,7 @@ End CoreSig.
           Loader.out (Ctrl.cu_load s) = None /\
           Reducer.busy (Ctrl.cu_red s) = true /\
           Processor.done (Ctrl.cu_proc s) = false /\
-          a1ok /\ a2ok /\
+          chainok /\ Rhs.out (Ctrl.cu_rhs s) = None /\
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
@@ -783,23 +849,26 @@ End CoreSig.
            Alloc.in_flight_free (Ctrl.cu_alloc s) = false /\
            Reducer.busy (Ctrl.cu_red s) = true /\
            Processor.done (Ctrl.cu_proc s) = false /\
-           a1ok /\
-           (Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) -> a2ok) /\
            Reducer.done (Ctrl.cu_red s) = false /\
-           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
-           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-           (* The active protocol is the alloc protocol, in one of the two
-              entry shapes of the per-agent loop (issue #76): the **first**
-              entry (freshly initialized protocol, [alloc_size = 1]) or the
-              **second** entry (one agent allocated, aux [Allocating (1,
-              [1])], phase [CheckReady]). This excludes the stuck
-              [cu_ctl = CtlAlloc] / [cu_proto <> PLAlloc _] combinations
-              (which [cu_drive] leaves unchanged, so no reduction completes). *)
-           (Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) /\ Ctrl.alloc_size s = 1
-            \/ exists (ast0 : Ctrl.PA.state),
-                 Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
-                 snd (fst ast0) = Allocating (1, 1 :: nil) /\
-                 fst (fst ast0) = CheckReady)
+Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
+(* The active protocol is the alloc protocol, in one of the
+   entry shapes of the per-agent loop (issue #76, A7b): the
+   **first** entry (freshly initialized protocol, sizes from
+   [alloc_sizes]) or a **later** entry ([Allocating (i, rem)]
+   in [CheckReady], where [rem] is the unconsumed suffix of
+   [alloc_sizes] and [i] agents have been allocated). This
+   excludes the stuck [cu_ctl = CtlAlloc] /
+   [cu_proto <> PLAlloc _] combinations (which [cu_drive]
+   leaves unchanged, so no reduction completes). *)
+((Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) /\
+   alloc_chain_ok (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s))
+  \/ exists (ast0 : Ctrl.PA.state) (prefix rem : list nat),
+       Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
+       snd (fst ast0) = Allocating (length prefix, rem) /\
+       fst (fst ast0) = CheckReady /\
+       Ctrl.alloc_sizes s = prefix ++ rem /\
+       alloc_chain_ok (Ctrl.cu_alloc s) rem)
       | CtlReduce =>
           Reducer.busy (Ctrl.cu_red s) = true /\
           Reducer.done (Ctrl.cu_red s) = false /\

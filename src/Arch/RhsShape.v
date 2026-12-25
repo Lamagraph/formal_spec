@@ -123,6 +123,25 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
       unpopulated in that window (issue #76, A7b). *)
   Parameter none_input_preserves_out : forall (s : state),
     out s = None -> out (step s None) = None.
+  (** [out_in_map]: any produced output is the image of [rhs_map] for some
+      LHS. The [CtlAlloc] entry condition's [alloc_chain_ok] guardrail is
+      quantified over [rhs_map] images, so the entry proof transports it to
+      the produced [info] via this law (issue #76, A7b). *)
+  Parameter out_in_map : forall (s : state),
+    match out s with
+    | Some info => exists lhs, rhs_map lhs = Some info
+    | None => True
+    end.
+  (** [max_agents]: a uniform bound on the number of RHS agents in any
+      [rhs_map] image. Together with [cycle_bound_alloc_uniform] on the
+      allocator, it makes the alloc loop's worst-case bound computable
+      before [CtlPrepare] emits the sizes (issue #76, A7b). *)
+  Parameter max_agents : nat.
+  Parameter per_agent_length_bound : forall lhs,
+    match rhs_map lhs with
+    | Some info => length (rsi_per_agent info) <= max_agents
+    | None => True
+    end.
   (** The uniform bound on the cycles to produce the output. *)
   Parameter cycle_bound : state -> option (ctx.A * ctx.A) -> nat.
   (** The progress law: if the map has a value for [lhs], the machine reaches
@@ -131,6 +150,17 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
     (exists info, rhs_map lhs = Some info) ->
     exists n, n <= cycle_bound s (Some lhs) /\
       out (iter (fun s' => step s' (Some lhs)) n s) = rhs_map lhs.
+  (** [cycle_bound_some_le_none]: the bound for a concrete input [Some lhs]
+      is bounded by the input-free bound [cycle_bound s None] (the uniform
+      bound [global_cycle_bound] uses [None]). *)
+  Parameter cycle_bound_some_le_none : forall (s : state) (lhs : ctx.A * ctx.A),
+    cycle_bound s (Some lhs) <= cycle_bound s None.
+  (** [cycle_bound_step_le]: stepping (with any input) does not increase the
+      input-free bound. Iterated, this bounds [cycle_bound] at a state
+      reached during [CtlPrepare] by the bound at the [CtlPrepare] entry
+      state. *)
+  Parameter cycle_bound_step_le : forall (s : state) (inp : option (ctx.A * ctx.A)),
+    cycle_bound (step s inp) None <= cycle_bound s None.
   (** Guardrail: the total size is the sum of the per-agent sizes (when the
       output is populated). *)
   Parameter total_is_sum_law : forall (s : state),

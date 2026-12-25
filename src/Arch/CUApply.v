@@ -212,15 +212,12 @@ Module MakeApply
       unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
       cbn.
       set (A0 := Inf.Ctrl.cu_alloc s).
-      set (A1 := fst (Alloc.alloc A0 1)).
-      set (A2 := fst (Alloc.alloc A1 1)).
       set (CBg := Inf.Ctrl.PG.Rp.cycle_bound (Inf.Ctrl.PG.Rp.step (Inf.Ctrl.cu_stor s) None) (Some tt)).
       set (CBp := Loader.cycle_bound (Inf.Ctrl.cu_load s)).
-      set (CBA1 := Inf.Ctrl.PA.Rp.cycle_bound (Inf.Ctrl.PA.Rp.step A0 None) (Some 1)).
-      set (CBA2 := Inf.Ctrl.PA.Rp.cycle_bound A1 (Some 1)).
       set (CBr := Reducer.cycle_bound (Inf.Ctrl.cu_red s)).
       set (CBa := Processor.cycle_bound (Inf.Ctrl.cu_proc s)).
-      set (X := Inf.Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+      set (AC := Inf.Core.alloc_chain A0 (Inf.Core.Ctrl.alloc_sizes s)).
+      set (X := Inf.Core.Ctrl.PF.Rp.cycle_bound AC (Some (0, 0))).
       (* T0: free1 bound (at CtlFree1 entry) chains to X. *)
       set (T0 := Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc s1) None) (Some (0, 0))).
       assert (Hstep_mono0 :
@@ -231,23 +228,12 @@ Module MakeApply
       assert (Halloc_s1 : Inf.Ctrl.cu_alloc s1 = A0).
       { exact (H.apply_alloc_invariant_lt s n1 Hctl Hstay). }
       rewrite Halloc_s1 in Hstep_mono0.
-      (* cycle_bound A0 <= cycle_bound A1 <= cycle_bound A2 = X. *)
-      assert (Halloc_mono0a :
-        Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))
-        <= Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
-      { exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)). }
-      assert (Halloc_mono0b :
-        Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))
-        <= Inf.Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
-      { exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
       assert (HT0 : T0 <= X).
       { unfold T0.
         rewrite Halloc_s1.
         apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
-        exact Hstep_mono0.
-        apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
-        exact Halloc_mono0a.
-        exact Halloc_mono0b. }
+        - exact Hstep_mono0.
+        - exact (Inf.pf_cycle_bound_alloc_chain_mono A0 (Inf.Core.Ctrl.alloc_sizes s)). }
       (* T1: free2 bound (at CtlFree2 entry) chains to X. *)
       set (T1 := Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc s2) None) (Some (0, 0))).
       assert (Hstep_mono1 :
@@ -269,9 +255,7 @@ Module MakeApply
           apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0))).
           + exact Hcb_dec.
           + rewrite Halloc_s1.
-            apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
-            * exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)).
-            * exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
+            exact (Inf.pf_cycle_bound_alloc_chain_mono A0 (Inf.Core.Ctrl.alloc_sizes s)). }
       (* n1 + n2 + n3 + 1 <= CBa + T0 + T1 + 7. *)
       assert (Hbound : n1 + n2 + n3 + 1 <= CBa + T0 + T1 + 7).
       { lia. }

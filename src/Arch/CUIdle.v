@@ -70,7 +70,8 @@ Module MakeIdle
     Inf.Ctrl.cu_load (Inf.step s) = Inf.Ctrl.cu_load s /\
     Inf.Ctrl.cu_alloc (Inf.step s) = Inf.Ctrl.cu_alloc s /\
     Inf.Ctrl.cu_red (Inf.step s) = Inf.Ctrl.cu_red s /\
-    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s.
+    Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s /\
+    Inf.Ctrl.cu_rhs (Inf.step s) = Inf.Ctrl.cu_rhs s.
   Proof.
     intros Hctl Hred.
     unfold Inf.Core.has_reducible_pair, Inf.Core.has_reducible_pair in Hred.
@@ -420,31 +421,28 @@ Module MakeIdle
     { rewrite <- Hiter_q. exact Hqalloc1. }
     assert (Hprep : Inf.Ctrl.cu_ctl (iter Inf.step (q - 1) s1) = CtlPrepare).
     { exact (step_to_alloc1_from_prepare (iter Inf.step (q - 1) s1) Hqalloc1_step Hne_alloc1). }
-    (* At the CtlAlloc entry, alloc_size = 1, i.e. Loader.out = Some _. *)
-    pose proof (Inf.alloc1_entry_alloc_size s1 q Hqpos Hprep Hqalloc1) as Hasz.
-    unfold Inf.Ctrl.alloc_size.
-    cbn in Hasz.
-    destruct (Loader.out (Inf.Ctrl.cu_load (iter Inf.step q s1))) eqn:Houtq.
-    + (* out = Some _: the goal is out (iter step n s1) <> None by stickiness. *)
-      apply (loader_out_sticky_iter s1 q n Hqle).
-      intro Heq.
-      rewrite Houtq in Heq.
-      inversion Heq.
-    + (* out = None: alloc_size = 0, contradicting Hasz (= 1). *)
-      unfold Inf.Ctrl.alloc_size in Hasz.
-      rewrite Houtq in Hasz.
-      cbn in Hasz.
-      discriminate Hasz.
+    (* At the CtlAlloc entry, the loader and [Rhs] outputs are populated. *)
+    pose proof (Inf.alloc_entry_outs s1 q Hqpos Hprep Hqalloc1) as Hentry.
+    destruct Hentry as [l [Houtq _]].
+    (* out = Some _: the goal is out (iter step n s1) <> None by stickiness. *)
+    apply (loader_out_sticky_iter s1 q n Hqle).
+    intro Heq.
+    rewrite Houtq in Heq.
+    inversion Heq.
   Qed.
 
   Lemma unit_progress_CtlIdle (s : Inf.t) :
     Inf.Core.well_configured s ->
     Inf.Ctrl.cu_ctl s = CtlIdle ->
     Inf.Core.has_reducible_pair s ->
+    (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
+    (forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s)) <> None ->
+               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s))
+                                 = Some (PPair ctx.A ctx.P pa1 pa2)) ->
     exists n, n <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hctl Hred.
+    intros Hwc Hctl Hred Hrhs_total Hppair.
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
@@ -466,7 +464,13 @@ Module MakeIdle
     pose proof (step_idle_to_get s Hctl Hred) as Htrans.
     repeat (rewrite let_pair_eq in Htrans).
     cbn in Htrans.
-    destruct Htrans as [Hctl_s1 [Hproto_s1 [Hstor_s1 [Hload_s1 [Halloc_s1 [Hred_s1 Hproc_s1]]]]]].
+    destruct Htrans as [Hctl_s1 Htrans].
+    destruct Htrans as [Hproto_s1 Htrans].
+    destruct Htrans as [Hstor_s1 Htrans].
+    destruct Htrans as [Hload_s1 Htrans].
+    destruct Htrans as [Halloc_s1 Htrans].
+    destruct Htrans as [Hred_s1 Htrans].
+    destruct Htrans as [Hproc_s1 Hrhs_s1].
     (* init_get_proto is preserved by the CtlIdle->CtlGet step. *)
     assert (Hinit_eq : Inf.Ctrl.init_get_proto (Inf.step s) = Inf.Ctrl.init_get_proto s).
     { unfold Inf.Ctrl.init_get_proto.
@@ -477,7 +481,7 @@ Module MakeIdle
     pose proof (Inf.get_entry_pg_quiescent s Hwc_orig Hctl Hctl_s1) as Hpgq.
     (* Inf.Core.well_configured s1 (CtlGet case, 15 conjuncts). *)
     assert (Hwc_s1 : Inf.Core.well_configured s1).
-    { wc_reestablish s1 Hctl_s1. all: wc_close s1 Hstor_s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1 Hinit_eq. }
+    { wc_reestablish s1 Hctl_s1. all: wc_close s1 Hstor_s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1 Hinit_eq. }
     (* Inf.Core.has_reducible_pair s1: the storage is preserved, and
        ctl_has_reducible_pair is a function of the storage alone. *)
     assert (Hred_s1' : Inf.Core.has_reducible_pair s1).
@@ -495,7 +499,13 @@ Module MakeIdle
       exact Hred.
     }
     (* Downstream: the CtlGet -> ... -> CtlIdle pipeline (one cycle of slack). *)
-    pose proof (G.unit_progress_CtlGet s1 Hwc_s1 Hred_s1' Hctl_s1) as Hpipe.
+    assert (Hppair_s1 : forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1)) <> None ->
+               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1))
+                                 = Some (PPair ctx.A ctx.P pa1 pa2)).
+    { intros j Hj.
+      change (Inf.Ctrl.cu_load s1) with (Inf.Ctrl.cu_load (Inf.step s)) in Hj |- *.
+      rewrite Hload_s1 in Hj |- *. exact (Hppair j Hj). }
+    pose proof (G.unit_progress_CtlGet s1 Hwc_s1 Hred_s1' Hctl_s1 Hrhs_total Hppair_s1) as Hpipe.
     destruct Hpipe as [n Hrest].
     destruct Hrest as [Hn Hcomp].
     (* Inf.Core.global_cycle_bound s1 = Inf.Core.global_cycle_bound s (the 5 bound-relevant parts
@@ -504,11 +514,13 @@ Module MakeIdle
     {
       unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound, s1.
       cbn.
+      unfold Inf.Core.Ctrl.alloc_sizes, Inf.Ctrl.alloc_sizes.
       rewrite Hstor_s1.
       rewrite Hload_s1.
       rewrite Halloc_s1.
       rewrite Hred_s1.
       rewrite Hproc_s1.
+      rewrite Hrhs_s1.
       reflexivity.
     }
     exists (1 + n).

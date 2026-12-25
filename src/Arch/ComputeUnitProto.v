@@ -3444,12 +3444,16 @@ Module MakeController (clk : ClockCfg)
     end.
 
   (** [ctl_prepare_done st] is [true] when the loader's [out] window is
-      populated (the pair is prepared — the [CtlPrepare → CtlAlloc] transition
-      condition). *)
+      populated **and** the [Rhs] part has emitted the RHS sizes (the
+      [CtlPrepare → CtlAlloc] transition condition, issue #76, A7b). *)
   Definition ctl_prepare_done (st : cu_state) : bool :=
     match Loader.out (cu_load st) with
     | None => false
-    | Some _ => true
+    | Some _ =>
+      match Rhs.out (cu_rhs st) with
+      | None => false
+      | Some _ => true
+      end
     end.
 
   (** [ctl_alloc_done st] is [true] when the [alloc] protocol has allocated
@@ -3543,19 +3547,6 @@ Module MakeController (clk : ClockCfg)
     | None => nil
     end.
 
-  (** [alloc_size st] is the requested size [n] for the alloc protocol,
-      derived from the loader's [out] window (the previous phase's result,
-      [CtlPrepare]) and the **agent-size oracle** (issue #70): if the loader
-      has produced a handled response ([Some _], either [PPair] or [PFail]),
-      the size is the oracle's size of the agent to allocate
-      ([AgentSizeOne.size tt] — [1] for the size-1 oracle the controller
-      instantiates in phase 2 PART 1); otherwise, the size is [0]. *)
-  Definition alloc_size (st : cu_state) : nat :=
-    match Loader.out (cu_load st) with
-    | Some _ => AgentSizeOne.size tt
-    | None => 0
-    end.
-
   (** [free_target st] is the [(base, size)] for the free protocol, derived
       from the reducer's [result] window (the previous phase's result,
       [CtlApply]) and the **agent-size oracle** (issue #70): if the reducer
@@ -3606,13 +3597,11 @@ Module MakeController (clk : ClockCfg)
 
   (** [init_alloc_proto st] is the initial joint state of the alloc protocol
       (entered from [CtlPrepare]): phase [CheckReady], aux state
-      [Allocating (0, [alloc_size st, alloc_size st])] (issue #76: the
-      per-agent size list is a **two-element** placeholder for now — two RHS
-      agents, each of size [alloc_size st]; A7 replaces it with the rule's
-      RHS-derived size list, one size per RHS agent), snapshot = the
+      [Allocating (0, alloc_sizes st)] (issue #76, A7b: one size per RHS
+      agent, from the [Rhs] part's [out] window), snapshot = the
       allocator state. *)
   Definition init_alloc_proto (st : cu_state) : PA.state :=
-    (CheckReady, Allocating (0, alloc_size st :: alloc_size st :: nil), cu_alloc st).
+    (CheckReady, Allocating (0, alloc_sizes st), cu_alloc st).
 
   (** [init_free_proto st] is the initial joint state of the free protocol
       (entered from [CtlApply]): phase [CheckReady], aux state
@@ -3652,7 +3641,8 @@ Module MakeController (clk : ClockCfg)
           (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st)
     | CtlPrepare, PLNone =>
         mkCuState CtlPrepare PLNone (cu_alloc st) (cu_stor st)
-          (Loader.step (cu_load st)) (cu_red st) (cu_proc st) (cu_rhs st)
+          (Loader.step (cu_load st)) (cu_red st) (cu_proc st)
+          (Rhs.step (cu_rhs st) (rhs_input st))
     | CtlAlloc, (PLAlloc ast) =>
         let (ast', resp_in) := PA.pstep ast (cu_alloc st) in
         let alloc' := Alloc.step (cu_alloc st) resp_in None in

@@ -96,42 +96,26 @@ Module MakeFree2
       unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
       cbn.
       set (A0 := Inf.Ctrl.cu_alloc s).
-      set (A1 := fst (Alloc.alloc A0 1)).
-      set (A2 := fst (Alloc.alloc A1 1)).
       (* Shrink the goal: bind each CB term to a short name so the
           arithmetic solver constructs a small witness. *)
       set (CBg := Inf.Ctrl.PG.Rp.cycle_bound (Inf.Ctrl.PG.Rp.step (Inf.Ctrl.cu_stor s) None) (Some tt)).
       set (CBp := Loader.cycle_bound (Inf.Ctrl.cu_load s)).
-      set (CBA1 := Inf.Ctrl.PA.Rp.cycle_bound (Inf.Ctrl.PA.Rp.step A0 None) (Some 1)).
-      set (CBA2 := Inf.Ctrl.PA.Rp.cycle_bound A1 (Some 1)).
       set (CBr := Reducer.cycle_bound (Inf.Ctrl.cu_red s)).
       set (CBa := Processor.cycle_bound (Inf.Ctrl.cu_proc s)).
-      set (X := Inf.Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
-      (* Goal is now: n1 + 1 <= 19 + CBg + CBp + CBA1 + CBA2 + CBr + CBa + X + X. *)
+      set (AC := Inf.Core.alloc_chain A0 (Inf.Core.Ctrl.alloc_sizes s)).
+      set (X := Inf.Core.Ctrl.PF.Rp.cycle_bound AC (Some (0, 0))).
       (* cycle_bound_step_mono: stepping does not increase the free cycle_bound. *)
       assert (Hstep_mono :
         Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step A0 None) (Some (0, 0))
         <= Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
       { exact (Alloc.cycle_bound_step_mono A0 None None None (Some (0, 0))). }
-      (* cycle_bound_alloc_free_mono (twice): allocating does not decrease
-          the free cycle_bound. *)
-      assert (Halloc_mono1 :
-        Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))
-        <= Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
-      { exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)). }
-      assert (Halloc_mono2 :
-        Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))
-        <= Inf.Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
-      { exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
-      (* Chain: step_mono + alloc_mono1 + alloc_mono2. *)
+      (* Chain: step_mono + alloc_chain monotonicity. *)
       assert (Hchain :
         Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step A0 None) (Some (0, 0))
-        <= Inf.Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+        <= X).
       { apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
-        exact Hstep_mono.
-        apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
-        exact Halloc_mono1.
-        exact Halloc_mono2. }
+        - exact Hstep_mono.
+        - exact (Inf.pf_cycle_bound_alloc_chain_mono A0 (Inf.Core.Ctrl.alloc_sizes s)). }
       (* Rewrite Hn1 to use A0 (so lia can connect it to Hchain). *)
       change (Inf.Ctrl.cu_alloc s) with A0 in Hn1.
       (* n1 + 1 <= X + 4, from Hn1 (n1 <= T + 3) and Hchain (T <= X). *)

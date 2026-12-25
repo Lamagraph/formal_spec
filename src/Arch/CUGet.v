@@ -65,7 +65,8 @@ Module MakeGet
     Inf.Ctrl.cu_load (iter Inf.step n s) = Inf.Ctrl.cu_load s /\
     Inf.Ctrl.cu_alloc (iter Inf.step n s) = Inf.Ctrl.cu_alloc s /\
     Inf.Ctrl.cu_red (iter Inf.step n s) = Inf.Ctrl.cu_red s /\
-    Inf.Ctrl.cu_proc (iter Inf.step n s) = Inf.Ctrl.cu_proc s.
+    Inf.Ctrl.cu_proc (iter Inf.step n s) = Inf.Ctrl.cu_proc s /\
+    Inf.Ctrl.cu_rhs (iter Inf.step n s) = Inf.Ctrl.cu_rhs s.
   Proof.
     intros Hctl Hstay.
     induction n as [| n' IH].
@@ -75,7 +76,7 @@ Module MakeGet
       pose proof (IH Hstay') as Hrp'.
       repeat (rewrite let_pair_eq in Hrp').
       cbn in Hrp'.
-      destruct Hrp' as [Hload' [Halloc' [Hred' Hproc']]].
+      destruct Hrp' as [Hload' [Halloc' [Hred' [Hproc' Hrhs']]]].
       assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlGet).
       { apply Hstay. lia. }
       set (s' := iter Inf.step n' s).
@@ -89,21 +90,27 @@ Module MakeGet
       repeat (rewrite let_pair_eq in Hone).
       cbn in Hone.
       destruct Hone as [Hload1 [Halloc1 [Hred1 Hproc1]]].
+      pose proof (Inf.step_preserves_rhs_in_get s' Hctln') as Hrhs1.
       repeat split.
       + rewrite Hload1. exact Hload'.
       + rewrite Halloc1. exact Halloc'.
       + rewrite Hred1. exact Hred'.
       + rewrite Hproc1. exact Hproc'.
+      + rewrite Hrhs1. exact Hrhs'.
   Qed.
 
   Lemma unit_progress_CtlGet (s : Inf.t) :
     Inf.Core.well_configured s ->
     Inf.Core.has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlGet ->
+    (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
+    (forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s)) <> None ->
+               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s))
+                                 = Some (PPair ctx.A ctx.P pa1 pa2)) ->
     exists n, n + 1 <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl.
+    intros Hwc Hred Hctl Hrhs_total Hppair.
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
@@ -118,7 +125,7 @@ Module MakeGet
     pose proof (get_preserves_parts s n Hctl Hstay) as Hrp.
     repeat (rewrite let_pair_eq in Hrp).
     cbn in Hrp.
-    destruct Hrp as [Hload_s1 [Halloc_s1 [Hred_s1 Hproc_s1]]].
+    destruct Hrp as [Hload_s1 [Halloc_s1 [Hred_s1 [Hproc_s1 Hrhs_s1]]]].
     (* cu_proto s1 = PLNone: the nth step transitions CtlGet -> CtlPrepare,
        which sets cu_proto = PLNone (step_get_eval done branch). *)
     assert (Hproto_s1 : Inf.Ctrl.cu_proto s1 = Inf.Ctrl.PLNone).
@@ -152,9 +159,15 @@ Module MakeGet
     }
     (* Inf.Core.well_configured s1 (CtlPrepare case, 12 conjuncts). *)
     assert (Hwc_s1 : Inf.Core.well_configured s1).
-    { wc_reestablish s1 Hctl_s1. all: wc_close s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1. }
-    (* Downstream: the prepare -> ... -> idle pipeline (tight bound). *)
-    pose proof (P.unit_progress_CtlPrepare_tight s1 Hwc_s1 Hctl_s1) as Hpipe.
+    { wc_reestablish s1 Hctl_s1. all: wc_close s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1. }
+    (* The [Hppair] premise transfers to [s1] (the loader is preserved). *)
+    assert (Hppair_s1 : forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1)) <> None ->
+               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1))
+                                 = Some (PPair ctx.A ctx.P pa1 pa2)).
+    { intros j Hj.
+      change (Inf.Ctrl.cu_load s1) with (Inf.Ctrl.cu_load (iter Inf.step n s)) in Hj |- *.
+      rewrite Hload_s1 in Hj |- *. exact (Hppair j Hj). }
+    pose proof (P.unit_progress_CtlPrepare_tight s1 Hwc_s1 Hctl_s1 Hrhs_total Hppair_s1) as Hpipe.
     destruct Hpipe as [n2 Hrest_pipe].
     destruct Hrest_pipe as [Hn2 Hcomp].
     (* Rewrite the tight bound to be in terms of s's parts (preserved). *)
@@ -164,11 +177,20 @@ Module MakeGet
     rewrite Halloc_s1 in Hn2.
     rewrite Hred_s1 in Hn2.
     rewrite Hproc_s1 in Hn2.
+    rewrite Hrhs_s1 in Hn2.
     exists (n + n2).
     split.
-    - (* (n + n2) + 1 <= Inf.Core.global_cycle_bound s (5 + 13 + 1 = 19, exact). *)
+    - (* (n + n2) + 1 <= Inf.Core.global_cycle_bound s *)
       unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
       cbn.
+      change (Inf.Core.alloc_worst_bound (Inf.Core.Ctrl.cu_alloc s))
+        with (Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)).
+      change (Inf.Core.Ctrl.PF.Rp.cycle_bound
+                (Inf.Core.alloc_chain (Inf.Core.Ctrl.cu_alloc s) (Inf.Core.Ctrl.alloc_sizes s)) (Some (0, 0)))
+        with (Inf.Ctrl.PF.Rp.cycle_bound
+                (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0))).
+      pose proof (Inf.pf_cycle_bound_alloc_chain_mono (Inf.Ctrl.cu_alloc s)
+                    (Inf.Ctrl.alloc_sizes s)) as Hmono.
       lia.
     - (* Inf.Core.completed_reduction s (iter step (n+n2) s). *)
       assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).

@@ -370,6 +370,17 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
   Parameter cycle_bound_free_uniform : forall (s : t) (t1 t2 : nat * nat),
     cycle_bound s None (Some t1) = cycle_bound s None (Some t2).
 
+  (** [cycle_bound_alloc_uniform]: the alloc-request bound does not grow with
+      the requested size: the bound for [Some n] is at most the bound for the
+      placeholder [Some 0]. The analogue of [cycle_bound_free_uniform] for
+      the alloc port: it lets the composite [global_cycle_bound] use a
+      **size-independent worst-case** alloc term (the per-agent list is only
+      known once [RhsShape] emits it, i.e. after [CtlPrepare]) while the
+      per-agent loop itself uses the exact [cycle_bound s (Some n)] (issue
+      #76, A7b). *)
+  Parameter cycle_bound_alloc_uniform : forall (s : t) (n : nat),
+    cycle_bound s (Some n) None <= cycle_bound s (Some 0) None.
+
   (** [cycle_bound_free_mono] is the **free-operation monotonicity** of
       [cycle_bound]: performing a pure-core [free] operation does not increase
       the [cycle_bound] for a subsequent free request (evaluated with any free

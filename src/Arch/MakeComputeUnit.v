@@ -175,11 +175,7 @@ Open Scope bool_scope.
    Definition alloc2_exit_proto_none := Alloc.alloc2_exit_proto_none.
    Definition alloc_traj_ready_quiescent := Alloc.alloc_traj_ready_quiescent.
    Definition alloc2_red_proc_stor_invariant_lt := Alloc.alloc2_red_proc_stor_invariant_lt.
-   Definition alloc2_not_ready_at_1 := Alloc.alloc2_not_ready_at_1.
-   Definition alloc2_ready_at_transition := Alloc.alloc2_ready_at_transition.
-   Definition traj_alloc_shape2 := Alloc.traj_alloc_shape2.
-   Definition alloc2_endpoint_alloc_state := Alloc.alloc2_endpoint_alloc_state.
-   Definition alloc1_red_proc_stor_invariant_lt := Alloc.alloc1_red_proc_stor_invariant_lt.
+       Definition alloc1_red_proc_stor_invariant_lt := Alloc.alloc1_red_proc_stor_invariant_lt.
    Definition unit_progress_CtlAlloc_suffix := Alloc.unit_progress_CtlAlloc_suffix.
    Definition unit_progress_CtlAlloc_tight := Alloc.unit_progress_CtlAlloc_tight.
    Definition unit_progress_CtlAlloc := Alloc.unit_progress_CtlAlloc.
@@ -621,15 +617,19 @@ Open Scope bool_scope.
   Lemma unit_progress (s : Inf.t) :
     Inf.Core.well_configured s ->
     Inf.Core.has_reducible_pair s ->
+    (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
+    (forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s)) <> None ->
+               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s))
+                                 = Some (PPair ctx.A ctx.P pa1 pa2)) ->
     exists n, n <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred.
+    intros Hwc Hred Hrhs_total Hppair.
     destruct (Inf.Ctrl.cu_ctl s) eqn:Hctl.
     - (* CtlIdle *)
-      exact (unit_progress_CtlIdle s Hwc Hctl Hred).
+      exact (unit_progress_CtlIdle s Hwc Hctl Hred Hrhs_total Hppair).
     - (* CtlGet: n + 1 <= gcb implies n <= gcb. *)
-      pose proof (unit_progress_CtlGet s Hwc Hred Hctl) as Hres.
+      pose proof (unit_progress_CtlGet s Hwc Hred Hctl Hrhs_total Hppair) as Hres.
       destruct Hres as [n Hrest].
       destruct Hrest as [Hn Hcomp].
       exists n.
@@ -637,7 +637,7 @@ Open Scope bool_scope.
       + lia.
       + exact Hcomp.
     - (* CtlPrepare *)
-      exact (unit_progress_CtlPrepare s Hwc Hctl).
+      exact (unit_progress_CtlPrepare s Hwc Hctl Hrhs_total Hppair).
     - (* CtlAlloc *)
       exact (unit_progress_CtlAlloc s Hwc Hctl).
     - (* CtlReduce *)
