@@ -271,7 +271,7 @@ Module Type CoreSig
   (** [pending_splice_wr] (65-S1b): the prepared agents' labels are
       the net labels of the active pair. No history is carried — the
       current net [N] is the source of truth. *)
-  Definition pending_splice_wr (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat)
+  Definition pending_splice_wr (pa1 pa2 : PreparedAgent ctx.A ctx.P)
       (N : Net ctx.A) (p : nat * nat) : Prop :=
     exists (a1 a2 : nat) (alpha beta : ctx.A),
       p = (a1, a2) /\
@@ -284,7 +284,7 @@ Module Type CoreSig
   Definition pending_splice_static_wr (s : t) (pa1 pa2 : PreparedAgent ctx.A ctx.P)
       (bases : list nat) (k : nat) (N : Net ctx.A) (p : nat * nat) : Prop :=
     Ctrl.cu_red s = iter Reducer.step k (Reducer.init pa1 pa2 bases) /\
-    pending_splice_wr pa1 pa2 bases N p.
+    pending_splice_wr pa1 pa2 N p.
 
 
   Definition alloc_quiescent (a : Alloc.t) : Prop :=
@@ -632,7 +632,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
             Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
             Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info /\
             exists (bases : list nat) (p : nat * nat),
-              pending_splice_wr pa1 pa2 bases N p /\
+              pending_splice_wr pa1 pa2 N p /\
               stored_sub_excl s N p /\
               stor_quiescent (Ctrl.cu_stor s) /\
               mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
@@ -694,7 +694,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
                  d = mkApplyDesc nil nil /\
                  Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
                  Loader.fetched_pair (Ctrl.cu_load s) = p /\
-                 pending_splice_wr pa1 pa2 bases N p))
+                 pending_splice_wr pa1 pa2 N p))
     | CtlFree1 =>
         exists (tg : nat * nat) (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat),
           Ctrl.cu_proto s = Ctrl.PLFree (fst (free_traj frst0 alloc0 n)) /\
@@ -1209,7 +1209,7 @@ End CoreSig.
   (** [pending_splice_wr] (65-S1b): the prepared agents' labels are
       the net labels of the active pair. No history is carried — the
       current net [N] is the source of truth. *)
-  Definition pending_splice_wr (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat)
+  Definition pending_splice_wr (pa1 pa2 : PreparedAgent ctx.A ctx.P)
       (N : Net ctx.A) (p : nat * nat) : Prop :=
     exists (a1 a2 : nat) (alpha beta : ctx.A),
       p = (a1, a2) /\
@@ -1222,7 +1222,7 @@ End CoreSig.
   Definition pending_splice_static_wr (s : t) (pa1 pa2 : PreparedAgent ctx.A ctx.P)
       (bases : list nat) (k : nat) (N : Net ctx.A) (p : nat * nat) : Prop :=
     Ctrl.cu_red s = iter Reducer.step k (Reducer.init pa1 pa2 bases) /\
-    pending_splice_wr pa1 pa2 bases N p.
+    pending_splice_wr pa1 pa2 N p.
 
 
   Definition alloc_quiescent (a : Alloc.t) : Prop :=
@@ -1932,7 +1932,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
             Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
             Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info /\
             exists (bases : list nat) (p : nat * nat),
-              pending_splice_wr pa1 pa2 bases N p /\
+              pending_splice_wr pa1 pa2 N p /\
               stored_sub_excl s N p /\
               stor_quiescent (Ctrl.cu_stor s) /\
               mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
@@ -1994,7 +1994,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
                  d = mkApplyDesc nil nil /\
                  Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
                  Loader.fetched_pair (Ctrl.cu_load s) = p /\
-                 pending_splice_wr pa1 pa2 bases N p))
+                 pending_splice_wr pa1 pa2 N p))
     | CtlFree1 =>
         exists (tg : nat * nat) (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat),
           Ctrl.cu_proto s = Ctrl.PLFree (fst (free_traj frst0 alloc0 n)) /\

@@ -299,8 +299,7 @@ Lemma nth_error_some_of_lt (A : Type) (l : list A) (i : nat) :
 Proof.
   intros H. destruct (nth_error l i) as [x|] eqn:E.
   - exists x. reflexivity.
-  - exfalso. apply (proj2 (nth_error_Some l i)) in H. rewrite E in H.
-    apply H. reflexivity.
+  - exfalso. apply (proj2 (nth_error_Some l i) H). exact E.
 Qed.
 
 Lemma NoDup_nth_error_some (A : Type) (l : list A) :

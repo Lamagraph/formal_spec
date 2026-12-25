@@ -106,10 +106,10 @@ Open Scope bool_scope.
      from the part contracts. This functor defines only the composite
      machine (the laws' subject matter), so the laws are not re-declared
      here in signature form.
-     **Placeholders.** [init] and [completed_reduction] are placeholders
-     deferred to the follow-up task; [global_cycle_bound] is a placeholder
-     constant (S8); [rep_inv] is the well-formedness condition (S7). See their
-     individual comments. *)
+     **Status.** [init] remains a [Parameter] (deferred to the follow-up
+     task); [completed_reduction], [global_cycle_bound], and [rep_inv] are
+     concrete definitions (the phase-aware representation invariant, S2).
+     See their individual comments. *)
  Module MakeComputeUnit
      (clk : ClockCfg)
      (ctx : ComputeUnitContext)
@@ -564,7 +564,7 @@ Open Scope bool_scope.
       later step ([loader_out_sticky_iter]). *)
 
   (**************************************************************************)
-  (** ** unit_progress_CtlIdle (10th per-phase lemma) *)
+  (** ** unit_progress_CtlIdle (the 9th per-phase lemma) *)
 
   (** [unit_progress_CtlIdle]: from a well-configured [CtlIdle] state with a
       reducible pair, one completed reduction (the **full** pipeline
@@ -578,7 +578,7 @@ Open Scope bool_scope.
       ([reduction_terminal_loader_populated]). *)
 
   (**************************************************************************)
-  (** ** [unit_progress] (10-case assembly) *)
+  (** ** [unit_progress] (9-case assembly) *)
 
   (** [unit_progress]: from a well-configured state with a reducible pair,
       one completed reduction lands within [global_cycle_bound s]. The proof
