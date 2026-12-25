@@ -313,7 +313,10 @@ Module MakeInfraStayProg
              cbn. reflexivity. }
            pose proof (Core.wiring_all_true_load s k Hen) as Hsig.
            change (iter IB.step k s) with (Core.cu_sig s k).
-           rewrite (Core.wiring_load s k).
+           assert (Hstay : forall j, j <= k ->
+                           Core.Ctrl.cu_ctl (iter Core.step j s) = CtlPrepare).
+           { intros j Hj. exact (proj1 (IH Hout_k j Hj)). }
+           rewrite (Core.wiring_load s k Hstay).
            rewrite Hsig.
            (* Loader.step (iter Loader.step k s0) = iter Loader.step (S k) s0. *)
            assert (HstepS : Loader.step (iter Loader.step k (IB.Ctrl.cu_load s))
@@ -841,7 +844,10 @@ Module MakeInfraStayProg
              cbn. reflexivity. }
            pose proof (Core.wiring_all_true_red s k Hen) as Hsig.
            change (iter IB.step k s) with (Core.cu_sig s k).
-           rewrite (Core.wiring_red s k).
+           assert (Hstay : forall j, j <= k ->
+                           Core.Ctrl.cu_ctl (iter Core.step j s) = CtlReduce).
+           { intros j Hj. exact (proj1 (IH Hdone_k j Hj)). }
+           rewrite (Core.wiring_red s k Hstay).
            rewrite Hsig.
            (* Reducer.step (iter Reducer.step k s0) = iter Reducer.step (S k) s0. *)
            assert (HstepS : Reducer.step (iter Reducer.step k (IB.Ctrl.cu_red s))
@@ -972,7 +978,10 @@ Module MakeInfraStayProg
            cbn. reflexivity. }
          pose proof (Core.wiring_all_true_red s (m - 1) Hen) as Hsig.
          change (iter IB.step (m - 1) s) with (Core.cu_sig s (m - 1)).
-         rewrite (Core.wiring_red s (m - 1)).
+         assert (Hstay_w : forall j, j <= m - 1 ->
+                           Core.Ctrl.cu_ctl (iter Core.step j s) = CtlReduce).
+         { intros j Hjle. exact (proj1 (Hstay j Hjle)). }
+         rewrite (Core.wiring_red s (m - 1) Hstay_w).
          rewrite Hsig.
          assert (HstepS : Reducer.step (iter Reducer.step (m - 1) (IB.Ctrl.cu_red s))
                        = iter Reducer.step m (IB.Ctrl.cu_red s)).
@@ -1072,7 +1081,10 @@ Module MakeInfraStayProg
              cbn. reflexivity. }
            pose proof (Core.wiring_all_true_proc s k Hen) as Hsig.
            change (iter IB.step k s) with (Core.cu_sig s k).
-           rewrite (Core.wiring_proc s k).
+           assert (Hstay : forall j, j <= k ->
+                           Core.Ctrl.cu_ctl (iter Core.step j s) = CtlApply).
+           { intros j Hj. exact (proj1 (IH Hdone_k j Hj)). }
+           rewrite (Core.wiring_proc s k Hstay).
            rewrite Hsig.
            (* Processor.step (iter Processor.step k s0) = iter Processor.step (S k) s0. *)
            assert (HstepS : Processor.step (iter Processor.step k (IB.Ctrl.cu_proc s))
@@ -1215,7 +1227,10 @@ Module MakeInfraStayProg
         pose proof (Core.wiring_all_true_proc s (m - 1) Hen) as Hsig.
         change (Processor.done (Processor.step (IB.Ctrl.cu_proc st)))
         with (Processor.done (Processor.step (IB.Ctrl.cu_proc (Core.cu_sig s (m - 1))))).
-        rewrite (Core.wiring_proc s (m - 1)).
+        assert (Hstay_w : forall j, j <= m - 1 ->
+                          Core.Ctrl.cu_ctl (iter Core.step j s) = CtlApply).
+        { intros j Hjle. exact (proj1 (Hstay j Hjle)). }
+        rewrite (Core.wiring_proc s (m - 1) Hstay_w).
         rewrite Hsig.
         assert (HstepS : Processor.step (iter Processor.step (m - 1) (IB.Ctrl.cu_proc s))
                       = iter Processor.step m (IB.Ctrl.cu_proc s)).

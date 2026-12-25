@@ -172,7 +172,11 @@ Module Type CoreSig
     well_formed ctx.A (sys_arity (reducer_cfg.S)) N.
   (** [well_configured] is the phase-aware entry condition. It is a
       [Definition] (not a [Parameter]) so the sub-functors can [unfold] it
-      (the [MakeCore] implementation restates this exact body). *)
+      (the [MakeCore] implementation restates this exact body). The
+      [CtlPrepare] / [CtlReduce] / [CtlApply] arms pin the seeded part to
+      init form ([Loader.init] / [Reducer.init] / [Processor.init]):
+      this reflects the [cu_step] seeding (65-T3), so entry progress
+      bounds via the [init_cycle_bound] caps apply at entry. *)
   Definition well_configured (s : t) : Prop :=
     let chainok :=
       (forall lhs, match Rhs.rhs_map lhs with
@@ -219,7 +223,8 @@ Module Type CoreSig
         Reducer.done (Ctrl.cu_red s) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-        Ctrl.cu_proto s = Ctrl.PLNone
+        Ctrl.cu_proto s = Ctrl.PLNone /\
+        (exists (p : nat * nat) (rs : Rd.t), Ctrl.cu_load s = Loader.init p rs)
      | CtlAlloc =>
          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
          Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -253,13 +258,17 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
         Ctrl.cu_proto s = Ctrl.PLNone /\
-        Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false
+        Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+        (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat),
+           Ctrl.cu_red s = Reducer.init pa1 pa2 ba)
     | CtlApply =>
         Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Processor.done (Ctrl.cu_proc s) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-        Ctrl.cu_proto s = Ctrl.PLNone
+        Ctrl.cu_proto s = Ctrl.PLNone /\
+        (exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Wr.t) (st0 : Stor.t),
+           Ctrl.cu_proc s = Processor.init d wr0 st0)
     | CtlFree1 =>
         Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
         Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
@@ -801,7 +810,10 @@ End CoreSig.
        [unit_progress] proof tracks progress with per-phase helpers instead.
        It is a **guardrail**: the composition (#57) discharges [unit_progress]
        from [well_configured] + the part contracts, so it transfers to any
-       conforming part. *)
+       conforming part. The [CtlPrepare] / [CtlReduce] / [CtlApply] arms pin
+       the seeded part to init form ([Loader.init] / [Reducer.init] /
+       [Processor.init]): this reflects the [cu_step] seeding (65-T3), so
+       entry progress bounds via the [init_cycle_bound] caps apply at entry. *)
     Definition well_configured (s : t) : Prop :=
       let chainok :=
         (forall lhs, match Rhs.rhs_map lhs with
@@ -848,7 +860,8 @@ End CoreSig.
           Reducer.done (Ctrl.cu_red s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLNone
+          Ctrl.cu_proto s = Ctrl.PLNone /\
+          (exists (p : nat * nat) (rs : Rd.t), Ctrl.cu_load s = Loader.init p rs)
        | CtlAlloc =>
            Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
            Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -882,13 +895,17 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone /\
-          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false
+          Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
+          (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat),
+             Ctrl.cu_red s = Reducer.init pa1 pa2 ba)
       | CtlApply =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Processor.done (Ctrl.cu_proc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLNone
+          Ctrl.cu_proto s = Ctrl.PLNone /\
+          (exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Wr.t) (st0 : Stor.t),
+             Ctrl.cu_proc s = Processor.init d wr0 st0)
       | CtlFree1 =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
