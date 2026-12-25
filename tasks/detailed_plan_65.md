@@ -252,7 +252,9 @@ untracked (allocator clause is count/trajectory-form).
 ### 65-T3: `cu_step` re-initialization of dependent parts
 
 **Code:** `src/Arch/ComputeUnitProto.v` — three transition arms of
-`cu_step` seed the dependent part from the previous phase's result:
+`cu_step` seed the dependent part from the previous phase's result,
+via extracted helpers `seed_load` / `seed_red` / `seed_proc`
+(`result_to_apply_desc rr := mkApplyDesc (rr_nodes rr) (rr_rewire rr)`):
 
 - `CtlGet → CtlPrepare`: on `cu_proto st' = PLGet (phase, Loaded (a1,a2), _, rd0)`,
   seed `cu_load := Loader.init (a1,a2) rd0`; otherwise carry `cu_load st'`
@@ -262,19 +264,31 @@ untracked (allocator clause is count/trajectory-form).
   and `alloc_aux st' = Some (AllocDone (n, ba))`, seed
   `cu_red := Reducer.init pa1 pa2 ba`; otherwise carry.
 - `CtlReduce → CtlApply`: on `Reducer.result (cu_red st') = Some rr`,
-  seed `cu_proc := Processor.init (mkApplyDesc (rr_nodes rr) (rr_rewire rr))
-  (Processor.wr_state (cu_proc st')) (cu_stor st')`; otherwise carry.
-  Add a `result_to_apply_desc` definition if the inline form is awkward.
+  seed `cu_proc := Processor.init (result_to_apply_desc rr)
+  (Processor.wr_state (cu_proc st')) (cu_stor st')`; on `None` seed
+  `Processor.init (mkApplyDesc nil nil) (Processor.wr_state (cu_proc st'))
+  (cu_stor st')` (nil-desc, mirrors `cu_init`; resets `done`, threads
+  the writer state — entry `well_configured` then needs no seed-success
+  premise). `seed_proc` therefore always seeds in the done branch.
 - Update the `cu_step` doc comment (dependent-part init is no longer
   deferred). Re-proof `step_*_eval` lemmas (`Core.v` `step_alloc_eval`
   etc. — the `mkCuState` equations change in the three arms) and any
   entry lemma asserting the next state's `cu_load`/`cu_red`/`cu_proc`.
 
-**Tests:** `dune build` green. Check whether `well_configured`'s
-`CtlPrepare`/`CtlReduce` entry arms still hold for the seeded states
-(`Loader.init`'s `out = None`, `Reducer.init`'s `busy = true` — prove
-or cite the relevant Sig laws; if absent, add them in 65-T4 and
-adjust `well_configured`).
+**Pulled forward from 65-T4 (definition-only `Parameter`s, build-safe —
+no in-tree implementations):** init-window laws `LoaderSig.init_out_none`,
+`ReducerSig.init_busy` / `init_done_false` / `init_result_none`,
+`ReductionResultProcessorSig.init_done_false` / `init_wr_state` /
+`init_st_state`; the `LoaderSig` first-output `PPair` law; and uniform
+cycle-bound caps — `init_cycle_bound : nat` + `cycle_bound_init :
+forall … , cycle_bound (init …) <= init_cycle_bound` in all three
+part Sigs. `global_cycle_bound` (both `Core.v` copies) is redefined
+to use the caps instead of `cycle_bound (cu_load s)` / `(cu_red s)` /
+`(cu_proc s)` at the (stale) entry state; all `*_tight` bounds switch
+to the caps. `inv_preservation` is untouched (still vacuous).
+
+**Tests:** `dune build` green. `well_configured` entry arms hold for
+seeded states via the pulled-forward init laws; no `Admitted`.
 
 **Docs:** `cu_step` comment: the seeding chain (fetched pair → Loader;
 loaded pair + first base → Reducer; result → Processor).
@@ -282,8 +296,56 @@ loaded pair + first base → Reducer; result → Processor).
 **Spec:**
 - Seeding is conditional on the previous phase's completion window
   (`Loaded` / `Some (PPair _ _)` + `AllocDone` / `Some rr`); the
-  fallbacks preserve the old carry behavior so `cu_step` stays total.
+  fallbacks preserve the old carry behavior so `cu_step` stays total
+  (except `seed_proc`, which always seeds — nil-desc on `None`).
 - No change to `cu_drive`, `ctl_*_done`, or the protocol phases.
+
+#### Proof Plan (synthesized from `tasks/proof_notes/65/T3/analysis-*.md`)
+
+- **Foundation (one worker, sequential):** Sig `Parameter`s (3 files:
+  init-window laws + first-output PPair + `init_cycle_bound` caps) +
+  `ComputeUnitProto.v`: `seed_load`/`seed_red`/`seed_proc` +
+  `result_to_apply_desc`, three `cu_step` arms, `PG.Rq.progress_loaded`,
+  `ctl_get_done_loaded`, `ctl_alloc_done_allocdone`, seed-extraction
+  lemmas (`seed_load_loaded`, `seed_red_ppair_allocdone`,
+  `seed_proc_result`, `seed_proc_none`, `seed_*_carry`).
+- **Restatements:** `step_get_eval`/`step_alloc_eval` (both `Core`
+  copies) and `step_reduce_eval` (`InfraBridge`) — same proofs, RHS
+  field replaced by `Ctrl.seed_* (cu_drive st)`; delegates in
+  `InfraGet`/`InfraSave`/`Infra`. `cu_step_load/red/proc` → stay/seed
+  split (`cu_step_load_stay` / `cu_step_load_seed`, etc.). `wiring_*`
+  → stay-premised form (`forall j, j <= k -> cu_ctl (iter step j s) =
+  <own phase>`; all consumers already have stay hypotheses);
+  `wiring_all_true_*` re-derived from `Hen`. `global_cycle_bound`
+  (both copies) → caps.
+- **Downstream:** `InfraStepPres.step_preserves_*` — drop the seeded
+  conjunct, keep the rest (add `*_stay` variants with
+  `ctl_*_done (cu_drive s) = false` where a consumer needs the part);
+  `CUIdle.loader_out_sticky_through_step` gains `cu_ctl st <> CtlGet`.
+  `CUGet`/`CUAlloc`/`CUReduce`: `*_invariant_lt` → stay forms
+  (`k <= n` endpoint-in-phase or interior-only + exit-seed corollary);
+  entry `well_configured` from seed-extraction + init laws (not carry);
+  `alloc_loop_to_reduce` drops the `cu_red` equality, gains a
+  `Loader.out = Some (PPair …)` premise (PFail fallback excluded);
+  `CUGet` `Hppair` transfer replaced by the first-output PPair law on
+  the seeded loader; all bounds via caps. `CUGlobal.at_*` drop the
+  seeded-part equalities; `gcb_*` become caps; links prove entry
+  `well_configured` from seed lemmas + init laws. `CUPrepare` /
+  `InfraStayProg` / `InfraCore` verify-only.
+- **Dependency graph:** foundation → Core evals/wiring/caps ∥ Infra
+  delegates ∥ InfraStepPres → CUGet/CUAlloc/CUReduce → CUGlobal.
+  `CUIdle` fix rides with CUGet.
+- **Rejected alternatives:** entry-relative bounds (awkward: seed
+  depends on runtime fetched pair/result, not on `s`); seed-aware
+  `en_*`/`*_cand`/`*_sig` waveforms (heavier; stay-premised `wiring_*`
+  suffices); `seed_proc` carry fallback on `None` (stale `done = true`
+  makes entry `well_configured` unprovable); `cu_step_init` wrapper /
+  pending-init flag (second source of truth).
+- **Notes for 65-S1:** T3 delivers entry pinning (`cu_* (step s) =
+  init …` at `k = 0`) and stay/transition carry lemmas; `rep_inv_phase`
+  pinning of frozen parts in later phases needs additional stability
+  lemmas (budget in S1). `well_configured`'s stale-part conjuncts at
+  `CtlIdle`/`CtlGet` stay as-is in T3 (S1 drops them).
 
 ### 65-T4: Sig laws for one-step preservation + D2 premise bridge
 
@@ -291,10 +353,9 @@ loaded pair + first base → Reducer; result → Processor).
 implementations exist, so build-safe):
 
 - `src/Arch/ActivePairsLoader.v` — `LoaderSig`: `rd_state_mem_stable`
-  (`Rd.mem (rd_state (step s)) b = Rd.mem (rd_state s) b`);
-  first-output `PPair` law (for D2): the first `<> None` output of
-  the `Loader.step` trajectory from `init (a1,a2) rs` is
-  `Some (PPair ctx.A ctx.P pa1 pa2)`.
+  (`Rd.mem (rd_state (step s)) b = Rd.mem (rd_state s) b`). (The
+  first-output `PPair` law was pulled forward into 65-T3 — see its
+  Proof Plan.)
 - `src/Arch/Reducer.v` — `ReducerSig`: `corr_reduce_done`
   (`done (iter step k (init pa1 pa2 ba)) = true -> result ... =
   reduce pa1 pa2 ba` as an `option` equality); `result_stable`
