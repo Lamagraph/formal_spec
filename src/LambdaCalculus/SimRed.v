@@ -4336,3 +4336,385 @@ Proof.
     rewrite (splice_links_canonical lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r).
     exact Hperm.
 Qed.
+
+(** Single-step lifting of a step through the frame [add_link (add_agent N k A)
+    (mk_link (k, 1) (y, p))] when [(y, p)] is not a boundary port of the fired
+    pair: the frame link is unchanged, and the target is in [raw_splice]
+    coordinates. The witness's fired agents are all above [k] ([Hbound]), so
+    [(y, p)] is not in the fired pair either (a free main port cannot be one of
+    the pair's agents). *)
+Definition step_frame_nonbound (N : Net lam_agent) (a b : nat) (alpha beta : lam_agent)
+    (r : Rule lam_agent) (k y p : nat)
+    (Hwf : well_formed lam_agent lam_arity N)
+    (Hap : is_active_pair lam_agent lam_arity N a b)
+    (Hla : agent_label lam_agent N a = Some alpha)
+    (Hlb : agent_label lam_agent N b = Some beta)
+    (Hr : sys_rules lam_system alpha beta = Some r)
+    (Hlhs : ru_lhs r = (alpha, beta))
+    (Hbound : forall a0, has_agent lam_agent N a0 -> S k <= a0)
+    (Hkmax : k <= max_agent_id lam_agent N)
+    (Hfresh : ~ has_agent lam_agent N k)
+    (Hfree_yp : is_free lam_agent lam_arity N (y, p))
+    (Hnb : bound_pos_of (lam_arity alpha) (lam_arity beta) a b (y, p) = None) :
+  { y' : nat & { p' : nat & is_free lam_agent lam_arity (raw_splice lam_agent lam_arity N a b r) (y', p')
+      * step lam_agent lam_system (add_link (add_agent N k A) (mk_link (k, 1) (y, p)))
+          (add_link (add_agent (raw_splice lam_agent lam_arity N a b r) k A) (mk_link (k, 1) (y', p'))) } }.
+Proof.
+  destruct Hap as [Hneq [Ha1 [Ha2 Hl]]].
+  assert (Hk1 : k <> a). { intro Heq. subst a. pose proof (Hbound k Ha1). lia. }
+  assert (Hk2 : k <> b). { intro Heq. subst b. pose proof (Hbound k Ha2). lia. }
+  assert (Hky : y <> k).
+  { destruct Hfree_yp as [la [Hla_y [Hrange Hpu]]].
+    change (agent_of (y, p)) with y in Hla_y.
+    assert (Hy_agent : has_agent lam_agent N y).
+    { unfold has_agent. rewrite Hla_y. discriminate. }
+    pose proof (Hbound y Hy_agent). lia. }
+  assert (Hy1 : y <> a).
+  { destruct Hfree_yp as [la [Hla_y [Hrange Hpu]]].
+    change (agent_of (y, p)) with y in Hla_y.
+    change (port_of (y, p)) with p in Hrange.
+    intro Heq. subst y.
+    assert (Hla_eq : la = alpha) by congruence.
+    unfold bound_pos_of in Hnb. cbn [fst snd] in Hnb. rewrite Nat.eqb_refl in Hnb.
+    destruct (Nat.leb 1 p && Nat.leb p (lam_arity alpha)) eqn:Er.
+    - discriminate Hnb.
+    - apply andb_false_iff in Er. destruct Er as [Er|Er].
+      + apply Nat.leb_gt in Er. assert (Hp0 : p = 0) by lia. subst p.
+        apply Hpu. destruct Hl as [Hl|Hl].
+        * exists ((a, 0), (b, 0)). split; [exact Hl|]. left. reflexivity.
+        * exists ((b, 0), (a, 0)). split; [exact Hl|]. right. reflexivity.
+      + apply Nat.leb_gt in Er. rewrite Hla_eq in Hrange. lia. }
+  assert (Hy2 : y <> b).
+  { destruct Hfree_yp as [la [Hla_y [Hrange Hpu]]].
+    change (agent_of (y, p)) with y in Hla_y.
+    change (port_of (y, p)) with p in Hrange.
+    intro Heq. subst y.
+    assert (Hlb_eq : la = beta) by congruence.
+    unfold bound_pos_of in Hnb. cbn [fst snd] in Hnb.
+    destruct (Nat.eqb b a) eqn:Eba.
+    - apply Hneq. apply (proj1 (Nat.eqb_eq b a)) in Eba. symmetry. exact Eba.
+    - rewrite Nat.eqb_refl in Hnb.
+      destruct (Nat.leb 1 p && Nat.leb p (lam_arity beta)) eqn:Er.
+      + discriminate Hnb.
+      + apply andb_false_iff in Er. destruct Er as [Er|Er].
+        * apply Nat.leb_gt in Er. assert (Hp0 : p = 0) by lia. subst p.
+          apply Hpu. destruct Hl as [Hl|Hl].
+          -- exists ((a, 0), (b, 0)). split; [exact Hl|]. right. reflexivity.
+          -- exists ((b, 0), (a, 0)). split; [exact Hl|]. left. reflexivity.
+        * apply Nat.leb_gt in Er. rewrite Hlb_eq in Hrange. lia. }
+  assert (Hcan : mk_link (k, 1) (y, p)
+                 = mk_link (fst (mk_link (k, 1) (y, p))) (snd (mk_link (k, 1) (y, p)))).
+  { symmetry. apply mk_link_idempotent. }
+  assert (Hends : fst (mk_link (k, 1) (y, p)) <> snd (mk_link (k, 1) (y, p))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst snd];
+    intro Heq; injection Heq as Hk Hf; lia. }
+  assert (Hag : (fst (fst (mk_link (k, 1) (y, p))) <> a /\ fst (fst (mk_link (k, 1) (y, p))) <> b
+                \/ snd (fst (mk_link (k, 1) (y, p))) = 0)
+               /\ (fst (snd (mk_link (k, 1) (y, p))) <> a /\ fst (snd (mk_link (k, 1) (y, p))) <> b
+                   \/ snd (snd (mk_link (k, 1) (y, p))) = 0)).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst snd];
+    split; left; split; assumption. }
+  assert (Hmm1 : fst (fst (mk_link (k, 1) (y, p))) <> a).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst snd]; assumption. }
+  assert (Hmm2 : fst (fst (mk_link (k, 1) (y, p))) <> b).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst snd]; assumption. }
+  assert (Hwf_add : well_formed lam_agent lam_arity (add_agent N k A)).
+  { exact (add_agent_pres_wf N k Hwf Hfresh). }
+  assert (Hfree_k1 : is_free lam_agent lam_arity (add_agent N k A) (k, 1)).
+  { exact (is_free_add_agent_head N k Hfresh Hwf). }
+  assert (Hfree_yp_add : is_free lam_agent lam_arity (add_agent N k A) (y, p)).
+  { exact (is_free_add_agent N k A (y, p) Hky Hfree_yp). }
+  assert (Hfree1_src : is_free lam_agent lam_arity (add_agent N k A) (fst (mk_link (k, 1) (y, p)))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst]; assumption. }
+  assert (Hfree2_src : is_free lam_agent lam_arity (add_agent N k A) (snd (mk_link (k, 1) (y, p)))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [snd]; assumption. }
+  assert (Hwf_src : well_formed lam_agent lam_arity
+                (add_link (add_agent N k A) (mk_link (k, 1) (y, p)))).
+  { exact (add_link_pres_wf (add_agent N k A) (mk_link (k, 1) (y, p))
+            Hwf_add Hfree1_src Hfree2_src Hcan Hends). }
+  assert (Hap_src : is_active_pair lam_agent lam_arity
+                  (add_link (add_agent N k A) (mk_link (k, 1) (y, p))) a b).
+  { apply add_link_pres_active_pair.
+    exact (add_agent_pres_active_pair N k a b (conj Hneq (conj Ha1 (conj Ha2 Hl))) Hk1 Hk2). }
+  assert (Hla_src : agent_label lam_agent (add_link (add_agent N k A) (mk_link (k, 1) (y, p))) a = Some alpha).
+  { exact (add_agent_pres_agent_label N k a alpha Hla Hk1). }
+  assert (Hlb_src : agent_label lam_agent (add_link (add_agent N k A) (mk_link (k, 1) (y, p))) b = Some beta).
+  { exact (add_agent_pres_agent_label N k b beta Hlb Hk2). }
+  assert (Hrhs : well_formed lam_agent lam_arity (ru_rhs r)).
+  { exact (sys_valid_wf lam_agent lam_system alpha beta r Hr). }
+  assert (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r)).
+  { exact (sys_valid_conn lam_agent lam_system alpha beta r Hr). }
+  assert (Hwf_sp : well_formed lam_agent lam_arity (raw_splice lam_agent lam_arity N a b r)).
+  { exact (raw_splice_wf lam_agent lam_arity N a b r alpha beta Hla Hlb Hlhs Hwf
+            (conj Hneq (conj Ha1 (conj Ha2 Hl))) Hrhs Hconn). }
+  assert (Hfree_sp : is_free lam_agent lam_arity (raw_splice lam_agent lam_arity N a b r) (y, p)).
+  { exact (raw_splice_pres_free_nonpair N a b r y p Hfree_yp Hy1 Hy2 Hneq Hwf). }
+  assert (Hfresh_sp : ~ has_agent lam_agent (raw_splice lam_agent lam_arity N a b r) k).
+  { exact (raw_splice_not_has_agent N a b r k Hkmax Hfresh). }
+  assert (Hfree_k1_sp : is_free lam_agent lam_arity (add_agent (raw_splice lam_agent lam_arity N a b r) k A) (k, 1)).
+  { exact (is_free_add_agent_head (raw_splice lam_agent lam_arity N a b r) k Hfresh_sp Hwf_sp). }
+  assert (Hfree_yp_sp : is_free lam_agent lam_arity (add_agent (raw_splice lam_agent lam_arity N a b r) k A) (y, p)).
+  { exact (is_free_add_agent (raw_splice lam_agent lam_arity N a b r) k A (y, p) Hky Hfree_sp). }
+  assert (Hfree1_sp : is_free lam_agent lam_arity (add_agent (raw_splice lam_agent lam_arity N a b r) k A)
+                        (fst (mk_link (k, 1) (y, p)))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst]; assumption. }
+  assert (Hfree2_sp : is_free lam_agent lam_arity (add_agent (raw_splice lam_agent lam_arity N a b r) k A)
+                        (snd (mk_link (k, 1) (y, p)))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [snd]; assumption. }
+  assert (Hwf_target : well_formed lam_agent lam_arity
+                (add_link (add_agent (raw_splice lam_agent lam_arity N a b r) k A) (mk_link (k, 1) (y, p)))).
+  { exact (add_link_pres_wf (add_agent (raw_splice lam_agent lam_arity N a b r) k A)
+            (mk_link (k, 1) (y, p)) (add_agent_pres_wf _ _ Hwf_sp Hfresh_sp)
+            Hfree1_sp Hfree2_sp Hcan Hends). }
+  exists y. exists p. split; [exact Hfree_sp|].
+  refine (step_intro lam_agent lam_system (add_link (add_agent N k A) (mk_link (k, 1) (y, p)))
+          (add_link (add_agent (raw_splice lam_agent lam_arity N a b r) k A) (mk_link (k, 1) (y, p)))
+          a b alpha beta r Hwf_src Hap_src Hla_src Hlb_src Hr Hlhs _).
+  change (sys_arity lam_system) with lam_arity.
+  rewrite (raw_splice_add_link_add_agent_comm_mixed N (mk_link (k, 1) (y, p)) k a b r
+             Hag Hmm1 Hmm2 Hcan Hkmax Hk1 Hk2).
+  apply net_iso_reflexive. exact Hwf_target.
+Qed.
+
+(** Single-step lifting of a step through the frame [add_link (add_agent N k A)
+    (mk_link (k, 1) (y, p))] when [(y, p)] is a hand-off boundary port: the
+    frame link is rewired to the freshened RHS port, and the target is in
+    [raw_splice] coordinates. *)
+Definition step_frame_handoff (N : Net lam_agent) (a b : nat) (alpha beta : lam_agent)
+    (r : Rule lam_agent) (k y p : nat)
+    (Hwf : well_formed lam_agent lam_arity N)
+    (Hap : is_active_pair lam_agent lam_arity N a b)
+    (Hla : agent_label lam_agent N a = Some alpha)
+    (Hlb : agent_label lam_agent N b = Some beta)
+    (Hr : sys_rules lam_system alpha beta = Some r)
+    (Hlhs : ru_lhs r = (alpha, beta))
+    (Hbound : forall a0, has_agent lam_agent N a0 -> S k <= a0)
+    (Hkmax : k <= max_agent_id lam_agent N)
+    (Hfresh : ~ has_agent lam_agent N k)
+    (Hfree_yp : is_free lam_agent lam_arity N (y, p))
+    (i : nat) (c0 : connection lam_agent) (pr : port_ref)
+    (Hbp : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a b (y, p) = Some i)
+    (Hcb : conn_of_bound lam_agent (ru_conn r) i = Some c0)
+    (Hhp : handoff_port lam_agent c0 = Some pr) :
+  { y' : nat & { p' : nat & is_free lam_agent lam_arity (raw_splice lam_agent lam_arity N a b r) (y', p')
+      * step lam_agent lam_system (add_link (add_agent N k A) (mk_link (k, 1) (y, p)))
+          (add_link (add_agent (raw_splice lam_agent lam_arity N a b r) k A) (mk_link (k, 1) (y', p'))) } }.
+Proof.
+  destruct Hap as [Hneq [Ha1 [Ha2 Hl]]].
+  assert (Hk1 : k <> a). { intro Heq. subst a. pose proof (Hbound k Ha1). lia. }
+  assert (Hk2 : k <> b). { intro Heq. subst b. pose proof (Hbound k Ha2). lia. }
+  assert (Hky : y <> k).
+  { destruct Hfree_yp as [la [Hla_y [Hrange Hpu]]].
+    change (agent_of (y, p)) with y in Hla_y.
+    assert (Hy_agent : has_agent lam_agent N y).
+    { unfold has_agent. rewrite Hla_y. discriminate. }
+    pose proof (Hbound y Hy_agent). lia. }
+  assert (Hcan : mk_link (k, 1) (y, p)
+                 = mk_link (fst (mk_link (k, 1) (y, p))) (snd (mk_link (k, 1) (y, p)))).
+  { symmetry. apply mk_link_idempotent. }
+  assert (Hends : fst (mk_link (k, 1) (y, p)) <> snd (mk_link (k, 1) (y, p))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst snd];
+    intro Heq; injection Heq as Hk Hf; lia. }
+  assert (Hwf_add : well_formed lam_agent lam_arity (add_agent N k A)).
+  { exact (add_agent_pres_wf N k Hwf Hfresh). }
+  assert (Hfree_k1 : is_free lam_agent lam_arity (add_agent N k A) (k, 1)).
+  { exact (is_free_add_agent_head N k Hfresh Hwf). }
+  assert (Hfree_yp_add : is_free lam_agent lam_arity (add_agent N k A) (y, p)).
+  { exact (is_free_add_agent N k A (y, p) Hky Hfree_yp). }
+  assert (Hfree1_src : is_free lam_agent lam_arity (add_agent N k A) (fst (mk_link (k, 1) (y, p)))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst]; assumption. }
+  assert (Hfree2_src : is_free lam_agent lam_arity (add_agent N k A) (snd (mk_link (k, 1) (y, p)))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [snd]; assumption. }
+  assert (Hwf_src : well_formed lam_agent lam_arity
+                (add_link (add_agent N k A) (mk_link (k, 1) (y, p)))).
+  { exact (add_link_pres_wf (add_agent N k A) (mk_link (k, 1) (y, p))
+            Hwf_add Hfree1_src Hfree2_src Hcan Hends). }
+  assert (Hap_src : is_active_pair lam_agent lam_arity
+                  (add_link (add_agent N k A) (mk_link (k, 1) (y, p))) a b).
+  { apply add_link_pres_active_pair.
+    exact (add_agent_pres_active_pair N k a b (conj Hneq (conj Ha1 (conj Ha2 Hl))) Hk1 Hk2). }
+  assert (Hla_src : agent_label lam_agent (add_link (add_agent N k A) (mk_link (k, 1) (y, p))) a = Some alpha).
+  { exact (add_agent_pres_agent_label N k a alpha Hla Hk1). }
+  assert (Hlb_src : agent_label lam_agent (add_link (add_agent N k A) (mk_link (k, 1) (y, p))) b = Some beta).
+  { exact (add_agent_pres_agent_label N k b beta Hlb Hk2). }
+  assert (Hrhs : well_formed lam_agent lam_arity (ru_rhs r)).
+  { exact (sys_valid_wf lam_agent lam_system alpha beta r Hr). }
+  assert (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r)).
+  { exact (sys_valid_conn lam_agent lam_system alpha beta r Hr). }
+  assert (Hwf_sp : well_formed lam_agent lam_arity (raw_splice lam_agent lam_arity N a b r)).
+  { exact (raw_splice_wf lam_agent lam_arity N a b r alpha beta Hla Hlb Hlhs Hwf
+            (conj Hneq (conj Ha1 (conj Ha2 Hl))) Hrhs Hconn). }
+  assert (Hcin : In c0 (ru_conn r)).
+  { exact (proj1 (find_some (fun c : connection lam_agent => conn_contains_bound lam_agent c i) (ru_conn r) Hcb)). }
+  assert (Hfree_sp : is_free lam_agent lam_arity (raw_splice lam_agent lam_arity N a b r)
+                        (freshen_pr lam_agent N pr)).
+  { exact (raw_splice_pres_free_handoff N a b r Hwf Hconn Hrhs Ha1 Ha2 Hneq pr (y, p) i c0
+            Hfree_yp Hbp Hcb Hcin Hhp). }
+  assert (Hfresh_sp : ~ has_agent lam_agent (raw_splice lam_agent lam_arity N a b r) k).
+  { exact (raw_splice_not_has_agent N a b r k Hkmax Hfresh). }
+  assert (Hfree_k1_sp : is_free lam_agent lam_arity (add_agent (raw_splice lam_agent lam_arity N a b r) k A) (k, 1)).
+  { exact (is_free_add_agent_head (raw_splice lam_agent lam_arity N a b r) k Hfresh_sp Hwf_sp). }
+  assert (Hfresh_pr_ne : fst (freshen_pr lam_agent N pr) <> k).
+  { unfold freshen_pr. cbn [fst].
+    pose proof (fresh_id_gt_max lam_agent N (fst pr)). lia. }
+  assert (Hfree_pr_sp : is_free lam_agent lam_arity (add_agent (raw_splice lam_agent lam_arity N a b r) k A)
+                        (freshen_pr lam_agent N pr)).
+  { exact (is_free_add_agent (raw_splice lam_agent lam_arity N a b r) k A (freshen_pr lam_agent N pr)
+            Hfresh_pr_ne Hfree_sp). }
+  assert (Hcan' : mk_link (k, 1) (freshen_pr lam_agent N pr)
+                 = mk_link (fst (mk_link (k, 1) (freshen_pr lam_agent N pr)))
+                      (snd (mk_link (k, 1) (freshen_pr lam_agent N pr)))).
+  { symmetry. apply mk_link_idempotent. }
+  assert (Hends' : fst (mk_link (k, 1) (freshen_pr lam_agent N pr))
+                    <> snd (mk_link (k, 1) (freshen_pr lam_agent N pr))).
+  { intro Heq. unfold mk_link in Heq.
+    destruct (PortRefOrder.leb (k, 1) (freshen_pr lam_agent N pr)); cbn [fst snd] in Heq;
+    unfold freshen_pr in Heq; injection Heq as Hk Hf;
+    pose proof (fresh_id_gt_max lam_agent N (fst pr)); lia. }
+  assert (Hfree1_sp : is_free lam_agent lam_arity (add_agent (raw_splice lam_agent lam_arity N a b r) k A)
+                        (fst (mk_link (k, 1) (freshen_pr lam_agent N pr)))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (freshen_pr lam_agent N pr)); cbn [fst]; assumption. }
+  assert (Hfree2_sp : is_free lam_agent lam_arity (add_agent (raw_splice lam_agent lam_arity N a b r) k A)
+                        (snd (mk_link (k, 1) (freshen_pr lam_agent N pr)))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (freshen_pr lam_agent N pr)); cbn [snd]; assumption. }
+  assert (Hwf_target : well_formed lam_agent lam_arity
+                (add_link (add_agent (raw_splice lam_agent lam_arity N a b r) k A)
+                    (mk_link (k, 1) (freshen_pr lam_agent N pr)))).
+  { exact (add_link_pres_wf (add_agent (raw_splice lam_agent lam_arity N a b r) k A)
+            (mk_link (k, 1) (freshen_pr lam_agent N pr)) (add_agent_pres_wf _ _ Hwf_sp Hfresh_sp)
+            Hfree1_sp Hfree2_sp Hcan' Hends'). }
+  assert (Heta : (fst (freshen_pr lam_agent N pr), snd (freshen_pr lam_agent N pr))
+                 = freshen_pr lam_agent N pr).
+  { destruct (freshen_pr lam_agent N pr); reflexivity. }
+  exists (fst (freshen_pr lam_agent N pr)). exists (snd (freshen_pr lam_agent N pr)).
+  split; [rewrite Heta; exact Hfree_sp|].
+  refine (step_intro lam_agent lam_system (add_link (add_agent N k A) (mk_link (k, 1) (y, p)))
+          (add_link (add_agent (raw_splice lam_agent lam_arity N a b r) k A)
+             (mk_link (k, 1) (fst (freshen_pr lam_agent N pr), snd (freshen_pr lam_agent N pr))))
+          a b alpha beta r Hwf_src Hap_src Hla_src Hlb_src Hr Hlhs _).
+  change (sys_arity lam_system) with lam_arity.
+  rewrite Heta.
+  rewrite (raw_splice_add_link_add_agent_comm_handoff N k y p a b r Hconn Hneq Hk1 Hk2
+             i c0 pr Hbp Hcb Hhp Hkmax).
+  apply net_iso_reflexive. exact Hwf_target.
+Qed.
+
+(** Single-step lifting of a step through the frame [add_link (add_agent N k A)
+    (mk_link (k, 1) (y, p))] when [(y, p)] is a wire boundary port: the frame
+    link is dropped by the wire filter and the wire materialization joins
+    [(k, 1)] to the resolved far endpoint [f], and the target is in
+    [raw_splice] coordinates (up to the wire iso). The pointwise premises
+    ([Hfar], [Hfnb], [Hfar_yp], [Hfa1], [Hfa2]) are encoding facts, discharged
+    at the [abs_red] site. *)
+Definition step_frame_wire (N : Net lam_agent) (a b : nat) (alpha beta : lam_agent)
+    (r : Rule lam_agent) (k y p : nat)
+    (Hwf : well_formed lam_agent lam_arity N)
+    (Hap : is_active_pair lam_agent lam_arity N a b)
+    (Hla : agent_label lam_agent N a = Some alpha)
+    (Hlb : agent_label lam_agent N b = Some beta)
+    (Hr : sys_rules lam_system alpha beta = Some r)
+    (Hlhs : ru_lhs r = (alpha, beta))
+    (Hbound : forall a0, has_agent lam_agent N a0 -> S k <= a0)
+    (Hkmax : k <= max_agent_id lam_agent N)
+    (Hfresh : ~ has_agent lam_agent N k)
+    (Hfree_yp : is_free lam_agent lam_arity N (y, p))
+    (i i' : nat) (c : connection lam_agent) (Hc : In c (ru_conn r))
+    (Hwp : wire_positions lam_agent c = Some (i, i'))
+    (Hi : i < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+    (Hi' : i' < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+    (Hbp : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a b (y, p) = Some i)
+    (f : port_ref)
+    (Hfar : far_endpoint_in lam_agent (nt_links N)
+              (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a b i') = Some f)
+    (Hfnb : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a b f = None)
+    (Hfar_yp : far_endpoint_in lam_agent (nt_links N) (y, p) = None)
+    (Hfa1 : fst f <> a) (Hfa2 : fst f <> b) :
+  { y' : nat & { p' : nat & is_free lam_agent lam_arity (raw_splice lam_agent lam_arity N a b r) (y', p')
+      * step lam_agent lam_system (add_link (add_agent N k A) (mk_link (k, 1) (y, p)))
+          (add_link (add_agent (raw_splice lam_agent lam_arity N a b r) k A) (mk_link (k, 1) (y', p'))) } }.
+Proof.
+  destruct f as [fx fp].
+  destruct Hap as [Hneq [Ha1 [Ha2 Hl]]].
+  assert (Hk1 : k <> a). { intro Heq. subst a. pose proof (Hbound k Ha1). lia. }
+  assert (Hk2 : k <> b). { intro Heq. subst b. pose proof (Hbound k Ha2). lia. }
+  assert (Hky : y <> k).
+  { destruct Hfree_yp as [la [Hla_y [Hrange Hpu]]].
+    change (agent_of (y, p)) with y in Hla_y.
+    assert (Hy_agent : has_agent lam_agent N y).
+    { unfold has_agent. rewrite Hla_y. discriminate. }
+    pose proof (Hbound y Hy_agent). lia. }
+  assert (Hcan : mk_link (k, 1) (y, p)
+                 = mk_link (fst (mk_link (k, 1) (y, p))) (snd (mk_link (k, 1) (y, p)))).
+  { symmetry. apply mk_link_idempotent. }
+  assert (Hends : fst (mk_link (k, 1) (y, p)) <> snd (mk_link (k, 1) (y, p))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst snd];
+    intro Heq; injection Heq as Hk Hf; lia. }
+  assert (Hwf_add : well_formed lam_agent lam_arity (add_agent N k A)).
+  { exact (add_agent_pres_wf N k Hwf Hfresh). }
+  assert (Hfree_k1 : is_free lam_agent lam_arity (add_agent N k A) (k, 1)).
+  { exact (is_free_add_agent_head N k Hfresh Hwf). }
+  assert (Hfree_yp_add : is_free lam_agent lam_arity (add_agent N k A) (y, p)).
+  { exact (is_free_add_agent N k A (y, p) Hky Hfree_yp). }
+  assert (Hfree1_src : is_free lam_agent lam_arity (add_agent N k A) (fst (mk_link (k, 1) (y, p)))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst]; assumption. }
+  assert (Hfree2_src : is_free lam_agent lam_arity (add_agent N k A) (snd (mk_link (k, 1) (y, p)))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [snd]; assumption. }
+  assert (Hwf_src : well_formed lam_agent lam_arity
+                (add_link (add_agent N k A) (mk_link (k, 1) (y, p)))).
+  { exact (add_link_pres_wf (add_agent N k A) (mk_link (k, 1) (y, p))
+            Hwf_add Hfree1_src Hfree2_src Hcan Hends). }
+  assert (Hap_src : is_active_pair lam_agent lam_arity
+                  (add_link (add_agent N k A) (mk_link (k, 1) (y, p))) a b).
+  { apply add_link_pres_active_pair.
+    exact (add_agent_pres_active_pair N k a b (conj Hneq (conj Ha1 (conj Ha2 Hl))) Hk1 Hk2). }
+  assert (Hla_src : agent_label lam_agent (add_link (add_agent N k A) (mk_link (k, 1) (y, p))) a = Some alpha).
+  { exact (add_agent_pres_agent_label N k a alpha Hla Hk1). }
+  assert (Hlb_src : agent_label lam_agent (add_link (add_agent N k A) (mk_link (k, 1) (y, p))) b = Some beta).
+  { exact (add_agent_pres_agent_label N k b beta Hlb Hk2). }
+  assert (Hrhs : well_formed lam_agent lam_arity (ru_rhs r)).
+  { exact (sys_valid_wf lam_agent lam_system alpha beta r Hr). }
+  assert (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r)).
+  { exact (sys_valid_conn lam_agent lam_system alpha beta r Hr). }
+  assert (Hwf_sp : well_formed lam_agent lam_arity (raw_splice lam_agent lam_arity N a b r)).
+  { exact (raw_splice_wf lam_agent lam_arity N a b r alpha beta Hla Hlb Hlhs Hwf
+            (conj Hneq (conj Ha1 (conj Ha2 Hl))) Hrhs Hconn). }
+  assert (Hfresh_sp : ~ has_agent lam_agent (raw_splice lam_agent lam_arity N a b r) k).
+  { exact (raw_splice_not_has_agent N a b r k Hkmax Hfresh). }
+  assert (Hfree_k1_sp : is_free lam_agent lam_arity (add_agent (raw_splice lam_agent lam_arity N a b r) k A) (k, 1)).
+  { exact (is_free_add_agent_head (raw_splice lam_agent lam_arity N a b r) k Hfresh_sp Hwf_sp). }
+  assert (Hfree_sp : is_free lam_agent lam_arity (raw_splice lam_agent lam_arity N a b r) (fx, fp)).
+  { exact (raw_splice_pres_free_wire_far N a b r Hwf Hconn Hneq i i' c Hc Hwp Hi Hi' y p
+            Hbp Hfree_yp (fx, fp) Hfar Hfnb Hfar_yp Hfa1 Hfa2). }
+  assert (Hfk : fx <> k).
+  { destruct Hfree_sp as [la [Hlab [Hrange Hpu]]].
+    change (agent_of (fx, fp)) with fx in Hlab.
+    assert (Hhas : has_agent lam_agent (raw_splice lam_agent lam_arity N a b r) fx).
+    { unfold has_agent. rewrite Hlab. discriminate. }
+    pose proof (raw_splice_pres_bound N a b r k Hbound Ha1 fx Hhas). lia. }
+  assert (Hfree_f_sp : is_free lam_agent lam_arity (add_agent (raw_splice lam_agent lam_arity N a b r) k A) (fx, fp)).
+  { exact (is_free_add_agent (raw_splice lam_agent lam_arity N a b r) k A (fx, fp) Hfk Hfree_sp). }
+  assert (Hcan' : mk_link (k, 1) (fx, fp)
+                 = mk_link (fst (mk_link (k, 1) (fx, fp))) (snd (mk_link (k, 1) (fx, fp)))).
+  { symmetry. apply mk_link_idempotent. }
+  assert (Hends' : fst (mk_link (k, 1) (fx, fp)) <> snd (mk_link (k, 1) (fx, fp))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (fx, fp)); cbn [fst snd];
+    intro Heq; injection Heq as Hk Hf; lia. }
+  assert (Hfree1_sp : is_free lam_agent lam_arity (add_agent (raw_splice lam_agent lam_arity N a b r) k A)
+                        (fst (mk_link (k, 1) (fx, fp)))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (fx, fp)); cbn [fst]; assumption. }
+  assert (Hfree2_sp : is_free lam_agent lam_arity (add_agent (raw_splice lam_agent lam_arity N a b r) k A)
+                        (snd (mk_link (k, 1) (fx, fp)))).
+  { unfold mk_link. destruct (PortRefOrder.leb (k, 1) (fx, fp)); cbn [snd]; assumption. }
+  assert (Hwf_target : well_formed lam_agent lam_arity
+                (add_link (add_agent (raw_splice lam_agent lam_arity N a b r) k A) (mk_link (k, 1) (fx, fp)))).
+  { exact (add_link_pres_wf (add_agent (raw_splice lam_agent lam_arity N a b r) k A)
+            (mk_link (k, 1) (fx, fp)) (add_agent_pres_wf _ _ Hwf_sp Hfresh_sp)
+            Hfree1_sp Hfree2_sp Hcan' Hends'). }
+  exists fx. exists fp. split; [exact Hfree_sp|].
+  refine (step_intro lam_agent lam_system (add_link (add_agent N k A) (mk_link (k, 1) (y, p)))
+          (add_link (add_agent (raw_splice lam_agent lam_arity N a b r) k A) (mk_link (k, 1) (fx, fp)))
+          a b alpha beta r Hwf_src Hap_src Hla_src Hlb_src Hr Hlhs _).
+  change (sys_arity lam_system) with lam_arity.
+  exact (raw_splice_add_link_add_agent_iso_wire N k y p a b r Hwf Hconn Hneq Hk1 Hk2
+           Hfresh Hkmax i i' c Hc Hwp Hi Hi' Hbp (fx, fp) Hfar Hfnb Hfar_yp).
+Qed.
