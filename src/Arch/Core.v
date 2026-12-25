@@ -565,9 +565,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
                (p : nat * nat) (H : Net ctx.A) (fired : list nat),
           Ctrl.cu_red s = iter Reducer.step k (Reducer.init pa1 pa2 ba) /\
           pending_splice_static s N H fired p /\
-          exists (alloc0 : Alloc.t) (sizes : list nat),
-            Ctrl.cu_alloc s = alloc_chain alloc0 sizes /\
-            alloc_quiescent (Ctrl.cu_alloc s) /\
+          alloc_quiescent (Ctrl.cu_alloc s) /\
             stored_sub_excl s N p /\
             stor_quiescent (Ctrl.cu_stor s) /\
             mem_represents_rd0 (Loader.rd_state (Ctrl.cu_load s)) H /\
@@ -588,9 +586,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
               mem_represents_rd s N0 /\ label_pres N0 N fired /\
               stored_sub s N /\
               stor_quiescent (Ctrl.cu_stor s) /\
-              exists (alloc0 : Alloc.t) (sizes : list nat),
-                Ctrl.cu_alloc s = alloc_chain alloc0 sizes /\
-                alloc_quiescent (Ctrl.cu_alloc s)
+              alloc_quiescent (Ctrl.cu_alloc s)
     | CtlFree1 =>
         exists (tg : nat * nat) (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat),
           Ctrl.cu_proto s = Ctrl.PLFree (fst (free_traj frst0 alloc0 n)) /\
@@ -1750,9 +1746,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
                (p : nat * nat) (H : Net ctx.A) (fired : list nat),
           Ctrl.cu_red s = iter Reducer.step k (Reducer.init pa1 pa2 ba) /\
           pending_splice_static s N H fired p /\
-          exists (alloc0 : Alloc.t) (sizes : list nat),
-            Ctrl.cu_alloc s = alloc_chain alloc0 sizes /\
-            alloc_quiescent (Ctrl.cu_alloc s) /\
+          alloc_quiescent (Ctrl.cu_alloc s) /\
             stored_sub_excl s N p /\
             stor_quiescent (Ctrl.cu_stor s) /\
             mem_represents_rd0 (Loader.rd_state (Ctrl.cu_load s)) H /\
@@ -1773,9 +1767,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
               mem_represents_rd s N0 /\ label_pres N0 N fired /\
               stored_sub s N /\
               stor_quiescent (Ctrl.cu_stor s) /\
-              exists (alloc0 : Alloc.t) (sizes : list nat),
-                Ctrl.cu_alloc s = alloc_chain alloc0 sizes /\
-                alloc_quiescent (Ctrl.cu_alloc s)
+              alloc_quiescent (Ctrl.cu_alloc s)
     | CtlFree1 =>
         exists (tg : nat * nat) (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat),
           Ctrl.cu_proto s = Ctrl.PLFree (fst (free_traj frst0 alloc0 n)) /\

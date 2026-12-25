@@ -1336,16 +1336,96 @@ Module MakeInfraBridge
       destruct (Ctrl.PG.Rp.out live (Ctrl.PG.Rq.req rq)); reflexivity.
   Qed.
 
+  (** [canon_pair_cases]: [canon_pair] equality means the two pairs are
+      equal up to swapping. *)
+  Lemma canon_pair_cases (p q : nat * nat) :
+    Core.canon_pair q = Core.canon_pair p -> q = p \/ q = (snd p, fst p).
+  Proof.
+    destruct p as [c d]; destruct q as [a b]; intros H.
+    unfold Core.canon_pair in H. cbn in H. injection H as Hmin Hmax.
+    destruct (Nat.le_ge_cases a b) as [Hab|Hab];
+    destruct (Nat.le_ge_cases c d) as [Hcd|Hcd].
+    - rewrite Nat.min_l in Hmin by exact Hab. rewrite Nat.max_r in Hmax by exact Hab.
+      rewrite Nat.min_l in Hmin by exact Hcd. rewrite Nat.max_r in Hmax by exact Hcd.
+      left. cbn. rewrite Hmin, Hmax. reflexivity.
+    - rewrite Nat.min_l in Hmin by exact Hab. rewrite Nat.max_r in Hmax by exact Hab.
+      rewrite Nat.min_r in Hmin by exact Hcd. rewrite Nat.max_l in Hmax by exact Hcd.
+      right. cbn. rewrite Hmin, Hmax. reflexivity.
+    - rewrite Nat.min_r in Hmin by exact Hab. rewrite Nat.max_l in Hmax by exact Hab.
+      rewrite Nat.min_l in Hmin by exact Hcd. rewrite Nat.max_r in Hmax by exact Hcd.
+      right. cbn. rewrite Hmin, Hmax. reflexivity.
+    - rewrite Nat.min_r in Hmin by exact Hab. rewrite Nat.max_l in Hmax by exact Hab.
+      rewrite Nat.min_r in Hmin by exact Hcd. rewrite Nat.max_l in Hmax by exact Hcd.
+      left. cbn. rewrite Hmin, Hmax. reflexivity.
+  Qed.
+
+  (** [canon_excl]: exclusion of both orientations of [p] from [l]
+      implies exclusion of [canon_pair p] from the canonicalized [l]. *)
+  Lemma canon_excl (p : nat * nat) (l : list (nat * nat)) :
+    ~ In p l -> ~ In (snd p, fst p) l ->
+    ~ In (Core.canon_pair p) (map Core.canon_pair l).
+  Proof.
+    intros Hp Hswap Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [q [Hq Hqin]].
+    destruct (canon_pair_cases p q Hq) as [->|Hqswap].
+    - exact (Hp Hqin).
+    - apply Hswap. rewrite <- Hqswap. exact Hqin.
+  Qed.
+
+  (** [get_traj_loaded_excl]: along a [get_traj] from the entry joint
+      state, once the aux state is [Loaded p], the live storage stores
+      neither [p] nor its swapped orientation, and is quiescent on
+      both ports. The [Loaded] transition is the [Done] step, whose
+      successor is the idle step [Stor.step live None None] pinned by
+      [Stor.get_out_removes]; subsequent steps from a [Loaded] aux
+      take [resp_in = None] and are idle no-ops by [Stor.idle_noop]. *)
+  Lemma get_traj_loaded_excl (stor0 : Stor.t) (rd0 : Rd.t) (n : nat) :
+    forall (gst : Ctrl.PG.state) (live : Stor.t),
+      Core.get_traj (CheckReady, NotLoaded, stor0, rd0) stor0 n = (gst, live) ->
+      forall p, snd (fst (fst gst)) = Loaded p ->
+        ~ In p (Stor.stored live) /\ ~ In (snd p, fst p) (Stor.stored live) /\
+        Stor.in_flight_get live = false /\ Stor.in_flight_save live = false.
+  Proof.
+    induction n as [| n IH]; intros gst live Htraj p Hloaded.
+    - injection Htraj as Hgst _. subst gst. cbn in Hloaded. discriminate Hloaded.
+    - cbn [Core.get_traj] in Htraj.
+      destruct (Core.get_traj (CheckReady, NotLoaded, stor0, rd0) stor0 n)
+        as [gst0 live0] eqn:Hrec.
+      destruct gst0 as [a b]. destruct a as [[ph rq] snap].
+      destruct ph as [| | |]; destruct rq as [| lp]; cbn [Ctrl.PG.pstep] in Htraj.
+      all: cbn in Htraj.
+      all: cbn in Hloaded.
+      7: destruct (Ctrl.PG.Rp.out live0 (Some tt)) as [resp|] eqn:Hout.
+      7: destruct resp as [a1 a2 |].
+      10: destruct (Ctrl.PG.Rp.out live0 None) as [resp|] eqn:Hout.
+      all: cbn in Htraj.
+      all: apply pair_equal_spec in Htraj.
+      all: destruct Htraj as [Hgst Hlive].
+      all: subst gst live.
+      all: unfold Ctrl.PG.Rq.step in Hloaded.
+      all: cbn in Hloaded.
+      all: try discriminate Hloaded.
+      all: injection Hloaded as Hpl.
+      all: subst p.
+      all: change (Ctrl.PG.Rp.step live0 None) with (Stor.step live0 None None).
+      all: try (pose proof (IH _ _ eq_refl lp eq_refl) as [H1 [H2 [Hqg Hqs]]];
+                rewrite (Stor.idle_noop live0 Hqg Hqs); repeat split; assumption).
+      change (Ctrl.PG.Rp.out live0 (Some tt)) with (Stor.get_out live0 (Some tt) None) in Hout.
+      pose proof (Stor.get_out_removes live0 a1 a2 Hout) as [H1 [H2 [Hqg Hqs]]].
+      cbn.
+      repeat split; assumption.
+  Qed.
+
   (** [get_terminal]: at a done [CtlGet] state, the fetched pair is
       recorded in the [Loaded] protocol state, the protocol and storage are
-      the [get_traj] endpoint, and the loader's reader state is the frozen
-      [rd0]. The stronger exclusion [~ In (canon_pair p) (map canon_pair
-      (Stor.stored stor'))] is NOT included: [Stor.corr_get] pins the
-      storage only at one handling cycle and no [ActivePairsStorageSig] law
-      ties [get_out = Some (GPair p)] at a state to the removal of [p] from
-      [stored] by the next [step], so an early-response model is consistent
-      with the sigs. Closing it needs a sig strengthening (e.g. a law that
-      the step producing a [GPair] response already removes the pair). *)
+      the [get_traj] endpoint, the loader's reader state is the frozen
+      [rd0], and the fetched pair is excluded (in canonical form) from
+      the live storage [Ctrl.cu_stor s] — the exclusion conjunct of
+      [Core.stored_sub_excl]. Note the [stor'] in the [Loaded] joint
+      state is the snapshot component, not the live storage; the
+      exclusion is about the live endpoint [snd (get_traj ...)], via
+      [get_traj_loaded_excl]. *)
   Lemma get_terminal (s : t) (N : Net ctx.A) :
     rep_inv_phase s N ->
     Ctrl.cu_ctl s = CtlGet ->
@@ -1354,6 +1434,7 @@ Module MakeInfraBridge
            (rd0 : Rd.t),
       Ctrl.cu_proto s = Ctrl.PLGet (phase, Loaded p, stor', rd0) /\
       Loader.rd_state (Ctrl.cu_load s) = rd0 /\
+      ~ In (Core.canon_pair p) (map Core.canon_pair (Stor.stored (Ctrl.cu_stor s))) /\
       exists (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (n : nat),
         gst0 = (CheckReady, NotLoaded, stor0, rd0) /\
         Ctrl.cu_proto s = Ctrl.PLGet (fst (Core.get_traj gst0 stor0 n)) /\
@@ -1378,6 +1459,15 @@ Module MakeInfraBridge
     split; [exact Hproto'|].
     destruct Hrd as [Hrd _].
     split; [exact Hrd|].
+    assert (Htraj : Core.get_traj gst0 stor0 n = ((phase, Loaded p, stor', rd0), Ctrl.cu_stor s)).
+    { destruct (Core.get_traj gst0 stor0 n) as [gst' live'] eqn:E.
+      cbn in Hproto, Hstor.
+      rewrite Hproto in Hproto'. injection Hproto' as Hg'.
+      rewrite Hg'. rewrite <- Hstor. reflexivity. }
+    rewrite Hgst0 in Htraj.
+    pose proof (get_traj_loaded_excl stor0 rd0 n _ _ Htraj p eq_refl) as [Hp [Hswap _]].
+    split.
+    { apply (canon_excl p (Stor.stored (Ctrl.cu_stor s)) Hp Hswap). }
     exists gst0, stor0, n. repeat split; assumption.
   Qed.
 

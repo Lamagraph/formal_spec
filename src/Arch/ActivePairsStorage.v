@@ -630,4 +630,26 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
     | None => True
     end.
 
+  (** **get_out_removes.** A [GPair a1 a2] response at [s] (get port held,
+      save port idle) has already removed the pair: the idle successor
+      [step s None None] — the step the get protocol takes on leaving
+      [Done], whose [resp_in] is [None] — stores neither [(a1, a2)] nor its
+      swapped orientation [(a2, a1)], and is quiescent on both
+      ports. The swapped orientation is excluded as well, since a
+      stored pair is an unordered pair of addresses: either orientation
+      of the fetched pair must be gone for the canonical exclusion
+      [~ In (canon_pair p) (map canon_pair (stored _))] to follow.
+      The quiescence conjunct lets subsequent idle steps be no-ops
+      ([idle_noop]), so the exclusion persists to the protocol
+      endpoint. This is the machine-level removal law that
+      [corr_get] + [get_some_removes] do not give: those pin only
+      the pure core's result state at one handling cycle, not the
+      machine state after the response-producing [Done] step. *)
+  Parameter get_out_removes : forall (s : t) (a1 a2 : nat),
+    get_out s (Some tt) None = Some (GPair a1 a2) ->
+    ~ In (a1, a2) (stored (step s None None)) /\
+    ~ In (a2, a1) (stored (step s None None)) /\
+    in_flight_get (step s None None) = false /\
+    in_flight_save (step s None None) = false.
+
 End ActivePairsStorageSig.
