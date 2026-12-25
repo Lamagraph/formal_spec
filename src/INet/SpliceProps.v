@@ -278,31 +278,6 @@ Proof.
       exact (raw_splice_link_kept A Ar N a b r ((d, 0), (c, 0)) Hl Hnotmm Hend Hwf).
 Qed.
 
-(** Reducing one active pair ([a], [b]) leaves every other active pair
-    ([c], [d]) intact, up to the isomorphism by which the reduction's target
-    [N'] represents the raw splice of [N] at ([a], [b]) with [r]. This is the
-    step-level form of [raw_splice_pres_pair]: a [step] is exactly a raw
-    splice plus an isomorphism, so we state the preservation in terms of the
-    raw splice [raw_splice N a b r] and the isomorphism [Hiso] to [N']
-    (rather than the [step] inductive, which hides which pair was fired).
-    The preserved pair in [N'] is ([ni_map Hiso c], [ni_map Hiso d]): the
-    isomorphism's map carries the surviving agents ([c], [d]) to their images
-    in [N']. (Injectivity of the map on the raw splice's agents is available
-    to callers directly from [ni_inj Hiso].) Uses [net_iso_pres_active_pair]. *)
-Lemma step_preserves_pair (A : Type) (S : System A) (N N' : Net A)
-      (a b c d : nat) (r : Rule A)
-      (Hiso : net_iso A (sys_arity S) (raw_splice A (sys_arity S) N a b r) N')
-      (Hwf : well_formed A (sys_arity S) N)
-      (Hap_ab : is_active_pair A (sys_arity S) N a b)
-      (Hap_cd : is_active_pair A (sys_arity S) N c d)
-      (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d) :
-  is_active_pair A (sys_arity S) N' (ni_map Hiso c) (ni_map Hiso d).
-Proof.
-  set (Ar := sys_arity S).
-  apply (net_iso_pres_active_pair A Ar (raw_splice A Ar N a b r) N' Hiso c d).
-  apply (raw_splice_pres_pair A Ar N a b c d r Hwf Hap_ab Hap_cd Hdisj).
-Qed.
-
 (* Helper: filtering a list by a predicate that keeps every occurrence of
    [p] does not change the lookup of [p]. Used by [raw_splice_pres_label]. *)
 Local Lemma filter_lookup_kept (A : Type) (p : nat) (l : list (nat * A)) (P : (nat * A) -> bool)
@@ -413,15 +388,3 @@ Proof.
     exact Hn.
 Qed.
 
-(** The agent population of [raw_splice N a b r] is, up to permutation, the
-    agents of [N] other than [a] and [b] followed by the freshened agents of
-    the RHS of [r]: the fired pair's agents are removed and replaced by the
-    (freshened) RHS agents, every other agent is preserved. *)
-Lemma raw_splice_pres_agent (A : Type) (Ar : A -> nat) (N : Net A) (a b : nat) (r : Rule A) :
-  Permutation (filter (fun p : nat * A => negb (Nat.eqb (fst p) a) && negb (Nat.eqb (fst p) b)) (nt_agents N)
-                ++ map (fun p : nat * A => (fresh_id A N (fst p), snd p)) (nt_agents (ru_rhs r)))
-          (nt_agents (raw_splice A Ar N a b r)).
-Proof.
-  unfold raw_splice, splice_agents.
-  apply Permutation_refl.
-Qed.

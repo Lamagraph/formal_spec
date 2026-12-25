@@ -96,15 +96,6 @@ Proof.
   exact (net_iso_pres_wf A Ar (raw_splice A Ar N a b r) N' Hiso Hsp).
 Qed.
 
-(** A step starts from a well-formed net: the well-formedness premise of
-    [step_intro] is recorded in the step itself. *)
-Lemma step_pres_wf_source (A : Type) (S : System A) (N N' : Net A)
-      (H : step A S N N') : well_formed A (sys_arity S) N.
-Proof.
-  destruct H as [N N' a b α β r Hwf Hap Hla Hlb Hr Hlhs Hiso].
-  exact Hwf.
-Qed.
-
 (** [step] is compatible with isomorphism of the target: if [N] steps to
     [N'] and [N''] is isomorphic to [N'], then [N] steps to [N'']. *)
 Lemma step_iso_compat_r (A : Type) (S : System A) (N N' N'' : Net A)
@@ -143,29 +134,6 @@ Proof.
   { exact (step_star_cons A S N N' P Hstep (IH H2)). }
 Qed.
 
-(** [step_star] closes under a further step, up to isomorphism of the
-    target: a star sequence from [N] to [M] followed by one step from [M]
-    to [M'] reaches any net isomorphic to [M'] (in particular [M'] itself,
-    by [net_iso_reflexive]).
-
-    This is the correct replacement for the naive statement "a star
-    sequence is invariant under isomorphism of its target" ([step_star N M]
-    and [net_iso M M'] implying [step_star N M']), which is false in the
-    zero-step case: in a rule-free system [N] star-reaches only itself, yet
-    [N] is isomorphic to other nets. *)
-Lemma step_star_step_iso (A : Type) (S : System A) (N M M' M'' : Net A)
-      (Hstar : step_star A S N M)
-      (Hstep : step A S M M')
-      (Hiso : net_iso A (sys_arity S) M' M'') :
-  step_star A S N M''.
-Proof.
-  assert (Hstep' : step A S M M'').
-  { exact (step_iso_compat_r A S M M' M'' Hstep Hiso). }
-  induction Hstar as [N | N N' M Hstep0 Hstar IH].
-  { exact (step_star_cons A S N M'' M'' Hstep' (step_star_refl A S M'')). }
-  { exact (step_star_cons A S N N' M'' Hstep0 (IH Hstep Hstep')). }
-Qed.
-
 (** [step_star_iso A S N1 N2] holds when [N2] is reachable from [N1] by a
     finite (possibly empty) sequence of steps of [S], up to renaming: some
     concrete net [M] with [N1 ->* M] is isomorphic to [N2]. This is the
@@ -201,14 +169,6 @@ Definition normalizes_to (A : Type) (S : System A) (N N' : Net A) : Type :=
 Definition is_normalizable (A : Type) (S : System A) (N : Net A) : Type :=
   { N' : Net A & normalizes_to A S N N' }.
 
-(** [is_strongly_normalizable A S N] holds when no infinite step-sequence
-    starts from [N] — equivalently, every reduction sequence from [N] is
-    finite. This is the "no infinite sequence" characterization,
-    chosen over the inductive one because it is the form used by the
-    normalizable-implies-SN result. *)
-Definition is_strongly_normalizable (A : Type) (S : System A) (N : Net A) : Prop :=
-  forall (f : nat -> Net A), f 0 = N -> (forall n, step A S (f n) (f (n + 1))) -> False.
-
 (** A normal form has no outgoing step: no rule can fire on it. *)
 Lemma nf_no_step (A : Type) (S : System A) (N N' : Net A)
       (Hnf : is_normal_form A (sys_arity S) N) :
@@ -233,14 +193,6 @@ Lemma normalizes_to_of_nf (A : Type) (S : System A) (N : Net A)
   normalizes_to A S N N.
 Proof.
   exact (pair Hnf (step_star_refl A S N)).
-Qed.
-
-(** A normal form is normalizable (to itself). *)
-Lemma is_normalizable_of_nf (A : Type) (S : System A) (N : Net A)
-      (Hnf : is_normal_form A (sys_arity S) N) :
-  is_normalizable A S N.
-Proof.
-  exact (existT (fun N' => normalizes_to A S N N') N (normalizes_to_of_nf A S N Hnf)).
 Qed.
 
 (**************************************************************************)
@@ -341,60 +293,5 @@ Proof.
   assert (HwfM : well_formed A Ar M).
   { exact (step_star_pres_wf A S N1 M Hstar Hwf). }
   exact (net_iso_pres_wf A Ar M N2 Hiso HwfM).
-Qed.
-
-(** A single step is a [step_star_iso] (witness the target, reflexive iso). *)
-Lemma atmost1_to_star_iso (A : Type) (S : System A) (N M : Net A)
-      (H : step A S N M) :
-  step_star_iso A S N M.
-Proof.
-  set (Ar := sys_arity S).
-  refine (existT _ M _).
-  constructor.
-  - exact (step_star_step A S N M H).
-  - exact (net_iso_reflexive A Ar M (step_pres_wf A S N M H)).
-Qed.
-
-(** A [step_star] sequence is a [step_star_iso] (witness the target, reflexive
-    iso). The source must be well-formed so the target is, for the reflexive
-    iso. *)
-Lemma star_to_star_iso (A : Type) (S : System A) (N M : Net A)
-      (Hstar : step_star A S N M) (Hwf : well_formed A (sys_arity S) N) :
-  step_star_iso A S N M.
-Proof.
-  set (Ar := sys_arity S).
-  refine (existT _ M _).
-  constructor.
-  - exact Hstar.
-  - exact (net_iso_reflexive A Ar M (step_star_pres_wf A S N M Hstar Hwf)).
-Qed.
-
-(** A [net_iso] is a [step_star_iso] (witness the source, reflexive star). *)
-Lemma iso_to_star_iso (A : Type) (S : System A) (N M : Net A)
-      (Hiso : net_iso A (sys_arity S) N M) :
-  step_star_iso A S N M.
-Proof.
-  set (Ar := sys_arity S).
-  refine (existT _ N _).
-  constructor.
-  - exact (step_star_refl A S N).
-  - exact Hiso.
-Qed.
-
-(** A star sequence starting from a normal form is trivial: its endpoint is
-    isomorphic to the start. The [step_star_cons] case contradicts the
-    normal-form hypothesis via [nf_no_step]. The source must be well-formed for
-    the reflexive iso in the base case. *)
-Lemma star_from_nf_is_refl (A : Type) (S : System A) (N M : Net A)
-      (Hnf : is_normal_form A (sys_arity S) N)
-      (Hstar : step_star A S N M)
-      (Hwf : well_formed A (sys_arity S) N) :
-  net_iso A (sys_arity S) N M.
-Proof.
-  set (Ar := sys_arity S).
-  induction Hstar as [N | N N' M Hstep Hstar IH].
-  - exact (net_iso_reflexive A Ar N Hwf).
-  - exfalso.
-    exact (nf_no_step A S N N' Hnf Hstep).
 Qed.
 
