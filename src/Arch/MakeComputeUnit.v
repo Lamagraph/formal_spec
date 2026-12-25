@@ -53,6 +53,7 @@ Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
 Require Import Reducer.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
@@ -116,19 +117,20 @@ Open Scope bool_scope.
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+     (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
-   Module Inf := Infra.MakeInfra clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag.
-   Module Idle := CUIdle.MakeIdle clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
-   Module Get := CUGet.MakeGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
-   Module Prepare := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
-   Module Alloc := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
-   Module Reduce := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
-   Module Apply := CUApply.MakeApply clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
-   Module Free1 := CUFree1.MakeFree1 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
-   Module Free2 := CUFree2.MakeFree2 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
-   Module Save := CUSave.MakeSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
-   Module Helpers := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
-   Module Global := MakeCUGlobal clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
+   Module Inf := Infra.MakeInfra clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag.
+   Module Idle := CUIdle.MakeIdle clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+   Module Get := CUGet.MakeGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+   Module Prepare := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+   Module Alloc := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+   Module Reduce := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+   Module Apply := CUApply.MakeApply clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+   Module Free1 := CUFree1.MakeFree1 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+   Module Free2 := CUFree2.MakeFree2 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+   Module Save := CUSave.MakeSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+   Module Helpers := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+   Module Global := MakeCUGlobal clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
 
 
    (** Local aliases for the core type/predicate names. The generic iteration
@@ -173,11 +175,7 @@ Open Scope bool_scope.
    Definition alloc2_exit_proto_none := Alloc.alloc2_exit_proto_none.
    Definition alloc_traj_ready_quiescent := Alloc.alloc_traj_ready_quiescent.
    Definition alloc2_red_proc_stor_invariant_lt := Alloc.alloc2_red_proc_stor_invariant_lt.
-   Definition alloc2_not_ready_at_1 := Alloc.alloc2_not_ready_at_1.
-   Definition alloc2_ready_at_transition := Alloc.alloc2_ready_at_transition.
-   Definition traj_alloc_shape2 := Alloc.traj_alloc_shape2.
-   Definition alloc2_endpoint_alloc_state := Alloc.alloc2_endpoint_alloc_state.
-   Definition alloc1_red_proc_stor_invariant_lt := Alloc.alloc1_red_proc_stor_invariant_lt.
+       Definition alloc1_red_proc_stor_invariant_lt := Alloc.alloc1_red_proc_stor_invariant_lt.
    Definition unit_progress_CtlAlloc_suffix := Alloc.unit_progress_CtlAlloc_suffix.
    Definition unit_progress_CtlAlloc_tight := Alloc.unit_progress_CtlAlloc_tight.
    Definition unit_progress_CtlAlloc := Alloc.unit_progress_CtlAlloc.
@@ -381,11 +379,12 @@ Open Scope bool_scope.
   (** [reduce_suffix_tight]: from a [well_configured] [CtlReduce] entry, the
       machine completes a reduction within the **tight** reduce-suffix bound
       [CBr + CBa + 2*X + 7] where [CBr] / [CBa] are the reducer / processor cycle
-      bounds and [X] is the free-port cycle bound two allocs ahead of the entry
-      allocator. This is the tight analogue of [unit_progress_CtlReduce] (whose
-      conclusion is the loose [global_cycle_bound s]); it is the reusable suffix
-      needed by the early-phase lemmas (CtlAlloc / CtlAlloc / CtlPrepare /
-      CtlGet) to sum a tight alloc-prefix bound with the reduce-suffix bound. *)
+      bounds and [X] is the free-port cycle bound at the entry allocator (the
+      [alloc] steps never change it, by [pf_cycle_bound_alloc_eq]). This is the
+      tight analogue of [unit_progress_CtlReduce] (whose conclusion is the loose
+      [global_cycle_bound s]); it is the reusable suffix needed by the
+      early-phase lemmas (CtlAlloc / CtlPrepare / CtlGet) to sum a tight
+      alloc-prefix bound with the reduce-suffix bound. *)
 
 
   (** [alloc2_red_proc_stor_invariant_lt]: [cu_red], [cu_proc] and [cu_stor]
@@ -395,48 +394,20 @@ Open Scope bool_scope.
       state carries these parts unchanged, even though the resulting state is
       already in the next phase. Mirrors [reduce_alloc_proc_invariant_lt]. *)
 
-  (** [alloc2_not_ready_at_1]: one [PA.pstep] from a [CheckReady] state whose
-      aux is [Allocating (1, 1 :: nil)] keeps the aux at [Allocating (1, 1 :: nil)] (progress 1),
-      so the alloc is not ready at step 1 of the trajectory. This is the fact
-      that forces the CtlAlloc -> CtlReduce transition to happen at step >= 2. *)
-
   (** [alloc2_ready_at_transition]: if the machine transitions from [CtlAlloc]
       to [CtlReduce] at step [n] (staying in [CtlAlloc] for all k < n), then the
-      alloc protocol is ready at step [n] of the trajectory. The transition
-      requires [ctl_alloc2_done] to be true at the drive of step [n-1], which
+      alloc protocol is done at step [n] of the [alloc_traj] trajectory
+      ([pa_is_allocdone] holds on the trajectory endpoint). The transition
+      requires [ctl_alloc_done] to be true at the drive of step [n-1], which
       checks [pa_is_allocdone] on the PA state at step [n]. *)
 
-  (** [traj_alloc_shape2]: the **shape** of the [alloc_traj] trajectory from a
-      [CheckReady] entry with a [Allocating (1, 1 :: nil)] aux and a quiescent allocator,
-      ending in a [Ready] state.
-      **Why it holds.** The trajectory is [CheckReady -> Request -> Wait* ->
-      Done -> CheckReady]. The aux advances [Allocating (1, 1 :: nil) ->
-      AllocDone 2] exactly once
-      (on the [Done -> CheckReady] [consume]), and the endpoint is the **first**
-      cycle where the aux is [Ready] (the [Haux_pre] premise: the aux is not
-      [Ready] at every earlier cycle). Aligning [alloc_traj] with [PA.PQ]
-      (via [alloc_traj_from_checkready]) and applying [PA.pprogress] pins the
-      first [Done] cycle [c_done]; the OOM guard + [corr_alloc] + [stable_alloc]
-      force the response at [c_done] to be [AOk a1'], so the aux is
-      [Ready (a1, 1)] at [c_done + 1], which is the first [Ready] cycle;
-      hence [n = c_done + 2], the final allocator is the [None]-step after
-      [iter f c_done A0], and the response is first observable at
-      [iter f (c_done - 1) A0]. The [CtlAlloc] analogue of [traj_alloc_shape]. *)
-
-  (** [alloc2_endpoint_alloc_state]: at the [CtlAlloc -> CtlReduce] exit, the
-      allocator is exactly one alloc (of size 1) ahead of the entry allocator.
-      The [CtlAlloc] phase performs exactly one size-1 alloc (the aux goes
-      [Allocating (1, 1 :: nil)] -> [Ready]). This is the [CtlAlloc] analogue of
-      [alloc1_endpoint_alloc_state] and yields the free-budget monotonicity
-      ([X' <= X]) needed for the [CtlAlloc] cycle bound. *)
-
-  (** [unit_progress_CtlAlloc_suffix]: from a [well_configured] [CtlAlloc] state with
-      a reducible pair, the machine completes a reduction within the global
-      cycle bound. Structure: the [alloc2_progress] prefix drives the second
-      allocation to completion (entering [CtlReduce]), then the
-      [unit_progress_CtlReduce] suffix completes the reduction. The carry-through
-      to the [CtlReduce] entry establishes [well_configured] (7 conjuncts) and
-      [has_reducible_pair]. *)
+  (** [unit_progress_CtlAlloc_suffix]: from a [well_configured] [CtlAlloc]
+      state at a **suffix** entry — the alloc protocol in [CheckReady] with
+      aux [Allocating (length prefix, rem)] and [alloc_sizes s = prefix ++ rem] —
+      the machine completes a reduction within the global cycle bound.
+      Structure: [alloc_loop_to_reduce] iterates the single-agent alloc lemmas
+      over [rem] to reach [CtlReduce], then the [unit_progress_CtlReduce]
+      suffix completes the reduction. *)
 
 
   (** [alloc1_red_proc_stor_invariant_lt]: [cu_red], [cu_proc] and [cu_stor]
@@ -459,46 +430,46 @@ Open Scope bool_scope.
       (the transition fires at step [n]), the protocol state is
       [PLAlloc (init_alloc_proto s1)] where [s1 = iter step n s]. The transition
       sets the proto to [PLAlloc (init_alloc_proto (cu_drive sm1))] (the driven
-      predecessor); since the transition preserves [cu_alloc] and [cu_load] from
-      the driven state, [init_alloc_proto (cu_drive sm1) = init_alloc_proto s1].
-      This is the [well_configured] CtlAlloc conjunct [cu_proto s1 =
-      PLAlloc (init_alloc_proto s1)]. Mirrors [alloc1_entry_alloc_size]. *)
+      predecessor); since the transition preserves [cu_alloc], [cu_load] and
+      [cu_rhs] from the driven state, [init_alloc_proto (cu_drive sm1) =
+      init_alloc_proto s1] (the sizes come from [Rhs.out], so [cu_rhs]
+      preservation is essential). This is the [well_configured] CtlAlloc
+      conjunct [cu_proto s1 = PLAlloc (init_alloc_proto s1)]. *)
 
 
 
   (** [unit_progress_CtlAlloc]: from a [well_configured] [CtlAlloc] state with
       a reducible pair, the machine completes a reduction within the global
-      cycle bound. Structure: the [alloc1_progress] prefix drives the first
-      allocation to completion (entering [CtlAlloc]), then the
-      [unit_progress_CtlAlloc_suffix] suffix completes the reduction. The carry-through
-      to the [CtlAlloc] entry establishes [well_configured] (10 conjuncts). *)
-  (** [unit_progress_CtlAlloc_tight]: the [unit_progress_CtlAlloc] pipeline with the
-      ** TIGHT bound (the sum of the per-phase part bounds, no unused-phase slack),
-      ** so it can be chained under an earlier phase without double-counting. *)
+      cycle bound. Structure: [alloc_loop_to_reduce] iterates the
+      single-agent alloc lemmas ([alloc_one_progress] / [alloc_last_progress]
+      / [alloc_empty_progress]) over the [alloc_sizes] list from either the
+      first entry ([init_alloc_proto]) or a suffix entry, reaching
+      [CtlReduce]; the [unit_progress_CtlReduce] suffix completes the
+      reduction. *)
+  (** [unit_progress_CtlAlloc_tight]: the [unit_progress_CtlAlloc] pipeline with
+      the **tight** bound ([alloc_loop_bound (cu_alloc s) (alloc_sizes s)] +
+      reducer + processor + 2 * PF bound at the [alloc_chain] endpoint + 8),
+      so it can be chained under an earlier phase without double-counting. *)
 
-  (** [unit_progress_CtlPrepare_tight]: the [unit_progress_CtlPrepare] pipeline with the
-      ** TIGHT bound (CBp + CBA1 + CBA2 + CBr + CBa + 2*X + 14, no unused-phase slack),
-      ** so it can be chained under an earlier phase (CtlGet/CtlIdle) without
-      ** double-counting. *)
-  (** [unit_progress_CtlPrepare]: from a [well_configured] [CtlPrepare] state with
-      a reducible pair, the machine completes a reduction within the global
-      cycle bound. Structure: the [prepare_progress] prefix drives the prepare
-      phase to the [CtlAlloc] entry, then the [unit_progress_CtlAlloc_tight]
-      suffix completes the reduction with the tight bound. The carry-through to
-      the [CtlAlloc] entry establishes [well_configured] (12 conjuncts). *)
-
-  (** [unit_progress_CtlPrepare]: from a [well_configured] [CtlPrepare] state with
-      a reducible pair, the machine completes a reduction within the global
-      cycle bound. Structure: the [prepare_progress] prefix drives the prepare
-      phase to the [CtlAlloc] entry, then the [unit_progress_CtlAlloc_tight]
-      suffix completes the reduction with the tight bound. The carry-through to
-      the [CtlAlloc] entry establishes [well_configured] (12 conjuncts). *)
+  (** [unit_progress_CtlPrepare_tight]: the [unit_progress_CtlPrepare] pipeline
+      with the **tight** bound (loader + [Rhs] [None]-input bound +
+      [alloc_worst_bound] + reducer + processor + 2 * PF bound + 8, no
+      unused-phase slack), so it can be chained under an earlier phase
+      (CtlGet/CtlIdle) without double-counting. Takes the [Hrhs_total] and
+      [Hppair] premises (the [rhs_map] is total and the first loader output is
+      a [PPair]). *)
+  (** [unit_progress_CtlPrepare]: from a [well_configured] [CtlPrepare] state
+      with a reducible pair, the machine completes a reduction within the
+      global cycle bound. Structure: the [prepare_progress] prefix drives the
+      prepare phase to the [CtlAlloc] entry, then the
+      [unit_progress_CtlAlloc_tight] suffix completes the reduction with the
+      tight bound. *)
 
 
 
   (** [get_preserves_parts]: over [n] [step]s that stay in [CtlGet] (the
       [k < n] premise), the get phase preserves [cu_load] / [cu_alloc] /
-      [cu_red] / [cu_proc]. This is what the [unit_progress_CtlGet]
+      [cu_red] / [cu_proc] / [cu_rhs]. This is what the [unit_progress_CtlGet]
       bound argument needs: the loader is unchanged at the [CtlPrepare] entry
       reached from [CtlGet], so [Loader.cycle_bound] matches the
       [global_cycle_bound] term exactly. *)
@@ -512,9 +483,10 @@ Open Scope bool_scope.
       does), so [cu_load] is unchanged at the [CtlPrepare] entry and the
       [Loader.cycle_bound] term matches [global_cycle_bound] exactly. The rest
       of the pipeline is discharged by [unit_progress_CtlPrepare_tight]. The
-      one-cycle slack (the get + prepare-tight constants sum to [18] against the
-      [19] in [global_cycle_bound]) is what lets [unit_progress_CtlIdle] prepend
-      its single [CtlIdle -> CtlGet] step and still land within the bound. *)
+      get + prepare-tight constants sum to [13] against the [20] in
+      [global_cycle_bound], leaving slack of at least one cycle; that slack is
+      what lets [unit_progress_CtlIdle] prepend its single
+      [CtlIdle -> CtlGet] step and still land within the bound. *)
 
   (**************************************************************************)
   (** ** CtlIdle phase: the full pipeline (S5d, 10th per-phase lemma) *)
@@ -589,9 +561,8 @@ Open Scope bool_scope.
       reduction from [CtlGet] has a **populated** loader [out] window. The
       reduction passes through [CtlAlloc] ([reaches_alloc1]); at the
       [CtlPrepare -> CtlAlloc] transition the loader's [out] is populated
-      ([alloc1_entry_alloc_size], since [alloc_size = 1] iff [out = Some _]);
-      and the populated window is sticky through every later step
-      ([loader_out_sticky_iter]). *)
+      ([alloc_entry_outs]); and the populated window is sticky through every
+      later step ([loader_out_sticky_iter]). *)
 
   (**************************************************************************)
   (** ** unit_progress_CtlIdle (10th per-phase lemma) *)
@@ -619,15 +590,19 @@ Open Scope bool_scope.
   Lemma unit_progress (s : Inf.t) :
     Inf.Core.well_configured s ->
     Inf.Core.has_reducible_pair s ->
+    (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
+    (forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s)) <> None ->
+               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s))
+                                 = Some (PPair ctx.A ctx.P pa1 pa2)) ->
     exists n, n <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred.
+    intros Hwc Hred Hrhs_total Hppair.
     destruct (Inf.Ctrl.cu_ctl s) eqn:Hctl.
     - (* CtlIdle *)
-      exact (unit_progress_CtlIdle s Hwc Hctl Hred).
+      exact (unit_progress_CtlIdle s Hwc Hctl Hred Hrhs_total Hppair).
     - (* CtlGet: n + 1 <= gcb implies n <= gcb. *)
-      pose proof (unit_progress_CtlGet s Hwc Hred Hctl) as Hres.
+      pose proof (unit_progress_CtlGet s Hwc Hred Hctl Hrhs_total Hppair) as Hres.
       destruct Hres as [n Hrest].
       destruct Hrest as [Hn Hcomp].
       exists n.
@@ -635,7 +610,7 @@ Open Scope bool_scope.
       + lia.
       + exact Hcomp.
     - (* CtlPrepare *)
-      exact (unit_progress_CtlPrepare s Hwc Hctl).
+      exact (unit_progress_CtlPrepare s Hwc Hctl Hrhs_total Hppair).
     - (* CtlAlloc *)
       exact (unit_progress_CtlAlloc s Hwc Hctl).
     - (* CtlReduce *)

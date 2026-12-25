@@ -12,6 +12,7 @@ Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
 Require Import Reducer.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
@@ -40,11 +41,12 @@ Module MakePrepare
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+    (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
          ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-         proc_cfg Wr Processor agent_size agent_tag).
-   Module A := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
+         proc_cfg Wr Processor Rhs agent_size agent_tag).
+   Module A := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
 
 
    Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
@@ -147,16 +149,13 @@ Module MakePrepare
         pose proof (Inf.step_prepare_eval sm1 Hctl_drive) as Hsae.
         rewrite Hsae. rewrite Hdone_true. cbn.
         reflexivity. }
-      assert (Haload_eq : Inf.Ctrl.alloc_size (Inf.Ctrl.cu_drive sm1) = Inf.Ctrl.alloc_size s1).
-      { unfold Inf.Ctrl.alloc_size.
-        assert (Hload_eq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive sm1) = Inf.Ctrl.cu_load s1).
-        { rewrite Hs1.
-          pose proof (Inf.step_prepare_eval sm1 Hctl_drive) as Hsae.
-          rewrite Hsae. rewrite Hdone_true. cbn.
-          reflexivity. }
-        rewrite Hload_eq.
+      assert (Hrhs_eq : Inf.Ctrl.cu_rhs (Inf.Ctrl.cu_drive sm1) = Inf.Ctrl.cu_rhs s1).
+      { rewrite Hs1.
+        pose proof (Inf.step_prepare_eval sm1 Hctl_drive) as Hsae.
+        rewrite Hsae. rewrite Hdone_true. cbn.
         reflexivity. }
-      rewrite Haload_eq.
+      unfold Inf.Ctrl.alloc_sizes.
+      rewrite Hrhs_eq.
       rewrite Halloc_eq.
       reflexivity. }
     rewrite Hproto_raw.
@@ -167,27 +166,38 @@ Module MakePrepare
   Lemma unit_progress_CtlPrepare_tight (s : Inf.t) :
     Inf.Core.well_configured s ->
     Inf.Ctrl.cu_ctl s = CtlPrepare ->
+    (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
+    (forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s)) <> None ->
+               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s))
+                                 = Some (PPair ctx.A ctx.P pa1 pa2)) ->
     exists n, n <= (Loader.cycle_bound (Inf.Ctrl.cu_load s)
-                   + Inf.Ctrl.PA.Rp.cycle_bound (Inf.Ctrl.PA.Rp.step (Inf.Ctrl.cu_alloc s) None) (Some 1)
-                   + Inf.Ctrl.PA.Rp.cycle_bound (fst (Alloc.alloc (Inf.Ctrl.cu_alloc s) 1)) (Some 1)
+                   + Rhs.cycle_bound (Inf.Ctrl.cu_rhs s) None
+                   + Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
                    + Reducer.cycle_bound (Inf.Ctrl.cu_red s)
                    + Processor.cycle_bound (Inf.Ctrl.cu_proc s)
-                   + 2 * Inf.Ctrl.PF.Rp.cycle_bound
-                       (fst (Alloc.alloc (fst (Alloc.alloc (Inf.Ctrl.cu_alloc s) 1)) 1))
-                       (Some (0, 0))
-                   + 14) /\
+                   + 2 * Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))
+                   + 8) /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hctl.
+    intros Hwc Hctl Hrhs_total Hppair.
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hpa [Hpa2 [Hpf [Hdone [Hpf2 [Hpf2_2 Hproto]]]]]]]]]]].
-    pose proof (Inf.prepare_progress s Hwc_orig Hctl Hproto) as Hp.
+    destruct Hwc as [Hloadout Hrest].
+    destruct Hrest as [Hbusy Hrest].
+    destruct Hrest as [Hproc Hrest].
+    destruct Hrest as [Hchain Hrest].
+    destruct Hrest as [Hrhs_none Hrest].
+    destruct Hrest as [Hpa Hrest].
+    destruct Hrest as [Hpa2 Hrest].
+    destruct Hrest as [Hpf Hrest].
+    destruct Hrest as [Hdone Hrest].
+    destruct Hrest as [Hpf2 Hrest].
+    destruct Hrest as [Hpf2_2 Hproto].
+    pose proof (Inf.prepare_progress s Hwc_orig Hctl Hproto Hrhs_total Hppair) as Hp.
     destruct Hp as [n Hrest_p].
-    destruct Hrest_p as [Hn Hctl1].
-    destruct Hctl1 as [Hctl1a Hstay1].
+    destruct Hrest_p as [Hn [Hctl1a Hstay1]].
     set (s1 := iter Inf.step n s).
     assert (Hctl_s1 : Inf.Ctrl.cu_ctl s1 = CtlAlloc). { exact Hctl1a. }
     assert (Hnnz : n <> 0).
@@ -195,7 +205,8 @@ Module MakePrepare
     assert (Hnpos : n > 0). { lia. }
     assert (Hprep : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlPrepare).
     { pose proof (Hstay1 (n - 1)) as Hs. apply Hs. lia. }
-    pose proof (Inf.alloc1_entry_alloc_size s n Hnpos Hprep Hctl1a) as Halloc_size_s1.
+    pose proof (Inf.alloc_entry_outs s n Hnpos Hprep Hctl1a) as Hentry.
+    destruct Hentry as [l [Hl [info Hinfo]]].
     pose proof (prepare_exit_proto s n Hnpos Hprep Hctl1a) as Hproto_s1.
     pose proof (prepare_red_proc_stor_alloc_invariant_lt s n Hctl Hstay1) as Hrp.
     destruct Hrp as [Halloc_s1 [Hred_s1 [Hproc_s1 Hstor_s1]]].
@@ -214,11 +225,6 @@ Module MakePrepare
         rewrite Hred_s1. exact Hbusy.
       - change (Inf.Ctrl.cu_proc s1) with (Inf.Ctrl.cu_proc (iter Inf.step n s)).
         rewrite Hproc_s1. exact Hproc.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hsz1.
-      - intro Hproto_eq.
-        change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hsz2.
       - change (Inf.Ctrl.cu_red s1) with (Inf.Ctrl.cu_red (iter Inf.step n s)).
         rewrite Hred_s1. exact Hdone.
       - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
@@ -229,8 +235,19 @@ Module MakePrepare
         + change (Inf.Core.Ctrl.cu_proto s1) with (Inf.Ctrl.cu_proto (iter Inf.step n s)).
           change (Inf.Core.Ctrl.init_alloc_proto s1) with (Inf.Ctrl.init_alloc_proto (iter Inf.step n s)).
           exact Hproto_s1.
-        + change (Inf.Core.Ctrl.alloc_size s1) with (Inf.Ctrl.alloc_size (iter Inf.step n s)).
-          exact Halloc_size_s1. }
+        + change (Inf.Core.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
+          rewrite Halloc_s1.
+          change (Inf.Core.Ctrl.alloc_sizes (iter Inf.step n s))
+            with (Inf.Ctrl.alloc_sizes (iter Inf.step n s)).
+          unfold Inf.Ctrl.alloc_sizes.
+          change (Inf.Core.Ctrl.cu_rhs s1) with (Inf.Ctrl.cu_rhs (iter Inf.step n s)).
+          rewrite Hinfo.
+          pose proof (Rhs.out_in_map (Inf.Ctrl.cu_rhs (iter Inf.step n s))) as Hin.
+          rewrite Hinfo in Hin.
+          destruct Hin as [lhs Hlhs].
+          specialize (Hchain lhs).
+          rewrite Hlhs in Hchain.
+          exact Hchain. }
     pose proof (A.unit_progress_CtlAlloc_tight s1 Hwc_s1 Hctl_s1 Hproto_s1) as Hpipe.
     destruct Hpipe as [n2 Hrest_pipe].
     destruct Hrest_pipe as [Hn2 Hcomp].
@@ -239,12 +256,14 @@ Module MakePrepare
     rewrite Halloc_s1 in Hn2.
     rewrite Hred_s1 in Hn2.
     rewrite Hproc_s1 in Hn2.
+    pose proof (Inf.alloc_loop_bound_alloc_sizes_le_worst (iter Inf.step n s)) as Hworst.
+    rewrite Halloc_s1 in Hworst.
+    pose proof (Inf.pf_cycle_bound_alloc_chain_eq (Inf.Ctrl.cu_alloc s)
+                  (Inf.Ctrl.alloc_sizes (iter Inf.step n s))) as Hpfeq.
     exists (n + n2).
     split.
-    - (* n + n2 <= CBp + CBA1 + CBA2 + CBr + CBa + 2*X + 14 (tight) *)
-      lia.
-    - (* Inf.Core.completed_reduction s (iter step (n + n2) s) *)
-      assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
+    - lia.
+    - assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
       {
         rewrite (iter_add _ Inf.step n n2 s).
         change (iter Inf.step n s) with s1.
@@ -266,94 +285,29 @@ Module MakePrepare
   Lemma unit_progress_CtlPrepare (s : Inf.t) :
     Inf.Core.well_configured s ->
     Inf.Ctrl.cu_ctl s = CtlPrepare ->
+    (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
+    (forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s)) <> None ->
+               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s))
+                                 = Some (PPair ctx.A ctx.P pa1 pa2)) ->
     exists n, n <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hctl.
-    assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
-    unfold Inf.Core.well_configured in Hwc.
-    rewrite Hctl in Hwc.
-    cbn in Hwc.
-    destruct Hwc as [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hpa [Hpa2 [Hpf [Hdone [Hpf2 [Hpf2_2 Hproto]]]]]]]]]]].
-    pose proof (Inf.prepare_progress s Hwc_orig Hctl Hproto) as Hp.
-    destruct Hp as [n Hrest_p].
-    destruct Hrest_p as [Hn Hctl1].
-    destruct Hctl1 as [Hctl1a Hstay1].
-    set (s1 := iter Inf.step n s).
-    assert (Hctl_s1 : Inf.Ctrl.cu_ctl s1 = CtlAlloc). { exact Hctl1a. }
-    assert (Hnnz : n <> 0).
-    { intro Hn0. subst n. cbn in Hctl1a. rewrite Hctl in Hctl1a. discriminate Hctl1a. }
-    assert (Hnpos : n > 0). { lia. }
-    assert (Hprep : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlPrepare).
-    { pose proof (Hstay1 (n - 1)) as Hs. apply Hs. lia. }
-    pose proof (Inf.alloc1_entry_alloc_size s n Hnpos Hprep Hctl1a) as Halloc_size_s1.
-    pose proof (prepare_exit_proto s n Hnpos Hprep Hctl1a) as Hproto_s1.
-    pose proof (prepare_red_proc_stor_alloc_invariant_lt s n Hctl Hstay1) as Hrp.
-    destruct Hrp as [Halloc_s1 [Hred_s1 [Hproc_s1 Hstor_s1]]].
-    assert (Hwc_s1 : Inf.Core.well_configured s1).
-    { unfold Inf.Core.well_configured.
-      rewrite Hctl_s1.
-      cbn.
-      repeat split.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpa.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpa2.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpf.
-      - change (Inf.Ctrl.cu_red s1) with (Inf.Ctrl.cu_red (iter Inf.step n s)).
-        rewrite Hred_s1. exact Hbusy.
-      - change (Inf.Ctrl.cu_proc s1) with (Inf.Ctrl.cu_proc (iter Inf.step n s)).
-        rewrite Hproc_s1. exact Hproc.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hsz1.
-      - intro Hproto_eq.
-        change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hsz2.
-      - change (Inf.Ctrl.cu_red s1) with (Inf.Ctrl.cu_red (iter Inf.step n s)).
-        rewrite Hred_s1. exact Hdone.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpf2.
-      - change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
-        rewrite Halloc_s1. exact Hpf2_2.
-      - left. split.
-        + change (Inf.Core.Ctrl.cu_proto s1) with (Inf.Ctrl.cu_proto (iter Inf.step n s)).
-          change (Inf.Core.Ctrl.init_alloc_proto s1) with (Inf.Ctrl.init_alloc_proto (iter Inf.step n s)).
-          exact Hproto_s1.
-        + change (Inf.Core.Ctrl.alloc_size s1) with (Inf.Ctrl.alloc_size (iter Inf.step n s)).
-          exact Halloc_size_s1. }
-    pose proof (A.unit_progress_CtlAlloc_tight s1 Hwc_s1 Hctl_s1 Hproto_s1) as Hpipe.
-    destruct Hpipe as [n2 Hrest_pipe].
-    destruct Hrest_pipe as [Hn2 Hcomp].
-    assert (Hs1_eq : s1 = iter Inf.step n s). { reflexivity. }
-    rewrite Hs1_eq in Hn2.
-    rewrite Halloc_s1 in Hn2.
-    rewrite Hred_s1 in Hn2.
-    rewrite Hproc_s1 in Hn2.
-    exists (n + n2).
-    split.
-    - (* n + n2 <= Inf.Core.global_cycle_bound s *)
-      unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
-      cbn.
+    intros Hwc Hctl Hrhs_total Hppair.
+    destruct (unit_progress_CtlPrepare_tight s Hwc Hctl Hrhs_total Hppair) as [n [Hn Hcomp]].
+    exists n. split.
+    - unfold Inf.Core.global_cycle_bound.
+      change (Inf.Core.alloc_worst_bound (Inf.Core.Ctrl.cu_alloc s))
+        with (Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)).
+      change (Inf.Core.Ctrl.PF.Rp.cycle_bound
+                (Inf.Core.alloc_chain (Inf.Core.Ctrl.cu_alloc s) (Inf.Core.Ctrl.alloc_sizes s)) (Some (0, 0)))
+        with (Inf.Ctrl.PF.Rp.cycle_bound
+                (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0))).
+      change (Inf.Core.Ctrl.cu_red s) with (Inf.Ctrl.cu_red s).
+      change (Inf.Core.Ctrl.cu_proc s) with (Inf.Ctrl.cu_proc s).
+      pose proof (Inf.pf_cycle_bound_alloc_chain_mono (Inf.Ctrl.cu_alloc s)
+                    (Inf.Ctrl.alloc_sizes s)) as Hmono.
       lia.
-    - (* Inf.Core.completed_reduction s (iter step (n + n2) s) *)
-      assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
-      {
-        rewrite (iter_add _ Inf.step n n2 s).
-        change (iter Inf.step n s) with s1.
-        reflexivity. }
-      cr_split.
-      + rewrite Hiter.
-        unfold Inf.Core.completed_reduction in Hcomp.
-        exact (proj1 Hcomp).
-      + intro Heq.
-        rewrite Hiter in Heq.
-        unfold Inf.Core.completed_reduction in Hcomp.
-        assert (Hctl_end : Inf.Ctrl.cu_ctl (iter Inf.step n2 s1) = CtlIdle).
-        { exact (proj1 Hcomp). }
-        rewrite <- Heq in Hctl_end.
-        rewrite Hctl in Hctl_end.
-        discriminate Hctl_end.
+    - exact Hcomp.
   Qed.
 
 End MakePrepare.

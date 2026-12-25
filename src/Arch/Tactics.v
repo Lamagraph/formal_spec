@@ -234,6 +234,17 @@ Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) := wc_clos
 Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4) := wc_close_4 s1 p1 p2 p3 p4.
 Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4) constr(p5) := wc_close_5 s1 p1 p2 p3 p4 p5.
 Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4) constr(p5) constr(p6) := wc_close_6 s1 p1 p2 p3 p4 p5 p6.
+Ltac wc_close_7 s1 p1 p2 p3 p4 p5 p6 p7 :=
+  first [ assumption
+        | rewrite p1; wc_close_6 s1 p2 p3 p4 p5 p6 p7
+        | rewrite p2; wc_close_6 s1 p1 p3 p4 p5 p6 p7
+        | rewrite p3; wc_close_6 s1 p1 p2 p4 p5 p6 p7
+        | rewrite p4; wc_close_6 s1 p1 p2 p3 p5 p6 p7
+        | rewrite p5; wc_close_6 s1 p1 p2 p3 p4 p6 p7
+        | rewrite p6; wc_close_6 s1 p1 p2 p3 p4 p5 p7
+        | rewrite p7; wc_close_6 s1 p1 p2 p3 p4 p5 p6
+        | unfold s1; first [ assumption | rewrite p1; wc_close_6 s1 p2 p3 p4 p5 p6 p7 | rewrite p2; wc_close_6 s1 p1 p3 p4 p5 p6 p7 | rewrite p3; wc_close_6 s1 p1 p2 p4 p5 p6 p7 | rewrite p4; wc_close_6 s1 p1 p2 p3 p5 p6 p7 | rewrite p5; wc_close_6 s1 p1 p2 p3 p4 p6 p7 | rewrite p6; wc_close_6 s1 p1 p2 p3 p4 p5 p7 | rewrite p7; wc_close_6 s1 p1 p2 p3 p4 p5 p6 ] ].
+Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4) constr(p5) constr(p6) constr(p7) := wc_close_7 s1 p1 p2 p3 p4 p5 p6 p7.
 
 (* NOTE: the self-tests live in [TacticsSelfTest.v] (a separate module).
    A [Tactic Notation] whose body invokes an [ltac2:(…)] quotation is not

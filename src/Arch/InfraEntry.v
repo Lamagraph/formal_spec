@@ -7,7 +7,7 @@
  * helpers: the definitional bridges (responder [in_flight] = part
  * [in_flight]), the storage idle-step quiescence, and the per-phase
  * entry-quiescence lemmas ([get_entry_pg_quiescent],
- * [alloc1_entry_alloc_size], [alloc2_entry_pa_quiescent] /
+ * [alloc_entry_outs], [alloc2_entry_pa_quiescent] /
  * [alloc2_entry_pf_quiescent], [reduce_entry_pf_quiescent],
  * [free2_entry_pf_quiescent], [save_entry_ps_quiescent]).
  *
@@ -36,7 +36,7 @@
  * sub-functor's [t]-stated lemma is stated and proved entirely over that
  * sub-functor's projections — a mechanical module-qualifier change (the
  * tactics are unchanged), not a proof-content edit:
- * - [alloc1_entry_alloc_size] is over [IB.*] (it calls [IB.step_prepare_eval],
+ * - [alloc_entry_outs] is over [IB.*] (it calls [IB.step_prepare_eval],
  *   which is stated over [IB.t]);
  * - [alloc2_entry_pa_quiescent] / [alloc2_entry_pf_quiescent] are over
  *   [IB.IA.*] (they call [IB.alloc1_endpoint_alloc_state], which is stated
@@ -61,6 +61,7 @@ Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
 Require Import Reducer.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
@@ -89,11 +90,12 @@ Module MakeInfraEntry
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+     (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
        loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-       agent_size agent_tag).
+       Rhs agent_size agent_tag).
 
 
 
@@ -132,7 +134,7 @@ Module MakeInfraEntry
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag Core.
+     Rhs agent_size agent_tag Core.
 
 
    (**************************************************************************)
@@ -282,23 +284,22 @@ Module MakeInfraEntry
    Qed.
 
    (**************************************************************************)
-   (** ** Alloc1-phase entry: alloc_size (H4) *)
+   (** ** Alloc-phase entry: outputs populated (H4) *)
 
-   (** [alloc1_entry_alloc_size]: at the **CtlAlloc entry** (the step that
-       transitions from [CtlPrepare] to [CtlAlloc]), [alloc_size = 1]. The
-       transition fires exactly when [ctl_prepare_done] is [true] (the loader's
-       [out] window is populated, [Some _]), and the CtlAlloc entry carries the
-       driven loader state; hence [Loader.out (cu_load) = Some _] at the entry,
-       so [alloc_size] (which is [1] iff [Loader.out = Some _]) is [1]. This is
-       the [well_configured] CtlAlloc conjunct [Ctrl.alloc_size s = 1].
-       **Mechanical re-statement** over the [IB] sub-functor's projections
-       (it calls [IB.step_prepare_eval], which is stated over [IB.t]); the
-       proof content is unchanged. *)
-   Lemma alloc1_entry_alloc_size (s : IB.t) (n : nat) :
+   (** [alloc_entry_outs]: at the **CtlAlloc entry** (the step that
+       transitions from [CtlPrepare] to [CtlAlloc]), both the loader's [out]
+       window and the [Rhs] part's [out] are populated. The transition fires
+       exactly when [ctl_prepare_done] is [true] (issue #76, A7b: loader
+       [out = Some _] **and** [Rhs.out = Some _]), and the entry carries the
+       driven loader / [Rhs] states. **Mechanical re-statement** over the
+       [IB] sub-functor's projections (it calls [IB.step_prepare_eval], which
+       is stated over [IB.t]); the proof content is unchanged. *)
+   Lemma alloc_entry_outs (s : IB.t) (n : nat) :
      n > 0 ->
      IB.Ctrl.cu_ctl (iter IB.step (n - 1) s) = CtlPrepare ->
      IB.Ctrl.cu_ctl (iter IB.step n s) = CtlAlloc ->
-     IB.Ctrl.alloc_size (iter IB.step n s) = 1.
+     exists l, Loader.out (IB.Ctrl.cu_load (iter IB.step n s)) = Some l /\
+               exists info, Rhs.out (IB.Ctrl.cu_rhs (iter IB.step n s)) = Some info.
    Proof.
      intros Hnpos Hprep Halloc1.
      assert (HnS : n = S (n - 1)). { lia. }
@@ -313,7 +314,8 @@ Module MakeInfraEntry
      rewrite Hiter in Halloc1.
      rewrite Hiter.
      (* Now: Halloc1 : cu_ctl (IB.step (iter IB.step (n - 1) s)) = CtlAlloc.
-        Goal: alloc_size (IB.step (iter IB.step (n - 1) s)) = 1. *)
+        Goal: Loader.out (cu_load (IB.step (iter IB.step (n - 1) s))) = Some _
+        and Rhs.out (cu_rhs (IB.step (iter IB.step (n - 1) s))) = Some _. *)
      (* The driven state stays in CtlPrepare (the CtlPrepare drive keeps the
         phase; the catch-all also keeps it). *)
      assert (Hdrive_prep : IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive (iter IB.step (n - 1) s)) = CtlPrepare).
@@ -335,18 +337,19 @@ Module MakeInfraEntry
                  then mkCuState CtlAlloc ... (cu_load (cu_drive (iter IB.step (n - 1) s))) ...
                  else cu_drive (iter IB.step (n - 1) s). *)
      destruct (IB.Ctrl.ctl_prepare_done (IB.Ctrl.cu_drive (iter IB.step (n - 1) s))) eqn:Hdone.
-     - (* then branch: the entry carries cu_load (cu_drive (iter IB.step (n - 1) s)), and
-          ctl_prepare_done = true means Loader.out (cu_load (cu_drive (iter IB.step (n - 1) s)))
-          = Some _. *)
+     - (* then branch: the entry carries cu_load / cu_rhs of the driven state,
+          and ctl_prepare_done = true means both outputs are Some _. *)
        rewrite Hstep.
-       cbn.
-       unfold IB.Ctrl.alloc_size.
        cbn.
        unfold IB.Ctrl.ctl_prepare_done in Hdone.
        cbn in Hdone.
-       destruct (Loader.out (IB.Ctrl.cu_load (IB.Ctrl.cu_drive (iter IB.step (n - 1) s)))) eqn:Hout.
-       + cbn. reflexivity.
-       + cbn in Hdone. discriminate Hdone.
+       destruct (Loader.out (IB.Ctrl.cu_load (IB.Ctrl.cu_drive (iter IB.step (n - 1) s)))) as [l0 | ] eqn:Hout.
+       + destruct (Rhs.out (IB.Ctrl.cu_rhs (IB.Ctrl.cu_drive (iter IB.step (n - 1) s)))) as [info0 | ] eqn:Houtr.
+         * exists l0. split.
+           -- reflexivity.
+           -- exists info0. reflexivity.
+         * discriminate Hdone.
+       + discriminate Hdone.
      - (* else branch: IB.step (iter IB.step (n - 1) s) = cu_drive (iter IB.step (n - 1) s), so cu_ctl (IB.step (iter IB.step (n - 1) s))
           = CtlPrepare, contradicting Halloc1. *)
        exfalso.
@@ -370,37 +373,39 @@ Module MakeInfraEntry
        **Mechanical re-statement** over the [IB.IA] sub-functor's
        projections (it calls [IB.alloc1_endpoint_alloc_state], which is
        stated over [IB.IA.t]); the proof content is unchanged. *)
-   Lemma alloc2_entry_pa_quiescent (s : IB.IA.t) (n : nat) (ast0' : IB.IA.Ctrl.PA.state) :
+   Lemma alloc2_entry_pa_quiescent (s : IB.IA.t) (n : nat) (ast0' : IB.IA.Ctrl.PA.state)
+       (a : nat) (rest : list nat) :
      IB.IA.well_configured s ->
      IB.IA.Ctrl.cu_ctl s = CtlAlloc ->
      IB.IA.Ctrl.cu_proto s = IB.IA.Ctrl.PLAlloc (IB.IA.Ctrl.init_alloc_proto s) ->
-     IB.IA.Ctrl.alloc_size s = 1 ->
+     IB.IA.Ctrl.alloc_sizes s = a :: rest ->
+     snd (Alloc.alloc (IB.IA.Ctrl.cu_alloc s) a) <> Allocator.AOom ->
      (forall k, k <= n -> IB.IA.Ctrl.cu_ctl (iter IB.IA.step k s) = CtlAlloc \/
                          IB.IA.Ctrl.cu_ctl (iter IB.IA.step k s) = CtlAlloc) ->
      (forall k, k < n -> IB.IA.Ctrl.cu_ctl (iter IB.IA.step k s) = CtlAlloc) ->
      IB.IA.Ctrl.cu_ctl (iter IB.IA.step n s) = CtlAlloc ->
      IB.IA.Ctrl.cu_proto (iter IB.IA.step n s) = IB.IA.Ctrl.PLAlloc ast0' ->
-     IB.IA.pa_aux ast0' = Allocating (1, 1 :: nil) ->
+     IB.IA.pa_aux ast0' = Allocating (1, rest) ->
      fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
         IB.IA.pa_aux (fst (IB.IA.alloc_traj (IB.IA.Ctrl.init_alloc_proto s) (IB.IA.Ctrl.cu_alloc s) k))
-        = Allocating (0, 1 :: 1 :: nil)) ->
+        = Allocating (0, a :: rest)) ->
      IB.IA.Ctrl.PA.Rp.in_flight (IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s)) = false.
    Proof.
-     intros Hwc Hctl Hproto Hsz1 Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre.
+     intros Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre.
      set (A0 := IB.IA.Ctrl.cu_alloc s).
-     set (A1 := fst (Alloc.alloc A0 1)).
+     set (A1 := fst (Alloc.alloc A0 a)).
      (* The crux pins the CtlAlloc entry allocator to A1. *)
      assert (Halloc_eq : IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s) = A1).
      {
-       pose proof (IB.alloc1_endpoint_alloc_state s n ast0'
-                  Hwc Hctl Hproto Hsz1 Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre) as Hcrux.
+       pose proof (IB.alloc1_endpoint_alloc_state s n ast0' a rest
+                  Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre) as Hcrux.
        exact Hcrux.
      }
      rewrite Halloc_eq.
      (* Normalize to the allocator-level statement. *)
-     change (Alloc.in_flight_alloc (fst (Alloc.alloc (IB.IA.Ctrl.cu_alloc s) 1)) = false).
-     exact (proj1 (Alloc.alloc_result_quiescent (IB.IA.Ctrl.cu_alloc s) 1)).
+     change (Alloc.in_flight_alloc (fst (Alloc.alloc (IB.IA.Ctrl.cu_alloc s) a)) = false).
+     exact (proj1 (Alloc.alloc_result_quiescent (IB.IA.Ctrl.cu_alloc s) a)).
    Qed.
 
    (** [alloc2_entry_pf_quiescent]: at the **CtlAlloc entry**, the free-port
@@ -409,37 +414,39 @@ Module MakeInfraEntry
        **Mechanical re-statement** over the [IB.IA] sub-functor's
        projections (see [alloc2_entry_pa_quiescent]); the proof content
        is unchanged. *)
-   Lemma alloc2_entry_pf_quiescent (s : IB.IA.t) (n : nat) (ast0' : IB.IA.Ctrl.PA.state) :
+   Lemma alloc2_entry_pf_quiescent (s : IB.IA.t) (n : nat) (ast0' : IB.IA.Ctrl.PA.state)
+       (a : nat) (rest : list nat) :
      IB.IA.well_configured s ->
      IB.IA.Ctrl.cu_ctl s = CtlAlloc ->
      IB.IA.Ctrl.cu_proto s = IB.IA.Ctrl.PLAlloc (IB.IA.Ctrl.init_alloc_proto s) ->
-     IB.IA.Ctrl.alloc_size s = 1 ->
+     IB.IA.Ctrl.alloc_sizes s = a :: rest ->
+     snd (Alloc.alloc (IB.IA.Ctrl.cu_alloc s) a) <> Allocator.AOom ->
      (forall k, k <= n -> IB.IA.Ctrl.cu_ctl (iter IB.IA.step k s) = CtlAlloc \/
                          IB.IA.Ctrl.cu_ctl (iter IB.IA.step k s) = CtlAlloc) ->
      (forall k, k < n -> IB.IA.Ctrl.cu_ctl (iter IB.IA.step k s) = CtlAlloc) ->
      IB.IA.Ctrl.cu_ctl (iter IB.IA.step n s) = CtlAlloc ->
      IB.IA.Ctrl.cu_proto (iter IB.IA.step n s) = IB.IA.Ctrl.PLAlloc ast0' ->
-     IB.IA.pa_aux ast0' = Allocating (1, 1 :: nil) ->
+     IB.IA.pa_aux ast0' = Allocating (1, rest) ->
      fst (fst ast0') = CheckReady ->
      (forall k, k < n ->
         IB.IA.pa_aux (fst (IB.IA.alloc_traj (IB.IA.Ctrl.init_alloc_proto s) (IB.IA.Ctrl.cu_alloc s) k))
-        = Allocating (0, 1 :: 1 :: nil)) ->
+        = Allocating (0, a :: rest)) ->
      IB.IA.Ctrl.PF.Rp.in_flight (IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s)) = false.
    Proof.
-     intros Hwc Hctl Hproto Hsz1 Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre.
+     intros Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre.
      set (A0 := IB.IA.Ctrl.cu_alloc s).
-     set (A1 := fst (Alloc.alloc A0 1)).
+     set (A1 := fst (Alloc.alloc A0 a)).
      (* The crux pins the CtlAlloc entry allocator to A1. *)
      assert (Halloc_eq : IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s) = A1).
      {
-       pose proof (IB.alloc1_endpoint_alloc_state s n ast0'
-                  Hwc Hctl Hproto Hsz1 Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre) as Hcrux.
+       pose proof (IB.alloc1_endpoint_alloc_state s n ast0' a rest
+                  Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre) as Hcrux.
        exact Hcrux.
      }
      rewrite Halloc_eq.
      (* Normalize to the allocator-level statement. *)
-     change (Alloc.in_flight_free (fst (Alloc.alloc (IB.IA.Ctrl.cu_alloc s) 1)) = false).
-     exact (proj2 (Alloc.alloc_result_quiescent (IB.IA.Ctrl.cu_alloc s) 1)).
+     change (Alloc.in_flight_free (fst (Alloc.alloc (IB.IA.Ctrl.cu_alloc s) a)) = false).
+     exact (proj2 (Alloc.alloc_result_quiescent (IB.IA.Ctrl.cu_alloc s) a)).
    Qed.
 
    (**************************************************************************)

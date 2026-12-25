@@ -58,6 +58,7 @@ Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
 Require Import Reducer.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
@@ -86,11 +87,12 @@ Module MakeInfraStepPres
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+     (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
        loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-       agent_size agent_tag).
+       Rhs agent_size agent_tag).
 
 
 
@@ -128,7 +130,7 @@ Module MakeInfraStepPres
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag Core.
+     Rhs agent_size agent_tag Core.
 
    (** [IG] is the GET sub-functor ([MakeInfraGet]) instantiated over the
        *same* parameters, re-establishing the C2 step-evaluation lemma
@@ -138,7 +140,7 @@ Module MakeInfraStepPres
    Module IG := MakeInfraGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-     agent_size agent_tag Core.
+     Rhs agent_size agent_tag Core.
 
 
   (**************************************************************************)
@@ -394,6 +396,36 @@ Module MakeInfraStepPres
         - rewrite <- Hstor_drive. reflexivity.
   Qed.
 
+  (** [step_preserves_rhs_in_alloc]: one [CtlAlloc] step leaves [cu_rhs]
+      unchanged (the drive arm carries it through; issue #76, A7b). *)
+  Lemma step_preserves_rhs_in_alloc (s : t) :
+    Ctrl.cu_ctl s = CtlAlloc ->
+    Ctrl.cu_rhs (step s) = Ctrl.cu_rhs s.
+  Proof.
+    intro Hctl.
+    unfold step, Core.step. unfold Ctrl.cu_step.
+    assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlAlloc).
+    { rewrite <- Hctl. exact (cu_drive_preserves_ctl s). }
+    assert (Hrhs_drive : Ctrl.cu_rhs (Ctrl.cu_drive s) = Ctrl.cu_rhs s).
+    { unfold Ctrl.cu_drive.
+      destruct (Ctrl.cu_proto s) eqn:Hpr.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn.
+        set (Hpair := Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)).
+        change (Ctrl.PA.pstep s0 (Ctrl.cu_alloc s)) with Hpair.
+        destruct Hpair as [ast2 resp2].
+        cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity.
+      - cbn. rewrite Hctl. cbn. reflexivity. }
+    simpl.
+    rewrite Hctl_drive.
+    cbn.
+    destruct (Ctrl.ctl_alloc_done (Ctrl.cu_drive s)) eqn:Hd.
+    * cbn. rewrite <- Hrhs_drive. reflexivity.
+    * cbn. rewrite <- Hrhs_drive. reflexivity.
+  Qed.
+
 
   (** [cu_drive_preserves_ctl_IB]: **mechanical re-proof** of the local
       [cu_drive_preserves_ctl] over the [IB] sub-functor's projections (the
@@ -565,6 +597,39 @@ Module MakeInfraStepPres
           - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
           - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
         exact Hpc.
+  Qed.
+
+  (** [step_preserves_rhs_in_get]: one [CtlGet] step leaves [cu_rhs]
+      unchanged (the get drive arm carries it through; issue #76, A7b). *)
+  Lemma step_preserves_rhs_in_get (s : IG.t) :
+    IG.Ctrl.cu_ctl s = CtlGet ->
+    IG.Ctrl.cu_rhs (IG.step s) = IG.Ctrl.cu_rhs s.
+  Proof.
+    intro Hctl.
+    assert (Hctl_drive : IG.Ctrl.cu_ctl (IG.Ctrl.cu_drive s) = CtlGet).
+    { rewrite (cu_drive_preserves_ctl_IG s). exact Hctl. }
+    pose proof (IG.step_get_eval s Hctl_drive) as Hsge.
+    rewrite Hsge.
+    destruct (IG.Ctrl.ctl_get_done (IG.Ctrl.cu_drive s)) eqn:Hdone.
+    - repeat (rewrite let_pair_eq).
+      cbn.
+      assert (Hrs : IG.Ctrl.cu_rhs (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_rhs s).
+      { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
+        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
+      exact Hrs.
+    - cbn.
+      assert (Hrs : IG.Ctrl.cu_rhs (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_rhs s).
+      { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
+        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
+      exact Hrs.
   Qed.
 
 End MakeInfraStepPres.

@@ -528,4 +528,13 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   Parameter out_sticky : forall (s : state),
     out s <> None -> out (step s) <> None.
 
+  (** **out_stable.** The [out] window is **value-stable** once handled: a
+      produced response is the same response in all subsequent states.
+      Stronger than [out_sticky] ([<> None]); required by the A7b wiring
+      (issue #76), which feeds the [RhsShape] part the LHS label pair read
+      from [out] on every [CtlPrepare] cycle — the input must not change
+      while [Rhs] runs its progress iteration. *)
+  Parameter out_stable : forall (s : state),
+    out s <> None -> out (step s) = out s.
+
 End LoaderSig.

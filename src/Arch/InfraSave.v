@@ -53,6 +53,7 @@ Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
 Require Import Reducer.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
@@ -80,11 +81,12 @@ Open Scope bool_scope.
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+     (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
        loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-       agent_size agent_tag).
+       Rhs agent_size agent_tag).
 
    (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
@@ -129,7 +131,7 @@ Open Scope bool_scope.
         then Ctrl.mkCuState CtlReduce Ctrl.PLNone
              (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
              (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-             (Ctrl.cu_proc (Ctrl.cu_drive st))
+             (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
         else Ctrl.cu_drive st.
     Proof.
       intro Hph.
@@ -148,7 +150,7 @@ Open Scope bool_scope.
        then Ctrl.mkCuState CtlFree2 (Ctrl.cu_proto (Ctrl.cu_drive st))
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
@@ -168,7 +170,7 @@ Open Scope bool_scope.
             (Ctrl.PLSave (Ctrl.init_save_proto (Ctrl.cu_drive st)))
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
@@ -186,7 +188,7 @@ Open Scope bool_scope.
        Ctrl.mkCuState CtlIdle Ctrl.PLNone
          (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
          (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-         (Ctrl.cu_proc (Ctrl.cu_drive st)).
+         (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)).
    Proof.
      intro Hph.
      change (step st) with (Core.step st).
@@ -206,21 +208,21 @@ Open Scope bool_scope.
        response is not observable at the quiescent entry [A0]), the window is
        still open there (it clears one step *after* the response is produced,
        by the 3rd conjunct). *)
-   Lemma in_flight_open_until_handling (A0 : Alloc.t) (m : nat) :
+   Lemma in_flight_open_until_handling (A0 : Alloc.t) (m : nat) (a : nat) :
      Alloc.in_flight_alloc A0 = false ->
      2 <= m ->
-     Alloc.alloc_out (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) (m - 1) A0) (Some 1) None <> None ->
-     (forall j, j < m - 1 -> Alloc.alloc_out (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) j A0) (Some 1) None = None) ->
-     Alloc.in_flight_alloc (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) (m - 1) A0) = true.
+     Alloc.alloc_out (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) (m - 1) A0) (Some a) None <> None ->
+     (forall j, j < m - 1 -> Alloc.alloc_out (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) j A0) (Some a) None = None) ->
+     Alloc.in_flight_alloc (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) (m - 1) A0) = true.
    Proof.
-     set (f := fun s' : Alloc.t => Alloc.step s' (Some 1) None).
-     change (iter (fun s' : Alloc.t => Alloc.step s' (Some 1) None) (m - 1) A0) with (iter f (m - 1) A0) in *.
+     set (f := fun s' : Alloc.t => Alloc.step s' (Some a) None).
+     change (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) (m - 1) A0) with (iter f (m - 1) A0) in *.
      intros Hq Hmpos Hobs Hnotobs.
      (* The window is open at every cycle [1..r] whenever the response is not
         observable at any cycle [< r] (it opens at cycle 1 and is held open by
         G5 until the response appears; at [r] itself it is still open). *)
      assert (Hopen : forall r,
-              (forall j, j < r -> Alloc.alloc_out (iter f j A0) (Some 1) None = None) ->
+              (forall j, j < r -> Alloc.alloc_out (iter f j A0) (Some a) None = None) ->
               forall j, 1 <= j -> j <= r -> Alloc.in_flight_alloc (iter f j A0) = true).
      { intros r Hnot j Hj1 Hjr.
        (* Local iter laws (the global ones are defined later in the file). *)
@@ -230,14 +232,14 @@ Open Scope bool_scope.
        - (* j = S j'. *)
          destruct j' as [| j''].
          + (* j = 1: the window opens on the first Some-1 step (2nd conjunct). *)
-           refine (proj1 (proj2 (Alloc.in_flight_alloc_consistent) A0 (Some 1) None) Hq _).
+           refine (proj1 (proj2 (Alloc.in_flight_alloc_consistent) A0 (Some a) None) Hq _).
            cbn. intros. discriminate.
          + (* j = S (S j''): held open by G5 (in-flight + response not yet
               observable at the predecessor). Bridge the nested iter to the
               single-step form G5 expects. *)
            rewrite (iter_S _ f (S j'') A0).
            rewrite (iter_comm _ f (S j'') A0).
-           apply (Alloc.in_flight_alloc_held (iter f (S j'') A0) 1).
+           apply (Alloc.in_flight_alloc_held (iter f (S j'') A0) a).
            apply IHj. lia. lia.
            apply Hnot. lia. }
      (* m >= 2, so m - 1 >= 1. Apply Hopen at r = m - 1, j = m - 1 (the first

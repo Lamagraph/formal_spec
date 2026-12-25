@@ -33,6 +33,7 @@ Require Import LamaGraph.Arch.ActivePairsStorage.
 Require Import LamaGraph.Arch.ActivePairsLoader.
 Require Import LamaGraph.Arch.Reducer.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.RhsShape.
 Require Import LamaGraph.Arch.ReductionResultProcessor.
 Require Import LamaGraph.Arch.Mem.
 Require Import LamaGraph.Arch.Protocol.
@@ -3270,6 +3271,7 @@ Module MakeController (clk : ClockCfg)
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+    (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
 
   (**************************************************************************)
@@ -3325,7 +3327,8 @@ Module MakeController (clk : ClockCfg)
     cu_stor  : Stor.t;
     cu_load  : Loader.state;
     cu_red   : Reducer.state;
-    cu_proc  : Processor.state
+    cu_proc  : Processor.state;
+    cu_rhs   : Rhs.state
   }.
 
   (** [cu_init] is the **initial composite state**: the controller in
@@ -3348,7 +3351,8 @@ Module MakeController (clk : ClockCfg)
       Stor.init
       (Loader.init (0, 0) rs0)
       (Reducer.init pa1 pa2 0)
-      (Processor.init (mkApplyDesc nil nil) wr0 Stor.init).
+      (Processor.init (mkApplyDesc nil nil) wr0 Stor.init)
+      Rhs.init.
 
   (** [proto_consistent st] is the **consistency invariant** tying the
       controller phase [cu_ctl st] to the protocol-local state [cu_proto st]:
@@ -3440,12 +3444,16 @@ Module MakeController (clk : ClockCfg)
     end.
 
   (** [ctl_prepare_done st] is [true] when the loader's [out] window is
-      populated (the pair is prepared — the [CtlPrepare → CtlAlloc] transition
-      condition). *)
+      populated **and** the [Rhs] part has emitted the RHS sizes (the
+      [CtlPrepare → CtlAlloc] transition condition, issue #76, A7b). *)
   Definition ctl_prepare_done (st : cu_state) : bool :=
     match Loader.out (cu_load st) with
     | None => false
-    | Some _ => true
+    | Some _ =>
+      match Rhs.out (cu_rhs st) with
+      | None => false
+      | Some _ => true
+      end
     end.
 
   (** [ctl_alloc_done st] is [true] when the [alloc] protocol has allocated
@@ -3517,17 +3525,26 @@ Module MakeController (clk : ClockCfg)
       (the frozen copies in the joint state) are the live part states at
       transaction start ([cu_stor] / [cu_alloc]). *)
 
-  (** [alloc_size st] is the requested size [n] for the alloc protocol,
-      derived from the loader's [out] window (the previous phase's result,
-      [CtlPrepare]) and the **agent-size oracle** (issue #70): if the loader
-      has produced a handled response ([Some _], either [PPair] or [PFail]),
-      the size is the oracle's size of the agent to allocate
-      ([AgentSizeOne.size tt] — [1] for the size-1 oracle the controller
-      instantiates in phase 2 PART 1); otherwise, the size is [0]. *)
-  Definition alloc_size (st : cu_state) : nat :=
+  (** [rhs_input st] is the [Rhs] part's input this cycle: the LHS label
+      pair [(pa_label pa1, pa_label pa2)] when the loader has handled the
+      pair successfully ([PPair]), else [None] (no input — the loader has
+      not handled the pair yet, or handled it as a failure). Defined here
+      (issue #76, A7b); consumed by [cu_drive]'s [CtlPrepare] arm. *)
+  Definition rhs_input (st : cu_state) : option (ctx.A * ctx.A) :=
     match Loader.out (cu_load st) with
-    | Some _ => AgentSizeOne.size tt
-    | None => 0
+    | Some (PPair _ _ pa1 pa2) => Some (pa_label pa1, pa_label pa2)
+    | _ => None
+    end.
+
+  (** [alloc_sizes st] is the per-agent size list for the alloc protocol,
+      derived from the [Rhs] part's [out] window (the previous phase's
+      result, [CtlPrepare]): the [rsi_per_agent] list of the emitted
+      [RhsSizesInfo], or [nil] when [Rhs] has not emitted yet. [init_alloc_proto]
+      reads this list (one size per RHS agent, issue #76, A7b). *)
+  Definition alloc_sizes (st : cu_state) : list nat :=
+    match Rhs.out (cu_rhs st) with
+    | Some info => rsi_per_agent info
+    | None => nil
     end.
 
   (** [free_target st] is the [(base, size)] for the free protocol, derived
@@ -3580,13 +3597,11 @@ Module MakeController (clk : ClockCfg)
 
   (** [init_alloc_proto st] is the initial joint state of the alloc protocol
       (entered from [CtlPrepare]): phase [CheckReady], aux state
-      [Allocating (0, [alloc_size st, alloc_size st])] (issue #76: the
-      per-agent size list is a **two-element** placeholder for now — two RHS
-      agents, each of size [alloc_size st]; A7 replaces it with the rule's
-      RHS-derived size list, one size per RHS agent), snapshot = the
+      [Allocating (0, alloc_sizes st)] (issue #76, A7b: one size per RHS
+      agent, from the [Rhs] part's [out] window), snapshot = the
       allocator state. *)
   Definition init_alloc_proto (st : cu_state) : PA.state :=
-    (CheckReady, Allocating (0, alloc_size st :: alloc_size st :: nil), cu_alloc st).
+    (CheckReady, Allocating (0, alloc_sizes st), cu_alloc st).
 
   (** [init_free_proto st] is the initial joint state of the free protocol
       (entered from [CtlApply]): phase [CheckReady], aux state
@@ -3623,36 +3638,37 @@ Module MakeController (clk : ClockCfg)
         let (gst', resp_in) := PG.pstep gst (cu_stor st) in
         let stor' := Stor.step (cu_stor st) resp_in None in
         mkCuState CtlGet (PLGet gst') (cu_alloc st) stor'
-          (cu_load st) (cu_red st) (cu_proc st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st)
     | CtlPrepare, PLNone =>
         mkCuState CtlPrepare PLNone (cu_alloc st) (cu_stor st)
           (Loader.step (cu_load st)) (cu_red st) (cu_proc st)
+          (Rhs.step (cu_rhs st) (rhs_input st))
     | CtlAlloc, (PLAlloc ast) =>
         let (ast', resp_in) := PA.pstep ast (cu_alloc st) in
         let alloc' := Alloc.step (cu_alloc st) resp_in None in
         mkCuState CtlAlloc (PLAlloc ast') alloc' (cu_stor st)
-          (cu_load st) (cu_red st) (cu_proc st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st)
     | CtlReduce, PLNone =>
         mkCuState CtlReduce PLNone (cu_alloc st) (cu_stor st) (cu_load st)
-          (Reducer.step (cu_red st)) (cu_proc st)
+          (Reducer.step (cu_red st)) (cu_proc st) (cu_rhs st)
     | CtlApply, PLNone =>
         mkCuState CtlApply PLNone (cu_alloc st) (cu_stor st) (cu_load st)
-          (cu_red st) (Processor.step (cu_proc st))
+          (cu_red st) (Processor.step (cu_proc st)) (cu_rhs st)
     | CtlFree1, (PLFree frst) =>
         let (frst', resp_in) := PF.pstep frst (cu_alloc st) in
         let alloc' := Alloc.step (cu_alloc st) None resp_in in
         mkCuState CtlFree1 (PLFree frst') alloc' (cu_stor st)
-          (cu_load st) (cu_red st) (cu_proc st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st)
     | CtlFree2, (PLFree frst) =>
         let (frst', resp_in) := PF.pstep frst (cu_alloc st) in
         let alloc' := Alloc.step (cu_alloc st) None resp_in in
         mkCuState CtlFree2 (PLFree frst') alloc' (cu_stor st)
-          (cu_load st) (cu_red st) (cu_proc st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st)
     | CtlSave, (PLSave sst) =>
         let (sst', resp_in) := PS.pstep sst (cu_stor st) in
         let stor' := Stor.step (cu_stor st) None resp_in in
         mkCuState CtlSave (PLSave sst') (cu_alloc st) stor'
-          (cu_load st) (cu_red st) (cu_proc st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st)
     | _, _ => st
     end.
 
@@ -3681,54 +3697,54 @@ Module MakeController (clk : ClockCfg)
         if ctl_has_reducible_pair st'
         then mkCuState CtlGet (PLGet (init_get_proto st'))
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st')
+               (cu_proc st') (cu_rhs st')
         else st'
     | CtlGet =>
         if ctl_get_done st'
         then mkCuState CtlPrepare PLNone
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st')
+               (cu_proc st') (cu_rhs st')
         else st'
     | CtlPrepare =>
         if ctl_prepare_done st'
         then mkCuState CtlAlloc (PLAlloc (init_alloc_proto st'))
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st')
+               (cu_proc st') (cu_rhs st')
         else st'
     | CtlAlloc =>
         if ctl_alloc_done st'
         then mkCuState CtlReduce PLNone
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st')
+               (cu_proc st') (cu_rhs st')
         else st'
     | CtlReduce =>
         if ctl_reduce_done st'
         then mkCuState CtlApply PLNone
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st')
+               (cu_proc st') (cu_rhs st')
         else st'
     | CtlApply =>
         if ctl_apply_done st'
         then mkCuState CtlFree1 (PLFree (init_free_proto st'))
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st')
+               (cu_proc st') (cu_rhs st')
         else st'
     | CtlFree1 =>
         if ctl_free1_done st'
         then mkCuState CtlFree2 (cu_proto st')
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st')
+               (cu_proc st') (cu_rhs st')
         else st'
     | CtlFree2 =>
         if ctl_free2_done st'
         then mkCuState CtlSave (PLSave (init_save_proto st'))
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st')
+               (cu_proc st') (cu_rhs st')
         else st'
     | CtlSave =>
         mkCuState CtlIdle PLNone
           (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-          (cu_proc st')
+          (cu_proc st') (cu_rhs st')
     end.
 
   (**************************************************************************)

@@ -12,6 +12,7 @@ Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
 Require Import Reducer.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
@@ -41,11 +42,12 @@ Module MakeReduce
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+    (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
          ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-         proc_cfg Wr Processor agent_size agent_tag).
-   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor agent_size agent_tag Inf.
+         proc_cfg Wr Processor Rhs agent_size agent_tag).
+   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
 
 
    Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
@@ -248,7 +250,7 @@ Module MakeReduce
              (Inf.Ctrl.cu_stor (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
              (Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
              (Inf.Ctrl.cu_red (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
-             (Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
+             (Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive (iter Inf.step n' s))) (Inf.Ctrl.cu_rhs (Inf.Ctrl.cu_drive (iter Inf.step n' s)))
         else Inf.Ctrl.cu_drive (iter Inf.step n' s)).
       { exact (Inf.step_reduce_eval (iter Inf.step n' s) Hctl_drive). }
       rewrite Hstep_eq.
@@ -708,15 +710,12 @@ Module MakeReduce
       unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
       cbn.
       set (A0 := Inf.Ctrl.cu_alloc s).
-      set (A1 := fst (Alloc.alloc A0 1)).
-      set (A2 := fst (Alloc.alloc A1 1)).
       set (CBg := Inf.Ctrl.PG.Rp.cycle_bound (Inf.Ctrl.PG.Rp.step (Inf.Ctrl.cu_stor s) None) (Some tt)).
       set (CBp := Loader.cycle_bound (Inf.Ctrl.cu_load s)).
-      set (CBA1 := Inf.Ctrl.PA.Rp.cycle_bound (Inf.Ctrl.PA.Rp.step A0 None) (Some 1)).
-      set (CBA2 := Inf.Ctrl.PA.Rp.cycle_bound A1 (Some 1)).
       set (CBr := Reducer.cycle_bound (Inf.Ctrl.cu_red s)).
       set (CBa := Processor.cycle_bound (Inf.Ctrl.cu_proc s)).
-      set (X := Inf.Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
+      set (AC := Inf.Core.alloc_chain A0 (Inf.Core.Ctrl.alloc_sizes s)).
+      set (X := Inf.Core.Ctrl.PF.Rp.cycle_bound AC (Some (0, 0))).
       (* T0: free1 bound (at CtlFree1 entry) chains to X. *)
       set (T0 := Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc s2) None) (Some (0, 0))).
       assert (Hstep_mono0 :
@@ -727,23 +726,12 @@ Module MakeReduce
       assert (Halloc_s2_A0 : Inf.Ctrl.cu_alloc s2 = A0).
       { rewrite Halloc_unchanged. rewrite Halloc_s1_eq. reflexivity. }
       rewrite Halloc_s2_A0 in Hstep_mono0.
-      (* cycle_bound A0 <= cycle_bound A1 <= cycle_bound A2 = X. *)
-      assert (Halloc_mono0a :
-        Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))
-        <= Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
-      { exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)). }
-      assert (Halloc_mono0b :
-        Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))
-        <= Inf.Ctrl.PF.Rp.cycle_bound A2 (Some (0, 0))).
-      { exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
       assert (HT0 : T0 <= X).
       { unfold T0.
         rewrite Halloc_s2_A0.
         apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
-        exact Hstep_mono0.
-        apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
-        exact Halloc_mono0a.
-        exact Halloc_mono0b. }
+        - exact Hstep_mono0.
+        - exact (Inf.pf_cycle_bound_alloc_chain_mono A0 (Inf.Core.Ctrl.alloc_sizes s)). }
       (* T1: free2 bound (at CtlFree2 entry) chains to X. *)
       set (T1 := Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc s3) None) (Some (0, 0))).
       assert (Hstep_mono1 :
@@ -764,9 +752,7 @@ Module MakeReduce
           apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s2) (Some (0, 0))).
           + exact Hcb_dec.
           + rewrite Halloc_s2_A0.
-            apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound A1 (Some (0, 0))).
-            * exact (Alloc.cycle_bound_alloc_free_mono A0 1 (0, 0)).
-            * exact (Alloc.cycle_bound_alloc_free_mono A1 1 (0, 0)). }
+            exact (Inf.pf_cycle_bound_alloc_chain_mono A0 (Inf.Core.Ctrl.alloc_sizes s)). }
       (* Bridge Hn2 to CBa: cu_proc s1 = cu_proc s (processor undriven in CtlReduce). *)
       change (n2 <= Processor.cycle_bound (Inf.Ctrl.cu_proc (iter Inf.step n1 s))) in Hn2.
       rewrite Hproc_s1 in Hn2.
