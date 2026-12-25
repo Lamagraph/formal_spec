@@ -892,17 +892,6 @@ Proof.
       * simpl. apply Nat.le_max_r.
 Qed.
 
-(** [max_agent_id A N + 1] is not an agent id of [N]. *)
-Lemma max_agent_id_notin (A : Type) (N : Net A) :
-  ~ has_agent A N (max_agent_id A N + 1).
-Proof.
-  intros H.
-  apply (proj1 (has_agent_In A N (max_agent_id A N + 1))) in H.
-  specialize (list_max_upper_bound (map fst (nt_agents N)) (max_agent_id A N + 1) H) as Hle.
-  unfold max_agent_id in Hle.
-  exfalso. lia.
-Qed.
-
 (** Every agent id of [N] is [<= max_agent_id A N]: agent ids are elements of
     the agent-id list, and [list_max] bounds every element of its list. This is
     the bound that freshening ([fresh_id] in [Rewrite]) and the
@@ -997,16 +986,6 @@ Proof.
   apply (Permutation_NoDup (PortRefSort.Permuted_sort _)).
   apply fpo_flat_NoDup.
   exact (wf_ids H).
-Qed.
-
-(** [interface] is sorted by (agent id, port number) — for any net, no
-    well-formedness needed. *)
-Lemma interface_sorted (A : Type) (Ar : A -> nat) (N : Net A) :
-  Sorted.Sorted port_ref_le (interface A Ar N).
-Proof.
-  unfold interface.
-  apply (Sorted_rel_change _ (fun x y => PortRefOrder.leb x y = true) port_ref_le _ port_ref_leb_spec).
-  apply PortRefSort.Sorted_sort.
 Qed.
 
 (**************************************************************************)

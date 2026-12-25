@@ -16,7 +16,6 @@ Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.
 Require Import Net.
-Require Import NetIso.
 
 (* [Net] opens [type_scope] globally, and that opens transitively here. An
    open [type_scope] makes the infix [+] resolve to a type-level operator

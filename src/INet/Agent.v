@@ -185,19 +185,6 @@ Proof.
   destruct H as [_ [_ [Hi _]]]. exact Hi.
 Qed.
 
-(** Has a boundary: every connection has at least one [EpBound] endpoint. *)
-Lemma conn_valid_has_bound (A : Type) (Ar : A -> nat) (lhs : A * A) (rhs : Net A)
-      (conn : list (connection A)) (H : conn_valid A Ar lhs rhs conn) :
-  forall c, In c conn ->
-    match c with
-    | (EpBound _, _) => True
-    | (_, EpBound _) => True
-    | _ => False
-    end.
-Proof.
-  destruct H as [_ [_ [_ Hhb]]]. exact Hhb.
-Qed.
-
 (** The flattened [EpBound] endpoints have no duplicates: each boundary
     position occurs in exactly one connection. *)
 Lemma conn_valid_bound_nodup (A : Type) (Ar : A -> nat) (lhs : A * A) (rhs : Net A)
@@ -337,12 +324,3 @@ Proof.
   exact Hconn.
 Qed.
 
-(** A rule in the table is for the pair it is looked up under: its LHS is
-    that pair, in either order. *)
-Lemma sys_valid_lhs (A : Type) (S : System A) (α β : A) (r : Rule A)
-      (H : sys_rules S α β = Some r) :
-  ru_lhs r = (α, β) \/ ru_lhs r = (β, α).
-Proof.
-  destruct (sys_valid S α β r H) as [_ [_ Hlhs]].
-  exact Hlhs.
-Qed.
