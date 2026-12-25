@@ -1831,3 +1831,71 @@ Proof.
                       (ni_map Hiso (fst (snd l0)), snd (snd l0))) Hiso).
     reflexivity.
 Qed.
+
+(** [mk_link (k, 1) (x, 0)] is the pair in that order when [k < x]
+    (agent id decides the lexicographic order). *)
+Lemma mk_link_frame_lt (k x : nat) (H : k < x) :
+  mk_link (k, 1) (x, 0) = ((k, 1), (x, 0)).
+Proof.
+  unfold mk_link, PortRefOrder.leb.
+  destruct (Nat.eqb k x) eqn:E.
+  - exfalso. apply (proj1 (Nat.eqb_eq k x)) in E. lia.
+  - destruct (Nat.ltb k x) eqn:L.
+    + reflexivity.
+    + exfalso. apply (proj1 (Nat.ltb_ge k x)) in L. lia.
+Qed.
+
+(** Freeness lifts through [add_agent] for ports of other agents. *)
+Lemma is_free_add_agent (N : Net lam_agent) (k : nat) (lbl : lam_agent) (pr : port_ref)
+    (Hk : fst pr <> k)
+    (Hfree : is_free lam_agent lam_arity N pr) :
+  is_free lam_agent lam_arity (add_agent N k lbl) pr.
+Proof.
+  destruct Hfree as [la [Hla [Hb Hpu]]].
+  exists la. split; [|split].
+  - unfold add_agent, agent_label. simpl.
+    destruct (Nat.eqb k (agent_of pr)) eqn:E.
+    + exfalso. apply Hk. apply (proj1 (Nat.eqb_eq k (agent_of pr))) in E. symmetry. exact E.
+    + exact Hla.
+  - exact Hb.
+  - intro Hpu'. apply Hpu. exact Hpu'.
+Qed.
+
+(** The fresh agent's port 1 is free in [add_agent N k A] ([k] fresh, [N]
+    well-formed). *)
+Lemma is_free_add_agent_head (N : Net lam_agent) (k : nat)
+    (Hfresh : ~ has_agent lam_agent N k)
+    (Hwf : well_formed lam_agent lam_arity N) :
+  is_free lam_agent lam_arity (add_agent N k A) (k, 1).
+Proof.
+  exists A.
+  split; [|split].
+  - unfold add_agent, agent_label. simpl. rewrite Nat.eqb_refl. reflexivity.
+  - unfold lam_arity. simpl. lia.
+  - intros [l [Hl Hend]].
+    unfold add_agent in Hl. simpl in Hl.
+    destruct l as [[a p] [b q]]. simpl in Hend.
+    destruct (wf_link_agents lam_agent lam_arity N Hwf a b p q Hl) as [Ha Hb].
+    destruct Hend as [Heq | Heq]; injection Heq as Ha' _; [subst a | subst b];
+    apply Hfresh; assumption.
+Qed.
+
+(** An active pair in [add_agent N k A] does not involve the fresh agent [k]. *)
+Lemma active_pair_add_agent_ne (N : Net lam_agent) (k a b : nat)
+    (Hwf : well_formed lam_agent lam_arity N)
+    (Hfresh : ~ has_agent lam_agent N k)
+    (H : is_active_pair lam_agent lam_arity (add_agent N k A) a b) :
+  a <> k /\ b <> k.
+Proof.
+  destruct H as [_ [_ [_ Hl]]].
+  unfold has_link, add_agent in Hl. simpl in Hl.
+  split.
+  - intro Heq. subst a. apply Hfresh.
+    destruct Hl as [Hl | Hl].
+    + apply (proj1 (wf_link_agents lam_agent lam_arity N Hwf k b 0 0 Hl)).
+    + apply (proj2 (wf_link_agents lam_agent lam_arity N Hwf b k 0 0 Hl)).
+  - intro Heq. subst b. apply Hfresh.
+    destruct Hl as [Hl | Hl].
+    + apply (proj2 (wf_link_agents lam_agent lam_arity N Hwf a k 0 0 Hl)).
+    + apply (proj1 (wf_link_agents lam_agent lam_arity N Hwf k a 0 0 Hl)).
+Qed.
