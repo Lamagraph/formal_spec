@@ -60,6 +60,7 @@ Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import LamaGraph.INet.Net.
+Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.Step.
 
 Open Scope nat_scope.
@@ -270,6 +271,11 @@ Module Type ComputeUnitSig
       implementation must prove. *)
   Parameter one_step_soundness : forall (s s' : t) (N : Net ctx.A),
     rep_inv s N -> has_reducible_pair s -> completed_reduction s s' ->
+    (forall a b, is_active_pair ctx.A (sys_arity reducer_cfg.S) N a b ->
+       exists (r : Rule ctx.A) (alpha beta : ctx.A),
+         agent_label ctx.A N a = Some alpha /\
+         agent_label ctx.A N b = Some beta /\
+         sys_rules reducer_cfg.S alpha beta = Some r) ->
     exists (N' : Net ctx.A)
       (w : Step.step ctx.A reducer_cfg.S N N'), rep_inv s' N'.
 

@@ -277,6 +277,15 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     (forall i, b <= i -> i < b + n -> is_free s i = false) ->
     forall i, b <= i -> i < b + n -> is_free (free s b n) i = true.
 
+  (** **free_makes_free** (65-S4): [free s b n] makes every cell of the
+      range [b <= i < b + n] **free**, unconditionally. The unconditional
+      companion of [free_restores] (whose liveness premise fails when the
+      range is already partly free, e.g. a second free of the same range):
+      the [CtlFree1]/[CtlFree2] exclusion argument frees a cell that may
+      already have been freed by the first free. *)
+  Parameter free_makes_free : forall (s : t) (b n i : nat),
+    b <= i -> i < b + n -> is_free (free s b n) i = true.
+
   (** **alloc_preserves_live** (65-T7): allocation leaves already-live cells
       live (liveness bridge for [alloc_live]). *)
   Parameter alloc_preserves_live : forall (s : t) (n : nat) (i : nat),
@@ -795,6 +804,27 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     | Some _ => iter (fun s' => step s' (Some n) None) m s =
                 iter (fun s' => step s' (Some n) None) (S k) s
     | None => True
+    end.
+
+  (** **free_state_stable_after_handling.** The free-port analogue of
+      [alloc_state_stable_after_handling]: on a **held-request** trajectory
+      (the free request [(b, n)] held on the free port, the alloc port idle),
+      the allocator **state**, once the free is acked, is stable — if the ack
+      ([free_out = true]) is given at cycle [k], the state at every later
+      cycle [m] with [S k <= m] equals the state at [S k], the quiescent
+      post-handling state. Combined with [corr_free] (which pins the acked
+      state to the pure-core [free s b n] at the handling cycle), this
+      ensures [is_free] of a freed cell stays [true] from the post-handling
+      cycle onward. Needed by the 65-S4 no-op exclusion: the fired agent's
+      cell, freed in [CtlFree1]/[CtlFree2], must still be free at the
+      [CtlIdle] endpoint to contradict [alloc_live] for the original net. *)
+  Parameter free_state_stable_after_handling :
+    forall (s : t) (b n : nat),
+    forall (k m : nat), S k <= m ->
+    match free_out (iter (fun s' => step s' None (Some (b, n))) k s) None (Some (b, n)) with
+    | true => iter (fun s' => step s' None (Some (b, n))) m s =
+              iter (fun s' => step s' None (Some (b, n))) (S k) s
+    | false => True
     end.
 
   (** **stable_free.** On a **held-request** trajectory (the alloc request

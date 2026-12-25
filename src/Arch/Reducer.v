@@ -278,6 +278,13 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
     reduce pa1 pa2 bases = Some res ->
       exists r : Rule ctx.A, sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r.
 
+  (** **Law 1b — reduce_complete (65-S4).** A rule for the pair guarantees
+      the reducer produces a result: without it the CU could cycle
+      Idle→…→Idle with no splice. *)
+  Parameter reduce_complete : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat) (r : Rule ctx.A),
+    sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+    exists res, reduce pa1 pa2 bases = Some res.
+
   (** **Law 2 — result_nodes.** If the rule for the pair is [r] and
       [reduce pa1 pa2 bases] succeeds with [res], then the nodes are the RHS
       agents: the same count as [bases], the same **labels** in order (read

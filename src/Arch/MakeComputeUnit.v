@@ -61,6 +61,8 @@ Require Import Protocol.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
+Require Import LamaGraph.INet.RawSplice.
+Require Import LamaGraph.INet.Step.
 Require Import ComputeUnitProto.
 Require Import Core.
 Require Import Infra.
@@ -620,6 +622,46 @@ Open Scope bool_scope.
       exact (unit_progress_CtlFree2 s Hwc Hctl).
     - (* CtlSave *)
       exact (unit_progress_CtlSave s Hwc Hctl).
+  Qed.
+
+  (**************************************************************************)
+  (** ** [one_step_soundness] (partial correctness) *)
+
+  (** [one_step_soundness]: from a [CtlIdle] state representing [N], one
+      completed reduction ends representing a net one abstract [Step.step]
+      from [N]. The [CtlIdle] premise is essential: from a mid-transaction
+      phase (e.g. [CtlFree1]) [rep_inv] already describes the post-splice
+      net, so the abstract step has already fired and the conclusion (which
+      needs a fresh [Step.step] from [N]) is not available. The pipeline
+      ([Inf.IB.completed_reduction_pipeline]) gives either the splice
+      witness or a no-op endpoint; the latter is excluded by
+      [Inf.IB.completed_reduction_noop_no_rule] under the rule-existence
+      premise. *)
+  Lemma one_step_soundness (s s' : Inf.t) (N : Net ctx.A) :
+    rep_inv s N ->
+    Inf.Ctrl.cu_ctl s = CtlIdle ->
+    completed_reduction s s' ->
+    (forall a b, is_active_pair ctx.A (sys_arity reducer_cfg.S) N a b ->
+       exists (r : Rule ctx.A) (alpha beta : ctx.A),
+         agent_label ctx.A N a = Some alpha /\
+         agent_label ctx.A N b = Some beta /\
+         sys_rules reducer_cfg.S alpha beta = Some r) ->
+    exists (N' : Net ctx.A) (w : Step.step ctx.A reducer_cfg.S N N'),
+      rep_inv s' N'.
+  Proof.
+    intros Hinv Hidle Hcomp HC2.
+    destruct (Inf.IB.completed_reduction_pipeline s N Hinv Hidle s' Hcomp)
+      as [[N' [a [b [r [bases [alpha [beta [Hrep [HNeq [Hla [Hlb [Hap [Hsys [Hlhs [Hnd [Hdisj Hlen]]]]]]]]]]]]]]]] | Hrep].
+    - assert (Hiso : NetIso.net_iso ctx.A (sys_arity reducer_cfg.S)
+      (raw_splice ctx.A (sys_arity reducer_cfg.S) N a b r) N').
+      { rewrite HNeq.
+        apply (splice_at_iso ctx.A (sys_arity reducer_cfg.S) N a b r bases Hnd Hdisj Hlen).
+        exact (wf_ids (sys_valid_wf ctx.A reducer_cfg.S alpha beta r Hsys)). }
+      exists N'. exists (Step.step_intro ctx.A reducer_cfg.S N N' a b alpha beta r
+        (Inf.IB.rep_inv_wf s N Hinv) Hap Hla Hlb Hsys Hlhs Hiso).
+      exact Hrep.
+    - exfalso.
+      exact (Inf.IB.completed_reduction_noop_no_rule s s' N Hinv Hidle Hcomp HC2 Hrep).
   Qed.
 
   (**************************************************************************)

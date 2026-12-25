@@ -686,8 +686,15 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
               Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
               grant_facts_final (Ctrl.cu_alloc s) N r bases /\
               Loader.fetched_pair (Ctrl.cu_load s) = (a1, a2))
-           \/ (Reducer.result (Ctrl.cu_red s) = None /\
-                d = mkApplyDesc nil nil))
+           \/ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat)
+                      (k : nat) (p : nat * nat),
+                 Ctrl.cu_red s = iter Reducer.step k (Reducer.init pa1 pa2 bases) /\
+                 Reducer.done (Ctrl.cu_red s) = true /\
+                 Reducer.result (Ctrl.cu_red s) = None /\
+                 d = mkApplyDesc nil nil /\
+                 Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+                 Loader.fetched_pair (Ctrl.cu_load s) = p /\
+                 pending_splice_wr pa1 pa2 bases N p))
     | CtlFree1 =>
         exists (tg : nat * nat) (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat),
           Ctrl.cu_proto s = Ctrl.PLFree (fst (free_traj frst0 alloc0 n)) /\
@@ -1979,8 +1986,15 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
               Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
               grant_facts_final (Ctrl.cu_alloc s) N r bases /\
               Loader.fetched_pair (Ctrl.cu_load s) = (a1, a2))
-           \/ (Reducer.result (Ctrl.cu_red s) = None /\
-                d = mkApplyDesc nil nil))
+           \/ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat)
+                      (k : nat) (p : nat * nat),
+                 Ctrl.cu_red s = iter Reducer.step k (Reducer.init pa1 pa2 bases) /\
+                 Reducer.done (Ctrl.cu_red s) = true /\
+                 Reducer.result (Ctrl.cu_red s) = None /\
+                 d = mkApplyDesc nil nil /\
+                 Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+                 Loader.fetched_pair (Ctrl.cu_load s) = p /\
+                 pending_splice_wr pa1 pa2 bases N p))
     | CtlFree1 =>
         exists (tg : nat * nat) (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat),
           Ctrl.cu_proto s = Ctrl.PLFree (fst (free_traj frst0 alloc0 n)) /\
