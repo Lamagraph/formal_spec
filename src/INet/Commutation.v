@@ -84,18 +84,53 @@ Section Commutation.
 
   (* The four agents of the two pairs are present in [N], and each pair is
      joined by its main–main link. *)
-  Local Lemma Ha : has_agent A N a.
+  Lemma Ha : has_agent A N a.
   Proof. exact (proj1 (proj2 Hap_ab)). Qed.
-  Local Lemma Hb : has_agent A N b.
+  Lemma Hb : has_agent A N b.
   Proof. exact (proj1 (proj2 (proj2 Hap_ab))). Qed.
-  Local Lemma Hc : has_agent A N c.
+  Lemma Hc : has_agent A N c.
   Proof. exact (proj1 (proj2 Hap_cd)). Qed.
-  Local Lemma Hd : has_agent A N d.
+  Lemma Hd : has_agent A N d.
   Proof. exact (proj1 (proj2 (proj2 Hap_cd))). Qed.
-  Local Lemma Hlink_ab : has_link A N (a, 0) (b, 0).
+  Lemma Hlink_ab : has_link A N (a, 0) (b, 0).
   Proof. exact (proj2 (proj2 (proj2 Hap_ab))). Qed.
-  Local Lemma Hlink_cd : has_link A N (c, 0) (d, 0).
+  Lemma Hlink_cd : has_link A N (c, 0) (d, 0).
   Proof. exact (proj2 (proj2 (proj2 Hap_cd))). Qed.
+
+  (* The cross-disjointness facts, in the orientations the rewiring lemmas need. *)
+  Lemma Hca : c <> a.
+  Proof. intro H. apply (proj1 Hdisj). symmetry. exact H. Qed.
+  Lemma Hcb : c <> b.
+  Proof. intro H. apply (proj1 (proj2 (proj2 Hdisj))). symmetry. exact H. Qed.
+  Lemma Hda : d <> a.
+  Proof. intro H. apply (proj1 (proj2 Hdisj)). symmetry. exact H. Qed.
+  Lemma Hdb : d <> b.
+  Proof. intro H. apply (proj2 (proj2 Hdisj)). symmetry. exact H. Qed.
+  Lemma Hac : a <> c.
+  Proof. exact (proj1 Hdisj). Qed.
+  Lemma Had : a <> d.
+  Proof. exact (proj1 (proj2 Hdisj)). Qed.
+  Lemma Hbc : b <> c.
+  Proof. exact (proj1 (proj2 (proj2 Hdisj))). Qed.
+  Lemma Hbd : b <> d.
+  Proof. exact (proj2 (proj2 (proj2 Hdisj))). Qed.
+
+  (* The two agents of each fired pair are distinct (the first conjunct of
+     [is_active_pair]), in both orientations. *)
+  Lemma Hab : a <> b.
+  Proof.
+    change (a <> b /\ has_agent A N a /\ has_agent A N b /\ has_link A N (a, 0) (b, 0)) in Hap_ab.
+    exact (proj1 Hap_ab).
+  Qed.
+  Lemma Hba : b <> a.
+  Proof. intro H. apply Hab. symmetry. exact H. Qed.
+  Lemma Hcd : c <> d.
+  Proof.
+    change (c <> d /\ has_agent A N c /\ has_agent A N d /\ has_link A N (c, 0) (d, 0)) in Hap_cd.
+    exact (proj1 Hap_cd).
+  Qed.
+  Lemma Hdc : d <> c.
+  Proof. intro H. apply Hcd. symmetry. exact H. Qed.
 
   (* The single and double splices, and their base maxima. *)
   Definition sc_N1  := raw_splice A Ar N a b r1.
@@ -104,23 +139,23 @@ Section Commutation.
   Definition sc_N21 := raw_splice A Ar sc_N2 a b r1.
   (* The base maxima range over the agent ids: the identity block of
      [comm_map] must cover every agent id of the relevant net. *)
-  Local Definition sc_M  := max_agent_id A N.
-  Local Definition sc_M1 := max_agent_id A sc_N1.
-  Local Definition sc_M2 := max_agent_id A sc_N2.
+  Definition sc_M  := max_agent_id A N.
+  Definition sc_M1 := max_agent_id A sc_N1.
+  Definition sc_M2 := max_agent_id A sc_N2.
 
   (* [sc_rem2 x y p] is [true] when the agent id of [p] is neither [x] nor [y]. *)
-  Local Definition sc_rem2 (x y : nat) (p : nat * A) : bool :=
+  Definition sc_rem2 (x y : nat) (p : nat * A) : bool :=
     negb (Nat.eqb (fst p) x) && negb (Nat.eqb (fst p) y).
 
   (* The three agent blocks of the double-splices. [sc_C] is the common block
      (present, identically, in both orders); [sc_F1]/[sc_F2] are the [r1]/[r2]
      RHS freshened relative to [N]; [sc_F1p]/[sc_F2p] are the [r1]/[r2] RHS
      freshened relative to [sc_N2]/[sc_N1] (the other order's base). *)
-  Local Definition sc_C   := filter (sc_rem2 a b) (filter (sc_rem2 c d) (nt_agents N)).
-  Local Definition sc_F1  := map (fun p => (fresh_id A N (fst p), snd p)) (nt_agents (ru_rhs r1)).
-  Local Definition sc_F2  := map (fun p => (fresh_id A N (fst p), snd p)) (nt_agents (ru_rhs r2)).
-  Local Definition sc_F1p := map (fun p => (fresh_id A sc_N2 (fst p), snd p)) (nt_agents (ru_rhs r1)).
-  Local Definition sc_F2p := map (fun p => (fresh_id A sc_N1 (fst p), snd p)) (nt_agents (ru_rhs r2)).
+  Definition sc_C   := filter (sc_rem2 a b) (filter (sc_rem2 c d) (nt_agents N)).
+  Definition sc_F1  := map (fun p => (fresh_id A N (fst p), snd p)) (nt_agents (ru_rhs r1)).
+  Definition sc_F2  := map (fun p => (fresh_id A N (fst p), snd p)) (nt_agents (ru_rhs r2)).
+  Definition sc_F1p := map (fun p => (fresh_id A sc_N2 (fst p), snd p)) (nt_agents (ru_rhs r1)).
+  Definition sc_F2p := map (fun p => (fresh_id A sc_N1 (fst p), snd p)) (nt_agents (ru_rhs r2)).
 
   (**************************************************************************)
   (* CLUSTER 1/5 — AGENT: decomposition of the double-splices' agent lists
@@ -156,7 +191,7 @@ Section Commutation.
 
   (* --- [comm_map] pointwise behaviour on the three blocks --- *)
 
-  Local Lemma cm_id (x : nat) : x <= Nat.min sc_M sc_M1 -> comm_map sc_M sc_M1 sc_M2 x = x.
+  Lemma cm_id (x : nat) : x <= Nat.min sc_M sc_M1 -> comm_map sc_M sc_M1 sc_M2 x = x.
   Proof.
     intros Hx. unfold comm_map.
     assert (Hb : Nat.leb x (Nat.min sc_M sc_M1) = true).
@@ -164,7 +199,7 @@ Section Commutation.
     rewrite Hb. reflexivity.
   Qed.
 
-  Local Lemma cm_r1 (x : nat) : sc_M < x -> x <= sc_M1 -> comm_map sc_M sc_M1 sc_M2 x = shift sc_M2 sc_M x.
+  Lemma cm_r1 (x : nat) : sc_M < x -> x <= sc_M1 -> comm_map sc_M sc_M1 sc_M2 x = shift sc_M2 sc_M x.
   Proof.
     intros Hlo Hhi. unfold comm_map.
     assert (Hb1 : Nat.leb x (Nat.min sc_M sc_M1) = false).
@@ -180,7 +215,7 @@ Section Commutation.
     rewrite Hb2. reflexivity.
   Qed.
 
-  Local Lemma cm_r2 (x : nat) : x > sc_M1 -> comm_map sc_M sc_M1 sc_M2 x = shift sc_M sc_M1 x.
+  Lemma cm_r2 (x : nat) : x > sc_M1 -> comm_map sc_M sc_M1 sc_M2 x = shift sc_M sc_M1 x.
   Proof.
     intros Hx. unfold comm_map.
     assert (Hb1 : Nat.leb x (Nat.min sc_M sc_M1) = false).
@@ -201,7 +236,7 @@ Section Commutation.
   Qed.
 
   (* The shifts land the RHS blocks exactly on the other order's RHS blocks. *)
-  Local Lemma shift_r1 (u : nat) : shift sc_M2 sc_M (u + sc_M + 1) = u + sc_M2 + 1.
+  Lemma shift_r1 (u : nat) : shift sc_M2 sc_M (u + sc_M + 1) = u + sc_M2 + 1.
   Proof.
     unfold shift. destruct (Nat.leb sc_M sc_M2) eqn:Hb.
     - apply (proj1 (Nat.leb_le sc_M sc_M2)) in Hb. lia.
@@ -211,7 +246,7 @@ Section Commutation.
       lia.
   Qed.
 
-  Local Lemma shift_r2 (v : nat) : shift sc_M sc_M1 (v + sc_M1 + 1) = v + sc_M + 1.
+  Lemma shift_r2 (v : nat) : shift sc_M sc_M1 (v + sc_M1 + 1) = v + sc_M + 1.
   Proof.
     unfold shift. destruct (Nat.leb sc_M1 sc_M) eqn:Hb.
     - apply (proj1 (Nat.leb_le sc_M1 sc_M)) in Hb. lia.
@@ -248,12 +283,12 @@ Section Commutation.
 
   (* --- Structural decomposition of the double-splices' agent lists --- *)
 
-  Local Lemma sc_agents_N1 : nt_agents sc_N1 = filter (sc_rem2 a b) (nt_agents N) ++ sc_F1.
+  Lemma sc_agents_N1 : nt_agents sc_N1 = filter (sc_rem2 a b) (nt_agents N) ++ sc_F1.
   Proof.
     unfold sc_N1, raw_splice, splice_agents, sc_F1, sc_rem2. reflexivity.
   Qed.
 
-  Local Lemma sc_agents_N2 : nt_agents sc_N2 = filter (sc_rem2 c d) (nt_agents N) ++ sc_F2.
+  Lemma sc_agents_N2 : nt_agents sc_N2 = filter (sc_rem2 c d) (nt_agents N) ++ sc_F2.
   Proof.
     unfold sc_N2, raw_splice, splice_agents, sc_F2, sc_rem2. reflexivity.
   Qed.
@@ -310,7 +345,7 @@ Section Commutation.
     (comm_map sc_M sc_M1 sc_M2 (fst p), snd p).
 
   (* [x <= u] and [x <= v] imply [x <= min u v]. *)
-  Local Lemma nat_le_min (x u v : nat) : x <= u -> x <= v -> x <= Nat.min u v.
+  Lemma nat_le_min (x u v : nat) : x <= u -> x <= v -> x <= Nat.min u v.
   Proof.
     intros Hxu Hxv.
     destruct (Nat.leb u v) eqn:Huv.
@@ -337,7 +372,7 @@ Section Commutation.
 
   (* A freshened id of [N] (relative to the [r1] RHS) is an agent of [sc_N1],
      hence bounded by [sc_M1]. *)
-  Local Lemma sc_M1_ge_fresh1 (q : nat * A) (Hq : In q (nt_agents (ru_rhs r1))) :
+  Lemma sc_M1_ge_fresh1 (q : nat * A) (Hq : In q (nt_agents (ru_rhs r1))) :
     fresh_id A N (fst q) <= sc_M1.
   Proof.
     assert (Hag : In (fresh_id A N (fst q), snd q) (nt_agents sc_N1)).
@@ -452,7 +487,7 @@ Section Commutation.
 
   (* --- The [ni_agents] field: the renamed agents of [sc_N12] permute [sc_N21] --- *)
 
-  Local Lemma sc_ni_agents : Permutation (map cm_pair (nt_agents sc_N12)) (nt_agents sc_N21).
+  Lemma sc_ni_agents : Permutation (map cm_pair (nt_agents sc_N12)) (nt_agents sc_N21).
   Proof.
     rewrite sc_agents_N12, sc_agents_N21.
     rewrite (map_app cm_pair (sc_C ++ sc_F1) sc_F2p).
@@ -464,9 +499,9 @@ Section Commutation.
   (* --- [ni_inj]: [comm_map] is injective on the agents of [sc_N12] --- *)
 
   (* The three blocks of [sc_N12]'s agents, by id. *)
-  Local Definition ids_C   := map fst sc_C.
-  Local Definition ids_F1  := map fst sc_F1.
-  Local Definition ids_F2p := map fst sc_F2p.
+  Definition ids_C   := map fst sc_C.
+  Definition ids_F1  := map fst sc_F1.
+  Definition ids_F2p := map fst sc_F2p.
 
   (* [x] in the [r1]-RHS id block means [x = fresh_id A N (fst p)] for some [p]
      in the [r1] RHS (two-level [in_map_iff] through [sc_F1]). *)
@@ -766,7 +801,7 @@ Section Commutation.
 
   (* --- Decomposing membership in the union of the three id blocks --- *)
 
-  Local Definition ids_N12 := (ids_C ++ ids_F1) ++ ids_F2p.
+  Definition ids_N12 := (ids_C ++ ids_F1) ++ ids_F2p.
 
   Local Lemma in_ids_N12 (x : nat) : In x ids_N12 -> In x ids_C \/ In x ids_F1 \/ In x ids_F2p.
   Proof.
@@ -781,7 +816,7 @@ Section Commutation.
     - right. right. exact Hright.
   Qed.
 
-  Local Lemma ids_N12_eq :
+  Lemma ids_N12_eq :
     map fst (nt_agents sc_N12) = ids_N12.
   Proof.
     unfold ids_N12, ids_C, ids_F1, ids_F2p.
@@ -794,7 +829,7 @@ Section Commutation.
   (* --- [ni_inj]: [comm_map] is injective on the ids of [sc_N12] --- *)
 
   (* [comm_map] is injective on the agents of [sc_N12]. *)
-  Local Lemma sc_ni_inj : forall a1 a2,
+  Lemma sc_ni_inj : forall a1 a2,
     has_agent A sc_N12 a1 -> has_agent A sc_N12 a2 ->
     comm_map sc_M sc_M1 sc_M2 a1 = comm_map sc_M sc_M1 sc_M2 a2 -> a1 = a2.
   Proof.
@@ -874,20 +909,20 @@ Section Commutation.
   (**************************************************************************)
 
   (* Rename both endpoints of a link by [comm_map]. *)
-  Local Definition cm_pair_link (l : port_ref * port_ref) : port_ref * port_ref :=
+  Definition cm_pair_link (l : port_ref * port_ref) : port_ref * port_ref :=
     ((comm_map sc_M sc_M1 sc_M2 (fst (fst l)), snd (fst l)),
      (comm_map sc_M sc_M1 sc_M2 (fst (snd l)), snd (snd l))).
 
   (* Rename both endpoints of a link by [comm_map] and re-canonicalize: this is
      exactly the [ni_links] renaming applied to a link of [sc_N12]. *)
-  Local Definition canon_rename (l : port_ref * port_ref) : port_ref * port_ref :=
+  Definition canon_rename (l : port_ref * port_ref) : port_ref * port_ref :=
     mk_link (fst (cm_pair_link l)) (snd (cm_pair_link l)).
 
   (* The four rewire maps (by [r1] or [r2], relative to [N], [sc_N1], or [sc_N2]). *)
-  Local Definition rw1  (l : port_ref * port_ref) : port_ref * port_ref := rewire_link A Ar N a b r1 l.
-  Local Definition rw2' (l : port_ref * port_ref) : port_ref * port_ref := rewire_link A Ar N c d r2 l.
-  Local Definition rw2  (l : port_ref * port_ref) : port_ref * port_ref := rewire_link A Ar sc_N1 c d r2 l.
-  Local Definition rw1' (l : port_ref * port_ref) : port_ref * port_ref := rewire_link A Ar sc_N2 a b r1 l.
+  Definition rw1  (l : port_ref * port_ref) : port_ref * port_ref := rewire_link A Ar N a b r1 l.
+  Definition rw2' (l : port_ref * port_ref) : port_ref * port_ref := rewire_link A Ar N c d r2 l.
+  Definition rw2  (l : port_ref * port_ref) : port_ref * port_ref := rewire_link A Ar sc_N1 c d r2 l.
+  Definition rw1' (l : port_ref * port_ref) : port_ref * port_ref := rewire_link A Ar sc_N2 a b r1 l.
 
   (* The fresh-link blocks (RHS links, freshened relative to the indicated net). *)
   Local Definition fl1  := map (fun l : port_ref * port_ref => (freshen_pr A N (fst l), freshen_pr A N (snd l))) (nt_links (ru_rhs r1)).
@@ -898,19 +933,19 @@ Section Commutation.
   (* The wire-link blocks: the links **materialized** by the wires of the
      indicated rule, relative to the indicated net (one per [(EpBound, EpBound)]
      connection, joining the far endpoints of the incident net links). *)
-  Local Definition wl1  := wire_links A Ar N a b r1.
-  Local Definition wl2  := wire_links A Ar N c d r2.
-  Local Definition wl1p := wire_links A Ar sc_N2 a b r1.
-  Local Definition wl2p := wire_links A Ar sc_N1 c d r2.
+  Definition wl1  := wire_links A Ar N a b r1.
+  Definition wl2  := wire_links A Ar N c d r2.
+  Definition wl1p := wire_links A Ar sc_N2 a b r1.
+  Definition wl2p := wire_links A Ar sc_N1 c d r2.
 
   (* The kept links of each single splice: links of [N] that are neither the
      fired main–main link nor incident to a wire-boundary port of the rule
      (such links are dropped and rejoined by the wire materialization). *)
-  Local Definition Lk1 :=
+  Definition Lk1 :=
     filter (fun l : port_ref * port_ref =>
              negb (is_main_main_link a b l)
              && negb (link_incident_wire_bound A Ar a b r1 l)) (nt_links N).
-  Local Definition Lk2 :=
+  Definition Lk2 :=
     filter (fun l : port_ref * port_ref =>
              negb (is_main_main_link c d l)
              && negb (link_incident_wire_bound A Ar c d r2 l)) (nt_links N).
@@ -924,7 +959,7 @@ Section Commutation.
      and incident to neither rule's wire-boundary ports. Grouped as the two
      single-splice kept-predicates conjoined, so that [filter_fusion_link] lands
      on it directly. *)
-  Local Definition Lk12 :=
+  Definition Lk12 :=
     filter (fun l : port_ref * port_ref =>
              (negb (is_main_main_link a b l)
               && negb (link_incident_wire_bound A Ar a b r1 l))
@@ -950,19 +985,19 @@ Section Commutation.
      stores every link in its [mk_link] orientation, so the link blocks of the
      [sc_N*] nets are the images of the kept / fresh / wire blocks under these
      canonicalizing maps (the wire blocks [wl*] are already canonical). *)
-  Local Definition crw1  (l : port_ref * port_ref) : port_ref * port_ref := mk_link (fst (rw1 l)) (snd (rw1 l)).
+  Definition crw1  (l : port_ref * port_ref) : port_ref * port_ref := mk_link (fst (rw1 l)) (snd (rw1 l)).
   Local Definition crw2' (l : port_ref * port_ref) : port_ref * port_ref := mk_link (fst (rw2' l)) (snd (rw2' l)).
-  Local Definition crw2  (l : port_ref * port_ref) : port_ref * port_ref := mk_link (fst (rw2 l)) (snd (rw2 l)).
-  Local Definition crw1' (l : port_ref * port_ref) : port_ref * port_ref := mk_link (fst (rw1' l)) (snd (rw1' l)).
-  Local Definition cfl1  := map (fun l : port_ref * port_ref => mk_link (freshen_pr A N (fst l)) (freshen_pr A N (snd l))) (nt_links (ru_rhs r1)).
-  Local Definition cfl2  := map (fun l : port_ref * port_ref => mk_link (freshen_pr A N (fst l)) (freshen_pr A N (snd l))) (nt_links (ru_rhs r2)).
-  Local Definition cfl1p := map (fun l : port_ref * port_ref => mk_link (freshen_pr A sc_N2 (fst l)) (freshen_pr A sc_N2 (snd l))) (nt_links (ru_rhs r1)).
-  Local Definition cfl2p := map (fun l : port_ref * port_ref => mk_link (freshen_pr A sc_N1 (fst l)) (freshen_pr A sc_N1 (snd l))) (nt_links (ru_rhs r2)).
-  Local Definition cwl1s :=
+  Definition crw2  (l : port_ref * port_ref) : port_ref * port_ref := mk_link (fst (rw2 l)) (snd (rw2 l)).
+  Definition crw1' (l : port_ref * port_ref) : port_ref * port_ref := mk_link (fst (rw1' l)) (snd (rw1' l)).
+  Definition cfl1  := map (fun l : port_ref * port_ref => mk_link (freshen_pr A N (fst l)) (freshen_pr A N (snd l))) (nt_links (ru_rhs r1)).
+  Definition cfl2  := map (fun l : port_ref * port_ref => mk_link (freshen_pr A N (fst l)) (freshen_pr A N (snd l))) (nt_links (ru_rhs r2)).
+  Definition cfl1p := map (fun l : port_ref * port_ref => mk_link (freshen_pr A sc_N2 (fst l)) (freshen_pr A sc_N2 (snd l))) (nt_links (ru_rhs r1)).
+  Definition cfl2p := map (fun l : port_ref * port_ref => mk_link (freshen_pr A sc_N1 (fst l)) (freshen_pr A sc_N1 (snd l))) (nt_links (ru_rhs r2)).
+  Definition cwl1s :=
     map crw2 (filter (fun l : port_ref * port_ref =>
              negb (is_main_main_link c d l)
              && negb (link_incident_wire_bound A Ar c d r2 l)) wl1).
-  Local Definition cwl2s :=
+  Definition cwl2s :=
     map crw1' (filter (fun l : port_ref * port_ref =>
              negb (is_main_main_link a b l)
              && negb (link_incident_wire_bound A Ar a b r1 l)) wl2).
@@ -977,7 +1012,7 @@ Section Commutation.
      simulate: the [sc_N2] resolution of an [r1] wire-bound port equals
      [comb_resolve] rewired by [rw2'], and the [sc_N1] resolution of an [r2]
      wire-bound port equals [comb_resolve] rewired by [rw1]. *)
-  Local Fixpoint comb_resolve (n : nat) (p : port_ref) : option port_ref :=
+  Fixpoint comb_resolve (n : nat) (p : port_ref) : option port_ref :=
     match n with
     | 0 => None
     | S n' =>
@@ -1002,9 +1037,9 @@ Section Commutation.
      resolutions. [sc_bb1] / [sc_bb2] are the boundary counts of [r1] / [r2];
      [sc_cb] is the combined bound (the sum), which suffices for
      [comb_resolve] to traverse the full identification chain. *)
-  Local Definition sc_bb1 := Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1)).
-  Local Definition sc_bb2 := Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2)).
-  Local Definition sc_cb  := sc_bb1 + sc_bb2.
+  Definition sc_bb1 := Ar (fst (ru_lhs r1)) + Ar (snd (ru_lhs r1)).
+  Definition sc_bb2 := Ar (fst (ru_lhs r2)) + Ar (snd (ru_lhs r2)).
+  Definition sc_cb  := sc_bb1 + sc_bb2.
 
   (* The combined (r1 ∨ r2) resolution walk as a **list** of boundary ports:
      the direction-independent counterpart of [comb_resolve]. Starting from [b],
@@ -1014,7 +1049,7 @@ Section Commutation.
      ending at the terminal port; the far endpoint of the terminal port is the
      resolved external port (when the walk stops on a non-wire-bound endpoint).
      [n] bounds the number of steps. *)
-  Local Fixpoint comb_walk (n : nat) (bs : port_ref) : list port_ref :=
+  Fixpoint comb_walk (n : nat) (bs : port_ref) : list port_ref :=
     match n with
     | 0 => nil
     | S n' =>
@@ -1039,7 +1074,7 @@ Section Commutation.
      position [bl] whose far endpoint is [e] (non-wire-bound by both [r1] and
      [r2]): the walk stopped at [bl] because [e] is not a wire-bound port of
      either rule. *)
-  Local Lemma comb_walk_reaches_last (n : nat) :
+  Lemma comb_walk_reaches_last (n : nat) :
     forall bs e : port_ref,
     comb_resolve n bs = Some e ->
     exists bl pre, comb_walk n bs = pre ++ bl :: nil
@@ -1088,7 +1123,7 @@ Section Commutation.
   Qed.
 
   (* A non-empty [comb_walk] list starts at its start port. *)
-  Local Lemma comb_walk_head (n : nat) :
+  Lemma comb_walk_head (n : nat) :
     forall (bs : port_ref) (l : list port_ref) (H : comb_walk n bs = l)
            (Hnl : l <> nil) (x : port_ref) (rest : list port_ref),
       l = x :: rest -> x = bs.
@@ -1129,7 +1164,7 @@ Section Commutation.
      endpoint is [e] and [e] is non-wire-bound by both [r1] and [r2]. The forward
      direction is [comb_walk_reaches_last]; the backward direction is a direct
      induction on [n] unfolding both fixpoints in lockstep. *)
-  Local Lemma comb_resolve_from_walk (n : nat) (p : port_ref) :
+  Lemma comb_resolve_from_walk (n : nat) (p : port_ref) :
     forall e : port_ref, comb_resolve n p = Some e <->
       exists bl pre, comb_walk n p = pre ++ bl :: nil
       /\ far_endpoint A N bl = Some e
@@ -1244,19 +1279,19 @@ Section Commutation.
   (* --- Foundational facts --- *)
 
   (* A fresh id of [N] is strictly above [sc_M], hence distinct from [a b c d]. *)
-  Local Lemma fresh_id_gt_scM (x : nat) : fresh_id A N x > sc_M.
+  Lemma fresh_id_gt_scM (x : nat) : fresh_id A N x > sc_M.
   Proof.
     unfold fresh_id, sc_M. lia.
   Qed.
 
   (* [a b c d] are agents of [N], hence bounded by [sc_M]. *)
-  Local Lemma abcd_le_scM (x : nat) (Hx : has_agent A N x) : x <= sc_M.
+  Lemma abcd_le_scM (x : nat) (Hx : has_agent A N x) : x <= sc_M.
   Proof.
     exact (agent_id_le_max_agent_id A N x Hx).
   Qed.
 
   (* [rewire_endpoint ... a1 a2 r] leaves [(x, p)] unchanged when [x] is neither [a1] nor [a2]. *)
-  Local Lemma rewire_endpoint_fixed (a1 a2 : nat) (r : Rule A) (x : nat) (p : nat)
+  Lemma rewire_endpoint_fixed (a1 a2 : nat) (r : Rule A) (x : nat) (p : nat)
         (Hx1 : x <> a1) (Hx2 : x <> a2) :
     rewire_endpoint A Ar N a1 a2 r (x, p) = (x, p).
   Proof.
@@ -1322,40 +1357,6 @@ Section Commutation.
         reflexivity.
   Qed.
 
-  (* The cross-disjointness facts, in the orientations the rewiring lemmas need. *)
-  Local Lemma Hca : c <> a.
-  Proof. intro H. apply (proj1 Hdisj). symmetry. exact H. Qed.
-  Local Lemma Hcb : c <> b.
-  Proof. intro H. apply (proj1 (proj2 (proj2 Hdisj))). symmetry. exact H. Qed.
-  Local Lemma Hda : d <> a.
-  Proof. intro H. apply (proj1 (proj2 Hdisj)). symmetry. exact H. Qed.
-  Local Lemma Hdb : d <> b.
-  Proof. intro H. apply (proj2 (proj2 Hdisj)). symmetry. exact H. Qed.
-  Local Lemma Hac : a <> c.
-  Proof. exact (proj1 Hdisj). Qed.
-  Local Lemma Had : a <> d.
-  Proof. exact (proj1 (proj2 Hdisj)). Qed.
-  Local Lemma Hbc : b <> c.
-  Proof. exact (proj1 (proj2 (proj2 Hdisj))). Qed.
-  Local Lemma Hbd : b <> d.
-  Proof. exact (proj2 (proj2 (proj2 Hdisj))). Qed.
-
-  (* The two agents of each fired pair are distinct (the first conjunct of
-     [is_active_pair]), in both orientations. *)
-  Local Lemma Hab : a <> b.
-  Proof.
-    change (a <> b /\ has_agent A N a /\ has_agent A N b /\ has_link A N (a, 0) (b, 0)) in Hap_ab.
-    exact (proj1 Hap_ab).
-  Qed.
-  Local Lemma Hba : b <> a.
-  Proof. intro H. apply Hab. symmetry. exact H. Qed.
-  Local Lemma Hcd : c <> d.
-  Proof.
-    change (c <> d /\ has_agent A N c /\ has_agent A N d /\ has_link A N (c, 0) (d, 0)) in Hap_cd.
-    exact (proj1 Hap_cd).
-  Qed.
-  Local Lemma Hdc : d <> c.
-  Proof. intro H. apply Hcd. symmetry. exact H. Qed.
 
   (* Rewiring an endpoint by [r1] (at [a b]) preserves the [r2] (at [c d])
      wire-boundary test: a rewired endpoint is either unchanged or a fresh id
@@ -1571,7 +1572,7 @@ Section Commutation.
   Qed.
 
   (* A link with [is_main_main_link c d l = true] has both [(c, 0)] and [(d, 0)] as endpoints. *)
-  Local Lemma mm_cd_endpoints (l : port_ref * port_ref) (H : is_main_main_link c d l = true) :
+  Lemma mm_cd_endpoints (l : port_ref * port_ref) (H : is_main_main_link c d l = true) :
     link_end l (c, 0) /\ link_end l (d, 0).
   Proof.
     destruct l as [[x u] [y v]].
@@ -1649,7 +1650,7 @@ Section Commutation.
 
   (* A link with [is_main_main_link a b l = true] has both [(a, 0)] and [(b, 0)]
      as endpoints (symmetric to [mm_cd_endpoints]). *)
-  Local Lemma mm_ab_endpoints (l : port_ref * port_ref) (H : is_main_main_link a b l = true) :
+  Lemma mm_ab_endpoints (l : port_ref * port_ref) (H : is_main_main_link a b l = true) :
     link_end l (a, 0) /\ link_end l (b, 0).
   Proof.
     destruct l as [[x u] [y v]].
@@ -2038,7 +2039,7 @@ Section Commutation.
 
   (* Pointwise equality on the elements of [l] implies equality of the maps
      (the [port_ref * port_ref] analogue of [map_ptw]). *)
-  Local Lemma map_ptw_link
+  Lemma map_ptw_link
       (f g : port_ref * port_ref -> port_ref * port_ref) (l : list (port_ref * port_ref)) :
     (forall x, In x l -> f x = g x) -> map f l = map g l.
   Proof.
@@ -2899,7 +2900,7 @@ Section Commutation.
      main–main link and the links incident to a [r1] wire-boundary port),
      followed by the fresh links of the [r1] RHS and the links materialized by
      the [r1] wires. *)
-  Local Lemma sc_links_N1 :
+  Lemma sc_links_N1 :
     nt_links sc_N1 = map crw1 Lk1 ++ cfl1 ++ wl1.
   Proof.
     change (map crw1 (filter (fun l : port_ref * port_ref =>
@@ -2912,7 +2913,7 @@ Section Commutation.
   Qed.
 
   (* Symmetric for [sc_N2]. *)
-  Local Lemma sc_links_N2 :
+  Lemma sc_links_N2 :
     nt_links sc_N2 = map crw2' Lk2 ++ cfl2 ++ wl2.
   Proof.
     change (map crw2' (filter (fun l : port_ref * port_ref =>
@@ -2929,7 +2930,7 @@ Section Commutation.
      (untouched by [rw2]); the [r1] wire links that survive the [c d] splice
      (rewired by [rw2]); the [r2] fresh links (freshened relative to [sc_N1]);
      and the links materialized by the [r2] wires. *)
-  Local Lemma sc_links_N12 :
+  Lemma sc_links_N12 :
     nt_links sc_N12
       = map (fun l : port_ref * port_ref => crw2 (rw1 l)) Lk12 ++ cfl1 ++ cwl1s ++ cfl2p ++ wl2p.
   Proof.
@@ -2975,7 +2976,7 @@ Section Commutation.
   Qed.
 
   (* Symmetric for [sc_N21] (= splice [r1] over [sc_N2]). *)
-  Local Lemma sc_links_N21 :
+  Lemma sc_links_N21 :
     nt_links sc_N21
       = map (fun l : port_ref * port_ref => crw1' (rw2' l)) Lk12 ++ cfl2 ++ cwl2s ++ cfl1p ++ wl1p.
   Proof.
@@ -3024,7 +3025,7 @@ Section Commutation.
 
   (* A fresh id of [N] (relative to the [r1] RHS) is mapped by [comm_map] to
      the corresponding fresh id of [sc_N2] (relative to the [r1] RHS). *)
-  Local Lemma cm_fresh1 (x : nat) (Hx : In x (map fst (nt_agents (ru_rhs r1)))) :
+  Lemma cm_fresh1 (x : nat) (Hx : In x (map fst (nt_agents (ru_rhs r1)))) :
     comm_map sc_M sc_M1 sc_M2 (fresh_id A N x) = fresh_id A sc_N2 x.
   Proof.
     apply (proj1 (in_map_iff fst (nt_agents (ru_rhs r1)) x)) in Hx.
@@ -3082,7 +3083,7 @@ Section Commutation.
   (* A fresh id of [sc_N1] (relative to the [r2] RHS) is mapped by [comm_map]
      to the corresponding fresh id of [N] (relative to the [r2] RHS). No
      premise is needed: such ids are above [sc_M1] by construction. *)
-  Local Lemma cm_fresh2p (x : nat) :
+  Lemma cm_fresh2p (x : nat) :
     comm_map sc_M sc_M1 sc_M2 (fresh_id A sc_N1 x) = fresh_id A N x.
   Proof.
     assert (Hgt : fresh_id A sc_N1 x > sc_M1). { exact (fresh_id_scN1_gt_scM1 x). }
@@ -3128,13 +3129,13 @@ Section Commutation.
   (**************************************************************************)
 
   (* Endpoint-level versions of the four rewire maps. *)
-  Local Definition rw1e  (e : port_ref) : port_ref := rewire_endpoint A Ar N a b r1 e.
-  Local Definition rw2e  (e : port_ref) : port_ref := rewire_endpoint A Ar sc_N1 c d r2 e.
-  Local Definition rw1'e (e : port_ref) : port_ref := rewire_endpoint A Ar sc_N2 a b r1 e.
-  Local Definition rw2'e (e : port_ref) : port_ref := rewire_endpoint A Ar N c d r2 e.
+  Definition rw1e  (e : port_ref) : port_ref := rewire_endpoint A Ar N a b r1 e.
+  Definition rw2e  (e : port_ref) : port_ref := rewire_endpoint A Ar sc_N1 c d r2 e.
+  Definition rw1'e (e : port_ref) : port_ref := rewire_endpoint A Ar sc_N2 a b r1 e.
+  Definition rw2'e (e : port_ref) : port_ref := rewire_endpoint A Ar N c d r2 e.
 
   (* [rewire_endpoint] is the identity off its two agents, for any net. *)
-  Local Lemma rewire_endpoint_fixed_net (M : Net A) (a1 a2 : nat) (r : Rule A) (x : nat) (p : nat)
+  Lemma rewire_endpoint_fixed_net (M : Net A) (a1 a2 : nat) (r : Rule A) (x : nat) (p : nat)
         (Hx1 : x <> a1) (Hx2 : x <> a2) :
     rewire_endpoint A Ar M a1 a2 r (x, p) = (x, p).
   Proof.
@@ -3185,7 +3186,7 @@ Section Commutation.
 
   (* An agent of [N] other than [a b] survives in [sc_N1], hence is bounded
      by [sc_M1]. *)
-  Local Lemma surv_scN1 (x : nat) (Hx : has_agent A N x) (Hxa : x <> a) (Hxb : x <> b) :
+  Lemma surv_scN1 (x : nat) (Hx : has_agent A N x) (Hxa : x <> a) (Hxb : x <> b) :
     x <= sc_M1.
   Proof.
     apply (proj1 (has_agent_In A N x)) in Hx.
@@ -3229,7 +3230,7 @@ Section Commutation.
      hand-off port is a free port of the RHS (it occurs in [agent_flat], a
      permutation of the RHS interface). This is the per-endpoint ingredient of
      [crux_ep] for boundary endpoints. *)
-  Local Lemma crux_conn_handoff (l : port_ref * port_ref)
+  Lemma crux_conn_handoff (l : port_ref * port_ref)
         (r : Rule A) (Hconn : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
         (Hrhs : well_formed A Ar (ru_rhs r))
         (a1 a2 : nat) (Hwb : link_incident_wire_bound A Ar a1 a2 r l = false)
@@ -3933,7 +3934,7 @@ Section Commutation.
   (* The link-level crux: a kept link, rewired by [r1] then [r2] and renamed by
      [comm_map], equals the same kept link rewired by [r2] then [r1]. This is
      the endpoint crux ([crux_ep]) applied to both endpoints and paired. *)
-  Local Lemma sc_crux (l : port_ref * port_ref) (Hl : In l Lk12) :
+  Lemma sc_crux (l : port_ref * port_ref) (Hl : In l Lk12) :
     cm_pair_link (rw2 (rw1 l)) = rw1' (rw2' l).
   Proof.
     destruct l as [[x u] [y v]].
@@ -3961,12 +3962,12 @@ Section Commutation.
   (* The [r2] wire resolution of a port [f] in [N], bounded by [sc_bb2] steps.
      Uses the hand-off-aware resolver, matching the materialized wire links
      (whose endpoints are hand-off-aware resolutions). *)
-  Local Definition r2res (f : port_ref) : option port_ref :=
+  Definition r2res (f : port_ref) : option port_ref :=
     resolve_wire_endpoint_ho A Ar N c d r2 sc_bb2 f.
 
   (* The [r2] wire jump: the resolved external endpoint of the other side of the
      [r2] wire containing [f] (when [f] is [r2] wire-bound). *)
-  Local Definition r2_jump (f : port_ref) : option port_ref :=
+  Definition r2_jump (f : port_ref) : option port_ref :=
     match wire_partner_of A Ar c d r2 f with
     | Some f' => r2res f'
     | None => None
@@ -3974,12 +3975,12 @@ Section Commutation.
 
   (* The [r1] wire resolution of a port [f] in [N], bounded by [sc_bb1] steps.
      Uses the hand-off-aware resolver, matching the materialized wire links. *)
-  Local Definition r1res (f : port_ref) : option port_ref :=
+  Definition r1res (f : port_ref) : option port_ref :=
     resolve_wire_endpoint_ho A Ar N a b r1 sc_bb1 f.
 
   (* The [r1] wire jump: the resolved external endpoint of the other side of the
      [r1] wire containing [f] (when [f] is [r1] wire-bound). *)
-  Local Definition r1_jump (f : port_ref) : option port_ref :=
+  Definition r1_jump (f : port_ref) : option port_ref :=
     match wire_partner_of A Ar a b r1 f with
     | Some f' => r1res f'
     | None => None
@@ -4050,7 +4051,7 @@ Section Commutation.
   (* A port [p] of [N] is not an endpoint of any fresh link of [sc_N1]:
      fresh links carry freshened ids, strictly above [sc_M]. (Mirror of
      [sc_p_not_in_cfl2].) *)
-  Local Lemma sc_p_not_in_cfl1 (p : port_ref) (Hp : has_agent A N (fst p)) :
+  Lemma sc_p_not_in_cfl1 (p : port_ref) (Hp : has_agent A N (fst p)) :
     forall l, In l cfl1 -> ~ link_end l p.
   Proof.
     intros l Hl Hle.
@@ -4112,7 +4113,7 @@ Section Commutation.
 
   (* [rewire_endpoint] either fixes its input or redirects it to a freshened
      RHS port: there is no third possibility. *)
-  Local Lemma rewire_endpoint_char (M : Net A) (a1 a2 : nat) (r : Rule A) (e : port_ref) :
+  Lemma rewire_endpoint_char (M : Net A) (a1 a2 : nat) (r : Rule A) (e : port_ref) :
     rewire_endpoint A Ar M a1 a2 r e = e
     \/ exists pr, rewire_endpoint A Ar M a1 a2 r e = freshen_pr A M pr.
   Proof.
@@ -4150,7 +4151,7 @@ Section Commutation.
   (* [rw2'e] is injective onto non-fresh ports: if it maps [x] to [p] and [p]
      is not a freshened port, then [x = p] (the only non-identity branch of
      [rewire_endpoint] lands on a freshened port). *)
-  Local Lemma rw2'e_inj (x : port_ref) (p : port_ref)
+  Lemma rw2'e_inj (x : port_ref) (p : port_ref)
         (Hpe : rw2'e x = p) (Hpf : fst p <= max_agent_id A N) :
     x = p.
   Proof.
@@ -4170,7 +4171,7 @@ Section Commutation.
   Qed.
 
   (* [rw1e] is injective off fresh ports. (Mirror of [rw2'e_inj].) *)
-  Local Lemma rw1e_inj (x : port_ref) (p : port_ref)
+  Lemma rw1e_inj (x : port_ref) (p : port_ref)
         (Hpe : rw1e x = p) (Hpf : fst p <= max_agent_id A N) :
     x = p.
   Proof.
@@ -4270,7 +4271,7 @@ Section Commutation.
 
   (* If no link of [links] is incident to [p], then the scan returns [None]
      (the converse of [far_endpoint_in_None_char]). *)
-  Local Lemma far_endpoint_in_None_when_no_link (links : list (port_ref * port_ref)) (p : port_ref) :
+  Lemma far_endpoint_in_None_when_no_link (links : list (port_ref * port_ref)) (p : port_ref) :
     (forall l, In l links -> ~ link_end l p) -> far_endpoint_in A links p = None.
   Proof.
     induction links as [|h t IH].
@@ -4294,7 +4295,7 @@ Section Commutation.
 
   (* If [l] is the unique link of [links] incident to [p] and its other end is
      [q] ([p <> q]), then the scan returns [Some q]. *)
-  Local Lemma far_endpoint_in_Some_of_unique (links : list (port_ref * port_ref)) (p q : port_ref) (Hpq : p <> q) :
+  Lemma far_endpoint_in_Some_of_unique (links : list (port_ref * port_ref)) (p q : port_ref) (Hpq : p <> q) :
     (exists l, In l links /\ link_end l p /\ link_end l q /\
       (forall l', In l' links -> link_end l' p -> l' = l)) ->
     far_endpoint_in A links p = Some q.
@@ -4534,7 +4535,7 @@ Section Commutation.
   Qed.
 
   (* If [p] (an agent port of [N] outside [a b]) is an end of no link of [N], it is an end of no link of [sc_N1]. (Mirror of [sc_p_no_link_when_none].) *)
-  Local Lemma sc_p_no_link_when_none_r1 (p : port_ref) (Hp : has_agent A N (fst p))
+  Lemma sc_p_no_link_when_none_r1 (p : port_ref) (Hp : has_agent A N (fst p))
         (Hpa : fst p <> a) (Hpb : fst p <> b)
         (Hnone : far_endpoint A N p = None) :
     forall l, In l (nt_links sc_N1) -> ~ link_end l p.
@@ -4604,7 +4605,7 @@ Section Commutation.
   Qed.
 
   (* An [r2] wire-bound port is a [c d] port. *)
-  Local Lemma is_wire_bound_pos_cd (e : port_ref) :
+  Lemma is_wire_bound_pos_cd (e : port_ref) :
     is_wire_bound_pos A Ar c d r2 e = true -> fst e = c \/ fst e = d.
   Proof.
     intro H.
@@ -4643,7 +4644,7 @@ Section Commutation.
 
 
   (* A wire-bound port of [r1] is an [a b] port. (Mirror of [is_wire_bound_pos_cd].) *)
-  Local Lemma is_wire_bound_pos_ab (e : port_ref) :
+  Lemma is_wire_bound_pos_ab (e : port_ref) :
     is_wire_bound_pos A Ar a b r1 e = true -> fst e = a \/ fst e = b.
   Proof.
     intro H.
@@ -4668,7 +4669,7 @@ Section Commutation.
 
 
   (* A port [p] outside [a b] is not an [r1] wire-bound port. (Mirror of [sc_p_not_wire_bound].) *)
-  Local Lemma sc_p_not_wire_bound_r1 (p : port_ref) (Hpa : fst p <> a) (Hpb : fst p <> b) :
+  Lemma sc_p_not_wire_bound_r1 (p : port_ref) (Hpa : fst p <> a) (Hpb : fst p <> b) :
     is_wire_bound_pos A Ar a b r1 p = false.
   Proof.
     destruct (is_wire_bound_pos A Ar a b r1 p) eqn:Hwb.
@@ -4926,9 +4927,9 @@ Section Commutation.
      terminal port (same far endpoint), so one start lies on the other's walk;
      mirroring that walk across the wires puts the two partners on a single
      walk, which forces them to resolve to the same endpoint. *)
-  Local Lemma none_neq_some (x : port_ref) : None <> Some x.
+  Lemma none_neq_some (x : port_ref) : None <> Some x.
   Proof. intros H. discriminate H. Qed.
-  Local Lemma r2_partner_resolves (a1 a2 : nat) (r : Rule A)
+  Lemma r2_partner_resolves (a1 a2 : nat) (r : Rule A)
         (Hneq : a1 <> a2)
         (Hconn : conn_valid A Ar (ru_lhs r) (ru_rhs r) (ru_conn r))
         (f fp bi bj qi qj : port_ref)
@@ -5077,7 +5078,7 @@ Section Commutation.
      materialization, so the far endpoint jumps to the resolved external endpoint
      of the other side of the [r2] wire; otherwise the link is kept and rewired
      by [rw2'e]. *)
-  Local Lemma sc_far_endpoint (p : port_ref) (Hp : has_agent A N (fst p))
+  Lemma sc_far_endpoint (p : port_ref) (Hp : has_agent A N (fst p))
         (Hpc : fst p <> c) (Hpd : fst p <> d) :
     far_endpoint A sc_N2 p
       = match far_endpoint A N p with
@@ -5994,7 +5995,7 @@ Section Commutation.
 
   (* An [r2]-wire-bound port is a [c d] port, hence (by [Hdisj]) not an [a b]
      port, so it is not an [r1]-wire-bound port. *)
-  Local Lemma sc_f_not_r1wb (f : port_ref) (Hwb : is_wire_bound_pos A Ar c d r2 f = true) :
+  Lemma sc_f_not_r1wb (f : port_ref) (Hwb : is_wire_bound_pos A Ar c d r2 f = true) :
     is_wire_bound_pos A Ar a b r1 f = false.
   Proof.
     destruct f as [fx fp].
@@ -6065,7 +6066,7 @@ Section Commutation.
 
   (* A freshened RHS port is not an [r1] boundary port: its fresh agent id is
      absent from [N], hence distinct from [a] and [b]. *)
-  Local Lemma fresh_port_not_r1bound (pr : port_ref) :
+  Lemma fresh_port_not_r1bound (pr : port_ref) :
     is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (freshen_pr A N pr) = false.
   Proof.
     unfold is_bound_port, freshen_pr.
@@ -6168,7 +6169,7 @@ Section Commutation.
      [rewire_endpoint] only moves [c]/[d] ports (to themselves or to a fresh
      RHS port), so an [r1]-boundary result forces [f] to be an [a]/[b] port,
      which [rewire_endpoint] leaves unchanged. *)
-  Local Lemma rw2e_r1bound_fixed (f : port_ref)
+  Lemma rw2e_r1bound_fixed (f : port_ref)
         (H : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b (rw2'e f) = true) :
     f = rw2'e f.
   Proof.
@@ -6213,7 +6214,7 @@ Section Commutation.
     rewrite Hnone. simpl. reflexivity.
   Qed.
 
-  Local Lemma fresh_port_not_r2bound (pr : port_ref) :
+  Lemma fresh_port_not_r2bound (pr : port_ref) :
     is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d (freshen_pr A N pr) = false.
   Proof.
     unfold is_bound_port, freshen_pr.
@@ -6292,7 +6293,7 @@ Section Commutation.
         { left. reflexivity. } } }
   Qed.
 
-  Local Lemma rw1e_r2bound_fixed (f : port_ref)
+  Lemma rw1e_r2bound_fixed (f : port_ref)
         (H : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d (rw1e f) = true) :
     f = rw1e f.
   Proof.
@@ -6323,7 +6324,7 @@ Section Commutation.
   Qed.
 
   (* An [r1] boundary port is an [a] or [b] port. *)
-  Local Lemma r1bound_ab_port (e : port_ref)
+  Lemma r1bound_ab_port (e : port_ref)
         (H : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e = true) :
     fst e = a \/ fst e = b.
   Proof.
@@ -6343,7 +6344,7 @@ Section Commutation.
   Qed.
 
   (* A [r2]-bound port is a [c d] port. (Mirror of [r1bound_ab_port].) *)
-  Local Lemma r2bound_cd_port (e : port_ref)
+  Lemma r2bound_cd_port (e : port_ref)
         (H : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = true) :
     fst e = c \/ fst e = d.
   Proof.
@@ -6500,7 +6501,7 @@ Section Commutation.
 
 
   (* bound_pos_of Some -> the port's agent is one of the two rule agents. *)
-  Local Lemma bound_pos_agent (aa ab a1 a2 : nat) (e : port_ref) (i : nat) :
+  Lemma bound_pos_agent (aa ab a1 a2 : nat) (e : port_ref) (i : nat) :
     bound_pos_of aa ab a1 a2 e = Some i -> fst e = a1 \/ fst e = a2.
   Proof.
     intro H.
@@ -6515,7 +6516,7 @@ Section Commutation.
   (* A [comb_resolve] result is always a port of [N]: the combined walk only
      traverses ports of [N] (each step follows a far-endpoint in [N] or jumps to
      a wire-partner, which is a boundary port of the rule's agents). *)
-  Local Lemma comb_resolve_result_in_N (n : nat) (q : port_ref)
+  Lemma comb_resolve_result_in_N (n : nat) (q : port_ref)
         (Hq : has_agent A N (fst q)) :
     forall x, comb_resolve n q = Some x -> has_agent A N (fst x).
   Proof.
@@ -6575,7 +6576,7 @@ Section Commutation.
 
   
   (* If e is r2-boundary (is_bound_port c d), then e is not r1-wire-bound. *)
-  Local Lemma sc_bound_r2_not_r1wb (e : port_ref)
+  Lemma sc_bound_r2_not_r1wb (e : port_ref)
       (Hbp : is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = true) :
     is_wire_bound_pos A Ar a b r1 e = false.
   Proof.
@@ -6599,7 +6600,7 @@ Section Commutation.
   (* The combined walk from [q] follows the r2 t_chain [l] to its terminal [t],
      whose far endpoint [e] is r1-wire-bound with partner [esc]; the walk then
      jumps to [esc]. Total [length l] steps. *)
-  Local Lemma comb_resolve_r2chain_step (n : nat) (q : port_ref) (l : list port_ref)
+  Lemma comb_resolve_r2chain_step (n : nat) (q : port_ref) (l : list port_ref)
         (t e esc : port_ref)
         (Hchain : t_chain A Ar N c d r2 (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) q l)
         (Hlast : t_last l = Some t)
@@ -6664,7 +6665,7 @@ Section Commutation.
      chain to [t] and stops at [e]. This is the hand-off termination case:
      [e] is a boundary port of a hand-off connection (r2-bound but not
      r2-wire-bound), so the walk halts there. *)
-  Local Lemma comb_resolve_r2chain_stop (n : nat) (q : port_ref) (l : list port_ref)
+  Lemma comb_resolve_r2chain_stop (n : nat) (q : port_ref) (l : list port_ref)
         (t e : port_ref)
         (Hchain : t_chain A Ar N c d r2 (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) q l)
         (Hlast : t_last l = Some t)
@@ -6723,7 +6724,7 @@ Section Commutation.
         change (None = Some ptl) in Hch. discriminate Hch. } }
   Qed.
 
-  Local Lemma comb_resolve_r1chain_step (n : nat) (q : port_ref) (l : list port_ref)
+  Lemma comb_resolve_r1chain_step (n : nat) (q : port_ref) (l : list port_ref)
         (t e esc : port_ref)
         (Hchain : t_chain A Ar N a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) q l)
         (Hlast : t_last l = Some t)
@@ -6770,7 +6771,7 @@ Section Commutation.
         change (None = Some ptl) in Hch. discriminate Hch. } }
   Qed.
 
-  Local Lemma comb_resolve_r1chain_stop (n : nat) (q : port_ref) (l : list port_ref)
+  Lemma comb_resolve_r1chain_stop (n : nat) (q : port_ref) (l : list port_ref)
         (t e : port_ref)
         (Hchain : t_chain A Ar N a b r1 (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) q l)
         (Hlast : t_last l = Some t)
@@ -6817,7 +6818,7 @@ Section Commutation.
   (* The next port of the combined walk from [bs]: [Some e'] when the walk
      jumps from [bs] to [e'] (the far endpoint of [bs] is a wire-bound port of
      [r1] or [r2] with partner [e']), and [None] when the walk stops at [bs]. *)
-  Local Definition comb_next (bs : port_ref) : option port_ref :=
+  Definition comb_next (bs : port_ref) : option port_ref :=
     match far_endpoint A N bs with
     | None => None
     | Some e =>
@@ -6836,7 +6837,7 @@ Section Commutation.
 
   (* One step of [comb_walk]: peel off the start port and continue from the
      next port (or stop). *)
-  Local Lemma comb_walk_step (n : nat) (bs : port_ref) :
+  Lemma comb_walk_step (n : nat) (bs : port_ref) :
     comb_walk (S n) bs =
       match comb_next bs with
       | Some e' => bs :: comb_walk n e'
@@ -7233,7 +7234,7 @@ Section Commutation.
   Qed.
 
   (* [comb_walk (S n) p] in the [Some]/[None] cases of [comb_next p]. *)
-  Local Lemma comb_walk_step_Some (n : nat) (p e' : port_ref) :
+  Lemma comb_walk_step_Some (n : nat) (p e' : port_ref) :
     comb_next p = Some e' -> comb_walk (S n) p = p :: comb_walk n e'.
   Proof.
     intro H.
@@ -7242,7 +7243,7 @@ Section Commutation.
     simpl. reflexivity.
   Qed.
 
-  Local Lemma comb_walk_step_None (n : nat) (p : port_ref) :
+  Lemma comb_walk_step_None (n : nat) (p : port_ref) :
     comb_next p = None -> comb_walk (S n) p = p :: nil.
   Proof.
     intro H.
@@ -7286,7 +7287,7 @@ Section Commutation.
   Qed.
 
   (* [pre' ++ q :: rest] is never empty (it contains [q]). *)
-  Local Lemma app_cons_ne_nil (pre' rest : list port_ref) (q : port_ref) :
+  Lemma app_cons_ne_nil (pre' rest : list port_ref) (q : port_ref) :
     pre' ++ q :: rest <> nil.
   Proof.
     induction pre' as [|y pre'' _]; intro H.
@@ -7299,7 +7300,7 @@ Section Commutation.
      then the continuation of the walk from [q] is exactly [comb_walk (N - length pre) q].
      This holds because the walk is deterministic (each step is fixed by
      [comb_next]), so the continuation from [q] does not depend on how [q] was reached. *)
-  Local Lemma comb_walk_suffix (B : nat) (esc q : port_ref) (pre rest : list port_ref) :
+  Lemma comb_walk_suffix (B : nat) (esc q : port_ref) (pre rest : list port_ref) :
     comb_walk B esc = pre ++ q :: rest ->
     comb_walk (B - length pre) q = q :: rest.
   Proof.
@@ -7449,7 +7450,7 @@ Section Commutation.
   (* A walk that ends at a stopping point is a prefix of the walk from the same
      start with any other budget: the shorter walk is a prefix of the longer, and
      the longer cannot extend past the stopping point. *)
-  Local Lemma comb_walk_prefix_of_terminated (B B' : nat) (q bl : port_ref) (pre : list port_ref) :
+  Lemma comb_walk_prefix_of_terminated (B B' : nat) (q bl : port_ref) (pre : list port_ref) :
     comb_walk B q = pre ++ bl :: nil ->
     comb_next bl = None ->
     exists K, (pre ++ bl :: nil) = comb_walk B' q ++ K.
@@ -7602,7 +7603,7 @@ Section Commutation.
      (under r1 or r2). The start is wire-bound; each successor is the wire partner
      of a wire-bound far endpoint, hence wire-bound under the same rule. Used to
      show the r1/r2 wire-bound ports partition the walk. *)
-  Local Lemma comb_walk_wb_ports (B : nat) (wstart : port_ref) :
+  Lemma comb_walk_wb_ports (B : nat) (wstart : port_ref) :
     (is_wire_bound_pos A Ar a b r1 wstart = true \/ is_wire_bound_pos A Ar c d r2 wstart = true) ->
     forall x, In x (comb_walk B wstart) ->
     is_wire_bound_pos A Ar a b r1 x = true \/ is_wire_bound_pos A Ar c d r2 x = true.
@@ -7703,7 +7704,7 @@ Section Commutation.
   (* The [r2]-segment of the combined walk from an [r2]-wire-bound start [b]:
      the maximal prefix following [r2] wire partners (the same step condition
      as [t_step] for [r2]). *)
-  Local Fixpoint r2seg (n : nat) (b : port_ref) : list port_ref :=
+  Fixpoint r2seg (n : nat) (b : port_ref) : list port_ref :=
     match n with
     | 0 => nil
     | S n' =>
@@ -7720,7 +7721,7 @@ Section Commutation.
     end.
 
   (* An [r1]-wire-bound port is not [r2]-wire-bound (disjoint agents a/b vs c/d). *)
-  Local Lemma r1wb_not_r2wb (e : port_ref) (He : is_wire_bound_pos A Ar a b r1 e = true) :
+  Lemma r1wb_not_r2wb (e : port_ref) (He : is_wire_bound_pos A Ar a b r1 e = true) :
     is_wire_bound_pos A Ar c d r2 e = false.
   Proof.
     assert (Heb : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e = true).
@@ -7941,7 +7942,7 @@ Section Commutation.
   (* If [e] is [r1]-boundary ([is_bound_port a b]), then [e] is not [r2]-boundary
      ([is_bound_port c d]): a port sits at a single agent, and [a]/[b] are
      distinct from [c]/[d]. Converse of [sc_bound_r2_not_r1wb]. *)
-  Local Lemma sc_bound_r1_not_r2bound (e : port_ref)
+  Lemma sc_bound_r1_not_r2bound (e : port_ref)
       (Hbp : is_bound_port (Ar (fst (ru_lhs r1))) (Ar (snd (ru_lhs r1))) a b e = true) :
     is_bound_port (Ar (fst (ru_lhs r2))) (Ar (snd (ru_lhs r2))) c d e = false.
   Proof.
@@ -7966,7 +7967,7 @@ Section Commutation.
 
 
   (* [comb_walk (S n) p] is always non-nil (it starts with [p]). *)
-  Local Lemma comb_walk_S_nonnil (n : nat) (p : port_ref) :
+  Lemma comb_walk_S_nonnil (n : nat) (p : port_ref) :
     comb_walk (S n) p <> nil.
   Proof.
     intro H.
@@ -8078,7 +8079,7 @@ Section Commutation.
      The r2-segment is the r2-prefix of the combined walk; since the combined
      walk reaches an r1-wb port and no r2-segment port is r1-wb, the walk must
      switch to r1 exactly at [f0]. *)
-  Local Lemma r2seg_terminating_r1 (n' : nat) (f' : port_ref)
+  Lemma r2seg_terminating_r1 (n' : nat) (f' : port_ref)
       (Hf'_r2wb : is_wire_bound_pos A Ar c d r2 f' = true)
       (h0 : port_ref) (tl0 : list port_ref)
       (Hhead : filter (fun x => is_wire_bound_pos A Ar a b r1 x) (comb_walk n' f') = h0 :: tl0) :
