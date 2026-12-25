@@ -26,6 +26,7 @@
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Lists.List.
+Require Import Stdlib.Sorting.Permutation.
 Require Import Stdlib.Logic.FunctionalExtensionality.
 Require Import Stdlib.micromega.Lia.
 Require Import LamaGraph.LambdaCalculus.Huet.Terms.
@@ -568,4 +569,113 @@ Proof.
     unfold add_agent in Hl.
     simpl in Hl.
     apply (Hends l Hl).
+Qed.
+
+(** Pointwise equality on a list implies equality of the mapped lists. *)
+Lemma map_congr {A B} (f g : A -> B) (l : list A)
+    (H : forall x, In x l -> f x = g x) :
+  map f l = map g l.
+Proof.
+  induction l as [|x l IH]; simpl.
+  - reflexivity.
+  - f_equal.
+    + apply H. left. reflexivity.
+    + apply IH. intros y Hy. apply H. right. exact Hy.
+Qed.
+
+(** Conversely, when [a <> k], an agent of [add_agent N k A] is an agent of [N]
+    (the head [(k, A)] is skipped). *)
+Lemma add_agent_pres_has_agent_inv (N : Net lam_agent) (k a : nat)
+    (H : has_agent lam_agent (add_agent N k A) a) (Hk : a <> k) :
+  has_agent lam_agent N a.
+Proof.
+  unfold has_agent, agent_label, add_agent in H.
+  change (agent_label_lookup lam_agent a (nt_agents N) <> None).
+  simpl in H.
+  destruct (Nat.eqb k a) eqn:Hb.
+  { exfalso. apply Hk. symmetry. apply (proj1 (Nat.eqb_eq k a)). exact Hb. }
+  simpl in H.
+  exact H.
+Qed.
+
+(** A net isomorphism lifts over a fresh [add_agent]: extending [ni_map] by
+    [k ~> k] gives an isomorphism between the two extended nets, provided [k]
+    is fresh in both and [N] is well-formed (so link endpoints are agents). *)
+Lemma net_iso_add_agent (N N' : Net lam_agent) (k : nat)
+    (H : net_iso lam_agent lam_arity N N')
+    (HfreshN : ~ has_agent lam_agent N k)
+    (HfreshN' : ~ has_agent lam_agent N' k)
+    (Hwf : well_formed lam_agent lam_arity N) :
+  net_iso lam_agent lam_arity (add_agent N k A) (add_agent N' k A).
+Proof.
+  set (f := fun x => if Nat.eqb x k then k else ni_map H x).
+  assert (Hf_k : f k = k).
+  { unfold f. rewrite Nat.eqb_refl. reflexivity. }
+  assert (Hf_ne : forall x, x <> k -> f x = ni_map H x).
+  { intros x Hx. unfold f. destruct (Nat.eqb x k) eqn:Hb.
+    - exfalso. apply Hx. apply (proj1 (Nat.eqb_eq x k)). exact Hb.
+    - reflexivity. }
+  assert (Hnk : forall a, has_agent lam_agent N a -> a <> k).
+  { intros a Ha Heq. subst a. apply HfreshN. exact Ha. }
+  refine (mkNetIso f _ _ _).
+  - (* ni_agents *)
+    unfold add_agent. simpl.
+    rewrite Hf_k.
+    apply Permutation_cons.
+    { reflexivity. }
+    replace (map (fun p => (f (fst p), snd p)) (nt_agents N))
+       with (map (fun p => (ni_map H (fst p), snd p)) (nt_agents N)).
+    { exact (ni_agents H). }
+    apply map_congr.
+    intros p Hp. simpl.
+    f_equal.
+    symmetry.
+    apply Hf_ne.
+    apply Hnk.
+    apply (proj2 (has_agent_In lam_agent N (fst p))).
+    apply (In_map fst (nt_agents N) p).
+    exact Hp.
+  - (* ni_inj *)
+    intros a1 a2 Ha1 Ha2 Heq.
+    destruct (Nat.eqb a1 k) eqn:Hb1; destruct (Nat.eqb a2 k) eqn:Hb2.
+    + apply (proj1 (Nat.eqb_eq a1 k)) in Hb1.
+      apply (proj1 (Nat.eqb_eq a2 k)) in Hb2.
+      rewrite Hb1, Hb2. reflexivity.
+    + exfalso.
+      apply (proj1 (Nat.eqb_eq a1 k)) in Hb1. subst a1.
+      apply (proj1 (Nat.eqb_neq a2 k)) in Hb2.
+      rewrite Hf_k in Heq.
+      rewrite (Hf_ne a2 Hb2) in Heq.
+      apply HfreshN'.
+      rewrite Heq.
+      apply (net_iso_agent_fwd lam_agent lam_arity N N' H a2).
+      apply (add_agent_pres_has_agent_inv N k a2 Ha2 Hb2).
+    + exfalso.
+      apply (proj1 (Nat.eqb_neq a1 k)) in Hb1.
+      apply (proj1 (Nat.eqb_eq a2 k)) in Hb2. subst a2.
+      rewrite (Hf_ne a1 Hb1) in Heq.
+      rewrite Hf_k in Heq.
+      apply HfreshN'.
+      rewrite <- Heq.
+      apply (net_iso_agent_fwd lam_agent lam_arity N N' H a1).
+      apply (add_agent_pres_has_agent_inv N k a1 Ha1 Hb1).
+    + apply (ni_inj H).
+      * apply (add_agent_pres_has_agent_inv N k a1 Ha1 (proj1 (Nat.eqb_neq a1 k) Hb1)).
+      * apply (add_agent_pres_has_agent_inv N k a2 Ha2 (proj1 (Nat.eqb_neq a2 k) Hb2)).
+      * rewrite (Hf_ne a1 (proj1 (Nat.eqb_neq a1 k) Hb1)) in Heq.
+        rewrite (Hf_ne a2 (proj1 (Nat.eqb_neq a2 k) Hb2)) in Heq.
+        exact Heq.
+  - (* ni_links *)
+    unfold add_agent. simpl.
+    replace (map (fun l => mk_link (f (fst (fst l)), snd (fst l)) (f (fst (snd l)), snd (snd l))) (nt_links N))
+       with (map (fun l => mk_link (ni_map H (fst (fst l)), snd (fst l)) (ni_map H (fst (snd l)), snd (snd l))) (nt_links N)).
+    { exact (ni_links H). }
+    apply map_congr.
+    intros l Hl. simpl.
+    destruct l as [[a p] [b q]]. simpl.
+    assert (Hag : has_agent lam_agent N a /\ has_agent lam_agent N b).
+    { apply (wf_link_agents lam_agent lam_arity N Hwf a b p q Hl). }
+    f_equal.
+    + f_equal. symmetry. apply Hf_ne. apply Hnk. apply (proj1 Hag).
+    + f_equal. symmetry. apply Hf_ne. apply Hnk. apply (proj2 Hag).
 Qed.
