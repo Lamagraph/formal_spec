@@ -17259,6 +17259,77 @@ Section Commutation.
       end) (ru_conn r2).
   Local Definition wl2p_nc := remove_dup_links wl2p_raw_nc.
 
+  (* Mirror of [wl1p_raw_x] for [r2]: the crossing part of [wl2p]. *)
+  Local Definition wl2p_raw_x :=
+    flat_map (fun cc : connection A =>
+      match is_crossing_r2_conn cc, wire_link A Ar sc_N1 c d r2 cc with
+      | true, Some l => l :: nil
+      | _, _ => nil
+      end) (ru_conn r2).
+  Local Definition wl2p_x := remove_dup_links wl2p_raw_x.
+
+  (* Raw partition: splitting a [flat_map] by a boolean predicate on the
+     connection gives a permutation of the unsplit [flat_map]. *)
+  Local Lemma wl_partition_raw
+    (pb : connection A -> bool) (pf : connection A -> option (port_ref * port_ref))
+    (cs : list (connection A)) :
+    Permutation
+      (flat_map (fun cc : connection A =>
+        match pb cc, pf cc with
+        | false, Some l => l :: nil
+        | _, _ => nil
+        end) cs ++
+       flat_map (fun cc : connection A =>
+        match pb cc, pf cc with
+        | true, Some l => l :: nil
+        | _, _ => nil
+        end) cs)
+      (flat_map (fun cc : connection A =>
+        match pf cc with
+        | Some l => l :: nil
+        | None => nil
+        end) cs).
+  Proof.
+    induction cs as [|cc cs IH]; simpl.
+    - apply Permutation_refl.
+    - destruct (pb cc) eqn:Hpb; destruct (pf cc) eqn:Hpf; simpl.
+      + eapply Permutation_trans.
+        * apply (Permutation_sym (Permutation_middle _ _ p)).
+        * apply Permutation_cons; [reflexivity | exact IH].
+      + exact IH.
+      + apply Permutation_cons; [reflexivity | exact IH].
+      + exact IH.
+  Qed.
+
+  (* Deduplication commutes with [++] on disjoint lists (as sets): the
+     deduplicated concatenation is a permutation of the concatenation of
+     the deduplications. *)
+  Local Lemma remove_dup_links_app_disjoint
+    (xs ys : list (port_ref * port_ref)) :
+    (forall l : port_ref * port_ref, In l xs -> ~ In l ys) ->
+    Permutation (remove_dup_links xs ++ remove_dup_links ys)
+                (remove_dup_links (xs ++ ys)).
+  Proof.
+    intro Hdisj'.
+    apply NoDup_Permutation.
+    - apply NoDup_app.
+      + apply NoDup_remove_dup_links.
+      + apply NoDup_remove_dup_links.
+      + intros l Hl Hyl. apply (In_remove_dup_links l xs) in Hl.
+        apply (In_remove_dup_links l ys) in Hyl. exact (Hdisj' l Hl Hyl).
+    - apply NoDup_remove_dup_links.
+    - intro l. split.
+      + intro Hl. apply in_app_or in Hl. destruct Hl as [Hl|Hl].
+        * apply (In_remove_dup_links l xs) in Hl.
+          apply (In_In_remove_dup_links l (xs ++ ys)). apply in_or_app. left. exact Hl.
+        * apply (In_remove_dup_links l ys) in Hl.
+          apply (In_In_remove_dup_links l (xs ++ ys)). apply in_or_app. right. exact Hl.
+      + intro Hl. apply (In_remove_dup_links l (xs ++ ys)) in Hl.
+        apply in_app_or in Hl. destruct Hl as [Hl|Hl].
+        * apply in_or_app. left. apply (In_In_remove_dup_links l xs). exact Hl.
+        * apply in_or_app. right. apply (In_In_remove_dup_links l ys). exact Hl.
+  Qed.
+
   (* The non-crossing half of [sc_wl_B], under [Hnoho]: renaming the
      non-crossing [r2] wire links of [sc_N1] gives exactly the filtered
      [r2] wire links of [N] (as [cwl2s]). *)
