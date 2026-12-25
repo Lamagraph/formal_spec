@@ -499,6 +499,28 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       delta), not a fixed parameter. *)
   Parameter cycle_bound : state -> nat.
 
+  (** **init_done_false.** A freshly seeded processor is not done yet
+      (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
+  Parameter init_done_false : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+    done (init d wr0 st0) = false.
+
+  (** **init_wr_state.** A freshly seeded processor threads the initial
+      writer state (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
+  Parameter init_wr_state : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+    wr_state (init d wr0 st0) = wr0.
+
+  (** **init_st_state.** A freshly seeded processor threads the initial
+      storage state (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
+  Parameter init_st_state : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+    st_state (init d wr0 st0) = st0.
+
+  (** **init_cycle_bound.** Uniform cap on [cycle_bound] at seeded
+      initial states (consumer: 65-T3 [global_cycle_bound] caps, 65-S1/S2). *)
+  Parameter init_cycle_bound : nat.
+
+  Parameter cycle_bound_init : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+    cycle_bound (init d wr0 st0) <= init_cycle_bound.
+
   (** [progress] is the **progress law** (A10): from any non-done state [s],
       the delta is fully applied within [cycle_bound s] cycles. It is
       **per-delta** and **uniformly bounded**, and **local** — over the

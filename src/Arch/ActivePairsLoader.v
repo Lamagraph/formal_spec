@@ -439,6 +439,26 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       [s]. *)
   Parameter cycle_bound : state -> nat.
 
+  (** **init_out_none.** A freshly seeded loader has handled nothing yet
+      (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
+  Parameter init_out_none : forall (p : nat * nat) (rs : rd.t),
+    out (init p rs) = None.
+
+  (** **init_out_ppair.** The first non-[None] output on the [step]
+      trajectory from [init] is a [PPair] (consumer: 65-T3 seeded-loader
+      entry, 65-S1/S2 [Hppair] transfer). *)
+  Parameter init_out_ppair : forall (p : nat * nat) (rs : rd.t) (k : nat)
+      (r : PrepareRes ctx.A ctx.P),
+    out (iter step k (init p rs)) = Some r ->
+    exists pa1 pa2, r = PPair ctx.A ctx.P pa1 pa2.
+
+  (** **init_cycle_bound.** Uniform cap on [cycle_bound] at seeded
+      initial states (consumer: 65-T3 [global_cycle_bound] caps, 65-S1/S2). *)
+  Parameter init_cycle_bound : nat.
+
+  Parameter cycle_bound_init : forall (p : nat * nat) (rs : rd.t),
+    cycle_bound (init p rs) <= init_cycle_bound.
+
   (**************************************************************************)
   (** ** The progress law (DECIDE-L5) *)
 

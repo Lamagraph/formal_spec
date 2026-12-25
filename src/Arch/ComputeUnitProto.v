@@ -1058,6 +1058,12 @@ Module MakeLoaderRequester (clk : ClockCfg) (ctx : ComputeUnitContext)
     | Loaded _ => 1
     end.
 
+  (** [progress_loaded]: a [progress] of at least 1 means the requester
+      has loaded a pair (consumer: 65-T3 [ctl_get_done_loaded], [seed_load]). *)
+  Lemma progress_loaded (a : t) :
+    1 <=? progress a = true -> exists p, a = Loaded p.
+  Proof. destruct a; simpl; discriminate || eauto. Qed.
+
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
   Proof.
     destruct s; simpl; intros H; try discriminate; reflexivity.
@@ -3743,6 +3749,40 @@ Module MakeController (clk : ClockCfg)
     | _, _ => st
     end.
 
+  (** ** Dependent-part seeding (65-T3) *)
+
+  (** [result_to_apply_desc rr] is the [ApplyDesc] of a reduction result
+      [rr]: its new nodes and rewiring. *)
+  Definition result_to_apply_desc (rr : ReductionResult ctx.A ctx.P) : ApplyDesc ctx.A ctx.P :=
+    mkApplyDesc (rr_nodes rr) (rr_rewire rr).
+
+  (** [seed_load st] seeds the loader from the driven get protocol: when
+      the protocol has loaded a pair [(p)] with reader state [rd0], the
+      loader is (re-)initialized on that pair; otherwise the loader state
+      is carried unchanged. *)
+  Definition seed_load (st : cu_state) : Loader.state :=
+    match cu_proto st with
+    | PLGet (_, Loaded p, _, rd0) => Loader.init p rd0
+    | _ => cu_load st end.
+
+  (** [seed_red st] seeds the reducer from the driven loader / alloc
+      protocol: when the loader produced a [PPair] and the alloc protocol
+      finished with first base [ba], the reducer is (re-)initialized on
+      that pair and base; otherwise the reducer state is carried. *)
+  Definition seed_red (st : cu_state) : Reducer.state :=
+    match Loader.out (cu_load st), alloc_aux st with
+    | Some (PPair _ _ pa1 pa2), Some (AllocDone (_, ba)) => Reducer.init pa1 pa2 ba
+    | _, _ => cu_red st end.
+
+  (** [seed_proc st] always (re-)initializes the processor on the driven
+      state: on a reducer [result] it applies the result's delta, on
+      [None] an empty delta; in both cases the writer state is threaded
+      from the current processor and the storage is the driven one. *)
+  Definition seed_proc (st : cu_state) : Processor.state :=
+    match Reducer.result (cu_red st) with
+    | Some rr => Processor.init (result_to_apply_desc rr) (Processor.wr_state (cu_proc st)) (cu_stor st)
+    | None => Processor.init (mkApplyDesc nil nil) (Processor.wr_state (cu_proc st)) (cu_stor st) end.
+
   (**************************************************************************)
   (** ** The composite step (S4) *)
 
@@ -3757,10 +3797,13 @@ Module MakeController (clk : ClockCfg)
       existing protocol ([CtlAlloc → CtlAlloc], [CtlFree1 → CtlFree2]), the
       joint state is carried unchanged. If the phase does not advance (the
       completion condition is not met), the driven state is returned unchanged.
-      The dependent part's machine-state initialization (the loader / reducer /
-      processor [init] from the transaction result) is deferred to a later
-      subtask: the live part states are carried unchanged except for the driven
-      (responder) part. *)
+      On a phase advance, the dependent part is seeded from the previous
+      phase's result (65-T3): [CtlGet → CtlPrepare] seeds the loader via
+      [seed_load] (fetched pair + reader state), [CtlAlloc → CtlReduce]
+      seeds the reducer via [seed_red] (loaded pair + first allocation
+      base), and [CtlReduce → CtlApply] seeds the processor via [seed_proc]
+      (reduction result, or an empty delta on [None]); all other arms carry
+      the part states unchanged. *)
   Definition cu_step (st : cu_state) : cu_state :=
     let st' := cu_drive st in
     match cu_ctl st' with
@@ -3773,7 +3816,7 @@ Module MakeController (clk : ClockCfg)
     | CtlGet =>
         if ctl_get_done st'
         then mkCuState CtlPrepare PLNone
-               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_alloc st') (cu_stor st') (seed_load st') (cu_red st')
                (cu_proc st') (cu_rhs st')
         else st'
     | CtlPrepare =>
@@ -3785,14 +3828,14 @@ Module MakeController (clk : ClockCfg)
     | CtlAlloc =>
         if ctl_alloc_done st'
         then mkCuState CtlReduce PLNone
-               (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
+               (cu_alloc st') (cu_stor st') (cu_load st') (seed_red st')
                (cu_proc st') (cu_rhs st')
         else st'
     | CtlReduce =>
         if ctl_reduce_done st'
         then mkCuState CtlApply PLNone
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st') (cu_rhs st')
+               (seed_proc st') (cu_rhs st')
         else st'
     | CtlApply =>
         if ctl_apply_done st'
@@ -3817,6 +3860,156 @@ Module MakeController (clk : ClockCfg)
           (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
           (cu_proc st') (cu_rhs st')
     end.
+
+  (**************************************************************************)
+  (** ** Seed extraction and [cu_step] initialization lemmas (65-T3) *)
+
+  (** [ctl_get_done_loaded]: a done get protocol has loaded a pair in
+      its joint state. *)
+  Lemma ctl_get_done_loaded (st : cu_state) :
+    ctl_get_done st = true ->
+    exists (phase : ChannelPhase) (stor : Stor.t) (rd : Rd.t) (p : nat * nat),
+      cu_proto st = PLGet (phase, Loaded p, stor, rd).
+  Proof.
+    intros Hdone. unfold ctl_get_done, get_aux in Hdone.
+    destruct (cu_proto st) as [| [[[phase rq] stor] rd] | | |] eqn:E;
+      simpl in Hdone; try discriminate.
+    destruct (PG.Rq.progress_loaded rq Hdone) as [p Hp]. subst rq.
+    exists phase, stor, rd, p. reflexivity.
+  Qed.
+
+  (** [ctl_alloc_done_allocdone]: a done alloc protocol has finished
+      with an [AllocDone] auxiliary state. *)
+  Lemma ctl_alloc_done_allocdone (st : cu_state) :
+    ctl_alloc_done st = true ->
+    exists (n : nat) (ba : nat), alloc_aux st = Some (AllocDone (n, ba)).
+  Proof.
+    intros Hdone. unfold ctl_alloc_done, alloc_aux in Hdone.
+    destruct (cu_proto st) as [| | [[phase rq] alloc] | |] eqn:E;
+      simpl in Hdone; try discriminate.
+    destruct rq as [[[n sizes] first] | [n ba]]; simpl in Hdone;
+      try discriminate.
+    exists n, ba. unfold alloc_aux. rewrite E. reflexivity.
+  Qed.
+
+  (** [seed_load_loaded]: on a loaded get joint state, [seed_load]
+      re-initializes the loader on the fetched pair. *)
+  Lemma seed_load_loaded (st : cu_state) (phase : ChannelPhase) (stor : Stor.t)
+      (rd : Rd.t) (p : nat * nat) :
+    cu_proto st = PLGet (phase, Loaded p, stor, rd) ->
+    seed_load st = Loader.init p rd.
+  Proof. intros H. unfold seed_load. rewrite H. reflexivity. Qed.
+
+  (** [seed_load_carry]: without a loaded get joint state, [seed_load]
+      carries the loader state unchanged. *)
+  Lemma seed_load_carry (st : cu_state) :
+    (forall (phase : ChannelPhase) (stor : Stor.t) (rd : Rd.t) (p : nat * nat),
+       cu_proto st <> PLGet (phase, Loaded p, stor, rd)) ->
+    seed_load st = cu_load st.
+  Proof.
+    intros H. unfold seed_load.
+    destruct (cu_proto st) as [| [[[phase rq] stor] rd] | | |] eqn:E;
+      [reflexivity | | reflexivity | reflexivity | reflexivity].
+    destruct rq as [| p].
+    - reflexivity.
+    - exfalso. apply (H phase stor rd p). reflexivity.
+  Qed.
+
+  (** [seed_red_ppair_allocdone]: on a loader [PPair] with an
+      [AllocDone] auxiliary state, [seed_red] re-initializes the reducer
+      on the pair and the first allocation base. *)
+  Lemma seed_red_ppair_allocdone (st : cu_state)
+      (pa1 pa2 : PreparedAgent ctx.A ctx.P) (n ba : nat) :
+    Loader.out (cu_load st) = Some (PPair ctx.A ctx.P pa1 pa2) ->
+    alloc_aux st = Some (AllocDone (n, ba)) ->
+    seed_red st = Reducer.init pa1 pa2 ba.
+  Proof.
+    intros Ho Ha. unfold seed_red. rewrite Ho, Ha. reflexivity.
+  Qed.
+
+  (** [seed_red_carry]: without a loader [PPair] together with an
+      [AllocDone] auxiliary state, [seed_red] carries the reducer state
+      unchanged. *)
+  Lemma seed_red_carry (st : cu_state) :
+    ~ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (n ba : nat),
+         Loader.out (cu_load st) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+         alloc_aux st = Some (AllocDone (n, ba))) ->
+    seed_red st = cu_red st.
+  Proof.
+    intros H. unfold seed_red.
+    destruct (Loader.out (cu_load st)) as [r |] eqn:Ho; [| reflexivity].
+    destruct r as [pa1 pa2 |]; [| reflexivity].
+    destruct (alloc_aux st) as [a |] eqn:Ha; [| reflexivity].
+    destruct a as [[[n sizes] first] | [n ba]]; [reflexivity |].
+    exfalso. apply H. exists pa1, pa2, n, ba. split; reflexivity.
+  Qed.
+
+  (** [seed_proc_result]: on a reducer result, [seed_proc]
+      re-initializes the processor on the result's delta. *)
+  Lemma seed_proc_result (st : cu_state) (rr : ReductionResult ctx.A ctx.P) :
+    Reducer.result (cu_red st) = Some rr ->
+    seed_proc st = Processor.init (result_to_apply_desc rr)
+                                  (Processor.wr_state (cu_proc st)) (cu_stor st).
+  Proof. intros H. unfold seed_proc. rewrite H. reflexivity. Qed.
+
+  (** [seed_proc_none]: on no reducer result, [seed_proc]
+      re-initializes the processor on an empty delta. *)
+  Lemma seed_proc_none (st : cu_state) :
+    Reducer.result (cu_red st) = None ->
+    seed_proc st = Processor.init (mkApplyDesc nil nil)
+                                  (Processor.wr_state (cu_proc st)) (cu_stor st).
+  Proof. intros H. unfold seed_proc. rewrite H. reflexivity. Qed.
+
+  (** [cu_step_loader_init]: a [CtlGet → CtlPrepare] step with a loaded
+      get joint state seeds the loader on the fetched pair. *)
+  Lemma cu_step_loader_init (st : cu_state) (phase : ChannelPhase) (stor : Stor.t)
+      (rd : Rd.t) (p : nat * nat) :
+    cu_ctl (cu_drive st) = CtlGet ->
+    ctl_get_done (cu_drive st) = true ->
+    cu_proto (cu_drive st) = PLGet (phase, Loaded p, stor, rd) ->
+    cu_load (cu_step st) = Loader.init p rd.
+  Proof.
+    intros Hph Hdone Hproto.
+    unfold cu_step. cbv zeta. rewrite Hph, Hdone.
+    cbn [cu_load].
+    rewrite (seed_load_loaded (cu_drive st) phase stor rd p Hproto).
+    reflexivity.
+  Qed.
+
+  (** [cu_step_reducer_init]: a [CtlAlloc → CtlReduce] step with a loader
+      [PPair] and an [AllocDone] auxiliary state seeds the reducer on
+      the pair and the first allocation base. *)
+  Lemma cu_step_reducer_init (st : cu_state)
+      (pa1 pa2 : PreparedAgent ctx.A ctx.P) (n ba : nat) :
+    cu_ctl (cu_drive st) = CtlAlloc ->
+    ctl_alloc_done (cu_drive st) = true ->
+    Loader.out (cu_load (cu_drive st)) = Some (PPair ctx.A ctx.P pa1 pa2) ->
+    alloc_aux (cu_drive st) = Some (AllocDone (n, ba)) ->
+    cu_red (cu_step st) = Reducer.init pa1 pa2 ba.
+  Proof.
+    intros Hph Hdone Ho Ha.
+    unfold cu_step. cbv zeta. rewrite Hph, Hdone.
+    cbn [cu_red].
+    rewrite (seed_red_ppair_allocdone (cu_drive st) pa1 pa2 n ba Ho Ha).
+    reflexivity.
+  Qed.
+
+  (** [cu_step_processor_init]: a [CtlReduce → CtlApply] step with a
+      reducer result seeds the processor on the result's delta. *)
+  Lemma cu_step_processor_init (st : cu_state) (rr : ReductionResult ctx.A ctx.P) :
+    cu_ctl (cu_drive st) = CtlReduce ->
+    ctl_reduce_done (cu_drive st) = true ->
+    Reducer.result (cu_red (cu_drive st)) = Some rr ->
+    cu_proc (cu_step st) = Processor.init (result_to_apply_desc rr)
+                                          (Processor.wr_state (cu_proc (cu_drive st)))
+                                          (cu_stor (cu_drive st)).
+  Proof.
+    intros Hph Hdone Hres.
+    unfold cu_step. cbv zeta. rewrite Hph, Hdone.
+    cbn [cu_proc].
+    rewrite (seed_proc_result (cu_drive st) rr Hres).
+    reflexivity.
+  Qed.
 
   (**************************************************************************)
   (** ** The phase-transition invariants *)

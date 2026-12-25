@@ -404,6 +404,28 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
       [done], computable from the state [s]. *)
   Parameter cycle_bound : state -> nat.
 
+  (** **init_busy.** A freshly seeded reducer is busy (consumer: 65-T3 entry
+      [well_configured], 65-S1/S2). *)
+  Parameter init_busy : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat),
+    busy (init pa1 pa2 ba) = true.
+
+  (** **init_done_false.** A freshly seeded reducer is not done yet
+      (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
+  Parameter init_done_false : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat),
+    done (init pa1 pa2 ba) = false.
+
+  (** **init_result_none.** A freshly seeded reducer has no result yet
+      (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
+  Parameter init_result_none : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat),
+    result (init pa1 pa2 ba) = None.
+
+  (** **init_cycle_bound.** Uniform cap on [cycle_bound] at seeded
+      initial states (consumer: 65-T3 [global_cycle_bound] caps, 65-S1/S2). *)
+  Parameter init_cycle_bound : nat.
+
+  Parameter cycle_bound_init : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat),
+    cycle_bound (init pa1 pa2 ba) <= init_cycle_bound.
+
   (**************************************************************************)
   (** ** The progress law *)
 
