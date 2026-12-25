@@ -54,6 +54,7 @@ Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.RawSplice.
+Require Import LamaGraph.INet.Freshen.
 Require Import LamaGraph.INet.SpliceWf.
 Require Import LamaGraph.INet.SpliceProps.
 Require Import ComputeUnitProto.
@@ -225,13 +226,15 @@ Module Type CoreSig
     forall (a : nat) (la : ctx.A), In (a, la) (nt_agents H) -> ~ In a fired ->
       agent_label ctx.A N a = Some la.
 
+  Definition fired_removed (N : Net ctx.A) (fired : list nat) : Prop :=
+    forall a, In a fired -> agent_label ctx.A N a = None.
+
   Definition pending_splice (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat)
       (N : Net ctx.A) (fired : list nat) (p : nat * nat) : Prop :=
     exists (a1 a2 : nat) (alpha beta : ctx.A),
       p = (a1, a2) /\
       agent_label ctx.A N a1 = Some alpha /\
       agent_label ctx.A N a2 = Some beta /\
-      pa_label pa1 = alpha /\ pa_label pa2 = beta /\
       is_active_pair ctx.A (sys_arity reducer_cfg.S) N a1 a2.
 
   Definition pending_splice_static (s : t) (pa1 pa2 : PreparedAgent ctx.A ctx.P)
@@ -525,7 +528,6 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
         N = raw_splice ctx.A (sys_arity reducer_cfg.S) Npre a2 a1 r) /\
        agent_label ctx.A Npre a1 = Some alpha /\
        agent_label ctx.A Npre a2 = Some beta /\
-       pa_label pa1 = alpha /\ pa_label pa2 = beta /\
        is_active_pair ctx.A (sys_arity reducer_cfg.S) Npre a1 a2 /\
        mem_represents_rd s H /\ label_pres H Npre fired_hist /\
        label_pres Npre N fired_pre)
@@ -561,6 +563,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
             mem_represents_rd0 rd0 H /\
             label_pres H N fired /\
             stored_sub_excl s N p /\
+            is_active_pair ctx.A (sys_arity reducer_cfg.S) N (fst p) (snd p) /\
             alloc_quiescent (Ctrl.cu_alloc s) /\
             stor_quiescent (Ctrl.cu_stor s)
     | CtlAlloc =>
@@ -1021,13 +1024,15 @@ End CoreSig.
     forall (a : nat) (la : ctx.A), In (a, la) (nt_agents H) -> ~ In a fired ->
       agent_label ctx.A N a = Some la.
 
+  Definition fired_removed (N : Net ctx.A) (fired : list nat) : Prop :=
+    forall a, In a fired -> agent_label ctx.A N a = None.
+
   Definition pending_splice (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat)
       (N : Net ctx.A) (fired : list nat) (p : nat * nat) : Prop :=
     exists (a1 a2 : nat) (alpha beta : ctx.A),
       p = (a1, a2) /\
       agent_label ctx.A N a1 = Some alpha /\
       agent_label ctx.A N a2 = Some beta /\
-      pa_label pa1 = alpha /\ pa_label pa2 = beta /\
       is_active_pair ctx.A (sys_arity reducer_cfg.S) N a1 a2.
 
   Definition pending_splice_static (s : t) (pa1 pa2 : PreparedAgent ctx.A ctx.P)
@@ -1684,7 +1689,6 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
         N = raw_splice ctx.A (sys_arity reducer_cfg.S) Npre a2 a1 r) /\
        agent_label ctx.A Npre a1 = Some alpha /\
        agent_label ctx.A Npre a2 = Some beta /\
-       pa_label pa1 = alpha /\ pa_label pa2 = beta /\
        is_active_pair ctx.A (sys_arity reducer_cfg.S) Npre a1 a2 /\
        mem_represents_rd s H /\ label_pres H Npre fired_hist /\
        label_pres Npre N fired_pre)
@@ -1720,6 +1724,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
             mem_represents_rd0 rd0 H /\
             label_pres H N fired /\
             stored_sub_excl s N p /\
+            is_active_pair ctx.A (sys_arity reducer_cfg.S) N (fst p) (snd p) /\
             alloc_quiescent (Ctrl.cu_alloc s) /\
             stor_quiescent (Ctrl.cu_stor s)
     | CtlAlloc =>

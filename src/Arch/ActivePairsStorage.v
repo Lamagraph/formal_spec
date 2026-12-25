@@ -620,6 +620,15 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
   Parameter step_get_stored_sub : forall (s : t) (p : nat * nat),
     In p (stored (step s (Some tt) None)) -> In p (stored s).
 
+  (** **step_none_stored_sub.** An idle get step never adds pairs: any pair
+      stored after [step s None None] was already stored in [s]. The
+      [None]-step successor is the step the get protocol takes on
+      [CheckReady] and on leaving [Done], so this pairs with
+      [step_get_stored_sub] for the [get_traj] stored-subset induction in
+      [get_entry]. *)
+  Parameter step_none_stored_sub : forall (s : t) (p : nat * nat),
+    In p (stored (step s None None)) -> In p (stored s).
+
   (** **stable_save.** On a **held-request** trajectory (the get request [gr]
       and the save request [sr] held on the ports across [n] then [m] cycles,
       [n <= m]), the save response, **once it appears**, is **stable** — the
