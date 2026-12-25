@@ -22522,29 +22522,28 @@ Section Commutation.
       exact (wl_partition_raw is_crossing_r2_conn (fun cc : connection A => wire_link A Ar sc_N1 c d r2 cc) (ru_conn r2)).
   Qed.
 
-  (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
-     The wire-link commutation block. The intended decomposition (see the
-     PROOF PLAN comment above and tasks/detailed_plan.md) splits [wl1p] into a
-     non-crossing part [wl1p_nc] (paired with [cwl1s]) and a crossing part
-     [wl1p_x] (paired with [wl2p]), via per-connection bridges built from
-     [bridge_ep] / [bridge_ep_r1] + [sc_far_endpoint(_sym)].
-     Two deep geometric facts block the discharge (both reduce to a
-     *walk-level cross-resolution commutation* that does not yet exist in the
-     file):
-       (1) the [wl1p_nc] / [wl1p_x] partition is disjoint — i.e. two r1
-           connections materializing the same link in [sc_N2] have the same
-           [N]-crossing status; and
-       (2) the crossing bridge [bridge_r2_x] — the [sc_N1] r2-resolution of an
-           r1-jumped port equals (up to [canon_rename]) the [sc_N2] r1-resolution
-           of the r1 partner. [r2_partner_resolves] (S14) is N-resolution-only
-           and does not lift to the [sc_N1]/[sc_N2] resolutions.
-     Left [Admitted] deliberately (per task guidance) so the lambda-calculus
-     INet roundtrip can proceed; the roundtrip's concrete nets are the intended
-     source of insight for discharging this. *)
+  (* The wire-link commutation block (#94 S3): renaming the [cwl1s]
+     links and the [wl2p] links by [canon_rename] permutes to the
+     [cwl2s] and [wl1p] links. Assembled from the non-crossing pair
+     [sc_wl_A_ho] / [sc_wl_B_nc_ho], the crossing pair [sc_wl_X_ho]
+     (via the preimage bridge [bridge_r2_x_preimage] and
+     [bridge_r1_x]), and the partitions [wl1p_partition] /
+     [wl2p_partition]. *)
   Local Lemma sc_wl_block :
     Permutation (map canon_rename (cwl1s ++ wl2p)) (cwl2s ++ wl1p).
   Proof.
-  Admitted.
+    rewrite map_app.
+    apply Permutation_trans with (l' := map canon_rename cwl1s ++ (map canon_rename wl2p_nc ++ map canon_rename wl2p_x)).
+    - apply Permutation_app. apply Permutation_refl.
+      rewrite <- map_app. apply Permutation_map. symmetry. apply wl2p_partition.
+    - apply Permutation_trans with (l' := wl1p_nc ++ (cwl2s ++ wl1p_x)).
+      + apply Permutation_app. apply sc_wl_A_ho.
+        apply Permutation_app. apply sc_wl_B_nc_ho. apply sc_wl_X_ho.
+      + rewrite app_assoc.
+        apply Permutation_trans with (l' := (cwl2s ++ wl1p_nc) ++ wl1p_x).
+        * apply Permutation_app. apply Permutation_app_comm. apply Permutation_refl.
+        * rewrite <- app_assoc. apply Permutation_app. apply Permutation_refl. apply wl1p_partition.
+  Qed.
 
   (* --- The [ni_links] field --- *)
 
@@ -22594,10 +22593,7 @@ Section Commutation.
 
   (* Splicing [r1] then [r2] is isomorphic to splicing [r2] then [r1]: the
      witnessing renaming is [comm_map] on the surviving ids, and the link
-     correspondence is [canon_rename] (the [ni_links] field). Note: this is
-     currently established modulo the admitted [sc_wl_block] (the wire-link
-     permutation), whose admit is being discharged in S4 (see
-     tasks/detailed_plan.md). *)
+     correspondence is [canon_rename] (the [ni_links] field). *)
   Definition step_commuting : net_iso A Ar sc_N12 sc_N21 :=
     mkNetIso (comm_map sc_M sc_M1 sc_M2) sc_ni_agents sc_ni_inj sc_ni_links.
 
