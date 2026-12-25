@@ -498,6 +498,35 @@ proved unprovable (fresh-id reuse makes `fired_removed` non-monotone).
   `Wr`-side arms, `reduce_entry` N-switch, no-spurious-OOM net-level
   bridge.
 
+### 65-T7: `Free` only LHS of the reduced pair (memory-consistency fix)
+
+**Design decision (2026-12-25, user):** `Free` can free only LHS of the
+reduced pair. The current `free_target` frees the first `rr_nodes`
+(RHS) agent's block — a live agent's address — so the allocator may
+reuse it and the `Loader` decodes a stale word. `ReductionResult` has
+no `freed` field (DECIDE-R2) and the CU has no fired-pair window at
+Free time, so the pair is retained via a new `Loader.fetched_pair`
+window. PF frees **one** LHS agent (`a1`; `a2` leaks, as before the
+second LHS agent was never freed) — PF's two-ack shape is unchanged.
+
+**Code:**
+- `src/Arch/ActivePairsLoader.v` — `LoaderSig.fetched_pair` +
+  `fetched_pair_init` + `fetched_pair_step` (pair baked in at `init`,
+  stable under `step`).
+- `src/Arch/Allocator.v` — `alloc_preserves_live` + 
+  `free_preserves_outside` (liveness bridge for the S1b `alloc_live`
+  invariant).
+- `src/Arch/ComputeUnitProto.v` — `free_target` redefined from
+  `Loader.fetched_pair` + `Loader.out`'s `PPair` label (frees
+  `(a1, agent_size.size (agent_tag.tag (pa_label pa1)))`, else
+  `(0, 0)`); `free_target_size_bounded` / `_positive` re-proved.
+- `src/INet/RawSplice.v` / `SpliceWf.v` — weaken `splice_at_iso` /
+  `splice_at_wf` from `max_agent_id A N < ba` to range-disjointness
+  `forall x, x < length (nt_agents (ru_rhs r)) -> ~ has_agent A N
+  (ba + x)` (dischargeable from `alloc_from_free` + `alloc_live`).
+
+**Tests:** `dune build` green; zero `Admitted` in `src/Arch`.
+
 ### 65-S1b: address-based `rep_inv_phase` restatement + `reduce_entry` N-switch
 
 **Code:**
