@@ -232,7 +232,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
 (* The active protocol is the alloc protocol, in one of the
    entry shapes of the per-agent loop (issue #76, A7b): the
    **first** entry (freshly initialized protocol, sizes from
-   [alloc_sizes]) or a **later** entry ([Allocating (i, rem)]
+   [alloc_sizes]) or a **later** entry ([Allocating (i, rem, first)]
    in [CheckReady], where [rem] is the unconsumed suffix of
    [alloc_sizes] and [i] agents have been allocated). This
    excludes the stuck [cu_ctl = CtlAlloc] /
@@ -240,9 +240,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
    leaves unchanged, so no reduction completes). *)
 ((Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) /\
    alloc_chain_ok (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s))
-  \/ exists (ast0 : Ctrl.PA.state) (prefix rem : list nat),
+  \/ exists (ast0 : Ctrl.PA.state) (prefix rem : list nat) (first : option nat),
        Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
-       snd (fst ast0) = Allocating (length prefix, rem) /\
+       snd (fst ast0) = Allocating (length prefix, rem, first) /\
        fst (fst ast0) = CheckReady /\
        Ctrl.alloc_sizes s = prefix ++ rem /\
        alloc_chain_ok (Ctrl.cu_alloc s) rem)
@@ -858,7 +858,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
 (* The active protocol is the alloc protocol, in one of the
    entry shapes of the per-agent loop (issue #76, A7b): the
    **first** entry (freshly initialized protocol, sizes from
-   [alloc_sizes]) or a **later** entry ([Allocating (i, rem)]
+   [alloc_sizes]) or a **later** entry ([Allocating (i, rem, first)]
    in [CheckReady], where [rem] is the unconsumed suffix of
    [alloc_sizes] and [i] agents have been allocated). This
    excludes the stuck [cu_ctl = CtlAlloc] /
@@ -866,9 +866,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
    leaves unchanged, so no reduction completes). *)
 ((Ctrl.cu_proto s = Ctrl.PLAlloc (Ctrl.init_alloc_proto s) /\
    alloc_chain_ok (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s))
-  \/ exists (ast0 : Ctrl.PA.state) (prefix rem : list nat),
+  \/ exists (ast0 : Ctrl.PA.state) (prefix rem : list nat) (first : option nat),
        Ctrl.cu_proto s = Ctrl.PLAlloc ast0 /\
-       snd (fst ast0) = Allocating (length prefix, rem) /\
+       snd (fst ast0) = Allocating (length prefix, rem, first) /\
        fst (fst ast0) = CheckReady /\
        Ctrl.alloc_sizes s = prefix ++ rem /\
        alloc_chain_ok (Ctrl.cu_alloc s) rem)

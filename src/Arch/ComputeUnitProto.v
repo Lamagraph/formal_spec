@@ -985,15 +985,27 @@ Inductive loader_rq_aux := NotLoaded | Loaded of nat * nat.
 
 (** The **reducer** requester's auxiliary state (issue #76, generalized from
     the two-alloc [Waiting1]/[Waiting2]/[Ready] to a variable count):
-    [Allocating (n, sizes)] — [n] is the number of agents allocated so far
-    (the progress counter), [sizes] the list of per-agent sizes still to
-    allocate (one per RHS agent, in order); [AllocDone n] — all agents
-    allocated, [n] the total count. The request pops the head of [sizes]; on
-    [AOk] the count is incremented and the size list shortened; when [sizes]
-    is empty the state is [AllocDone]. The allocated bases are tracked by the
-    composite machine (not here). *)
+    [Allocating (n, sizes, first)] — [n] is the number of agents allocated so
+    far (the progress counter), [sizes] the list of per-agent sizes still to
+    allocate (one per RHS agent, in order), and [first] the base of the first
+    allocation so far ([None] before any [AOk]); [AllocDone (n, b)] — all
+    agents allocated, [n] the total count and [b] the first base ([0] when
+    [sizes] was initially empty, so no allocation ever happened). The request
+    pops the head of [sizes]; on [AOk] the count is incremented and the size
+    list shortened; when [sizes] is empty the state is [AllocDone], carrying
+    the retained first base. The first base is retained because [CtlReduce]
+    seeds [Reducer.init] with it (65-T3); later bases remain untracked
+    (the allocator clause is count/trajectory-form). *)
 Inductive reducer_rq_aux :=
-  Allocating of nat * list nat | AllocDone of nat.
+  Allocating of nat * list nat * option nat | AllocDone of nat * nat.
+
+(** [keep_first first b] retains the first base: an already-retained [first]
+    is kept, otherwise the new base [b] becomes the first base. *)
+Definition keep_first (first : option nat) (b : nat) : option nat :=
+  match first with
+  | Some _ => first
+  | None => Some b
+  end.
 
 (** The **processor** requester's auxiliary state: [NotSaved (a1, a2)] (before
     the save protocol, carrying the boundary pair) or [Saved] (after). *)
@@ -1064,87 +1076,115 @@ End MakeLoaderRequester.
 
 (** [MakeReducerRequester] adapts the **reducer** to
     [RequesterSig p_alloc]: the reducer is the requester of the **alloc**
-    protocol. The reducer needs **two** allocations (Alloc1 and Alloc2): the
-    auxiliary state tracks which allocation is in progress — [Waiting1 n]
-    (before Alloc1, carrying the requested size [n]), [Waiting2 (a1, n)]
-    (between Alloc1 and Alloc2, carrying the first base [a1] and the size [n]),
-    [Ready (a1, n)] (after both, carrying the first base [a1] and the size
-    [n]). The reducer's machine state is carried externally (by the controller
-    / composite machine), not here. The requested size [n] is carried in the
-    auxiliary state (D1 / D2: the per-transaction input the [req] needs is in
-    the aux state, not a packaging module). The request is the requested size
-    [n] (held across both allocations). On the first [AOk a1], the state moves
-    to [Waiting2 (a1, n)]; on the second [AOk], the state moves to
-    [Ready (a1, n)] (the first base [a1]; the second address is not used by the
-    reducer — it is carried by the controller for the processor). [AOom] leaves
-    the state unchanged (retry). The allocated base is exposed through the
-    [allocated_base] window. *)
+    protocol. The auxiliary state tracks the variable-count allocation loop
+    (issue #76, A7b): [Allocating (n, sizes, first)] carries the number [n]
+    of agents allocated so far, the per-agent sizes [sizes] still to
+    allocate (one per RHS agent, in order), and the retained first base
+    [first]; [AllocDone (n, b)] carries the total count [n] and the first
+    base [b]. On the first [AOk base], [first] becomes [Some base] and is
+    never replaced by later [AOk]s; [AOom] leaves the state unchanged
+    (retry). The reducer's machine state is carried externally (by the
+    controller / composite machine), not here. The retained first base is
+    exposed through the [allocated_base] window. *)
 Module MakeReducerRequester (clk : ClockCfg).
 
   (** The auxiliary state (issue #76, generalized from the two-alloc
       [Waiting1]/[Waiting2]/[Ready] to a variable count): [Allocating (n,
-      sizes)] — [n] is the number of agents allocated so far (the progress
-      counter), [sizes] the list of per-agent sizes still to allocate (one per
-      RHS agent, in order); [AllocDone n] — all agents allocated, [n] the total
-      count. The per-agent allocated bases are tracked by the composite machine
-      (not here). The reducer's machine state is carried externally (by the
-      controller / composite machine), not here. [t] is the top-level
-      [reducer_rq_aux] inductive (defined outside the module so its
-      constructors are accessible to the composite machine, S4). *)
+      sizes, first)] — [n] is the number of agents allocated so far (the
+      progress counter), [sizes] the list of per-agent sizes still to
+      allocate (one per RHS agent, in order), and [first] the retained first
+      base ([None] before any [AOk]); [AllocDone (n, b)] — all agents
+      allocated, [n] the total count and [b] the retained first base. The
+      reducer's machine state is carried externally (by the controller /
+      composite machine), not here. [t] is the top-level [reducer_rq_aux]
+      inductive (defined outside the module so its constructors are
+      accessible to the composite machine, S4). *)
   Definition t := reducer_rq_aux.
 
   (** [step] is the Moore per-cycle advance. It is the identity except that it
       **finalizes** the transaction: when the size list is exhausted
-      ([Allocating (n, nil)]) the state moves to [AllocDone n] (the [ctl_alloc_done]
-      exit condition). This is needed because [consume] (which also finalizes)
-      is only invoked on a protocol [Done], which requires a pending request;
-      with an empty size list there is no request, so the finalize must happen
-      here. [req_stable] still holds: the finalizing state has [req = None]. *)
+      ([Allocating (n, nil, first)]) the state moves to [AllocDone (n, b)]
+      where [b] is the retained first base, or [0] when no allocation
+      happened ([first = None]) (the [ctl_alloc_done] exit condition). This
+      is needed because [consume] (which also finalizes) is only invoked on a
+      protocol [Done], which requires a pending request; with an empty size
+      list there is no request, so the finalize must happen here.
+      [req_stable] still holds: the finalizing state has [req = None]. *)
   Definition step (s : t) : t :=
     match s with
-    | Allocating (n, nil) => AllocDone n
+    | Allocating (n, nil, first) =>
+        AllocDone (n, match first with Some b => b | None => 0 end)
     | _ => s
     end.
 
   Definition req (s : t) : option nat :=
     match s with
-    | Allocating (_, size :: _) => Some size
-    | Allocating (_, nil) => None
+    | Allocating (_, size :: _, _) => Some size
+    | Allocating (_, nil, _) => None
     | AllocDone _ => None
     end.
 
   Definition consume (s : t) (resp : AllocRes) : t :=
     match s, resp with
-    | Allocating (n, size :: sizes), Allocator.AOk _ => Allocating (S n, sizes)
-    | Allocating (n, size :: sizes), Allocator.AOom => Allocating (n, size :: sizes)
-    | Allocating (n, nil), _ => AllocDone n
-    | AllocDone n, _ => AllocDone n
+    | Allocating (n, size :: sizes, first), Allocator.AOk base =>
+        Allocating (S n, sizes, keep_first first base)
+    | Allocating (n, size :: sizes, first), Allocator.AOom =>
+        Allocating (n, size :: sizes, first)
+    | Allocating (n, nil, first), _ =>
+        AllocDone (n, match first with Some b => b | None => 0 end)
+    | AllocDone (n, b), _ => AllocDone (n, b)
     end.
 
   Definition progress (s : t) : nat :=
     match s with
-    | Allocating (n, _) => n
-    | AllocDone n => n
+    | Allocating (n, _, _) => n
+    | AllocDone (n, _) => n
     end.
 
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
   Proof.
     intros H.
-    destruct s as [p | n].
-    - destruct p as [n l]; destruct l as [sz |]; cbn.
+    destruct s as [[[n l] first] | [n b]].
+    - destruct l as [sz |]; cbn.
       + reflexivity.
       + reflexivity.
     - cbn in *. exfalso; apply H; reflexivity.
   Qed.
 
-  (** Window: the allocated base, exposed for the composite machine. In the
-      generalized (issue #76) requester the per-agent bases are tracked by the
-      composite machine, not here, so this window is [None] (the legacy
-      single-base window is superseded). *)
+  (** First-base retention by [consume] / [step]: the first [AOk] base is
+      retained, later [AOk]s never replace it, and finalization carries the
+      retained base (or [0] when none was ever allocated). *)
+  Lemma consume_first_base_none (n : nat) (size : nat) (sizes : list nat)
+      (base : nat) :
+    consume (Allocating (n, size :: sizes, None)) (Allocator.AOk base) =
+    Allocating (S n, sizes, Some base).
+  Proof. cbn. reflexivity. Qed.
+
+  Lemma consume_first_base_some (n : nat) (size : nat) (sizes : list nat)
+      (b base : nat) :
+    consume (Allocating (n, size :: sizes, Some b)) (Allocator.AOk base) =
+    Allocating (S n, sizes, Some b).
+  Proof. cbn. reflexivity. Qed.
+
+  Lemma step_first_base_some (n : nat) (b : nat) :
+    step (Allocating (n, nil, Some b)) = AllocDone (n, b).
+  Proof. cbn. reflexivity. Qed.
+
+  Lemma step_first_base_none (n : nat) :
+    step (Allocating (n, nil, None)) = AllocDone (n, 0).
+  Proof. cbn. reflexivity. Qed.
+
+  Lemma consume_allocdone_stable (n b : nat) (resp : AllocRes) :
+    consume (AllocDone (n, b)) resp = AllocDone (n, b).
+  Proof. destruct resp; reflexivity. Qed.
+
+  (** Window: the allocated (first) base, exposed for the composite machine.
+      While allocating, the retained first base ([None] before the first
+      [AOk]); once done, the final first base. *)
   Definition allocated_base (s : t) : option nat :=
     match s with
-    | Allocating _ => None
-    | AllocDone _ => None
+    | Allocating (_, _, first) => first
+    | AllocDone (_, b) => Some b
     end.
 
 End MakeReducerRequester.
@@ -1756,10 +1796,10 @@ End ProtoGet.
 
 (** [ProtoAlloc] is the **alloc** protocol, **generalized** (D1): the reducer
     (requester) drives the allocator's alloc port (responder). The reducer
-    requests a block of size [n] (twice — Alloc1 and Alloc2); the allocator
-    responds with [AOk base] or [AOom]; the first base is exposed through the
-    requester's [allocated_base] window (the reducer's machine state is carried
-    externally).
+    requests one block per RHS agent (in order); the allocator responds with
+    [AOk base] or [AOom]; the first base is retained by the requester and
+    exposed through its [allocated_base] window (the reducer's machine state
+    is carried externally).
     * The **joint state** [state] is [ChannelPhase * Rq.t * Alloc.t]: the protocol
       [phase], the requester's auxiliary state (carrying the requested size
       [n]), and the **snapshot** of the allocator state at the **start of the
@@ -3415,7 +3455,7 @@ Module MakeController (clk : ClockCfg)
     end.
 
   (** [alloc_aux st] is the alloc protocol's requester auxiliary state (the
-      reducer's [Waiting1] / [Waiting2] / [Ready] state), if the alloc protocol
+      reducer's [Allocating] / [AllocDone] state), if the alloc protocol
       is active ([cu_proto = PLAlloc _]); [None] otherwise. *)
   Definition alloc_aux (st : cu_state) : option (PA.Rq.t) :=
     match cu_proto st with
@@ -3628,11 +3668,11 @@ Module MakeController (clk : ClockCfg)
 
   (** [init_alloc_proto st] is the initial joint state of the alloc protocol
       (entered from [CtlPrepare]): phase [CheckReady], aux state
-      [Allocating (0, alloc_sizes st)] (issue #76, A7b: one size per RHS
-      agent, from the [Rhs] part's [out] window), snapshot = the
-      allocator state. *)
+      [Allocating (0, alloc_sizes st, None)] (issue #76, A7b: one size per RHS
+      agent, from the [Rhs] part's [out] window; no base allocated yet),
+      snapshot = the allocator state. *)
   Definition init_alloc_proto (st : cu_state) : PA.state :=
-    (CheckReady, Allocating (0, alloc_sizes st), cu_alloc st).
+    (CheckReady, Allocating (0, alloc_sizes st, None), cu_alloc st).
 
   (** [init_free_proto st] is the initial joint state of the free protocol
       (entered from [CtlApply]): phase [CheckReady], aux state
