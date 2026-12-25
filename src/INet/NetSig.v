@@ -31,7 +31,6 @@
  * Law provenance (each law is lifted from the named concrete lemma):
  * - [pair_disjoint]       <- LamaGraph.INet.Net.pair_disjoint
  * - [is_active_pair_sym]  <- LamaGraph.INet.Step.is_active_pair_sym
- * - [step_pres_wf]        <- LamaGraph.INet.Step.step_pres_wf
  * - [splice_pres_pair]    <- LamaGraph.INet.SpliceProps.raw_splice_pres_pair
  * - [splice_wf]           <- LamaGraph.INet.SpliceWf.raw_splice_wf
  *                           (uses [fires])
@@ -41,7 +40,6 @@
  *                           decomposition
  * - [step_intro]          <- the concrete [LamaGraph.INet.Step.step_intro]
  *                           (the introduction rule for [step])
- * - [step_iso_compat_l]   <- LamaGraph.INet.Rewrite.step_iso_compat_l
  * - [net_iso_refl]        <- LamaGraph.INet.NetIso.net_iso_reflexive
  * - [net_iso_sym]         <- LamaGraph.INet.NetIso.net_iso_symmetric
  * - [net_iso_trans]       <- LamaGraph.INet.NetIso.net_iso_transitive
@@ -57,9 +55,19 @@
  *                           ([b],[a])
  * - [splice_pres_fires]   <- splicing at ([a],[b]) preserves the firing of a
  *                           disjoint pair ([c],[d])
- * - [pair_case_exists]    <- the concrete [LamaGraph.INet.Step.active_pairs_
- *                           trichotomy], re-derived as a [Type]-sorted
- *                           [pair_case] witness (see the [pair_case] doc)
+ *
+ * DERIVED in [MakeMath] (not axioms here): [step_pres_wf] (from
+ * [step_decomp] + [splice_wf] + [net_iso_pres_wf]), [pair_case_exists]
+ * (from [pair_disjoint] + [is_active_pair_sym] + [id_dec]), and
+ * [step_iso_compat_l] (from the iso-preservation laws + [splice_iso_compat]).
+ * The remaining 18 axioms are irreducible over this abstract interface:
+ * each constrains an opaque predicate/operation ([is_active_pair],
+ * [well_formed], [net_iso], [fires], [splice], [step]) that the interface
+ * does not define, and none follows from the others. The former
+ * splice-block section ([splice_is_decomp], [splice_block_iso]) was
+ * removed: [MakeMath] never used it. Changing [Axiom] to [Parameter] in a
+ * module type would not reduce anything (both are fulfilled by a proof in
+ * the instance); only genuine derivation / removal does.
  *
  * [orientation_symmetric] is a CONDITION (not a law): it gates the
  * swapped-orientation subcase of the confluence theorems. A rule is
@@ -76,9 +84,10 @@
     [Prop]-sorted trichotomy) to build a [Type]. The constructors carry the
     witnessing equalities / inequalities (which are [Prop]; that is fine — the
     inductive itself lives in [Type], so eliminating it to build a [Type] is
-    legal). The concrete instance discharges [pair_case_exists] by a COMPUTABLE
-    case analysis (e.g. [Nat.eqb] when [I = nat]), which is legal because it
-    eliminates a [Type] ([bool]) to build a [Type]. *)
+    legal). [MakeMath] derives the witness from the instance's decidable
+    equality [id_dec] (e.g. [Nat.eq_dec] when [I = nat]) by case-splitting
+    on it directly, which is legal because it eliminates a [Type] to build
+    a [Type]. *)
 Inductive pair_case (I : Type) (a b c d : I) : Type :=
 | pc_same : a = c -> b = d -> pair_case I a b c d
 | pc_swapped : a = d -> b = c -> pair_case I a b c d
@@ -92,6 +101,10 @@ Module Type NetSig.
   Parameter Ar : A -> nat.
   Parameter Net : Type.
   Parameter id : Type.
+  (* Decidable equality on [id]: DATA, not a law. The instance supplies it
+     computably (e.g. [Nat.eq_dec] when [id = nat]); [MakeMath] derives
+     [pair_case_exists] from it. *)
+  Parameter id_dec : forall x y : id, {x = y} + {x <> y}.
   Parameter port : Type.
   Parameter Rule : Type.
 
@@ -99,10 +112,6 @@ Module Type NetSig.
 
   Parameter well_formed : Net -> Prop.
   Parameter is_active_pair : Net -> id -> id -> Prop.
-  (* An id is an agent of the net (present in its agent list). Needed to state
-     the injectivity of a block-carrying renaming (the [ni_inj] clause of the
-     concrete [net_iso]). Lifted from [LamaGraph.INet.Net.has_agent]. *)
-  Parameter has_agent : Net -> id -> Prop.
   Parameter net_iso : Net -> Net -> Type.
   Parameter iso_map : forall N1 N2, net_iso N1 N2 -> id -> id.
   Parameter fires : Net -> id -> id -> Rule -> Prop.
@@ -138,17 +147,16 @@ Module Type NetSig.
     forall (N : Net) (a b : id),
       is_active_pair N a b -> is_active_pair N b a.
 
-  (* An active pair consists of two agents present in the net. Lifted from the
-     concrete [LamaGraph.INet.Step.is_active_pair] definition. *)
-  Axiom is_active_pair_has_agents :
-    forall (N : Net) (a b : id),
-      is_active_pair N a b -> has_agent N a /\ has_agent N b.
+  (* NOTE: [is_active_pair_has_agents] is no longer an axiom here. Its only
+     use was to supply [splice_iso_compat]'s agent-presence premises; the
+     law now takes [is_active_pair] directly, and the instance derives
+     agent presence from that (concretely, an active pair is defined by
+     agent presence plus a main--main link). *)
 
-  (* Firing a rule on a well-formed net yields a well-formed net. Lifted from
-     LamaGraph.INet.Step.step_pres_wf. *)
-  Axiom step_pres_wf :
-    forall (N N' : Net),
-      step N N' -> well_formed N'.
+  (* NOTE: [step_pres_wf] is no longer an axiom here. It is DERIVED in
+     [MakeMath] from [step_decomp], [splice_wf], and [net_iso_pres_wf]:
+     a step's target is isomorphic to a well-formed splice. See the
+     [step_pres_wf] lemma in [MakeMath]. *)
 
   (* Reducing an active pair ([a], [b]) leaves every OTHER active pair
      ([c], [d]) intact, at the concrete ids (no isomorphism needed). Lifted
@@ -176,16 +184,12 @@ Module Type NetSig.
      isomorphic) is an axiom below, lifted from
      [LamaGraph.INet.Commutation.step_commuting]. *)
 
-  (* The two active pairs are the same, swapped, or disjoint — as a
-     TYPE-SORTED [pair_case] witness. The confluence proof case-splits on this
-     to build its [Type]-sorted sig; a [Prop]-sorted trichotomy cannot be
-     eliminated to build a [Type] (Coq's Prop-to-Type elimination restriction).
-     Lifted from the concrete [LamaGraph.INet.Step.active_pairs_trichotomy]
-     (which is [Prop]-sorted); the instance re-derives it computably. *)
-  Axiom pair_case_exists :
-    forall (N : Net) (H : well_formed N) (a b c d : id),
-      is_active_pair N a b -> is_active_pair N c d ->
-      pair_case id a b c d.
+  (* NOTE: [pair_case_exists] is no longer an axiom here. It is DERIVED in
+     [MakeMath] from [pair_disjoint], [is_active_pair_sym], the derived
+     [pair_disjoint_full], and the data [id_dec]: case-splitting on
+     decidable equality builds the [Type]-sorted witness directly, so no
+     [Prop]-to-[Type] elimination is needed. See the [pair_case_exists]
+     lemma in [MakeMath]. *)
 
   (* A step decomposes into the fired rule [r], the active pair ([a], [b]),
      the source's well-formedness, the pair's activity, the rule's firing, and
@@ -263,8 +267,7 @@ Module Type NetSig.
     forall (N1 N2 : Net) (a b : id) (r : Rule)
       (Hiso : net_iso N1 N2)
       (Hwf : well_formed N1)
-      (Haa : has_agent N1 a)
-      (Hba : has_agent N1 b),
+      (Hap : is_active_pair N1 a b),
       net_iso (splice N1 a b r) (splice N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r).
 
   (* Determinism: the rule fired at a physical pair (in either orientation) is
@@ -309,66 +312,6 @@ Module Type NetSig.
       (Hf2 : fires N c d r2),
       fires (splice N a b r1) c d r2.
 
-  (**************************************************************************)
-  (** ** Option B: the abstract splice-block decomposition *)
-
-  (* [Block] is the abstract splice block: the kept / fresh / wire part of a
-     single splice. It is OPAQUE in the interface (the concrete instance
-     defines it as the appropriate structure). The three blocks partition the
-     agents and links that [splice] produces: the kept block is the surviving
-     structure of the source net (minus the fired pair, boundary-rewired), the
-     fresh block is the freshened RHS of the rule, and the wire block is the
-     links materialized by the rule's wires. *)
-  Parameter Block : Type.
-
-  (* The block decomposition of a single splice: (kept, fresh, wire). The
-     triple is right-associated so that [fst] / [fst (snd _)] / [snd (snd _)]
-     pick out the kept / fresh / wire block. *)
-  Parameter splice_decomp : Net -> id -> id -> Rule -> (Block * (Block * Block)).
-
-  (* Combining the three blocks back into a net. *)
-  Parameter splice_combine : Block -> Block -> Block -> Net.
-
-  (* Round-trip: a splice is exactly the combination of its three blocks. *)
-  Axiom splice_is_decomp :
-    forall (N : Net) (a b : id) (r : Rule),
-      splice N a b r =
-      splice_combine (fst (splice_decomp N a b r))
-                     (fst (snd (splice_decomp N a b r)))
-                     (snd (snd (splice_decomp N a b r))).
-
-  (* A renaming [f] CARRIES a block [B1] to a block [B2]: the agents and links
-     of [B1], renamed by [f], are exactly those of [B2]. This is the abstract
-     form of the concrete "the renamed block list equals the target block list"
-     fact. Opaque in the interface; the concrete instance defines it. *)
-  Parameter carries : (id -> id) -> Block -> Block -> Prop.
-
-  (* The block-correspondence -> isomorphism PRINCIPLE: a renaming [f] that
-     carries the three blocks of one splice to the three blocks of another
-     (kept to kept, fresh to fresh, wire to wire) witnesses an isomorphism
-     between the two splices. This is the general law that a net is determined
-     by its splice blocks up to renaming; it is what lets [MakeMath] derive
-     [step_commuting] (the two double-splices have corresponding blocks) and
-     [step_iso_compat_l] (splicing commutes with a source iso) without taking
-     them as black-box axioms. *)
-  Axiom splice_block_iso :
-    forall (N1 N2 : Net) (a1 b1 a2 b2 : id) (r1 r2 : Rule) (f : id -> id),
-      carries f (fst (splice_decomp N1 a1 b1 r1))
-               (fst (splice_decomp N2 a2 b2 r2)) ->
-      carries f (fst (snd (splice_decomp N1 a1 b1 r1)))
-               (fst (snd (splice_decomp N2 a2 b2 r2))) ->
-      carries f (snd (snd (splice_decomp N1 a1 b1 r1)))
-               (snd (snd (splice_decomp N2 a2 b2 r2))) ->
-      (forall x y,
-         has_agent (splice N1 a1 b1 r1) x -> has_agent (splice N1 a1 b1 r1) y
-         -> f x = f y -> x = y) ->
-      net_iso (splice N1 a1 b1 r1) (splice N2 a2 b2 r2).
-
-  (* The one-step commutation isomorphism: the two double-splices of disjoint
-     active pairs are isomorphic. Lifted from
-     [LamaGraph.INet.Commutation.step_commuting]. (An earlier blockwise
-     formulation via [carries] was false as stated: the kept blocks of the
-     two double-splices differ in length by |rhs r1| - |rhs r2|.) *)
   Axiom step_commuting :
     forall (N : Net) (a b c d : id) (r1 r2 : Rule)
       (Hwf : well_formed N)

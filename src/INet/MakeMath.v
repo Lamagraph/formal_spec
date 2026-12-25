@@ -16,12 +16,14 @@
  * - [pair_disjoint_full] — DERIVED from [M.pair_disjoint] alone (plus
  *   [M.is_active_pair_sym] and classical logic): the four-inequality form of
  *   disjointness.
+ * - [step_pres_wf], [pair_case_exists], [step_iso_compat_l] — DERIVED laws
+ *   (see their sections): [M] needs only the 18 irreducible axioms.
  * - [active_pairs_trichotomy] — PROVED over the interface (the one real proof
  *   of this module): two active pairs in a well-formed net are either the same
  *   pair (in either orientation) or fully disjoint.
  * - [diamond] — PROVED over the interface: the one-step diamond (two steps
  *   from [N] land on nets with a common reduct up to isomorphism). Case-splits
- *   on the [Type]-sorted [M.pair_case_exists] (same / swapped / disjoint pair).
+ *   on the [Type]-sorted [pair_case_exists] (same / swapped / disjoint pair).
   * - [nf_unique] — PROVED over the interface (from [confluence] + the normal-
   *   form property): two normal forms reachable from [N] are isomorphic.
    * - [diamond_bounded] — the one-step diamond with a BOUND on the witness:
@@ -93,6 +95,21 @@ Module MakeMath (M : NetSig).
     forall a b : M.id, ~ M.is_active_pair N a b.
 
   (**************************************************************************)
+  (** ** Derived law: step_pres_wf *)
+
+  (** A step preserves well-formedness. DERIVED from [M.step_decomp],
+      [M.splice_wf], and [M.net_iso_pres_wf]: the step's target is
+      isomorphic to the splice of a firing rule at an active pair of a
+      well-formed net, and that splice is well-formed. This replaces the
+      former [step_pres_wf] axiom in the interface. *)
+  Lemma step_pres_wf (N N' : M.Net) (H : M.step N N') : M.well_formed N'.
+  Proof.
+    destruct (M.step_decomp N N' H) as [r [a [b [Hiso [Hwf [Hap Hf]]]]]].
+    exact (M.net_iso_pres_wf (M.splice N a b r) N' Hiso
+             (M.splice_wf N a b r Hwf Hap Hf)).
+  Qed.
+
+  (**************************************************************************)
   (** ** Derived law: step_iso_compat_l *)
 
   (** A step is compatible with isomorphism of the SOURCE: if [N1] steps to
@@ -114,12 +131,8 @@ Module MakeMath (M : NetSig).
     { exact (M.net_iso_pres_active_pair N1 N2 a b Hiso Hap). }
     assert (Hf2 : M.fires N2 a' b' r).
     { exact (M.net_iso_pres_fires N1 N2 a b r Hiso Hwf Hf). }
-    assert (Haa : M.has_agent N1 a).
-    { exact (proj1 (M.is_active_pair_has_agents N1 a b Hap)). }
-    assert (Hba : M.has_agent N1 b).
-    { exact (proj2 (M.is_active_pair_has_agents N1 a b Hap)). }
     assert (Hhelper : M.net_iso (M.splice N1 a b r) (M.splice N2 a' b' r)).
-    { exact (M.splice_iso_compat N1 N2 a b r Hiso Hwf Haa Hba). }
+    { exact (M.splice_iso_compat N1 N2 a b r Hiso Hwf Hap). }
     assert (HwfS1 : M.well_formed (M.splice N1 a b r)).
     { exact (M.splice_wf N1 a b r Hwf Hap Hf). }
     refine (M.step_intro N2 M a' b' r Hwf2 Hap2 Hf2 _).
@@ -171,6 +184,37 @@ Module MakeMath (M : NetSig).
   Qed.
 
   (**************************************************************************)
+  (** ** Derived law: pair_case_exists *)
+
+  (** The two active pairs are the same, swapped, or disjoint — as a
+      [Type]-sorted [pair_case] witness. DERIVED from [M.pair_disjoint],
+      [M.is_active_pair_sym], the derived [pair_disjoint_full], and the
+      decidable-equality data [M.id_dec]: case-splitting on [id_dec]
+      eliminates a [Type] to build a [Type], so no [Prop]-to-[Type]
+      elimination is needed. This replaces the former [pair_case_exists]
+      axiom in the interface. *)
+  Lemma pair_case_exists (N : M.Net) (H : M.well_formed N)
+        (a b c d : M.id)
+        (Hab : M.is_active_pair N a b)
+        (Hcd : M.is_active_pair N c d) :
+    pair_case M.id a b c d.
+  Proof.
+    destruct (M.id_dec a c) as [Hac | Hac].
+    - exact (@pc_same M.id a b c d Hac
+              (M.pair_disjoint N H a b c d Hab Hcd Hac)).
+    - destruct (M.id_dec a d) as [Had | Had].
+      + exact (@pc_swapped M.id a b c d Had
+              (M.pair_disjoint N H a b d c Hab (M.is_active_pair_sym N c d Hcd) Had)).
+      + assert (Hdist : ~ ((a = c /\ b = d) \/ (a = d /\ b = c))).
+        { intros Hsame. destruct Hsame as [[Hac' _] | [Had' _]].
+          - exact (Hac Hac').
+          - exact (Had Had'). }
+        destruct (pair_disjoint_full N H a b c d Hab Hcd Hdist)
+          as [Hac' [Had' [Hbc' Hbd']]].
+        exact (@pc_disjoint M.id a b c d Hac' Had' Hbc' Hbd').
+  Qed.
+
+  (**************************************************************************)
   (** ** The trichotomy (PROVED over the interface) *)
 
   (** Two active pairs in a well-formed net are either the same pair (in either
@@ -209,13 +253,13 @@ Module MakeMath (M : NetSig).
   (** ** Helper lemmas for the confluence theorems *)
 
   (** [step_star] preserves well-formedness: a net reachable from a
-      well-formed net is well-formed. Derived from [M.step_pres_wf]. *)
+      well-formed net is well-formed. Derived from [step_pres_wf]. *)
   Lemma step_star_pres_wf (N P : M.Net) (Hwf : M.well_formed N)
         (Hss : step_star N P) : M.well_formed P.
   Proof.
     induction Hss as [N0 | N0 N' P0 Hstep Hss2 IH].
     - exact Hwf.
-    - exact (IH (M.step_pres_wf N0 N' Hstep)).
+    - exact (IH (step_pres_wf N0 N' Hstep)).
   Qed.
 
   (** [step_star_iso] carries well-formedness from source to target: if [N2]
@@ -254,7 +298,7 @@ Module MakeMath (M : NetSig).
       refine (existT _ P0 _).
       refine (_, _).
       { exact Hss'. }
-      { exact (M.net_iso_refl P0 (step_star_pres_wf N' P0 (M.step_pres_wf N0 N' Hstep) Hss2)). }
+      { exact (M.net_iso_refl P0 (step_star_pres_wf N' P0 (step_pres_wf N0 N' Hstep) Hss2)). }
   Qed.
 
   (** [step_star] is transitive: if [N1] reaches [N2] and [N2] reaches [N3],
@@ -328,7 +372,7 @@ Module MakeMath (M : NetSig).
   (** [diamond] — the one-step diamond: two steps from [N] land on nets that
       have a common reduct up to isomorphism. PROVED over the interface:
       decompose both steps ([M.step_decomp]), case-split on the [Type]-sorted
-      [M.pair_case_exists] (same / swapped / disjoint pair), and build the
+      [pair_case_exists] (same / swapped / disjoint pair), and build the
       common reduct in each case. *)
   Theorem diamond (N N1 N2 : M.Net)
       (H1 : M.step N N1) (H2 : M.step N N2) :
@@ -337,7 +381,7 @@ Module MakeMath (M : NetSig).
     Open Scope type_scope.
     destruct (M.step_decomp N N1 H1) as [r1 [a [b [Hiso1 [Hwf1 [Hab1 Hf1]]]]]].
     destruct (M.step_decomp N N2 H2) as [r2 [c [d [Hiso2 [Hwf2 [Hcd2 Hf2]]]]]].
-    destruct (M.pair_case_exists N Hwf1 a b c d Hab1 Hcd2) as [Hac Hbd | Had Hbc | Hac' Had' Hbc' Hbd'].
+    destruct (pair_case_exists N Hwf1 a b c d Hab1 Hcd2) as [Hac Hbd | Had Hbc | Hac' Had' Hbc' Hbd'].
     - (* same pair: a = c, b = d *)
       assert (Hr : r1 = r2).
       { apply (M.fires_deterministic N a b c d r1 r2). left. split; [exact Hac | exact Hbd]. exact Hf1. exact Hf2. }
@@ -347,7 +391,7 @@ Module MakeMath (M : NetSig).
       { refine (existT (fun Q => step_star N1 Q * M.net_iso Q N1) N1 _).
         refine (_, _).
         { exact (step_star_refl N1). }
-        { exact (M.net_iso_refl N1 (M.step_pres_wf N N1 H1)). } }
+        { exact (M.net_iso_refl N1 (step_pres_wf N N1 H1)). } }
       { refine (existT (fun Q => step_star N2 Q * M.net_iso Q N1) N2 _).
         refine (_, _).
         { exact (step_star_refl N2). }
@@ -375,11 +419,11 @@ Module MakeMath (M : NetSig).
       { refine (existT (fun Q => step_star N1 Q * M.net_iso Q N1) N1 _).
         refine (_, _).
         { exact (step_star_refl N1). }
-        { exact (M.net_iso_refl N1 (M.step_pres_wf N N1 H1)). } }
+        { exact (M.net_iso_refl N1 (step_pres_wf N N1 H1)). } }
       { refine (existT (fun Q => step_star N2 Q * M.net_iso Q N1) N2 _).
         refine (_, _).
         { exact (step_star_refl N2). }
-        { exact (M.net_iso_sym N1 N2 HN1N2 (M.step_pres_wf N N1 H1)). } }
+        { exact (M.net_iso_sym N1 N2 HN1N2 (step_pres_wf N N1 H1)). } }
     - (* disjoint: a<>c, a<>d, b<>c, b<>d *)
       assert (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d).
       { split; [ | split; [ | split; [ | ]]]. exact Hac'. exact Had'. exact Hbc'. exact Hbd'. }
@@ -469,7 +513,7 @@ Module MakeMath (M : NetSig).
   Proof.
     destruct (M.step_decomp N N1 H1) as [r1 [a [b [Hiso1 [Hwf1 [Hab1 Hf1]]]]]].
     destruct (M.step_decomp N N2 H2) as [r2 [c [d [Hiso2 [Hwf2 [Hcd2 Hf2]]]]]].
-    destruct (M.pair_case_exists N Hwf1 a b c d Hab1 Hcd2) as [Hac Hbd | Had Hbc | Hac' Had' Hbc' Hbd'].
+    destruct (pair_case_exists N Hwf1 a b c d Hab1 Hcd2) as [Hac Hbd | Had Hbc | Hac' Had' Hbc' Hbd'].
     - (* same pair: a = c, b = d. Common reduct U = N1; both sides 0 steps. *)
       assert (Hr : r1 = r2).
       { apply (M.fires_deterministic N a b c d r1 r2). left. split; [exact Hac | exact Hbd]. exact Hf1. exact Hf2. }
@@ -477,7 +521,7 @@ Module MakeMath (M : NetSig).
       refine (existT (fun U => sigT (fun _ : dia_side N1 U => dia_side N2 U)) N1 _).
       refine (existT (fun _ : dia_side N1 N1 => dia_side N2 N1) _ _).
       { refine (mkDiaSide N1 N1 N1 (step_star_refl N1)
-                         (M.net_iso_refl N1 (M.step_pres_wf N N1 H1)) _).
+                         (M.net_iso_refl N1 (step_pres_wf N N1 H1)) _).
         simpl; lia. }
       { refine (mkDiaSide N2 N1 N2 (step_star_refl N2)
                          (M.net_iso_trans N2 (M.splice N c d r2) N1
@@ -503,10 +547,10 @@ Module MakeMath (M : NetSig).
       refine (existT (fun U => sigT (fun _ : dia_side N1 U => dia_side N2 U)) N1 _).
       refine (existT (fun _ : dia_side N1 N1 => dia_side N2 N1) _ _).
       { refine (mkDiaSide N1 N1 N1 (step_star_refl N1)
-                         (M.net_iso_refl N1 (M.step_pres_wf N N1 H1)) _).
+                         (M.net_iso_refl N1 (step_pres_wf N N1 H1)) _).
         simpl; lia. }
       { refine (mkDiaSide N2 N1 N2 (step_star_refl N2)
-                         (M.net_iso_sym N1 N2 HN1N2 (M.step_pres_wf N N1 H1)) _).
+                         (M.net_iso_sym N1 N2 HN1N2 (step_pres_wf N N1 H1)) _).
         simpl; lia. }
     - (* disjoint: a<>c, a<>d, b<>c, b<>d. Common reduct U = splice(splice N a b r1) c d r2;
           each side 1 step. *)
@@ -590,12 +634,12 @@ Module MakeMath (M : NetSig).
       { refine (existT _ N2 _).
         refine (_, _).
         { exact (step_star_refl N2). }
-        { exact (M.net_iso_refl N2 (M.step_pres_wf N N2 H2)). } }
+        { exact (M.net_iso_refl N2 (step_pres_wf N N2 H2)). } }
     - (* cons: N0 -> N' ->* P0 ~= N1, N0 -> N2 *)
       assert (HwfN' : M.well_formed N').
-      { exact (M.step_pres_wf N0 N' Hstep). }
+      { exact (step_pres_wf N0 N' Hstep). }
       assert (HwfN2 : M.well_formed N2).
-      { exact (M.step_pres_wf N0 N2 H2). }
+      { exact (step_pres_wf N0 N2 H2). }
       (* Diamond on the peak (N0 -> N', N0 -> N2). *)
       destruct (diamond_bounded N0 N' N2 Hstep H2) as [U Hrest].
       destruct Hrest as [D1 D2].
@@ -673,7 +717,7 @@ Module MakeMath (M : NetSig).
       { exact H1. }
     - (* cons: N0 -> N' ->* P2. *)
       assert (HwfN' : M.well_formed N').
-      { exact (M.step_pres_wf N0 N' Hstep). }
+      { exact (step_pres_wf N0 N' Hstep). }
       (* strong_confluence on the first step N0 -> N'. *)
       destruct (strong_confluence N0 N1' Hwf H1 N' Hstep) as [P [HssN1P HssN'P]].
       (* IH on the one-step reduct N' ->*~= P. *)
