@@ -570,6 +570,10 @@ agent blocks `[a, a + size(tag label))` are disjoint — which is what
 
 ### 65-T9: per-write allocation (allocator-chosen `ba` per agent)
 
+> **Done** (`3f85d30` T9a plumbing, `a0cfe6f` T9b grant-fact
+> extraction + distilled arm conjuncts, `2922253` T9c input-order
+> `prepare_correct` + unconditional `apply_entry`).
+
 **Design decision (2026-12-25, user):** allocation is per-write: for
 each RHS agent the CU requests a range and the allocator provides its
 own `ba`; the actual write is aligned with that `ba`. Correctness must
