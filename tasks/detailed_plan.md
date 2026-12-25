@@ -21,7 +21,7 @@ Dependency layers (from `Require` audit):
 - L5: `Commutation*` (5), `Rewrite`
 - L6: `MakeMath` (over `NetSig`), `ListNet` (instance + `ListMath`)
 
-## S1: Inventory and mechanical findings report
+## S1: Inventory [done] and mechanical findings report
 
 **Code:** No `.v` changes. `tasks/proof_notes/96/inventory.md` — the
 findings register every later subtask consumes.
@@ -48,7 +48,7 @@ findings register every later subtask consumes.
   fix (strengthen/generalize/remove/tactic), risk. Mark findings
   that are actually fine (false positives) as such, with reason.
 
-## S2: Fix L0–L1 findings (NetSig, Net, NetIso, Freshen, Agent)
+## S2: Fix L0 [done]–L1 findings (NetSig, Net, NetIso, Freshen, Agent)
 
 **Code:** `src/INet/NetSig.v`, `Net.v`, `NetIso.v`, `Freshen.v`,
 `Agent.v` — only the findings S1 lists for these files.
@@ -66,7 +66,7 @@ derived-law notes updated if a law is derived/removed.
   in `MakeMath` (as was done for `step_pres_wf`/`pair_case_exists`).
 - Gate: `dune build`.
 
-## S3: Fix L2 findings (Boundary, Rewire, WireResolve)
+## S3: Fix L2 [done] findings (Boundary, Rewire, WireResolve)
 
 **Code:** `src/INet/Boundary.v`, `Rewire.v`, `WireResolve.v`.
 **Tests:** none new — pure refactoring; `dune build` green.
@@ -75,7 +75,7 @@ derived-law notes updated if a law is derived/removed.
 **Spec:** As S2, for L2 only. Watch for the rewire/wire-boundary
 predicate families — candidates for a shared generalization.
 
-## S4: Fix L3 findings (splice/rewire/resolve machinery)
+## S4: Fix L3 [done] findings (splice/rewire/resolve machinery)
 
 **Code:** `RawSplice.v`, `SpliceLookup.v`, `RewireValid.v`,
 `WireResolveProps.v`, `WireSeparation.v`, `RewireInj.v`,
@@ -89,7 +89,7 @@ SpliceLookup, RewireValid, WireResolveProps) and S4b
 (WireSeparation, RewireInj, HalfSwap, ResolveWalk) before
 executing — each still a compilable increment.
 
-## S5: Fix L4–L5 findings (Splice, SpliceWf, SpliceProps, Shift, Step, Commutation*, Rewrite)
+## S5: Fix L4 [done]–L5 findings (Splice, SpliceWf, SpliceProps, Shift, Step, Commutation*, Rewrite)
 
 **Code:** `Splice.v`, `SpliceWf.v`, `SpliceProps.v`, `Shift.v`,
 `Step.v`, `CommutationAgent.v`, `CommutationLink.v`,
@@ -103,7 +103,7 @@ check whether it earns its place or should be folded into
 `SpliceProps`. Commutation* files: golf/duplication only; the
 layer borders from #95 must not be re-merged.
 
-## S6: Fix L6 findings (MakeMath, ListNet) and tactic infrastructure
+## S6: Fix L6 [done] findings (MakeMath, ListNet) and tactic infrastructure
 
 **Code:** `MakeMath.v`, `ListNet.v`; plus, if S1/S2–S5 justify it,
 a shared tactic module (e.g. `src/INet/INetTactics.v`) with the
@@ -117,7 +117,7 @@ and when to use it.
 discharge at least one pattern S1 counted ≥3 times, and the
 refactored proofs must still check. No new axioms.
 
-## S7: Close-out
+## S7: Close-out [done]
 
 **Code:** none planned (fixes only if review finds issues).
 **Tests:** quality gate: `dune build` + `rocqchk` + `dune build @doc`.
@@ -128,3 +128,17 @@ the last commit.
 - Whole-diff code review against the review criteria; iterate to
   zero findings.
 - Quality gate PASS, then merge to `dev`.
+
+## Outcome
+
+- 197 declarations removed in total (50 dead `Local` + 30 exported-unused
+  + 77 cascade orphans to fixpoint), ~5,700 net lines deleted; no
+  statement weakened, no proof changed except two `eqb_cases` pilot
+  conversions in `Shift.v`.
+- New: `src/INet/INetTactics.v` (`eqb_cases`).
+- `free_in_interface` kept: used by `LambdaCalculus/RoundTrip.v`.
+- Quality gate PASS: `dune build`, `rocqchk`, `dune build @doc`.
+  `Print Assumptions` of `step_commuting` still only `classic`.
+- Deferred (design note, F4): generalizing the r1/r2-symmetric
+  `map_*`/`filter_*` dual families needs a symmetric-rule abstraction;
+  not forced in this task.
