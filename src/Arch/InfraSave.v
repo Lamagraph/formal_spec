@@ -53,6 +53,7 @@ Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
 Require Import Reducer.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
@@ -80,11 +81,12 @@ Open Scope bool_scope.
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+     (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
        loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
-       agent_size agent_tag).
+       Rhs agent_size agent_tag).
 
    (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
@@ -129,7 +131,7 @@ Open Scope bool_scope.
         then Ctrl.mkCuState CtlReduce Ctrl.PLNone
              (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
              (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-             (Ctrl.cu_proc (Ctrl.cu_drive st))
+             (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
         else Ctrl.cu_drive st.
     Proof.
       intro Hph.
@@ -148,7 +150,7 @@ Open Scope bool_scope.
        then Ctrl.mkCuState CtlFree2 (Ctrl.cu_proto (Ctrl.cu_drive st))
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
@@ -168,7 +170,7 @@ Open Scope bool_scope.
             (Ctrl.PLSave (Ctrl.init_save_proto (Ctrl.cu_drive st)))
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-            (Ctrl.cu_proc (Ctrl.cu_drive st))
+            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
@@ -186,7 +188,7 @@ Open Scope bool_scope.
        Ctrl.mkCuState CtlIdle Ctrl.PLNone
          (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
          (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-         (Ctrl.cu_proc (Ctrl.cu_drive st)).
+         (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)).
    Proof.
      intro Hph.
      change (step st) with (Core.step st).

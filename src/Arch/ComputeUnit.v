@@ -56,6 +56,7 @@ Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
 Require Import Reducer.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import LamaGraph.INet.Net.
@@ -154,6 +155,7 @@ Module Type ComputeUnitSig
     (processor : ReductionResultProcessorSig clk ctx proc_cfg wr
                  ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem storage)
     (mem_cfg : MemCfg) (mem : MemSig clk mem_cfg)
+    (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig).
 
   (**************************************************************************)
