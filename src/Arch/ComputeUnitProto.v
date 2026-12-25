@@ -3272,7 +3272,7 @@ Module MakeController (clk : ClockCfg)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
-    (agent_size : AgentSizeSig) (agent_tag : AgentTag agent_size).
+    (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size).
 
   (**************************************************************************)
   (** ** The protocol instantiations (D1 / D2) *)
@@ -3551,17 +3551,48 @@ Module MakeController (clk : ClockCfg)
       from the reducer's [result] window (the previous phase's result,
       [CtlApply]) and the **agent-size oracle** (issue #70): if the reducer
       has produced a result with at least one node, the base is the first
-      node's address and the size is the oracle's size of the agent to free
-      ([AgentSizeOne.size tt] — [1] for the size-1 oracle the controller
-      instantiates in phase 2 PART 1); otherwise, the target is [(0, 0)]. *)
+      node's address and the size is the oracle's size of the agent to free,
+      [agent_size.size (agent_tag.tag (pa_label p))] for that node's prepared
+      agent [p]; otherwise, the target is [(0, 0)]. The oracle's
+      [size_bounded] guardrail bounds the freed size by
+      [agent_size.size_bound] (see [free_target_size_bounded]). *)
   Definition free_target (st : cu_state) : nat * nat :=
     match Reducer.result (cu_red st) with
     | Some rr => match rr_nodes rr with
-                 | (base, _) :: _ => (base, AgentSizeOne.size tt)
+                 | (base, p) :: _ =>
+                     (base, agent_size.size (agent_tag.tag (pa_label p)))
                  | nil => (0, 0)
                  end
     | None => (0, 0)
     end.
+
+  (** [free_target_size_bounded]: when the reducer's result has a node, the
+      freed size is bounded by the oracle's [size_bound]. *)
+  Lemma free_target_size_bounded (st : cu_state)
+      (rr : ReductionResult ctx.A ctx.P) :
+    Reducer.result (cu_red st) = Some rr -> rr_nodes rr <> nil ->
+    snd (free_target st) <= agent_size.size_bound.
+  Proof.
+    intros Hres Hne.
+    unfold free_target. rewrite Hres.
+    destruct (rr_nodes rr) as [| [base p] rest] eqn:E.
+    - contradiction.
+    - simpl. apply agent_size.size_bounded.
+  Qed.
+
+  (** [free_target_size_positive]: when the reducer's result has a node, the
+      freed size is positive (the oracle's [size_positive] guardrail). *)
+  Lemma free_target_size_positive (st : cu_state)
+      (rr : ReductionResult ctx.A ctx.P) :
+    Reducer.result (cu_red st) = Some rr -> rr_nodes rr <> nil ->
+    0 < snd (free_target st).
+  Proof.
+    intros Hres Hne.
+    unfold free_target. rewrite Hres.
+    destruct (rr_nodes rr) as [| [base p] rest] eqn:E.
+    - contradiction.
+    - simpl. apply agent_size.size_positive.
+  Qed.
 
   (** [save_pair st] is the boundary pair [(a1, a2)] for the save protocol,
       derived from the reducer's [result] window (the previous phase's result,

@@ -35,6 +35,7 @@
 
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
+Require Import LamaGraph.Arch.ComputeUnitContext.
 
 Open Scope nat_scope.
 
@@ -60,20 +61,18 @@ End AgentSizeSig.
 (**************************************************************************)
 (** ** The agent-tag packaging module *)
 
-(** [AgentTag agent_size] packages the **tag function** that maps an agent's
-    label to its size-oracle tag (issue #70, Option 2: the oracle's tag type
-    [agent_size.agent_type] is kept abstract, distinct from the net's label
-    type). A Rocq module binder cannot name a bare type or a module-parameter
-    field in a parameter type, so the label type and the tag function are
-    carried together in this packaging module. The composition instantiates it
-    with [label = ctx.A] (the shared compute-unit context's label type,
-    [ComputeUnitContext]) and a [tag] that sends each label to its
-    oracle tag. *)
-Module Type AgentTag (agent_size : AgentSizeSig).
-  (** The net's label type (the composition sets this to [ctx.A]). *)
-  Parameter label : Type.
+(** [AgentTag ctx agent_size] packages the **tag function** that maps an
+    agent's label to its size-oracle tag (issue #70, Option 2: the oracle's
+    tag type [agent_size.agent_type] is kept abstract, distinct from the
+    net's label type). The shared context [ctx] is a **functor parameter**
+    (the same pattern as [LoaderParams ctx] / [ReducerParams ctx]), so
+    [tag] has type [ctx.A -> agent_size.agent_type] and a [tag] applied to
+    a [pa_label] typechecks by construction (the earlier [label]-as-
+    [Parameter] form left [agent_tag.label] and [ctx.A] unrelated, and
+    [free_target] could not use the tag). *)
+Module Type AgentTag (ctx : ComputeUnitContext) (agent_size : AgentSizeSig).
   (** The tag function: label -> oracle tag. *)
-  Parameter tag : label -> agent_size.agent_type.
+  Parameter tag : ctx.A -> agent_size.agent_type.
 End AgentTag.
 
 (**************************************************************************)
