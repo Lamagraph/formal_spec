@@ -38,6 +38,8 @@ Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.NetIso.
 Require Import LamaGraph.INet.Step.
 Require Import LamaGraph.INet.RawSplice.
+Require Import LamaGraph.INet.SpliceWf.
+Require Import LamaGraph.INet.SpliceLookup.
 Require Import LamaGraph.INet.Rewire.
 Require Import LamaGraph.INet.WireResolve.
 Require Import LamaGraph.INet.Boundary.
@@ -678,4 +680,156 @@ Proof.
     f_equal.
     + f_equal. symmetry. apply Hf_ne. apply Hnk. apply (proj1 Hag).
     + f_equal. symmetry. apply Hf_ne. apply Hnk. apply (proj2 Hag).
+Qed.
+
+(** A fresh id [k] ([k <= max_agent_id N], [k] not an agent of [N]) stays
+    fresh after a splice: surviving agents keep their ids and the freshened
+    RHS ids are strictly above [max_agent_id N], hence above [k]. *)
+Lemma raw_splice_not_has_agent (N : Net lam_agent) (a b : nat) (r : Rule lam_agent) (k : nat)
+    (Hkmax : k <= max_agent_id lam_agent N)
+    (Hfresh : ~ has_agent lam_agent N k) :
+  ~ has_agent lam_agent (raw_splice lam_agent lam_arity N a b r) k.
+Proof.
+  intro Hk.
+  unfold has_agent, agent_label, raw_splice, splice_agents in Hk.
+  simpl in Hk.
+  assert (Hf : agent_label_lookup lam_agent k
+                 (filter (fun p => negb (Nat.eqb (fst p) a) && negb (Nat.eqb (fst p) b)) (nt_agents N))
+               = None).
+  { apply (agent_label_lookup_None lam_agent k).
+    intros Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [p [Hpk Hp]].
+    apply filter_In in Hp.
+    destruct Hp as [Hp _].
+    apply Hfresh.
+    apply (proj2 (has_agent_In lam_agent N k)).
+    rewrite <- Hpk.
+    apply (In_map fst (nt_agents N) p).
+    exact Hp. }
+  assert (Hm : agent_label_lookup lam_agent k
+                 (map (fun p => (fresh_id lam_agent N (fst p), snd p)) (nt_agents (ru_rhs r)))
+               = None).
+  { apply (agent_label_lookup_None lam_agent k).
+    intros Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [x [Hxk Hx]].
+    apply in_map_iff in Hx.
+    destruct Hx as [p [Hpx _]].
+    assert (Hfid : fresh_id lam_agent N (fst p) = k).
+    { assert (H1 := f_equal fst Hpx).
+      simpl in H1.
+      rewrite Hxk in H1.
+      exact H1. }
+    assert (Hgt := fresh_id_gt_max lam_agent N (fst p)).
+    lia. }
+  rewrite (agent_label_lookup_app lam_agent k
+             (filter (fun p => negb (Nat.eqb (fst p) a) && negb (Nat.eqb (fst p) b)) (nt_agents N))
+             (map (fun p => (fresh_id lam_agent N (fst p), snd p)) (nt_agents (ru_rhs r)))) in Hk.
+  rewrite Hf, Hm in Hk.
+  simpl in Hk.
+  apply Hk. reflexivity.
+Qed.
+
+(** One step lifts through a fresh [add_agent] with [k <= max_agent_id N]:
+    the same pair fires in the extended net, and the definitional
+    [raw_splice]/[add_agent] commutation plus [net_iso_add_agent] supply the
+    isomorphism premise. *)
+Lemma step_add_agent (N N' : Net lam_agent) (k : nat)
+    (H : step lam_agent lam_system N N')
+    (Hkmax : k <= max_agent_id lam_agent N)
+    (Hfresh : ~ has_agent lam_agent N k)
+    (Hfresh' : ~ has_agent lam_agent N' k) :
+  step lam_agent lam_system (add_agent N k A) (add_agent N' k A).
+Proof.
+  destruct H as [N N' a b α β r Hwf Hap Hla Hlb Hr Hlhs Hiso].
+  assert (Hka : k <> a).
+  { destruct Hap as [_ [Ha _]]. intro Heq. subst a. apply Hfresh. exact Ha. }
+  assert (Hkb : k <> b).
+  { destruct Hap as [_ [_ [Hb _]]]. intro Heq. subst b. apply Hfresh. exact Hb. }
+  assert (Hfresh_sp : ~ has_agent lam_agent (raw_splice lam_agent lam_arity N a b r) k).
+  { exact (raw_splice_not_has_agent N a b r k Hkmax Hfresh). }
+  assert (Hrhs : well_formed lam_agent lam_arity (ru_rhs r)).
+  { exact (sys_valid_wf lam_agent lam_system α β r Hr). }
+  assert (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r)).
+  { exact (sys_valid_conn lam_agent lam_system α β r Hr). }
+  assert (Hwf_sp : well_formed lam_agent lam_arity (raw_splice lam_agent lam_arity N a b r)).
+  { exact (raw_splice_wf lam_agent lam_arity N a b r α β Hla Hlb Hlhs Hwf Hap Hrhs Hconn). }
+  refine (step_intro lam_agent lam_system (add_agent N k A) (add_agent N' k A)
+           a b α β r _ _ _ _ Hr Hlhs _).
+  - exact (add_agent_pres_wf N k Hwf Hfresh).
+  - exact (add_agent_pres_active_pair N k a b Hap Hka Hkb).
+  - exact (add_agent_pres_agent_label N k a α Hla Hka).
+  - exact (add_agent_pres_agent_label N k b β Hlb Hkb).
+  - change (sys_arity lam_system) with lam_arity.
+    rewrite (raw_splice_add_agent_comm N k a b Hkmax Hka Hkb r).
+    exact (net_iso_add_agent (raw_splice lam_agent lam_arity N a b r) N' k Hiso Hfresh_sp Hfresh' Hwf_sp).
+Qed.
+
+(** A star sequence starting from an agent-free net is empty. *)
+Lemma step_star_empty (N M : Net lam_agent)
+    (H : step_star lam_agent lam_system N M) (Hnil : nt_agents N = nil) :
+  M = N.
+Proof.
+  destruct H as [N | N N' M Hstep Hstar].
+  - reflexivity.
+  - exfalso.
+    destruct Hstep as [N N' a b α β r Hwf Hap _ _ _ _ _].
+    destruct Hap as [_ [Ha _]].
+    apply (proj1 (has_agent_In lam_agent N a)) in Ha.
+    rewrite Hnil in Ha. simpl in Ha. destruct Ha.
+Qed.
+
+(** Star lifting through a fresh [add_agent], under a lower-bound invariant
+    on the derivation: every agent id occurring in any prefix net [Q] is
+    [>= S k] (so [k] stays fresh and [k <= max_agent_id Q] whenever [Q] is
+    nonempty). This is the invariant the [encode_aux] body nets satisfy
+    relative to their frame id. *)
+Lemma step_star_add_agent (N M : Net lam_agent) (k : nat)
+    (H : step_star lam_agent lam_system N M)
+    (Hfresh : ~ has_agent lam_agent N k)
+    (Hfresh' : ~ has_agent lam_agent M k)
+    (Hkmax : k <= max_agent_id lam_agent N)
+    (Hbound : forall Q, step_star lam_agent lam_system N Q ->
+              forall a, has_agent lam_agent Q a -> S k <= a) :
+  step_star lam_agent lam_system (add_agent N k A) (add_agent M k A).
+Proof.
+  induction H as [N | N N' M Hstep Hstar IH].
+  - exact (step_star_refl lam_agent lam_system (add_agent N k A)).
+  - assert (Hfresh'N : ~ has_agent lam_agent N' k).
+    { intro Hk.
+      assert (Hge := Hbound N' (step_star_step lam_agent lam_system N N' Hstep) k Hk).
+      lia. }
+    destruct (Nat.leb k (max_agent_id lam_agent N')) eqn:E.
+    + apply Nat.leb_le in E.
+      apply (step_star_cons lam_agent lam_system (add_agent N k A)
+             (add_agent N' k A) (add_agent M k A)
+             (step_add_agent N N' k Hstep Hkmax Hfresh Hfresh'N)).
+      apply IH.
+      * exact Hfresh'N.
+      * exact Hfresh'.
+      * exact E.
+      * intros Q HQ a Ha.
+        apply (Hbound Q).
+        { exact (step_star_trans lam_agent lam_system N N' Q
+                   (step_star_step lam_agent lam_system N N' Hstep) HQ). }
+        exact Ha.
+    + apply Nat.leb_gt in E.
+      assert (Hnil : nt_agents N' = nil).
+      { destruct (nt_agents N') as [|p l] eqn:En.
+        - reflexivity.
+        - exfalso.
+          assert (Ha : has_agent lam_agent N' (fst p)).
+          { apply (proj2 (has_agent_In lam_agent N' (fst p))).
+            rewrite En. simpl. left. reflexivity. }
+          assert (Hge := Hbound N' (step_star_step lam_agent lam_system N N' Hstep) (fst p) Ha).
+          assert (Hle := agent_id_le_max_agent_id lam_agent N' (fst p) Ha).
+          lia. }
+      assert (HM : M = N').
+      { exact (step_star_empty N' M Hstar Hnil). }
+      subst M.
+      apply (step_star_cons lam_agent lam_system (add_agent N k A)
+             (add_agent N' k A) (add_agent N' k A)
+             (step_add_agent N N' k Hstep Hkmax Hfresh Hfresh'N)).
+      exact (step_star_refl lam_agent lam_system (add_agent N' k A)).
 Qed.
