@@ -115,6 +115,14 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
   (** The output window: the RHS sizes for the last input ([None] = no output
       yet). *)
   Parameter out : state -> option RhsSizesInfo.
+  (** [init_out_none]: the initial state has no output yet. *)
+  Parameter init_out_none : out init = None.
+  (** [none_input_preserves_out]: stepping with no input ([None]) leaves a
+      not-yet-populated output unpopulated. The controller drives [Rhs]
+      with [None] until the loader handles the pair; this law keeps [Rhs]
+      unpopulated in that window (issue #76, A7b). *)
+  Parameter none_input_preserves_out : forall (s : state),
+    out s = None -> out (step s None) = None.
   (** The uniform bound on the cycles to produce the output. *)
   Parameter cycle_bound : state -> option (ctx.A * ctx.A) -> nat.
   (** The progress law: if the map has a value for [lhs], the machine reaches

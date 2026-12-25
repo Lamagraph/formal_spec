@@ -3521,6 +3521,28 @@ Module MakeController (clk : ClockCfg)
       (the frozen copies in the joint state) are the live part states at
       transaction start ([cu_stor] / [cu_alloc]). *)
 
+  (** [rhs_input st] is the [Rhs] part's input this cycle: the LHS label
+      pair [(pa_label pa1, pa_label pa2)] when the loader has handled the
+      pair successfully ([PPair]), else [None] (no input — the loader has
+      not handled the pair yet, or handled it as a failure). Defined here
+      (issue #76, A7b); consumed by [cu_drive]'s [CtlPrepare] arm. *)
+  Definition rhs_input (st : cu_state) : option (ctx.A * ctx.A) :=
+    match Loader.out (cu_load st) with
+    | Some (PPair _ _ pa1 pa2) => Some (pa_label pa1, pa_label pa2)
+    | _ => None
+    end.
+
+  (** [alloc_sizes st] is the per-agent size list for the alloc protocol,
+      derived from the [Rhs] part's [out] window (the previous phase's
+      result, [CtlPrepare]): the [rsi_per_agent] list of the emitted
+      [RhsSizesInfo], or [nil] when [Rhs] has not emitted yet. [init_alloc_proto]
+      reads this list (one size per RHS agent, issue #76, A7b). *)
+  Definition alloc_sizes (st : cu_state) : list nat :=
+    match Rhs.out (cu_rhs st) with
+    | Some info => rsi_per_agent info
+    | None => nil
+    end.
+
   (** [alloc_size st] is the requested size [n] for the alloc protocol,
       derived from the loader's [out] window (the previous phase's result,
       [CtlPrepare]) and the **agent-size oracle** (issue #70): if the loader
