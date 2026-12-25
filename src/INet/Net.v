@@ -586,24 +586,6 @@ Proof.
       * left. exact H.
 Qed.
 
-(** [In y (map f l)] yields a witness [x] in [l] with [f x = y] (no
-    injectivity of [f] required). *)
-Lemma In_map_witness (A B : Type) (f : A -> B) (l : list A) (y : B) :
-  In y (map f l) -> exists x, In x l /\ f x = y.
-Proof.
-  induction l as [|x xl IH].
-  - intros H. exfalso. exact H.
-  - intros H.
-    destruct H as [Hh|Ht].
-    + exists x. split.
-      * exact (or_introl eq_refl).
-      * exact Hh.
-    + destruct (IH Ht) as [x0 [Hx0 Hfx0]].
-      exists x0. split.
-      * right. exact Hx0.
-      * exact Hfx0.
-Qed.
-
 (** Equality of two canonicalized links determines the endpoint
     correspondence: the ends either match in order or are swapped. Canonical
     orientation sorts the two ends, so [mk_link X Y = mk_link X' Y'] means the
@@ -635,35 +617,6 @@ Proof.
       rewrite (mk_link_leb_false X Y Hxy), (mk_link_leb_false X' Y' Hxy') in H.
       injection H as HYY' HXX'.
       left. split; assumption.
-Qed.
-
-(** Changing the relation of a [Sorted.HdRel] / [Sorted.Sorted] proof: if [R]
-    and [R'] agree pointwise, a list that is [R]-sorted is also [R']-sorted.
-    This moves the sortedness certificate from the boolean order
-    [PortRefOrder.leb] (what the sort functor certifies) to the propositional
-    [port_ref_le]. *)
-Lemma HdRel_rel_change (A : Type) (R R' : A -> A -> Prop) (x : A) (l : list A)
-      (H : forall x y, R x y <-> R' x y) :
-  Sorted.HdRel R x l -> Sorted.HdRel R' x l.
-Proof.
-  intros Hh. induction Hh as [|y l Hy]; constructor.
-  - rewrite (H x y) in Hy. exact Hy.
-Qed.
-
-(** Sortedness is preserved when the ordering relation is replaced by an
-    equivalent one. *)
-Lemma Sorted_rel_change (A : Type) (R R' : A -> A -> Prop) (l : list A)
-      (H : forall x y, R x y <-> R' x y) :
-  Sorted.Sorted R l -> Sorted.Sorted R' l.
-Proof.
-  intros Hs.
-  revert Hs.
-  induction l as [|a tail IHl]; intros Hs.
-  - constructor.
-  - inversion Hs.
-    constructor.
-    + apply IHl. assumption.
-    + eapply HdRel_rel_change; eassumption.
 Qed.
 
 (** [interface A Ar N] is the list of all free ports of [N], in canonical

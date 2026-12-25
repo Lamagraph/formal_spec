@@ -125,12 +125,6 @@ Section CommutationLink.
   Definition rw2  (l : port_ref * port_ref) : port_ref * port_ref := rewire_link A Ar sc_N1 c d r2 l.
   Definition rw1' (l : port_ref * port_ref) : port_ref * port_ref := rewire_link A Ar sc_N2 a b r1 l.
 
-  (* The fresh-link blocks (RHS links, freshened relative to the indicated net). *)
-  Local Definition fl1  := map (fun l : port_ref * port_ref => (freshen_pr A N (fst l), freshen_pr A N (snd l))) (nt_links (ru_rhs r1)).
-  Local Definition fl2  := map (fun l : port_ref * port_ref => (freshen_pr A N (fst l), freshen_pr A N (snd l))) (nt_links (ru_rhs r2)).
-  Local Definition fl1p := map (fun l : port_ref * port_ref => (freshen_pr A sc_N2 (fst l), freshen_pr A sc_N2 (snd l))) (nt_links (ru_rhs r1)).
-  Local Definition fl2p := map (fun l : port_ref * port_ref => (freshen_pr A sc_N1 (fst l), freshen_pr A sc_N1 (snd l))) (nt_links (ru_rhs r2)).
-
   (* The wire-link blocks: the links **materialized** by the wires of the
      indicated rule, relative to the indicated net (one per [(EpBound, EpBound)]
      connection, joining the far endpoints of the incident net links). *)
@@ -1275,64 +1269,6 @@ Section CommutationLink.
         unfold fresh_id, sc_M in H2, Hgt, Hb_le.
         lia.
       + reflexivity.
-  Qed.
-
-  (* [rw2] is the identity on the fresh links of [r1] (elementwise). *)
-  Local Lemma rw2_fixes_fl1_elem (l : port_ref * port_ref) :
-    rw2 ((freshen_pr A N (fst l), freshen_pr A N (snd l)))
-      = (freshen_pr A N (fst l), freshen_pr A N (snd l)).
-  Proof.
-    unfold rw2, rewire_link.
-    destruct l as [[x u] [y v]].
-    simpl.
-    f_equal.
-    - exact (rw2_fresh_fixed x u).
-    - exact (rw2_fresh_fixed y v).
-  Qed.
-
-  Local Lemma map_rw2_fl1_gen (L : list (port_ref * port_ref)) :
-    map rw2 (map (fun l : port_ref * port_ref =>
-             (freshen_pr A N (fst l), freshen_pr A N (snd l))) L)
-      = map (fun l : port_ref * port_ref =>
-             (freshen_pr A N (fst l), freshen_pr A N (snd l))) L.
-  Proof.
-    induction L as [|h t IH]; simpl.
-    - reflexivity.
-    - assert (Hh : rw2 ((freshen_pr A N (fst h), freshen_pr A N (snd h)))
-               = (freshen_pr A N (fst h), freshen_pr A N (snd h))).
-      { exact (rw2_fixes_fl1_elem h). }
-      rewrite Hh.
-      rewrite IH.
-      reflexivity.
-  Qed.
-
-  (* [rw1'] is the identity on the fresh links of [r2] (elementwise). *)
-  Local Lemma rw1'_fixes_fl2_elem (l : port_ref * port_ref) :
-    rw1' ((freshen_pr A N (fst l), freshen_pr A N (snd l)))
-      = (freshen_pr A N (fst l), freshen_pr A N (snd l)).
-  Proof.
-    unfold rw1', rewire_link.
-    destruct l as [[x u] [y v]].
-    simpl.
-    f_equal.
-    - exact (rw1'_fresh_fixed x u).
-    - exact (rw1'_fresh_fixed y v).
-  Qed.
-
-  Local Lemma map_rw1'_fl2_gen (L : list (port_ref * port_ref)) :
-    map rw1' (map (fun l : port_ref * port_ref =>
-             (freshen_pr A N (fst l), freshen_pr A N (snd l))) L)
-      = map (fun l : port_ref * port_ref =>
-             (freshen_pr A N (fst l), freshen_pr A N (snd l))) L.
-  Proof.
-    induction L as [|h t IH]; simpl.
-    - reflexivity.
-    - assert (Hh : rw1' ((freshen_pr A N (fst h), freshen_pr A N (snd h)))
-               = (freshen_pr A N (fst h), freshen_pr A N (snd h))).
-      { exact (rw1'_fixes_fl2_elem h). }
-      rewrite Hh.
-      rewrite IH.
-      reflexivity.
   Qed.
 
   (* A fresh link of [r1] is never the [c d] main–main link: both endpoint agent

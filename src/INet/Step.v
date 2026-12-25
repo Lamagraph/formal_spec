@@ -96,18 +96,6 @@ Proof.
   exact (net_iso_pres_wf A Ar (raw_splice A Ar N a b r) N' Hiso Hsp).
 Qed.
 
-(** [step] is compatible with isomorphism of the target: if [N] steps to
-    [N'] and [N''] is isomorphic to [N'], then [N] steps to [N'']. *)
-Lemma step_iso_compat_r (A : Type) (S : System A) (N N' N'' : Net A)
-      (H : step A S N N') (Hiso : net_iso A (sys_arity S) N' N'') :
-  step A S N N''.
-Proof.
-  set (Ar := sys_arity S).
-  destruct H as [N N' a b α β r Hwf Hap Hla Hlb Hr Hlhs Hiso0].
-  refine (step_intro A S N N'' a b α β r Hwf Hap Hla Hlb Hr Hlhs _).
-  exact (net_iso_transitive A Ar (raw_splice A Ar N a b r) N' N'' Hiso0 Hiso).
-Qed.
-
 (**************************************************************************)
 (** ** The star closure *)
 
@@ -154,21 +142,6 @@ Definition step_star_iso (A : Type) (S : System A) (N1 N2 : Net A) : Type :=
 Definition is_normal_form (A : Type) (Ar : A -> nat) (N : Net A) : Prop :=
   forall a b, ~ is_active_pair A Ar N a b.
 
-(** [normalizes_to A S N N'] holds when [N'] is a normal form reachable
-    from [N] by a (possibly empty) sequence of steps of [S].
-    [Type]-sorted (a pair of the normal-form proof and the star witness)
-    because [step_star] is [Type]-sorted; a [Prop] conjunction cannot hold a
-    [Type] component. *)
-Definition normalizes_to (A : Type) (S : System A) (N N' : Net A) : Type :=
-  is_normal_form A (sys_arity S) N' * step_star A S N N'.
-
-(** [is_normalizable A S N] holds when some normal form is reachable from
-    [N] by a (possibly empty) sequence of steps of [S]. [Type]-sorted
-    (a sig carrying the witnessing normal form) because [normalizes_to] is
-    [Type]-sorted; a [Prop] existential cannot hold a [Type] component. *)
-Definition is_normalizable (A : Type) (S : System A) (N : Net A) : Type :=
-  { N' : Net A & normalizes_to A S N N' }.
-
 (** A normal form has no outgoing step: no rule can fire on it. *)
 Lemma nf_no_step (A : Type) (S : System A) (N N' : Net A)
       (Hnf : is_normal_form A (sys_arity S) N) :
@@ -178,21 +151,6 @@ Proof.
   destruct Hstep as [N N' a b α β r Hwf Hap _ _ _ _ _].
   apply Hnf in Hap.
   exact Hap.
-Qed.
-
-(** A single step is a (one-element) star sequence. *)
-Lemma step_star_step (A : Type) (S : System A) (N N' : Net A)
-      (H : step A S N N') : step_star A S N N'.
-Proof.
-  exact (step_star_cons A S N N' N' H (step_star_refl A S N')).
-Qed.
-
-(** A normal form normalizes to itself (the empty sequence). *)
-Lemma normalizes_to_of_nf (A : Type) (S : System A) (N : Net A)
-      (Hnf : is_normal_form A (sys_arity S) N) :
-  normalizes_to A S N N.
-Proof.
-  exact (pair Hnf (step_star_refl A S N)).
 Qed.
 
 (**************************************************************************)
