@@ -833,3 +833,468 @@ Proof.
              (step_add_agent N N' k Hstep Hkmax Hfresh Hfresh'N)).
       exact (step_star_refl lam_agent lam_system (add_agent N' k A)).
 Qed.
+
+(**************************************************************************)
+(** ** Lifting through a fresh [add_link] *)
+
+(** A [bound_pos_of] lookup for a port of an agent other than [a1]/[a2] is
+    [None] (boundary positions belong to the fired pair only). *)
+Lemma bound_pos_of_none_of_ne (Ar_alpha Ar_beta a1 a2 x p : nat)
+    (Hx1 : x <> a1) (Hx2 : x <> a2) :
+  bound_pos_of Ar_alpha Ar_beta a1 a2 (x, p) = None.
+Proof.
+  unfold bound_pos_of.
+  destruct (Nat.eqb x a1) eqn:H1.
+  - exfalso. apply Hx1. apply (proj1 (Nat.eqb_eq x a1)). exact H1.
+  - destruct (Nat.eqb x a2) eqn:H2.
+    + exfalso. apply Hx2. apply (proj1 (Nat.eqb_eq x a2)). exact H2.
+    + reflexivity.
+Qed.
+
+(** A port of an agent other than [a1]/[a2] is not a wire boundary position. *)
+Lemma is_wire_bound_pos_false_of_ne (A : Type) (Ar : A -> nat) (a1 a2 : nat)
+    (r : Rule A) (x p : nat) (Hx1 : x <> a1) (Hx2 : x <> a2) :
+  is_wire_bound_pos A Ar a1 a2 r (x, p) = false.
+Proof.
+  unfold is_wire_bound_pos.
+  rewrite (bound_pos_of_none_of_ne (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 x p Hx1 Hx2).
+  reflexivity.
+Qed.
+
+(** A link whose both endpoint agents avoid [a1] and [a2] is not incident to
+    a wire boundary position. *)
+Lemma link_incident_wire_bound_false_of_ne (a1 a2 : nat) (r : Rule lam_agent)
+    (l : port_ref * port_ref)
+    (Hag : fst (fst l) <> a1 /\ fst (fst l) <> a2 /\ fst (snd l) <> a1 /\ fst (snd l) <> a2) :
+  link_incident_wire_bound lam_agent lam_arity a1 a2 r l = false.
+Proof.
+  destruct l as [[x p] [y q]]. simpl in Hag.
+  destruct Hag as [Hx1 [Hx2 [Hy1 Hy2]]].
+  unfold link_incident_wire_bound. simpl.
+  rewrite (is_wire_bound_pos_false_of_ne lam_agent lam_arity a1 a2 r x p Hx1 Hx2).
+  rewrite (is_wire_bound_pos_false_of_ne lam_agent lam_arity a1 a2 r y q Hy1 Hy2).
+  reflexivity.
+Qed.
+
+(** A link whose both endpoint agents avoid [a1] and [a2] is not the
+    main-main link of the pair. *)
+Lemma is_main_main_link_false_of_ne (a1 a2 : nat) (l : port_ref * port_ref)
+    (Hag : fst (fst l) <> a1 /\ fst (fst l) <> a2 /\ fst (snd l) <> a1 /\ fst (snd l) <> a2) :
+  is_main_main_link a1 a2 l = false.
+Proof.
+  destruct l as [[x p] [y q]]. simpl in Hag.
+  destruct Hag as [Hx1 [Hx2 [Hy1 Hy2]]].
+  unfold is_main_main_link.
+  destruct (Nat.eqb x a1) eqn:H1.
+  - exfalso. apply Hx1. apply (proj1 (Nat.eqb_eq x a1)). exact H1.
+  - destruct (Nat.eqb x a2) eqn:H2.
+    + exfalso. apply Hx2. apply (proj1 (Nat.eqb_eq x a2)). exact H2.
+    + reflexivity.
+Qed.
+
+(** [rewire_endpoint] keeps a port of an agent other than [a1]/[a2]. *)
+Lemma rewire_endpoint_fix_of_ne (A : Type) (Ar : A -> nat) (N : Net A)
+    (a1 a2 : nat) (r : Rule A) (x p : nat) (Hx1 : x <> a1) (Hx2 : x <> a2) :
+  rewire_endpoint A Ar N a1 a2 r (x, p) = (x, p).
+Proof.
+  unfold rewire_endpoint.
+  destruct (Nat.eqb x a1) eqn:H1.
+  - exfalso. apply Hx1. apply (proj1 (Nat.eqb_eq x a1)). exact H1.
+  - destruct (Nat.eqb x a2) eqn:H2.
+    + exfalso. apply Hx2. apply (proj1 (Nat.eqb_eq x a2)). exact H2.
+    + reflexivity.
+Qed.
+
+(** [rewire_link] fixes a link whose both endpoint agents avoid [a1]/[a2]. *)
+Lemma rewire_link_fix_of_ne (a1 a2 : nat) (r : Rule lam_agent)
+    (N : Net lam_agent) (l : port_ref * port_ref)
+    (Hag : fst (fst l) <> a1 /\ fst (fst l) <> a2 /\ fst (snd l) <> a1 /\ fst (snd l) <> a2) :
+  rewire_link lam_agent lam_arity N a1 a2 r l = l.
+Proof.
+  destruct l as [[x p] [y q]]. simpl in Hag.
+  destruct Hag as [Hx1 [Hx2 [Hy1 Hy2]]].
+  unfold rewire_link. cbn [fst snd].
+  rewrite (rewire_endpoint_fix_of_ne lam_agent lam_arity N a1 a2 r x p Hx1 Hx2).
+  rewrite (rewire_endpoint_fix_of_ne lam_agent lam_arity N a1 a2 r y q Hy1 Hy2).
+  reflexivity.
+Qed.
+
+(** [freshen_pr] is unchanged by [add_link] ([add_link] does not change the
+    agent list, hence not [max_agent_id]). *)
+Lemma freshen_pr_add_link (N : Net lam_agent) (l0 : port_ref * port_ref) (pr : port_ref) :
+  freshen_pr lam_agent (add_link N l0) pr = freshen_pr lam_agent N pr.
+Proof.
+  reflexivity.
+Qed.
+
+(** [rewire_at_bound] is unchanged by [add_link] (it depends on the net only
+    through [freshen_pr]). *)
+Lemma rewire_at_bound_add_link (N : Net lam_agent) (l0 : port_ref * port_ref)
+    (r : Rule lam_agent) (i : nat) (e : port_ref) :
+  rewire_at_bound lam_agent lam_arity (add_link N l0) r i e
+    = rewire_at_bound lam_agent lam_arity N r i e.
+Proof.
+  unfold rewire_at_bound.
+  destruct (conn_of_bound lam_agent (ru_conn r) i) as [c|]; [|reflexivity].
+  destruct (handoff_port lam_agent c) as [pr|]; [|reflexivity].
+  rewrite (freshen_pr_add_link N l0 pr).
+  reflexivity.
+Qed.
+
+(** [rewire_endpoint] is unchanged by [add_link]. *)
+Lemma rewire_endpoint_add_link (N : Net lam_agent) (l0 : port_ref * port_ref)
+    (a1 a2 : nat) (r : Rule lam_agent) (e : port_ref) :
+  rewire_endpoint lam_agent lam_arity (add_link N l0) a1 a2 r e
+    = rewire_endpoint lam_agent lam_arity N a1 a2 r e.
+Proof.
+  destruct e as [x p]. simpl.
+  destruct (Nat.eqb x a1) eqn:H1.
+  - destruct (Nat.leb 1 p && Nat.leb p (lam_arity (fst (ru_lhs r)))) eqn:H2.
+    + rewrite (rewire_at_bound_add_link N l0 r (p - 1) (x, p)).
+      reflexivity.
+    + reflexivity.
+  - destruct (Nat.eqb x a2) eqn:H3.
+    + destruct (Nat.leb 1 p && Nat.leb p (lam_arity (snd (ru_lhs r)))) eqn:H4.
+      * rewrite (rewire_at_bound_add_link N l0 r (lam_arity (fst (ru_lhs r)) + (p - 1)) (x, p)).
+        reflexivity.
+      * reflexivity.
+    + reflexivity.
+Qed.
+
+(** [rewire_link] is unchanged by [add_link]. *)
+Lemma rewire_link_add_link (N : Net lam_agent) (l0 : port_ref * port_ref)
+    (a1 a2 : nat) (r : Rule lam_agent) (l : port_ref * port_ref) :
+  rewire_link lam_agent lam_arity (add_link N l0) a1 a2 r l
+    = rewire_link lam_agent lam_arity N a1 a2 r l.
+Proof.
+  unfold rewire_link. cbn [fst snd].
+  rewrite (rewire_endpoint_add_link N l0 a1 a2 r (fst l)).
+  rewrite (rewire_endpoint_add_link N l0 a1 a2 r (snd l)).
+  reflexivity.
+Qed.
+
+(** The far-endpoint search skips a link that does not end at [e]. *)
+Lemma far_endpoint_in_add_link (links : list (port_ref * port_ref))
+    (l0 : port_ref * port_ref) (e : port_ref) (Hne : link_end_b l0 e = false) :
+  far_endpoint_in lam_agent (l0 :: links) e = far_endpoint_in lam_agent links e.
+Proof.
+  simpl.
+  rewrite Hne.
+  reflexivity.
+Qed.
+
+(** The hand-off lookup (the [None] branch of [wire_partner_of] in
+    [resolve_wire_endpoint_ho]) is unchanged by [add_link]: it depends on the
+    net only through [freshen_pr], which is pointwise unchanged. *)
+Lemma handoff_expr_add_link (N : Net lam_agent) (l0 : port_ref * port_ref)
+    (aa ab a1 a2 : nat) (r : Rule lam_agent) (e : port_ref) :
+  (match bound_pos_of aa ab a1 a2 e with
+   | None => None
+   | Some i =>
+       match conn_of_bound lam_agent (ru_conn r) i with
+       | None => None
+       | Some c =>
+           match handoff_port lam_agent c with
+           | None => None
+           | Some pr => Some (freshen_pr lam_agent (add_link N l0) pr)
+           end
+       end
+   end)
+  = (match bound_pos_of aa ab a1 a2 e with
+     | None => None
+     | Some i =>
+         match conn_of_bound lam_agent (ru_conn r) i with
+         | None => None
+         | Some c =>
+             match handoff_port lam_agent c with
+             | None => None
+             | Some pr => Some (freshen_pr lam_agent N pr)
+             end
+         end
+     end).
+Proof.
+  reflexivity.
+Qed.
+
+(** A link whose endpoint agents both differ from [fst e] does not end at [e]. *)
+Lemma link_end_b_false_of_agent_ne (l0 : port_ref * port_ref) (e : port_ref)
+    (Hx : fst (fst l0) <> fst e) (Hy : fst (snd l0) <> fst e) :
+  link_end_b l0 e = false.
+Proof.
+  destruct l0 as [[x p] [y q]]. destruct e as [z s]. simpl in *.
+  unfold link_end_b. simpl.
+  destruct (Nat.eqb x z) eqn:Hx1.
+  - exfalso. apply Hx. apply (proj1 (Nat.eqb_eq x z)). exact Hx1.
+  - destruct (Nat.eqb y z) eqn:Hy1.
+    + exfalso. apply Hy. apply (proj1 (Nat.eqb_eq y z)). exact Hy1.
+    + reflexivity.
+Qed.
+
+(** The wire partner of a bound port is itself a bound port (its agent is
+    [a1] or [a2]). *)
+Lemma wire_partner_of_is_bound (A : Type) (Ar : A -> nat) (a1 a2 : nat)
+    (r : Rule A) (e e' : port_ref)
+    (H : wire_partner_of A Ar a1 a2 r e = Some e') :
+  fst e' = a1 \/ fst e' = a2.
+Proof.
+  unfold wire_partner_of in H.
+  destruct (bound_pos_of (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 e) as [i|]; [|discriminate H].
+  destruct (conn_of_bound A (ru_conn r) i) as [c|]; [|discriminate H].
+  destruct (wire_positions A c) as [[j k]|]; [|discriminate H].
+  destruct (port_ref_eqb e (bound_port_of_pos (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 j)) eqn:He.
+  - injection H as H'. subst e'.
+    unfold bound_port_of_pos. simpl.
+    destruct (Nat.ltb k (Ar (fst (ru_lhs r)))).
+    + left. reflexivity.
+    + right. reflexivity.
+  - injection H as H'. subst e'.
+    unfold bound_port_of_pos. simpl.
+    destruct (Nat.ltb j (Ar (fst (ru_lhs r)))).
+    + left. reflexivity.
+    + right. reflexivity.
+Qed.
+
+(** [resolve_wire_endpoint_ho] is unchanged by [add_link] when the added
+    link's endpoint agents avoid [a1]/[a2] and the starting port is not an
+    end of the added link: the walk only ever visits boundary ports (agents
+    [a1]/[a2]) and far endpoints of links of [N], neither of which is an end
+    of the added link. *)
+Lemma resolve_wire_endpoint_ho_add_link (N : Net lam_agent) (l0 : port_ref * port_ref)
+    (a1 a2 : nat) (r : Rule lam_agent) (n : nat) (b : port_ref)
+    (Hag : fst (fst l0) <> a1 /\ fst (fst l0) <> a2 /\ fst (snd l0) <> a1 /\ fst (snd l0) <> a2)
+    (Hbl : link_end_b l0 b = false) :
+  resolve_wire_endpoint_ho lam_agent lam_arity (add_link N l0) a1 a2 r n b
+    = resolve_wire_endpoint_ho lam_agent lam_arity N a1 a2 r n b.
+Proof.
+  revert b Hbl.
+  induction n as [|n' IH].
+  { intros b Hbl. simpl. reflexivity. }
+  { intros b0 Hbl0.
+    simpl.
+    change (far_endpoint lam_agent (add_link N l0) b0) with (far_endpoint_in lam_agent (l0 :: nt_links N) b0).
+    rewrite (far_endpoint_in_add_link (nt_links N) l0 b0 Hbl0).
+    change (match far_endpoint_in lam_agent (nt_links N) b0 with
+      | None => None
+      | Some e =>
+          if is_bound_port (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e then
+            match wire_partner_of lam_agent lam_arity a1 a2 r e with
+            | None =>
+                match bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e with
+                | None => None
+                | Some i =>
+                    match conn_of_bound lam_agent (ru_conn r) i with
+                    | None => None
+                    | Some c =>
+                        match handoff_port lam_agent c with
+                        | None => None
+                        | Some pr => Some (freshen_pr lam_agent (add_link N l0) pr)
+                        end
+                    end
+                end
+            | Some e' => resolve_wire_endpoint_ho lam_agent lam_arity (add_link N l0) a1 a2 r n' e'
+            end
+          else Some e
+      end =
+      match far_endpoint_in lam_agent (nt_links N) b0 with
+      | None => None
+      | Some e =>
+          if is_bound_port (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e then
+            match wire_partner_of lam_agent lam_arity a1 a2 r e with
+            | None =>
+                match bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e with
+                | None => None
+                | Some i =>
+                    match conn_of_bound lam_agent (ru_conn r) i with
+                    | None => None
+                    | Some c =>
+                        match handoff_port lam_agent c with
+                        | None => None
+                        | Some pr => Some (freshen_pr lam_agent N pr)
+                        end
+                    end
+                end
+            | Some e' => resolve_wire_endpoint_ho lam_agent lam_arity N a1 a2 r n' e'
+            end
+          else Some e
+      end).
+    case (far_endpoint_in lam_agent (nt_links N) b0) as [e | ].
+    { case (is_bound_port (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e) as [Hbp | Hbp].
+      { destruct (wire_partner_of lam_agent lam_arity a1 a2 r e) as [e' | ] eqn:He'.
+        { apply IH.
+          destruct Hag as [Hx1 [Hx2 [Hy1 Hy2]]].
+          destruct e' as [z s].
+          assert (Hbnd : z = a1 \/ z = a2).
+          { assert (Hb := wire_partner_of_is_bound lam_agent lam_arity a1 a2 r e (z, s) He').
+            simpl in Hb. exact Hb. }
+          destruct Hbnd as [Hz | Hz]; subst z.
+          - apply (link_end_b_false_of_agent_ne l0 (a1, s) Hx1 Hy1).
+          - apply (link_end_b_false_of_agent_ne l0 (a2, s) Hx2 Hy2). }
+        { exact (handoff_expr_add_link N l0
+                 (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r)))
+                 a1 a2 r e). } }
+      { reflexivity. } }
+    { reflexivity. } }
+Qed.
+
+(** The agent of a boundary port is [a1] or [a2]. *)
+Lemma bound_port_of_pos_agent (aa ab a1 a2 i : nat) :
+  fst (bound_port_of_pos aa ab a1 a2 i) = a1 \/ fst (bound_port_of_pos aa ab a1 a2 i) = a2.
+Proof.
+  unfold bound_port_of_pos. simpl.
+  destruct (Nat.ltb i aa).
+  - left. reflexivity.
+  - right. reflexivity.
+Qed.
+
+(** A boundary port is not an end of a link whose endpoint agents avoid
+    [a1]/[a2]. *)
+Lemma link_end_b_false_of_bound_port (l0 : port_ref * port_ref) (a1 a2 : nat)
+    (Hag : fst (fst l0) <> a1 /\ fst (fst l0) <> a2 /\ fst (snd l0) <> a1 /\ fst (snd l0) <> a2)
+    (aa ab i : nat) :
+  link_end_b l0 (bound_port_of_pos aa ab a1 a2 i) = false.
+Proof.
+  destruct Hag as [Hx1 [Hx2 [Hy1 Hy2]]].
+  destruct (bound_port_of_pos_agent aa ab a1 a2 i) as [Hz | Hz].
+  - apply (link_end_b_false_of_agent_ne l0 (bound_port_of_pos aa ab a1 a2 i)).
+    + rewrite Hz. exact Hx1.
+    + rewrite Hz. exact Hy1.
+  - apply (link_end_b_false_of_agent_ne l0 (bound_port_of_pos aa ab a1 a2 i)).
+    + rewrite Hz. exact Hx2.
+    + rewrite Hz. exact Hy2.
+Qed.
+
+(** [wire_link] is unchanged by [add_link] when the added link's endpoint
+    agents avoid [a1]/[a2]: both resolution calls start at boundary ports. *)
+Lemma wire_link_add_link (N : Net lam_agent) (l0 : port_ref * port_ref)
+    (a1 a2 : nat) (r : Rule lam_agent) (c : connection lam_agent)
+    (Hag : fst (fst l0) <> a1 /\ fst (fst l0) <> a2 /\ fst (snd l0) <> a1 /\ fst (snd l0) <> a2) :
+  wire_link lam_agent lam_arity (add_link N l0) a1 a2 r c
+    = wire_link lam_agent lam_arity N a1 a2 r c.
+Proof.
+  unfold wire_link.
+  destruct (wire_positions lam_agent c) as [[i j]|]; [|reflexivity].
+  rewrite (resolve_wire_endpoint_ho_add_link N l0 a1 a2 r (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+             (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 i)
+             Hag (link_end_b_false_of_bound_port l0 a1 a2 Hag (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) i)).
+  rewrite (resolve_wire_endpoint_ho_add_link N l0 a1 a2 r (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+             (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j)
+             Hag (link_end_b_false_of_bound_port l0 a1 a2 Hag (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) j)).
+  reflexivity.
+Qed.
+
+(** Pointwise equality of the mapped function on a list implies equality of
+    [flat_map]. *)
+Lemma flat_map_congr {A B} (f g : A -> list B) (l : list A)
+    (H : forall x, In x l -> f x = g x) :
+  flat_map f l = flat_map g l.
+Proof.
+  induction l as [|x l IH]; simpl.
+  - reflexivity.
+  - rewrite (H x).
+    + f_equal. apply IH. intros y Hy. apply H. right. exact Hy.
+    + left. reflexivity.
+Qed.
+
+(** [wire_links] is unchanged by [add_link] when the added link's endpoint
+    agents avoid [a1]/[a2]. *)
+Lemma wire_links_add_link (N : Net lam_agent) (l0 : port_ref * port_ref)
+    (a1 a2 : nat) (r : Rule lam_agent)
+    (Hag : fst (fst l0) <> a1 /\ fst (fst l0) <> a2 /\ fst (snd l0) <> a1 /\ fst (snd l0) <> a2) :
+  wire_links lam_agent lam_arity (add_link N l0) a1 a2 r
+    = wire_links lam_agent lam_arity N a1 a2 r.
+Proof.
+  unfold wire_links.
+  f_equal.
+  apply flat_map_congr.
+  intros c _.
+  rewrite (wire_link_add_link N l0 a1 a2 r c Hag).
+  reflexivity.
+Qed.
+
+(** The kept-link filter of [splice_links] keeps a link whose endpoint
+    agents avoid [a1]/[a2]. *)
+Lemma splice_keep_add_link (a1 a2 : nat) (r : Rule lam_agent)
+    (l0 : port_ref * port_ref)
+    (Hag : fst (fst l0) <> a1 /\ fst (fst l0) <> a2 /\ fst (snd l0) <> a1 /\ fst (snd l0) <> a2) :
+  negb (is_main_main_link a1 a2 l0)
+  && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l0) = true.
+Proof.
+  rewrite (is_main_main_link_false_of_ne a1 a2 l0 Hag).
+  rewrite (link_incident_wire_bound_false_of_ne a1 a2 r l0 Hag).
+  reflexivity.
+Qed.
+
+(** [splice_links] prepends a canonical link whose endpoint agents avoid
+    [a1]/[a2], unchanged. *)
+Lemma splice_links_add_link (N : Net lam_agent) (l0 : port_ref * port_ref)
+    (a1 a2 : nat) (r : Rule lam_agent)
+    (Hag : fst (fst l0) <> a1 /\ fst (fst l0) <> a2 /\ fst (snd l0) <> a1 /\ fst (snd l0) <> a2)
+    (Hcan : l0 = mk_link (fst l0) (snd l0)) :
+  splice_links lam_agent lam_arity (add_link N l0) a1 a2 r
+    = l0 :: splice_links lam_agent lam_arity N a1 a2 r.
+Proof.
+  assert (Hfil : filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+                          && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l))
+                        (l0 :: nt_links N)
+              = l0 :: filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+                          && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l))
+                        (nt_links N)).
+  { change ((if negb (is_main_main_link a1 a2 l0) && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l0)
+            then l0 :: filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+                               && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N)
+            else filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+                               && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N))
+            = l0 :: filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+                               && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N)).
+    rewrite (splice_keep_add_link a1 a2 r l0 Hag).
+    reflexivity. }
+  assert (Hmap1 : map (fun l : port_ref * port_ref =>
+      mk_link (fst (rewire_link lam_agent lam_arity (add_link N l0) a1 a2 r l))
+              (snd (rewire_link lam_agent lam_arity (add_link N l0) a1 a2 r l)))
+      (filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+               && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N))
+    = map (fun l : port_ref * port_ref =>
+      mk_link (fst (rewire_link lam_agent lam_arity N a1 a2 r l))
+              (snd (rewire_link lam_agent lam_arity N a1 a2 r l)))
+      (filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+               && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N))).
+  { apply map_congr.
+    intros l _.
+    rewrite (rewire_link_add_link N l0 a1 a2 r l).
+    reflexivity. }
+  assert (Hmap2 : map (fun l : port_ref * port_ref =>
+      mk_link (freshen_pr lam_agent (add_link N l0) (fst l)) (freshen_pr lam_agent (add_link N l0) (snd l)))
+      (nt_links (ru_rhs r))
+    = map (fun l : port_ref * port_ref =>
+      mk_link (freshen_pr lam_agent N (fst l)) (freshen_pr lam_agent N (snd l)))
+      (nt_links (ru_rhs r))).
+  { apply map_congr.
+    intros l _.
+    rewrite (freshen_pr_add_link N l0 (fst l)).
+    rewrite (freshen_pr_add_link N l0 (snd l)).
+    reflexivity. }
+  unfold splice_links.
+  change (nt_links (add_link N l0)) with (l0 :: nt_links N).
+  rewrite Hfil.
+  cbn [map].
+  rewrite (rewire_link_add_link N l0 a1 a2 r l0).
+  rewrite (rewire_link_fix_of_ne a1 a2 r N l0 Hag).
+  rewrite <- Hcan.
+  rewrite Hmap1, Hmap2.
+  rewrite (wire_links_add_link N l0 a1 a2 r Hag).
+  reflexivity.
+Qed.
+
+(** [raw_splice] prepends a canonical link whose endpoint agents avoid
+    [a1]/[a2], unchanged. *)
+Lemma raw_splice_add_link_comm (N : Net lam_agent) (l0 : port_ref * port_ref)
+    (a1 a2 : nat) (r : Rule lam_agent)
+    (Hag : fst (fst l0) <> a1 /\ fst (fst l0) <> a2 /\ fst (snd l0) <> a1 /\ fst (snd l0) <> a2)
+    (Hcan : l0 = mk_link (fst l0) (snd l0)) :
+  raw_splice lam_agent lam_arity (add_link N l0) a1 a2 r
+    = add_link (raw_splice lam_agent lam_arity N a1 a2 r) l0.
+Proof.
+  unfold raw_splice, add_link.
+  f_equal.
+  apply splice_links_add_link; assumption.
+Qed.
