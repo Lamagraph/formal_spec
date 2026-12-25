@@ -928,6 +928,9 @@ represents the splice; `step_intro` lifts the splice to
 
 ### 65-S5: `ComputeUnitSig` packaging functor
 
+> **Done** (`c5df46d`; `MakeComputeUnitImpl` in `src/Arch/ComputeUnitImpl.v`;
+> `ComputeUnitSig.one_step_soundness` aligned to `status s = CuIdle`).
+
 **Code:** New file `src/Arch/ComputeUnitImpl.v` with
 `Module MakeComputeUnitImpl (…same parameters as MakeComputeUnit…) :
 ComputeUnitSig …` — instantiates `MakeComputeUnit`, then discharges
