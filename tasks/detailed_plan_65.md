@@ -165,7 +165,7 @@ unfold it (full grep list, not just `CUIdle`/`CUApply`/`CUReduce`):
 - **Axiom budget:** `first_of` brings in stdlib `classic` (allowed by
   the Tests section below).
 
-### 65-T2: PA first-base retention
+### 65-T2: PA first-base retention [done] (98a06b7 + 62f6e6d)
 
 **Code:** `src/Arch/ComputeUnitProto.v` — `reducer_rq_aux`:
 `Allocating (n, sizes)` → `Allocating (n, sizes, first_base : option nat)`
