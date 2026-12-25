@@ -4,13 +4,17 @@
  * This module type is the abstract interface that the representation-
  * independent math layer (MakeMath) is proved over. It carries the
  * structural predicates, the operations ([splice], [step]), and the LAWS
- * (axioms) that the math theorems (trichotomy, diamond, confluence,
+ * that the math theorems (trichotomy, diamond, confluence,
  * nf_unique) require. The confluence theorems are proved by the SN-free
  * strong-confluence route (see [MakeMath]: [diamond_bounded],
  * [strong_confluence], [confluence_one_step], and [confluence]); the laws
- * below are exactly that route's requirements. The concrete list instance
- * (ListNet) discharges each law by [exact]-ing the concrete lemma it is
- * lifted from.
+ * below are exactly that route's requirements. Every entry below is a
+ * [Parameter] — an obligation the instance must PROVIDE: a [Definition]
+ * for representation data (types, predicates, operations) and a proved
+ * [Lemma] for each law. A module type introduces no global axioms, so
+ * instantiating it cannot leak assumptions into the theorems: the
+ * concrete list instance (ListNet) supplies each law by [exact]-ing the
+ * concrete lemma it is lifted from.
  *
  * The interface is SELF-CONTAINED: the laws reference only the interface's
  * own components ([Net]/[id]/[port]/[Rule]/[well_formed]/[is_active_pair]/
@@ -56,18 +60,16 @@
  * - [splice_pres_fires]   <- splicing at ([a],[b]) preserves the firing of a
  *                           disjoint pair ([c],[d])
  *
- * DERIVED in [MakeMath] (not axioms here): [step_pres_wf] (from
+ * DERIVED in [MakeMath] (not Parameters here): [step_pres_wf] (from
  * [step_decomp] + [splice_wf] + [net_iso_pres_wf]), [pair_case_exists]
  * (from [pair_disjoint] + [is_active_pair_sym] + [id_dec]), and
  * [step_iso_compat_l] (from the iso-preservation laws + [splice_iso_compat]).
- * The remaining 18 axioms are irreducible over this abstract interface:
+ * The remaining 18 laws are irreducible over this abstract interface:
  * each constrains an opaque predicate/operation ([is_active_pair],
  * [well_formed], [net_iso], [fires], [splice], [step]) that the interface
  * does not define, and none follows from the others. The former
  * splice-block section ([splice_is_decomp], [splice_block_iso]) was
- * removed: [MakeMath] never used it. Changing [Axiom] to [Parameter] in a
- * module type would not reduce anything (both are fulfilled by a proof in
- * the instance); only genuine derivation / removal does.
+ * removed: [MakeMath] never used it.
  *
  * [orientation_symmetric] is a CONDITION (not a law): it gates the
  * swapped-orientation subcase of the confluence theorems. A rule is
@@ -132,28 +134,28 @@ Module Type NetSig.
      net_iso witness and the fired Rule. *)
   Parameter step : Net -> Net -> Type.
 
-  (* ---- Laws (axioms; the instance discharges each) ---- *)
+  (* ---- Laws (Parameters; the instance provides a proved Lemma each) ---- *)
 
   (* Two active pairs in a well-formed net that share an agent are the same
      pair: if [a = c] then [b = d]. Lifted from
      LamaGraph.INet.Net.pair_disjoint. *)
-  Axiom pair_disjoint :
+  Parameter pair_disjoint :
     forall (N : Net) (H : well_formed N) (a b c d : id),
       is_active_pair N a b -> is_active_pair N c d -> a = c -> b = d.
 
   (* An active pair is symmetric in its two agents (the main--main link is
      undirected). Lifted from LamaGraph.INet.Step.is_active_pair_sym. *)
-  Axiom is_active_pair_sym :
+  Parameter is_active_pair_sym :
     forall (N : Net) (a b : id),
       is_active_pair N a b -> is_active_pair N b a.
 
-  (* NOTE: [is_active_pair_has_agents] is no longer an axiom here. Its only
+  (* NOTE: [is_active_pair_has_agents] is no longer a Parameter here. Its only
      use was to supply [splice_iso_compat]'s agent-presence premises; the
      law now takes [is_active_pair] directly, and the instance derives
      agent presence from that (concretely, an active pair is defined by
      agent presence plus a main--main link). *)
 
-  (* NOTE: [step_pres_wf] is no longer an axiom here. It is DERIVED in
+  (* NOTE: [step_pres_wf] is no longer a Parameter here. It is DERIVED in
      [MakeMath] from [step_decomp], [splice_wf], and [net_iso_pres_wf]:
      a step's target is isomorphic to a well-formed splice. See the
      [step_pres_wf] lemma in [MakeMath]. *)
@@ -161,7 +163,7 @@ Module Type NetSig.
   (* Reducing an active pair ([a], [b]) leaves every OTHER active pair
      ([c], [d]) intact, at the concrete ids (no isomorphism needed). Lifted
      from LamaGraph.INet.SpliceProps.raw_splice_pres_pair. *)
-  Axiom splice_pres_pair :
+  Parameter splice_pres_pair :
     forall (N : Net) (a b c d : id) (r : Rule)
       (Hwf : well_formed N)
       (Hap_ab : is_active_pair N a b)
@@ -173,7 +175,7 @@ Module Type NetSig.
      well-formed net. Uses [fires] (which bundles the concrete rule-structure
      and orientation premises). Lifted from
      LamaGraph.INet.SpliceWf.raw_splice_wf. *)
-  Axiom splice_wf :
+  Parameter splice_wf :
     forall (N : Net) (a b : id) (r : Rule)
       (Hwf : well_formed N)
       (Hap : is_active_pair N a b)
@@ -181,10 +183,10 @@ Module Type NetSig.
       well_formed (splice N a b r).
 
   (* NOTE: [step_commuting] (the two double-splices of disjoint pairs are
-     isomorphic) is an axiom below, lifted from
+     isomorphic) is a Parameter below, lifted from
      [LamaGraph.INet.Commutation.step_commuting]. *)
 
-  (* NOTE: [pair_case_exists] is no longer an axiom here. It is DERIVED in
+  (* NOTE: [pair_case_exists] is no longer a Parameter here. It is DERIVED in
      [MakeMath] from [pair_disjoint], [is_active_pair_sym], the derived
      [pair_disjoint_full], and the data [id_dec]: case-splitting on
      decidable equality builds the [Type]-sorted witness directly, so no
@@ -198,7 +200,7 @@ Module Type NetSig.
      [LamaGraph.INet.Step.step_intro] (whose extra premises [sys_rules ... =
      Some r] and [ru_lhs r = (alpha, beta)] are absorbed into [fires] and the
      determinism law [fires_deterministic]). *)
-  Axiom step_decomp : forall (N N' : Net), step N N' ->
+  Parameter step_decomp : forall (N N' : Net), step N N' ->
     { r : Rule & { a : id & { b : id &
       { H : net_iso (splice N a b r) N' &
         well_formed N /\ is_active_pair N a b /\ fires N a b r } } } }.
@@ -209,7 +211,7 @@ Module Type NetSig.
      (the dual of [step_decomp]); it lets the confluence proof build the second
      step of a double-splice. Lifted from the concrete
      [LamaGraph.INet.Step.step_intro]. *)
-  Axiom step_intro :
+  Parameter step_intro :
     forall (N N' : Net) (a b : id) (r : Rule)
       (Hwf : well_formed N)
       (Hap : is_active_pair N a b)
@@ -218,8 +220,8 @@ Module Type NetSig.
       step N N'.
 
   (* NOTE: [step_iso_compat_l] (source-iso compatibility of [step]) is no
-     longer an axiom here. It is DERIVED in [MakeMath] from the basic
-     iso-preservation axioms ([net_iso_pres_wf], [net_iso_pres_active_pair],
+     longer a Parameter here. It is DERIVED in [MakeMath] from the basic
+     iso-preservation laws ([net_iso_pres_wf], [net_iso_pres_active_pair],
      [net_iso_pres_fires]) and [splice_iso_compat]. See the [step_iso_compat_l]
      lemma in [MakeMath]. *)
 
@@ -227,24 +229,24 @@ Module Type NetSig.
      (the source must be well-formed), and transitive. Lifted from
      [LamaGraph.INet.NetIso.net_iso_reflexive / net_iso_symmetric /
      net_iso_transitive]. *)
-  Axiom net_iso_refl :
+  Parameter net_iso_refl :
     forall (N : Net), well_formed N -> net_iso N N.
-  Axiom net_iso_sym :
+  Parameter net_iso_sym :
     forall (N1 N2 : Net), net_iso N1 N2 -> well_formed N1 -> net_iso N2 N1.
-  Axiom net_iso_trans :
+  Parameter net_iso_trans :
     forall (N1 N2 N3 : Net), net_iso N1 N2 -> net_iso N2 N3 -> net_iso N1 N3.
   (* [net_iso] preserves well-formedness: the isomorphic image of a
      well-formed net is well-formed. Lifted from
      [LamaGraph.INet.NetIso.net_iso_pres_wf]. Needed by the confluence and
      nf_unique proofs to establish the well-formedness of the nets they
      build isomorphisms on. *)
-  Axiom net_iso_pres_wf :
+  Parameter net_iso_pres_wf :
     forall (N1 N2 : Net), net_iso N1 N2 -> well_formed N1 -> well_formed N2.
 
   (* [net_iso] preserves active pairs: the image of an active pair under the
      iso is active in the target. Lifted from
      [LamaGraph.INet.NetIso.net_iso_pres_active_pair]. *)
-  Axiom net_iso_pres_active_pair :
+  Parameter net_iso_pres_active_pair :
     forall (N1 N2 : Net) (a b : id) (Hiso : net_iso N1 N2),
       is_active_pair N1 a b
       -> is_active_pair N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b).
@@ -254,7 +256,7 @@ Module Type NetSig.
      label preservation ([net_iso_label]) needs it, since without unique
      agent ids the label lookup need not commute with the renaming. Lifted
      from the concrete [LamaGraph.INet.NetIso.net_iso_label]. *)
-  Axiom net_iso_pres_fires :
+  Parameter net_iso_pres_fires :
     forall (N1 N2 : Net) (a b : id) (r : Rule)
       (Hiso : net_iso N1 N2) (Hwf : well_formed N1),
       fires N1 a b r -> fires N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r.
@@ -263,7 +265,7 @@ Module Type NetSig.
      is isomorphic to splicing [N2] at the image pair with [r]. The source
      must be well-formed, as required by
      [LamaGraph.INet.Rewrite.raw_splice_iso_compat]. *)
-  Axiom splice_iso_compat :
+  Parameter splice_iso_compat :
     forall (N1 N2 : Net) (a b : id) (r : Rule)
       (Hiso : net_iso N1 N2)
       (Hwf : well_formed N1)
@@ -275,7 +277,7 @@ Module Type NetSig.
      the same physical pair (in either orientation), then the two rules are
      equal. (The system's rule table is a function of the pair's labels and is
      symmetric in the pair: [sys_rules alpha beta = sys_rules beta alpha].) *)
-  Axiom fires_deterministic :
+  Parameter fires_deterministic :
     forall (N : Net) (a b c d : id) (r1 r2 : Rule),
       ((a = c /\ b = d) \/ (a = d /\ b = c)) ->
       fires N a b r1 -> fires N c d r2 -> r1 = r2.
@@ -284,7 +286,7 @@ Module Type NetSig.
      (its LHS is symmetric: swapping the two agents leaves the rule unchanged).
      This is the bridge from the swapped-orientation subcase of the diamond to
      the [orientation_symmetric] condition. *)
-  Axiom fires_swapped_symmetric :
+  Parameter fires_swapped_symmetric :
     forall (N : Net) (a b : id) (r : Rule),
       fires N a b r -> fires N b a r -> orientation_symmetric r.
 
@@ -292,7 +294,7 @@ Module Type NetSig.
      splicing it at ([b], [a]). Gates the swapped-orientation subcase of the
      diamond: the two splices (same rule, opposite orientation) are
      isomorphic. *)
-  Axiom orientation_symmetric_swap :
+  Parameter orientation_symmetric_swap :
     forall (N : Net) (a b : id) (r : Rule),
       orientation_symmetric r ->
       net_iso (splice N a b r) (splice N b a r).
@@ -302,7 +304,7 @@ Module Type NetSig.
      labels intact, so [r2] still fires at ([c], [d]) in the spliced net. This
      lets the diamond's disjoint subcase form the second step of the
      double-splice. *)
-  Axiom splice_pres_fires :
+  Parameter splice_pres_fires :
     forall (N : Net) (a b c d : id) (r1 r2 : Rule)
       (Hwf : well_formed N)
       (Hap_ab : is_active_pair N a b)
@@ -312,7 +314,7 @@ Module Type NetSig.
       (Hf2 : fires N c d r2),
       fires (splice N a b r1) c d r2.
 
-  Axiom step_commuting :
+  Parameter step_commuting :
     forall (N : Net) (a b c d : id) (r1 r2 : Rule)
       (Hwf : well_formed N)
       (Hap_ab : is_active_pair N a b)

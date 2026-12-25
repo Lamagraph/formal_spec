@@ -33,7 +33,7 @@
  * orientation-symmetric when its two LHS agents are the same label ([fst
  * (ru_lhs r) = snd (ru_lhs r)]). The confluence theorems (B.2b) use it via
  * [fires_swapped_symmetric] + [orientation_symmetric_swap], so the instance
- * defines it concretely and discharges those two axioms.
+ * defines it concretely and provides those two laws.
  *)
 
 Require Import Stdlib.Lists.List.

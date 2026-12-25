@@ -17,7 +17,7 @@
  *   [M.is_active_pair_sym] and classical logic): the four-inequality form of
  *   disjointness.
  * - [step_pres_wf], [pair_case_exists], [step_iso_compat_l] — DERIVED laws
- *   (see their sections): [M] needs only the 18 irreducible axioms.
+ *   (see their sections): [M] needs only the 18 irreducible laws (all Parameters).
  * - [active_pairs_trichotomy] — PROVED over the interface (the one real proof
  *   of this module): two active pairs in a well-formed net are either the same
  *   pair (in either orientation) or fully disjoint.
@@ -101,7 +101,7 @@ Module MakeMath (M : NetSig).
       [M.splice_wf], and [M.net_iso_pres_wf]: the step's target is
       isomorphic to the splice of a firing rule at an active pair of a
       well-formed net, and that splice is well-formed. This replaces the
-      former [step_pres_wf] axiom in the interface. *)
+      former [step_pres_wf] law in the interface. *)
   Lemma step_pres_wf (N N' : M.Net) (H : M.step N N') : M.well_formed N'.
   Proof.
     destruct (M.step_decomp N N' H) as [r [a [b [Hiso [Hwf [Hap Hf]]]]]].
@@ -114,10 +114,10 @@ Module MakeMath (M : NetSig).
 
   (** A step is compatible with isomorphism of the SOURCE: if [N1] steps to
       [M] and [N2] is isomorphic to [N1], then [N2] steps to [M]. DERIVED from
-      the basic iso-preservation axioms ([M.net_iso_pres_wf],
+      the basic iso-preservation laws ([M.net_iso_pres_wf],
       [M.net_iso_pres_active_pair], [M.net_iso_pres_fires]) and the
       splice-iso-compatibility ([M.splice_iso_compat]). This replaces the
-      former [step_iso_compat_l] axiom in the interface. *)
+      former [step_iso_compat_l] law in the interface. *)
   Lemma step_iso_compat_l (N1 N2 M : M.Net)
       (Hiso : M.net_iso N1 N2) (H : M.step N1 M) :
     M.step N2 M.
@@ -192,7 +192,7 @@ Module MakeMath (M : NetSig).
       decidable-equality data [M.id_dec]: case-splitting on [id_dec]
       eliminates a [Type] to build a [Type], so no [Prop]-to-[Type]
       elimination is needed. This replaces the former [pair_case_exists]
-      axiom in the interface. *)
+      law in the interface. *)
   Lemma pair_case_exists (N : M.Net) (H : M.well_formed N)
         (a b c d : M.id)
         (Hab : M.is_active_pair N a b)
