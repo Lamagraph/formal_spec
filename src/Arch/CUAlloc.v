@@ -1426,7 +1426,8 @@ Module MakeAlloc
           rewrite Hexit.
           apply (alloc_traj_1_empty_quiescent i first snap (Inf.Ctrl.cu_alloc s)).
           change (Alloc.in_flight_alloc (Inf.Ctrl.cu_alloc s) = false) with
-            (Inf.Ctrl.PA.Rp.in_flight (Inf.Ctrl.cu_alloc s) = false). exact Hpa. }
+            (Inf.Ctrl.PA.Rp.in_flight (Inf.Ctrl.cu_alloc s) = false). exact Hpa.
+        - exists pa1, pa2, ba. exact Hseed_eq. }
       exists 1.
       assert (Hsplit : Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) nil = 0).
       { unfold Inf.alloc_loop_bound. cbn. lia. }
@@ -1506,7 +1507,8 @@ Module MakeAlloc
                 (Inf.Ctrl.PA.Rp.in_flight (Inf.Ctrl.cu_alloc s) = false). exact Hpa.
             + exact (alloc2_ready_at_transition s (CheckReady, Allocating (i, a :: nil, first), snap) n
                        Hctl Hproto Hstay Hctl1 Hnnz).
-            + exact Hfirst. }
+            + exact Hfirst.
+          - exists pa1, pa2, ba. exact Hseed_eq. }
         exists n.
         assert (Hsplit : Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (a :: nil)
                     = (Inf.Ctrl.PA.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some a) + 4)).
