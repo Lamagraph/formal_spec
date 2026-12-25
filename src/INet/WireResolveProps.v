@@ -29,7 +29,6 @@ Require Import LamaGraph.INet.Agent.
 Require Import Boundary.
 Require Import WireResolve.
 Require Import Rewire.
-Require Import RawSplice.
 Require Import SpliceLookup.
 Require Import RewireInj.
 
@@ -312,63 +311,6 @@ Qed.
 
 
 
-(** Given the two far-endpoint witnesses and the not-boundary-port fact,
-    extract the incident links and the individual not-boundary-port facts. *)
-Lemma wire_far_endpoints (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
-      (bi bj : port_ref) (l : port_ref * port_ref)
-      (Hfe1 : far_endpoint A N bi = Some (fst l))
-      (Hfe2 : far_endpoint A N bj = Some (snd l))
-      (Hbp : is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 (fst l)
-             || is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 (snd l) = false) :
-  exists li, In li (nt_links N) /\ link_end li bi /\ link_end li (fst l)
-  /\ exists lj, In lj (nt_links N) /\ link_end lj bj /\ link_end lj (snd l)
-  /\ is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 (fst l) = false
-  /\ is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 (snd l) = false.
-Proof.
-  set (aa := Ar (fst (ru_lhs r))).
-  set (ab := Ar (snd (ru_lhs r))).
-  apply (far_endpoint_in_Some A (nt_links N) bi (fst l)) in Hfe1.
-  destruct Hfe1 as [li Hli].
-  destruct Hli as [Hlin Hli_bi].
-  destruct Hli_bi as [Hli_bi' Hli_fl].
-  apply (far_endpoint_in_Some A (nt_links N) bj (snd l)) in Hfe2.
-  destruct Hfe2 as [lj Hlj].
-  destruct Hlj as [Hljn Hlj_bj].
-  destruct Hlj_bj as [Hlj_bj' Hlj_sl].
-  pose proof (proj1 (orb_false_iff _ _) Hbp) as Hbp_split.
-  exists li.
-  refine (conj Hlin (conj Hli_bi' (conj Hli_fl _))).
-  exists lj.
-  refine (conj Hljn (conj Hlj_bj' (conj Hlj_sl (conj (proj1 Hbp_split) (proj2 Hbp_split))))).
-Qed.
-
-(** A [Some] result of [resolve_wire_endpoint] is never a boundary port: the
-    recursion only returns [Some e] when [e] is not a boundary port. *)
-Lemma resolve_wire_endpoint_Some_not_bound (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A) (n : nat) :
-  forall b e : port_ref,
-  resolve_wire_endpoint A Ar N a1 a2 r n b = Some e ->
-  is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 e = false.
-Proof.
-  induction n as [|n' IHn'].
-  - intros b e H. inversion H.
-  - intros b e H.
-    simpl in H.
-    destruct (far_endpoint A N b) as [f|] eqn:Hfe.
-    + destruct (is_bound_port (Ar (fst (ru_lhs r))) (Ar (snd (ru_lhs r))) a1 a2 f) eqn:Hib.
-      * (* f is a boundary port: recurse on the wire partner *)
-        destruct (wire_partner_of A Ar a1 a2 r f) as [fp|] eqn:Hwp.
-        -- (* fp exists: H reduces to the recursive call *)
-           apply (IHn' fp e). exact H.
-        -- (* fp is None: H is None = Some e, contradiction *)
-           inversion H.
-      * (* f is not a boundary port: H = Some f = Some e *)
-        change (Some f = Some e) in H.
-        injection H as He. subst e.
-        exact Hib.
-    + (* far_endpoint is None: H is None = Some e, contradiction *)
-      inversion H.
-Qed.
-
  (** A freshened port [freshen_pr A N pr] is never a boundary port of agents
      [a1] or [a2] (when both are agents of [N]): its agent id is strictly above
      every agent id of [N], hence above [a1] and [a2]. *)
@@ -559,7 +501,7 @@ Qed.
     that path **backwards** from [e] is deterministic: from an external port
     take the unique incident link, from a boundary port take the unique wire
     partner, and so on, alternating. [rev_step] is one backward step,
-    [rev_chain] the resulting path, and [dist_to] the distance along it. These
+    [rev_chain] the resulting path. These
     let us reason about which boundary ports resolve to a given external
     endpoint, and how wire partners sit on that path. *)
 
@@ -584,35 +526,6 @@ Fixpoint rev_chain (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rul
       | Some p' => p :: rev_chain A Ar N a1 a2 r n' p' (S i)
       end
   end.
-
-(** The reverse chain from an external port [e] (its first step is a link). *)
-Definition rev_chain_from (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
-       (n : nat) (e : port_ref) : list port_ref :=
-  rev_chain A Ar N a1 a2 r n e 0.
-
-(** [dist_to_aux n e p i] is the distance from [e] to [p] along the reverse
-    chain starting at [e] with index [i] (at most [n] steps), or [None] when
-    [p] is not reached. [dist_to n e p] starts the walk at index 0. *)
-Fixpoint dist_to_aux (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
-       (n : nat) (e p : port_ref) (i : nat) : option nat :=
-  match n with
-  | 0 => if port_ref_eqb e p then Some 0 else None
-  | S n' =>
-      if port_ref_eqb e p then Some 0
-      else
-        match rev_step A Ar N a1 a2 r e i with
-        | None => None
-        | Some e' =>
-            match dist_to_aux A Ar N a1 a2 r n' e' p (S i) with
-            | None => None
-            | Some k => Some (S k)
-            end
-        end
-  end.
-
-Definition dist_to (A : Type) (Ar : A -> nat) (N : Net A) (a1 a2 : nat) (r : Rule A)
-       (n : nat) (e p : port_ref) : option nat :=
-  dist_to_aux A Ar N a1 a2 r n e p 0.
 
 (** A port that is an end of some link of [links] has a [Some] far endpoint:
     the scan finds the incident link. *)

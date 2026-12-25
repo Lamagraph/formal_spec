@@ -443,20 +443,3 @@ Proof.
   reflexivity.
 Qed.
 
-(** [rewire_at_bound] on a **wire** boundary position (or a failed lookup): the
-    endpoint is kept unchanged. *)
-Lemma rewire_at_bound_wire (A : Type) (Ar : A -> nat) (N : Net A) (r : Rule A)
-      (i : nat) (e : port_ref) (c : connection A)
-      (Hconn : conn_of_bound A (ru_conn r) i = Some c)
-      (Hwire : is_wire_conn A c = true) :
-  rewire_at_bound A Ar N r i e = e.
-Proof.
-  unfold rewire_at_bound.
-  rewrite Hconn.
-  assert (Hhp : handoff_port A c = None).
-  { exact (is_wire_conn_no_handoff A c Hwire). }
-  rewrite Hhp.
-  simpl.
-  reflexivity.
-Qed.
-
