@@ -74,32 +74,33 @@ Module MakeCUGlobal
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
          ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-         proc_cfg Wr Processor Rhs agent_size agent_tag).
+         proc_cfg Wr Bridge Processor Rhs agent_size agent_tag).
 
   Module G := CUGet.MakeGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
       ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+      proc_cfg Wr Bridge Processor Rhs agent_size agent_tag Inf.
   Module I := CUIdle.MakeIdle clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
       ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+      proc_cfg Wr Bridge Processor Rhs agent_size agent_tag Inf.
   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
       ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+      proc_cfg Wr Bridge Processor Rhs agent_size agent_tag Inf.
   Module P := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
       ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+      proc_cfg Wr Bridge Processor Rhs agent_size agent_tag Inf.
   Module AL := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
       ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+      proc_cfg Wr Bridge Processor Rhs agent_size agent_tag Inf.
   Module RD := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
       ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Processor Rhs agent_size agent_tag Inf.
+      proc_cfg Wr Bridge Processor Rhs agent_size agent_tag Inf.
 
   (* [wc_reestablish s1 Hctl] : re-establish [well_configured s1] by unfolding
       the predicate, specializing to the next phase via [Hctl] (the

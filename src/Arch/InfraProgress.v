@@ -107,13 +107,14 @@ Module MakeInfraProgress
      (Loader : LoaderSig clk ctx loader_cfg Rd)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+     (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
        Rhs agent_size agent_tag).
 
    (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
@@ -150,7 +151,7 @@ Module MakeInfraProgress
        cluster is stated over [ISP.IB.IA.*] (see the module header). *)
    Module ISP := MakeInfraStayProg clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
      Rhs agent_size agent_tag Core.
 
    (** [IB] is the BRIDGE sub-functor ([MakeInfraBridge]) instantiated over
@@ -160,7 +161,7 @@ Module MakeInfraProgress
        cluster is stated over [IB.IF.*] (see the module header). *)
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
      Rhs agent_size agent_tag Core.
 
 

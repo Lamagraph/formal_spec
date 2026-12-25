@@ -3298,6 +3298,28 @@ Inductive ctl_phase :=
 
 (**************************************************************************)
 
+(** [MemoryBridge] is the [Wr]-to-[Rd] memory bridge (issue #65, T6): the
+    Loader reads through [Rd] while the Processor writes through [Wr], and
+    the two memory signatures carry independent data types ([loader_cfg.D]
+    vs [proc_cfg.D]). A bridge instance states that the two data types are
+    equal ([D_eq]), maps a writer state to a reader state ([rd_of_wr]), and
+    that the reader's memory view of the mapped state agrees with the
+    writer's memory view, transported along [D_eq] ([rd_of_wr_mem]). The
+    bridge is threaded through the controller / core / infra / [CU*] functors
+    (accepted, currently unused inside [MakeController]); commit 2 of T6
+    seeds the Loader from it. *)
+Module Type MemoryBridge (clk : ClockCfg) (ctx : ComputeUnitContext)
+    (loader_cfg : LoaderParams ctx) (proc_cfg : ProcessorParams ctx)
+    (Rd : MemoryReaderSig clk ctx loader_cfg)
+    (Wr : MemoryWriterSig clk ctx proc_cfg).
+  Parameter D_eq : proc_cfg.D = loader_cfg.D.
+  Parameter rd_of_wr : Wr.t -> Rd.t.
+  Definition transport_wr (d : proc_cfg.D) : loader_cfg.D :=
+    match D_eq in _ = X return X with eq_refl => d end.
+  Parameter rd_of_wr_mem : forall (w : Wr.t) (a : nat),
+    Rd.mem (rd_of_wr w) a = transport_wr (Wr.mem w a).
+End MemoryBridge.
+
 (** [MakeController] packages the controller FSM over the six parts + the two
     active-pairs components (the active-pairs allocator + memory). The parts'
     state types are **opaque** (from the part Sigs), so the composite
@@ -3315,6 +3337,7 @@ Module MakeController (clk : ClockCfg)
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)

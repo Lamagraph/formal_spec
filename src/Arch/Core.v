@@ -96,6 +96,7 @@ Module Type CoreSig
     (Loader : LoaderSig clk ctx loader_cfg Rd)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
@@ -105,7 +106,7 @@ Module Type CoreSig
   Module Ctrl.
     Include (MakeController clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
       ap_mem_cfg ApMem Stor
-      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
       Rhs agent_size agent_tag).
   End Ctrl.
 
@@ -817,13 +818,14 @@ End CoreSig.
      (Loader : LoaderSig clk ctx loader_cfg Rd)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
      (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
+     (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
      (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
      : CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
        Rhs agent_size agent_tag.
 
    (** [Ctrl] is the controller FSM (S5) over the six parts: it provides the
@@ -834,7 +836,7 @@ End CoreSig.
        the free size from [Ctrl.free_target]. *)
    Module Ctrl := MakeController clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Processor
+     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
      Rhs agent_size agent_tag.
 
    (** [t] is the **opaque composite state** of the whole unit: the controller
