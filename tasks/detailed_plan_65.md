@@ -532,6 +532,10 @@ second LHS agent was never freed) — PF's two-ack shape is unchanged.
 
 ### 65-T8: size-by-tag alignment (LHS/RHS sizes, one source)
 
+> **Done** (`8df4d3e`; `RhsSizeAlignment` parameterized by
+> `reducer_cfg`, threaded through `Core`/`Infra`/`CU*`/`MakeComputeUnit`;
+> `free_target` `None` guard landed).
+
 **Design decision (2026-12-25, user):** the tag→size map is a signature
 parameter, propagated for the compute unit and aligned with the rule set
 (the compute unit's `reducer_cfg.S`). The reusable component half already
