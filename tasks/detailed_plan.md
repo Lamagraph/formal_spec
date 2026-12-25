@@ -1,67 +1,130 @@
-# Detailed plan — #95: Reorganize and logically split `Commutation.v`
+# Detailed plan — #96: Whole-`INet` review and refactoring
 
-Scope: `src/INet/Commutation.v` only (20,362 lines, one `Section Commutation`,
-5 cluster banners, 551 declarations, 546 `Local`, 5 exported). Goal:
-reorganize *in file first* so splitting borders are obvious, re-phrasing
-statements (generalizing) where needed. No mechanical cut-and-paste.
-No statement weakening. `Print Assumptions` of the commutation witness
-stays stdlib-only (`classic`). Each subtask is a compilable increment
-(`dune build` green; `rocqchk` + `rocqdoc` at the end).
+Scope: `src/INet/` (30 modules, ~41,200 lines) after the #95
+`Commutation.v` split. Goal: pass the whole layer against the locked
+review criteria and fix what is found, in compilable increments.
+No statement weakening; strengthening/generalization allowed.
+No `Admitted`/`Admit`/`Abort`; `Print Assumptions` stays stdlib-only.
 
-## S1: Mark the export surface [done]
+Locked criteria (blocking): correctness & axiom-freedom; dead code;
+duplication & reuse (including new tactic creation and
+lemma/function generalization); layering & dependencies; proof
+quality / golf; documentation & style.
 
-- Dependency analysis (comment-stripped): 141 declarations are used by a
-  later cluster. De-`Local`ize exactly those (137; 4 were already
-  exported) so the split border is visible in the file: non-`Local` =
-  cross-cluster, `Local` = cluster-internal. Pure marking change — no
-  proof changes.
-- Move the 11 context lemmas `Hca`…`Hdc` (line 1326, prove only from
-  section hypotheses `Hdisj`/`Hap_ab`/`Hap_cd`) up to the PRE context
-  block after `Hlink_cd` (line 97).
+Dependency layers (from `Require` audit):
+- L0: `NetSig` (standalone), `Net`
+- L1: `NetIso`, `Freshen`, `Agent`
+- L2: `Boundary`, `Rewire`, `WireResolve`
+- L3: `RawSplice`, `SpliceLookup`, `RewireValid`, `WireResolveProps`,
+  `WireSeparation`, `RewireInj`, `HalfSwap`, `ResolveWalk`
+- L4: `Splice`, `SpliceWf`, `SpliceProps`, `Shift`, `Step`
+- L5: `Commutation*` (5), `Rewrite`
+- L6: `MakeMath` (over `NetSig`), `ListNet` (instance + `ListMath`)
 
-## S2: Split the monolithic Section into five Sections (in file) [done]
+## S1: Inventory and mechanical findings report
 
-- Convert the single `Section Commutation` into five Sections
-  (PRE+C1, C2, C3, C4, C5), each re-declaring the identical
-  `Variable`/`Hypothesis` context. Proof bodies stay verbatim.
-- Cross-Section uses need discharged arguments; restore short names
-  with a generated `Local Abbreviation` prelude at the top of each
-  subsequent Section (one line per non-`Local` declaration from
-  earlier Sections, supplying exactly the discharged context args,
-  in declaration order). Discharged signatures derived from `About`
-  (authoritative), spot-checked.
-- Caught by the first compile: `crw2'` was `Local` in LINK but used
-  in RESOLVE — S1's `\b...\b` regex never matched `'`-suffixed names.
-  Re-audit with a token regex found no other misses.
-- After S2, splitting files is a pure move: each Section becomes a
-  module, Abbreviation preludes stay, `Require` lines added.
+**Code:** No `.v` changes. `tasks/proof_notes/96/inventory.md` — the
+findings register every later subtask consumes.
+**Tests:** none — pure analysis (rocq-mcp queries + scripts only).
+**Docs:** inventory note only; no rocqdoc changes.
 
-## S3: Pilot split — Cluster 1 (AGENT) [done]
+**Spec:**
+- Dependency graph re-verified from `Require` lines; confirm acyclic,
+  downward-only, `INet` never imports `Arch`.
+- Dead-code scan: unused imports (compile warnings + per-file
+  `Print`/reference grep), unused definitions/lemmas (reference
+  grep across `src/`), commented-out proof blocks.
+- Duplication scan: statement-shape collisions across files
+  (`rocq_query Search` on representative statements; grep for
+  near-identical lemma families, e.g. `*_mono`, `*_pres_*`,
+  `in_*_iff`, `*_inj`).
+- Axiom audit: `Print Assumptions` on `CommutationAssemble.step_commuting`
+  and on `ListMath` theorems (via an instantiated functor check);
+  confirm only stdlib axioms.
+- Proof-quality sampling: identify recurring tactic patterns that a
+  shared `Ltac`/`Hint` (there is currently none in `INet`) or a
+  generalized lemma would discharge; rank by occurrence count.
+- Record each finding as: file:line, criterion, evidence, proposed
+  fix (strengthen/generalize/remove/tactic), risk. Mark findings
+  that are actually fine (false positives) as such, with reason.
 
-- Extract PRE+C1 into `CommutationAgent.v`. `Commutation.v` imports it;
-  all exported C1 names become available across the border. Gate.
+## S2: Fix L0–L1 findings (NetSig, Net, NetIso, Freshen, Agent)
 
-## S4–S6: Clusters 2, 3, 4 [done]
+**Code:** `src/INet/NetSig.v`, `Net.v`, `NetIso.v`, `Freshen.v`,
+`Agent.v` — only the findings S1 lists for these files.
+**Tests:** none new — pure refactoring; every existing proof must
+still check. Verify each golf candidate mechanically with
+`rocq_start`/`rocq_step_multi` before applying.
+**Docs:** rocqdoc comments on any changed public item; `NetSig`
+derived-law notes updated if a law is derived/removed.
 
-- Same pattern in dependency order: `CommutationLink.v`,
-  `CommutationCrux.v`, `CommutationResolve.v`. Each imports all
-  earlier layers; Abbreviation preludes resolve through the imports.
+**Spec:**
+- Apply S1 findings for L0–L1 only. Remove dead code; drop unused
+  imports; unify duplicate helpers; strengthen statements where
+  S1 shows the stronger form is provable from existing material.
+- Do not change `NetSig`'s law set without deriving the removed law
+  in `MakeMath` (as was done for `step_pres_wf`/`pair_case_exists`).
+- Gate: `dune build`.
 
-## S7: Cluster 5 + close-out [done]
+## S3: Fix L2 findings (Boundary, Rewire, WireResolve)
 
-- Extract C5 into `CommutationAssemble.v` (keeps `step_commuting`).
-  `Commutation.v` was header-only afterwards and is removed; `ListNet`
-  imports `CommutationAssemble` (qualified `step_commuting`
-  repointed); `Rewrite` drops the vestigial `Commutation` import
-  (`Shift` now imported directly).
-- Verification: declaration name sets identical before/after
-  (551 decls, 466 `Qed.`); `Print Assumptions` of
-  `CommutationAssemble.step_commuting` lists only stdlib `classic`.
-- Quality gate: `dune build` + `rocqchk` + `dune build @doc` all green.
+**Code:** `src/INet/Boundary.v`, `Rewire.v`, `WireResolve.v`.
+**Tests:** none new — pure refactoring; `dune build` green.
+**Docs:** rocqdoc updates for changed public items.
 
-## Final layout
+**Spec:** As S2, for L2 only. Watch for the rewire/wire-boundary
+predicate families — candidates for a shared generalization.
 
-`CommutationAgent` → `CommutationLink` → `CommutationCrux` →
-`CommutationResolve` → `CommutationAssemble` (acyclic, INet-internal).
-`ListNet` consumes `CommutationAssemble.step_commuting`; `Rewrite`
-consumes neither directly.
+## S4: Fix L3 findings (splice/rewire/resolve machinery)
+
+**Code:** `RawSplice.v`, `SpliceLookup.v`, `RewireValid.v`,
+`WireResolveProps.v`, `WireSeparation.v`, `RewireInj.v`,
+`HalfSwap.v`, `ResolveWalk.v`.
+**Tests:** none new — pure refactoring; `dune build` green.
+**Docs:** rocqdoc updates for changed public items.
+
+**Spec:** As S2, for L3 only. This is the largest layer; if S1's
+findings here exceed one session, split S4 into S4a (RawSplice,
+SpliceLookup, RewireValid, WireResolveProps) and S4b
+(WireSeparation, RewireInj, HalfSwap, ResolveWalk) before
+executing — each still a compilable increment.
+
+## S5: Fix L4–L5 findings (Splice, SpliceWf, SpliceProps, Shift, Step, Commutation*, Rewrite)
+
+**Code:** `Splice.v`, `SpliceWf.v`, `SpliceProps.v`, `Shift.v`,
+`Step.v`, `CommutationAgent.v`, `CommutationLink.v`,
+`CommutationCrux.v`, `CommutationResolve.v`, `CommutationAssemble.v`,
+`Rewrite.v`.
+**Tests:** none new — pure refactoring; `dune build` green.
+**Docs:** rocqdoc updates for changed public items.
+
+**Spec:** As S2, for L4–L5 only. `Splice.v` is a 57-line aggregator —
+check whether it earns its place or should be folded into
+`SpliceProps`. Commutation* files: golf/duplication only; the
+layer borders from #95 must not be re-merged.
+
+## S6: Fix L6 findings (MakeMath, ListNet) and tactic infrastructure
+
+**Code:** `MakeMath.v`, `ListNet.v`; plus, if S1/S2–S5 justify it,
+a shared tactic module (e.g. `src/INet/INetTactics.v`) with the
+`Ltac`/`Hint` set S1 ranked.
+**Tests:** any new tactic must be used by at least one real proof
+in this subtask (replace its ad-hoc sequence, keep `Qed.`).
+**Docs:** rocqdoc comment block documenting each tactic's contract
+and when to use it.
+
+**Spec:** As S2, for L6 only. If a tactic is introduced, it must
+discharge at least one pattern S1 counted ≥3 times, and the
+refactored proofs must still check. No new axioms.
+
+## S7: Close-out
+
+**Code:** none planned (fixes only if review finds issues).
+**Tests:** quality gate: `dune build` + `rocqchk` + `dune build @doc`.
+**Docs:** final `tasks/detailed_plan.md` status; `Closes #96` on
+the last commit.
+
+**Spec:**
+- Whole-diff code review against the review criteria; iterate to
+  zero findings.
+- Quality gate PASS, then merge to `dev`.
