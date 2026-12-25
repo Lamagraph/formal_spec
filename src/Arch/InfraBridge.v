@@ -968,6 +968,7 @@ Module MakeInfraBridge
     rewrite Hctl in Hinv.
     destruct Hinv as [_ H].
     destruct H as [pa1 [pa2 [ba [k [p [Hnet [fired [Hred [Hpend Hrest]]]]]]]]].
+    unfold Core.pending_splice_static in Hred. destruct Hred as [Hred _].
     exists pa1, pa2, ba, k.
     split; [exact Hred|].
     split.
@@ -1532,10 +1533,7 @@ Module MakeInfraBridge
     rewrite Hstep, Hd_done.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv |- *.
     rewrite Hctl in Hinv. cbn in Hinv |- *.
-    destruct Hinv as [Hwf Hrest].
-    destruct Hrest as [d [wr0 [st0 [k [N0 [Hproc Hrest]]]]]].
-    destruct Hrest as [a1 [a2 [r [pa1 [pa2 [alpha [beta Hrest]]]]]]].
-    destruct Hrest as [Hsplice [Hla [Hlb [Hpa1 [Hpa2 [Hap [fired [Hmem [Hlab [Hsub [Hsq Haq]]]]]]]]]]].
+    destruct Hinv as [Hwf [d [wr0 [st0 [k [Hproc [Hpost [Hsub [Hsq Haq]]]]]]]]].
     split; [exact Hwf|].
     exists (Ctrl.free_target (Ctrl.cu_drive s)),
            (Ctrl.init_free_proto (Ctrl.cu_drive s)), (Ctrl.cu_alloc s), 0.
@@ -1543,13 +1541,30 @@ Module MakeInfraBridge
     split; [rewrite Hd_alloc; reflexivity|].
     split; [unfold Ctrl.init_free_proto; rewrite Hd_alloc; reflexivity|].
     split; [exact Haq|].
-    exists N0, a1, a2, r, pa1, pa2, alpha, beta.
-    split; [exact Hsplice|]. split; [exact Hla|]. split; [exact Hlb|].
-    split; [exact Hpa1|]. split; [exact Hpa2|]. split; [exact Hap|].
-    exists fired.
-    split; [unfold Core.mem_represents_rd; cbn; rewrite Hd_load; exact Hmem|].
-    split; [exact Hlab|].
-    split; [unfold Core.stored_sub; cbn; rewrite Hd_stor; exact Hsub|].
+    assert (Hpost' : Core.post_history
+      {| IS.Ctrl.cu_ctl := CtlFree1;
+         IS.Ctrl.cu_proto := Ctrl.PLFree (Ctrl.init_free_proto (Ctrl.cu_drive s));
+         IS.Ctrl.cu_alloc := Ctrl.cu_alloc (Ctrl.cu_drive s);
+         IS.Ctrl.cu_stor := Ctrl.cu_stor (Ctrl.cu_drive s);
+         IS.Ctrl.cu_load := Ctrl.cu_load (Ctrl.cu_drive s);
+         IS.Ctrl.cu_red := Ctrl.cu_red (Ctrl.cu_drive s);
+         IS.Ctrl.cu_proc := Ctrl.cu_proc (Ctrl.cu_drive s);
+         IS.Ctrl.cu_rhs := Ctrl.cu_rhs (Ctrl.cu_drive s) |} N).
+    { unfold Core.post_history in Hpost |- *.
+      destruct Hpost as [Hpost|Hpost].
+      - destruct Hpost as [Npre [H [fired_pre [fired_hist [a1 [a2 [r [pa1 [pa2 [alpha [beta Hc]]]]]]]]]]].
+        destruct Hc as [Hsplice [Hla [Hlb [Hpa1 [Hpa2 [Hap [Hmem [Hlab1 Hlab2]]]]]]]].
+        left. exists Npre, H, fired_pre, fired_hist, a1, a2, r, pa1, pa2, alpha, beta.
+        split; [exact Hsplice|]. split; [exact Hla|]. split; [exact Hlb|].
+        split; [exact Hpa1|]. split; [exact Hpa2|]. split; [exact Hap|].
+        split; [unfold Core.mem_represents_rd in Hmem |- *; cbn; rewrite Hd_load; exact Hmem|].
+        split; [exact Hlab1|]. exact Hlab2.
+      - destruct Hpost as [H [fired [Hmem Hlab]]].
+        right. exists H, fired.
+        split; [unfold Core.mem_represents_rd in Hmem |- *; cbn; rewrite Hd_load; exact Hmem|].
+        exact Hlab. }
+    split; [exact Hpost'|].
+    split; [unfold Core.stored_sub in Hsub |- *; cbn; rewrite Hd_stor; exact Hsub|].
     rewrite Hd_stor. exact Hsq.
   Qed.
 
@@ -1583,7 +1598,7 @@ Module MakeInfraBridge
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
     destruct Hinv as [Hwf Hrest].
-    destruct Hrest as [tg [frst0 [alloc0 [n [Hproto [Halloc [Hfrst0 [Hq0 Hrest]]]]]]]].
+    destruct Hrest as [tg [frst0 [alloc0 [n [Hproto [Halloc [Hfrst0 [Hq0 [Hpost [Hsub Hsq]]]]]]]]]].
     destruct (Core.free_traj frst0 alloc0 n) as [frst live] eqn:Etraj.
     assert (Hdrive : Ctrl.cu_proto (Ctrl.cu_drive s)
                        = Ctrl.PLFree (fst (Core.free_traj frst0 alloc0 (S n))) /\
@@ -1619,16 +1634,30 @@ Module MakeInfraBridge
     exists tg, frst0, alloc0, (S n).
     split; [exact Hdp|]. split; [exact Hda|]. split; [exact Hfrst0|].
     split; [exact Hq0|].
-    destruct Hrest as [N0 [a1 [a2 [r [pa1 [pa2 [alpha [beta Hrest]]]]]]]].
-    destruct Hrest as [Hsplice [Hla [Hlb [Hpa1 [Hpa2 [Hap Hrest]]]]]].
-    destruct Hrest as [fired [Hmem [Hlab [Hsub Hsq]]]].
-    exists N0, a1, a2, r, pa1, pa2, alpha, beta.
-    split; [exact Hsplice|]. split; [exact Hla|]. split; [exact Hlb|].
-    split; [exact Hpa1|]. split; [exact Hpa2|]. split; [exact Hap|].
-    exists fired.
-    split; [unfold Core.mem_represents_rd; cbn; rewrite Hdl; exact Hmem|].
-    split; [exact Hlab|].
-    split; [unfold Core.stored_sub; cbn; rewrite Hdst; exact Hsub|].
+    assert (Hpost' : Core.post_history
+      {| IS.Ctrl.cu_ctl := CtlFree2;
+         IS.Ctrl.cu_proto := Ctrl.cu_proto (Ctrl.cu_drive s);
+         IS.Ctrl.cu_alloc := Ctrl.cu_alloc (Ctrl.cu_drive s);
+         IS.Ctrl.cu_stor := Ctrl.cu_stor (Ctrl.cu_drive s);
+         IS.Ctrl.cu_load := Ctrl.cu_load (Ctrl.cu_drive s);
+         IS.Ctrl.cu_red := Ctrl.cu_red (Ctrl.cu_drive s);
+         IS.Ctrl.cu_proc := Ctrl.cu_proc (Ctrl.cu_drive s);
+         IS.Ctrl.cu_rhs := Ctrl.cu_rhs (Ctrl.cu_drive s) |} N).
+    { unfold Core.post_history in Hpost |- *.
+      destruct Hpost as [Hpost|Hpost].
+      - destruct Hpost as [Npre [H [fired_pre [fired_hist [a1 [a2 [r [pa1 [pa2 [alpha [beta Hc]]]]]]]]]]].
+        destruct Hc as [Hsplice [Hla [Hlb [Hpa1 [Hpa2 [Hap [Hmem [Hlab1 Hlab2]]]]]]]].
+        left. exists Npre, H, fired_pre, fired_hist, a1, a2, r, pa1, pa2, alpha, beta.
+        split; [exact Hsplice|]. split; [exact Hla|]. split; [exact Hlb|].
+        split; [exact Hpa1|]. split; [exact Hpa2|]. split; [exact Hap|].
+        split; [unfold Core.mem_represents_rd in Hmem |- *; cbn; rewrite Hdl; exact Hmem|].
+        split; [exact Hlab1|]. exact Hlab2.
+      - destruct Hpost as [H [fired [Hmem Hlab]]].
+        right. exists H, fired.
+        split; [unfold Core.mem_represents_rd in Hmem |- *; cbn; rewrite Hdl; exact Hmem|].
+        exact Hlab. }
+    split; [exact Hpost'|].
+    split; [unfold Core.stored_sub in Hsub |- *; cbn; rewrite Hdst; exact Hsub|].
     rewrite Hdst. exact Hsq.
   Qed.
 
@@ -1660,7 +1689,7 @@ Module MakeInfraBridge
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
     destruct Hinv as [Hwf Hrest].
-    destruct Hrest as [tg [frst0 [alloc0 [n [Hproto [Halloc [Hfrst0 [Hq0 Hrest]]]]]]]].
+    destruct Hrest as [tg [frst0 [alloc0 [n [Hproto [Halloc [Hfrst0 [Hq0 [Hpost [Hsub Hsq]]]]]]]]]].
     destruct (Core.free_traj frst0 alloc0 n) as [frst live] eqn:Etraj.
     assert (Hdrive : Ctrl.cu_proto (Ctrl.cu_drive s)
                        = Ctrl.PLFree (fst (Core.free_traj frst0 alloc0 (S n))) /\
@@ -1708,18 +1737,32 @@ Module MakeInfraBridge
     exists (Ctrl.cu_stor s).
     split; [unfold Ctrl.init_save_proto, Ctrl.save_pair; cbn; reflexivity|].
     split; [rewrite Hdst; reflexivity|].
-    destruct Hrest as [N0 [a1 [a2 [r [pa1 [pa2 [alpha [beta Hrest]]]]]]]].
-    destruct Hrest as [Hsplice [Hla [Hlb [Hpa1 [Hpa2 [Hap Hrest]]]]]].
-    destruct Hrest as [fired [Hmem [Hlab [Hsub Hsq]]]].
     split; [exact Hsq|].
     split; [exact Haq_drive|].
-    exists N0, a1, a2, r, pa1, pa2, alpha, beta.
-    split; [exact Hsplice|]. split; [exact Hla|]. split; [exact Hlb|].
-    split; [exact Hpa1|]. split; [exact Hpa2|]. split; [exact Hap|].
-    exists fired.
-    split; [unfold Core.mem_represents_rd; cbn; rewrite Hdl; exact Hmem|].
-    split; [exact Hlab|].
-    unfold Core.stored_sub. cbn. rewrite Hdst. exact Hsub.
+    assert (Hpost' : Core.post_history
+      {| IS.Ctrl.cu_ctl := CtlSave;
+         IS.Ctrl.cu_proto := Ctrl.PLSave (Ctrl.init_save_proto (Ctrl.cu_drive s));
+         IS.Ctrl.cu_alloc := Ctrl.cu_alloc (Ctrl.cu_drive s);
+         IS.Ctrl.cu_stor := Ctrl.cu_stor (Ctrl.cu_drive s);
+         IS.Ctrl.cu_load := Ctrl.cu_load (Ctrl.cu_drive s);
+         IS.Ctrl.cu_red := Ctrl.cu_red (Ctrl.cu_drive s);
+         IS.Ctrl.cu_proc := Ctrl.cu_proc (Ctrl.cu_drive s);
+         IS.Ctrl.cu_rhs := Ctrl.cu_rhs (Ctrl.cu_drive s) |} N).
+    { unfold Core.post_history in Hpost |- *.
+      destruct Hpost as [Hpost|Hpost].
+      - destruct Hpost as [Npre [H [fired_pre [fired_hist [a1 [a2 [r [pa1 [pa2 [alpha [beta Hc]]]]]]]]]]].
+        destruct Hc as [Hsplice [Hla [Hlb [Hpa1 [Hpa2 [Hap [Hmem [Hlab1 Hlab2]]]]]]]].
+        left. exists Npre, H, fired_pre, fired_hist, a1, a2, r, pa1, pa2, alpha, beta.
+        split; [exact Hsplice|]. split; [exact Hla|]. split; [exact Hlb|].
+        split; [exact Hpa1|]. split; [exact Hpa2|]. split; [exact Hap|].
+        split; [unfold Core.mem_represents_rd in Hmem |- *; cbn; rewrite Hdl; exact Hmem|].
+        split; [exact Hlab1|]. exact Hlab2.
+      - destruct Hpost as [H [fired [Hmem Hlab]]].
+        right. exists H, fired.
+        split; [unfold Core.mem_represents_rd in Hmem |- *; cbn; rewrite Hdl; exact Hmem|].
+        exact Hlab. }
+    split; [exact Hpost'|].
+    unfold Core.stored_sub in Hsub |- *; cbn; rewrite Hdst; exact Hsub.
   Qed.
 
   Lemma save_entry (s : t) (N : Net ctx.A) :
@@ -1731,7 +1774,7 @@ Module MakeInfraBridge
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
     destruct Hinv as [Hwf Hrest].
-    destruct Hrest as [stor0 [Hproto [Hstor [Hsq [Haq Hrest]]]]].
+    destruct Hrest as [stor0 [Hproto [Hstor [Hsq [Haq Hpost]]]]].
     assert (Hdrive : Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
                      Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s /\
                      Ctrl.cu_load (Ctrl.cu_drive s) = Ctrl.cu_load s /\
@@ -1752,16 +1795,30 @@ Module MakeInfraBridge
     pose proof (step_save_eval s Hctl_drive) as Hstep.
     rewrite Hstep.
     unfold rep_inv_phase, Core.rep_inv_phase. cbn.
+    destruct Hpost as [Hpost Hsub].
     split; [exact Hwf|].
-    destruct Hrest as [N0 [a1 [a2 [r [pa1 [pa2 [alpha [beta Hrest]]]]]]]].
-    destruct Hrest as [Hsplice [Hla [Hlb [Hpa1 [Hpa2 [Hap Hrest]]]]]].
-    destruct Hrest as [fired [Hmem [Hlab Hsub]]].
     split; [unfold Core.stored_sub; cbn; rewrite Hdst; exact Hsub|].
     split; [rewrite Hda; exact Haq|].
     split; [rewrite Hdst; rewrite Hstor; exact Hsq|].
-    exists N0, fired.
-    split; [unfold Core.mem_represents_rd; cbn; rewrite Hdl; exact Hmem|].
-    exact Hlab.
+    unfold Core.post_history in Hpost.
+    destruct Hpost as [Hpost|Hpost].
+    - destruct Hpost as [Npre [H [fired_pre [fired_hist [a1 [a2 [r [pa1 [pa2 [alpha [beta Hc]]]]]]]]]]].
+      destruct Hc as [Hsplice [Hla [Hlb [Hpa1 [Hpa2 [Hap [Hmem [Hlab1 Hlab2]]]]]]]].
+      assert (Hlab : Core.label_pres H N (fired_hist ++ fired_pre)).
+      { intros a la Hin Hnotin.
+        assert (Hn1 : ~ In a fired_hist).
+        { intro Hx. apply Hnotin. apply in_or_app. left. exact Hx. }
+        assert (Hn2 : ~ In a fired_pre).
+        { intro Hx. apply Hnotin. apply in_or_app. right. exact Hx. }
+        apply Hlab2. apply agent_label_Some_In. apply Hlab1.
+        exact Hin. exact Hn1. exact Hn2. }
+      exists H, (fired_hist ++ fired_pre).
+      split; [unfold Core.mem_represents_rd in Hmem |- *; cbn; rewrite Hdl; exact Hmem|].
+      exact Hlab.
+    - destruct Hpost as [H [fired [Hmem Hlab]]].
+      exists H, fired.
+      split; [unfold Core.mem_represents_rd in Hmem |- *; cbn; rewrite Hdl; exact Hmem|].
+      exact Hlab.
   Qed.
 
   (** BLOCKED (65-S1 design gap): the [CtlGet] arm pins [stored_sub_stor]
