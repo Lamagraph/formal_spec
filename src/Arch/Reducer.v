@@ -509,6 +509,18 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
       done (iter step k (init pa1 pa2 ba)) = true /\
       result (iter step k (init pa1 pa2 ba)) = reduce pa1 pa2 ba.
 
+  (** **corr_reduce_done.** At any [done] iterate from [init], the [result]
+      window equals the pure core [reduce] (consumer: 65-S1/S2 stay/advance
+      lemmas, 65-S5 packaging). *)
+  Parameter corr_reduce_done : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (ba : nat) (k : nat),
+    done (iter step k (init pa1 pa2 ba)) = true ->
+    result (iter step k (init pa1 pa2 ba)) = reduce pa1 pa2 ba.
+
+  (** **result_stable.** The [result] window is unchanged by [step] once
+      [done] (consumer: 65-S1/S2 stay/advance lemmas, 65-S5 packaging). *)
+  Parameter result_stable : forall (s : state),
+    done s = true -> result (step s) = result s.
+
   (* **The global [soundness] law — out of the reducer's contract
      (DECIDE-R7).** The load-bearing law — viewing the two prepared agents as
      an active pair [(a1, a2)] in a well-formed net [N], applying the result

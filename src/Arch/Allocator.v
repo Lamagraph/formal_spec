@@ -807,4 +807,25 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
   Definition region_full (s : t) : Prop :=
     forall i, cfg.rc_lo <= i -> i < cfg.rc_hi -> is_free s i = false.
 
+  (** **is_free_step_inflight.** One step from a held-request iterate
+      changes [is_free] only inside the presented block(s): the alloc
+      block is the pure-core [alloc s n] result block (no cell may change
+      on [AOom]), and the free block is the presented [(b, m)] (consumer:
+      65-S1/S2 stay/advance lemmas, 65-S5 packaging). *)
+  Parameter is_free_step_inflight :
+    forall (s : t) (ar : option nat) (fr : option (nat * nat)) (k : nat) (i : nat),
+      (match ar with
+       | Some n => match alloc s n with
+                   | (_, AOk b) => ~ (b <= i /\ i < b + n)
+                   | _ => True
+                   end
+       | None => True
+       end) ->
+      (match fr with
+       | Some (b, m) => ~ (b <= i /\ i < b + m)
+       | None => True
+       end) ->
+      is_free (step (iter (fun s' => step s' ar fr) k s) ar fr) i =
+      is_free (iter (fun s' => step s' ar fr) k s) i.
+
 End AllocatorSig.

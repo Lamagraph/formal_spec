@@ -583,4 +583,25 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
           res (iter step k (init d wr0 st0)) = Some ares
       end.
 
+  (** **corr_apply_done.** At any [done] iterate from [init d wr0 st0], the
+      [wr_state]/[st_state]/[res] windows equal the pure core
+      [apply wr0 st0 d] (consumer: 65-S1/S2 stay/advance lemmas, 65-S5
+      packaging). *)
+  Parameter corr_apply_done : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t) (k : nat),
+    done (iter step k (init d wr0 st0)) = true ->
+    match apply wr0 st0 d with
+    | (wr', st', ares) =>
+        wr_state (iter step k (init d wr0 st0)) = wr' /\
+        st_state (iter step k (init d wr0 st0)) = st' /\
+        res (iter step k (init d wr0 st0)) = Some ares
+    end.
+
+  (** **step_wr_state_local.** One step from an [init d wr0 st0] iterate
+      changes [wr_state] only at addresses in [encode d] (consumer: 65-S1/S2
+      stay/advance lemmas, 65-S5 packaging). *)
+  Parameter step_wr_state_local : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t) (k : nat) (b : nat),
+    ~ In b (map fst (encode d)) ->
+    wr.mem (wr_state (step (iter step k (init d wr0 st0)))) b =
+    wr.mem (wr_state (iter step k (init d wr0 st0))) b.
+
 End ReductionResultProcessorSig.

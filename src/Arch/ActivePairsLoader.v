@@ -557,4 +557,9 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   Parameter out_stable : forall (s : state),
     out s <> None -> out (step s) = out s.
 
+  (** **rd_state_mem_stable.** A loader step never changes the reader's
+      memory view (consumer: 65-S1/S2 stay/advance lemmas, 65-S5 packaging). *)
+  Parameter rd_state_mem_stable : forall (s : state) (b : nat),
+    rd.mem (rd_state (step s)) b = rd.mem (rd_state s) b.
+
 End LoaderSig.

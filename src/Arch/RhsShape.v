@@ -105,6 +105,10 @@ End RhsMapLaws.
 Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
   (** The LHS→RHS-sizes map (a design parameter). *)
   Parameter rhs_map : ctx.A * ctx.A -> option RhsSizesInfo.
+  (** **rhs_map_total.** Every LHS has an RHS-sizes image, discharging
+      [progress]'s premise (D2 premise bridge; consumer: 65-S1/S2
+      stay/advance lemmas, 65-S5 packaging). *)
+  Parameter rhs_map_total : forall lhs, exists info, rhs_map lhs = Some info.
   (** The machine's state. *)
   Parameter state : Type.
   (** The initial state. *)
