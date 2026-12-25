@@ -6192,3 +6192,402 @@ Proof.
     + apply Permutation_refl.
     + exact (ni_links H).
 Qed.
+
+Lemma fresh_id_join_right (N1 N2 : Net lam_agent) (a : nat)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2) :
+  fresh_id lam_agent (join N1 N2) a = fresh_id lam_agent N2 a.
+Proof. unfold fresh_id. rewrite max_agent_id_join_right by exact Hmax. reflexivity. Qed.
+
+Lemma freshen_pr_join_right (N1 N2 : Net lam_agent) (pr : port_ref)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2) :
+  freshen_pr lam_agent (join N1 N2) pr = freshen_pr lam_agent N2 pr.
+Proof. unfold freshen_pr. rewrite fresh_id_join_right by exact Hmax. reflexivity. Qed.
+
+Lemma far_endpoint_in_app (A : Type) (l1 l2 : list (port_ref * port_ref)) (e : port_ref) :
+  far_endpoint_in A (l1 ++ l2) e
+  = match far_endpoint_in A l1 e with Some v => Some v | None => far_endpoint_in A l2 e end.
+Proof.
+  induction l1 as [|l l1 IH]; simpl; [reflexivity|].
+  destruct (link_end_b l e) eqn:El.
+  - destruct l as [f1 f2]. simpl. destruct (port_ref_eqb f1 e); reflexivity.
+  - simpl. rewrite IH. destruct (far_endpoint_in A l1 e); reflexivity.
+Qed.
+
+Lemma far_endpoint_in_None_of_notin (A : Type) (links : list (port_ref * port_ref))
+    (x p : nat)
+    (Hnotin : forall l, In l links -> fst (fst l) <> x /\ fst (snd l) <> x) :
+  far_endpoint_in A links (x, p) = None.
+Proof.
+  induction links as [|l links IH]; simpl; [reflexivity|].
+  destruct (link_end_b l (x, p)) eqn:El; [|apply IH; intros l' Hl'; apply Hnotin; right; exact Hl'].
+  exfalso. destruct l as [[x1 u1] [y1 v1]]. simpl in El.
+  apply orb_true_iff in El. destruct El as [El|El];
+  apply andb_true_iff in El; destruct El as [El1 _]; apply Nat.eqb_eq in El1; subst x;
+  [exact (proj1 (Hnotin _ (or_introl eq_refl)) eq_refl)
+  | exact (proj2 (Hnotin _ (or_introl eq_refl)) eq_refl)].
+Qed.
+
+Lemma far_endpoint_in_join_right (N1 N2 : Net lam_agent) (x p : nat)
+    (Hwf1 : well_formed lam_agent lam_arity N1) (Hx1 : ~ has_agent lam_agent N1 x) :
+  far_endpoint_in lam_agent (nt_links N1 ++ nt_links N2) (x, p)
+  = far_endpoint_in lam_agent (nt_links N2) (x, p).
+Proof.
+  rewrite far_endpoint_in_app.
+  destruct (far_endpoint_in lam_agent (nt_links N1) (x, p)) eqn:E; [|reflexivity].
+  exfalso. rewrite (far_endpoint_in_None_of_notin lam_agent (nt_links N1) x p) in E; [discriminate E|].
+  intros l Hl. destruct l as [[x1 u1] [y1 v1]]. simpl.
+  destruct (wf_link_agents lam_agent lam_arity N1 Hwf1 x1 y1 u1 v1 Hl) as [Ha1 Ha2].
+  split; intro Hc; subst x; [apply Hx1; exact Ha1 | apply Hx1; exact Ha2].
+Qed.
+
+Lemma far_endpoint_join_right (N1 N2 : Net lam_agent) (x p : nat)
+    (Hwf1 : well_formed lam_agent lam_arity N1) (Hx1 : ~ has_agent lam_agent N1 x) :
+  far_endpoint lam_agent (join N1 N2) (x, p) = far_endpoint lam_agent N2 (x, p).
+Proof.
+  unfold far_endpoint, join. cbn [nt_links].
+  exact (far_endpoint_in_join_right N1 N2 x p Hwf1 Hx1).
+Qed.
+
+Lemma wire_partner_of_fst (N : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (e e' : port_ref)
+    (H : wire_partner_of lam_agent lam_arity a1 a2 r e = Some e') :
+  fst e' = a1 \/ fst e' = a2.
+Proof.
+  unfold wire_partner_of in H.
+  destruct (bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e) as [i|]; [|discriminate H].
+  destruct (conn_of_bound lam_agent (ru_conn r) i) as [c|]; [|discriminate H].
+  destruct (wire_positions lam_agent c) as [[j k]|]; [|discriminate H].
+  destruct (port_ref_eqb e (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j)) eqn:Ep.
+  - injection H as H'. subst e'. unfold bound_port_of_pos.
+    destruct (Nat.ltb k (lam_arity (fst (ru_lhs r)))); [left; reflexivity | right; reflexivity].
+  - injection H as H'. subst e'. unfold bound_port_of_pos.
+    destruct (Nat.ltb j (lam_arity (fst (ru_lhs r)))); [left; reflexivity | right; reflexivity].
+Qed.
+
+Lemma resolve_wire_endpoint_ho_join (N1 N2 : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2)
+    (Hwf1 : well_formed lam_agent lam_arity N1)
+    (Ha1 : ~ has_agent lam_agent N1 a1) (Ha2 : ~ has_agent lam_agent N1 a2) :
+  forall n (b : port_ref), fst b = a1 \/ fst b = a2 ->
+  resolve_wire_endpoint_ho lam_agent lam_arity (join N1 N2) a1 a2 r n b
+  = resolve_wire_endpoint_ho lam_agent lam_arity N2 a1 a2 r n b.
+Proof.
+  intros n. induction n as [|n' IH]; intros b Hb.
+  - reflexivity.
+  - simpl.
+    change (match far_endpoint_in lam_agent (nt_links N1 ++ nt_links N2) b with
+      | None => None
+      | Some e =>
+          if is_bound_port (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e then
+            match wire_partner_of lam_agent lam_arity a1 a2 r e with
+            | None =>
+                match bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e with
+                | None => None
+                | Some i =>
+                    match conn_of_bound lam_agent (ru_conn r) i with
+                    | None => None
+                    | Some c =>
+                        match handoff_port lam_agent c with
+                        | None => None
+                        | Some pr => Some (freshen_pr lam_agent (join N1 N2) pr)
+                        end
+                    end
+                end
+            | Some e' => resolve_wire_endpoint_ho lam_agent lam_arity (join N1 N2) a1 a2 r n' e'
+            end
+          else Some e
+      end =
+      match far_endpoint_in lam_agent (nt_links N2) b with
+      | None => None
+      | Some e =>
+          if is_bound_port (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e then
+            match wire_partner_of lam_agent lam_arity a1 a2 r e with
+            | None =>
+                match bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e with
+                | None => None
+                | Some i =>
+                    match conn_of_bound lam_agent (ru_conn r) i with
+                    | None => None
+                    | Some c =>
+                        match handoff_port lam_agent c with
+                        | None => None
+                        | Some pr => Some (freshen_pr lam_agent N2 pr)
+                        end
+                    end
+                end
+            | Some e' => resolve_wire_endpoint_ho lam_agent lam_arity N2 a1 a2 r n' e'
+            end
+          else Some e
+      end).
+    destruct b as [x p]. simpl in Hb.
+    rewrite (far_endpoint_in_join_right N1 N2 x p Hwf1).
+    { destruct (far_endpoint_in lam_agent (nt_links N2) (x, p)) as [e|]; [|reflexivity].
+      destruct (is_bound_port (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e) eqn:Eb; [|reflexivity].
+      destruct (wire_partner_of lam_agent lam_arity a1 a2 r e) as [e'|] eqn:Ewp.
+      - apply IH. exact (wire_partner_of_fst N2 a1 a2 r e e' Ewp).
+      - destruct (bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e) as [i|]; [|reflexivity].
+        destruct (conn_of_bound lam_agent (ru_conn r) i) as [c|]; [|reflexivity].
+        destruct (handoff_port lam_agent c) as [pr|]; [|reflexivity].
+        rewrite (freshen_pr_join_right N1 N2 pr Hmax). reflexivity. }
+    intro Hx. destruct Hb as [Hb|Hb]; subst x; [exact (Ha1 Hx) | exact (Ha2 Hx)].
+Qed.
+
+Lemma wire_link_join_right (N1 N2 : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2)
+    (Hwf1 : well_formed lam_agent lam_arity N1)
+    (Ha1 : ~ has_agent lam_agent N1 a1) (Ha2 : ~ has_agent lam_agent N1 a2)
+    (c : connection lam_agent) :
+  wire_link lam_agent lam_arity (join N1 N2) a1 a2 r c
+  = wire_link lam_agent lam_arity N2 a1 a2 r c.
+Proof.
+  unfold wire_link. destruct (wire_positions lam_agent c) as [[i j]|]; [|reflexivity].
+  simpl.
+  rewrite (resolve_wire_endpoint_ho_join N1 N2 a1 a2 r Hmax Hwf1 Ha1 Ha2 (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))) (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 i)).
+  { rewrite (resolve_wire_endpoint_ho_join N1 N2 a1 a2 r Hmax Hwf1 Ha1 Ha2 (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))) (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j)).
+    { reflexivity. }
+    unfold bound_port_of_pos. destruct (Nat.ltb j (lam_arity (fst (ru_lhs r)))); [left; reflexivity | right; reflexivity]. }
+  unfold bound_port_of_pos. destruct (Nat.ltb i (lam_arity (fst (ru_lhs r)))); [left; reflexivity | right; reflexivity].
+Qed.
+
+Lemma wire_links_flat_map_join (N1 N2 : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2)
+    (Hwf1 : well_formed lam_agent lam_arity N1)
+    (Ha1 : ~ has_agent lam_agent N1 a1) (Ha2 : ~ has_agent lam_agent N1 a2)
+    (l : list (connection lam_agent)) :
+  flat_map (fun c => match wire_link lam_agent lam_arity (join N1 N2) a1 a2 r c with | None => nil | Some x => x :: nil end) l
+  = flat_map (fun c => match wire_link lam_agent lam_arity N2 a1 a2 r c with | None => nil | Some x => x :: nil end) l.
+Proof.
+  induction l as [|c l IH]; simpl; [reflexivity|].
+  rewrite (wire_link_join_right N1 N2 a1 a2 r Hmax Hwf1 Ha1 Ha2 c). rewrite IH. reflexivity.
+Qed.
+
+Lemma wire_links_join_right (N1 N2 : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2)
+    (Hwf1 : well_formed lam_agent lam_arity N1)
+    (Ha1 : ~ has_agent lam_agent N1 a1) (Ha2 : ~ has_agent lam_agent N1 a2) :
+  wire_links lam_agent lam_arity (join N1 N2) a1 a2 r
+  = wire_links lam_agent lam_arity N2 a1 a2 r.
+Proof. unfold wire_links. rewrite wire_links_flat_map_join by assumption. reflexivity. Qed.
+
+Lemma rewire_at_bound_join_right (N1 N2 : Net lam_agent) (r : Rule lam_agent) (i : nat) (e : port_ref)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2) :
+  rewire_at_bound lam_agent lam_arity (join N1 N2) r i e = rewire_at_bound lam_agent lam_arity N2 r i e.
+Proof.
+  unfold rewire_at_bound. destruct (conn_of_bound lam_agent (ru_conn r) i) as [c|]; [|reflexivity].
+  destruct (handoff_port lam_agent c) as [pr|]; [|reflexivity].
+  rewrite freshen_pr_join_right by exact Hmax. reflexivity.
+Qed.
+
+Lemma rewire_endpoint_join_right (N1 N2 : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2) (e : port_ref) :
+  rewire_endpoint lam_agent lam_arity (join N1 N2) a1 a2 r e
+  = rewire_endpoint lam_agent lam_arity N2 a1 a2 r e.
+Proof.
+  destruct e as [x p]. unfold rewire_endpoint.
+  destruct (Nat.eqb x a1) eqn:Ex1.
+  - destruct (Nat.leb 1 p && Nat.leb p (lam_arity (fst (ru_lhs r)))) eqn:Er.
+    + apply rewire_at_bound_join_right. exact Hmax.
+    + reflexivity.
+  - destruct (Nat.eqb x a2) eqn:Ex2.
+    + destruct (Nat.leb 1 p && Nat.leb p (lam_arity (snd (ru_lhs r)))) eqn:Er.
+      * apply rewire_at_bound_join_right. exact Hmax.
+      * reflexivity.
+    + reflexivity.
+Qed.
+
+Lemma rewire_link_join_right (N1 N2 : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2) (l : port_ref * port_ref) :
+  rewire_link lam_agent lam_arity (join N1 N2) a1 a2 r l
+  = rewire_link lam_agent lam_arity N2 a1 a2 r l.
+Proof.
+  unfold rewire_link. rewrite !rewire_endpoint_join_right by exact Hmax. reflexivity.
+Qed.
+
+Lemma rewire_endpoint_join_id (N1 N2 : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (e : port_ref) (Hx1 : fst e <> a1) (Hx2 : fst e <> a2) :
+  rewire_endpoint lam_agent lam_arity (join N1 N2) a1 a2 r e = e.
+Proof.
+  destruct e as [x p]. simpl in Hx1, Hx2. unfold rewire_endpoint.
+  destruct (Nat.eqb x a1) eqn:Ex1; [|].
+  - apply Nat.eqb_eq in Ex1. exfalso. apply Hx1. exact Ex1.
+  - destruct (Nat.eqb x a2) eqn:Ex2; [|reflexivity].
+    apply Nat.eqb_eq in Ex2. exfalso. apply Hx2. exact Ex2.
+Qed.
+
+Lemma filter_notin_id (A : Type) (f : A -> bool) (l : list A)
+    (H : forall x, In x l -> f x = true) : filter f l = l.
+Proof.
+  induction l as [|x l IH]; simpl; [reflexivity|].
+  rewrite (H x (or_introl eq_refl)). rewrite IH; [reflexivity|]. intros y Hy. apply H. right. exact Hy.
+Qed.
+
+Lemma splice_agents_join_right (N1 N2 : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2)
+    (Ha1 : ~ has_agent lam_agent N1 a1) (Ha2 : ~ has_agent lam_agent N1 a2) :
+  splice_agents lam_agent (join N1 N2) a1 a2 r
+  = nt_agents N1 ++ splice_agents lam_agent N2 a1 a2 r.
+Proof.
+  unfold splice_agents, join. cbn [nt_agents]. rewrite filter_app.
+  rewrite (filter_notin_id _ _ (nt_agents N1)).
+  { fold (join N1 N2).
+    assert (E : map (fun p => (fresh_id lam_agent (join N1 N2) (fst p), snd p)) (nt_agents (ru_rhs r))
+                  = map (fun p => (fresh_id lam_agent N2 (fst p), snd p)) (nt_agents (ru_rhs r))).
+    { apply map_ext. intro p. rewrite fresh_id_join_right by exact Hmax. reflexivity. }
+    rewrite E. rewrite app_assoc. reflexivity. }
+  intros p Hp. destruct p as [x la]. simpl.
+  destruct (Nat.eqb x a1) eqn:Ex1; [|].
+  - apply Nat.eqb_eq in Ex1. subst x. exfalso. apply Ha1.
+    apply (proj2 (has_agent_In lam_agent N1 a1)). apply (in_map fst (nt_agents N1) (a1, la)). exact Hp.
+  - destruct (Nat.eqb x a2) eqn:Ex2; [|reflexivity].
+    apply Nat.eqb_eq in Ex2. subst x. exfalso. apply Ha2.
+    apply (proj2 (has_agent_In lam_agent N1 a2)). apply (in_map fst (nt_agents N1) (a2, la)). exact Hp.
+Qed.
+
+Lemma splice_links_join_right (N1 N2 : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2)
+    (Hwf1 : well_formed lam_agent lam_arity N1)
+    (Ha1 : ~ has_agent lam_agent N1 a1) (Ha2 : ~ has_agent lam_agent N1 a2) :
+  splice_links lam_agent lam_arity (join N1 N2) a1 a2 r
+  = nt_links N1 ++ splice_links lam_agent lam_arity N2 a1 a2 r.
+Proof.
+  unfold splice_links, join. cbn [nt_links]. rewrite filter_app. rewrite map_app. fold (join N1 N2).
+  assert (E1 : filter (fun l => negb (is_main_main_link a1 a2 l)
+                          && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N1)
+                  = nt_links N1).
+  { apply filter_notin_id. intros [[x u] [y v]] Hl. cbn [fst snd].
+    destruct (wf_link_agents lam_agent lam_arity N1 Hwf1 x y u v Hl) as [Hx Hy].
+    assert (Hx1 : x <> a1). { intro Hc. subst x. apply Ha1. exact Hx. }
+    assert (Hx2 : x <> a2). { intro Hc. subst x. apply Ha2. exact Hx. }
+    assert (Hy1 : y <> a1). { intro Hc. subst y. apply Ha1. exact Hy. }
+    assert (Hy2 : y <> a2). { intro Hc. subst y. apply Ha2. exact Hy. }
+    unfold is_main_main_link, link_incident_wire_bound, is_wire_bound_pos, bound_pos_of. cbn [fst snd].
+    destruct (Nat.eqb x a1) eqn:Ex1; [apply Nat.eqb_eq in Ex1; subst x; exfalso; apply Ha1; exact Hx |].
+    destruct (Nat.eqb x a2) eqn:Ex2; [apply Nat.eqb_eq in Ex2; subst x; exfalso; apply Ha2; exact Hx |].
+    destruct (Nat.eqb y a1) eqn:Ey1; [apply Nat.eqb_eq in Ey1; subst y; exfalso; apply Ha1; exact Hy |].
+    destruct (Nat.eqb y a2) eqn:Ey2; [apply Nat.eqb_eq in Ey2; subst y; exfalso; apply Ha2; exact Hy |].
+    reflexivity. }
+  assert (E2 : map (fun l => mk_link (fst (rewire_link lam_agent lam_arity (join N1 N2) a1 a2 r l))
+                          (snd (rewire_link lam_agent lam_arity (join N1 N2) a1 a2 r l))) (nt_links N1)
+                  = nt_links N1).
+  { rewrite <- (map_mk_link_id (nt_links N1) (wf_canonical Hwf1)) at 2.
+    apply map_ext_in. intros [[x1 u1] [y1 v1]] Hl. cbn [fst snd].
+    destruct (wf_link_agents lam_agent lam_arity N1 Hwf1 x1 y1 u1 v1 Hl) as [Hx1 Hy1].
+    unfold rewire_link. cbn [fst snd].
+    rewrite (rewire_endpoint_join_id N1 N2 a1 a2 r (x1, u1)); [|intro Hc; cbn [fst] in Hc; subst x1; exact (Ha1 Hx1) | intro Hc; cbn [fst] in Hc; subst x1; exact (Ha2 Hx1)].
+    rewrite (rewire_endpoint_join_id N1 N2 a1 a2 r (y1, v1)); [|intro Hc; cbn [fst] in Hc; subst y1; exact (Ha1 Hy1) | intro Hc; cbn [fst] in Hc; subst y1; exact (Ha2 Hy1)].
+    reflexivity. }
+  assert (E3 : map (fun l => mk_link (fst (rewire_link lam_agent lam_arity (join N1 N2) a1 a2 r l))
+                          (snd (rewire_link lam_agent lam_arity (join N1 N2) a1 a2 r l)))
+                  (filter (fun l => negb (is_main_main_link a1 a2 l)
+                             && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N2))
+                  = map (fun l => mk_link (fst (rewire_link lam_agent lam_arity N2 a1 a2 r l))
+                                   (snd (rewire_link lam_agent lam_arity N2 a1 a2 r l)))
+                  (filter (fun l => negb (is_main_main_link a1 a2 l)
+                             && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N2))).
+  { apply map_ext_in. intros l _. cbn beta. rewrite rewire_link_join_right by exact Hmax. reflexivity. }
+  assert (E4 : map (fun l => mk_link (freshen_pr lam_agent (join N1 N2) (fst l))
+                          (freshen_pr lam_agent (join N1 N2) (snd l))) (nt_links (ru_rhs r))
+                  = map (fun l => mk_link (freshen_pr lam_agent N2 (fst l))
+                                   (freshen_pr lam_agent N2 (snd l))) (nt_links (ru_rhs r))).
+  { apply map_ext. intro l. rewrite !freshen_pr_join_right by exact Hmax. reflexivity. }
+  assert (E5 : wire_links lam_agent lam_arity (join N1 N2) a1 a2 r
+                  = wire_links lam_agent lam_arity N2 a1 a2 r).
+  { exact (wire_links_join_right N1 N2 a1 a2 r Hmax Hwf1 Ha1 Ha2). }
+  rewrite E1. rewrite E2. rewrite E3. rewrite E4. rewrite E5.
+  rewrite !app_assoc. reflexivity.
+Qed.
+
+Lemma raw_splice_join_right (N1 N2 : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2)
+    (Hwf1 : well_formed lam_agent lam_arity N1)
+    (Ha1 : ~ has_agent lam_agent N1 a1) (Ha2 : ~ has_agent lam_agent N1 a2) :
+  raw_splice lam_agent lam_arity (join N1 N2) a1 a2 r
+  = join N1 (raw_splice lam_agent lam_arity N2 a1 a2 r).
+Proof.
+  unfold raw_splice, join. cbn [nt_agents nt_links]. f_equal.
+  - exact (splice_agents_join_right N1 N2 a1 a2 r Hmax Ha1 Ha2).
+  - exact (splice_links_join_right N1 N2 a1 a2 r Hmax Hwf1 Ha1 Ha2).
+Qed.
+
+Lemma is_active_pair_join_right (N1 N2 : Net lam_agent) (a b : nat)
+    (Hap : is_active_pair lam_agent lam_arity N2 a b)
+    (Ha1 : ~ has_agent lam_agent N1 a) (Hb1 : ~ has_agent lam_agent N1 b) :
+  is_active_pair lam_agent lam_arity (join N1 N2) a b.
+Proof.
+  unfold is_active_pair, has_link, join, has_agent in *. cbn [nt_links] in *. fold (join N1 N2) in *.
+  destruct Hap as [Hne [Ha [Hb Hl]]]. split; [exact Hne|].
+  split; [rewrite (agent_label_join_notin N1 N2 a Ha1); exact Ha|].
+  split; [rewrite (agent_label_join_notin N1 N2 b Hb1); exact Hb|].
+  destruct Hl as [Hl|Hl]; [left|right]; apply in_app_iff; right; exact Hl.
+Qed.
+
+Lemma has_agent_raw_splice_notin (N1 N2 : Net lam_agent) (a1 a2 : nat) (r : Rule lam_agent)
+    (Hdisj : forall x, has_agent lam_agent N1 x -> ~ has_agent lam_agent N2 x)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2)
+    (x : nat) (Hx1 : has_agent lam_agent N1 x)
+    (Hx : has_agent lam_agent (raw_splice lam_agent lam_arity N2 a1 a2 r) x) : False.
+Proof.
+  apply (proj1 (has_agent_In lam_agent (raw_splice lam_agent lam_arity N2 a1 a2 r) x)) in Hx.
+  unfold raw_splice, splice_agents in Hx. cbn [nt_agents] in Hx.
+  rewrite map_app in Hx. apply in_app_iff in Hx. destruct Hx as [Hx|Hx].
+  - apply In_map_inv in Hx as [p [Hp Hpx]]. apply filter_In in Hp as [Hp _].
+    exfalso. apply (Hdisj x Hx1).
+    apply (proj2 (has_agent_In lam_agent N2 x)).
+    rewrite <- Hpx. apply in_map. exact Hp.
+  - apply In_map_inv in Hx as [p [Hp Hpx]]. apply In_map_inv in Hp as [q [Hpq Heq]].
+    simpl in Heq. subst p. simpl in Hpx.
+    pose proof (agent_id_le_max_agent_id lam_agent N1 x Hx1) as Hle.
+    unfold fresh_id in Hpx. lia.
+Qed.
+
+Lemma step_join_right (N1 N2 N2' : Net lam_agent)
+    (Hwf1 : well_formed lam_agent lam_arity N1)
+    (Hwf2 : well_formed lam_agent lam_arity N2)
+    (Hdisj : forall x, has_agent lam_agent N1 x -> ~ has_agent lam_agent N2 x)
+    (Hdisj2 : forall x, has_agent lam_agent N1 x -> ~ has_agent lam_agent N2' x)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2)
+    (H : step lam_agent lam_system N2 N2') :
+  step lam_agent lam_system (join N1 N2) (join N1 N2').
+Proof.
+  destruct H as [N2 N2' a b alpha beta r Hwf2' Hap Hla Hlb Hr Hlhs Hiso].
+  assert (Ha1 : ~ has_agent lam_agent N1 a).
+  { intro Hx. destruct Hap as [_ [Ha _]]. apply (Hdisj a Hx). exact Ha. }
+  assert (Hb1 : ~ has_agent lam_agent N1 b).
+  { intro Hx. destruct Hap as [_ [_ [Hb _]]]. apply (Hdisj b Hx). exact Hb. }
+  assert (Hsp : well_formed lam_agent lam_arity (raw_splice lam_agent lam_arity N2 a b r)).
+  { assert (Hrhs : well_formed lam_agent lam_arity (ru_rhs r)).
+    { exact (sys_valid_wf lam_agent lam_system alpha beta r Hr). }
+    assert (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r)).
+    { exact (sys_valid_conn lam_agent lam_system alpha beta r Hr). }
+    exact (raw_splice_wf lam_agent lam_arity N2 a b r alpha beta Hla Hlb Hlhs Hwf2' Hap Hrhs Hconn). }
+  assert (Hdisj_sp : forall x, has_agent lam_agent N1 x -> ~ has_agent lam_agent (raw_splice lam_agent lam_arity N2 a b r) x).
+  { intros x Hx1 Hx. exfalso. exact (has_agent_raw_splice_notin N1 N2 a b r Hdisj Hmax x Hx1 Hx). }
+  refine (step_intro lam_agent lam_system (join N1 N2) (join N1 N2') a b alpha beta r _ _ _ _ Hr Hlhs _).
+  - exact (well_formed_join N1 N2 Hwf1 Hwf2' Hdisj).
+  - exact (is_active_pair_join_right N1 N2 a b Hap Ha1 Hb1).
+  - rewrite (agent_label_join_notin N1 N2 a Ha1). exact Hla.
+  - rewrite (agent_label_join_notin N1 N2 b Hb1). exact Hlb.
+  - change (sys_arity lam_system) with lam_arity.
+    rewrite (raw_splice_join_right N1 N2 a b r Hmax Hwf1 Ha1 Hb1).
+    exact (net_iso_join_left N1 (raw_splice lam_agent lam_arity N2 a b r) N2' Hwf1 Hsp Hdisj_sp Hdisj2 Hiso).
+Qed.
+
+Lemma step_star_join_right (N1 N2 M : Net lam_agent)
+    (Hwf1 : well_formed lam_agent lam_arity N1)
+    (Hdisj : forall x, has_agent lam_agent N1 x -> ~ has_agent lam_agent N2 x)
+    (Hdisj_star : forall Q, step_star lam_agent lam_system N2 Q -> forall x, has_agent lam_agent N1 x -> ~ has_agent lam_agent Q x)
+    (Hmax_star : forall Q, step_star lam_agent lam_system N2 Q -> max_agent_id lam_agent N1 <= max_agent_id lam_agent Q) :
+  forall H : step_star lam_agent lam_system N2 M,
+  step_star lam_agent lam_system (join N1 N2) (join N1 M).
+Proof.
+  intros H. revert Hdisj_star Hmax_star. induction H as [N|N N' M Hstep IHstar IH]; intros Hds Hms.
+  - apply step_star_refl.
+  - apply (step_star_cons lam_agent lam_system (join N1 N) (join N1 N') (join N1 M)).
+    + exact (step_join_right N1 N N' Hwf1 (step_pres_wf_source lam_agent lam_system N N' Hstep) Hdisj
+             (Hds N' (step_star_step lam_agent lam_system N N' Hstep))
+             (Hms N (step_star_refl lam_agent lam_system N)) Hstep).
+    + apply IH.
+      * intros x Hx. exact (Hds N' (step_star_step lam_agent lam_system N N' Hstep) x Hx).
+      * intros Q HQ x Hx. exact (Hds Q (step_star_trans lam_agent lam_system N N' Q (step_star_step lam_agent lam_system N N' Hstep) HQ) x Hx).
+      * intros Q HQ. exact (Hms Q (step_star_trans lam_agent lam_system N N' Q (step_star_step lam_agent lam_system N N' Hstep) HQ)).
+Qed.
