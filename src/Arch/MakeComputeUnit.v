@@ -94,14 +94,18 @@ Open Scope bool_scope.
      [step], the status window [status], and the auxiliary predicates
      ([has_reducible_pair], [completed_reduction], [global_cycle_bound],
      [rep_inv]).
-     **Plain module (not a [ComputeUnitSig] implementation).** The core-three
-     unit laws are the guardrail: [inv_preservation] is proved here (S7);
-     [unit_progress] and [one_step_soundness] are deferred to the follow-up
-     task (they require [step] to actually drive the parts, which is a
-     placeholder). A [ComputeUnitSig] implementation packaging all three laws
-     is built in the follow-up task. This functor defines only the composite
-     machine (the laws' subject matter), so the deferred laws are not declared
-     here (avoiding unchecked placeholders).
+     **Packaging.** [MakeComputeUnit] itself is a plain module, not a
+     [ComputeUnitSig] implementation: it exposes the composite machine and
+     proves the core-three laws in their internal forms ([unit_progress]
+     with the [Hrhs_total]/[Hppair] part-contract premises,
+     [one_step_soundness] with the [cu_ctl = CtlIdle] premise,
+     [inv_preservation] in [Inf.IB]). The [ComputeUnitSig] packaging
+     functor [MakeComputeUnitImpl] ([ComputeUnitImpl.v], 65-S5)
+     instantiates this functor and discharges every [ComputeUnitSig]
+     [Parameter] from those internal forms, bridging the premise gaps
+     from the part contracts. This functor defines only the composite
+     machine (the laws' subject matter), so the laws are not re-declared
+     here in signature form.
      **Placeholders.** [init] and [completed_reduction] are placeholders
      deferred to the follow-up task; [global_cycle_bound] is a placeholder
      constant (S8); [rep_inv] is the well-formedness condition (S7). See their
@@ -595,9 +599,9 @@ Open Scope bool_scope.
     intros Hwc Hred Hrhs_total Hppair.
     destruct (Inf.Ctrl.cu_ctl s) eqn:Hctl.
     - (* CtlIdle *)
-      exact (unit_progress_CtlIdle s Hwc Hctl Hred Hrhs_total Hppair).
+      exact (unit_progress_CtlIdle s Hwc Hctl Hred Hrhs_total).
     - (* CtlGet: n + 1 <= gcb implies n <= gcb. *)
-      pose proof (unit_progress_CtlGet s Hwc Hred Hctl Hrhs_total Hppair) as Hres.
+      pose proof (unit_progress_CtlGet s Hwc Hred Hctl Hrhs_total) as Hres.
       destruct Hres as [n Hrest].
       destruct Hrest as [Hn Hcomp].
       exists n.

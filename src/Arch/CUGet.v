@@ -192,13 +192,10 @@ Module MakeGet
     Inf.Core.has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlGet ->
     (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
-    (forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s)) <> None ->
-               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s))
-                                 = Some (PPair ctx.A ctx.P pa1 pa2)) ->
     exists n, n + 1 <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl Hrhs_total Hppair.
+    intros Hwc Hred Hctl Hrhs_total.
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.

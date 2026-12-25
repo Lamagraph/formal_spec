@@ -499,13 +499,10 @@ Module MakeIdle
     Inf.Ctrl.cu_ctl s = CtlIdle ->
     Inf.Core.has_reducible_pair s ->
     (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
-    (forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s)) <> None ->
-               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s))
-                                 = Some (PPair ctx.A ctx.P pa1 pa2)) ->
     exists n, n <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hctl Hred Hrhs_total Hppair.
+    intros Hwc Hctl Hred Hrhs_total.
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
@@ -561,14 +558,10 @@ Module MakeIdle
       rewrite Hhrp_eq.
       exact Hred.
     }
-    (* Downstream: the CtlGet -> ... -> CtlIdle pipeline (one cycle of slack). *)
-    assert (Hppair_s1 : forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1)) <> None ->
-               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1))
-                                 = Some (PPair ctx.A ctx.P pa1 pa2)).
-    { intros j Hj.
-      change (Inf.Ctrl.cu_load s1) with (Inf.Ctrl.cu_load (Inf.step s)) in Hj |- *.
-      rewrite Hload_s1 in Hj |- *. exact (Hppair j Hj). }
-    pose proof (G.unit_progress_CtlGet s1 Hwc_s1 Hred_s1' Hctl_s1 Hrhs_total Hppair_s1) as Hpipe.
+    (* Downstream: the CtlGet -> ... -> CtlIdle pipeline (one cycle of slack).
+       [unit_progress_CtlGet] reseeds the loader at the [CtlGet -> CtlPrepare]
+       transition, so no first-output premise on [cu_load s] is needed here. *)
+    pose proof (G.unit_progress_CtlGet s1 Hwc_s1 Hred_s1' Hctl_s1 Hrhs_total) as Hpipe.
     destruct Hpipe as [n Hrest].
     destruct Hrest as [Hn Hcomp].
     (* Inf.Core.global_cycle_bound s1 = Inf.Core.global_cycle_bound s (the 5 bound-relevant parts
