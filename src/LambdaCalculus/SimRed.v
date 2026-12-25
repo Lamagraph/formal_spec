@@ -45,6 +45,8 @@ Require Import LamaGraph.INet.Rewire.
 Require Import LamaGraph.INet.WireResolve.
 Require Import LamaGraph.INet.WireResolveProps.
 Require Import LamaGraph.INet.RewireValid.
+Require Import LamaGraph.INet.WireSeparation.
+Require Import LamaGraph.INet.Rewrite.
 Require Import LamaGraph.INet.Boundary.
 Require Import LamaGraph.INet.Freshen.
 
@@ -2606,4 +2608,488 @@ Proof.
                 apply Hpu_f. exists li. split; [exact Hli | exact Hli_f'].
           }
           simpl in Hwl. destruct Hwl.
+Qed.
+
+(** [conn_contains_bound] witnesses a member of the connection's
+    [bound_seg]. *)
+Lemma conn_contains_bound_in_bound_seg (A : Type) (c : connection A) (i : nat)
+    (H : conn_contains_bound A c i = true) : In i (bound_seg A c).
+Proof.
+  destruct c as [e1 e2]; destruct e1 as [i1|p1]; destruct e2 as [i2|p2]; simpl in H; simpl.
+  - apply orb_true_iff in H. destruct H as [H|H].
+    + apply (proj1 (Nat.eqb_eq i1 i)) in H. subst i1. left. reflexivity.
+    + apply (proj1 (Nat.eqb_eq i2 i)) in H. subst i2. right. left. reflexivity.
+  - apply (proj1 (Nat.eqb_eq i1 i)) in H. subst i1. left. reflexivity.
+  - apply (proj1 (Nat.eqb_eq i2 i)) in H. subst i2. left. reflexivity.
+  - discriminate H.
+Qed.
+
+(** Under [conn_valid], the connection found by [conn_of_bound] is the unique
+    connection containing the boundary position. *)
+Lemma conn_of_bound_unique (A : Type) (Ar : A -> nat) (lhs : A * A) (rhs : Net A)
+    (conn : list (connection A))
+    (Hconn : conn_valid A Ar lhs rhs conn)
+    (i : nat) (c c' : connection A)
+    (Hc' : conn_of_bound A conn i = Some c')
+    (Hc : In c conn) (Hcb : conn_contains_bound A c i = true) :
+  c' = c.
+Proof.
+  unfold conn_of_bound in Hc'.
+  pose proof (proj1 (find_some (fun c0 : connection A => conn_contains_bound A c0 i) conn Hc')) as Hcin'.
+  pose proof (proj2 (find_some (fun c0 : connection A => conn_contains_bound A c0 i) conn Hc')) as Hcb'.
+  apply NNPP. intro Hneq.
+  assert (Hnd : NoDup (bound_flat A conn)).
+  { exact (conn_valid_bound_nodup A Ar lhs rhs conn Hconn). }
+  unfold bound_flat in Hnd.
+  apply (flat_map_nodup_disjoint_segments (connection A) nat (bound_seg A) conn c' c i Hnd Hcin' Hc Hneq).
+  - exact (conn_contains_bound_in_bound_seg A c' i Hcb').
+  - exact (conn_contains_bound_in_bound_seg A c i Hcb).
+Qed.
+
+(** A boundary position occurring in a wire connection is a wire boundary
+    position. *)
+Lemma is_wire_bound_pos_of_wire_positions (a1 a2 : nat) (r : Rule lam_agent)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (Hneq : a1 <> a2)
+    (c : connection lam_agent) (Hc : In c (ru_conn r))
+    (j k : nat) (Hj : j < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+    (Hwp : wire_positions lam_agent c = Some (j, k)) :
+  is_wire_bound_pos lam_agent lam_arity a1 a2 r
+    (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j) = true.
+Proof.
+  assert (Hpos : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2
+                   (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j) = Some j).
+  { exact (bound_pos_of_bound_port_of_pos _ _ _ _ Hneq j Hj). }
+  destruct (conn_of_bound lam_agent (ru_conn r) j) as [c' | ] eqn:Hcob.
+  - rewrite (is_wire_bound_pos_of_conn lam_agent lam_arity a1 a2 r j _ Hpos c' Hcob).
+    assert (Hc'eq : c' = c).
+    { apply (conn_of_bound_unique lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r) Hconn j c c' Hcob Hc).
+      destruct c as [e1 e2]; destruct e1 as [i1|p1]; destruct e2 as [i2|p2]; simpl in Hwp; try discriminate Hwp.
+      simpl. injection Hwp as H1 _. subst i1. apply orb_true_iff. left. apply Nat.eqb_refl. }
+    subst c'. unfold is_wire_conn.
+    destruct c as [e1 e2]; destruct e1 as [i1|p1]; destruct e2 as [i2|p2]; simpl in Hwp; try discriminate Hwp.
+    reflexivity.
+  - exfalso.
+    destruct (conn_of_bound_Some lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r) Hconn j Hj)
+      as [c0 [Hc0 _]]. rewrite Hc0 in Hcob. discriminate Hcob.
+Qed.
+
+(** A hand-off connection is not a wire. *)
+Lemma is_wire_conn_false_of_handoff (A : Type) (c : connection A) (pr : port_ref)
+    (H : handoff_port A c = Some pr) : is_wire_conn A c = false.
+Proof.
+  destruct (is_wire_conn A c) eqn:E.
+  - exfalso. pose proof (is_wire_conn_no_handoff A c E) as Hnone. rewrite H in Hnone. discriminate Hnone.
+  - reflexivity.
+Qed.
+
+(** Wire-connection positions are in range for [conn_valid] rules. *)
+Lemma wire_position_lt (r : Rule lam_agent)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (c : connection lam_agent) (Hc : In c (ru_conn r))
+    (j k : nat) (Hwp : wire_positions lam_agent c = Some (j, k)) :
+  j < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))
+  /\ k < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)).
+Proof.
+  assert (Hperm : Permutation (bound_flat lam_agent (ru_conn r))
+                              (seq 0 (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r))))).
+  { exact (conn_valid_bound lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r) Hconn). }
+  assert (Hj : In j (bound_flat lam_agent (ru_conn r))).
+  { unfold bound_flat. apply in_flat_map. exists c. split; [exact Hc | ].
+    destruct c as [e1 e2]; destruct e1 as [i1|p1]; destruct e2 as [i2|p2]; simpl in Hwp; try discriminate Hwp.
+    all: simpl. all: injection Hwp as H1 H2. all: subst i1. all: subst i2. all: left. all: reflexivity. }
+  assert (Hk : In k (bound_flat lam_agent (ru_conn r))).
+  { unfold bound_flat. apply in_flat_map. exists c. split; [exact Hc | ].
+    destruct c as [e1 e2]; destruct e1 as [i1|p1]; destruct e2 as [i2|p2]; simpl in Hwp; try discriminate Hwp.
+    all: simpl. all: injection Hwp as H1 H2. all: subst i1. all: subst i2. all: right. all: left. all: reflexivity. }
+  apply (Permutation_in _ Hperm) in Hj. apply in_seq in Hj.
+  apply (Permutation_in _ Hperm) in Hk. apply in_seq in Hk.
+  split; lia.
+Qed.
+
+(** The second position of a wire connection is also a wire boundary
+    position. *)
+Lemma is_wire_bound_pos_of_wire_positions2 (a1 a2 : nat) (r : Rule lam_agent)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (Hneq : a1 <> a2)
+    (c : connection lam_agent) (Hc : In c (ru_conn r))
+    (j k : nat) (Hk : k < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+    (Hwp : wire_positions lam_agent c = Some (j, k)) :
+  is_wire_bound_pos lam_agent lam_arity a1 a2 r
+    (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 k) = true.
+Proof.
+  assert (Hpos : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2
+                   (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 k) = Some k).
+  { exact (bound_pos_of_bound_port_of_pos _ _ _ _ Hneq k Hk). }
+  destruct (conn_of_bound lam_agent (ru_conn r) k) as [c' | ] eqn:Hcob.
+  - rewrite (is_wire_bound_pos_of_conn lam_agent lam_arity a1 a2 r k _ Hpos c' Hcob).
+    assert (Hc'eq : c' = c).
+    { apply (conn_of_bound_unique lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r) Hconn k c c' Hcob Hc).
+      destruct c as [e1 e2]; destruct e1 as [i1|p1]; destruct e2 as [i2|p2]; simpl in Hwp; try discriminate Hwp.
+      simpl. injection Hwp as _ H2. subst i2. apply orb_true_iff. right. apply Nat.eqb_refl. }
+    subst c'. unfold is_wire_conn.
+    destruct c as [e1 e2]; destruct e1 as [i1|p1]; destruct e2 as [i2|p2]; simpl in Hwp; try discriminate Hwp.
+    reflexivity.
+  - exfalso.
+    destruct (conn_of_bound_Some lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r) Hconn k Hk)
+      as [c0 [Hc0 _]]. rewrite Hc0 in Hcob. discriminate Hcob.
+Qed.
+
+(** The wire partner of a boundary port is itself a wire boundary position. *)
+Lemma wire_partner_is_wire_bound (a1 a2 : nat) (r : Rule lam_agent)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (Hneq : a1 <> a2) (e e' : port_ref)
+    (Hwp : wire_partner_of lam_agent lam_arity a1 a2 r e = Some e') :
+  is_wire_bound_pos lam_agent lam_arity a1 a2 r e' = true.
+Proof.
+  unfold wire_partner_of in Hwp.
+  destruct (bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e) as [i|] eqn:Hbp; [|discriminate Hwp].
+  destruct (conn_of_bound lam_agent (ru_conn r) i) as [c|] eqn:Hcob; [|discriminate Hwp].
+  destruct (wire_positions lam_agent c) as [[j k]|] eqn:Hwpc; [|discriminate Hwp].
+  assert (Hcin : In c (ru_conn r)).
+  { exact (proj1 (find_some (fun c0 : connection lam_agent => conn_contains_bound lam_agent c0 i) (ru_conn r) Hcob)). }
+  destruct (wire_position_lt r Hconn c Hcin j k Hwpc) as [Hj Hk].
+  simpl in Hwp.
+  destruct (port_ref_eqb e (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j)) eqn:Heq.
+  - injection Hwp as Heq'. subst e'.
+    exact (is_wire_bound_pos_of_wire_positions2 a1 a2 r Hconn Hneq c Hcin j k Hk Hwpc).
+  - injection Hwp as Heq'. subst e'.
+    exact (is_wire_bound_pos_of_wire_positions a1 a2 r Hconn Hneq c Hcin j k Hj Hwpc).
+Qed.
+
+(** The frame link of a hand-off boundary port ends at no wire boundary
+    position: its fresh end is at a non-pair agent and its boundary end is a
+    hand-off, not a wire. *)
+Lemma link_end_b_frame_handoff_false (a1 a2 : nat) (r : Rule lam_agent)
+    (k : nat) (y p : nat) (b : port_ref)
+    (Hk1 : k <> a1) (Hk2 : k <> a2)
+    (Hwb : is_wire_bound_pos lam_agent lam_arity a1 a2 r b = true)
+    (Hwb_yp : is_wire_bound_pos lam_agent lam_arity a1 a2 r (y, p) = false) :
+  link_end_b (mk_link (k, 1) (y, p)) b = false.
+Proof.
+  destruct b as [x q].
+  assert (Hx : x = a1 \/ x = a2).
+  { unfold is_wire_bound_pos in Hwb.
+    destruct (bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 (x, q)) as [i|] eqn:Hbp; [|discriminate Hwb].
+    unfold bound_pos_of in Hbp.
+    destruct (Nat.eqb x a1) eqn:E1.
+    - left. apply (proj1 (Nat.eqb_eq x a1)). exact E1.
+    - destruct (Nat.eqb x a2) eqn:E2.
+      + right. apply (proj1 (Nat.eqb_eq x a2)). exact E2.
+      + discriminate Hbp. }
+  unfold link_end_b, mk_link.
+  destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst snd].
+  - destruct Hx as [Hx | Hx]; subst x.
+    + destruct (Nat.eqb k a1) eqn:E1; [exfalso; apply Hk1; apply (proj1 (Nat.eqb_eq k a1)); exact E1 | ].
+      destruct (Nat.eqb y a1) eqn:Ey; [|reflexivity].
+      destruct (Nat.eqb p q) eqn:Ep; [|reflexivity].
+      exfalso. apply (proj1 (Nat.eqb_eq y a1)) in Ey. subst y.
+      apply (proj1 (Nat.eqb_eq p q)) in Ep. subst p.
+      rewrite Hwb_yp in Hwb. discriminate Hwb.
+    + destruct (Nat.eqb k a2) eqn:E1; [exfalso; apply Hk2; apply (proj1 (Nat.eqb_eq k a2)); exact E1 | ].
+      destruct (Nat.eqb y a2) eqn:Ey; [|reflexivity].
+      destruct (Nat.eqb p q) eqn:Ep; [|reflexivity].
+      exfalso. apply (proj1 (Nat.eqb_eq y a2)) in Ey. subst y.
+      apply (proj1 (Nat.eqb_eq p q)) in Ep. subst p.
+      rewrite Hwb_yp in Hwb. discriminate Hwb.
+  - destruct Hx as [Hx | Hx]; subst x.
+    + destruct (Nat.eqb k a1) eqn:E1; [exfalso; apply Hk1; apply (proj1 (Nat.eqb_eq k a1)); exact E1 | ].
+      destruct (Nat.eqb y a1) eqn:Ey; [|reflexivity].
+      destruct (Nat.eqb p q) eqn:Ep; [|reflexivity].
+      exfalso. apply (proj1 (Nat.eqb_eq y a1)) in Ey. subst y.
+      apply (proj1 (Nat.eqb_eq p q)) in Ep. subst p.
+      rewrite Hwb_yp in Hwb. discriminate Hwb.
+    + destruct (Nat.eqb k a2) eqn:E1; [exfalso; apply Hk2; apply (proj1 (Nat.eqb_eq k a2)); exact E1 | ].
+      destruct (Nat.eqb y a2) eqn:Ey; [|reflexivity].
+      destruct (Nat.eqb p q) eqn:Ep; [|reflexivity].
+      exfalso. apply (proj1 (Nat.eqb_eq y a2)) in Ey. subst y.
+      apply (proj1 (Nat.eqb_eq p q)) in Ep. subst p.
+      rewrite Hwb_yp in Hwb. discriminate Hwb.
+Qed.
+
+(** The wire-resolution walk is unchanged by adding a frame link at a
+    hand-off boundary port, for starts at wire boundary positions. *)
+Lemma resolve_wire_endpoint_ho_add_link_handoff (N : Net lam_agent) (k : nat) (y p : nat)
+    (a1 a2 : nat) (r : Rule lam_agent)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (Hneq : a1 <> a2)
+    (Hk1 : k <> a1) (Hk2 : k <> a2)
+    (i : nat) (c : connection lam_agent) (pr : port_ref)
+    (Hbp : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 (y, p) = Some i)
+    (Hcb : conn_of_bound lam_agent (ru_conn r) i = Some c)
+    (Hhp : handoff_port lam_agent c = Some pr) :
+  forall n b, is_wire_bound_pos lam_agent lam_arity a1 a2 r b = true ->
+    resolve_wire_endpoint_ho lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r n b
+      = resolve_wire_endpoint_ho lam_agent lam_arity N a1 a2 r n b.
+Proof.
+  assert (Hwb_yp : is_wire_bound_pos lam_agent lam_arity a1 a2 r (y, p) = false).
+  { rewrite (is_wire_bound_pos_of_conn lam_agent lam_arity a1 a2 r i (y, p) Hbp c Hcb).
+    exact (is_wire_conn_false_of_handoff lam_agent c pr Hhp). }
+  induction n as [|n' IH]; intros b Hwb.
+  { simpl. reflexivity. }
+  { simpl.
+    change (far_endpoint lam_agent (add_link N (mk_link (k, 1) (y, p))) b) with (far_endpoint_in lam_agent (mk_link (k, 1) (y, p) :: nt_links N) b).
+    rewrite (far_endpoint_in_add_link (nt_links N) (mk_link (k, 1) (y, p)) b
+               (link_end_b_frame_handoff_false a1 a2 r k y p b Hk1 Hk2 Hwb Hwb_yp)).
+    change (match far_endpoint_in lam_agent (nt_links N) b with
+      | None => None
+      | Some e =>
+          if is_bound_port (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e then
+            match wire_partner_of lam_agent lam_arity a1 a2 r e with
+            | None =>
+                match bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e with
+                | None => None
+                | Some i0 =>
+                    match conn_of_bound lam_agent (ru_conn r) i0 with
+                    | None => None
+                    | Some c0 =>
+                        match handoff_port lam_agent c0 with
+                        | None => None
+                        | Some pr0 => Some (freshen_pr lam_agent (add_link N (mk_link (k, 1) (y, p))) pr0)
+                        end
+                    end
+                end
+            | Some e' => resolve_wire_endpoint_ho lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r n' e'
+            end
+          else Some e
+      end =
+      match far_endpoint_in lam_agent (nt_links N) b with
+      | None => None
+      | Some e =>
+          if is_bound_port (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e then
+            match wire_partner_of lam_agent lam_arity a1 a2 r e with
+            | None =>
+                match bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e with
+                | None => None
+                | Some i0 =>
+                    match conn_of_bound lam_agent (ru_conn r) i0 with
+                    | None => None
+                    | Some c0 =>
+                        match handoff_port lam_agent c0 with
+                        | None => None
+                        | Some pr0 => Some (freshen_pr lam_agent N pr0)
+                        end
+                    end
+                end
+            | Some e' => resolve_wire_endpoint_ho lam_agent lam_arity N a1 a2 r n' e'
+            end
+          else Some e
+      end).
+    case (far_endpoint_in lam_agent (nt_links N) b) as [e | ].
+    { case (is_bound_port (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 e) as [_ | ].
+      { destruct (wire_partner_of lam_agent lam_arity a1 a2 r e) as [e' | ] eqn:He'.
+        { apply IH. exact (wire_partner_is_wire_bound a1 a2 r Hconn Hneq e e' He'). }
+        { exact (handoff_expr_add_link N (mk_link (k, 1) (y, p))
+                 (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r)))
+                 a1 a2 r e). } }
+      { reflexivity. } }
+    { reflexivity. } }
+Qed.
+
+(** The materialized wire link for a connection is unchanged by adding a
+    frame link at a hand-off boundary port. *)
+Lemma wire_link_add_link_handoff (N : Net lam_agent) (k : nat) (y p : nat)
+    (a1 a2 : nat) (r : Rule lam_agent)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (Hneq : a1 <> a2)
+    (Hk1 : k <> a1) (Hk2 : k <> a2)
+    (i : nat) (c0 : connection lam_agent) (pr : port_ref)
+    (Hbp : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 (y, p) = Some i)
+    (Hcb : conn_of_bound lam_agent (ru_conn r) i = Some c0)
+    (Hhp : handoff_port lam_agent c0 = Some pr) (c : connection lam_agent) (Hc : In c (ru_conn r)) :
+  wire_link lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r c
+    = wire_link lam_agent lam_arity N a1 a2 r c.
+Proof.
+  unfold wire_link.
+  destruct (wire_positions lam_agent c) as [[j j']|] eqn:Hwpc; [|reflexivity].
+  cbv zeta.
+  destruct (wire_position_lt r Hconn c Hc j j' Hwpc) as [Hj Hj'].
+  rewrite (resolve_wire_endpoint_ho_add_link_handoff N k y p a1 a2 r Hconn Hneq Hk1 Hk2 i c0 pr Hbp Hcb Hhp
+             (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+             (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j)
+             (is_wire_bound_pos_of_wire_positions a1 a2 r Hconn Hneq c Hc j j' Hj Hwpc)).
+  rewrite (resolve_wire_endpoint_ho_add_link_handoff N k y p a1 a2 r Hconn Hneq Hk1 Hk2 i c0 pr Hbp Hcb Hhp
+             (lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+             (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 j')
+             (is_wire_bound_pos_of_wire_positions2 a1 a2 r Hconn Hneq c Hc j j' Hj' Hwpc)).
+  reflexivity.
+Qed.
+
+(** The wire materialization is unchanged by adding a frame link at a
+    hand-off boundary port. *)
+Lemma wire_links_add_link_handoff (N : Net lam_agent) (k : nat) (y p : nat)
+    (a1 a2 : nat) (r : Rule lam_agent)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (Hneq : a1 <> a2)
+    (Hk1 : k <> a1) (Hk2 : k <> a2)
+    (i : nat) (c0 : connection lam_agent) (pr : port_ref)
+    (Hbp : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 (y, p) = Some i)
+    (Hcb : conn_of_bound lam_agent (ru_conn r) i = Some c0)
+    (Hhp : handoff_port lam_agent c0 = Some pr) :
+  wire_links lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r
+    = wire_links lam_agent lam_arity N a1 a2 r.
+Proof.
+  unfold wire_links.
+  f_equal.
+  apply flat_map_congr.
+  intros c Hc.
+  rewrite (wire_link_add_link_handoff N k y p a1 a2 r Hconn Hneq Hk1 Hk2 i c0 pr Hbp Hcb Hhp c Hc).
+  reflexivity.
+Qed.
+
+(** [rewire_endpoint] on the boundary end of a frame link redirects it to
+    the freshened hand-off partner, independently of the added link. *)
+Lemma rewire_endpoint_frame_handoff (N : Net lam_agent) (l0 : port_ref * port_ref)
+    (a1 a2 : nat) (r : Rule lam_agent)
+    (i : nat) (c : connection lam_agent) (pr : port_ref) (y p : nat)
+    (Hbp : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 (y, p) = Some i)
+    (Hcb : conn_of_bound lam_agent (ru_conn r) i = Some c)
+    (Hhp : handoff_port lam_agent c = Some pr) :
+  rewire_endpoint lam_agent lam_arity (add_link N l0) a1 a2 r (y, p) = freshen_pr lam_agent N pr.
+Proof.
+  unfold bound_pos_of in Hbp.
+  destruct (Nat.eqb y a1) eqn:E1.
+  - assert (Hy : y = a1). { apply (proj1 (Nat.eqb_eq y a1)). exact E1. } subst y.
+    destruct (Nat.leb 1 p && Nat.leb p (lam_arity (fst (ru_lhs r)))) eqn:Er.
+    + injection Hbp as Hi. subst i.
+      unfold rewire_endpoint. rewrite E1. rewrite Er.
+      rewrite (rewire_at_bound_add_link N l0 r (p - 1) (a1, p)).
+      exact (rewire_at_bound_handoff lam_agent lam_arity N r (p - 1) (a1, p) c pr Hcb Hhp).
+    + discriminate Hbp.
+  - destruct (Nat.eqb y a2) eqn:E2.
+    + assert (Hy : y = a2). { apply (proj1 (Nat.eqb_eq y a2)). exact E2. } subst y.
+      destruct (Nat.leb 1 p && Nat.leb p (lam_arity (snd (ru_lhs r)))) eqn:Er.
+      * injection Hbp as Hi. subst i.
+        unfold rewire_endpoint. rewrite E1. rewrite E2. rewrite Er.
+        rewrite (rewire_at_bound_add_link N l0 r (lam_arity (fst (ru_lhs r)) + (p - 1)) (a2, p)).
+        exact (rewire_at_bound_handoff lam_agent lam_arity N r (lam_arity (fst (ru_lhs r)) + (p - 1)) (a2, p) c pr Hcb Hhp).
+      * discriminate Hbp.
+    + discriminate Hbp.
+Qed.
+
+(** A frame link [mk_link (k, 1) (y, p)] is never the main–main link: one
+    end has port [1]. *)
+Lemma is_main_main_link_frame_false (a1 a2 : nat) (k y p : nat) :
+  is_main_main_link a1 a2 (mk_link (k, 1) (y, p)) = false.
+Proof.
+  unfold is_main_main_link, mk_link.
+  destruct (PortRefOrder.leb (k, 1) (y, p)); simpl.
+  all: destruct (Nat.eqb k a1), (Nat.eqb k a2), (Nat.eqb y a1), (Nat.eqb y a2), (Nat.eqb p 0); reflexivity.
+Qed.
+
+(** The kept-link filter keeps a frame link whose boundary end is a hand-off
+    (not a wire) position and whose fresh end avoids the pair. *)
+Lemma splice_keep_add_link_handoff (a1 a2 : nat) (r : Rule lam_agent) (k : nat) (y p : nat)
+    (Hk1 : k <> a1) (Hk2 : k <> a2)
+    (Hwb_yp : is_wire_bound_pos lam_agent lam_arity a1 a2 r (y, p) = false) :
+  negb (is_main_main_link a1 a2 (mk_link (k, 1) (y, p)))
+  && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r (mk_link (k, 1) (y, p))) = true.
+Proof.
+  rewrite (is_main_main_link_frame_false a1 a2 k y p).
+  unfold link_incident_wire_bound, mk_link.
+  destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst snd].
+  - rewrite (is_wire_bound_pos_false_of_ne lam_agent lam_arity a1 a2 r k 1 Hk1 Hk2).
+    rewrite Hwb_yp. reflexivity.
+  - rewrite (is_wire_bound_pos_false_of_ne lam_agent lam_arity a1 a2 r k 1 Hk1 Hk2).
+    rewrite Hwb_yp. reflexivity.
+Qed.
+
+(** [splice_links] prepends the rewired frame link when the frame link's
+    second endpoint is a hand-off boundary port: the endpoint is redirected
+    to the freshened hand-off partner. *)
+Lemma splice_links_add_link_handoff (N : Net lam_agent) (k : nat) (y p : nat)
+    (a1 a2 : nat) (r : Rule lam_agent)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (Hneq : a1 <> a2)
+    (Hk1 : k <> a1) (Hk2 : k <> a2)
+    (i : nat) (c0 : connection lam_agent) (pr : port_ref)
+    (Hbp : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 (y, p) = Some i)
+    (Hcb : conn_of_bound lam_agent (ru_conn r) i = Some c0)
+    (Hhp : handoff_port lam_agent c0 = Some pr) :
+  splice_links lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r
+    = mk_link (k, 1) (freshen_pr lam_agent N pr) :: splice_links lam_agent lam_arity N a1 a2 r.
+Proof.
+  assert (Hwb_yp : is_wire_bound_pos lam_agent lam_arity a1 a2 r (y, p) = false).
+  { rewrite (is_wire_bound_pos_of_conn lam_agent lam_arity a1 a2 r i (y, p) Hbp c0 Hcb).
+    exact (is_wire_conn_false_of_handoff lam_agent c0 pr Hhp). }
+  assert (Hfil : filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+                            && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l))
+                          (mk_link (k, 1) (y, p) :: nt_links N)
+                = mk_link (k, 1) (y, p) :: filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+                            && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l))
+                          (nt_links N)).
+  { change ((if negb (is_main_main_link a1 a2 (mk_link (k, 1) (y, p)))
+                   && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r (mk_link (k, 1) (y, p)))
+             then mk_link (k, 1) (y, p) :: filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+                                && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N)
+             else filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+                                && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N))
+             = mk_link (k, 1) (y, p) :: filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+                                && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N)).
+    rewrite (splice_keep_add_link_handoff a1 a2 r k y p Hk1 Hk2 Hwb_yp).
+    reflexivity. }
+  assert (Hmap1 : map (fun l : port_ref * port_ref =>
+      mk_link (fst (rewire_link lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r l))
+              (snd (rewire_link lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r l)))
+      (filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+               && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N))
+    = map (fun l : port_ref * port_ref =>
+      mk_link (fst (rewire_link lam_agent lam_arity N a1 a2 r l))
+              (snd (rewire_link lam_agent lam_arity N a1 a2 r l)))
+      (filter (fun l : port_ref * port_ref => negb (is_main_main_link a1 a2 l)
+               && negb (link_incident_wire_bound lam_agent lam_arity a1 a2 r l)) (nt_links N))).
+  { apply map_congr.
+    intros l _.
+    rewrite (rewire_link_add_link N (mk_link (k, 1) (y, p)) a1 a2 r l).
+    reflexivity. }
+  assert (Hmap2 : map (fun l : port_ref * port_ref =>
+      mk_link (freshen_pr lam_agent (add_link N (mk_link (k, 1) (y, p))) (fst l))
+              (freshen_pr lam_agent (add_link N (mk_link (k, 1) (y, p))) (snd l)))
+      (nt_links (ru_rhs r))
+    = map (fun l : port_ref * port_ref =>
+      mk_link (freshen_pr lam_agent N (fst l)) (freshen_pr lam_agent N (snd l)))
+      (nt_links (ru_rhs r))).
+  { apply map_congr.
+    intros l _.
+    rewrite (freshen_pr_add_link N (mk_link (k, 1) (y, p)) (fst l)).
+    rewrite (freshen_pr_add_link N (mk_link (k, 1) (y, p)) (snd l)).
+    reflexivity. }
+  assert (Hhead : mk_link (fst (rewire_link lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r (mk_link (k, 1) (y, p))))
+                          (snd (rewire_link lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r (mk_link (k, 1) (y, p))))
+                = mk_link (k, 1) (freshen_pr lam_agent N pr)).
+  { unfold rewire_link, mk_link. destruct (PortRefOrder.leb (k, 1) (y, p)); cbn [fst snd].
+    - rewrite (rewire_endpoint_fix_of_ne lam_agent lam_arity _ a1 a2 r k 1 Hk1 Hk2).
+      rewrite (rewire_endpoint_frame_handoff N _ a1 a2 r i c0 pr y p Hbp Hcb Hhp).
+      reflexivity.
+    - rewrite (rewire_endpoint_frame_handoff N _ a1 a2 r i c0 pr y p Hbp Hcb Hhp).
+      rewrite (rewire_endpoint_fix_of_ne lam_agent lam_arity _ a1 a2 r k 1 Hk1 Hk2).
+      change (mk_link (freshen_pr lam_agent N pr) (k, 1) = mk_link (k, 1) (freshen_pr lam_agent N pr)).
+      apply mk_link_comm. }
+  unfold splice_links.
+  change (nt_links (add_link N (mk_link (k, 1) (y, p)))) with (mk_link (k, 1) (y, p) :: nt_links N).
+  rewrite Hfil.
+  cbn [map].
+  rewrite Hhead.
+  rewrite Hmap1, Hmap2.
+  rewrite (wire_links_add_link_handoff N k y p a1 a2 r Hconn Hneq Hk1 Hk2 i c0 pr Hbp Hcb Hhp).
+  reflexivity.
+Qed.
+
+(** [raw_splice] commutes with adding a frame link at a hand-off boundary
+    port, rewiring the frame link to the freshened hand-off partner. *)
+Lemma raw_splice_add_link_comm_handoff (N : Net lam_agent) (k : nat) (y p : nat)
+    (a1 a2 : nat) (r : Rule lam_agent)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (Hneq : a1 <> a2)
+    (Hk1 : k <> a1) (Hk2 : k <> a2)
+    (i : nat) (c0 : connection lam_agent) (pr : port_ref)
+    (Hbp : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 (y, p) = Some i)
+    (Hcb : conn_of_bound lam_agent (ru_conn r) i = Some c0)
+    (Hhp : handoff_port lam_agent c0 = Some pr) :
+  raw_splice lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r
+    = add_link (raw_splice lam_agent lam_arity N a1 a2 r) (mk_link (k, 1) (freshen_pr lam_agent N pr)).
+Proof.
+  unfold raw_splice, add_link.
+  f_equal.
+  apply (splice_links_add_link_handoff N k y p a1 a2 r Hconn Hneq Hk1 Hk2 i c0 pr Hbp Hcb Hhp).
 Qed.
