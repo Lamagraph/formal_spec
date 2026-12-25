@@ -784,48 +784,6 @@ Module MakeInfraBridge
    (**************************************************************************)
    (** ** The representation invariant (S7) *)
 
-   (** **inv_preservation (invariant preservation).** The representation
-       invariant is preserved by every [step] (including error paths): from a
-       state [s] representing [N], the next state [step s] represents some net
-       [N']. This is the guardrail that ensures the composition never violates
-       the representation invariant.
-       **Proof strategy.** The [rep_inv] predicate (D3, simplified) depends
-       only on the net [N] (the well-formedness condition), not on the
-       composite state [s]. The [step] function is a placeholder that does not
-       change the net (the part states are carried unchanged), so the
-       well-formedness of [N] is preserved. We choose [N' = N] and use the
-       hypothesis directly. (When [rep_inv] is refined to include the
-       allocator/storage consistency conditions, this proof will require
-       showing that those conditions are preserved by [step].) *)
-   Lemma inv_preservation (s : t) (N : Net ctx.A) :
-     rep_inv s N -> exists (N' : Net ctx.A), rep_inv (step s) N'.
-   Proof.
-     intros Href. exists N. exact Href.
-   Qed.
-
-   (** **inv_preservation_sig (the [Ltl.Always] corollary, issue #92 S29d).**
-       The [Ltl.Always] (safety) form of [inv_preservation] over the composite
-       trace [Core.cu_sig s]: if [s] represents [N], then **at every cycle**
-       [k] of the trace, the state [Core.cu_sig s k] (= [iter step k s])
-       represents some net [N']. This is the folded temporal form of the
-       one-step [inv_preservation] law — the [Ltl.Always] operator
-       ([Ltl.v:100]) quantifies the one-step preservation over the whole
-       trace. **Why it is trivial.** [rep_inv] (D3, simplified) depends only
-       on the net [N] (the well-formedness condition), not on the composite
-       state, so [rep_inv (Core.cu_sig s k) N] is the *same* proposition as
-       [rep_inv s N] for every [k]; the witness is [N' = N] and the hypothesis
-       is reused directly. (When [rep_inv] is refined to include the
-       allocator/storage consistency conditions, this proof will require
-       showing those conditions are preserved along the trace — the
-       [Ltl.Always] form is the statement that must then be re-proved.)
-       [Ltl.Always_BAlways] ([Ltl.v:190]) derives the bounded
-       [Ltl.BAlways n] form from this one. *)
-   Lemma inv_preservation_sig (s : t) (N : Net ctx.A) :
-     rep_inv s N ->
-     Ltl.Always (fun k => exists (N' : Net ctx.A), rep_inv (Core.cu_sig s k) N').
-   Proof.
-     intros Href k. exists N. exact Href.
-   Qed.
 
    (** [step_prepare_eval]: the [step] evaluation in the [CtlPrepare] phase.
        When the driven state's controller is in [CtlPrepare], [step st] is the
@@ -900,7 +858,206 @@ Module MakeInfraBridge
    Qed.
 
 
-  Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
+  Lemma cu_ctl_drive (s : t) : Ctrl.cu_ctl (Ctrl.cu_drive s) = Ctrl.cu_ctl s.
+Proof. unfold Ctrl.cu_drive. destruct (Ctrl.cu_ctl s) eqn:Hc; destruct (Ctrl.cu_proto s); try destruct (Ctrl.PG.pstep _ _); try destruct (Ctrl.PA.pstep _ _); try destruct (Ctrl.PF.pstep _ _); try destruct (Ctrl.PS.pstep _ _); cbn [Ctrl.cu_ctl]; rewrite <- Hc; reflexivity. Qed.
+
+Lemma idle_stay (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N -> Ctrl.cu_ctl s = CtlIdle ->
+  rep_inv_phase (Ctrl.cu_drive s) N.
+Proof.
+  intros Hinv Hctl.
+  assert (Hd : Ctrl.cu_drive s = s).
+  { unfold Ctrl.cu_drive. rewrite Hctl. destruct (Ctrl.cu_proto s); reflexivity. }
+  rewrite Hd. exact Hinv.
+Qed.
+
+Lemma get_stay (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N -> Ctrl.cu_ctl s = CtlGet ->
+  rep_inv_phase (Ctrl.cu_drive s) N.
+Proof.
+  intros Hinv Hctl.
+  assert (HctlD : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlGet)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
+  rewrite Hctl in Hinv. cbn in Hinv.
+  destruct Hinv as [Hwf [gst0 [stor0 [rd0 [n [Hproto [Hstor [Hgst0 [Hsub [Hq [Haq [Hmem [Halive [Hblocks Hliveblock]]]]]]]]]]]]]].
+  assert (Hdrive : Ctrl.cu_proto (Ctrl.cu_drive s) = Ctrl.PLGet (fst (get_traj gst0 stor0 (S n))) /\
+                   Ctrl.cu_stor (Ctrl.cu_drive s) = snd (get_traj gst0 stor0 (S n))).
+  { destruct (get_traj gst0 stor0 n) as [gst live] eqn:E.
+    cbn in Hproto, Hstor.
+    unfold Ctrl.cu_drive.
+    unfold get_traj in E.
+    rewrite E in Hproto, Hstor.
+    cbn in Hproto, Hstor.
+    unfold Ctrl.cu_drive.
+    rewrite Hctl, Hproto, Hstor.
+    rewrite get_traj_S. unfold get_traj.
+    rewrite E.
+    destruct (Ctrl.PG.pstep gst live) as [gst' resp_in]; cbn; split; reflexivity. }
+  assert (Halloc : Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s).
+  { unfold Ctrl.cu_drive. rewrite Hctl.
+    destruct (Ctrl.cu_proto s); try reflexivity.
+    destruct (Ctrl.PG.pstep _ _) as [? ?]; reflexivity. }
+  assert (Hproc : Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s))
+                  = Processor.wr_state (Ctrl.cu_proc s))
+    by (apply (Ctrl.cu_drive_cu_proc_carry s); intro HC; rewrite Hctl in HC; discriminate HC).
+  unfold rep_inv_phase, Core.rep_inv_phase. rewrite HctlD. cbn.
+  split; [exact Hwf|].
+  exists gst0, stor0, rd0, (S n).
+  split; [exact (proj1 Hdrive)|]. split; [exact (proj2 Hdrive)|].
+  split; [exact Hgst0|]. split; [exact Hsub|]. split; [exact Hq|].
+  split; [rewrite Halloc; exact Haq|].
+  split; [rewrite Hproc; exact Hmem|].
+  split; [rewrite Halloc; exact Halive|].
+  split; [exact Hblocks|]. rewrite Halloc. exact Hliveblock.
+Qed.
+
+Lemma prepare_stay (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N -> Ctrl.cu_ctl s = CtlPrepare ->
+  rep_inv_phase (Ctrl.cu_drive s) N.
+Proof.
+  intros Hinv Hctl.
+  assert (HctlD : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlPrepare)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
+  rewrite Hctl in Hinv. cbn in Hinv.
+  destruct Hinv as [Hwf Hrest]. destruct Hrest as [p [rd0 [k Hrest]]].
+  destruct Hrest as [Hload Hrest]. destruct Hrest as [Hrd0 Hrest].
+  destruct Hrest as [Hmem Hrest]. destruct Hrest as [Hsub Hrest].
+  destruct Hrest as [Hact Hrest]. destruct Hrest as [Haq Hrest].
+  destruct Hrest as [Hsq Hrest]. destruct Hrest as [Halive Hrest].
+  destruct Hrest as [Hblocks Hrest]. destruct Hrest as [Hliveblock Hpin].
+  assert (Hdrive_cases : (Ctrl.cu_drive s = s) \/
+    (Ctrl.cu_load (Ctrl.cu_drive s) = Loader.step (Ctrl.cu_load s) /\
+     Ctrl.cu_rhs (Ctrl.cu_drive s) = Rhs.step (Ctrl.cu_rhs s) (Ctrl.rhs_input s) /\
+     Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s /\
+     Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
+     Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s)).
+  { unfold Ctrl.cu_drive. rewrite Hctl.
+    destruct (Ctrl.cu_proto s) as [| gst| ast| frst| sst]; cbn.
+    - right. repeat split; reflexivity.
+    - left. reflexivity.
+    - left. reflexivity.
+    - left. reflexivity.
+    - left. reflexivity. }
+  destruct Hdrive_cases as [Hd | [HloadD [HrhsD [HallocD [HstorD HprocD]]]]].
+  - rewrite Hd. unfold rep_inv_phase, Core.rep_inv_phase.
+    rewrite Hctl. cbn. split; [exact Hwf|].
+    exists p, rd0, k.
+    split; [exact Hload|]. split; [exact Hrd0|]. split; [exact Hmem|].
+    split; [exact Hsub|]. split; [exact Hact|]. split; [exact Haq|].
+    split; [exact Hsq|]. split; [exact Halive|]. split; [exact Hblocks|].
+    split; [exact Hliveblock|]. exact Hpin.
+  - assert (HloadS : Ctrl.cu_load (Ctrl.cu_drive s) = iter Loader.step (S k) (Loader.init p rd0)).
+    { rewrite HloadD, Hload. symmetry. apply iter_comm. }
+    assert (HprocWr : Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s))
+                      = Processor.wr_state (Ctrl.cu_proc s)) by (rewrite HprocD; reflexivity).
+    assert (Hout : Loader.out (Ctrl.cu_load (Ctrl.cu_drive s)) = None \/
+                   exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+                     Loader.out (Ctrl.cu_load (Ctrl.cu_drive s)) = Some (PPair ctx.A ctx.P pa1 pa2) /\
+                     forall info, Rhs.out (Ctrl.cu_rhs (Ctrl.cu_drive s)) = Some info ->
+                                  Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info).
+    { destruct (Loader.out (Ctrl.cu_load s)) as [res|] eqn:Hout_s.
+      - destruct Hpin as [Hnone | [pa1 [pa2 [Hpp Hpin2]]]].
+        + discriminate Hnone.
+        + injection Hpp as Hres. subst res.
+          right. exists pa1, pa2. split.
+          * rewrite HloadD. rewrite (Loader.out_stable _ ltac:(rewrite Hout_s; discriminate)). exact Hout_s.
+          * intros info Hrhs. rewrite HrhsD in Hrhs.
+            unfold Ctrl.rhs_input in *. rewrite Hout_s in HrhsD.
+            cbn [Ctrl.rhs_input] in HrhsD. rewrite Hout_s in Hrhs.
+            cbn in Hrhs.
+            exact (Rhs.out_step_pinned _ _ info Hrhs).
+      - destruct (Loader.out (Loader.step (Ctrl.cu_load s))) as [res|] eqn:Hstep_out.
+        + assert (Hpp : exists (pa1 pa2 : PreparedAgent ctx.A ctx.P), res = PPair ctx.A ctx.P pa1 pa2).
+          { rewrite Hload in Hstep_out.
+            rewrite <- (iter_comm _ Loader.step k (Loader.init p rd0)) in Hstep_out.
+            exact (Loader.init_out_ppair p rd0 (S k) res Hstep_out). }
+          destruct Hpp as [pa1 [pa2 Hres]].
+          right. exists pa1, pa2. split.
+          * rewrite HloadD. rewrite <- Hres. exact Hstep_out.
+          * intros info Hrhs. rewrite HrhsD in Hrhs.
+            unfold Ctrl.rhs_input in *. rewrite Hout_s in HrhsD. cbn in HrhsD.
+            rewrite Hout_s in Hrhs. cbn in Hrhs.
+            rewrite (Rhs.out_step_none _) in Hrhs. discriminate Hrhs.
+        + left. rewrite HloadD. exact Hstep_out. }
+    unfold rep_inv_phase, Core.rep_inv_phase. rewrite HctlD. cbn.
+    split; [exact Hwf|].
+    exists p, rd0, (S k).
+    split; [exact HloadS|].
+    split; [rewrite HprocWr; exact Hrd0|].
+    split; [rewrite HprocWr; exact Hmem|].
+    split. { unfold Core.stored_sub_excl, Core.stored_sub in Hsub |- *. rewrite HstorD. exact Hsub. }
+    split; [exact Hact|].
+    split; [rewrite HallocD; exact Haq|].
+    split; [rewrite HstorD; exact Hsq|].
+    split; [rewrite HallocD; exact Halive|].
+    split; [exact Hblocks|].
+    split; [rewrite HallocD; exact Hliveblock|].
+    exact Hout.
+Qed.
+
+Lemma reduce_stay (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N -> Ctrl.cu_ctl s = CtlReduce ->
+  rep_inv_phase (Ctrl.cu_drive s) N.
+Proof.
+  intros Hinv Hctl.
+  assert (HctlD : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlReduce)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
+  rewrite Hctl in Hinv. cbn in Hinv.
+  destruct Hinv as [Hwf Hrest].
+  destruct Hrest as [pa1 Hrest]. destruct Hrest as [pa2 Hrest].
+  destruct Hrest as [bases Hrest]. destruct Hrest as [k Hrest].
+  destruct Hrest as [p Hrest].
+  destruct Hrest as [Hred Hrest]. destruct Hrest as [Haq Hrest].
+  destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hsq Hrest].
+  destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
+  destruct Hrest as [HoutL Hrest]. destruct Hrest as [Hfp Hrest].
+  destruct Hrest as [Hblocks [Hliveblock Hgfinal]].
+  unfold Core.pending_splice_static_wr in Hred. destruct Hred as [Hrediter Hpend].
+  assert (Hdrive_cases : (Ctrl.cu_drive s = s) \/
+    (Ctrl.cu_red (Ctrl.cu_drive s) = Reducer.step (Ctrl.cu_red s) /\
+     Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s /\
+     Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
+     Ctrl.cu_load (Ctrl.cu_drive s) = Ctrl.cu_load s /\
+     Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s)).
+  { unfold Ctrl.cu_drive. rewrite Hctl.
+    destruct (Ctrl.cu_proto s) as [| gst| ast| frst| sst]; cbn.
+    - right. repeat split; reflexivity.
+    - left. reflexivity.
+    - left. reflexivity.
+    - left. reflexivity.
+    - left. reflexivity. }
+  destruct Hdrive_cases as [Hd | [HredD [HallocD [HstorD [HloadD HprocD]]]]].
+  - rewrite Hd. unfold rep_inv_phase, Core.rep_inv_phase.
+    rewrite Hctl. cbn. split; [exact Hwf|].
+    exists pa1, pa2, bases, k, p.
+    split. { unfold Core.pending_splice_static_wr. split; assumption. }
+    split; [exact Haq|]. split; [exact Hsub|]. split; [exact Hsq|].
+    split; [exact Hmem|]. split; [exact Halive|].
+    split; [exact HoutL|]. split; [exact Hfp|].
+    split; [exact Hblocks|]. split; [exact Hliveblock|].
+    exact Hgfinal.
+  - assert (HredS : Ctrl.cu_red (Ctrl.cu_drive s) = iter Reducer.step (S k) (Reducer.init pa1 pa2 bases)).
+    { rewrite HredD, Hrediter. symmetry. apply iter_comm. }
+    unfold rep_inv_phase, Core.rep_inv_phase. rewrite HctlD. cbn.
+    split; [exact Hwf|].
+    exists pa1, pa2, bases, (S k), p.
+    split. { unfold Core.pending_splice_static_wr. split; [exact HredS | exact Hpend]. }
+    split; [rewrite HallocD; exact Haq|].
+    split. { unfold Core.stored_sub_excl, Core.stored_sub in Hsub |- *. rewrite HstorD. exact Hsub. }
+    split; [rewrite HstorD; exact Hsq|].
+    split; [rewrite HprocD; exact Hmem|].
+    split; [rewrite HallocD; exact Halive|].
+    split; [rewrite HloadD; exact HoutL|].
+    split; [rewrite HloadD; exact Hfp|].
+    split; [exact Hblocks|].
+    split; [rewrite HallocD; exact Hliveblock|].
+    intros r Hr. rewrite HallocD. apply (Hgfinal r Hr).
+Qed.
+
+Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
       (n : nat) :
     (exists tg, frst0 = (CheckReady, FreePending tg, alloc0)) ->
     Core.alloc_quiescent alloc0 ->
@@ -1543,7 +1700,72 @@ Module MakeInfraBridge
     apply Loader.init_out_none.
   Qed.
 
-  (** [mem_wr_decode_label]: a writer-memory decode of an agent of [N]
+  Lemma get_entry_drive (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N ->
+  Ctrl.cu_ctl s = CtlGet ->
+  Ctrl.ctl_get_done (Ctrl.cu_drive s) = true ->
+  rep_inv_phase (step s) N.
+Proof.
+  intros Hinv Hctl HdoneD.
+  pose proof (get_stay s N Hinv Hctl) as HinvD.
+  destruct (Ctrl.ctl_get_done_loaded (Ctrl.cu_drive s) HdoneD) as [phase [stor' [rd [p Hproto']]]].
+  unfold rep_inv_phase, Core.rep_inv_phase in HinvD.
+  rewrite (cu_ctl_drive s) in HinvD. cbn in HinvD.
+  destruct HinvD as [Hwf Hrest]. rewrite Hctl in Hrest. cbn in Hrest.
+  destruct Hrest as [gst0 Hrest]. destruct Hrest as [stor0 Hrest]. destruct Hrest as [rd0 Hrest].
+  destruct Hrest as [n Hrest]. destruct Hrest as [Hproto Hrest]. destruct Hrest as [Hstor Hrest].
+  destruct Hrest as [Hgst0 Hrest]. destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hq Hrest].
+  destruct Hrest as [Haq Hrest]. destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
+  destruct Hrest as [Hblocks Hliveblock].
+  assert (Hrd_eq : rd = rd0).
+  { assert (Heq : fst (Core.get_traj gst0 stor0 n) = (phase, Loaded p, stor', rd)).
+    { rewrite Hproto in Hproto'. injection Hproto' as Heq. exact Heq. }
+    pose proof (get_traj_rd gst0 stor0 n) as Hrdtr.
+    rewrite Heq in Hrdtr. rewrite Hgst0 in Hrdtr. cbn in Hrdtr. exact Hrdtr. }
+  rewrite Hrd_eq in Hproto'.
+  assert (Htraj : Core.get_traj gst0 stor0 n = ((phase, Loaded p, stor', rd0), Ctrl.cu_stor (Ctrl.cu_drive s))).
+  { destruct (Core.get_traj gst0 stor0 n) as [gst' live'] eqn:E.
+    cbn in Hproto, Hstor.
+    rewrite Hproto in Hproto'. injection Hproto' as Hg'.
+    rewrite Hg'. rewrite <- Hstor. reflexivity. }
+  rewrite Hgst0 in Htraj.
+  pose proof (get_traj_loaded_excl stor0 rd0 n _ _ Htraj p eq_refl) as [Hp [Hswap [Hqg Hqs]]].
+  assert (HExcl : ~ In (Core.canon_pair p) (map Core.canon_pair (Stor.stored (Ctrl.cu_stor (Ctrl.cu_drive s))))).
+  { apply (canon_excl p (Stor.stored (Ctrl.cu_stor (Ctrl.cu_drive s))) Hp Hswap). }
+  assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlGet)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  pose proof (step_get_eval s Hctl_drive) as Hstep.
+  rewrite Hstep, HdoneD.
+  unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
+  split; [exact Hwf|].
+  exists p,
+    (Bridge.rd_of_wr (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s)))), 0.
+  split.
+  { cbn. exact (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase stor' p rd0 Hproto'). }
+  split.
+  { cbn. reflexivity. }
+  split.
+  { cbn. exact Hmem. }
+  split.
+  { unfold Core.stored_sub_excl, Core.stored_sub.
+    split.
+    - cbn [Ctrl.cu_stor].
+      exact (get_traj_stored_sub stor0 rd0 n N Hsub (phase, Loaded p, stor', rd0) (Ctrl.cu_stor (Ctrl.cu_drive s)) Htraj).
+    - exact HExcl. }
+  split.
+  { exact (get_traj_loaded_active stor0 rd0 n N Hsub _ _ Htraj p eq_refl). }
+  split; [exact Haq|].
+  split.
+  { unfold Core.stor_quiescent. split; assumption. }
+  split. { exact Halive. }
+  split. { exact Hblocks. }
+  split. { exact Hliveblock. }
+  left. cbn [Ctrl.cu_load].
+  rewrite (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase stor' p rd0 Hproto').
+  apply Loader.init_out_none.
+Qed.
+
+(** [mem_wr_decode_label]: a writer-memory decode of an agent of [N]
       has the net's label. *)
   Lemma mem_wr_decode_label (s : t) (N : Net ctx.A) (a : nat) (la : ctx.A) :
     Core.mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N ->
@@ -2063,7 +2285,211 @@ Module MakeInfraBridge
           rewrite alloc_step_idle_preserves_is_free. exact Hlive_n.
   Qed.
 
-  Lemma firstn_S_of_skipn (i : nat) (sizes : list nat) (a : nat) (rest : list nat) :
+  Lemma alloc_stay (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N -> Ctrl.cu_ctl s = CtlAlloc ->
+  rep_inv_phase (Ctrl.cu_drive s) N.
+Proof.
+  intros Hinv Hctl.
+  assert (HctlD : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlAlloc)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
+  rewrite Hctl in Hinv. cbn in Hinv.
+  destruct Hinv as [Hwf Hrest].
+  destruct Hrest as [ast0 Hrest]. destruct Hrest as [alloc0 Hrest].
+  destruct Hrest as [sizes Hrest]. destruct Hrest as [n Hrest].
+  destruct Hrest as [Hproto Hrest]. destruct Hrest as [Halloc Hrest].
+  destruct Hrest as [Hast0 Hrest]. destruct Hrest as [Hq0 Hrest].
+  destruct Hrest as [Hlive0 Hrest].
+  destruct Hrest as [info Hrest]. destruct Hrest as [Hrhs Hrest].
+  destruct Hrest as [Hsizes Hrest].
+  destruct Hrest as [pa1 Hrest]. destruct Hrest as [pa2 Hrest].
+  destruct Hrest as [Hout Hrest]. destruct Hrest as [Hrhsp Hrest].
+  destruct Hrest as [bases Hrest]. destruct Hrest as [p Hrest].
+  destruct Hrest as [Hpend Hrest]. destruct Hrest as [Hsub Hrest].
+  destruct Hrest as [Hsq Hrest]. destruct Hrest as [Hmem Hrest].
+  destruct Hrest as [Halive Hrest]. destruct Hrest as [Hblocks Hrest].
+  destruct Hrest as [Hliveblock Hgfinal].
+  assert (Hdrive : Ctrl.cu_proto (Ctrl.cu_drive s) = Ctrl.PLAlloc (fst (Core.alloc_traj ast0 alloc0 (S n))) /\
+                   Ctrl.cu_alloc (Ctrl.cu_drive s) = snd (Core.alloc_traj ast0 alloc0 (S n)) /\
+                   Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
+                   Ctrl.cu_load (Ctrl.cu_drive s) = Ctrl.cu_load s /\
+                   Ctrl.cu_rhs (Ctrl.cu_drive s) = Ctrl.cu_rhs s /\
+                   Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s).
+  { destruct (Core.alloc_traj ast0 alloc0 n) as [ast live] eqn:E.
+    cbn in Hproto, Halloc.
+    unfold Ctrl.cu_drive. rewrite Hctl, Hproto, Halloc.
+    change (Core.alloc_traj ast0 alloc0 (S n)) with (IA.alloc_traj ast0 alloc0 (S n)).
+    rewrite IA.alloc_traj_S.
+    change (IA.alloc_traj ast0 alloc0 n) with (Core.alloc_traj ast0 alloc0 n).
+    rewrite E.
+    destruct (Ctrl.PA.pstep ast live) as [ast' resp_in]; cbn; repeat split; reflexivity. }
+  assert (HliveS : forall (x : nat) (la : ctx.A), In (x, la) (nt_agents N) ->
+                   Alloc.is_free (Ctrl.cu_alloc (Ctrl.cu_drive s)) x = false).
+  { intros x la Hin. rewrite (proj1 (proj2 Hdrive)).
+    assert (Hlive_n : Alloc.is_free (snd (Core.alloc_traj ast0 alloc0 n)) x = false).
+    { rewrite <- Halloc. apply (Halive x la Hin). }
+    change (snd (Core.alloc_traj ast0 alloc0 (S n))) with (snd (IA.alloc_traj ast0 alloc0 (S n))).
+    change (snd (Core.alloc_traj ast0 alloc0 n)) with (snd (IA.alloc_traj ast0 alloc0 n)) in Hlive_n.
+    exact (alloc_traj_is_free_false_stable ast0 alloc0 n (S n) x ltac:(lia) Hlive_n). }
+  assert (HliveblockS : forall (x : nat) (lx : ctx.A), In (x, lx) (nt_agents N) ->
+                   forall i, i < Core.agent_block_size lx ->
+                   Alloc.is_free (Ctrl.cu_alloc (Ctrl.cu_drive s)) (x + i) = false).
+  { intros x lx Hin i Hi. rewrite (proj1 (proj2 Hdrive)).
+    assert (Hlive_n : Alloc.is_free (snd (Core.alloc_traj ast0 alloc0 n)) (x + i) = false).
+    { rewrite <- Halloc. apply (Hliveblock x lx Hin i Hi). }
+    change (snd (Core.alloc_traj ast0 alloc0 (S n))) with (snd (IA.alloc_traj ast0 alloc0 (S n))).
+    change (snd (Core.alloc_traj ast0 alloc0 n)) with (snd (IA.alloc_traj ast0 alloc0 n)) in Hlive_n.
+    exact (alloc_traj_is_free_false_stable ast0 alloc0 n (S n) (x + i) ltac:(lia) Hlive_n). }
+  unfold rep_inv_phase, Core.rep_inv_phase. rewrite HctlD. cbn.
+  split; [exact Hwf|].
+  exists ast0, alloc0, sizes, (S n).
+  split; [exact (proj1 Hdrive)|]. split; [exact (proj1 (proj2 Hdrive))|].
+  split; [exact Hast0|]. split; [exact Hq0|]. split; [exact Hlive0|].
+  exists info.
+  split; [rewrite (proj1 (proj2 (proj2 (proj2 (proj2 Hdrive))))); exact Hrhs |].
+  split; [exact Hsizes|].
+  exists pa1, pa2.
+  split; [rewrite (proj1 (proj2 (proj2 (proj2 Hdrive)))); exact Hout |].
+  split; [exact Hrhsp|].
+  exists nil, p.
+  split; [exact Hpend|].
+  split. { unfold Core.stored_sub_excl, Core.stored_sub in Hsub |- *. rewrite (proj1 (proj2 (proj2 Hdrive))). exact Hsub. }
+  split; [rewrite (proj1 (proj2 (proj2 Hdrive))); exact Hsq|].
+  split; [rewrite (proj2 (proj2 (proj2 (proj2 (proj2 Hdrive))))); exact Hmem|].
+  split; [exact HliveS|].
+  split; [exact Hblocks|].
+  split; [exact HliveblockS|].
+  split; [rewrite (proj1 (proj2 (proj2 (proj2 Hdrive)))); exact (proj1 Hgfinal)|].
+  intros r Hr. unfold Core.grant_facts_final.
+  repeat split.
+  - intros i x la b H1 H2. destruct i; simpl in H2; discriminate H2.
+  - intros i x la b H1 H2. destruct i; simpl in H2; discriminate H2.
+  - intros i x la b H1 H2. destruct i; simpl in H2; discriminate H2.
+  - intros i1 i2 x1 x2 la1 la2 b1 b2 H1 H2 H3 H4 Hne. destruct i1; simpl in H2; discriminate H2.
+Qed.
+
+Lemma apply_stay (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N -> Ctrl.cu_ctl s = CtlApply ->
+  rep_inv_phase (Ctrl.cu_drive s) N.
+Proof.
+  intros Hinv Hctl.
+  assert (HctlD : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlApply)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  destruct (Ctrl.cu_proto s) eqn:Hproto.
+  - (* PLNone: the drive steps the processor once. *)
+    unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
+    rewrite Hctl in Hinv. cbn in Hinv.
+    destruct Hinv as [Hwf [d [wr0 [st0 [k [Hproc [Hmem [Halive [Hblocks [Hliveblock [Hsub [Hsq [Haq Hwit]]]]]]]]]]]]].
+    assert (HprocD : Ctrl.cu_proc (Ctrl.cu_drive s)
+                       = iter Processor.step (S k) (Processor.init d wr0 st0)).
+    { unfold Ctrl.cu_drive. rewrite Hctl, Hproto. cbn [Ctrl.cu_proc].
+      rewrite Hproc. symmetry. apply iter_comm. }
+    assert (Hcarry : Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s /\
+                     Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
+                     Ctrl.cu_load (Ctrl.cu_drive s) = Ctrl.cu_load s /\
+                     Ctrl.cu_red (Ctrl.cu_drive s) = Ctrl.cu_red s /\
+                     Ctrl.cu_rhs (Ctrl.cu_drive s) = Ctrl.cu_rhs s).
+    { unfold Ctrl.cu_drive. rewrite Hctl, Hproto. cbn. repeat split; reflexivity. }
+    destruct Hcarry as [Hda [Hdst [Hdl [Hdr Hdrh]]]].
+    unfold rep_inv_phase, Core.rep_inv_phase. rewrite HctlD. cbn.
+    split; [exact Hwf|].
+    exists d, wr0, st0, (S k).
+    split; [exact HprocD|].
+    split.
+    { rewrite HprocD. rewrite Hproc in Hmem.
+      unfold Core.mem_represents_wr0 in *. intros a la Hin.
+      destruct (Hmem a la Hin) as [pa [Hdec Hlab]].
+      destruct (in_dec Nat.eq_dec a (map fst (Processor.encode d))) as [Hin_enc|Hnin].
+      - rewrite Processor.encode_correct, map_app in Hin_enc.
+        apply in_app_or in Hin_enc.
+        destruct Hin_enc as [Hnode|Hrew].
+        + exfalso.
+          apply in_map_iff in Hnode. destruct Hnode as [[x w] [Hx Ha]].
+          cbn in Hx. subst a.
+          pose proof (Processor.nodes_written (ad_nodes d) x w Ha) as [id [pa0 [Hid Haid]]].
+          subst x.
+          assert (Hhas : has_agent ctx.A N id).
+          { apply (proj2 (has_agent_In ctx.A N id)).
+            exact (in_map fst _ _ Hin). }
+          destruct Hwit as [Hwit | [Hres Hd]].
+          * destruct Hwit as [rr Hwit]. destruct Hwit as [a1 Hwit]. destruct Hwit as [a2 Hwit].
+            destruct Hwit as [r Hwit]. destruct Hwit as [bases Hwit].
+            destruct Hwit as [pa1 Hwit]. destruct Hwit as [pa2 Hwit].
+            destruct Hwit as [alpha Hwit]. destruct Hwit as [beta Hwit].
+            destruct Hwit as [Hres Hwit]. destruct Hwit as [Hd Hwit].
+            destruct Hwit as [Hred Hwit]. destruct Hwit as [Hsys Hwit].
+            destruct Hwit as [Hla1 Hwit]. destruct Hwit as [Hla2 Hwit].
+            destruct Hwit as [Hpl1 Hwit]. destruct Hwit as [Hpl2 Hwit].
+            destruct Hwit as [Hact Hwit]. destruct Hwit as [Hstor Hwit].
+            destruct Hwit as [Hout Hwit]. destruct Hwit as [Hgrant Hfp].
+            assert (Hid_node : In (id, pa0) (rr_nodes rr)).
+            { rewrite Hd in Hid. unfold Ctrl.result_to_apply_desc in Hid. cbn in Hid. exact Hid. }
+            pose proof (Reducer.result_nodes pa1 pa2 bases rr r Hsys Hred) as [_ [_ [_ Hbase]]].
+            assert (Hid_base : In id bases) by (exact (Hbase (id, pa0) Hid_node)).
+            destruct (In_nth_error bases id Hid_base) as [i Hb_i].
+            pose proof (Reducer.result_nodes_bases pa1 pa2 bases rr r Hsys Hred) as Hlen_bases.
+            assert (Hi_lt : (i < length (nt_agents (ru_rhs r)))%nat).
+            { rewrite <- Hlen_bases. apply (nth_error_lt _ _ _ _ Hb_i). }
+            destruct (nth_error_some_of_lt _ _ _ Hi_lt) as [[x lx] Hnth].
+            exact ((proj1 Hgrant i x lx id Hnth Hb_i) Hhas).
+          * rewrite Hd in Hid. cbn in Hid. destruct Hid.
+        + apply in_map_iff in Hrew. destruct Hrew as [[x w] [Hx Hrew]].
+          cbn in Hx. subst a.
+          apply (Processor.rewire_applied (ad_rewire d)) in Hrew.
+          destruct Hrew as [old [new [Hrew_in Ha]]]. subst x.
+          cbn [iter]. rewrite (iter_comm _ Processor.step k (Processor.init d wr0 st0)).
+          rewrite Bridge.decode_transport in Hdec.
+          destruct (Processor.step_decode_rewire_label d wr0 st0 k old new Hrew_in pa Hdec)
+            as [pa' [Hdec' Hlab']].
+          exists pa'. split; [rewrite Bridge.decode_transport; exact Hdec' |].
+          rewrite Hlab'. exact Hlab.
+      - cbn [iter]. rewrite (iter_comm _ Processor.step k (Processor.init d wr0 st0)).
+        rewrite (Processor.step_wr_state_local d wr0 st0 k a Hnin).
+        exists pa. split; assumption. }
+    split; [rewrite Hda; exact Halive|].
+    split; [exact Hblocks|].
+    split; [rewrite Hda; exact Hliveblock|].
+    split.
+    { unfold Core.stored_sub. cbn [Ctrl.cu_stor]. rewrite Hdst. exact Hsub. }
+    split; [rewrite Hdst; exact Hsq|].
+    split; [rewrite Hda; exact Haq|].
+    destruct Hwit as [Hwit | [Hres Hd]].
+    + destruct Hwit as [rr Hwit]. destruct Hwit as [a1 Hwit]. destruct Hwit as [a2 Hwit].
+      destruct Hwit as [r Hwit]. destruct Hwit as [bases Hwit].
+      destruct Hwit as [pa1 Hwit]. destruct Hwit as [pa2 Hwit].
+      destruct Hwit as [alpha Hwit]. destruct Hwit as [beta Hwit].
+      destruct Hwit as [Hres Hwit]. destruct Hwit as [Hd Hwit].
+      destruct Hwit as [Hred Hwit]. destruct Hwit as [Hsys Hwit].
+      destruct Hwit as [Hla1 Hwit]. destruct Hwit as [Hla2 Hwit].
+      destruct Hwit as [Hpl1 Hwit]. destruct Hwit as [Hpl2 Hwit].
+      destruct Hwit as [Hact Hwit]. destruct Hwit as [Hstor Hwit].
+      destruct Hwit as [Hout Hwit]. destruct Hwit as [Hgrant Hfp].
+      left. exists rr, a1, a2, r, bases, pa1, pa2, alpha, beta.
+      split; [rewrite Hdr; exact Hres|]. split; [exact Hd|].
+      split; [exact Hred|]. split; [exact Hsys|].
+      split; [exact Hla1|]. split; [exact Hla2|].
+      split; [exact Hpl1|]. split; [exact Hpl2|].
+      split; [exact Hact|].
+      split; [rewrite Hdst; exact Hstor|].
+      split; [rewrite Hdl; exact Hout|].
+      split; [rewrite Hda; exact Hgrant|].
+      rewrite Hdl. exact Hfp.
+    + right. split; [rewrite Hdr; exact Hres|]. exact Hd.
+  - assert (Hdrive : Ctrl.cu_drive s = s)
+      by (unfold Ctrl.cu_drive; rewrite Hctl, Hproto; reflexivity).
+    rewrite Hdrive. exact Hinv.
+  - assert (Hdrive : Ctrl.cu_drive s = s)
+      by (unfold Ctrl.cu_drive; rewrite Hctl, Hproto; reflexivity).
+    rewrite Hdrive. exact Hinv.
+  - assert (Hdrive : Ctrl.cu_drive s = s)
+      by (unfold Ctrl.cu_drive; rewrite Hctl, Hproto; reflexivity).
+    rewrite Hdrive. exact Hinv.
+  - assert (Hdrive : Ctrl.cu_drive s = s)
+      by (unfold Ctrl.cu_drive; rewrite Hctl, Hproto; reflexivity).
+    rewrite Hdrive. exact Hinv.
+Qed.
+
+Lemma firstn_S_of_skipn (i : nat) (sizes : list nat) (a : nat) (rest : list nat) :
     skipn i sizes = a :: rest -> firstn (S i) sizes = app (firstn i sizes) (a :: nil).
   Proof.
     revert sizes a rest. induction i as [| i IH]; intros sizes a rest Hsk.
@@ -3458,7 +3884,103 @@ Qed.
 
   (** [wr_decode_to_mem]: a [Wr.decode] hit is a [mem_represents_wr0] hit
       (via [Bridge.decode_transport]). *)
-  Lemma wr_decode_to_mem (w : Wr.t) (a : nat) (pa : PreparedAgent ctx.A ctx.P) :
+  Lemma reduce_entry_drive (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N ->
+  Ctrl.cu_ctl s = CtlReduce ->
+  Ctrl.ctl_reduce_done (Ctrl.cu_drive s) = true ->
+  exists N', rep_inv_phase (step s) N'.
+Proof.
+  intros Hinv Hctl HdoneD.
+  pose proof (reduce_stay s N Hinv Hctl) as HinvD.
+  unfold rep_inv_phase, Core.rep_inv_phase in HinvD.
+  rewrite (cu_ctl_drive s) in HinvD.
+  cbn in HinvD.
+  destruct HinvD as [Hwf Hrest].
+  rewrite Hctl in Hrest.
+  cbn in Hrest.
+  destruct Hrest as [pa1 Hrest]. destruct Hrest as [pa2 Hrest].
+  destruct Hrest as [bases Hrest]. destruct Hrest as [k Hrest].
+  destruct Hrest as [p Hrest].
+  destruct Hrest as [Hred Hrest]. destruct Hrest as [Haq Hrest].
+  destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hsq Hrest].
+  destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
+  destruct Hrest as [HoutL Hrest]. destruct Hrest as [Hfp Hrest].
+  destruct Hrest as [Hblocks [Hliveblock Hgfinal]].
+  unfold Core.pending_splice_static_wr in Hred. destruct Hred as [Hrediter Hpend].
+  unfold Core.pending_splice_wr in Hpend.
+  destruct Hpend as [a1 [a2 [alpha [beta [Hp [Hla1 [Hla2 [Hpin1 [Hpin2 Hap]]]]]]]]].
+  assert (Hresd : Reducer.result (Ctrl.cu_red (Ctrl.cu_drive s)) = Reducer.reduce pa1 pa2 bases).
+  { unfold Ctrl.ctl_reduce_done in HdoneD. rewrite Hrediter in HdoneD.
+    rewrite Hrediter. exact (Reducer.corr_reduce_done pa1 pa2 bases k HdoneD). }
+  assert (Hcase : (exists res r, Reducer.reduce pa1 pa2 bases = Some res /\
+                      sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r) \/
+                    Reducer.reduce pa1 pa2 bases = None).
+  { destruct (Reducer.reduce pa1 pa2 bases) as [res|] eqn:Hr.
+    - left. exists res. destruct (Reducer.reduce_rule pa1 pa2 bases res Hr) as [r Hr2].
+      exists r. split; [reflexivity | exact Hr2].
+    - right. reflexivity. }
+  assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlReduce)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  pose proof (step_reduce_eval s Hdc) as Hstep.
+  rewrite Hstep, HdoneD.
+  exists N.
+  unfold rep_inv_phase, Core.rep_inv_phase. cbn.
+  split; [exact Hwf|].
+  destruct Hcase as [[res [r [HredSome Hr2]]] | HredNone].
+  - exists (Ctrl.result_to_apply_desc res),
+           (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s))),
+           (Ctrl.cu_stor (Ctrl.cu_drive s)), 0.
+    split.
+    { cbn [Ctrl.cu_proc iter]. rewrite (Ctrl.seed_proc_result (Ctrl.cu_drive s) res).
+      - reflexivity.
+      - rewrite Hresd. exact HredSome. }
+    split.
+    { cbn [Ctrl.cu_proc]. rewrite (Ctrl.seed_proc_result (Ctrl.cu_drive s) res).
+      - rewrite (Processor.init_wr_state (Ctrl.result_to_apply_desc res)
+                  (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s)))
+                  (Ctrl.cu_stor (Ctrl.cu_drive s))). exact Hmem.
+      - rewrite Hresd. exact HredSome. }
+    split. { exact Halive. }
+    split. { exact Hblocks. }
+    split. { exact Hliveblock. }
+    destruct Hsub as [Hsub Hexcl].
+    split. { exact Hsub. }
+    split. { exact Hsq. }
+    split. { exact Haq. }
+    left.
+    exists res, a1, a2, r, bases, pa1, pa2, alpha, beta.
+    split; [rewrite Hresd; exact HredSome|].
+    split; [reflexivity|]. split; [exact HredSome|].
+    split; [exact Hr2|]. split; [exact Hla1|]. split; [exact Hla2|].
+    split; [exact Hpin1|]. split; [exact Hpin2|].
+    split; [exact Hap|].
+    split. { rewrite Hp in Hexcl. exact Hexcl. }
+    split. { exact HoutL. }
+    split. { apply (Hgfinal r Hr2). }
+    rewrite Hfp, Hp. reflexivity.
+  - exists (mkApplyDesc nil nil),
+           (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s))),
+           (Ctrl.cu_stor (Ctrl.cu_drive s)), 0.
+    split.
+    { cbn [Ctrl.cu_proc iter]. rewrite (Ctrl.seed_proc_none (Ctrl.cu_drive s)).
+      - reflexivity.
+      - rewrite Hresd. exact HredNone. }
+    split.
+    { cbn [Ctrl.cu_proc]. rewrite (Ctrl.seed_proc_none (Ctrl.cu_drive s)).
+      - rewrite (Processor.init_wr_state (mkApplyDesc nil nil)
+                  (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s)))
+                  (Ctrl.cu_stor (Ctrl.cu_drive s))). exact Hmem.
+      - rewrite Hresd. exact HredNone. }
+    split. { exact Halive. }
+    split. { exact Hblocks. }
+    split. { exact Hliveblock. }
+    split. { destruct Hsub as [Hsub _]. exact Hsub. }
+    split. { exact Hsq. }
+    split. { exact Haq. }
+    right. split; [rewrite Hresd; exact HredNone | reflexivity].
+Qed.
+
+Lemma wr_decode_to_mem (w : Wr.t) (a : nat) (pa : PreparedAgent ctx.A ctx.P) :
     Wr.decode (Wr.mem w a) = Some pa ->
     Rd.decode (Bridge.transport_wr (Wr.mem w a)) = Some pa.
   Proof. intro H. rewrite Bridge.decode_transport. exact H. Qed.
@@ -4169,7 +4691,288 @@ Qed.
       cbn [Ctrl.cu_red]. rewrite Hd_red. exact Hnone.
   Qed.
 
-  Lemma free_traj_S_alloc_live_block (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
+  Lemma apply_entry_drive (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N ->
+  Ctrl.cu_ctl s = CtlApply ->
+  Ctrl.ctl_apply_done (Ctrl.cu_drive s) = true ->
+  exists N', rep_inv_phase (step s) N'.
+Proof.
+  intros Hinv Hctl HdoneD.
+  pose proof (apply_stay s N Hinv Hctl) as HinvD.
+  unfold rep_inv_phase, Core.rep_inv_phase in HinvD.
+  rewrite (cu_ctl_drive s) in HinvD. cbn in HinvD.
+  destruct HinvD as [Hwf Hrest]. rewrite Hctl in Hrest. cbn in Hrest.
+  destruct Hrest as [d Hrest]. destruct Hrest as [wr0 Hrest]. destruct Hrest as [st0 Hrest]. destruct Hrest as [k Hrest].
+  destruct Hrest as [Hproc Hrest]. destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
+  destruct Hrest as [Hblocks Hrest]. destruct Hrest as [Hliveblock Hrest]. destruct Hrest as [Hsub Hrest].
+  destruct Hrest as [Hsq Hrest]. destruct Hrest as [Haq Hwit].
+  unfold Ctrl.ctl_apply_done in HdoneD. rewrite Hproc in HdoneD.
+  destruct (Processor.apply wr0 st0 d) as [[wr' st'] ares] eqn:Happly.
+  pose proof (Processor.corr_apply_done d wr0 st0 k HdoneD) as Hcorr.
+  rewrite Happly in Hcorr. destruct Hcorr as [Hwr' [_ _]].
+  assert (Hmem_wr' : Core.mem_represents_wr0 wr' N).
+  { rewrite <- Hwr', <- Hproc. exact Hmem. }
+  assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlApply)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  pose proof (step_apply_eval s Hdc) as Hstep.
+  rewrite Hstep.
+  unfold Ctrl.ctl_apply_done. rewrite Hproc, HdoneD.
+  destruct Hwit as [Hwit | Hwit].
+  - destruct Hwit as [rr Hwit]. destruct Hwit as [a1 Hwit]. destruct Hwit as [a2 Hwit].
+    destruct Hwit as [r Hwit]. destruct Hwit as [bases Hwit]. destruct Hwit as [pa1 Hwit].
+    destruct Hwit as [pa2 Hwit]. destruct Hwit as [alpha Hwit]. destruct Hwit as [beta Hwit].
+    destruct Hwit as [Hres Hwit]. destruct Hwit as [Hd Hwit]. destruct Hwit as [Hred Hwit].
+    destruct Hwit as [Hrule Hwit]. destruct Hwit as [Hla1 Hwit]. destruct Hwit as [Hla2 Hwit].
+    destruct Hwit as [Hpin1 Hwit]. destruct Hwit as [Hpin2 Hwit]. destruct Hwit as [Hap Hwit].
+    destruct Hwit as [Hexcl Hwit]. destruct Hwit as [HoutL Hwit]. destruct Hwit as [Hgfinal Hfp].
+    destruct Hgfinal as [Hg_dis [Hg_live [Hg_disj Hg_spacing]]].
+    assert (Hrule_ab : sys_rules reducer_cfg.S alpha beta = Some r)
+      by (rewrite <- Hpin1, <- Hpin2; exact Hrule).
+    pose proof (sys_valid_wf ctx.A reducer_cfg.S alpha beta r Hrule_ab) as Hrhs_wf.
+    pose proof (sys_valid_conn ctx.A reducer_cfg.S alpha beta r Hrule_ab) as Hconn.
+    pose proof (sys_valid_lhs ctx.A reducer_cfg.S alpha beta r Hrule_ab) as Hlhs.
+    assert (Hlen_bases : length bases = length (nt_agents (ru_rhs r))).
+    { exact (Reducer.result_nodes_bases pa1 pa2 bases rr r Hrule Hred). }
+    assert (Hndrhs : NoDup (map fst (nt_agents (ru_rhs r)))).
+    { exact (wf_ids Hrhs_wf). }
+    assert (Hnd_bases : NoDup bases).
+    { destruct (Reducer.result_nodes pa1 pa2 bases rr r Hrule Hred)
+        as [Hlen_nodes [_ [Hnd_nodes Hmem_nodes]]].
+      apply (NoDup_incl_NoDup (l := map fst (rr_nodes rr)) (l' := bases)).
+      - exact Hnd_nodes.
+      - rewrite map_length. rewrite Hlen_nodes. apply le_n.
+      - intros b Hb.
+        destruct (In_nth_error (map fst (rr_nodes rr)) b Hb) as [i Hi].
+        destruct (nth_error (rr_nodes rr) i) as [pr|] eqn:Hpr.
+        2: { rewrite nth_error_map, Hpr in Hi. discriminate Hi. }
+        rewrite nth_error_map, Hpr in Hi. injection Hi as Hi. subst b.
+        apply (Hmem_nodes pr). apply (nth_error_In _ _ Hpr). }
+    assert (HRHS_live : forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+                nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+                nth_error bases i = Some b ->
+                Alloc.is_free (Ctrl.cu_alloc (Ctrl.cu_drive s)) b = false).
+    { intros i x la b Hnth Hb.
+      pose proof (Hg_live i x la b Hnth Hb 0 ltac:(unfold Core.agent_block_size;
+        pose proof (agent_size.size_positive (agent_tag.tag la)); lia)) as Hlive0.
+      rewrite Nat.add_0_r in Hlive0. exact Hlive0. }
+    assert (HRHS_block_live : forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+                nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+                nth_error bases i = Some b ->
+                forall j, j < Core.agent_block_size la ->
+                Alloc.is_free (Ctrl.cu_alloc (Ctrl.cu_drive s)) (b + j) = false).
+    { intros i x la b Hnth Hb. exact (Hg_live i x la b Hnth Hb). }
+    assert (HRHS_block_disj : forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+                nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+                nth_error bases i = Some b ->
+                forall (a0 : nat) (lb : ctx.A), In (a0, lb) (nt_agents N) ->
+                  b + Core.agent_block_size la <= a0 \/ a0 + Core.agent_block_size lb <= b).
+    { intros i x la b Hnth Hb. exact (Hg_disj i x la b Hnth Hb). }
+    assert (Hspacing : forall (i1 i2 : nat) (x1 x2 : nat) (la1 la2 : ctx.A) (b1 b2 : nat),
+                nth_error (nt_agents (ru_rhs r)) i1 = Some (x1, la1) ->
+                nth_error bases i1 = Some b1 ->
+                nth_error (nt_agents (ru_rhs r)) i2 = Some (x2, la2) ->
+                nth_error bases i2 = Some b2 ->
+                b1 <> b2 ->
+                b1 + Core.agent_block_size la1 <= b2 \/ b2 + Core.agent_block_size la2 <= b1).
+    { intros i1 i2 x1 x2 la1 la2 b1 b2 Hnth1 Hb1 Hnth2 Hb2 Hne.
+      exact (Hg_spacing i1 i2 x1 x2 la1 la2 b1 b2 Hnth1 Hb1 Hnth2 Hb2 Hne). }
+    assert (Hdisj_b : forall b, In b bases -> ~ has_agent ctx.A N b).
+    { intros b Hb. destruct (In_nth_error bases b Hb) as [i Hb_i].
+      assert (Hi_lt : (i < length (nt_agents (ru_rhs r)))%nat).
+      { rewrite <- Hlen_bases. apply (nth_error_lt _ _ _ _ Hb_i). }
+      destruct (nth_error_some_of_lt _ _ _ Hi_lt) as [[x lx] Hnth].
+      exact (Hg_dis i x lx b Hnth Hb_i). }
+    assert (HRHS_dec : forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+                nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+                nth_error bases i = Some b ->
+                exists pa, Wr.decode (Wr.mem wr' b) = Some pa /\ pa_label pa = la).
+    { intros i x la b Hnth Hb.
+      destruct (Reducer.result_nodes_at pa1 pa2 bases rr r Hrule Hred i x la b Hnth Hb)
+        as [pa [Hin Hlab]].
+      exists pa. split; [| exact Hlab].
+      apply (Processor.apply_decode_nodes wr0 st0 d wr' st' ares Happly b pa).
+      rewrite Hd. exact Hin. }
+    assert (Htg : Ctrl.free_target (Ctrl.cu_drive s) = (a1, Core.agent_block_size alpha)).
+    { unfold Ctrl.free_target. rewrite Hres, HoutL, Hfp. cbn [fst snd].
+      unfold Core.agent_block_size. rewrite Hpin1. reflexivity. }
+    assert (Ha1_in : In (a1, alpha) (nt_agents N)).
+    { apply (agent_label_Some_In ctx.A N a1 alpha Hla1). }
+    assert (Htouch : forall p, In p (Stor.stored (Ctrl.cu_stor (Ctrl.cu_drive s))) ->
+                fst p <> a1 /\ fst p <> a2 /\ snd p <> a1 /\ snd p <> a2).
+    { intros p Hp.
+      assert (Hapfs : is_active_pair ctx.A (sys_arity reducer_cfg.S) N (fst p) (snd p)).
+      { assert (Hsub' : Core.stored_sub_stor (Ctrl.cu_stor (Ctrl.cu_drive s)) N) by exact Hsub.
+        pose proof (Hsub' p Hp) as Hin.
+        pose proof (active_pairs_list_sound ctx.A (sys_arity reducer_cfg.S) N
+                      (Core.canon_pair p) Hin) as [_ Hapcd].
+        unfold Core.canon_pair in Hapcd. cbn [fst snd] in Hapcd.
+        assert (Hle : (fst p <= snd p)%nat \/ (snd p < fst p)%nat) by lia.
+        destruct Hle as [Hle | Hgt].
+        - rewrite (Nat.min_l _ _ Hle), (Nat.max_r _ _ Hle) in Hapcd. exact Hapcd.
+        - rewrite (Nat.min_r _ _ (Nat.lt_le_incl _ _ Hgt)),
+                  (Nat.max_l _ _ (Nat.lt_le_incl _ _ Hgt)) in Hapcd.
+          unfold is_active_pair in Hapcd |- *.
+          destruct Hapcd as [Hne [Ha [Hb Hl]]].
+          split; [intro Heq; apply Hne; symmetry; exact Heq |].
+          split; [exact Hb |]. split; [exact Ha |].
+          apply (proj1 (has_link_sym ctx.A N (snd p, 0) (fst p, 0)) Hl). }
+      assert (Hdist : ~ ((fst p = a1 /\ snd p = a2) \/ (fst p = a2 /\ snd p = a1))).
+      { intro Hsame.
+        apply Hexcl.
+        apply in_map_iff. exists p. split.
+        - unfold Core.canon_pair. cbn [fst snd].
+          destruct Hsame as [[H1 H2] | [H1 H2]]; rewrite H1, H2; f_equal; lia.
+        - exact Hp. }
+      assert (Hswap : forall x y, is_active_pair ctx.A (sys_arity reducer_cfg.S) N x y ->
+                is_active_pair ctx.A (sys_arity reducer_cfg.S) N y x).
+      { intros x y Hxy. unfold is_active_pair in Hxy |- *.
+        destruct Hxy as [Hne [Hx [Hy Hl]]].
+        split; [intro Heq; apply Hne; symmetry; exact Heq |].
+        split; [exact Hy |]. split; [exact Hx |].
+        apply (proj1 (has_link_sym ctx.A N (x, 0) (y, 0)) Hl). }
+      assert (Hap_sym := Hswap a1 a2 Hap).
+      assert (Hapfs_sym := Hswap (fst p) (snd p) Hapfs).
+      repeat split.
+      - intro Heq. apply Hdist. left. split; [exact Heq |].
+        symmetry. apply (pair_disjoint ctx.A (sys_arity reducer_cfg.S) N Hwf a1 a2 (fst p) (snd p)
+                 Hap Hapfs (eq_sym Heq)).
+      - intro Heq. apply Hdist. right. split; [exact Heq |].
+        symmetry. apply (pair_disjoint ctx.A (sys_arity reducer_cfg.S) N Hwf a2 a1 (fst p) (snd p)
+                 Hap_sym Hapfs (eq_sym Heq)).
+      - intro Heq. apply Hdist. right. split; [| exact Heq].
+        symmetry. apply (pair_disjoint ctx.A (sys_arity reducer_cfg.S) N Hwf a1 a2 (snd p) (fst p)
+                 Hap Hapfs_sym (eq_sym Heq)).
+      - intro Heq. apply Hdist. left. split; [| exact Heq].
+        symmetry. apply (pair_disjoint ctx.A (sys_arity reducer_cfg.S) N Hwf a2 a1 (snd p) (fst p)
+                 Hap_sym Hapfs_sym (eq_sym Heq)). }
+    assert (Htg_cell : forall (u1 u2 : nat) (a : nat) (la : ctx.A) (i : nat),
+                (u1 = a1 /\ u2 = a2) \/ (u1 = a2 /\ u2 = a1) ->
+                In (a, la) (nt_agents (splice_at ctx.A (sys_arity reducer_cfg.S) N u1 u2 r bases)) ->
+                i < Core.agent_block_size la ->
+                ~ (fst (Ctrl.free_target (Ctrl.cu_drive s)) <= a + i /\
+                   a + i < fst (Ctrl.free_target (Ctrl.cu_drive s)) + snd (Ctrl.free_target (Ctrl.cu_drive s)))).
+    { intros u1 u2 a la i Hperm Hin Hi. rewrite splice_at_agents in Hin.
+      apply in_map_iff in Hin. destruct Hin as [[y ly] [Heq Hin0]].
+      injection Heq as Hmap Hla. subst ly.
+      apply in_app_or in Hin0. destruct Hin0 as [Hsurv | Hrhs].
+      - apply filter_In in Hsurv. destruct Hsurv as [Hsurv Hfilt].
+        cbn in Hfilt.
+        apply andb_true_iff in Hfilt. destruct Hfilt as [Hf1 Hf2].
+        apply negb_true_iff in Hf1, Hf2.
+        apply Nat.eqb_neq in Hf1, Hf2.
+        assert (Hyle : (y <= max_agent_id ctx.A N)%nat).
+        { apply (agent_id_le_max_agent_id ctx.A N y).
+          apply (proj2 (has_agent_In ctx.A N y)). apply (in_map fst _ _ Hsurv). }
+        rewrite (splice_map_le ctx.A N r bases y Hyle) in Hmap. subst a.
+        rewrite Htg. cbn [fst snd]. intros [Hlo Hhi].
+        assert (Hne : y <> a1).
+        { destruct Hperm as [[Hu1 Hu2] | [Hu1 Hu2]];
+            [rewrite Hu1 in Hf1; exact Hf1 | rewrite Hu2 in Hf2; exact Hf2]. }
+        destruct (Hblocks y a1 la alpha Hsurv Ha1_in Hne) as [Hle | Hle]; lia.
+      - apply in_map_iff in Hrhs. destruct Hrhs as [[x lx] [Hfresh Hx]].
+        injection Hfresh as Hy Hlx. subst y. subst lx.
+        destruct (rhs_fresh_base N r bases x la Hndrhs Hlen_bases Hx)
+          as [i0 [b [Hnth [Hb Hmapb]]]].
+        rewrite Hmapb in Hmap. subst a.
+        rewrite Htg. cbn [fst snd]. intros [Hlo Hhi].
+        destruct (Hg_disj i0 x la b Hnth Hb a1 alpha Ha1_in) as [Hle | Hle]; lia. }
+    destruct Hlhs as [Hlhs | Hlhs].
+    + exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a1 a2 r bases).
+      unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
+      split.
+      { apply (splice_at_wf ctx.A (sys_arity reducer_cfg.S) N a1 a2 r bases alpha beta
+                 Hla1 Hla2 Hlhs Hwf Hap Hrhs_wf Hconn Hnd_bases Hdisj_b Hlen_bases). }
+      exists (Ctrl.free_target (Ctrl.cu_drive s)),
+             (Ctrl.init_free_proto (Ctrl.cu_drive s)), (Ctrl.cu_alloc (Ctrl.cu_drive s)), 0.
+      split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+      split; [exact Haq|].
+      split.
+      { cbn [Ctrl.cu_proc]. rewrite Hwr'.
+        apply (mem_splice_at wr' N a1 a2 r bases Hmem_wr' Hndrhs Hlen_bases HRHS_dec). }
+      split; [apply (alloc_live_splice_at (Ctrl.cu_alloc (Ctrl.cu_drive s)) N a1 a2 r bases Halive Hndrhs Hlen_bases HRHS_live)|].
+      split.
+      { apply (blocks_disjoint_splice_at N a1 a2 r bases Hblocks Hndrhs Hlen_bases HRHS_block_disj Hspacing). }
+      split.
+      { apply (alloc_live_block_splice_at (Ctrl.cu_alloc (Ctrl.cu_drive s)) N a1 a2 r bases Hliveblock Hndrhs Hlen_bases HRHS_block_live). }
+      split.
+      { intros a la Hin. pose proof (Htg_cell a1 a2 a la 0
+            (or_introl (conj eq_refl eq_refl)) Hin
+            ltac:(unfold Core.agent_block_size;
+                  pose proof (agent_size.size_positive (agent_tag.tag la)); lia)) as Hc.
+        lia. }
+      split.
+      { unfold Core.stored_sub. cbn [Ctrl.cu_stor].
+        apply (stored_sub_splice_at (Ctrl.cu_stor (Ctrl.cu_drive s)) N a1 a2 r bases Hwf Hap Hsub Htouch). }
+      split; [exact Hsq|].
+      left. exists N, a1, a2, r, bases, alpha.
+      split; [reflexivity|]. split; [exact Hla1|]. split; [exact Hblocks|].
+      intros a la Hin i Hi.
+      exact (Htg_cell a1 a2 a la i (or_introl (conj eq_refl eq_refl)) Hin Hi).
+    + exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a2 a1 r bases).
+      unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
+      assert (Hap_swap : is_active_pair ctx.A (sys_arity reducer_cfg.S) N a2 a1).
+      { unfold is_active_pair in Hap |- *.
+        destruct Hap as [Hne [Ha1 [Ha2 Hl]]].
+        split; [intro Heq; apply Hne; symmetry; exact Heq |].
+        split; [exact Ha2 |]. split; [exact Ha1 |].
+        apply (proj1 (has_link_sym ctx.A N (a1, 0) (a2, 0)) Hl). }
+      split.
+      { apply (splice_at_wf ctx.A (sys_arity reducer_cfg.S) N a2 a1 r bases beta alpha
+                 Hla2 Hla1 Hlhs Hwf Hap_swap Hrhs_wf Hconn Hnd_bases Hdisj_b Hlen_bases). }
+      exists (Ctrl.free_target (Ctrl.cu_drive s)),
+             (Ctrl.init_free_proto (Ctrl.cu_drive s)), (Ctrl.cu_alloc (Ctrl.cu_drive s)), 0.
+      split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+      split; [exact Haq|].
+      split.
+      { cbn [Ctrl.cu_proc]. rewrite Hwr'.
+        apply (mem_splice_at wr' N a2 a1 r bases Hmem_wr' Hndrhs Hlen_bases HRHS_dec). }
+      split; [apply (alloc_live_splice_at (Ctrl.cu_alloc (Ctrl.cu_drive s)) N a2 a1 r bases Halive Hndrhs Hlen_bases HRHS_live)|].
+      split.
+      { apply (blocks_disjoint_splice_at N a2 a1 r bases Hblocks Hndrhs Hlen_bases HRHS_block_disj Hspacing). }
+      split.
+      { apply (alloc_live_block_splice_at (Ctrl.cu_alloc (Ctrl.cu_drive s)) N a2 a1 r bases Hliveblock Hndrhs Hlen_bases HRHS_block_live). }
+      split.
+      { intros a la Hin. pose proof (Htg_cell a2 a1 a la 0
+            (or_intror (conj eq_refl eq_refl)) Hin
+            ltac:(unfold Core.agent_block_size;
+                  pose proof (agent_size.size_positive (agent_tag.tag la)); lia)) as Hc.
+        lia. }
+      split.
+      { unfold Core.stored_sub. cbn [Ctrl.cu_stor].
+        apply (stored_sub_splice_at (Ctrl.cu_stor (Ctrl.cu_drive s)) N a2 a1 r bases Hwf Hap_swap Hsub).
+        intros p Hp. destruct (Htouch p Hp) as [T1 [T2 [T3 T4]]].
+        repeat split; assumption. }
+      split; [exact Hsq|].
+      left. exists N, a2, a1, r, bases, beta.
+      split; [reflexivity|]. split; [exact Hla2|]. split; [exact Hblocks|].
+      intros a la Hin i Hi.
+      exact (Htg_cell a2 a1 a la i (or_intror (conj eq_refl eq_refl)) Hin Hi).
+  - destruct Hwit as [Hnone Hd0].
+    assert (Htg00 : Ctrl.free_target (Ctrl.cu_drive s) = (0, 0)).
+    { unfold Ctrl.free_target. rewrite Hnone. reflexivity. }
+    exists N.
+    unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
+    split; [exact Hwf|].
+    exists (Ctrl.free_target (Ctrl.cu_drive s)),
+           (Ctrl.init_free_proto (Ctrl.cu_drive s)), (Ctrl.cu_alloc (Ctrl.cu_drive s)), 0.
+    split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+    split; [exact Haq|].
+    split.
+    { cbn [Ctrl.cu_proc]. rewrite Hwr'. exact Hmem_wr'. }
+    split; [exact Halive|].
+    split; [exact Hblocks|].
+    split; [exact Hliveblock|].
+    split.
+    { intros a la Hin. rewrite Htg00. cbn [fst snd]. right. lia. }
+    split.
+    { unfold Core.stored_sub. cbn [Ctrl.cu_stor]. exact Hsub. }
+    split; [exact Hsq|].
+    right. exists N.
+    split; [reflexivity|]. split; [exact Htg00|].
+    cbn [Ctrl.cu_red]. exact Hnone.
+Qed.
+
+Lemma free_traj_S_alloc_live_block (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
       (tg : nat * nat) (n : nat) (N : Net ctx.A) :
     frst0 = (CheckReady, FreePending tg, alloc0) ->
     Core.alloc_live_block (snd (Core.free_traj frst0 alloc0 n)) N ->
@@ -4261,7 +5064,141 @@ Qed.
   Qed.
 
 
-  Lemma free1_entry (s : t) (N : Net ctx.A) :
+  Lemma free1_stay (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N -> Ctrl.cu_ctl s = CtlFree1 ->
+  rep_inv_phase (Ctrl.cu_drive s) N.
+Proof.
+  intros Hinv Hctl.
+  assert (HctlD : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlFree1)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
+  rewrite Hctl in Hinv. cbn in Hinv.
+  destruct Hinv as [Hwf Hrest].
+  destruct Hrest as [tg Hrest]. destruct Hrest as [frst0 Hrest].
+  destruct Hrest as [alloc0 Hrest]. destruct Hrest as [n Hrest].
+  destruct Hrest as [Hproto Hrest]. destruct Hrest as [Halloc Hrest].
+  destruct Hrest as [Hfrst0 Hrest]. destruct Hrest as [Hq0 Hrest].
+  destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
+  destruct Hrest as [Htgdis Hrest]. destruct Hrest as [Hliveblock Hrest].
+  destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hsq Hdisj].
+  destruct Hdisj as [Hsq0 Hdisj0].
+  assert (Hcell : forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+             forall i, i < Core.agent_block_size la ->
+             ~ (fst tg <= a + i /\ a + i < fst tg + snd tg)).
+  { destruct Hdisj0 as [[Npre [a1 [a2 [r [ba [alpha [HNpre [Hla1 [Hbd Hcell0]]]]]]]]] | [Npre [HNpre [Htg00 _]]]].
+    - exact Hcell0.
+    - subst tg. intros a la _ i _. cbn [fst snd]. lia. }
+  destruct (Core.free_traj frst0 alloc0 n) as [frst live] eqn:Etraj.
+  assert (Hdrive : Ctrl.cu_proto (Ctrl.cu_drive s)
+                     = Ctrl.PLFree (fst (Core.free_traj frst0 alloc0 (S n))) /\
+                   Ctrl.cu_alloc (Ctrl.cu_drive s)
+                     = snd (Core.free_traj frst0 alloc0 (S n)) /\
+                   Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
+                   Ctrl.cu_load (Ctrl.cu_drive s) = Ctrl.cu_load s /\
+                   Ctrl.cu_red (Ctrl.cu_drive s) = Ctrl.cu_red s /\
+                   Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s /\
+                   Ctrl.cu_rhs (Ctrl.cu_drive s) = Ctrl.cu_rhs s).
+  { unfold Ctrl.cu_drive. rewrite Hctl, Hproto. cbn [Core.free_traj].
+     rewrite Etraj. repeat (rewrite let_pair_eq). cbn [Ctrl.PF.Rp.step].
+     cbn in Hproto, Halloc. rewrite Halloc. cbn [Ctrl.PF.Rp.step].
+     repeat split; reflexivity. }
+  destruct Hdrive as [Hdp [Hda [Hdst [Hdl [Hdr [Hdc Hdrh]]]]]].
+  unfold rep_inv_phase, Core.rep_inv_phase. rewrite HctlD. cbn.
+  split; [exact Hwf|].
+  exists tg, frst0, alloc0, (S n).
+  split; [exact Hdp|]. split; [exact Hda|]. split; [exact Hfrst0|].
+  split; [exact Hq0|].
+  split; [rewrite Hdc; exact Hmem|].
+  split.
+  { rewrite Hda.
+    apply (free_traj_S_alloc_live frst0 alloc0 tg n N Hfrst0).
+    - rewrite Etraj, <- Halloc. exact Halive.
+    - exact Hsub. }
+  split; [exact Htgdis|].
+  split.
+  { rewrite Hda.
+    apply (free_traj_S_alloc_live_block frst0 alloc0 tg n N Hfrst0).
+    - rewrite Etraj, <- Halloc. exact Hliveblock.
+    - exact Hcell. }
+  split; [exact Hsub|].
+  split.
+  { unfold Core.stored_sub. cbn [Ctrl.cu_stor]. rewrite Hdst. exact Hsq. }
+  split; [rewrite Hdst; exact Hsq0|].
+  destruct Hdisj0 as [[Npre [a1 [a2 [r [ba [alpha [HNpre [Hla1 [Hbd Hcell0]]]]]]]]] | [Npre [HNpre [Htg00 Hnone]]]].
+  - left. exists Npre, a1, a2, r, ba, alpha.
+    split; [exact HNpre|]. split; [exact Hla1|]. split; [exact Hbd|]. exact Hcell0.
+  - right. exists Npre. split; [exact HNpre|]. split; [exact Htg00|].
+    rewrite Hdr. exact Hnone.
+Qed.
+
+Lemma free2_stay (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N -> Ctrl.cu_ctl s = CtlFree2 ->
+  rep_inv_phase (Ctrl.cu_drive s) N.
+Proof.
+  intros Hinv Hctl.
+  assert (HctlD : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlFree2)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
+  rewrite Hctl in Hinv. cbn in Hinv.
+  destruct Hinv as [Hwf Hrest].
+  destruct Hrest as [tg Hrest]. destruct Hrest as [frst0 Hrest].
+  destruct Hrest as [alloc0 Hrest]. destruct Hrest as [n Hrest].
+  destruct Hrest as [Hproto Hrest]. destruct Hrest as [Halloc Hrest].
+  destruct Hrest as [Hfrst0 Hrest]. destruct Hrest as [Hq0 Hrest].
+  destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
+  destruct Hrest as [Htgdis Hrest]. destruct Hrest as [Hliveblock Hrest].
+  destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hsq Hdisj].
+  destruct Hdisj as [Hsq0 Hdisj0].
+  assert (Hcell : forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
+             forall i, i < Core.agent_block_size la ->
+             ~ (fst tg <= a + i /\ a + i < fst tg + snd tg)).
+  { destruct Hdisj0 as [[Npre [a1 [a2 [r [ba [alpha [HNpre [Hla1 [Hbd Hcell0]]]]]]]]] | [Npre [HNpre [Htg00 _]]]].
+    - exact Hcell0.
+    - subst tg. intros a la _ i _. cbn [fst snd]. lia. }
+  destruct (Core.free_traj frst0 alloc0 n) as [frst live] eqn:Etraj.
+  assert (Hdrive : Ctrl.cu_proto (Ctrl.cu_drive s)
+                     = Ctrl.PLFree (fst (Core.free_traj frst0 alloc0 (S n))) /\
+                   Ctrl.cu_alloc (Ctrl.cu_drive s)
+                     = snd (Core.free_traj frst0 alloc0 (S n)) /\
+                   Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
+                   Ctrl.cu_load (Ctrl.cu_drive s) = Ctrl.cu_load s /\
+                   Ctrl.cu_red (Ctrl.cu_drive s) = Ctrl.cu_red s /\
+                   Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s /\
+                   Ctrl.cu_rhs (Ctrl.cu_drive s) = Ctrl.cu_rhs s).
+  { unfold Ctrl.cu_drive. rewrite Hctl, Hproto. cbn [Core.free_traj].
+     rewrite Etraj. repeat (rewrite let_pair_eq). cbn [Ctrl.PF.Rp.step].
+     cbn in Hproto, Halloc. rewrite Halloc. cbn [Ctrl.PF.Rp.step].
+     repeat split; reflexivity. }
+  destruct Hdrive as [Hdp [Hda [Hdst [Hdl [Hdr [Hdc Hdrh]]]]]].
+  unfold rep_inv_phase, Core.rep_inv_phase. rewrite HctlD. cbn.
+  split; [exact Hwf|].
+  exists tg, frst0, alloc0, (S n).
+  split; [exact Hdp|]. split; [exact Hda|]. split; [exact Hfrst0|].
+  split; [exact Hq0|].
+  split; [rewrite Hdc; exact Hmem|].
+  split.
+  { rewrite Hda.
+    apply (free_traj_S_alloc_live frst0 alloc0 tg n N Hfrst0).
+    - rewrite Etraj, <- Halloc. exact Halive.
+    - exact Hsub. }
+  split; [exact Htgdis|].
+  split.
+  { rewrite Hda.
+    apply (free_traj_S_alloc_live_block frst0 alloc0 tg n N Hfrst0).
+    - rewrite Etraj, <- Halloc. exact Hliveblock.
+    - exact Hcell. }
+  split; [exact Hsub|].
+  split.
+  { unfold Core.stored_sub. cbn [Ctrl.cu_stor]. rewrite Hdst. exact Hsq. }
+  split; [rewrite Hdst; exact Hsq0|].
+  destruct Hdisj0 as [[Npre [a1 [a2 [r [ba [alpha [HNpre [Hla1 [Hbd Hcell0]]]]]]]]] | [Npre [HNpre [Htg00 Hnone]]]].
+  - left. exists Npre, a1, a2, r, ba, alpha.
+    split; [exact HNpre|]. split; [exact Hla1|]. split; [exact Hbd|]. exact Hcell0.
+  - right. exists Npre. split; [exact HNpre|]. split; [exact Htg00|].
+    rewrite Hdr. exact Hnone.
+Qed.
+
+Lemma free1_entry (s : t) (N : Net ctx.A) :
     rep_inv_phase s N ->
     Ctrl.cu_ctl s = CtlFree1 ->
     Ctrl.ctl_free1_done s = true ->
@@ -4457,5 +5394,261 @@ Qed.
     rewrite Hda. exact Hliveblock.
   Qed.
 
+  (** [save_advance]: the [CtlSave] advance step — [step] always moves
+      on to [CtlIdle] (via [step_save_eval]), carrying the invariant
+      from the [CtlSave] arm. Thin wrapper over [save_entry]. *)
+  Lemma save_advance (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N -> Ctrl.cu_ctl s = CtlSave ->
+    rep_inv_phase (step s) N.
+  Proof. intros Hinv Hctl. exact (save_entry s N Hinv Hctl). Qed.
+
+
+Lemma alloc_entry_drive (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N ->
+  Ctrl.cu_ctl s = CtlAlloc ->
+  Ctrl.ctl_alloc_done (Ctrl.cu_drive s) = true ->
+  rep_inv_phase (step s) N.
+Proof.
+  intros Hinv Hctl HdoneD.
+  pose proof (alloc_stay s N Hinv Hctl) as HinvD.
+  assert (HctlD : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlAlloc)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  destruct (alloc_terminal_facts (Ctrl.cu_drive s) N HinvD HctlD HdoneD)
+    as [A0 [L0 [Sz [M [N0 [B [g Rst]]]]]]].
+  destruct Rst as [HA0 Hrest]. destruct Hrest as [HP0 Hrest]. destruct Hrest as [HL0 Hrest].
+  destruct Hrest as [HEnd Hrest]. destruct Hrest as [HQ Hrest]. destruct Hrest as [HlenB Hrest].
+  destruct Hrest as [Hnd Hrest]. destruct Hrest as [Hbases Hrest]. destruct Hrest as [Hn0 Hrest].
+  destruct Hrest as [Hmap Hrest]. destruct Hrest as [Hgf Hrest]. destruct Hrest as [Hpair Hrest].
+  destruct Hrest as [Hrcg Hrest]. destruct Hrest as [HliveT Hrest]. destruct Hrest as [infoT Hrest].
+  destruct Hrest as [HrhsT HsizesT].
+  unfold rep_inv_phase, Core.rep_inv_phase in HinvD.
+  rewrite (cu_ctl_drive s) in HinvD. cbn in HinvD.
+  destruct HinvD as [Hwf Hrest]. rewrite Hctl in Hrest. cbn in Hrest.
+  destruct Hrest as [ast0 Hrest]. destruct Hrest as [alloc0 Hrest]. destruct Hrest as [sizes Hrest].
+  destruct Hrest as [n Hrest]. destruct Hrest as [Hproto Hrest]. destruct Hrest as [Halloc Hrest].
+  destruct Hrest as [Hast0 Hrest]. destruct Hrest as [Hq0 Hrest]. destruct Hrest as [Hlive0 Hrest].
+  destruct Hrest as [info Hrest]. destruct Hrest as [Hrhs Hrest]. destruct Hrest as [Hsizes Hrest].
+  destruct Hrest as [pa1 Hrest]. destruct Hrest as [pa2 Hrest]. destruct Hrest as [Hout Hrest].
+  destruct Hrest as [Hrhsp Hrest]. destruct Hrest as [bases Hrest]. destruct Hrest as [p Hrest].
+  destruct Hrest as [Hpend Hrest]. destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hsq Hrest].
+  destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest]. destruct Hrest as [Hblocks Hrest].
+  destruct Hrest as [Hliveblock Hgfinal].
+  assert (Hinfo_eq : infoT = info)
+    by (rewrite Hrhs in HrhsT; injection HrhsT as H; symmetry; exact H).
+  assert (Hfinal : forall r : Rule ctx.A,
+      sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
+      Core.grant_facts_final (Ctrl.cu_alloc (Ctrl.cu_drive s)) N r B).
+  { intros r Hr. subst infoT.
+    apply (grant_facts_final_of_terminal A0 L0 Sz M B g info N r pa1 pa2
+           (Ctrl.cu_alloc (Ctrl.cu_drive s)) HL0 HliveT Hmap HsizesT Hrhsp Hr Hgf Hpair Hrcg Hbases). }
+  assert (HprotoS : Ctrl.cu_proto (Ctrl.cu_drive s) = Ctrl.PLAlloc (CheckReady, AllocDone (N0, B), L0))
+    by (rewrite HP0; rewrite HEnd; reflexivity).
+  assert (HauxD : Ctrl.alloc_aux (Ctrl.cu_drive s) = Some (AllocDone (N0, B))).
+  { unfold Ctrl.alloc_aux. rewrite HprotoS. reflexivity. }
+  pose proof (Core.step_alloc_eval s HctlD) as Hstep.
+  change (step s) with (Core.step s).
+  rewrite Hstep, HdoneD.
+  unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
+  split; [exact Hwf|].
+  exists pa1, pa2, B, 0, p.
+  split.
+  { unfold Core.pending_splice_static_wr. split.
+    - cbn [Ctrl.cu_red]. rewrite (Ctrl.seed_red_ppair_allocdone (Ctrl.cu_drive s) pa1 pa2 N0 B).
+      + reflexivity.
+      + exact Hout.
+      + exact HauxD.
+    - exact Hpend. }
+  split; [exact HQ|].
+  split.
+  { unfold Core.stored_sub_excl, Core.stored_sub. cbn [Ctrl.cu_stor].
+    unfold Core.stored_sub in Hsub. exact Hsub. }
+  split; [exact Hsq|].
+  split; [cbn; exact Hmem|].
+  split. { cbn [Ctrl.cu_alloc]. exact Halive. }
+  split. { cbn [Ctrl.cu_load]. exact Hout. }
+  destruct Hgfinal as [Hfp Hgfinal].
+  split. { cbn [Ctrl.cu_load]. exact Hfp. }
+  split. { exact Hblocks. }
+  split. { cbn [Ctrl.cu_alloc]. exact Hliveblock. }
+  intros r Hr. cbn [Ctrl.cu_alloc]. apply (Hfinal r Hr).
+Qed.
+
+Lemma free1_entry_drive (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N ->
+  Ctrl.cu_ctl s = CtlFree1 ->
+  Ctrl.ctl_free1_done (Ctrl.cu_drive s) = true ->
+  rep_inv_phase (step s) N.
+Proof.
+  intros Hinv Hctl HdoneD.
+  pose proof (free1_stay s N Hinv Hctl) as HinvD.
+  unfold rep_inv_phase, Core.rep_inv_phase in HinvD.
+  rewrite (cu_ctl_drive s) in HinvD. cbn in HinvD.
+  destruct HinvD as [Hwf Hrest]. rewrite Hctl in Hrest. cbn in Hrest.
+  destruct Hrest as [tg Hrest]. destruct Hrest as [frst0 Hrest]. destruct Hrest as [alloc0 Hrest].
+  destruct Hrest as [n Hrest]. destruct Hrest as [Hproto Hrest]. destruct Hrest as [Halloc Hrest].
+  destruct Hrest as [Hfrst0 Hrest]. destruct Hrest as [Hq0 Hrest]. destruct Hrest as [Hmem Hrest].
+  destruct Hrest as [Halive Hrest]. destruct Hrest as [Htgdis Hrest]. destruct Hrest as [Hliveblock Hrest].
+  destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hsq Hrest]. destruct Hrest as [Hsq0 Hdisj0].
+  assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlFree1)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  unfold step, Core.step, Ctrl.cu_step. cbv zeta.
+  rewrite Hctl_drive, HdoneD. cbn.
+  unfold rep_inv_phase, Core.rep_inv_phase. cbn.
+  split; [exact Hwf|].
+  exists tg, frst0, alloc0, n.
+  split; [exact Hproto|]. split; [exact Halloc|]. split; [exact Hfrst0|].
+  split; [exact Hq0|].
+  split; [cbn; exact Hmem|].
+  split; [cbn; exact Halive|].
+  split; [exact Htgdis|].
+  split; [cbn; exact Hliveblock|].
+  split; [exact Hsub|].
+  split; [unfold Core.stored_sub; cbn [Ctrl.cu_stor]; exact Hsq|].
+  split; [cbn; exact Hsq0|].
+  exact Hdisj0.
+Qed.
+
+Lemma free2_entry_drive (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N ->
+  Ctrl.cu_ctl s = CtlFree2 ->
+  Ctrl.ctl_free2_done (Ctrl.cu_drive s) = true ->
+  rep_inv_phase (step s) N.
+Proof.
+  intros Hinv Hctl HdoneD.
+  pose proof (free2_stay s N Hinv Hctl) as HinvD.
+  unfold rep_inv_phase, Core.rep_inv_phase in HinvD.
+  rewrite (cu_ctl_drive s) in HinvD. cbn in HinvD.
+  destruct HinvD as [Hwf Hrest]. rewrite Hctl in Hrest. cbn in Hrest.
+  destruct Hrest as [tg Hrest]. destruct Hrest as [frst0 Hrest]. destruct Hrest as [alloc0 Hrest].
+  destruct Hrest as [n Hrest]. destruct Hrest as [Hproto Hrest]. destruct Hrest as [Halloc Hrest].
+  destruct Hrest as [Hfrst0 Hrest]. destruct Hrest as [Hq0 Hrest]. destruct Hrest as [Hmem Hrest].
+  destruct Hrest as [Halive Hrest]. destruct Hrest as [Htgdis Hrest]. destruct Hrest as [Hliveblock Hrest].
+  destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hsq Hrest]. destruct Hrest as [Hsq0 Hdisj0].
+  destruct (Core.free_traj frst0 alloc0 n) as [frst live] eqn:Etraj.
+  assert (Hfreed_n : snd (fst (fst (Core.free_traj frst0 alloc0 n))) = Freed).
+  { rewrite Etraj. unfold Ctrl.ctl_free2_done, Ctrl.free_aux in HdoneD.
+    rewrite Hproto in HdoneD. cbn in HdoneD.
+    destruct frst as [[ph rq] snap]; destruct rq as [t | t |]; cbn in HdoneD;
+    try discriminate HdoneD; reflexivity. }
+  assert (Haq_drive : Core.alloc_quiescent (Ctrl.cu_alloc (Ctrl.cu_drive s))).
+  { rewrite Halloc. rewrite <- Etraj.
+    eapply free_traj_quiescent_of_freed;
+      [exists tg; exact Hfrst0 | exact Hq0 | exact Hfreed_n]. }
+  assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlFree2)
+    by (rewrite cu_ctl_drive; exact Hctl).
+  unfold step, Core.step, Ctrl.cu_step. cbv zeta.
+  rewrite Hctl_drive, HdoneD. cbn.
+  unfold rep_inv_phase, Core.rep_inv_phase. cbn.
+  split; [exact Hwf|].
+  exists (Ctrl.cu_stor (Ctrl.cu_drive s)).
+  split; [unfold Ctrl.init_save_proto, Ctrl.save_pair; cbn; reflexivity|].
+  split; [reflexivity|].
+  split; [exact Hsq0|].
+  split; [exact Haq_drive|].
+  split; [cbn; exact Hmem|].
+  split; [cbn; exact Halive|].
+  split; [exact Htgdis|].
+  split; [cbn; exact Hliveblock|].
+  split.
+  { unfold Core.stored_sub. cbn [Ctrl.cu_stor]. exact Hsq. }
+  destruct Hdisj0 as [[Npre [a1 [a2 [r [bases [alpha [HNpre [Hla1 [Hbd _]]]]]]]]] | [Npre [HNpre [_ Hnone]]]].
+  - left. exists Npre, a1, a2, r, bases, alpha.
+    split; [exact HNpre|]. split; [exact Hla1|]. exact Hbd.
+  - right. exists Npre. split; [exact HNpre|]. exact Hnone.
+Qed.
+
+  (** **inv_preservation (invariant preservation).** The representation
+      invariant [rep_inv] (= [rep_inv_phase]) is preserved by every [step]:
+      from a state [s] representing [N], the next state [step s] represents
+      some net [N']. Dispatches on the driven controller phase
+      ([cu_ctl (cu_drive s)]): the done branches use the drive-done entry
+      lemmas ([get_entry_drive], [prepare_entry], [alloc_entry_drive],
+      [reduce_entry_drive], [apply_entry_drive], [free1_entry_drive],
+      [free2_entry_drive], [save_advance]); the not-done branches rewrite
+      [step] to [cu_drive s] via the [step_*_eval] laws and use the stay
+      lemmas ([get_stay], ..., [apply_stay]). The [CtlIdle] branch uses
+      [idle_entry] when a reducible pair is present, else [cu_drive s = s]. *)
+  Lemma inv_preservation (s : t) (N : Net ctx.A) :
+    rep_inv s N -> exists (N' : Net ctx.A), rep_inv (step s) N'.
+  Proof.
+    intros Href.
+    unfold rep_inv, Core.rep_inv in Href |- *.
+    destruct (Ctrl.cu_ctl (Ctrl.cu_drive s)) eqn:HctlD.
+    - (* CtlIdle *)
+      assert (Hctl : Ctrl.cu_ctl s = CtlIdle) by (rewrite <- cu_ctl_drive; exact HctlD).
+      assert (Hdrive : Ctrl.cu_drive s = s)
+        by (unfold Ctrl.cu_drive; rewrite Hctl; destruct (Ctrl.cu_proto s); reflexivity).
+      destruct (Ctrl.ctl_has_reducible_pair (Ctrl.cu_drive s)) eqn:Hpair.
+      + rewrite Hdrive in Hpair. exists N. exact (idle_entry s N Href Hctl Hpair).
+      + pose proof (step_idle_eval s HctlD) as Hstep. rewrite Hstep, Hpair, Hdrive.
+        exists N. exact Href.
+    - (* CtlGet *)
+      assert (Hctl : Ctrl.cu_ctl s = CtlGet) by (rewrite <- cu_ctl_drive; exact HctlD).
+      destruct (Ctrl.ctl_get_done (Ctrl.cu_drive s)) eqn:Hdone.
+      + exists N. exact (get_entry_drive s N Href Hctl Hdone).
+      + pose proof (step_get_eval s HctlD) as Hstep. rewrite Hstep, Hdone.
+        exists N. exact (get_stay s N Href Hctl).
+    - (* CtlPrepare *)
+      assert (Hctl : Ctrl.cu_ctl s = CtlPrepare) by (rewrite <- cu_ctl_drive; exact HctlD).
+      destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive s)) eqn:Hdone.
+      + exists N. exact (prepare_entry s N Href Hctl Hdone).
+      + pose proof (step_prepare_eval s HctlD) as Hstep. rewrite Hstep, Hdone.
+        exists N. exact (prepare_stay s N Href Hctl).
+    - (* CtlAlloc *)
+      assert (Hctl : Ctrl.cu_ctl s = CtlAlloc) by (rewrite <- cu_ctl_drive; exact HctlD).
+      destruct (Ctrl.ctl_alloc_done (Ctrl.cu_drive s)) eqn:Hdone.
+      + exists N. exact (alloc_entry_drive s N Href Hctl Hdone).
+      + pose proof (Core.step_alloc_eval s HctlD) as Hstep.
+        change (step s) with (Core.step s). rewrite Hstep, Hdone.
+        exists N. exact (alloc_stay s N Href Hctl).
+    - (* CtlReduce *)
+      assert (Hctl : Ctrl.cu_ctl s = CtlReduce) by (rewrite <- cu_ctl_drive; exact HctlD).
+      destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive s)) eqn:Hdone.
+      + destruct (reduce_entry_drive s N Href Hctl Hdone) as [N' HN']. exists N'. exact HN'.
+      + pose proof (step_reduce_eval s HctlD) as Hstep. rewrite Hstep, Hdone.
+        exists N. exact (reduce_stay s N Href Hctl).
+    - (* CtlApply *)
+      assert (Hctl : Ctrl.cu_ctl s = CtlApply) by (rewrite <- cu_ctl_drive; exact HctlD).
+      destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive s)) eqn:Hdone.
+      + destruct (apply_entry_drive s N Href Hctl Hdone) as [N' HN']. exists N'. exact HN'.
+      + pose proof (step_apply_eval s HctlD) as Hstep. rewrite Hstep, Hdone.
+        exists N. exact (apply_stay s N Href Hctl).
+    - (* CtlFree1 *)
+      assert (Hctl : Ctrl.cu_ctl s = CtlFree1) by (rewrite <- cu_ctl_drive; exact HctlD).
+      destruct (Ctrl.ctl_free1_done (Ctrl.cu_drive s)) eqn:Hdone.
+      + exists N. exact (free1_entry_drive s N Href Hctl Hdone).
+      + pose proof (Core.step_free1_eval s HctlD) as Hstep. change (step s) with (Core.step s).
+        rewrite Hstep, Hdone.
+        exists N. exact (free1_stay s N Href Hctl).
+    - (* CtlFree2 *)
+      assert (Hctl : Ctrl.cu_ctl s = CtlFree2) by (rewrite <- cu_ctl_drive; exact HctlD).
+      destruct (Ctrl.ctl_free2_done (Ctrl.cu_drive s)) eqn:Hdone.
+      + exists N. exact (free2_entry_drive s N Href Hctl Hdone).
+      + pose proof (Core.step_free2_eval s HctlD) as Hstep. change (step s) with (Core.step s).
+        rewrite Hstep, Hdone.
+        exists N. exact (free2_stay s N Href Hctl).
+    - (* CtlSave *)
+      assert (Hctl : Ctrl.cu_ctl s = CtlSave) by (rewrite <- cu_ctl_drive; exact HctlD).
+      exists N. exact (save_advance s N Href Hctl).
+  Qed.
+
+  (** **inv_preservation_sig (the [Ltl.Always] corollary).** The [Ltl.Always]
+      (safety) form of [inv_preservation] over the composite trace
+      [Core.cu_sig s]: if [s] represents [N], then at every cycle [k] the
+      state [Core.cu_sig s k] (= [iter step k s]) represents some net [N'].
+      Induction on [k], bridging [iter step (S k) s] to [step (iter step k s)]
+      via [iter_comm]. *)
+  Lemma inv_preservation_sig (s : t) (N : Net ctx.A) :
+    rep_inv s N ->
+    Ltl.Always (fun k => exists (N' : Net ctx.A), rep_inv (Core.cu_sig s k) N').
+  Proof.
+    intros Href k. induction k as [| k IHk].
+    - cbn [Core.cu_sig Ltl.trace_of_step iter]. exists N. exact Href.
+    - destruct IHk as [N' HN'].
+      destruct (inv_preservation (iter Core.step k s) N' HN') as [N'' HN''].
+      exists N''.
+      unfold Core.cu_sig, Ltl.trace_of_step. cbn [iter].
+      rewrite (iter_comm _ Core.step k s). exact HN''.
+  Qed.
 
 End MakeInfraBridge.

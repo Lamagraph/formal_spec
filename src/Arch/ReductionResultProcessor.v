@@ -631,9 +631,23 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
   (** **step_wr_state_local.** One step from an [init d wr0 st0] iterate
       changes [wr_state] only at addresses in [encode d] (consumer: 65-S1/S2
       stay/advance lemmas, 65-S5 packaging). *)
+  (** **step_wr_state_local.** One step from an [init d wr0 st0] iterate
+      changes [wr_state] only at addresses in [encode d] (consumer: 65-S1/S2
+      stay/advance lemmas, 65-S5 packaging). *)
   Parameter step_wr_state_local : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t) (k : nat) (b : nat),
     ~ In b (map fst (encode d)) ->
     wr.mem (wr_state (step (iter step k (init d wr0 st0)))) b =
     wr.mem (wr_state (iter step k (init d wr0 st0))) b.
+
+  (** **step_decode_rewire_label.** One machine step preserves the decode
+      label at a rewire old endpoint (consumer: 65-S2 [apply_stay];
+      placed here, next to [step_wr_state_local], since [step]/[init]/
+      [wr_state] are only declared in the machine section above). *)
+  Parameter step_decode_rewire_label : forall (d : ApplyDesc ctx.A ctx.P)
+      (wr0 : wr.t) (st0 : st.t) (k : nat) (old new : port_ref),
+    In (old, new) (ad_rewire d) ->
+    forall pa, wr.decode (wr.mem (wr_state (iter step k (init d wr0 st0))) (fst old)) = Some pa ->
+    exists pa', wr.decode (wr.mem (wr_state (step (iter step k (init d wr0 st0)))) (fst old)) = Some pa' /\
+                pa_label pa' = pa_label pa.
 
 End ReductionResultProcessorSig.

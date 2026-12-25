@@ -297,8 +297,6 @@ Module Type CoreSig
 
 
 
-  Definition rep_inv (s : t) (N : Net ctx.A) : Prop :=
-    well_formed ctx.A (sys_arity (reducer_cfg.S)) N.
   (** [well_configured] is the phase-aware entry condition. It is a
       [Definition] (not a [Parameter]) so the sub-functors can [unfold] it
       (the [MakeCore] implementation restates this exact body). The
@@ -754,6 +752,11 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
            \/ (exists (Npre : Net ctx.A), N = Npre /\
              Reducer.result (Ctrl.cu_red s) = None))
     end.
+
+  (** [rep_inv] is the representation invariant (65-S2): the phase-aware
+      invariant [rep_inv_phase] of the current controller phase. Defined
+      after [rep_inv_phase] since it aliases it. *)
+  Definition rep_inv (s : t) (N : Net ctx.A) : Prop := rep_inv_phase s N.
 
   (** ** Per-phase [step] evaluation laws (issue #92 S29b) *)
 
@@ -1224,9 +1227,6 @@ End CoreSig.
 
 
 
-
-   Definition rep_inv (s : t) (N : Net ctx.A) : Prop :=
-     well_formed ctx.A (sys_arity (reducer_cfg.S)) N.
 
    (**************************************************************************)
    (** ** The well-configured predicate (S5) *)
@@ -2045,6 +2045,11 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
            \/ (exists (Npre : Net ctx.A), N = Npre /\
              Reducer.result (Ctrl.cu_red s) = None))
     end.
+
+  (** [rep_inv] is the representation invariant (65-S2): the phase-aware
+      invariant [rep_inv_phase] of the current controller phase. Defined
+      after [rep_inv_phase] since it aliases it. *)
+  Definition rep_inv (s : t) (N : Net ctx.A) : Prop := rep_inv_phase s N.
 
   Lemma rep_inv_wf (s : t) (N : Net ctx.A) :
     rep_inv_phase s N -> well_formed ctx.A (sys_arity reducer_cfg.S) N.
