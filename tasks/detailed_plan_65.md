@@ -530,6 +530,40 @@ second LHS agent was never freed) — PF's two-ack shape is unchanged.
 
 **Tests:** `dune build` green; zero `Admitted` in `src/Arch`.
 
+### 65-T8: size-by-tag alignment (LHS/RHS sizes, one source)
+
+**Design decision (2026-12-25, user):** the tag→size map is a signature
+parameter, propagated for the compute unit and aligned with the rule set
+(the compute unit's `reducer_cfg.S`). The reusable component half already
+exists: `AgentSizeSig` (tag→size) + `AgentTag` (label→tag), used by
+`free_target` (LHS side). What is missing is the alignment: RHS sizes
+come from `RhsShapeSig.rhs_map` (a design parameter) with **no law**
+tying `rsi_per_agent` to the oracle over the rule's RHS agents, and
+`result_nodes_at` places RHS agents at `ba + x` with no law that RHS
+ids `x` are cumulative block offsets. Hence nothing guarantees that
+agent blocks `[a, a + size(tag label))` are disjoint — which is what
+`free_target`'s range `(a1, size)` needs (`tg_disjoint`).
+
+**Code:**
+- `src/Arch/RhsShape.v` — new module type `RhsSizeAlignment (clk ctx)
+  (S : System ctx.A) (agent_size : AgentSizeSig) (agent_tag : AgentTag
+  ctx agent_size) (Rhs : RhsShapeSig clk ctx)` with two `Parameter`s:
+  `rhs_per_agent_sizes` (`sys_rules S (l1,l2) = Some r` + `Rhs.rhs_map
+  (l1,l2) = Some info` ⇒ `rsi_per_agent info = map (fun p => agent_size.size
+  (agent_tag.tag (snd p))) (nt_agents (ru_rhs r))`) and `rhs_ids_spaced`
+  (distinct RHS agents' blocks are disjoint: `x + size(tag lx) <= y \/
+  y + size(tag ly) <= x`).
+- Thread `align : RhsSizeAlignment ...` through `CoreSig` (`Include`),
+  `MakeCore`, `Infra.MakeInfra` + all `Core.MakeCore` instantiations
+  (`Infra*`), `MakeComputeUnit`. Definition-only plumbing.
+- `src/Arch/ComputeUnitProto.v` — `free_target` gains a
+  `Reducer.result (cu_red st) = Some _` guard (else `(0, 0)`): in the
+  `None` branch (no rule fired) the LHS pair is still live and must
+  not be freed. `free_target_size_bounded`/`_positive` gain the
+  premise.
+
+**Tests:** `dune build` green; zero `Admitted` in `src/Arch`.
+
 ### 65-S1b: address-based `rep_inv_phase` restatement + `reduce_entry` N-switch
 
 **Code:**
@@ -625,7 +659,15 @@ bridge remains a correctness-layer follow-up.
   (definition-only, build-safe); (2) transitional `rep_inv_phase_wr`
   alongside `rep_inv_phase` + its entry lemmas; (3) atomic switch:
   `rep_inv_phase := rep_inv_phase_wr`, re-prove entries/stays,
-  delete `mem_iter_pres`/`mem_represents_rd0_ext`.
+  delete `mem_iter_pres`/`mem_represents_rd0_ext`. Commit 3 also
+  strengthens every `rep_inv_phase_wr` arm with `blocks_disjoint` +
+  `alloc_live_block` (65-T8 alignment), restates `apply_entry_wr`
+  without `Hextra`/`Hsome` (discharging range disjointness from
+  `alloc_from_free` + `alloc_live` carried in the Alloc/Reduce arms,
+  stored non-touch from `pair_disjoint` + the fired-pair exclusion
+  carried in the `CtlApply` arm, `sys_valid` facts from
+  `sys_rules ... = Some r`), and gives Free/Save arms a no-op
+  disjunct (`N = Npre`) for the `Reducer.result = None` case.
 - **Risks:** (a) `ba`-range vs survivor-address disjointness during
   `CtlApply` stays — `alloc_from_free` only guarantees cells were
   *free*, and freed `rr_nodes` blocks still denote live agents in
