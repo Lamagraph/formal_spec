@@ -1,252 +1,355 @@
 # Detailed plan — task #65: guardrail proofs (`one_step_soundness` + `ComputeUnitSig` packaging)
 
 **Feature branch:** `feature/65-guardrail-complete` (from `dev` after #70
-merges; #70 first per `tasks/global_plan.md`).
-**Commit convention:** `feat(65-S<n>): …`; the last subtask's commit carries
-`Closes #65` as a standalone line.
+merged; #70 first per `tasks/global_plan.md`).
+**Commit convention:** `feat(65-T<n>): …` / `feat(65-S<n>): …`; the last
+subtask's commit carries `Closes #65` as a standalone line.
 **Prerequisite state:** `cu_step` drives the parts, `unit_progress` is
 proved in `MakeComputeUnit` (with `Hrhs_total`/`Hppair` premises), and
 `inv_preservation` is proved in `InfraBridge.v:722` — but **vacuously**:
-`Core.rep_inv s N := well_formed ctx.A (sys_arity reducer_cfg.S) N` does
-not mention `s`, so the proof is `exists N; exact Href`. #65's remaining
-work is exactly what the stale comments in `InfraBridge.v:714-719` and
-`ComputeUnit.v:210-217` anticipate: a real representation invariant, and
-the soundness law on top of it.
+`Core.rep_inv s N := well_formed ctx.A (sys_arity reducer_cfg.S) N`
+does not mention `s`, so the proof is `exists N; exact Href`.
 
-## Goal
+## User decisions (2026-12-25)
 
-1. Strengthen `rep_inv` to relate the composite state `s` to the abstract
-   net `N` (memory represents `N` under the encoding; storage holds
-   exactly `N`'s active pairs; allocator consistent with the live agents).
-2. Re-prove `inv_preservation` (and its `Ltl.Always` corollary
-   `inv_preservation_sig`) for the strengthened invariant, per phase.
-3. Prove `one_step_soundness`: a completed reduction from a state
-   representing `N` with a reducible pair ends in a state representing
-   `N'` with `Step.step ctx.A reducer_cfg.S N N'`.
-4. Package a real `ComputeUnitSig` implementation (new functor
-   discharging all three core laws + `init`).
+- **D1 — phase-indexed `rep_inv`** (approved): a `match Ctrl.cu_ctl s`,
+  mirroring `well_configured`.
+- **D2 — premise bridge by part-contract laws** (approved): add
+  `rhs_map_total` to `RhsShapeSig` and a first-output `PPair` law to
+  `LoaderSig`; discharge `Hrhs_total`/`Hppair` in the packaging functor.
+- **Scope — Tier-1 model fixes first, inside #65** (approved): the full
+  three-clause `rep_inv` is not preservable in the current model (Phase-1
+  audit, `tasks/proof_notes/65/S1/`), so the model is fixed first.
+- **`completed_reduction` redefined** (approved): reachability + first
+  return (`exists n, 0 < n /\ s' = iter step n s /\` no intermediate
+  `CtlIdle`).
+- **Memory clause — reader-side decode-back** (approved):
+  `Rd.decode`/`read_correct` only; no writer-side decode (untypeable
+  today, `loader_cfg.D` vs `proc_cfg.D`).
+- **Green-build split — transitional `rep_inv_phase`** (approved): S1
+  proves preservation against `rep_inv_phase` while `rep_inv` stays
+  `well_formed`; S2 switches `rep_inv := rep_inv_phase`.
+
+## Phase-1 audit findings (load-bearing; see `tasks/proof_notes/65/S1/`)
+
+- **C1 (fatal):** `completed_reduction` has no reachability premise, so
+  `one_step_soundness` is **false as stated** — two distinct `CtlIdle`
+  states with unrelated nets satisfy all premises. Fixed by the
+  redefinition above (65-T1).
+- **C2:** `has_reducible_pair` (storage non-empty) does not imply a rule
+  fires for the fetched pair's labels. Fix (65-S4): `one_step_soundness`
+  gains a premise on `N` — every active pair of `N` has a rule
+  (`exists r, sys_rules reducer_cfg.S α β = Some r` for the pair's
+  labels). `ComputeUnitSig.t` is opaque, so the premise cannot mention
+  `storage.stored`; it is stated on `N` via `is_active_pair`/
+  `agent_label` (the CtlIdle storage clause pins stored pairs to active
+  pairs of `N`).
+- **C3/C6:** `cu_step` never re-initializes `Loader`/`Reducer`/
+  `Processor`, so the `corr_*` init-only laws never apply along
+  trajectories and the fetched pair is discarded at `CtlPrepare`.
+  Fixed by 65-T3.
+- **C4:** `Ctrl.save_pair` is a placeholder `(a1, 0)` and boundary pairs
+  land in `Processor.st_state`, never merged into `cu_stor`. Fixed
+  (partially) by 65-T5; the `CtlIdle` storage clause is sub-multiset
+  (no-fabrication), not exact equality.
+- **C5:** no allocation-base placement record; `PA.consume` discards
+  bases. Fixed by 65-T2 (first-base retention). The allocator clause of
+  `rep_inv` is count/trajectory-form, not placement-exact.
+- **Missing Sig laws** (65-T4): `corr_reduce_done`/`corr_apply_done`
+  (done ⇒ windows = pure-core result), `LoaderSig.rd_state_mem_stable`,
+  `AllocatorSig.is_free_step_inflight`, plus the D2 laws.
+- **No `cu_mem`**, no memory→net decode law, no `Net → PreparedAgent`
+  lifting, no `Loader.out` → net law: memory pinning is reader-side
+  decode-back only, and it describes the pre-splice net (the `Rd` view
+  never sees `Processor` writes); post-splice pinning comes from a
+  splice-witness existential + terminal facts, not from memory.
 
 ## Acceptance status (from the issue body)
 
 - [x] `cu_state` carries protocol-local state (done in #57/#92).
 - [x] `cu_step` drives the active part via the `Proto*` channels (done).
 - [x] `unit_progress` proved (done, modulo the premise gap in 65-S5).
-- [ ] `one_step_soundness` proved — **this plan**.
-- [ ] Real `ComputeUnitSig` implementation packaged — **this plan**.
+- [ ] `one_step_soundness` proved — **this plan** (65-S4).
+- [ ] Real `ComputeUnitSig` implementation packaged — **this plan** (65-S5).
 - [ ] Build green; zero `Admitted`; `rocqchk` clean — gate, every subtask.
-
-## Grounding (verified on `dev` @ `b034daa`)
-
-- `src/Arch/ComputeUnit.v:144-279` — `Module Type ComputeUnitSig`:
-  `Parameter`s `t`, `init`, `step`, `status`, `has_reducible_pair`,
-  `completed_reduction`, `global_cycle_bound`, `rep_inv`,
-  `well_configured`, `unit_progress`, `one_step_soundness`,
-  `inv_preservation`. `one_step_soundness` (lines 266-269):
-  ```coq
-  forall (s s' : t) (N : Net ctx.A),
-    rep_inv s N -> has_reducible_pair s -> completed_reduction s s' ->
-    exists (N' : Net ctx.A) (w : Step.step ctx.A reducer_cfg.S N N'),
-      rep_inv s' N'.
-  ```
-- `src/Arch/Core.v:169-170` and `:758-759` (both `CoreSig` and `MakeCore`
-  copies) — `Definition rep_inv (s : t) (N : Net ctx.A) : Prop :=
-  well_formed ctx.A (sys_arity (reducer_cfg.S)) N.` No proof consumes
-  `rep_inv`'s content (`Infra.v`/`InfraBridge.v`/`InfraAlloc.v` only
-  alias it), so strengthening it breaks no existing proof except
-  `InfraBridge.inv_preservation`/`inv_preservation_sig`, which 65-S2
-  re-proves.
-- `src/Arch/InfraBridge.v:722-727` — current `inv_preservation` proof
-  `exists N; exact Href` (vacuous, see above).
-- `src/Arch/MakeComputeUnit.v:590` — `unit_progress` takes extra
-  premises `(Hrhs_total : forall lhs, exists info, Rhs.rhs_map lhs = Some
-  info)` and `(Hppair : forall j, Loader.out (iter Loader.step j
-  (cu_load s)) <> None -> exists pa1 pa2, Loader.out ... = Some (PPair
-  ctx.A ctx.P pa1 pa2))`. The signature's `unit_progress` has neither.
-- `src/Arch/Core.v:122-124` — `completed_reduction s s' := cu_ctl s' =
-  CtlIdle /\ s <> s'`. The controller is forward-only except the
-  `CtlIdle -> CtlGet` reset, so a distinct `CtlIdle` endpoint forces one
-  full pipeline traversal (the 65-S3 pipeline lemma).
-- Part laws available (grounded): `ReducerSig.result_nodes` /
-  `result_rewire` (`Reducer.v:286`); `ReductionResultProcessorSig.nodes_written`,
-  `encode_correct`, `boundary_pairs_saved`, `no_fabrication`
-  (`ReductionResultProcessor.v:377-423`); `MemSig.ryw` /
-  `write_correct` / `write_local` (`Mem.v:368-404`, `222-227`);
-  `AllocatorSig.corr_alloc` / `corr_free` / `cycle_bound_*` (bounds are
-  target/size-uniform where needed); `LoaderSig.prepare_correct` /
-  `prepare_oriented` (reader level only — **no law links `Loader.out`
-  to the represented net**, which is why the `Hppair` bridge in 65-S5
-  needs a decision).
-- `INet.Rewrite.step_intro` / `raw_splice_wf` (per the issue body) —
-  confirm exact signatures with `rocq_query` in 65-S3 before proving.
-
-## Open design decisions (settle before 65-S1 / 65-S5)
-
-- **D1 — Shape of the strengthened `rep_inv`.** Mid-pipeline states do
-  not represent any single net under the naive three-conjunct form
-  (after `CtlGet` the pair is popped from storage; after `CtlApply` the
-  memory holds the new net while storage still holds the old active
-  pairs). Candidates: (a) **phase-indexed** `rep_inv` — per-phase
-  conjuncts, like `well_configured` (storage = active pairs of `N`
-  minus the in-flight pair in `CtlGet`/`CtlPrepare`/`CtlAlloc`/
-  `CtlReduce`; memory = spliced net in `CtlApply`/`CtlFree*`/`CtlSave`,
-  storage catches up at `CtlSave`); (b) a single `rep_inv` carrying an
-  explicit in-flight pair + pre/post-splice flag. (a) is recommended:
-  it mirrors the existing `well_configured` pattern and the per-phase
-  `CU*` proofs already carry phase-specific facts. **Decision needed
-  from the user.**
-- **D2 — `unit_progress` premise bridge for packaging.** Options:
-  (i) add `rhs_map_total` to `RhsShapeSig` and a first-output `PPair`
-  law to `LoaderSig` (part-contract additions; packaging discharges
-  `Hrhs_total`/`Hppair` from them); (ii) strengthen
-  `ComputeUnitSig.unit_progress` with the two premises (weakens the
-  guardrail's clean form); (iii) derive `Hppair` from the strengthened
-  `rep_inv` + a new loader-correctness law linking `Loader.out` to the
-  represented net. (i) is recommended (keeps the signature's law
-  unchanged, puts the assumptions where they belong — on the parts).
-  **Decision needed from the user.**
 
 ---
 
-### 65-S1: Strengthen `rep_inv` (definition only)
+### 65-T1: Redefine `completed_reduction` (reachability + first return)
 
-**Code:** `src/Arch/Core.v` — both copies (`CoreSig` line ~169 and
-`MakeCore` line ~758): replace the `well_formed`-only body with the
-strengthened, phase-indexed definition (exact conjuncts per D1).
-`Infra.v` / `InfraBridge.v` / `InfraAlloc.v` aliases need no change
-(they alias `Core.rep_inv`). `InfraBridge.inv_preservation` /
-`inv_preservation_sig` will break — leave them for 65-S2 (commit 65-S1
-must still build: see Spec).
+**Code:** `src/Arch/Core.v` — both copies (`CoreSig` and `MakeCore`):
+```coq
+Definition completed_reduction (s s' : t) : Prop :=
+  exists n, 0 < n /\ s' = iter step n s /\
+    (forall k, 0 < k < n -> Ctrl.cu_ctl (iter step k s) <> CtlIdle).
+```
+`iter` is `Util.iter` (already imported by `Core.v`); `step` is the
+`Core` step. Re-proof the consumers that unfold it: `CUIdle.v:61,397`,
+`CUApply.v:60`, `CUReduce.v:60` and their endpoint lemmas
+(`CUIdle.v:443`, `CUApply.v:67`, `CUReduce.v:276,546`). The new
+definition needs a first-return argument: from the existing chain
+lemmas exhibiting `s' = iter step n s` with `cu_ctl s' = CtlIdle`,
+take a minimal such `n` (classical, `well_founded`/`Nat` minimality)
+and show no intermediate `CtlIdle` — use the forward-only phase rank
+(`ctl_next_phase` order) if the chain lemmas already expose phase
+order; otherwise prove a rank lemma first. `InfraFree.v:90` only
+aliases `Core.completed_reduction` — no change.
 
-**Tests:** `dune build` green. If the vacuous `inv_preservation` proofs
-break, bridge them in 65-S1 with a *temporary* proof only if the
-definition change is purely additive (e.g. keep `well_formed N` as one
-conjunct and prove preservation of that conjunct only — no: do not
-commit a weakened law; instead land 65-S1 and 65-S2's definition half
-together if needed, or prove `inv_preservation` for the new definition
-in 65-S1 and split the per-phase work into 65-S2). The subtask is
-complete when the new `rep_inv` compiles and `inv_preservation` is
-proved for it (possibly by reusing the phase lemmas from 65-S2 if the
-split forces it — decide at execution, keep one green commit per
-subtask).
+**Tests:** `dune build` green; `rocq_assumptions` on the re-proved
+endpoint lemmas shows only part-Sig parameters + stdlib `classic`.
 
-**Docs:** `rep_inv` comment in both `Core.v` copies: what each phase's
-conjuncts assert and why the invariant is phase-indexed; update the
-`ComputeUnit.v:210-217` comment to match (it already describes the
-target form). Update `InfraBridge.v:714-719` proof-strategy comment in
-65-S2, not here.
+**Docs:** `completed_reduction` comment in both `Core.v` copies:
+reachability + first return, and why the old form made
+`one_step_soundness` false (audit C1). Update `ComputeUnit.v`
+`completed_reduction` comment to match.
 
 **Spec:**
-- Decide D1 first (user). Then define, e.g. for (a):
-  - memory component: the `Mem` contents encode exactly the agents of
-    `N` (via `mem` + the encoding, stated with the `Processor` /
-    `MemSig` windows available in `MakeCore`'s scope — check what
-    windows are in scope; the encoding lives in `ProcessorSig.encode` /
-    `enc_nodes`, so state the component in terms of the parts' windows,
-    not raw `Mem.mem` decoding, unless a decoding law exists);
-  - storage component: `Stor.stored` = the active pairs of `N`
-    (pre-splice phases) or of the spliced net (post-`CtlApply`), minus
-    the in-flight pair when the controller is past `CtlIdle` and before
-    `CtlSave` completes;
-  - allocator component: allocated bases are exactly the live agents'
-    cells, at oracle sizes (`agent_size` after #70).
-- Keep `well_formed ctx.A (sys_arity reducer_cfg.S) N` as a conjunct in
-  every phase (it is the part `inv_preservation`'s old proof used).
-- No proof in the tree consumes `rep_inv`'s content except the two
-  `InfraBridge` lemmas; verify with `grep -rn "rep_inv" src/Arch/` and
-  `rocq_query` before editing.
+- Both copies byte-identical apart from comments.
+- `has_reducible_pair` unchanged (C2 is handled by the 65-S4 premise).
+- Do not weaken: the new definition must imply the old one
+  (`cu_ctl s' = CtlIdle /\ s <> s'` — consequence of `0 < n` and the
+  `cu_ctl` at `n`); prove `completed_reduction_old` corollary if any
+  consumer used the old form directly.
 
-### 65-S2: Re-prove `inv_preservation` (+ `inv_preservation_sig`)
+### 65-T2: PA first-base retention
 
-**Code:** `src/Arch/InfraBridge.v` — replace the vacuous proofs of
-`inv_preservation` (line 722) and `inv_preservation_sig` (line 745)
-with per-phase preservation lemmas (one per controller phase, in
-`InfraBridge` or a new `InfraRepInv.v` if the set grows past ~10 lemmas:
-decide at execution by size; prefer `InfraBridge` while it fits).
-The `Ltl.Always` corollary follows by induction on `k` from the
-one-step law (as the current comment sketches).
+**Code:** `src/Arch/ComputeUnitProto.v` — `reducer_rq_aux`:
+`Allocating (n, sizes)` → `Allocating (n, sizes, first_base : option nat)`
+and `AllocDone of nat` → `AllocDone of (nat * nat)` (total count,
+first base; `(n, 0)` when `sizes` was `nil`). Update `MakeReducerRequester`
+(`step`/`req`/`consume`/`progress`/`allocated_base` — the window now
+returns the retained first base instead of `None`), `init_alloc_proto`
+(first base `None`), `ctl_alloc_done` (pattern still matches), and
+`well_configured`'s `CtlAlloc` arm. Ripple: `CUAlloc.v`, `InfraAlloc.v`,
+`InfraProgress.v` (alloc endpoint lemmas), `CUHelpers.v` where they
+pattern-match `Allocating`/`AllocDone`.
+
+**Tests:** `dune build` green. Key lemmas: `alloc_first_base` (after the
+first `AOk base`, the retained base is `base`; unchanged by later
+`AOk`s) and the existing endpoint lemmas restated over the new shape.
+
+**Docs:** `reducer_rq_aux` comment: the first base is retained because
+`CtlReduce` seeds `Reducer.init` with it (65-T3); later bases remain
+untracked (allocator clause is count/trajectory-form).
+
+**Spec:**
+- `consume` on `Allocating (n, size :: sizes, first), AOk base`:
+  `Allocating (S n, sizes, first || Some base)` (keep the first).
+- `step` finalization `Allocating (n, nil, first) → AllocDone (n, 0)`
+  when `first = None`, else `AllocDone (n, b)`.
+- No other PA behavior change (progress, req, OOM retry unchanged).
+
+### 65-T3: `cu_step` re-initialization of dependent parts
+
+**Code:** `src/Arch/ComputeUnitProto.v` — three transition arms of
+`cu_step` seed the dependent part from the previous phase's result:
+
+- `CtlGet → CtlPrepare`: on `cu_proto st' = PLGet (phase, Loaded (a1,a2), _, rd0)`,
+  seed `cu_load := Loader.init (a1,a2) rd0`; otherwise carry `cu_load st'`
+  (unreachable when `ctl_get_done st'`, since `progress ≥ 1` implies
+  `Loaded` — prove `PG.Rq.progress_loaded` if needed).
+- `CtlAlloc → CtlReduce`: on `Loader.out (cu_load st') = Some (PPair pa1 pa2)`
+  and `alloc_aux st' = Some (AllocDone (n, ba))`, seed
+  `cu_red := Reducer.init pa1 pa2 ba`; otherwise carry.
+- `CtlReduce → CtlApply`: on `Reducer.result (cu_red st') = Some rr`,
+  seed `cu_proc := Processor.init (mkApplyDesc (rr_nodes rr) (rr_rewire rr))
+  (Processor.wr_state (cu_proc st')) (cu_stor st')`; otherwise carry.
+  Add a `result_to_apply_desc` definition if the inline form is awkward.
+- Update the `cu_step` doc comment (dependent-part init is no longer
+  deferred). Re-proof `step_*_eval` lemmas (`Core.v` `step_alloc_eval`
+  etc. — the `mkCuState` equations change in the three arms) and any
+  entry lemma asserting the next state's `cu_load`/`cu_red`/`cu_proc`.
+
+**Tests:** `dune build` green. Check whether `well_configured`'s
+`CtlPrepare`/`CtlReduce` entry arms still hold for the seeded states
+(`Loader.init`'s `out = None`, `Reducer.init`'s `busy = true` — prove
+or cite the relevant Sig laws; if absent, add them in 65-T4 and
+adjust `well_configured`).
+
+**Docs:** `cu_step` comment: the seeding chain (fetched pair → Loader;
+loaded pair + first base → Reducer; result → Processor).
+
+**Spec:**
+- Seeding is conditional on the previous phase's completion window
+  (`Loaded` / `Some (PPair _ _)` + `AllocDone` / `Some rr`); the
+  fallbacks preserve the old carry behavior so `cu_step` stays total.
+- No change to `cu_drive`, `ctl_*_done`, or the protocol phases.
+
+### 65-T4: Sig laws for one-step preservation + D2 premise bridge
+
+**Code:** Definition-only (`Parameter` additions; no in-tree
+implementations exist, so build-safe):
+
+- `src/Arch/ActivePairsLoader.v` — `LoaderSig`: `rd_state_mem_stable`
+  (`Rd.mem (rd_state (step s)) b = Rd.mem (rd_state s) b`);
+  first-output `PPair` law (for D2): the first `<> None` output of
+  the `Loader.step` trajectory from `init (a1,a2) rs` is
+  `Some (PPair ctx.A ctx.P pa1 pa2)`.
+- `src/Arch/Reducer.v` — `ReducerSig`: `corr_reduce_done`
+  (`done (iter step k (init pa1 pa2 ba)) = true -> result ... =
+  reduce pa1 pa2 ba` as an `option` equality); `result_stable`
+  (result unchanged by `step` once `done`).
+- `src/Arch/ReductionResultProcessor.v` — `ReductionResultProcessorSig`:
+  `corr_apply_done` (done on an `init d wr0 st0` iterate ⇒
+  `wr_state`/`st_state`/`res` equal the pure `apply d wr0 st0`
+  result); `step` monotonicity: `wr_state (step s)` differs from
+  `wr_state s` only at addresses in `encode d` — state precisely
+  after `rocq_query` on `apply`/`corr_apply` (may be phrased as a
+  `no_fabrication`-style subset law over one step).
+- `src/Arch/Allocator.v` — `AllocatorSig`: `is_free_step_inflight`
+  (a `step` changes `is_free` only inside the presented alloc/free
+  block).
+- `src/Arch/RhsShape.v` — `RhsShapeSig`: `rhs_map_total`
+  (`forall lhs, exists info, rhs_map lhs = Some info`) for D2.
+
+**Tests:** `dune build` green; no proof work (Parameters only).
+
+**Docs:** One-line law comments in each Sig, citing the consumer
+(65-S1/S2 stay/advance lemmas, 65-S5 packaging).
+
+**Spec:** State each law so the 65-S1 stay/advance lemmas can apply
+it directly at a `done`/`out` window (quantify over `iter step k
+(init ...)` iterates, not arbitrary states).
+
+### 65-T5: Real `save_pair` (first boundary pair)
+
+**Code:** `src/Arch/ComputeUnitProto.v` — `save_pair st` from the
+reducer's result delta: `match Reducer.result (cu_red st) with
+Some rr => match new_boundary_pairs (mkApplyDesc (rr_nodes rr)
+(rr_rewire rr)) with (a1,a2) :: _ => (a1,a2) | nil => (0,0) end |
+None => (0,0) end`. `Processor.new_boundary_pairs` is in scope in
+`MakeController` (check; if not, thread via `Ctrl`'s `Processor`).
+Re-proof `CU*`/`InfraSave` lemmas that unfold `save_pair` (grep
+first — expect few).
+
+**Tests:** `dune build` green; lemma `save_pair_boundary` (when the
+result has a boundary pair, `save_pair st` is in `new_boundary_pairs
+d` for the result's delta).
+
+**Docs:** `save_pair` comment: first boundary pair of the delta;
+`(0,0)` only when the delta has no boundary pairs (the `CtlIdle`
+storage clause tolerates this one junk pair — see 65-S1).
+
+**Spec:** Do not change the PS protocol shape (one pair per `CtlSave`).
+
+### 65-S1: `rep_inv_phase` + helpers + stay/advance lemmas
+
+**Code:**
+- `src/INet/Net.v` — `active_pairs_list (A Ar N) : list (nat * nat)`
+  (canonical orientation `a < b`, enumerated from `nt_agents N` via
+  `is_active_pair`), with `active_pairs_list_sound`/`_complete`/
+  `_nodup` (under `well_formed`).
+- `src/Arch/Core.v` — both copies (duplicated verbatim, as
+  `well_configured`): helpers `canon_pair`, `stored_ok`
+  (`Permutation (map canon_pair (Stor.stored (Ctrl.cu_stor s)))
+  (remove_opt missing (active_pairs_list ...))`),
+  `mem_represents_rd` (reader-side decode-back: every agent id of
+  `N` decodes via `Rd.decode (Rd.mem (Loader.rd_state (cu_load s)))`
+  to a `PreparedAgent` with the right label and link targets, and
+  vice versa for live addresses), `alloc_ok` (count-form:
+  `live_count (cu_alloc s) = list_sum (map (fun p => agent_size.size
+  (agent_tag.tag (snd p))) (nt_agents N))`, plus trajectory-form
+  variants for `CtlAlloc`/`CtlFree*`), `splice_witness` (reducer
+  vocabulary: `exists res r a1 a2, Reducer.result ... = Some res /\
+  sys_rules ... = Some r /\ rr_nodes/rr_rewire match the splice`),
+  and `rep_inv_phase` (9-arm `match Ctrl.cu_ctl s`, `well_formed`
+  conjunct in every arm; memory = pre-splice `mem_represents_rd`;
+  post-`CtlApply` arms carry the splice witness; storage =
+  `stored_ok` with the in-flight pair removed pre-`CtlApply`,
+  sub-multiset post-`CtlApply`).
+- `src/Arch/InfraBridge.v` — local `step_idle_eval`/`step_get_eval`/
+  `step_save_eval`, `get_traj_S`/`save_traj_S`, terminal-pinning
+  lemmas (`get_terminal`, `alloc_terminal`, `free_terminal`,
+  `save_terminal`, `reduce_terminal`, `apply_terminal` via the
+  65-T4 laws), entry lemmas, and 18 stay/advance lemmas against
+  `rep_inv_phase`. `rep_inv` and `inv_preservation` stay untouched
+  (build stays green). No `InfraStepPres` import (dune cycle).
+
+**Tests:** `dune build` green; `rocq_assumptions` on the stay/advance
+lemmas shows only part-Sig parameters + stdlib `classic`.
+
+**Docs:** `rep_inv_phase` comment in both copies: per-arm meaning,
+the pre-splice memory limitation, and the splice-witness role.
+InfraBridge lemma comments: which part law justifies each arm.
+
+**Spec:**
+- Trajectory-form clauses for protocol phases (`*_traj` iterate from
+  the `cu_proto` snapshot); `iter ... (init ...)` forms for direct
+  phases. Stay steps advance the iterate index; advance steps use
+  terminal pinning. `CtlApply` is the only `N' ≠ N` arm.
+- `rep_inv_wf` projection (`rep_inv_phase s N -> well_formed ... N`).
+
+### 65-S2: Switch `rep_inv := rep_inv_phase`; re-prove `inv_preservation`
+
+**Code:** `src/Arch/Core.v` — both copies:
+`Definition rep_inv (s : t) (N : Net ctx.A) : Prop := rep_inv_phase s N.`
+`src/Arch/InfraBridge.v` — `inv_preservation` by 9-way dispatch on
+`Ctrl.cu_ctl s` over the 65-S1 stay/advance lemmas;
+`inv_preservation_sig` by induction on `k` using the one-step law
+(`Ltl.Always` unfolds to a per-`k` existential).
 
 **Tests:** `dune build` green; `rocq_assumptions` on
 `inv_preservation` shows only part-Sig parameters (no `Admitted`).
 
-**Docs:** `InfraBridge.v` proof-strategy comments on both lemmas:
-per-phase argument (which component changes at each phase, which
-`N'` is chosen, and which part law justifies it — e.g. `MemSig.write_local`
-for `CtlApply`, `AllocatorSig.corr_alloc`/`corr_free` for the alloc/free
-phases, storage `get_pair`/`save_out` for `CtlGet`/`CtlSave`).
+**Docs:** Replace the stale `InfraBridge.v` proof-strategy comment
+(the `N' = N` vacuous argument) with the per-phase argument.
 
-**Spec:**
-- For each phase `P` and state `s` in `P` with `rep_inv s N`, show
-  `exists N', rep_inv (step s) N'`. Most phases keep `N' = N` (only
-  undriven parts change); `CtlApply` is the splice point (choose `N'`
-  from the reducer result / `raw_splice`); `CtlSave` restores the
-  storage component for `N'`.
-- Use the existing per-phase step-evaluation lemmas (`step_*_eval` in
-  `InfraBridge`) and the part-preservation lemmas (`CU*` invariants,
-  `InfraStepPres`) rather than unfolding `cu_step`.
-- `inv_preservation_sig`: induction on `k` using the one-step law
-  (`Ltl.Always` unfolds to a per-`k` existential).
+**Spec:** Keep `rep_inv_phase` as the helper definition; `rep_inv`
+is the alias.
 
 ### 65-S3: Completed-reduction pipeline lemma + terminal facts
 
-**Code:** `src/Arch/CUGlobal.v` (or a new `CURepInv.v` if the lemmas are
-soundness-specific): 
-- `completed_reduction_pipeline`: if `completed_reduction s s'` and
-  `cu_ctl s = CtlIdle`, then `s' = iter step n s` for some `n` with the
-  trajectory passing through every phase in order (reuse the existing
-  `at_*` / `link_*` infrastructure and `unit_progress_sig`'s chain —
-  do not re-prove the links).
-- Terminal facts: at the `CtlIdle` endpoint, the reducer has produced
-  a result for a rule `r` of a pair from `N`, and the memory/storage
-  components of `rep_inv s' N'` pin `N'` to `raw_splice N a1 a2 r`
-  (via `result_nodes`/`result_rewire`, `nodes_written`,
+**Code:** `src/Arch/CUGlobal.v` (or a new `CURepInv.v` if
+soundness-specific):
+- `completed_reduction_pipeline`: from 65-T1's first-return
+  definition, the trajectory from `s` to `s'` passes through every
+  phase in order exactly once — reuse the existing `at_*`/`link_*`
+  infrastructure and `unit_progress_sig`'s chain; do not re-prove
+  the links.
+- Terminal facts: at the `CtlIdle` endpoint, the reducer has
+  produced a result for a rule `r` of a pair from `N`, and the
+  endpoint's `rep_inv` pins `N'` to `raw_splice N a1 a2 r` (via
+  `result_nodes`/`result_ports`/`rewire_*`, `nodes_written`,
   `boundary_pairs_saved`, `no_fabrication`, `MemSig.ryw`).
 
 **Tests:** `dune build` green. `rocq_query` the exact statements of
-`Rewrite.step_intro`, `raw_splice_wf`, `Step.step` before writing the
-terminal-facts spec (grounding requirement).
+`Rewrite.step_intro`, `raw_splice_wf`, `Step.step` before writing
+the terminal-facts spec.
 
-**Docs:** Comments on both lemmas stating the pipeline-forcing argument
-(forward-only controller + distinct `CtlIdle` endpoint) and the
-terminal-facts chain (which part law gives which conjunct).
-
-**Spec:**
-- Pipeline lemma: from `completed_reduction s s'` (`cu_ctl s' =
-  CtlIdle`, `s <> s'`) and `cu_ctl s = CtlIdle`, derive that the
-  trajectory from `s` to `s'` contains a `CtlGet` step (the only
-  successor of `CtlIdle`) and hence the full phase order; reuse
-  `CUGlobal.at_*` / `link_*` and the `unit_progress_sig` decomposition
-  where possible instead of a fresh rank argument (check `CUHelpers`
-  phase-rank lemmas first).
-- Terminal facts: at the endpoint, extract the reducer's `result`
-  (`Reducer.result`), the rule `r` (`sys_rules cfg.S (pa_label pa1)
-  (pa_label pa2) = Some r`), and show the endpoint's memory/storage
-  components equal the splice of `N` at that pair.
+**Docs:** Comments stating the pipeline-forcing argument (first
+return + forward-only controller) and the terminal-facts chain
+(which part law gives which conjunct).
 
 ### 65-S4: `one_step_soundness` assembly
 
 **Code:** `src/Arch/MakeComputeUnit.v` (inside the functor, next to
-`unit_progress`) — `Lemma one_step_soundness` with the signature's
-exact statement (lines 266-269 of `ComputeUnit.v`), proved from
-65-S1/S2/S3: pipeline lemma → terminal facts → `Step.step` witness via
-`step_intro` + `raw_splice_wf` → endpoint `rep_inv` (65-S2's
-per-phase preservation, iterated).
+`unit_progress`) — `Lemma one_step_soundness` with the
+`ComputeUnitSig` statement **plus the C2 reducibility premise**:
+```coq
+forall (s s' : t) (N : Net ctx.A),
+  rep_inv s N -> has_reducible_pair s -> completed_reduction s s' ->
+  (forall a b, is_active_pair ctx.A (sys_arity reducer_cfg.S) N a b ->
+     exists (r : Rule ctx.A), exists α β,
+       agent_label ctx.A N a = Some α /\ agent_label ctx.A N b = Some β /\
+       sys_rules reducer_cfg.S α β = Some r) ->
+  exists (N' : Net ctx.A) (w : Step.step ctx.A reducer_cfg.S N N'),
+    rep_inv s' N'.
+```
+Update `ComputeUnit.v` `one_step_soundness` `Parameter` to match
+(check `ComputeUnit.v` imports for `is_active_pair`/`agent_label`/
+`sys_rules` availability; add imports if needed). Proof from
+65-S1/S2/S3: pipeline lemma → terminal facts → `Step.step` witness
+via `step_intro` + `raw_splice_wf` → endpoint `rep_inv` (65-S2's
+preservation, iterated).
 
 **Tests:** `dune build` green; `rocq_assumptions` on
-`one_step_soundness` shows only part-Sig parameters + stdlib `classic`
-(no `Admitted`, no project axioms).
+`one_step_soundness` shows only part-Sig parameters + stdlib
+`classic`.
 
 **Docs:** Lemma comment: the soundness argument in one paragraph
-(completed reduction forces the pipeline; the terminal state represents
-the splice; `step_intro` lifts the splice to `Step.step`).
-
-**Spec:**
-- Statement exactly as `ComputeUnitSig.one_step_soundness` (no extra
-  premises — unlike `unit_progress`, soundness needs no `Hrhs_total` /
-  `Hppair`: the pipeline already ran).
-- Proof: destruct `completed_reduction`; apply 65-S3's pipeline lemma;
-  iterate 65-S2's `inv_preservation` along the trajectory to transport
-  `rep_inv` to the endpoint; finish with the terminal facts and
-  `step_intro`.
+(first-return trajectory forces the pipeline; the terminal state
+represents the splice; `step_intro` lifts the splice to
+`Step.step`; the reducibility premise is audit C2).
 
 ### 65-S5: `ComputeUnitSig` packaging functor
 
@@ -255,12 +358,12 @@ the splice; `step_intro` lifts the splice to `Step.step`).
 ComputeUnitSig …` — instantiates `MakeComputeUnit`, then discharges
 every `Parameter`: `t`, `init`, `step`, `status`, `has_reducible_pair`,
 `completed_reduction`, `global_cycle_bound`, `rep_inv`,
-`well_configured`, `unit_progress` (bridging `Hrhs_total`/`Hppair`
-per D2), `one_step_soundness` (65-S4), `inv_preservation` (65-S2).
-Wire the new file into `src/dune` (dune discovers `.v` files from the
-`rocq.theory` stanzas — verify whether a stanza entry is needed).
-Update `MakeComputeUnit.v:95-99` header (it is no longer "not a
-`ComputeUnitSig` implementation" — the packaging functor is).
+`well_configured`, `unit_progress` (bridging `Hrhs_total` via
+`RhsShapeSig.rhs_map_total` and `Hppair` via the LoaderSig
+first-output law, per D2), `one_step_soundness` (65-S4),
+`inv_preservation` (65-S2). Wire into `src/dune` if a stanza entry
+is needed. Update `MakeComputeUnit.v:95-99` header (it is no longer
+"not a `ComputeUnitSig` implementation" — the packaging functor is).
 
 **Tests:** `dune build` green; `rocqchk` clean; zero `Admitted`. The
 packaging functor itself is the test: `ComputeUnitSig`'s Parameters
@@ -268,24 +371,9 @@ force every law to be supplied with the exact signature.
 
 **Docs:** Module header for `ComputeUnitImpl.v`: the packaging map
 (which `MakeComputeUnit` lemma discharges which `Parameter`, how the
-premise gap is bridged per D2). `ComputeUnit.v` header: record that the
-implementation is `MakeComputeUnitImpl`.
-
-**Spec:**
-- D2 decision first (user). Recommended (i): add `rhs_map_total :
-  forall lhs, exists info, Rhs.rhs_map lhs = Some info` to
-  `RhsShapeSig` and a first-output `PPair` law to `LoaderSig` (state it
-  over the loader's entry state: the first `<> None` output of the
-  `Loader.step` trajectory is `Some (PPair ctx.A ctx.P pa1 pa2)`);
-  discharge both in the packaging functor. Alternative (ii): strengthen
-  `ComputeUnitSig.unit_progress` with the premises and pass them
-  through. Alternative (iii): derive `Hppair` from the strengthened
-  `rep_inv` — needs a new loader-correctness law (none exists today);
-  only if (i) is rejected.
-- `init`: `MakeComputeUnit.init` (`Inf.init`) is already concrete —
-  expose it directly; confirm no packaging module (`S0Of` etc.) is
-  still needed (the #92 refactor made the inits part of the parts).
-- Last subtask: commit carries `Closes #65`.
+premise gap is bridged per D2). `ComputeUnit.v` header: record that
+the implementation is `MakeComputeUnitImpl`. Last subtask: commit
+carries `Closes #65`.
 
 ## Gate (whole task)
 
