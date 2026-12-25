@@ -21621,6 +21621,69 @@ Section Commutation.
       exact (iff_trans Hpair (or_comm _ _)).
   Qed.
 
+  (* Membership in the raw non-crossing part of [wl1p]. *)
+  Local Lemma in_wl1p_raw_nc_iff (l : port_ref * port_ref) :
+    In l wl1p_raw_nc <->
+    exists cc : connection A, In cc (ru_conn r1) /\
+      is_crossing_r1_conn cc = false /\ wire_link A Ar sc_N2 a b r1 cc = Some l.
+  Proof.
+    unfold wl1p_raw_nc. rewrite in_flat_map. split.
+    - intros [cc [Hcc Hinc]].
+      destruct (is_crossing_r1_conn cc) eqn:Hcr; simpl in Hinc.
+      + destruct Hinc.
+      + destruct (wire_link A Ar sc_N2 a b r1 cc) as [l0|] eqn:Hwl; simpl in Hinc.
+        * destruct Hinc as [H|H]; [|destruct H].
+          exists cc. repeat split; try assumption. rewrite <- H. exact Hwl.
+        * destruct Hinc.
+    - intros [cc [Hcc [Hcr Hwl]]]. exists cc. split. { exact Hcc. }
+      rewrite Hcr, Hwl. simpl. left. reflexivity.
+  Qed.
+
+  (* Membership in the raw crossing part of [wl1p]. *)
+  Local Lemma in_wl1p_raw_x_iff (l : port_ref * port_ref) :
+    In l wl1p_raw_x <->
+    exists cc : connection A, In cc (ru_conn r1) /\
+      is_crossing_r1_conn cc = true /\ wire_link A Ar sc_N2 a b r1 cc = Some l.
+  Proof.
+    unfold wl1p_raw_x. rewrite in_flat_map. split.
+    - intros [cc [Hcc Hinc]].
+      destruct (is_crossing_r1_conn cc) eqn:Hcr; simpl in Hinc.
+      + destruct (wire_link A Ar sc_N2 a b r1 cc) as [l0|] eqn:Hwl; simpl in Hinc.
+        * destruct Hinc as [H|H]; [|destruct H].
+          exists cc. repeat split; try assumption. rewrite <- H. exact Hwl.
+        * destruct Hinc.
+      + destruct Hinc.
+    - intros [cc [Hcc [Hcr Hwl]]]. exists cc. split. { exact Hcc. }
+      rewrite Hcr, Hwl. simpl. left. reflexivity.
+  Qed.
+
+  (* The non-crossing and crossing raw parts of [wl1p] are disjoint:
+     a link in both would give two connections of [r1] with the same
+     [sc_N2] link but opposite crossing status. *)
+  Local Lemma wl1p_raw_disjoint (l : port_ref * port_ref) :
+    In l wl1p_raw_nc -> ~ In l wl1p_raw_x.
+  Proof.
+    intros Hnc Hx.
+    destruct (proj1 (in_wl1p_raw_nc_iff l) Hnc) as [cc [Hcc [Hcr Hwl]]].
+    destruct (proj1 (in_wl1p_raw_x_iff l) Hx) as [cc' [Hcc' [Hcr' Hwl']]].
+    pose proof (is_crossing_r1_conn_eq_of_wire_link_scN2 cc cc' l Hcc Hcc' Hwl Hwl') as Heq.
+    rewrite Hcr, Hcr' in Heq. discriminate Heq.
+  Qed.
+
+  (* Partition of [wl1p] into its non-crossing and crossing parts
+     (up to permutation): split the raw [flat_map] by the crossing
+     predicate, then deduplicate the disjoint parts separately. *)
+  Local Lemma wl1p_partition :
+    Permutation (wl1p_nc ++ wl1p_x) wl1p.
+  Proof.
+    unfold wl1p_nc, wl1p_x, wl1p, wire_links.
+    eapply Permutation_trans.
+    - exact (remove_dup_links_app_disjoint _ _ (fun l Hl Hxl => (wl1p_raw_disjoint l Hl Hxl))).
+    - apply remove_dup_links_permutation.
+      unfold wl1p_raw_nc, wl1p_raw_x.
+      exact (wl_partition_raw is_crossing_r1_conn (fun cc : connection A => wire_link A Ar sc_N2 a b r1 cc) (ru_conn r1)).
+  Qed.
+
   (* [KNOWN GAP — must be discharged; tracked by a dedicated issue.]
      The wire-link commutation block. The intended decomposition (see the
      PROOF PLAN comment above and tasks/detailed_plan.md) splits [wl1p] into a
