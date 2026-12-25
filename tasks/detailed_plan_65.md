@@ -531,6 +531,79 @@ current net `N` at every phase via `wr_state`; `N` switches at
 `alloc_chain_ok` (`well_configured`); no-spurious-OOM net-level
 bridge remains a correctness-layer follow-up.
 
+#### Proof Plan (synthesized from `tasks/proof_notes/65/S1b/analysis-*.md`)
+
+- **Address scheme (decision):** `raw_splice` names new agents
+  `fresh_id = max_agent_id + 1 + x`; the CU places them at allocator
+  bases `ba` (`rr_nodes` in `[ba, ba + length)`). The two namespaces
+  are unlinked (`grep max_agent_id src/Arch/*.v`: no hit). Resolve
+  with a **`ba`-based splice**: `splice_at A Ar N a1 a2 r ba` in
+  `RawSplice.v` (same shape as `raw_splice`, fresh function
+  `ba + fst p` instead of `fresh_id`), plus
+  `splice_at_iso : net_iso (raw_splice ...) (splice_at ...)` (renaming
+  `fresh_id x ↦ ba + x`, identity on survivors) and
+  `splice_at_wf` via `net_iso_pres_wf` + `raw_splice_wf`. S4 then
+  closes with `Step.step_intro` (already iso-based) — no spec change.
+  `rep_inv_phase` uses `splice_at` nets whose ids ARE addresses.
+- **Memory clause:** forward-only, label-only:
+  `mem_represents_wr0 (w : Wr.t) (N : Net ctx.A) := forall (a : nat)
+  (la : ctx.A), In (a, la) (nt_agents N) -> exists pa,
+  Rd.decode (Bridge.transport_wr (Wr.mem w a)) = Some pa /\
+  pa_label pa = la`. No aux-target conjunct (false post-Apply:
+  survivor words are never rewritten; `enc_rewire` touches only
+  fired-agent ports). No reverse clause (forward-only is sufficient
+  for S4; `free_target` frees a live RHS agent's block).
+- **Sig laws (definition-only, T4 pattern):**
+  `MemoryWriterSig.decode`; `MemoryBridge.decode_transport`
+  (`Rd.decode (transport_wr d) = Wr.decode d`);
+  `ReductionResultProcessorSig.apply_decode_nodes` (final `apply`
+  state decodes `ad_nodes` entries to their `pa`) and
+  `apply_decode_rewire` (rewire entries keep label, take new
+  `aux_target`); `encode_empty`;
+  `LoaderSig.corr_prepare_done` (done-iterate analogue of
+  `corr_apply_done`, needed for the `pa_label` pin in `pending_splice`).
+- **Arm restatement (both `Core.v` copies):** every arm's memory
+  clause becomes `mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc
+  s)) N` (current net, no `H`/`fired`/`label_pres`/`post_history`).
+  `CtlApply` carries the pre-splice net `Npre` with the desc `d` and
+  `k` (memory vs `Npre` holds through stays via `step_wr_state_local`
+  + the decode laws + `ba`-range disjointness); the `N` switch to
+  `splice_at` happens at the `CtlApply → CtlFree1` done advance
+  (`apply_entry`), not at `k = 0` (`init_wr_state` makes the `k = 0`
+  clause vs `N'` false). `pending_splice` gains the `pa_label` pin
+  (`pa_label pa1 = alpha`, `pa_label pa2 = beta`). `CtlIdle`/
+  `CtlGet` arms use the same `wr_state` clause (drops `get_entry`'s
+  sync premise via `cu_drive_cu_proc_get`).
+- **Preservation lemmas (`InfraBridge.v`):** `cu_drive_cu_proc_carry`
+  (non-Apply drives carry `wr_state`); `apply_survivor_label`
+  (survivors' decode-label preserved through `apply`, modulo
+  `encode`-address disjointness); `loader_out_decode` (from
+  `Loader.out = Some (PPair pa1 pa2)` + `mem_represents_wr0` +
+  `corr_prepare_done`, derive the `pa_label` pin, up to swap);
+  `reduce_entry` Some branch with `N' := splice_at ...` and
+  `well_formed` via `splice_at_wf`; `apply_entry` upgrades memory
+  from `Npre` to `splice_at` at `done` via `corr_apply_done` +
+  decode laws.
+- **Entry condition:** `mem_represents_wr0` at `cu_init` is an
+  assumption, not derivable (`wr0`/`rs0` are independent parameters);
+  S1b adds an entry lemma taking it (plus `stored_sub`/quiescence
+  for `Stor.init`/`Alloc.init`) as a premise, like `well_configured`.
+- **Commit split (green at each):** (1) foundation — Sig laws +
+  `splice_at`/`splice_at_iso`/`splice_at_wf` + `mem_represents_wr0`
+  (definition-only, build-safe); (2) transitional `rep_inv_phase_wr`
+  alongside `rep_inv_phase` + its entry lemmas; (3) atomic switch:
+  `rep_inv_phase := rep_inv_phase_wr`, re-prove entries/stays,
+  delete `mem_iter_pres`/`mem_represents_rd0_ext`.
+- **Risks:** (a) `ba`-range vs survivor-address disjointness during
+  `CtlApply` stays — `alloc_from_free` only guarantees cells were
+  *free*, and freed `rr_nodes` blocks still denote live agents in
+  `N`; if unprovable, escalate `free_target` semantics (freeing a
+  live agent's address) as a Tier-1 model decision. (b) `encode`
+  last-write-wins is unpinned — `apply_decode_nodes` must be a
+  *final-state* law, not per-encoding. (c) `pending_splice` `pa_label`
+  pin needs `corr_prepare_done` (existential-`k` `corr_prepare` is
+  insufficient at the done iterate).
+
 ### 65-S1: `rep_inv_phase` + helpers + stay/advance lemmas
 
 > **Status (2026-12-25):** helpers, terminals, and all 9 entry lemmas are
