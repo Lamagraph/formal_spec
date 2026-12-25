@@ -59,7 +59,7 @@ Open Scope nat_scope.
     block, landing it on the corresponding block of the other order. The
     links follow by the endpoint-rewiring facts. *)
 
-Section Commutation.
+Section CommutationPreAgent.
   Variable (A : Type) (Ar : A -> nat) (N : Net A) (a b c d : nat) (r1 r2 : Rule A).
   Hypothesis Hwf : well_formed A Ar N.
   Hypothesis Hap_ab : is_active_pair A Ar N a b.
@@ -902,6 +902,81 @@ Section Commutation.
   (* swaps the two fresh blocks.                                                *)
   (* ========================================================================== *)
 
+End CommutationPreAgent.
+
+Section CommutationLink.
+  Variable (A : Type) (Ar : A -> nat) (N : Net A) (a b c d : nat) (r1 r2 : Rule A).
+  Hypothesis Hwf : well_formed A Ar N.
+  Hypothesis Hap_ab : is_active_pair A Ar N a b.
+  Hypothesis Hap_cd : is_active_pair A Ar N c d.
+  Hypothesis Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d.
+
+  (* The two rules are valid in the usual sense: their RHS is well-formed and
+     their declared interface ([ru_conn]) is a valid unified interface
+     ([conn_valid] — it covers every boundary position and every RHS free port
+     exactly once). The orientation premises pin each fired agent to its role
+     in the rule's LHS (as [step_intro] does). Together they ensure that every
+     kept link endpoint on [a b c d] is in the rewiring range, and that every
+     freshened endpoint id is an agent id of the corresponding RHS. *)
+  Hypothesis Hr1 : well_formed A Ar (ru_rhs r1).
+  Hypothesis Hr2 : well_formed A Ar (ru_rhs r2).
+  Hypothesis Hc1 : conn_valid A Ar (ru_lhs r1) (ru_rhs r1) (ru_conn r1).
+  Hypothesis Hc2 : conn_valid A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2).
+  Hypothesis Hol1 : agent_label A N a = Some (fst (ru_lhs r1)).
+  Hypothesis Hol2 : agent_label A N b = Some (snd (ru_lhs r1)).
+  Hypothesis Hol3 : agent_label A N c = Some (fst (ru_lhs r2)).
+  Hypothesis Hol4 : agent_label A N d = Some (snd (ru_lhs r2)).
+
+  (* Abbreviations restoring the short names of declarations
+     discharged from earlier Sections (same context, in order). *)
+  Local Abbreviation Ha := (Ha A Ar N a b Hap_ab).
+  Local Abbreviation Hb := (Hb A Ar N a b Hap_ab).
+  Local Abbreviation Hc := (Hc A Ar N c d Hap_cd).
+  Local Abbreviation Hd := (Hd A Ar N c d Hap_cd).
+  Local Abbreviation Hlink_ab := (Hlink_ab A Ar N a b Hap_ab).
+  Local Abbreviation Hlink_cd := (Hlink_cd A Ar N c d Hap_cd).
+  Local Abbreviation Hca := (Hca a b c d Hdisj).
+  Local Abbreviation Hcb := (Hcb a b c d Hdisj).
+  Local Abbreviation Hda := (Hda a b c d Hdisj).
+  Local Abbreviation Hdb := (Hdb a b c d Hdisj).
+  Local Abbreviation Hac := (Hac a b c d Hdisj).
+  Local Abbreviation Had := (Had a b c d Hdisj).
+  Local Abbreviation Hbc := (Hbc a b c d Hdisj).
+  Local Abbreviation Hbd := (Hbd a b c d Hdisj).
+  Local Abbreviation Hab := (Hab A Ar N a b Hap_ab).
+  Local Abbreviation Hba := (Hba A Ar N a b Hap_ab).
+  Local Abbreviation Hcd := (Hcd A Ar N c d Hap_cd).
+  Local Abbreviation Hdc := (Hdc A Ar N c d Hap_cd).
+  Local Abbreviation sc_N1 := (sc_N1 A Ar N a b r1).
+  Local Abbreviation sc_N2 := (sc_N2 A Ar N c d r2).
+  Local Abbreviation sc_N12 := (sc_N12 A Ar N a b c d r1 r2).
+  Local Abbreviation sc_N21 := (sc_N21 A Ar N a b c d r1 r2).
+  Local Abbreviation sc_M := (sc_M A N).
+  Local Abbreviation sc_M1 := (sc_M1 A Ar N a b r1).
+  Local Abbreviation sc_M2 := (sc_M2 A Ar N c d r2).
+  Local Abbreviation sc_rem2 := (sc_rem2 A).
+  Local Abbreviation sc_C := (sc_C A N a b c d).
+  Local Abbreviation sc_F1 := (sc_F1 A N r1).
+  Local Abbreviation sc_F2 := (sc_F2 A N r2).
+  Local Abbreviation sc_F1p := (sc_F1p A Ar N c d r1 r2).
+  Local Abbreviation sc_F2p := (sc_F2p A Ar N a b r1 r2).
+  Local Abbreviation cm_id := (cm_id A Ar N a b c d r1 r2).
+  Local Abbreviation cm_r1 := (cm_r1 A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation cm_r2 := (cm_r2 A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation shift_r1 := (shift_r1 A Ar N a b c d r2 Hdisj).
+  Local Abbreviation shift_r2 := (shift_r2 A Ar N a b c d r1 Hdisj).
+  Local Abbreviation sc_agents_N1 := (sc_agents_N1 A Ar N a b r1).
+  Local Abbreviation sc_agents_N2 := (sc_agents_N2 A Ar N c d r2).
+  Local Abbreviation nat_le_min := (nat_le_min a b c d Hdisj).
+  Local Abbreviation sc_M1_ge_fresh1 := (sc_M1_ge_fresh1 A Ar N a b r1).
+  Local Abbreviation sc_ni_agents := (sc_ni_agents A Ar N a b c d r1 r2 Hap_ab Hap_cd Hdisj).
+  Local Abbreviation ids_C := (ids_C A N a b c d).
+  Local Abbreviation ids_F1 := (ids_F1 A N r1).
+  Local Abbreviation ids_F2p := (ids_F2p A Ar N a b r1 r2).
+  Local Abbreviation ids_N12 := (ids_N12 A Ar N a b c d r1 r2).
+  Local Abbreviation ids_N12_eq := (ids_N12_eq A Ar N a b c d r1 r2 Hap_cd).
+  Local Abbreviation sc_ni_inj := (sc_ni_inj A Ar N a b c d r1 r2 Hap_cd Hdisj).
+
   (**************************************************************************)
   (* CLUSTER 2/5 — LINK: the link-side setup (rewire maps [rw1]/[rw2'], fresh
      and wire link blocks), the rewire-preservation lemmas, and the [ni_links]
@@ -986,7 +1061,7 @@ Section Commutation.
      [sc_N*] nets are the images of the kept / fresh / wire blocks under these
      canonicalizing maps (the wire blocks [wl*] are already canonical). *)
   Definition crw1  (l : port_ref * port_ref) : port_ref * port_ref := mk_link (fst (rw1 l)) (snd (rw1 l)).
-  Local Definition crw2' (l : port_ref * port_ref) : port_ref * port_ref := mk_link (fst (rw2' l)) (snd (rw2' l)).
+  Definition crw2' (l : port_ref * port_ref) : port_ref * port_ref := mk_link (fst (rw2' l)) (snd (rw2' l)).
   Definition crw2  (l : port_ref * port_ref) : port_ref * port_ref := mk_link (fst (rw2 l)) (snd (rw2 l)).
   Definition crw1' (l : port_ref * port_ref) : port_ref * port_ref := mk_link (fst (rw1' l)) (snd (rw1' l)).
   Definition cfl1  := map (fun l : port_ref * port_ref => mk_link (freshen_pr A N (fst l)) (freshen_pr A N (snd l))) (nt_links (ru_rhs r1)).
@@ -3122,6 +3197,124 @@ Section Commutation.
     exact Hcx.
   Qed.
 
+End CommutationLink.
+
+Section CommutationCrux.
+  Variable (A : Type) (Ar : A -> nat) (N : Net A) (a b c d : nat) (r1 r2 : Rule A).
+  Hypothesis Hwf : well_formed A Ar N.
+  Hypothesis Hap_ab : is_active_pair A Ar N a b.
+  Hypothesis Hap_cd : is_active_pair A Ar N c d.
+  Hypothesis Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d.
+
+  (* The two rules are valid in the usual sense: their RHS is well-formed and
+     their declared interface ([ru_conn]) is a valid unified interface
+     ([conn_valid] — it covers every boundary position and every RHS free port
+     exactly once). The orientation premises pin each fired agent to its role
+     in the rule's LHS (as [step_intro] does). Together they ensure that every
+     kept link endpoint on [a b c d] is in the rewiring range, and that every
+     freshened endpoint id is an agent id of the corresponding RHS. *)
+  Hypothesis Hr1 : well_formed A Ar (ru_rhs r1).
+  Hypothesis Hr2 : well_formed A Ar (ru_rhs r2).
+  Hypothesis Hc1 : conn_valid A Ar (ru_lhs r1) (ru_rhs r1) (ru_conn r1).
+  Hypothesis Hc2 : conn_valid A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2).
+  Hypothesis Hol1 : agent_label A N a = Some (fst (ru_lhs r1)).
+  Hypothesis Hol2 : agent_label A N b = Some (snd (ru_lhs r1)).
+  Hypothesis Hol3 : agent_label A N c = Some (fst (ru_lhs r2)).
+  Hypothesis Hol4 : agent_label A N d = Some (snd (ru_lhs r2)).
+
+  (* Abbreviations restoring the short names of declarations
+     discharged from earlier Sections (same context, in order). *)
+  Local Abbreviation Ha := (Ha A Ar N a b Hap_ab).
+  Local Abbreviation Hb := (Hb A Ar N a b Hap_ab).
+  Local Abbreviation Hc := (Hc A Ar N c d Hap_cd).
+  Local Abbreviation Hd := (Hd A Ar N c d Hap_cd).
+  Local Abbreviation Hlink_ab := (Hlink_ab A Ar N a b Hap_ab).
+  Local Abbreviation Hlink_cd := (Hlink_cd A Ar N c d Hap_cd).
+  Local Abbreviation Hca := (Hca a b c d Hdisj).
+  Local Abbreviation Hcb := (Hcb a b c d Hdisj).
+  Local Abbreviation Hda := (Hda a b c d Hdisj).
+  Local Abbreviation Hdb := (Hdb a b c d Hdisj).
+  Local Abbreviation Hac := (Hac a b c d Hdisj).
+  Local Abbreviation Had := (Had a b c d Hdisj).
+  Local Abbreviation Hbc := (Hbc a b c d Hdisj).
+  Local Abbreviation Hbd := (Hbd a b c d Hdisj).
+  Local Abbreviation Hab := (Hab A Ar N a b Hap_ab).
+  Local Abbreviation Hba := (Hba A Ar N a b Hap_ab).
+  Local Abbreviation Hcd := (Hcd A Ar N c d Hap_cd).
+  Local Abbreviation Hdc := (Hdc A Ar N c d Hap_cd).
+  Local Abbreviation sc_N1 := (sc_N1 A Ar N a b r1).
+  Local Abbreviation sc_N2 := (sc_N2 A Ar N c d r2).
+  Local Abbreviation sc_N12 := (sc_N12 A Ar N a b c d r1 r2).
+  Local Abbreviation sc_N21 := (sc_N21 A Ar N a b c d r1 r2).
+  Local Abbreviation sc_M := (sc_M A N).
+  Local Abbreviation sc_M1 := (sc_M1 A Ar N a b r1).
+  Local Abbreviation sc_M2 := (sc_M2 A Ar N c d r2).
+  Local Abbreviation sc_rem2 := (sc_rem2 A).
+  Local Abbreviation sc_C := (sc_C A N a b c d).
+  Local Abbreviation sc_F1 := (sc_F1 A N r1).
+  Local Abbreviation sc_F2 := (sc_F2 A N r2).
+  Local Abbreviation sc_F1p := (sc_F1p A Ar N c d r1 r2).
+  Local Abbreviation sc_F2p := (sc_F2p A Ar N a b r1 r2).
+  Local Abbreviation cm_id := (cm_id A Ar N a b c d r1 r2).
+  Local Abbreviation cm_r1 := (cm_r1 A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation cm_r2 := (cm_r2 A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation shift_r1 := (shift_r1 A Ar N a b c d r2 Hdisj).
+  Local Abbreviation shift_r2 := (shift_r2 A Ar N a b c d r1 Hdisj).
+  Local Abbreviation sc_agents_N1 := (sc_agents_N1 A Ar N a b r1).
+  Local Abbreviation sc_agents_N2 := (sc_agents_N2 A Ar N c d r2).
+  Local Abbreviation nat_le_min := (nat_le_min a b c d Hdisj).
+  Local Abbreviation sc_M1_ge_fresh1 := (sc_M1_ge_fresh1 A Ar N a b r1).
+  Local Abbreviation sc_ni_agents := (sc_ni_agents A Ar N a b c d r1 r2 Hap_ab Hap_cd Hdisj).
+  Local Abbreviation ids_C := (ids_C A N a b c d).
+  Local Abbreviation ids_F1 := (ids_F1 A N r1).
+  Local Abbreviation ids_F2p := (ids_F2p A Ar N a b r1 r2).
+  Local Abbreviation ids_N12 := (ids_N12 A Ar N a b c d r1 r2).
+  Local Abbreviation ids_N12_eq := (ids_N12_eq A Ar N a b c d r1 r2 Hap_cd).
+  Local Abbreviation sc_ni_inj := (sc_ni_inj A Ar N a b c d r1 r2 Hap_cd Hdisj).
+  Local Abbreviation cm_pair_link := (cm_pair_link A Ar N a b c d r1 r2).
+  Local Abbreviation canon_rename := (canon_rename A Ar N a b c d r1 r2).
+  Local Abbreviation rw1 := (rw1 A Ar N a b r1).
+  Local Abbreviation rw2' := (rw2' A Ar N c d r2).
+  Local Abbreviation rw2 := (rw2 A Ar N a b c d r1 r2).
+  Local Abbreviation rw1' := (rw1' A Ar N a b c d r1 r2).
+  Local Abbreviation wl1 := (wl1 A Ar N a b r1).
+  Local Abbreviation wl2 := (wl2 A Ar N c d r2).
+  Local Abbreviation wl1p := (wl1p A Ar N a b c d r1 r2).
+  Local Abbreviation wl2p := (wl2p A Ar N a b c d r1 r2).
+  Local Abbreviation Lk1 := (Lk1 A Ar N a b r1).
+  Local Abbreviation Lk2 := (Lk2 A Ar N c d r2).
+  Local Abbreviation Lk12 := (Lk12 A Ar N a b c d r1 r2).
+  Local Abbreviation crw1 := (crw1 A Ar N a b r1).
+  Local Abbreviation crw2' := (crw2' A Ar N c d r2).
+  Local Abbreviation crw2 := (crw2 A Ar N a b c d r1 r2).
+  Local Abbreviation crw1' := (crw1' A Ar N a b c d r1 r2).
+  Local Abbreviation cfl1 := (cfl1 A N r1).
+  Local Abbreviation cfl2 := (cfl2 A N r2).
+  Local Abbreviation cfl1p := (cfl1p A Ar N c d r1 r2).
+  Local Abbreviation cfl2p := (cfl2p A Ar N a b r1 r2).
+  Local Abbreviation cwl1s := (cwl1s A Ar N a b c d r1 r2).
+  Local Abbreviation cwl2s := (cwl2s A Ar N a b c d r1 r2).
+  Local Abbreviation comb_resolve := (comb_resolve A Ar N a b c d r1 r2).
+  Local Abbreviation sc_bb1 := (sc_bb1 A Ar r1).
+  Local Abbreviation sc_bb2 := (sc_bb2 A Ar r2).
+  Local Abbreviation sc_cb := (sc_cb A Ar r1 r2).
+  Local Abbreviation comb_walk := (comb_walk A Ar N a b c d r1 r2).
+  Local Abbreviation comb_walk_reaches_last := (comb_walk_reaches_last A Ar N a b c d r1 r2).
+  Local Abbreviation comb_walk_head := (comb_walk_head A Ar N a b c d r1 r2).
+  Local Abbreviation comb_resolve_from_walk := (comb_resolve_from_walk A Ar N a b c d r1 r2).
+  Local Abbreviation fresh_id_gt_scM := (fresh_id_gt_scM A N a b c d Hdisj).
+  Local Abbreviation abcd_le_scM := (abcd_le_scM A N).
+  Local Abbreviation rewire_endpoint_fixed := (rewire_endpoint_fixed A Ar N).
+  Local Abbreviation mm_cd_endpoints := (mm_cd_endpoints A Ar N c d Hap_cd).
+  Local Abbreviation mm_ab_endpoints := (mm_ab_endpoints A Ar N a b Hap_ab).
+  Local Abbreviation map_ptw_link := (map_ptw_link).
+  Local Abbreviation sc_links_N1 := (sc_links_N1 A Ar N a b r1).
+  Local Abbreviation sc_links_N2 := (sc_links_N2 A Ar N c d r2).
+  Local Abbreviation sc_links_N12 := (sc_links_N12 A Ar N a b c d r1 r2 Hap_cd Hdisj).
+  Local Abbreviation sc_links_N21 := (sc_links_N21 A Ar N a b c d r1 r2 Hap_ab Hdisj).
+  Local Abbreviation cm_fresh1 := (cm_fresh1 A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation cm_fresh2p := (cm_fresh2p A Ar N a b c d r1 r2 Hdisj).
+
   (**************************************************************************)
   (* CLUSTER 3/5 — CRUX: the endpoint-level characterization — renaming
      commutes with the two rewirings on kept links ([crux_ep], [sc_crux]).
@@ -3951,6 +4144,132 @@ Section Commutation.
   Qed.
 
   (* --- Wire-link characterization --- *)
+
+End CommutationCrux.
+
+Section CommutationResolve.
+  Variable (A : Type) (Ar : A -> nat) (N : Net A) (a b c d : nat) (r1 r2 : Rule A).
+  Hypothesis Hwf : well_formed A Ar N.
+  Hypothesis Hap_ab : is_active_pair A Ar N a b.
+  Hypothesis Hap_cd : is_active_pair A Ar N c d.
+  Hypothesis Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d.
+
+  (* The two rules are valid in the usual sense: their RHS is well-formed and
+     their declared interface ([ru_conn]) is a valid unified interface
+     ([conn_valid] — it covers every boundary position and every RHS free port
+     exactly once). The orientation premises pin each fired agent to its role
+     in the rule's LHS (as [step_intro] does). Together they ensure that every
+     kept link endpoint on [a b c d] is in the rewiring range, and that every
+     freshened endpoint id is an agent id of the corresponding RHS. *)
+  Hypothesis Hr1 : well_formed A Ar (ru_rhs r1).
+  Hypothesis Hr2 : well_formed A Ar (ru_rhs r2).
+  Hypothesis Hc1 : conn_valid A Ar (ru_lhs r1) (ru_rhs r1) (ru_conn r1).
+  Hypothesis Hc2 : conn_valid A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2).
+  Hypothesis Hol1 : agent_label A N a = Some (fst (ru_lhs r1)).
+  Hypothesis Hol2 : agent_label A N b = Some (snd (ru_lhs r1)).
+  Hypothesis Hol3 : agent_label A N c = Some (fst (ru_lhs r2)).
+  Hypothesis Hol4 : agent_label A N d = Some (snd (ru_lhs r2)).
+
+  (* Abbreviations restoring the short names of declarations
+     discharged from earlier Sections (same context, in order). *)
+  Local Abbreviation Ha := (Ha A Ar N a b Hap_ab).
+  Local Abbreviation Hb := (Hb A Ar N a b Hap_ab).
+  Local Abbreviation Hc := (Hc A Ar N c d Hap_cd).
+  Local Abbreviation Hd := (Hd A Ar N c d Hap_cd).
+  Local Abbreviation Hlink_ab := (Hlink_ab A Ar N a b Hap_ab).
+  Local Abbreviation Hlink_cd := (Hlink_cd A Ar N c d Hap_cd).
+  Local Abbreviation Hca := (Hca a b c d Hdisj).
+  Local Abbreviation Hcb := (Hcb a b c d Hdisj).
+  Local Abbreviation Hda := (Hda a b c d Hdisj).
+  Local Abbreviation Hdb := (Hdb a b c d Hdisj).
+  Local Abbreviation Hac := (Hac a b c d Hdisj).
+  Local Abbreviation Had := (Had a b c d Hdisj).
+  Local Abbreviation Hbc := (Hbc a b c d Hdisj).
+  Local Abbreviation Hbd := (Hbd a b c d Hdisj).
+  Local Abbreviation Hab := (Hab A Ar N a b Hap_ab).
+  Local Abbreviation Hba := (Hba A Ar N a b Hap_ab).
+  Local Abbreviation Hcd := (Hcd A Ar N c d Hap_cd).
+  Local Abbreviation Hdc := (Hdc A Ar N c d Hap_cd).
+  Local Abbreviation sc_N1 := (sc_N1 A Ar N a b r1).
+  Local Abbreviation sc_N2 := (sc_N2 A Ar N c d r2).
+  Local Abbreviation sc_N12 := (sc_N12 A Ar N a b c d r1 r2).
+  Local Abbreviation sc_N21 := (sc_N21 A Ar N a b c d r1 r2).
+  Local Abbreviation sc_M := (sc_M A N).
+  Local Abbreviation sc_M1 := (sc_M1 A Ar N a b r1).
+  Local Abbreviation sc_M2 := (sc_M2 A Ar N c d r2).
+  Local Abbreviation sc_rem2 := (sc_rem2 A).
+  Local Abbreviation sc_C := (sc_C A N a b c d).
+  Local Abbreviation sc_F1 := (sc_F1 A N r1).
+  Local Abbreviation sc_F2 := (sc_F2 A N r2).
+  Local Abbreviation sc_F1p := (sc_F1p A Ar N c d r1 r2).
+  Local Abbreviation sc_F2p := (sc_F2p A Ar N a b r1 r2).
+  Local Abbreviation cm_id := (cm_id A Ar N a b c d r1 r2).
+  Local Abbreviation cm_r1 := (cm_r1 A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation cm_r2 := (cm_r2 A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation shift_r1 := (shift_r1 A Ar N a b c d r2 Hdisj).
+  Local Abbreviation shift_r2 := (shift_r2 A Ar N a b c d r1 Hdisj).
+  Local Abbreviation sc_agents_N1 := (sc_agents_N1 A Ar N a b r1).
+  Local Abbreviation sc_agents_N2 := (sc_agents_N2 A Ar N c d r2).
+  Local Abbreviation nat_le_min := (nat_le_min a b c d Hdisj).
+  Local Abbreviation sc_M1_ge_fresh1 := (sc_M1_ge_fresh1 A Ar N a b r1).
+  Local Abbreviation sc_ni_agents := (sc_ni_agents A Ar N a b c d r1 r2 Hap_ab Hap_cd Hdisj).
+  Local Abbreviation ids_C := (ids_C A N a b c d).
+  Local Abbreviation ids_F1 := (ids_F1 A N r1).
+  Local Abbreviation ids_F2p := (ids_F2p A Ar N a b r1 r2).
+  Local Abbreviation ids_N12 := (ids_N12 A Ar N a b c d r1 r2).
+  Local Abbreviation ids_N12_eq := (ids_N12_eq A Ar N a b c d r1 r2 Hap_cd).
+  Local Abbreviation sc_ni_inj := (sc_ni_inj A Ar N a b c d r1 r2 Hap_cd Hdisj).
+  Local Abbreviation cm_pair_link := (cm_pair_link A Ar N a b c d r1 r2).
+  Local Abbreviation canon_rename := (canon_rename A Ar N a b c d r1 r2).
+  Local Abbreviation rw1 := (rw1 A Ar N a b r1).
+  Local Abbreviation rw2' := (rw2' A Ar N c d r2).
+  Local Abbreviation rw2 := (rw2 A Ar N a b c d r1 r2).
+  Local Abbreviation rw1' := (rw1' A Ar N a b c d r1 r2).
+  Local Abbreviation wl1 := (wl1 A Ar N a b r1).
+  Local Abbreviation wl2 := (wl2 A Ar N c d r2).
+  Local Abbreviation wl1p := (wl1p A Ar N a b c d r1 r2).
+  Local Abbreviation wl2p := (wl2p A Ar N a b c d r1 r2).
+  Local Abbreviation Lk1 := (Lk1 A Ar N a b r1).
+  Local Abbreviation Lk2 := (Lk2 A Ar N c d r2).
+  Local Abbreviation Lk12 := (Lk12 A Ar N a b c d r1 r2).
+  Local Abbreviation crw1 := (crw1 A Ar N a b r1).
+  Local Abbreviation crw2' := (crw2' A Ar N c d r2).
+  Local Abbreviation crw2 := (crw2 A Ar N a b c d r1 r2).
+  Local Abbreviation crw1' := (crw1' A Ar N a b c d r1 r2).
+  Local Abbreviation cfl1 := (cfl1 A N r1).
+  Local Abbreviation cfl2 := (cfl2 A N r2).
+  Local Abbreviation cfl1p := (cfl1p A Ar N c d r1 r2).
+  Local Abbreviation cfl2p := (cfl2p A Ar N a b r1 r2).
+  Local Abbreviation cwl1s := (cwl1s A Ar N a b c d r1 r2).
+  Local Abbreviation cwl2s := (cwl2s A Ar N a b c d r1 r2).
+  Local Abbreviation comb_resolve := (comb_resolve A Ar N a b c d r1 r2).
+  Local Abbreviation sc_bb1 := (sc_bb1 A Ar r1).
+  Local Abbreviation sc_bb2 := (sc_bb2 A Ar r2).
+  Local Abbreviation sc_cb := (sc_cb A Ar r1 r2).
+  Local Abbreviation comb_walk := (comb_walk A Ar N a b c d r1 r2).
+  Local Abbreviation comb_walk_reaches_last := (comb_walk_reaches_last A Ar N a b c d r1 r2).
+  Local Abbreviation comb_walk_head := (comb_walk_head A Ar N a b c d r1 r2).
+  Local Abbreviation comb_resolve_from_walk := (comb_resolve_from_walk A Ar N a b c d r1 r2).
+  Local Abbreviation fresh_id_gt_scM := (fresh_id_gt_scM A N a b c d Hdisj).
+  Local Abbreviation abcd_le_scM := (abcd_le_scM A N).
+  Local Abbreviation rewire_endpoint_fixed := (rewire_endpoint_fixed A Ar N).
+  Local Abbreviation mm_cd_endpoints := (mm_cd_endpoints A Ar N c d Hap_cd).
+  Local Abbreviation mm_ab_endpoints := (mm_ab_endpoints A Ar N a b Hap_ab).
+  Local Abbreviation map_ptw_link := (map_ptw_link).
+  Local Abbreviation sc_links_N1 := (sc_links_N1 A Ar N a b r1).
+  Local Abbreviation sc_links_N2 := (sc_links_N2 A Ar N c d r2).
+  Local Abbreviation sc_links_N12 := (sc_links_N12 A Ar N a b c d r1 r2 Hap_cd Hdisj).
+  Local Abbreviation sc_links_N21 := (sc_links_N21 A Ar N a b c d r1 r2 Hap_ab Hdisj).
+  Local Abbreviation cm_fresh1 := (cm_fresh1 A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation cm_fresh2p := (cm_fresh2p A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation rw1e := (rw1e A Ar N a b r1).
+  Local Abbreviation rw2e := (rw2e A Ar N a b c d r1 r2).
+  Local Abbreviation rw1'e := (rw1'e A Ar N a b c d r1 r2).
+  Local Abbreviation rw2'e := (rw2'e A Ar N c d r2).
+  Local Abbreviation rewire_endpoint_fixed_net := (rewire_endpoint_fixed_net A Ar).
+  Local Abbreviation surv_scN1 := (surv_scN1 A Ar N a b r1).
+  Local Abbreviation crux_conn_handoff := (crux_conn_handoff A Ar).
+  Local Abbreviation sc_crux := (sc_crux A Ar N a b c d r1 r2 Hwf Hap_ab Hap_cd Hdisj Hr1 Hr2 Hc1 Hc2 Hol1 Hol2 Hol3 Hol4).
 
   (**************************************************************************)
   (* CLUSTER 4/5 — RESOLVE: the combined-resolution / resolution-walk
@@ -8225,6 +8544,176 @@ Section Commutation.
         { rewrite Hcw. cbn. rewrite Hf'_not_r1wb. simpl. reflexivity. }
         rewrite Hfilter in Hhead. simpl in Hhead. discriminate Hhead. } }
   Qed.
+
+End CommutationResolve.
+
+Section CommutationAssemble.
+  Variable (A : Type) (Ar : A -> nat) (N : Net A) (a b c d : nat) (r1 r2 : Rule A).
+  Hypothesis Hwf : well_formed A Ar N.
+  Hypothesis Hap_ab : is_active_pair A Ar N a b.
+  Hypothesis Hap_cd : is_active_pair A Ar N c d.
+  Hypothesis Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d.
+
+  (* The two rules are valid in the usual sense: their RHS is well-formed and
+     their declared interface ([ru_conn]) is a valid unified interface
+     ([conn_valid] — it covers every boundary position and every RHS free port
+     exactly once). The orientation premises pin each fired agent to its role
+     in the rule's LHS (as [step_intro] does). Together they ensure that every
+     kept link endpoint on [a b c d] is in the rewiring range, and that every
+     freshened endpoint id is an agent id of the corresponding RHS. *)
+  Hypothesis Hr1 : well_formed A Ar (ru_rhs r1).
+  Hypothesis Hr2 : well_formed A Ar (ru_rhs r2).
+  Hypothesis Hc1 : conn_valid A Ar (ru_lhs r1) (ru_rhs r1) (ru_conn r1).
+  Hypothesis Hc2 : conn_valid A Ar (ru_lhs r2) (ru_rhs r2) (ru_conn r2).
+  Hypothesis Hol1 : agent_label A N a = Some (fst (ru_lhs r1)).
+  Hypothesis Hol2 : agent_label A N b = Some (snd (ru_lhs r1)).
+  Hypothesis Hol3 : agent_label A N c = Some (fst (ru_lhs r2)).
+  Hypothesis Hol4 : agent_label A N d = Some (snd (ru_lhs r2)).
+
+  (* Abbreviations restoring the short names of declarations
+     discharged from earlier Sections (same context, in order). *)
+  Local Abbreviation Ha := (Ha A Ar N a b Hap_ab).
+  Local Abbreviation Hb := (Hb A Ar N a b Hap_ab).
+  Local Abbreviation Hc := (Hc A Ar N c d Hap_cd).
+  Local Abbreviation Hd := (Hd A Ar N c d Hap_cd).
+  Local Abbreviation Hlink_ab := (Hlink_ab A Ar N a b Hap_ab).
+  Local Abbreviation Hlink_cd := (Hlink_cd A Ar N c d Hap_cd).
+  Local Abbreviation Hca := (Hca a b c d Hdisj).
+  Local Abbreviation Hcb := (Hcb a b c d Hdisj).
+  Local Abbreviation Hda := (Hda a b c d Hdisj).
+  Local Abbreviation Hdb := (Hdb a b c d Hdisj).
+  Local Abbreviation Hac := (Hac a b c d Hdisj).
+  Local Abbreviation Had := (Had a b c d Hdisj).
+  Local Abbreviation Hbc := (Hbc a b c d Hdisj).
+  Local Abbreviation Hbd := (Hbd a b c d Hdisj).
+  Local Abbreviation Hab := (Hab A Ar N a b Hap_ab).
+  Local Abbreviation Hba := (Hba A Ar N a b Hap_ab).
+  Local Abbreviation Hcd := (Hcd A Ar N c d Hap_cd).
+  Local Abbreviation Hdc := (Hdc A Ar N c d Hap_cd).
+  Local Abbreviation sc_N1 := (sc_N1 A Ar N a b r1).
+  Local Abbreviation sc_N2 := (sc_N2 A Ar N c d r2).
+  Local Abbreviation sc_N12 := (sc_N12 A Ar N a b c d r1 r2).
+  Local Abbreviation sc_N21 := (sc_N21 A Ar N a b c d r1 r2).
+  Local Abbreviation sc_M := (sc_M A N).
+  Local Abbreviation sc_M1 := (sc_M1 A Ar N a b r1).
+  Local Abbreviation sc_M2 := (sc_M2 A Ar N c d r2).
+  Local Abbreviation sc_rem2 := (sc_rem2 A).
+  Local Abbreviation sc_C := (sc_C A N a b c d).
+  Local Abbreviation sc_F1 := (sc_F1 A N r1).
+  Local Abbreviation sc_F2 := (sc_F2 A N r2).
+  Local Abbreviation sc_F1p := (sc_F1p A Ar N c d r1 r2).
+  Local Abbreviation sc_F2p := (sc_F2p A Ar N a b r1 r2).
+  Local Abbreviation cm_id := (cm_id A Ar N a b c d r1 r2).
+  Local Abbreviation cm_r1 := (cm_r1 A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation cm_r2 := (cm_r2 A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation shift_r1 := (shift_r1 A Ar N a b c d r2 Hdisj).
+  Local Abbreviation shift_r2 := (shift_r2 A Ar N a b c d r1 Hdisj).
+  Local Abbreviation sc_agents_N1 := (sc_agents_N1 A Ar N a b r1).
+  Local Abbreviation sc_agents_N2 := (sc_agents_N2 A Ar N c d r2).
+  Local Abbreviation nat_le_min := (nat_le_min a b c d Hdisj).
+  Local Abbreviation sc_M1_ge_fresh1 := (sc_M1_ge_fresh1 A Ar N a b r1).
+  Local Abbreviation sc_ni_agents := (sc_ni_agents A Ar N a b c d r1 r2 Hap_ab Hap_cd Hdisj).
+  Local Abbreviation ids_C := (ids_C A N a b c d).
+  Local Abbreviation ids_F1 := (ids_F1 A N r1).
+  Local Abbreviation ids_F2p := (ids_F2p A Ar N a b r1 r2).
+  Local Abbreviation ids_N12 := (ids_N12 A Ar N a b c d r1 r2).
+  Local Abbreviation ids_N12_eq := (ids_N12_eq A Ar N a b c d r1 r2 Hap_cd).
+  Local Abbreviation sc_ni_inj := (sc_ni_inj A Ar N a b c d r1 r2 Hap_cd Hdisj).
+  Local Abbreviation cm_pair_link := (cm_pair_link A Ar N a b c d r1 r2).
+  Local Abbreviation canon_rename := (canon_rename A Ar N a b c d r1 r2).
+  Local Abbreviation rw1 := (rw1 A Ar N a b r1).
+  Local Abbreviation rw2' := (rw2' A Ar N c d r2).
+  Local Abbreviation rw2 := (rw2 A Ar N a b c d r1 r2).
+  Local Abbreviation rw1' := (rw1' A Ar N a b c d r1 r2).
+  Local Abbreviation wl1 := (wl1 A Ar N a b r1).
+  Local Abbreviation wl2 := (wl2 A Ar N c d r2).
+  Local Abbreviation wl1p := (wl1p A Ar N a b c d r1 r2).
+  Local Abbreviation wl2p := (wl2p A Ar N a b c d r1 r2).
+  Local Abbreviation Lk1 := (Lk1 A Ar N a b r1).
+  Local Abbreviation Lk2 := (Lk2 A Ar N c d r2).
+  Local Abbreviation Lk12 := (Lk12 A Ar N a b c d r1 r2).
+  Local Abbreviation crw1 := (crw1 A Ar N a b r1).
+  Local Abbreviation crw2' := (crw2' A Ar N c d r2).
+  Local Abbreviation crw2 := (crw2 A Ar N a b c d r1 r2).
+  Local Abbreviation crw1' := (crw1' A Ar N a b c d r1 r2).
+  Local Abbreviation cfl1 := (cfl1 A N r1).
+  Local Abbreviation cfl2 := (cfl2 A N r2).
+  Local Abbreviation cfl1p := (cfl1p A Ar N c d r1 r2).
+  Local Abbreviation cfl2p := (cfl2p A Ar N a b r1 r2).
+  Local Abbreviation cwl1s := (cwl1s A Ar N a b c d r1 r2).
+  Local Abbreviation cwl2s := (cwl2s A Ar N a b c d r1 r2).
+  Local Abbreviation comb_resolve := (comb_resolve A Ar N a b c d r1 r2).
+  Local Abbreviation sc_bb1 := (sc_bb1 A Ar r1).
+  Local Abbreviation sc_bb2 := (sc_bb2 A Ar r2).
+  Local Abbreviation sc_cb := (sc_cb A Ar r1 r2).
+  Local Abbreviation comb_walk := (comb_walk A Ar N a b c d r1 r2).
+  Local Abbreviation comb_walk_reaches_last := (comb_walk_reaches_last A Ar N a b c d r1 r2).
+  Local Abbreviation comb_walk_head := (comb_walk_head A Ar N a b c d r1 r2).
+  Local Abbreviation comb_resolve_from_walk := (comb_resolve_from_walk A Ar N a b c d r1 r2).
+  Local Abbreviation fresh_id_gt_scM := (fresh_id_gt_scM A N a b c d Hdisj).
+  Local Abbreviation abcd_le_scM := (abcd_le_scM A N).
+  Local Abbreviation rewire_endpoint_fixed := (rewire_endpoint_fixed A Ar N).
+  Local Abbreviation mm_cd_endpoints := (mm_cd_endpoints A Ar N c d Hap_cd).
+  Local Abbreviation mm_ab_endpoints := (mm_ab_endpoints A Ar N a b Hap_ab).
+  Local Abbreviation map_ptw_link := (map_ptw_link).
+  Local Abbreviation sc_links_N1 := (sc_links_N1 A Ar N a b r1).
+  Local Abbreviation sc_links_N2 := (sc_links_N2 A Ar N c d r2).
+  Local Abbreviation sc_links_N12 := (sc_links_N12 A Ar N a b c d r1 r2 Hap_cd Hdisj).
+  Local Abbreviation sc_links_N21 := (sc_links_N21 A Ar N a b c d r1 r2 Hap_ab Hdisj).
+  Local Abbreviation cm_fresh1 := (cm_fresh1 A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation cm_fresh2p := (cm_fresh2p A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation rw1e := (rw1e A Ar N a b r1).
+  Local Abbreviation rw2e := (rw2e A Ar N a b c d r1 r2).
+  Local Abbreviation rw1'e := (rw1'e A Ar N a b c d r1 r2).
+  Local Abbreviation rw2'e := (rw2'e A Ar N c d r2).
+  Local Abbreviation rewire_endpoint_fixed_net := (rewire_endpoint_fixed_net A Ar).
+  Local Abbreviation surv_scN1 := (surv_scN1 A Ar N a b r1).
+  Local Abbreviation crux_conn_handoff := (crux_conn_handoff A Ar).
+  Local Abbreviation sc_crux := (sc_crux A Ar N a b c d r1 r2 Hwf Hap_ab Hap_cd Hdisj Hr1 Hr2 Hc1 Hc2 Hol1 Hol2 Hol3 Hol4).
+  Local Abbreviation r2res := (r2res A Ar N c d r2).
+  Local Abbreviation r2_jump := (r2_jump A Ar N c d r2).
+  Local Abbreviation r1res := (r1res A Ar N a b r1).
+  Local Abbreviation r1_jump := (r1_jump A Ar N a b r1).
+  Local Abbreviation sc_p_not_in_cfl1 := (sc_p_not_in_cfl1 A N r1).
+  Local Abbreviation rewire_endpoint_char := (rewire_endpoint_char A Ar).
+  Local Abbreviation rw2'e_inj := (rw2'e_inj A Ar N c d r2).
+  Local Abbreviation rw1e_inj := (rw1e_inj A Ar N a b r1).
+  Local Abbreviation far_endpoint_in_None_when_no_link := (far_endpoint_in_None_when_no_link A).
+  Local Abbreviation far_endpoint_in_Some_of_unique := (far_endpoint_in_Some_of_unique A).
+  Local Abbreviation sc_p_no_link_when_none_r1 := (sc_p_no_link_when_none_r1 A Ar N a b c d r1 Hdisj).
+  Local Abbreviation is_wire_bound_pos_cd := (is_wire_bound_pos_cd A Ar c d r2).
+  Local Abbreviation is_wire_bound_pos_ab := (is_wire_bound_pos_ab A Ar a b r1).
+  Local Abbreviation sc_p_not_wire_bound_r1 := (sc_p_not_wire_bound_r1 A Ar a b r1).
+  Local Abbreviation none_neq_some := (none_neq_some).
+  Local Abbreviation r2_partner_resolves := (r2_partner_resolves A Ar N Hwf).
+  Local Abbreviation sc_far_endpoint := (sc_far_endpoint A Ar N a b c d r2 Hwf Hap_cd Hdisj Hr2 Hc2 Hol3 Hol4).
+  Local Abbreviation sc_f_not_r1wb := (sc_f_not_r1wb A Ar a b c d r1 r2 Hdisj).
+  Local Abbreviation fresh_port_not_r1bound := (fresh_port_not_r1bound A Ar N a b r1 Hol1 Hol2).
+  Local Abbreviation rw2e_r1bound_fixed := (rw2e_r1bound_fixed A Ar N a b c d r1 r2 Hap_cd Hdisj Hol1 Hol2).
+  Local Abbreviation fresh_port_not_r2bound := (fresh_port_not_r2bound A Ar N c d r2 Hol3 Hol4).
+  Local Abbreviation rw1e_r2bound_fixed := (rw1e_r2bound_fixed A Ar N a b c d r1 r2 Hap_ab Hdisj Hol3 Hol4).
+  Local Abbreviation r1bound_ab_port := (r1bound_ab_port A Ar a b r1).
+  Local Abbreviation r2bound_cd_port := (r2bound_cd_port A Ar c d r2).
+  Local Abbreviation bound_pos_agent := (bound_pos_agent).
+  Local Abbreviation comb_resolve_result_in_N := (comb_resolve_result_in_N A Ar N a b c d r1 r2 Hwf Hap_ab Hap_cd Hc1 Hc2).
+  Local Abbreviation sc_bound_r2_not_r1wb := (sc_bound_r2_not_r1wb A Ar a b c d r1 r2 Hdisj).
+  Local Abbreviation comb_resolve_r2chain_step := (comb_resolve_r2chain_step A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation comb_resolve_r2chain_stop := (comb_resolve_r2chain_stop A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation comb_resolve_r1chain_step := (comb_resolve_r1chain_step A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation comb_resolve_r1chain_stop := (comb_resolve_r1chain_stop A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation comb_next := (comb_next A Ar N a b c d r1 r2).
+  Local Abbreviation comb_walk_step := (comb_walk_step A Ar N a b c d r1 r2).
+  Local Abbreviation comb_walk_step_Some := (comb_walk_step_Some A Ar N a b c d r1 r2).
+  Local Abbreviation comb_walk_step_None := (comb_walk_step_None A Ar N a b c d r1 r2).
+  Local Abbreviation app_cons_ne_nil := (app_cons_ne_nil).
+  Local Abbreviation comb_walk_suffix := (comb_walk_suffix A Ar N a b c d r1 r2).
+  Local Abbreviation comb_walk_prefix_of_terminated := (comb_walk_prefix_of_terminated A Ar N a b c d r1 r2 Hdisj).
+  Local Abbreviation comb_walk_wb_ports := (comb_walk_wb_ports A Ar N a b c d r1 r2 Hap_ab Hap_cd Hc1 Hc2).
+  Local Abbreviation r2seg := (r2seg A Ar N c d r2).
+  Local Abbreviation r1wb_not_r2wb := (r1wb_not_r2wb A Ar a b c d r1 r2 Hdisj).
+  Local Abbreviation sc_bound_r1_not_r2bound := (sc_bound_r1_not_r2bound A Ar a b c d r1 r2 Hdisj).
+  Local Abbreviation comb_walk_S_nonnil := (comb_walk_S_nonnil A Ar N a b c d r1 r2).
+  Local Abbreviation r2seg_terminating_r1 := (r2seg_terminating_r1 A Ar N a b c d r1 r2 Hap_ab Hap_cd Hdisj Hc1 Hc2).
 
   (**************************************************************************)
   (* CLUSTER 5/5 — ASSEMBLE: the [canon_*] link-block lemmas, the
@@ -20360,4 +20849,4 @@ Section Commutation.
   Definition step_commuting : net_iso A Ar sc_N12 sc_N21 :=
     mkNetIso (comm_map sc_M sc_M1 sc_M2) sc_ni_agents sc_ni_inj sc_ni_links.
 
-  End Commutation.
+End CommutationAssemble.
