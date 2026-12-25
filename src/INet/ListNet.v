@@ -592,56 +592,65 @@ Module ListNet (P : NetParam) : NetSig.
         * exact (proj2 Hw).
   Qed.
 
-  (* The block-correspondence for the commutation. This is the basic locality
-     fact that, together with [splice_block_iso], yields [step_commuting] in
-     [MakeMath]. The concrete proof extracts the per-block carries from the
-     [comm_map] renaming and the [sc_ni_agents]/[sc_ni_links]/[sc_ni_inj]
-     lemmas in [LamaGraph.INet.Commutation]; it is currently admitted pending
-     the discharge of [sc_wl_block] (S14/S15). *)
-  Axiom commutation_blocks_correspond :
-    forall (N : Net) (a b c d : id) (r1 r2 : Rule)
-      (Hwf : well_formed N)
-      (Hap_ab : is_active_pair N a b)
-      (Hap_cd : is_active_pair N c d)
-      (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d)
-      (Hf1 : fires N a b r1)
-      (Hf2 : fires N c d r2),
-      { f : id -> id &
-        carries f (fst (splice_decomp (splice N a b r1) c d r2))
-                   (fst (splice_decomp (splice N c d r2) a b r1))
-        /\ carries f (fst (snd (splice_decomp (splice N a b r1) c d r2)))
-                   (fst (snd (splice_decomp (splice N c d r2) a b r1)))
-        /\ carries f (snd (snd (splice_decomp (splice N a b r1) c d r2)))
-                   (snd (snd (splice_decomp (splice N c d r2) a b r1)))
-        /\ (forall x y,
-             has_agent (splice (splice N a b r1) c d r2) x
-             -> has_agent (splice (splice N a b r1) c d r2) y
-             -> f x = f y -> x = y) }.
-
+  (* The [NetSig.step_commuting] law is discharged by the [step_commuting]
+     lemma above, lifted from [LamaGraph.INet.Commutation.step_commuting].
+     The earlier blockwise [commutation_blocks_correspond] axiom here was
+     false as stated: the kept-block lengths of the two double-splices
+     differ by |rhs r1| - |rhs r2|. *)
   (* An active pair consists of two agents present in the net. *)
-  Axiom is_active_pair_has_agents :
+  Lemma is_active_pair_has_agents :
     forall (N : Net) (a b : id),
       is_active_pair N a b -> has_agent N a /\ has_agent N b.
+  Proof.
+    intros N a b H.
+    unfold is_active_pair in H.
+    destruct H as [_ [Ha [Hb _]]].
+    split; assumption.
+  Qed.
 
-  (* Iso-preservation axioms: lifted from the concrete [LamaGraph.INet.NetIso]
-     and [LamaGraph.INet.Rewrite] lemmas. Currently admitted pending the
-     extraction of the concrete proofs. *)
-  Axiom net_iso_pres_active_pair :
+  (* Iso-preservation lifts from the concrete [LamaGraph.INet.NetIso] and
+     [LamaGraph.INet.Rewrite] lemmas; [net_iso], [iso_map] and [splice] are
+     definitionally the concrete [net_iso]/[ni_map]/[raw_splice]. *)
+  Lemma net_iso_pres_active_pair :
     forall (N1 N2 : Net) (a b : id) (Hiso : net_iso N1 N2),
       is_active_pair N1 a b
       -> is_active_pair N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b).
+  Proof.
+    intros N1 N2 a b Hiso H.
+    exact (net_iso_pres_active_pair P.A Ar N1 N2 Hiso a b H).
+  Qed.
 
-  Axiom net_iso_pres_fires :
+  Lemma net_iso_pres_fires :
     forall (N1 N2 : Net) (a b : id) (r : Rule)
-      (Hiso : net_iso N1 N2),
+      (Hiso : net_iso N1 N2) (Hwf : well_formed N1),
       fires N1 a b r -> fires N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r.
+  Proof.
+    intros N1 N2 a b r Hiso Hwf Hf.
+    destruct Hf as [Hrhs [Hconn [Hla [Hlb Hsys]]]].
+    assert (Haa : has_agent N1 a).
+    { unfold has_agent, Net.has_agent. rewrite Hla. discriminate. }
+    assert (Hba : has_agent N1 b).
+    { unfold has_agent, Net.has_agent. rewrite Hlb. discriminate. }
+    refine (conj Hrhs (conj Hconn (conj _ (conj _ Hsys)))).
+    - change (agent_label P.A N2 (ni_map Hiso a) = Some (fst (ru_lhs r))).
+      rewrite (net_iso_label P.A Ar N1 N2 Hiso Hwf a Haa).
+      exact Hla.
+    - change (agent_label P.A N2 (ni_map Hiso b) = Some (snd (ru_lhs r))).
+      rewrite (net_iso_label P.A Ar N1 N2 Hiso Hwf b Hba).
+      exact Hlb.
+  Qed.
 
-  Axiom splice_iso_compat :
+  Lemma splice_iso_compat :
     forall (N1 N2 : Net) (a b : id) (r : Rule)
       (Hiso : net_iso N1 N2)
+      (Hwf : well_formed N1)
       (Haa : has_agent N1 a)
       (Hba : has_agent N1 b),
       net_iso (splice N1 a b r) (splice N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r).
+  Proof.
+    intros N1 N2 a b r Hiso Hwf Haa Hba.
+    exact (raw_splice_iso_compat P.A Ar N1 N2 Hiso a b r Haa Hba Hwf).
+  Qed.
 
 End ListNet.
 

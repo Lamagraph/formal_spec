@@ -93,33 +93,6 @@ Module MakeMath (M : NetSig).
     forall a b : M.id, ~ M.is_active_pair N a b.
 
   (**************************************************************************)
-  (** ** Derived law: step_commuting *)
-
-  (** The two double-splices of disjoint active pairs are isomorphic. This is
-      DERIVED from the basic block-correspondence ([M.commutation_blocks_correspond])
-      and the block-to-iso principle ([M.splice_block_iso]): the correspondence
-      provides a renaming that carries the three blocks (kept / fresh / wire)
-      of one double-splice to those of the other, and [splice_block_iso] turns
-      that into a full [net_iso] witness. This replaces the former [step_commuting]
-      axiom in the interface. *)
-  Lemma step_commuting
-      (N : M.Net) (a b c d : M.id) (r1 r2 : M.Rule)
-      (Hwf : M.well_formed N)
-      (Hap_ab : M.is_active_pair N a b)
-      (Hap_cd : M.is_active_pair N c d)
-      (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d)
-      (Hf1 : M.fires N a b r1)
-      (Hf2 : M.fires N c d r2) :
-    M.net_iso (M.splice (M.splice N a b r1) c d r2)
-              (M.splice (M.splice N c d r2) a b r1).
-  Proof.
-    destruct (M.commutation_blocks_correspond N a b c d r1 r2 Hwf Hap_ab Hap_cd
-               Hdisj Hf1 Hf2) as [f [Hk [Hf [Hw Hinj]]]].
-    exact (M.splice_block_iso (M.splice N a b r1) (M.splice N c d r2)
-             c d a b r2 r1 f Hk Hf Hw Hinj).
-  Qed.
-
-  (**************************************************************************)
   (** ** Derived law: step_iso_compat_l *)
 
   (** A step is compatible with isomorphism of the SOURCE: if [N1] steps to
@@ -140,13 +113,13 @@ Module MakeMath (M : NetSig).
     assert (Hap2 : M.is_active_pair N2 a' b').
     { exact (M.net_iso_pres_active_pair N1 N2 a b Hiso Hap). }
     assert (Hf2 : M.fires N2 a' b' r).
-    { exact (M.net_iso_pres_fires N1 N2 a b r Hiso Hf). }
+    { exact (M.net_iso_pres_fires N1 N2 a b r Hiso Hwf Hf). }
     assert (Haa : M.has_agent N1 a).
     { exact (proj1 (M.is_active_pair_has_agents N1 a b Hap)). }
     assert (Hba : M.has_agent N1 b).
     { exact (proj2 (M.is_active_pair_has_agents N1 a b Hap)). }
     assert (Hhelper : M.net_iso (M.splice N1 a b r) (M.splice N2 a' b' r)).
-    { exact (M.splice_iso_compat N1 N2 a b r Hiso Haa Hba). }
+    { exact (M.splice_iso_compat N1 N2 a b r Hiso Hwf Haa Hba). }
     assert (HwfS1 : M.well_formed (M.splice N1 a b r)).
     { exact (M.splice_wf N1 a b r Hwf Hap Hf). }
     refine (M.step_intro N2 M a' b' r Hwf2 Hap2 Hf2 _).
@@ -440,7 +413,7 @@ Module MakeMath (M : NetSig).
                  HwfS2 HapS2 HfS2 (M.net_iso_refl (M.splice (M.splice N c d r2) a b r1) HwfD2)). }
       assert (Hcomm : M.net_iso (M.splice (M.splice N a b r1) c d r2)
                                   (M.splice (M.splice N c d r2) a b r1)).
-      { exact (step_commuting N a b c d r1 r2 Hwf1 Hab1 Hcd2 Hdisj Hf1 Hf2). }
+      { exact (M.step_commuting N a b c d r1 r2 Hwf1 Hab1 Hcd2 Hdisj Hf1 Hf2). }
       assert (HstN1 : M.step N1 (M.splice (M.splice N a b r1) c d r2)).
       { exact (step_iso_compat_l (M.splice N a b r1) N1 (M.splice (M.splice N a b r1) c d r2)
                  Hiso1 Hst1). }
@@ -569,7 +542,7 @@ Module MakeMath (M : NetSig).
                  HwfS2 HapS2 HfS2 (M.net_iso_refl (M.splice (M.splice N c d r2) a b r1) HwfD2)). }
       assert (Hcomm : M.net_iso (M.splice (M.splice N a b r1) c d r2)
                                   (M.splice (M.splice N c d r2) a b r1)).
-      { exact (step_commuting N a b c d r1 r2 Hwf1 Hab1 Hcd2 Hdisj Hf1 Hf2). }
+      { exact (M.step_commuting N a b c d r1 r2 Hwf1 Hab1 Hcd2 Hdisj Hf1 Hf2). }
       assert (HstN1 : M.step N1 (M.splice (M.splice N a b r1) c d r2)).
       { exact (step_iso_compat_l (M.splice N a b r1) N1 (M.splice (M.splice N a b r1) c d r2)
                  Hiso1 Hst1). }

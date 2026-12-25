@@ -173,9 +173,8 @@ Module Type NetSig.
       well_formed (splice N a b r).
 
   (* NOTE: [step_commuting] (the two double-splices of disjoint pairs are
-     isomorphic) is no longer an axiom here. It is DERIVED in [MakeMath] from
-     [commutation_blocks_correspond] + [splice_block_iso]. See the
-     [step_commuting] lemma in [MakeMath]. *)
+     isomorphic) is an axiom below, lifted from
+     [LamaGraph.INet.Commutation.step_commuting]. *)
 
   (* The two active pairs are the same, swapped, or disjoint — as a
      TYPE-SORTED [pair_case] witness. The confluence proof case-splits on this
@@ -247,19 +246,23 @@ Module Type NetSig.
       -> is_active_pair N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b).
 
   (* [net_iso] preserves firing: the image of a firing rule under the iso
-     fires at the image pair in the target. Lifted from the concrete
-     [LamaGraph.INet.Rewrite] label/active-pair preservation. *)
+     fires at the image pair in the target. The source must be well-formed:
+     label preservation ([net_iso_label]) needs it, since without unique
+     agent ids the label lookup need not commute with the renaming. Lifted
+     from the concrete [LamaGraph.INet.NetIso.net_iso_label]. *)
   Axiom net_iso_pres_fires :
     forall (N1 N2 : Net) (a b : id) (r : Rule)
-      (Hiso : net_iso N1 N2),
+      (Hiso : net_iso N1 N2) (Hwf : well_formed N1),
       fires N1 a b r -> fires N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r.
 
   (* The splice commutes with isomorphism: splicing [N1] at ([a],[b]) with [r]
-     is isomorphic to splicing [N2] at the image pair with [r]. Lifted from
+     is isomorphic to splicing [N2] at the image pair with [r]. The source
+     must be well-formed, as required by
      [LamaGraph.INet.Rewrite.raw_splice_iso_compat]. *)
   Axiom splice_iso_compat :
     forall (N1 N2 : Net) (a b : id) (r : Rule)
       (Hiso : net_iso N1 N2)
+      (Hwf : well_formed N1)
       (Haa : has_agent N1 a)
       (Hba : has_agent N1 b),
       net_iso (splice N1 a b r) (splice N2 (iso_map N1 N2 Hiso a) (iso_map N1 N2 Hiso b) r).
@@ -361,16 +364,12 @@ Module Type NetSig.
          -> f x = f y -> x = y) ->
       net_iso (splice N1 a1 b1 r1) (splice N2 a2 b2 r2).
 
-  (* The block-correspondence for the COMMUTATION: the two double-splices of
-     disjoint pairs have corresponding blocks (there exists a renaming that
-     carries the kept / fresh / wire blocks of one to those of the other). This
-     is the basic locality fact that, together with [splice_block_iso], yields
-     [step_commuting] in [MakeMath]. It is "more basic" than [step_commuting]
-     itself: it asserts only the block correspondence (an existential over a
-     renaming), not the full isomorphism witness. Lifted from the concrete
-     [LamaGraph.INet.Commutation] block decomposition (the [sc_C]/[sc_F1]/
-     [sc_F2] agent blocks and the [sc_links_*] link blocks). *)
-  Axiom commutation_blocks_correspond :
+  (* The one-step commutation isomorphism: the two double-splices of disjoint
+     active pairs are isomorphic. Lifted from
+     [LamaGraph.INet.Commutation.step_commuting]. (An earlier blockwise
+     formulation via [carries] was false as stated: the kept blocks of the
+     two double-splices differ in length by |rhs r1| - |rhs r2|.) *)
+  Axiom step_commuting :
     forall (N : Net) (a b c d : id) (r1 r2 : Rule)
       (Hwf : well_formed N)
       (Hap_ab : is_active_pair N a b)
@@ -378,16 +377,7 @@ Module Type NetSig.
       (Hdisj : a <> c /\ a <> d /\ b <> c /\ b <> d)
       (Hf1 : fires N a b r1)
       (Hf2 : fires N c d r2),
-      { f : id -> id &
-        carries f (fst (splice_decomp (splice N a b r1) c d r2))
-                 (fst (splice_decomp (splice N c d r2) a b r1))
-        /\ carries f (fst (snd (splice_decomp (splice N a b r1) c d r2)))
-                 (fst (snd (splice_decomp (splice N c d r2) a b r1)))
-        /\ carries f (snd (snd (splice_decomp (splice N a b r1) c d r2)))
-                 (snd (snd (splice_decomp (splice N c d r2) a b r1)))
-        /\ (forall x y,
-             has_agent (splice (splice N a b r1) c d r2) x
-             -> has_agent (splice (splice N a b r1) c d r2) y
-             -> f x = f y -> x = y) }.
+      net_iso (splice (splice N a b r1) c d r2)
+              (splice (splice N c d r2) a b r1).
 
 End NetSig.
