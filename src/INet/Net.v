@@ -249,6 +249,22 @@ Proof.
     + right. apply IH. exact H.
 Qed.
 
+Lemma In_map_witness (A B : Type) (f : A -> B) (l : list A) (y : B) :
+  In y (map f l) -> exists x, In x l /\ f x = y.
+Proof.
+  induction l as [|x xl IH].
+  - intros H. exfalso. exact H.
+  - intros H.
+    destruct H as [Hh|Ht].
+    + exists x. split.
+      * exact (or_introl eq_refl).
+      * exact Hh.
+    + destruct (IH Ht) as [x0 [Hx0 Hfx0]].
+      exists x0. split.
+      * right. exact Hx0.
+      * exact Hfx0.
+Qed.
+
 (** A [NoDup] list built by cons-ing [x] does not already contain [x]. This is
     the [NoDup_cons] constructor's premise, isolated for reuse. *)
 Lemma NoDup_cons_notin (A : Type) (x : A) (l : list A) :

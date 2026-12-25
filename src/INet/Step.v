@@ -96,6 +96,15 @@ Proof.
   exact (net_iso_pres_wf A Ar (raw_splice A Ar N a b r) N' Hiso Hsp).
 Qed.
 
+(** A step starts from a well-formed net: the well-formedness premise of
+    [step_intro] is recorded in the step itself. *)
+Lemma step_pres_wf_source (A : Type) (S : System A) (N N' : Net A)
+      (H : step A S N N') : well_formed A (sys_arity S) N.
+Proof.
+  destruct H as [N N' a b α β r Hwf Hap Hla Hlb Hr Hlhs Hiso].
+  exact Hwf.
+Qed.
+
 (**************************************************************************)
 (** ** The star closure *)
 
@@ -143,6 +152,20 @@ Definition is_normal_form (A : Type) (Ar : A -> nat) (N : Net A) : Prop :=
   forall a b, ~ is_active_pair A Ar N a b.
 
 (** A normal form has no outgoing step: no rule can fire on it. *)
+(** [normalizes_to A S N N'] holds when [N'] is a normal form reachable
+    from [N] by a (possibly empty) sequence of steps of [S]. [Type]-sorted
+    because [step_star] is [Type]-sorted; a [Prop] conjunction cannot hold a
+    [Type] component. *)
+Definition normalizes_to (A : Type) (S : System A) (N N' : Net A) : Type :=
+  is_normal_form A (sys_arity S) N' * step_star A S N N'.
+
+(** [is_normalizable A S N] holds when some normal form is reachable from
+    [N] by a (possibly empty) sequence of steps of [S]. [Type]-sorted
+    (a sig carrying the witnessing normal form) because [normalizes_to] is
+    [Type]-sorted; a [Prop] existential cannot hold a [Type] component. *)
+Definition is_normalizable (A : Type) (S : System A) (N : Net A) : Type :=
+  { N' : Net A & normalizes_to A S N N' }.
+
 Lemma nf_no_step (A : Type) (S : System A) (N N' : Net A)
       (Hnf : is_normal_form A (sys_arity S) N) :
   step A S N N' -> False.
@@ -151,6 +174,13 @@ Proof.
   destruct Hstep as [N N' a b α β r Hwf Hap _ _ _ _ _].
   apply Hnf in Hap.
   exact Hap.
+Qed.
+
+(** A single step is a (one-element) star sequence. *)
+Lemma step_star_step (A : Type) (S : System A) (N N' : Net A)
+      (H : step A S N N') : step_star A S N N'.
+Proof.
+  exact (step_star_cons A S N N' N' H (step_star_refl A S N')).
 Qed.
 
 (**************************************************************************)
