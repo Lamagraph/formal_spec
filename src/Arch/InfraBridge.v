@@ -81,6 +81,7 @@ Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.RawSplice.
+Require Import LamaGraph.INet.Step.
 Require Import LamaGraph.INet.SpliceWf.
 Require Import LamaGraph.INet.SpliceProps.
 Require Import LamaGraph.INet.NetIso.
@@ -1615,6 +1616,13 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
     split; [exact Hblocks|]. exact Hliveblock.
   Qed.
 
+  Lemma idle_entry_same (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlIdle ->
+    Ctrl.ctl_has_reducible_pair s = true ->
+    rep_inv_phase (step s) N.
+  Proof. intros Hinv Hctl Hpair. exact (idle_entry s N Hinv Hctl Hpair). Qed.
+
   Lemma get_entry (s : t) (N : Net ctx.A) :
     rep_inv_phase s N ->
     Ctrl.cu_ctl s = CtlGet ->
@@ -1699,6 +1707,13 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
     rewrite (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase' stor' p rd0 Hproto_drive).
     apply Loader.init_out_none.
   Qed.
+
+  Lemma get_entry_same (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlGet ->
+    Ctrl.ctl_get_done s = true ->
+    rep_inv_phase (step s) N.
+  Proof. intros Hinv Hctl Hdone. exact (get_entry s N Hinv Hctl Hdone). Qed.
 
   Lemma get_entry_drive (s : t) (N : Net ctx.A) :
   rep_inv_phase s N ->
@@ -3444,6 +3459,13 @@ Qed.
     + intros i1 i2 x1 x2 la1 la2 b1 b2 _ Hb1 _ _ _. destruct i1; cbn in Hb1; discriminate Hb1.
   Qed.
 
+  Lemma prepare_entry_same (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlPrepare ->
+    Ctrl.ctl_prepare_done (Ctrl.cu_drive s) = true ->
+    rep_inv_phase (step s) N.
+  Proof. intros Hinv Hctl Hdone. exact (prepare_entry s N Hinv Hctl Hdone). Qed.
+
   Lemma alloc_terminal (s : t) (N : Net ctx.A) :
     rep_inv_phase s N ->
     Ctrl.cu_ctl s = CtlAlloc ->
@@ -3772,11 +3794,18 @@ Qed.
     intros r Hr. cbn [Ctrl.cu_alloc]. rewrite HallocD. apply (Hfinal r Hr).
   Qed.
 
-  Lemma reduce_entry (s : t) (N : Net ctx.A) :
+  Lemma alloc_entry_same (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlAlloc ->
+    Ctrl.ctl_alloc_done s = true ->
+    rep_inv_phase (step s) N.
+  Proof. intros Hinv Hctl Hdone. exact (alloc_entry s N Hinv Hctl Hdone). Qed.
+
+  Lemma reduce_entry_same (s : t) (N : Net ctx.A) :
     rep_inv_phase s N ->
     Ctrl.cu_ctl s = CtlReduce ->
     Ctrl.ctl_reduce_done s = true ->
-    exists N', rep_inv_phase (step s) N'.
+    rep_inv_phase (step s) N.
   Proof.
     intros Hinv Hctl Hdone. pose proof Hinv as Hinv0.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
@@ -3817,7 +3846,6 @@ Qed.
     destruct Hdrive as [Hdc [Hdd [Hda [Hds [Hdl [Hdp Hresd]]]]]].
     pose proof (step_reduce_eval s Hdc) as Hstep.
     rewrite Hstep, Hdd.
-    exists N.
     unfold rep_inv_phase, Core.rep_inv_phase. cbn.
     split; [exact Hwf|].
     destruct Hcase as [[res [r [HredSome Hr2]]] | HredNone].
@@ -3881,14 +3909,24 @@ Qed.
       right. split; [rewrite Hresd; exact HredNone | reflexivity].
   Qed.
 
+  Lemma reduce_entry (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlReduce ->
+    Ctrl.ctl_reduce_done s = true ->
+    exists N', rep_inv_phase (step s) N'.
+  Proof.
+    intros Hinv Hctl Hdone. exists N.
+    exact (reduce_entry_same s N Hinv Hctl Hdone).
+  Qed.
+
 
   (** [wr_decode_to_mem]: a [Wr.decode] hit is a [mem_represents_wr0] hit
       (via [Bridge.decode_transport]). *)
-  Lemma reduce_entry_drive (s : t) (N : Net ctx.A) :
+  Lemma reduce_entry_drive_same (s : t) (N : Net ctx.A) :
   rep_inv_phase s N ->
   Ctrl.cu_ctl s = CtlReduce ->
   Ctrl.ctl_reduce_done (Ctrl.cu_drive s) = true ->
-  exists N', rep_inv_phase (step s) N'.
+  rep_inv_phase (step s) N.
 Proof.
   intros Hinv Hctl HdoneD.
   pose proof (reduce_stay s N Hinv Hctl) as HinvD.
@@ -3923,7 +3961,6 @@ Proof.
     by (rewrite cu_ctl_drive; exact Hctl).
   pose proof (step_reduce_eval s Hdc) as Hstep.
   rewrite Hstep, HdoneD.
-  exists N.
   unfold rep_inv_phase, Core.rep_inv_phase. cbn.
   split; [exact Hwf|].
   destruct Hcase as [[res [r [HredSome Hr2]]] | HredNone].
@@ -3978,6 +4015,16 @@ Proof.
     split. { exact Hsq. }
     split. { exact Haq. }
     right. split; [rewrite Hresd; exact HredNone | reflexivity].
+Qed.
+
+Lemma reduce_entry_drive (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N ->
+  Ctrl.cu_ctl s = CtlReduce ->
+  Ctrl.ctl_reduce_done (Ctrl.cu_drive s) = true ->
+  exists N', rep_inv_phase (step s) N'.
+Proof.
+  intros Hinv Hctl Hdone. exists N.
+  exact (reduce_entry_drive_same s N Hinv Hctl Hdone).
 Qed.
 
 Lemma wr_decode_to_mem (w : Wr.t) (a : nat) (pa : PreparedAgent ctx.A ctx.P) :
@@ -4376,11 +4423,22 @@ Qed.
       pre-advance [mem_represents_wr0] at the done iterate
       ([corr_apply_done]); new agents from [result_nodes_at] +
       [apply_decode_nodes]. *)
-  Lemma apply_entry (s : t) (N : Net ctx.A) :
+  Lemma apply_entry_witnessed (s : t) (N : Net ctx.A) :
     rep_inv_phase s N ->
     Ctrl.cu_ctl s = CtlApply ->
     Ctrl.ctl_apply_done s = true ->
-    exists N', rep_inv_phase (step s) N'.
+    (exists (N' : Net ctx.A) (a b : nat) (r : Rule ctx.A) (bases : list nat)
+            (alpha beta : ctx.A),
+       rep_inv_phase (step s) (splice_at ctx.A (sys_arity reducer_cfg.S) N a b r bases) /\
+       agent_label ctx.A N a = Some alpha /\
+       agent_label ctx.A N b = Some beta /\
+       is_active_pair ctx.A (sys_arity reducer_cfg.S) N a b /\
+       sys_rules reducer_cfg.S alpha beta = Some r /\
+       ru_lhs r = (alpha, beta) /\
+       NoDup bases /\
+       (forall b0, In b0 bases -> ~ has_agent ctx.A N b0) /\
+       length bases = length (nt_agents (ru_rhs r))) \/
+    (Reducer.result (Ctrl.cu_red s) = None /\ rep_inv_phase (step s) N).
   Proof.
     intros Hinv Hctl Hdone.
     assert (Hdrive_carry : Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s /\
@@ -4595,7 +4653,9 @@ Qed.
           rewrite Htg. cbn [fst snd]. intros [Hlo Hhi].
           destruct (Hg_disj i0 x la b Hnth Hb a1 alpha Ha1_in) as [Hle | Hle]; lia. }
       destruct Hlhs as [Hlhs | Hlhs].
-      + exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a1 a2 r bases).
+      + left. exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a1 a2 r bases), a1, a2, r, bases, alpha, beta.
+        split.
+        {
         unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
         split.
         { apply (splice_at_wf ctx.A (sys_arity reducer_cfg.S) N a1 a2 r bases alpha beta
@@ -4627,7 +4687,13 @@ Qed.
         split; [reflexivity|]. split; [exact Hla1|]. split; [exact Hblocks|].
         intros a la Hin i Hi.
         exact (Htg_cell a1 a2 a la i (or_introl (conj eq_refl eq_refl)) Hin Hi).
-      + exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a2 a1 r bases).
+        }
+        split; [exact Hla1|]. split; [exact Hla2|]. split; [exact Hap|].
+        split; [exact Hrule_ab|]. split; [exact Hlhs|]. split; [exact Hnd_bases|].
+        split; [exact Hdisj_b|]. exact Hlen_bases.
+      + left. exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a2 a1 r bases), a2, a1, r, bases, beta, alpha.
+        split.
+        {
         unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
         assert (Hap_swap : is_active_pair ctx.A (sys_arity reducer_cfg.S) N a2 a1).
         { unfold is_active_pair in Hap |- *.
@@ -4667,9 +4733,20 @@ Qed.
         split; [reflexivity|]. split; [exact Hla2|]. split; [exact Hblocks|].
         intros a la Hin i Hi.
         exact (Htg_cell a2 a1 a la i (or_intror (conj eq_refl eq_refl)) Hin Hi).
+        }
+        split; [exact Hla2|]. split; [exact Hla1|].
+        split.
+        { unfold is_active_pair in Hap |- *. destruct Hap as [Hne [Ha1 [Ha2 Hl]]].
+          split; [intro Heq; apply Hne; symmetry; exact Heq |].
+          split; [exact Ha2 |]. split; [exact Ha1 |].
+          apply (proj1 (has_link_sym ctx.A N (a1, 0) (a2, 0)) Hl). }
+        assert (Hrule_ba : sys_rules reducer_cfg.S beta alpha = Some r)
+          by (rewrite (sys_sym reducer_cfg.S beta alpha); exact Hrule_ab).
+        split; [exact Hrule_ba|]. split; [exact Hlhs|]. split; [exact Hnd_bases|].
+        split; [exact Hdisj_b|]. exact Hlen_bases.
     - assert (Htg00 : Ctrl.free_target (Ctrl.cu_drive s) = (0, 0)).
       { unfold Ctrl.free_target. rewrite Hd_red, Hnone. reflexivity. }
-      exists N.
+      right. split; [exact Hnone|].
       unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
       split; [exact Hwf|].
       exists (Ctrl.free_target (Ctrl.cu_drive s)),
@@ -4691,11 +4768,34 @@ Qed.
       cbn [Ctrl.cu_red]. rewrite Hd_red. exact Hnone.
   Qed.
 
-  Lemma apply_entry_drive (s : t) (N : Net ctx.A) :
+  Lemma apply_entry (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlApply ->
+    Ctrl.ctl_apply_done s = true ->
+    exists N', rep_inv_phase (step s) N'.
+  Proof.
+    intros Hinv Hctl Hdone.
+    destruct (apply_entry_witnessed s N Hinv Hctl Hdone) as [[N' [a [b [r [bases [alpha [beta [Hrep _]]]]]]]] | [_ Hrep]].
+    - exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a b r bases). exact Hrep.
+    - exists N. exact Hrep.
+  Qed.
+
+Lemma apply_entry_witnessed_drive (s : t) (N : Net ctx.A) :
   rep_inv_phase s N ->
   Ctrl.cu_ctl s = CtlApply ->
   Ctrl.ctl_apply_done (Ctrl.cu_drive s) = true ->
-  exists N', rep_inv_phase (step s) N'.
+  (exists (N' : Net ctx.A) (a b : nat) (r : Rule ctx.A) (bases : list nat)
+          (alpha beta : ctx.A),
+     rep_inv_phase (step s) (splice_at ctx.A (sys_arity reducer_cfg.S) N a b r bases) /\
+     agent_label ctx.A N a = Some alpha /\
+     agent_label ctx.A N b = Some beta /\
+     is_active_pair ctx.A (sys_arity reducer_cfg.S) N a b /\
+     sys_rules reducer_cfg.S alpha beta = Some r /\
+     ru_lhs r = (alpha, beta) /\
+     NoDup bases /\
+     (forall b0, In b0 bases -> ~ has_agent ctx.A N b0) /\
+     length bases = length (nt_agents (ru_rhs r))) \/
+  (Reducer.result (Ctrl.cu_red (Ctrl.cu_drive s)) = None /\ rep_inv_phase (step s) N).
 Proof.
   intros Hinv Hctl HdoneD.
   pose proof (apply_stay s N Hinv Hctl) as HinvD.
@@ -4877,7 +4977,9 @@ Proof.
         rewrite Htg. cbn [fst snd]. intros [Hlo Hhi].
         destruct (Hg_disj i0 x la b Hnth Hb a1 alpha Ha1_in) as [Hle | Hle]; lia. }
     destruct Hlhs as [Hlhs | Hlhs].
-    + exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a1 a2 r bases).
+    + left. exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a1 a2 r bases), a1, a2, r, bases, alpha, beta.
+      split.
+      {
       unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
       split.
       { apply (splice_at_wf ctx.A (sys_arity reducer_cfg.S) N a1 a2 r bases alpha beta
@@ -4908,7 +5010,13 @@ Proof.
       split; [reflexivity|]. split; [exact Hla1|]. split; [exact Hblocks|].
       intros a la Hin i Hi.
       exact (Htg_cell a1 a2 a la i (or_introl (conj eq_refl eq_refl)) Hin Hi).
-    + exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a2 a1 r bases).
+      }
+      split; [exact Hla1|]. split; [exact Hla2|]. split; [exact Hap|].
+      split; [exact Hrule_ab|]. split; [exact Hlhs|]. split; [exact Hnd_bases|].
+      split; [exact Hdisj_b|]. exact Hlen_bases.
+    + left. exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a2 a1 r bases), a2, a1, r, bases, beta, alpha.
+      split.
+      {
       unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
       assert (Hap_swap : is_active_pair ctx.A (sys_arity reducer_cfg.S) N a2 a1).
       { unfold is_active_pair in Hap |- *.
@@ -4947,10 +5055,21 @@ Proof.
       split; [reflexivity|]. split; [exact Hla2|]. split; [exact Hblocks|].
       intros a la Hin i Hi.
       exact (Htg_cell a2 a1 a la i (or_intror (conj eq_refl eq_refl)) Hin Hi).
+      }
+      split; [exact Hla2|]. split; [exact Hla1|].
+      split.
+      { unfold is_active_pair in Hap |- *. destruct Hap as [Hne [Ha1 [Ha2 Hl]]].
+        split; [intro Heq; apply Hne; symmetry; exact Heq |].
+        split; [exact Ha2 |]. split; [exact Ha1 |].
+        apply (proj1 (has_link_sym ctx.A N (a1, 0) (a2, 0)) Hl). }
+      assert (Hrule_ba : sys_rules reducer_cfg.S beta alpha = Some r)
+        by (rewrite (sys_sym reducer_cfg.S beta alpha); exact Hrule_ab).
+      split; [exact Hrule_ba|]. split; [exact Hlhs|]. split; [exact Hnd_bases|].
+      split; [exact Hdisj_b|]. exact Hlen_bases.
   - destruct Hwit as [Hnone Hd0].
     assert (Htg00 : Ctrl.free_target (Ctrl.cu_drive s) = (0, 0)).
     { unfold Ctrl.free_target. rewrite Hnone. reflexivity. }
-    exists N.
+    right. split; [exact Hnone|].
     unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
     split; [exact Hwf|].
     exists (Ctrl.free_target (Ctrl.cu_drive s)),
@@ -4970,6 +5089,18 @@ Proof.
     right. exists N.
     split; [reflexivity|]. split; [exact Htg00|].
     cbn [Ctrl.cu_red]. exact Hnone.
+Qed.
+
+Lemma apply_entry_drive (s : t) (N : Net ctx.A) :
+  rep_inv_phase s N ->
+  Ctrl.cu_ctl s = CtlApply ->
+  Ctrl.ctl_apply_done (Ctrl.cu_drive s) = true ->
+  exists N', rep_inv_phase (step s) N'.
+Proof.
+  intros Hinv Hctl Hdone.
+  destruct (apply_entry_witnessed_drive s N Hinv Hctl Hdone) as [[N' [a [b [r [bases [alpha [beta [Hrep _]]]]]]]] | [_ Hrep]].
+  - exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a b r bases). exact Hrep.
+  - exists N. exact Hrep.
 Qed.
 
 Lemma free_traj_S_alloc_live_block (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
@@ -5270,6 +5401,13 @@ Lemma free1_entry (s : t) (N : Net ctx.A) :
       rewrite Hdr. exact Hnone.
   Qed.
 
+  Lemma free1_entry_same (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlFree1 ->
+    Ctrl.ctl_free1_done s = true ->
+    rep_inv_phase (step s) N.
+  Proof. intros Hinv Hctl Hdone. exact (free1_entry s N Hinv Hctl Hdone). Qed.
+
   Lemma free2_entry (s : t) (N : Net ctx.A) :
     rep_inv_phase s N ->
     Ctrl.cu_ctl s = CtlFree2 ->
@@ -5353,6 +5491,13 @@ Lemma free1_entry (s : t) (N : Net ctx.A) :
     - right. exists Npre. split; [exact HNpre|].
       rewrite Hdr. exact Hnone.
   Qed.
+
+  Lemma free2_entry_same (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlFree2 ->
+    Ctrl.ctl_free2_done s = true ->
+    rep_inv_phase (step s) N.
+  Proof. intros Hinv Hctl Hdone. exact (free2_entry s N Hinv Hctl Hdone). Qed.
 
   Lemma save_entry (s : t) (N : Net ctx.A) :
     rep_inv_phase s N ->
@@ -5649,6 +5794,278 @@ Qed.
       exists N''.
       unfold Core.cu_sig, Ltl.trace_of_step. cbn [iter].
       rewrite (iter_comm _ Core.step k s). exact HN''.
+  Qed.
+
+  (** [splice_at_step]: a [splice_at] net is a [Step.step] successor. *)
+  Lemma splice_at_step (N N' : Net ctx.A) (a b : nat) (r : Rule ctx.A) (bases : list nat)
+      (alpha beta : ctx.A) :
+    well_formed ctx.A (sys_arity reducer_cfg.S) N ->
+    is_active_pair ctx.A (sys_arity reducer_cfg.S) N a b ->
+    agent_label ctx.A N a = Some alpha ->
+    agent_label ctx.A N b = Some beta ->
+    sys_rules reducer_cfg.S alpha beta = Some r ->
+    ru_lhs r = (alpha, beta) ->
+    NoDup bases ->
+    (forall b0, In b0 bases -> ~ has_agent ctx.A N b0) ->
+    length bases = length (nt_agents (ru_rhs r)) ->
+    N' = splice_at ctx.A (sys_arity reducer_cfg.S) N a b r bases ->
+    Step.step ctx.A reducer_cfg.S N N'.
+  Proof.
+    intros Hwf Hap Hla Hlb Hr Hlhs Hnd Hdisj Hlen HN'.
+    subst N'.
+    refine (Step.step_intro ctx.A reducer_cfg.S N
+              (splice_at ctx.A (sys_arity reducer_cfg.S) N a b r bases)
+              a b alpha beta r Hwf Hap Hla Hlb Hr Hlhs _).
+    apply (splice_at_iso ctx.A (sys_arity reducer_cfg.S) N a b r bases Hnd Hdisj Hlen).
+    apply (wf_ids (sys_valid_wf ctx.A reducer_cfg.S alpha beta r Hr)).
+  Qed.
+
+  Lemma free1_next_phase (s : t) :
+    Ctrl.cu_ctl s = CtlFree1 ->
+    Ctrl.ctl_free1_done (Ctrl.cu_drive s) = true ->
+    Ctrl.cu_ctl (step s) = CtlFree2.
+  Proof.
+    intros Hctl Hdone.
+    assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlFree1)
+      by (rewrite cu_ctl_drive; exact Hctl).
+    pose proof (Core.step_free1_eval s Hdc) as Hstep.
+    change (step s) with (Core.step s). rewrite Hstep, Hdone. reflexivity.
+  Qed.
+
+  Lemma free1_stay_phase (s : t) :
+    Ctrl.cu_ctl s = CtlFree1 ->
+    Ctrl.ctl_free1_done (Ctrl.cu_drive s) = false ->
+    Ctrl.cu_ctl (step s) = CtlFree1.
+  Proof.
+    intros Hctl Hdone.
+    assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlFree1)
+      by (rewrite cu_ctl_drive; exact Hctl).
+    pose proof (Core.step_free1_eval s Hdc) as Hstep.
+    change (step s) with (Core.step s). rewrite Hstep, Hdone. exact Hdc.
+  Qed.
+
+  Lemma free2_next_phase (s : t) :
+    Ctrl.cu_ctl s = CtlFree2 ->
+    Ctrl.ctl_free2_done (Ctrl.cu_drive s) = true ->
+    Ctrl.cu_ctl (step s) = CtlSave.
+  Proof.
+    intros Hctl Hdone.
+    assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlFree2)
+      by (rewrite cu_ctl_drive; exact Hctl).
+    pose proof (Core.step_free2_eval s Hdc) as Hstep.
+    change (step s) with (Core.step s). rewrite Hstep, Hdone. reflexivity.
+  Qed.
+
+  Lemma free2_stay_phase (s : t) :
+    Ctrl.cu_ctl s = CtlFree2 ->
+    Ctrl.ctl_free2_done (Ctrl.cu_drive s) = false ->
+    Ctrl.cu_ctl (step s) = CtlFree2.
+  Proof.
+    intros Hctl Hdone.
+    assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlFree2)
+      by (rewrite cu_ctl_drive; exact Hctl).
+    pose proof (Core.step_free2_eval s Hdc) as Hstep.
+    change (step s) with (Core.step s). rewrite Hstep, Hdone. exact Hdc.
+  Qed.
+
+  Lemma save_next_phase (s : t) :
+    Ctrl.cu_ctl s = CtlSave -> Ctrl.cu_ctl (step s) = CtlIdle.
+  Proof.
+    intros Hctl.
+    assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlSave)
+      by (rewrite cu_ctl_drive; exact Hctl).
+    pose proof (step_save_eval s Hdc) as Hstep. rewrite Hstep. reflexivity.
+  Qed.
+
+
+  (** [completed_reduction_pipeline]: a completed reduction from an
+      [CtlIdle] state either fires no rule (the endpoint still represents
+      the original net) or fires exactly one rule: the endpoint
+      represents [splice_at ... N a b r bases] for a rule of the pair
+      [(a, b)] of [N], with the splice facts of [apply_entry_witnessed].
+      The induction on the number of steps carries a pre/post invariant:
+      pre-switch states represent [N]; post-switch states represent the
+      splice and are in [CtlFree1]/[CtlFree2]/[CtlSave]/[CtlIdle] (the
+      only phases reachable after [CtlApply]), so a second switch cannot
+      occur. *)
+  Lemma completed_reduction_pipeline (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N ->
+    Ctrl.cu_ctl s = CtlIdle ->
+    forall s', completed_reduction s s' ->
+    (exists (N' : Net ctx.A) (a b : nat) (r : Rule ctx.A) (bases : list nat)
+            (alpha beta : ctx.A),
+       rep_inv_phase s' N' /\
+       N' = splice_at ctx.A (sys_arity reducer_cfg.S) N a b r bases /\
+       agent_label ctx.A N a = Some alpha /\
+       agent_label ctx.A N b = Some beta /\
+       is_active_pair ctx.A (sys_arity reducer_cfg.S) N a b /\
+       sys_rules reducer_cfg.S alpha beta = Some r /\
+       ru_lhs r = (alpha, beta) /\
+       NoDup bases /\
+       (forall b0, In b0 bases -> ~ has_agent ctx.A N b0) /\
+       length bases = length (nt_agents (ru_rhs r))) \/
+    rep_inv_phase s' N.
+  Proof.
+    intros Hinv Hidle s' [n [Hn [Hs' [_ [_ Hfirst]]]]].
+    subst s'. change (iter Core.step n s) with (iter step n s).
+    assert (Hinv_all : forall k, (k <= n)%nat ->
+      rep_inv_phase (iter step k s) N \/
+      (0 < k)%nat /\
+      exists (N' : Net ctx.A) (a b : nat) (r : Rule ctx.A) (bases : list nat)
+             (alpha beta : ctx.A),
+        rep_inv_phase (iter step k s) N' /\
+        N' = splice_at ctx.A (sys_arity reducer_cfg.S) N a b r bases /\
+        agent_label ctx.A N a = Some alpha /\
+        agent_label ctx.A N b = Some beta /\
+        is_active_pair ctx.A (sys_arity reducer_cfg.S) N a b /\
+        sys_rules reducer_cfg.S alpha beta = Some r /\
+        ru_lhs r = (alpha, beta) /\
+        NoDup bases /\
+        (forall b0, In b0 bases -> ~ has_agent ctx.A N b0) /\
+        length bases = length (nt_agents (ru_rhs r)) /\
+        (Ctrl.cu_ctl (iter step k s) = CtlFree1 \/
+         Ctrl.cu_ctl (iter step k s) = CtlFree2 \/
+         Ctrl.cu_ctl (iter step k s) = CtlSave \/
+         Ctrl.cu_ctl (iter step k s) = CtlIdle)).
+    { induction k as [| k IHk]; intros Hk.
+      - cbn [iter]. left. exact Hinv.
+      - assert (Hk_le : (k <= n)%nat) by lia.
+        assert (Hiter : iter step (S k) s = step (iter step k s))
+          by (rewrite (LamaGraph.Arch.Util.iter_S t step k s),
+                      (LamaGraph.Arch.Util.iter_comm t step k s); reflexivity).
+        rewrite Hiter.
+        destruct (IHk Hk_le) as [Hpre | [Hkpos [N' [a [b [r [bases [alpha [beta
+          [Hrep [HN' [Hla1 [Hla2 [Hap [Hr [Hlhs [Hnd [Hdisj [Hlen Hphase]]]]]]]]]]]]]]]]]]].
+        + (* pre-switch *)
+          destruct (Ctrl.cu_ctl (Ctrl.cu_drive (iter step k s))) eqn:HctlD.
+          * assert (Hctl : Ctrl.cu_ctl (iter step k s) = CtlIdle)
+              by (rewrite <- cu_ctl_drive; exact HctlD).
+            assert (Hdrive : Ctrl.cu_drive (iter step k s) = iter step k s)
+              by (unfold Ctrl.cu_drive; rewrite Hctl; destruct (Ctrl.cu_proto _); reflexivity).
+            destruct (Ctrl.ctl_has_reducible_pair (Ctrl.cu_drive (iter step k s))) eqn:Hpair.
+            -- left. rewrite Hdrive in Hpair.
+               exact (idle_entry _ _ Hpre Hctl Hpair).
+            -- left. pose proof (step_idle_eval _ HctlD) as Hstep.
+               rewrite Hstep, Hpair, Hdrive. exact Hpre.
+          * assert (Hctl : Ctrl.cu_ctl (iter step k s) = CtlGet)
+              by (rewrite <- cu_ctl_drive; exact HctlD).
+            destruct (Ctrl.ctl_get_done (Ctrl.cu_drive (iter step k s))) eqn:Hdone.
+            -- left. exact (get_entry_drive _ _ Hpre Hctl Hdone).
+            -- left. pose proof (step_get_eval _ HctlD) as Hstep.
+               rewrite Hstep, Hdone. exact (get_stay _ _ Hpre Hctl).
+          * assert (Hctl : Ctrl.cu_ctl (iter step k s) = CtlPrepare)
+              by (rewrite <- cu_ctl_drive; exact HctlD).
+            destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive (iter step k s))) eqn:Hdone.
+            -- left. exact (prepare_entry _ _ Hpre Hctl Hdone).
+            -- left. pose proof (step_prepare_eval _ HctlD) as Hstep.
+               rewrite Hstep, Hdone. exact (prepare_stay _ _ Hpre Hctl).
+          * assert (Hctl : Ctrl.cu_ctl (iter step k s) = CtlAlloc)
+              by (rewrite <- cu_ctl_drive; exact HctlD).
+            destruct (Ctrl.ctl_alloc_done (Ctrl.cu_drive (iter step k s))) eqn:Hdone.
+            -- left. exact (alloc_entry_drive _ _ Hpre Hctl Hdone).
+            -- left. pose proof (Core.step_alloc_eval _ HctlD) as Hstep.
+               change (step (iter step k s)) with (Core.step (iter step k s)).
+               rewrite Hstep, Hdone. exact (alloc_stay _ _ Hpre Hctl).
+          * assert (Hctl : Ctrl.cu_ctl (iter step k s) = CtlReduce)
+              by (rewrite <- cu_ctl_drive; exact HctlD).
+            destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive (iter step k s))) eqn:Hdone.
+            -- left. exact (reduce_entry_drive_same _ _ Hpre Hctl Hdone).
+            -- left. pose proof (step_reduce_eval _ HctlD) as Hstep.
+               rewrite Hstep, Hdone. exact (reduce_stay _ _ Hpre Hctl).
+          * assert (Hctl : Ctrl.cu_ctl (iter step k s) = CtlApply)
+              by (rewrite <- cu_ctl_drive; exact HctlD).
+            destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive (iter step k s))) eqn:Hdone.
+            -- destruct (apply_entry_witnessed_drive _ _ Hpre Hctl Hdone) as [Hw | [_ Hrep0]].
+               ++ destruct Hw as [Nw [a0 [b0 [r0 [bases0 [alpha0 [beta0
+                    [Hrep0 [Hla1' [Hla2' [Hap' [Hr' [Hlhs' [Hnd' [Hdisj' Hlen']]]]]]]]]]]]]]].
+                  right. split; [lia|].
+                  exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a0 b0 r0 bases0),
+                         a0, b0, r0, bases0, alpha0, beta0.
+                  split; [exact Hrep0|]. split; [reflexivity|].
+                  split; [exact Hla1'|]. split; [exact Hla2'|].
+                  split; [exact Hap'|]. split; [exact Hr'|].
+                  split; [exact Hlhs'|]. split; [exact Hnd'|].
+                  split; [exact Hdisj'|]. split; [exact Hlen'|].
+                  left. pose proof (step_apply_eval _ HctlD) as Hstep. rewrite Hstep, Hdone. reflexivity.
+               ++ left. exact Hrep0.
+            -- left. pose proof (step_apply_eval _ HctlD) as Hstep.
+               rewrite Hstep, Hdone. exact (apply_stay _ _ Hpre Hctl).
+          * assert (Hctl : Ctrl.cu_ctl (iter step k s) = CtlFree1)
+              by (rewrite <- cu_ctl_drive; exact HctlD).
+            destruct (Ctrl.ctl_free1_done (Ctrl.cu_drive (iter step k s))) eqn:Hdone.
+            -- left. exact (free1_entry_drive _ _ Hpre Hctl Hdone).
+            -- left. pose proof (Core.step_free1_eval _ HctlD) as Hstep.
+               change (step (iter step k s)) with (Core.step (iter step k s)).
+               rewrite Hstep, Hdone. exact (free1_stay _ _ Hpre Hctl).
+          * assert (Hctl : Ctrl.cu_ctl (iter step k s) = CtlFree2)
+              by (rewrite <- cu_ctl_drive; exact HctlD).
+            destruct (Ctrl.ctl_free2_done (Ctrl.cu_drive (iter step k s))) eqn:Hdone.
+            -- left. exact (free2_entry_drive _ _ Hpre Hctl Hdone).
+            -- left. pose proof (Core.step_free2_eval _ HctlD) as Hstep.
+               change (step (iter step k s)) with (Core.step (iter step k s)).
+               rewrite Hstep, Hdone. exact (free2_stay _ _ Hpre Hctl).
+          * assert (Hctl : Ctrl.cu_ctl (iter step k s) = CtlSave)
+              by (rewrite <- cu_ctl_drive; exact HctlD).
+            left. exact (save_advance _ _ Hpre Hctl).
+        + (* post-switch *)
+          destruct Hphase as [Hphase | [Hphase | [Hphase | Hphase]]].
+          * destruct (Ctrl.ctl_free1_done (Ctrl.cu_drive (iter step k s))) eqn:Hdone.
+            -- right. split; [lia|].
+               exists N', a, b, r, bases, alpha, beta.
+               split; [exact (free1_entry_drive _ _ Hrep Hphase Hdone)|].
+               split; [exact HN'|]. split; [exact Hla1|]. split; [exact Hla2|].
+               split; [exact Hap|]. split; [exact Hr|]. split; [exact Hlhs|].
+               split; [exact Hnd|]. split; [exact Hdisj|]. split; [exact Hlen|].
+               right. left. exact (free1_next_phase _ Hphase Hdone).
+            -- right. split; [lia|].
+               exists N', a, b, r, bases, alpha, beta.
+               split.
+               { assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k s)) = CtlFree1)
+                   by (rewrite cu_ctl_drive; exact Hphase).
+                 pose proof (Core.step_free1_eval _ Hdc) as Hstep.
+                 change (step (iter step k s)) with (Core.step (iter step k s)).
+                 rewrite Hstep, Hdone. exact (free1_stay _ _ Hrep Hphase). }
+               split; [exact HN'|]. split; [exact Hla1|]. split; [exact Hla2|].
+               split; [exact Hap|]. split; [exact Hr|]. split; [exact Hlhs|].
+               split; [exact Hnd|]. split; [exact Hdisj|]. split; [exact Hlen|].
+               left. exact (free1_stay_phase _ Hphase Hdone).
+          * destruct (Ctrl.ctl_free2_done (Ctrl.cu_drive (iter step k s))) eqn:Hdone.
+            -- right. split; [lia|].
+               exists N', a, b, r, bases, alpha, beta.
+               split; [exact (free2_entry_drive _ _ Hrep Hphase Hdone)|].
+               split; [exact HN'|]. split; [exact Hla1|]. split; [exact Hla2|].
+               split; [exact Hap|]. split; [exact Hr|]. split; [exact Hlhs|].
+               split; [exact Hnd|]. split; [exact Hdisj|]. split; [exact Hlen|].
+               right. right. left. exact (free2_next_phase _ Hphase Hdone).
+            -- right. split; [lia|].
+               exists N', a, b, r, bases, alpha, beta.
+               split.
+               { assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k s)) = CtlFree2)
+                   by (rewrite cu_ctl_drive; exact Hphase).
+                 pose proof (Core.step_free2_eval _ Hdc) as Hstep.
+                 change (step (iter step k s)) with (Core.step (iter step k s)).
+                 rewrite Hstep, Hdone. exact (free2_stay _ _ Hrep Hphase). }
+               split; [exact HN'|]. split; [exact Hla1|]. split; [exact Hla2|].
+               split; [exact Hap|]. split; [exact Hr|]. split; [exact Hlhs|].
+               split; [exact Hnd|]. split; [exact Hdisj|]. split; [exact Hlen|].
+               right. left. exact (free2_stay_phase _ Hphase Hdone).
+          * right. split; [lia|].
+            exists N', a, b, r, bases, alpha, beta.
+            split; [exact (save_advance _ _ Hrep Hphase)|].
+            split; [exact HN'|]. split; [exact Hla1|]. split; [exact Hla2|].
+            split; [exact Hap|]. split; [exact Hr|]. split; [exact Hlhs|].
+            split; [exact Hnd|]. split; [exact Hdisj|]. split; [exact Hlen|].
+            right. right. right. exact (save_next_phase _ Hphase).
+          * exfalso. apply (Hfirst k); [lia | exact Hphase].
+    }
+    pose proof (Hinv_all n (le_n n)) as [Hrep | [_ [N' [a [b [r [bases [alpha [beta
+      [Hrep [HN' [Hla1 [Hla2 [Hap [Hr [Hlhs [Hnd [Hdisj [Hlen _]]]]]]]]]]]]]]]]]]].
+    - right. exact Hrep.
+    - left. exists N', a, b, r, bases, alpha, beta.
+      split; [exact Hrep|]. split; [exact HN'|]. split; [exact Hla1|].
+      split; [exact Hla2|]. split; [exact Hap|]. split; [exact Hr|].
+      split; [exact Hlhs|]. split; [exact Hnd|]. split; [exact Hdisj|].
+      exact Hlen.
   Qed.
 
 End MakeInfraBridge.
