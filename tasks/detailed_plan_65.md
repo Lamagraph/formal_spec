@@ -403,7 +403,50 @@ storage clause tolerates this one junk pair — see 65-S1).
 
 **Spec:** Do not change the PS protocol shape (one pair per `CtlSave`).
 
+### 65-T6: `Wr`→`Rd` memory bridge + `seed_load` from current memory (model fix, prerequisite for the address-based invariant)
+
+**Design decision (2026-12-25, user guidance on #65):** abstract ids are a
+proof-side abstraction only; the compute unit has **addresses** (finite
+allocator region `[rc_lo, rc_hi)`, `conserve`). The invariant must be
+address-based, not history-based: no `fired` list, no `label_pres` history
+tracking. The Loader must read **current** memory (the Processor's
+`wr_state`), not a frozen initialization image — otherwise a reused address
+decodes to a stale agent and the `pa_label`↔net-label link is false in
+reachable states (fresh-id reuse after a max-dropping splice). OOM is a
+legitimate stuck state (`AOom` ⇒ retry in `CtlAlloc`); progress is
+conditional on the resource precondition `alloc_chain_ok` (already a
+`well_configured` conjunct); no-spurious-OOM at the net level is the
+correctness-layer bridge from abstract "room" to a contiguous free run
+(`AllocatorSig.adequate` is the allocator-level half).
+
+**Code:**
+- `src/Arch/ComputeUnitProto.v` — `rd_of_wr : Wr.t -> Rd.t` bridge
+  (Parameter in the CU module type) with law
+  `rd_of_wr_mem : forall (w : Wr.t) (a : nat), Rd.mem (rd_of_wr w) a = Wr.mem w a`
+  (and decode agreement if needed); `seed_load` seeds the Loader from
+  `rd_of_wr (Processor.wr_state (cu_proc st))` instead of the `PLGet`
+  snapshot's `rd0`. The `PLGet` snapshot's `rd0` component is retained
+  only as the entry snapshot (shape-preserving for existing arms).
+- Re-prove the `seed_load`-adjacent lemmas (`cu_step_get_init`,
+  `seed_load_loaded`, `CUGet`/`CUPrepare` entry forms) against the new
+  source. `well_configured` / `rep_inv_phase` arm *shapes* are unchanged
+  at this stage (memory clauses still vs history `H`); the address-based
+  restatement is 65-S1b.
+
+**Tests:** `dune build` green; zero `Admitted` in `src/Arch`.
+
+**Rejected:** leak-only allocation (never reuse freed blocks) — breaks
+`adequate` (free run ⇒ success) and makes the `Free` phases pointless
+for capacity. Keeping `Rd`/`Wr` unbridged and tracking `fired` history —
+proved unprovable (fresh-id reuse makes `fired_removed` non-monotone).
+
 ### 65-S1: `rep_inv_phase` + helpers + stay/advance lemmas
+
+> **Status (2026-12-25):** helpers, terminals, and all 9 entry lemmas are
+> proved, except `reduce_entry`'s `Some` branch, which is proved only in
+> the weak `N' := N` no-rule form. The `fired`/`label_pres`/`post_history`
+> history design is **superseded** by 65-T6 + 65-S1b (address-based
+> invariant). Do not build on the history clauses.
 
 **Code:**
 - `src/INet/Net.v` — `active_pairs_list (A Ar N) : list (nat * nat)`
