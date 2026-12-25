@@ -20210,6 +20210,8 @@ Section Commutation.
         apply filter_In in Hx as [Hx _]. apply filter_In in Hy as [Hy _].
         exact (crw2_inj_on_wl1 x y Hx Hy Heq).
       + apply NoDup_filter. unfold wl1. apply NoDup_remove_dup_links.
+  Qed.
+
   (* #94 S3 Step 1: [comb_next] is injective. *)
   Local Lemma comb_next_Some_char (x z : port_ref) :
     comb_next x = Some z ->
