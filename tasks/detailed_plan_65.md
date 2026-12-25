@@ -249,7 +249,7 @@ untracked (allocator clause is count/trajectory-form).
   when `first = None`, else `AllocDone (n, b)`.
 - No other PA behavior change (progress, req, OOM retry unchanged).
 
-### 65-T3: `cu_step` re-initialization of dependent parts
+### 65-T3: `cu_step` re-initialization of dependent parts [done] (bd89f42..163589f)
 
 **Code:** `src/Arch/ComputeUnitProto.v` — three transition arms of
 `cu_step` seed the dependent part from the previous phase's result,
