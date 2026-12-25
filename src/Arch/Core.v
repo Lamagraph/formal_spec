@@ -277,8 +277,8 @@ Module Type CoreSig
       p = (a1, a2) /\
       agent_label ctx.A N a1 = Some alpha /\
       agent_label ctx.A N a2 = Some beta /\
-      ((pa_label pa1 = alpha /\ pa_label pa2 = beta) \/
-       (pa_label pa1 = beta /\ pa_label pa2 = alpha)) /\
+      pa_label pa1 = alpha /\
+      pa_label pa2 = beta /\
       is_active_pair ctx.A (sys_arity reducer_cfg.S) N a1 a2.
 
   Definition pending_splice_static_wr (s : t) (pa1 pa2 : PreparedAgent ctx.A ctx.P)
@@ -687,8 +687,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
               ~ In (canon_pair (a1, a2)) (map canon_pair (Stor.stored (Ctrl.cu_stor s))) /\
               Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
               grant_facts_final (Ctrl.cu_alloc s) N r bases /\
-              (Loader.fetched_pair (Ctrl.cu_load s) = (a1, a2) \/
-               Loader.fetched_pair (Ctrl.cu_load s) = (a2, a1)))
+              Loader.fetched_pair (Ctrl.cu_load s) = (a1, a2))
            \/ (Reducer.result (Ctrl.cu_red s) = None /\
                 d = mkApplyDesc nil nil))
     | CtlFree1 =>
@@ -1206,8 +1205,8 @@ End CoreSig.
       p = (a1, a2) /\
       agent_label ctx.A N a1 = Some alpha /\
       agent_label ctx.A N a2 = Some beta /\
-      ((pa_label pa1 = alpha /\ pa_label pa2 = beta) \/
-       (pa_label pa1 = beta /\ pa_label pa2 = alpha)) /\
+      pa_label pa1 = alpha /\
+      pa_label pa2 = beta /\
       is_active_pair ctx.A (sys_arity reducer_cfg.S) N a1 a2.
 
   Definition pending_splice_static_wr (s : t) (pa1 pa2 : PreparedAgent ctx.A ctx.P)
@@ -1979,8 +1978,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
               ~ In (canon_pair (a1, a2)) (map canon_pair (Stor.stored (Ctrl.cu_stor s))) /\
               Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
               grant_facts_final (Ctrl.cu_alloc s) N r bases /\
-              (Loader.fetched_pair (Ctrl.cu_load s) = (a1, a2) \/
-               Loader.fetched_pair (Ctrl.cu_load s) = (a2, a1)))
+              Loader.fetched_pair (Ctrl.cu_load s) = (a1, a2))
            \/ (Reducer.result (Ctrl.cu_red s) = None /\
                 d = mkApplyDesc nil nil))
     | CtlFree1 =>

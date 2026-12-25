@@ -67,13 +67,12 @@
  * **region-agnostic** (no [Layout], no [Memory] bundle) — it reasons about
  * bare addresses and decoded agents.
  *
- * **The contract (three laws).** Every implementation of [LoaderSig] must
- * prove the three laws:
+ * **The contract (two laws).** Every implementation of [LoaderSig] must
+ * prove the two laws:
  * * [prepare_failure] — the loader fails iff a load fails.
- * * [prepare_correct] — the output is exactly the two loaded agents, in some
- *   order (no fabrication, no loss).
- * * [prepare_oriented] — the output is oriented by agent type
- *   ([le (pa_label pa1) (pa_label pa2) = true]).
+ * * [prepare_correct] — the output is exactly the two loaded agents, in
+ *   input order: [pa1] is the agent at [a1] and [pa2] the agent at [a2]
+ *   (no fabrication, no loss).
  *
  * **The progress law.** The machine carries one progress law ([progress]):
  * from any state where the in-flight pair is not yet handled ([out = None]),
@@ -346,21 +345,20 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
 Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
     (cfg : LoaderParams ctx) (rd : MemoryReaderSig clk ctx cfg).
 
-  (** [prepare s (a1, a2)] is the **load + orient**: it reads the two agents
+  (** [prepare s (a1, a2)] is the **load**: it reads the two agents
       at addresses [a1] and [a2] through the reader (threading the reader
-      state [s] in and out) and returns them **oriented by agent type**:
-      * [(s', Some (pa1, pa2))] — success: both addresses decoded, and the
-        pair is oriented so that
-        [cfg.le (pa_label pa1) (pa_label pa2) = true];
+      state [s] in and out) and returns them **in input order**:
+      * [(s', Some (pa1, pa2))] — success: both addresses decoded, with
+        [pa1] the agent loaded at [a1] and [pa2] the agent loaded at [a2];
       * [(_, None)] — failure: at least one address did not decode to an
         agent.
       The load strategy (two-phase, pipelined, ...) is an implementation
-      detail; the contract is the three laws below. *)
+      detail; the contract is the two laws below. *)
   Parameter prepare : rd.t -> (nat * nat)
                    -> rd.t * option (PreparedAgent ctx.A ctx.P * PreparedAgent ctx.A ctx.P).
 
   (**************************************************************************)
-  (** ** The contract — the three laws *)
+  (** ** The contract — the two laws *)
 
   (** **Law 1 — prepare_failure.** [prepare s (a1, a2)] fails ([None])
       **iff** one of the two loads fails: the first load [rd.read s a1]
@@ -373,28 +371,13 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
 
   (** **Law 2 — prepare_correct.** If [prepare s (a1, a2)] succeeds with
       [(pa1, pa2)], then the output is **exactly** the two loaded agents, in
-      some order: [pa1] is the agent loaded at [a1] and [pa2] the one loaded
-      at [a2], or [pa1] the one loaded at [a2] and [pa2] the one loaded at
-      [a1]. No fabrication, no loss. *)
+      input order: [pa1] is the agent loaded at [a1] and [pa2] the one
+      loaded at [a2]. No fabrication, no loss. *)
   Parameter prepare_correct : forall (s : rd.t) (a1 a2 : nat)
         (pa1 pa2 : PreparedAgent ctx.A ctx.P),
     snd (prepare s (a1, a2)) = Some (pa1, pa2) ->
-      (snd (rd.read s a1) = Some pa1 /\
-         snd (rd.read (fst (rd.read s a1)) a2) = Some pa2)
-      \/ (snd (rd.read s a1) = Some pa2 /\
-         snd (rd.read (fst (rd.read s a1)) a2) = Some pa1).
-
-  (** **Law 3 — prepare_oriented.** If [prepare s (a1, a2)] succeeds with
-      [(pa1, pa2)], then the output is **oriented by agent type**:
-      [cfg.le (pa_label pa1) (pa_label pa2) = true]. Because [cfg.le] is
-      reflexive
-      (DECIDE-L4), **same-type pairs are orientable in either order** — there
-      is no tie-break; the order among equal types is irrelevant to the
-      reducer, which absorbs symmetry. *)
-  Parameter prepare_oriented : forall (s : rd.t) (a1 a2 : nat)
-        (pa1 pa2 : PreparedAgent ctx.A ctx.P),
-    snd (prepare s (a1, a2)) = Some (pa1, pa2)
-    -> cfg.le (pa_label pa1) (pa_label pa2) = true.
+      snd (rd.read s a1) = Some pa1 /\
+        snd (rd.read (fst (rd.read s a1)) a2) = Some pa2.
 
   (**************************************************************************)
   (** ** The machine — the *how* — added (DECIDE-L5) *)

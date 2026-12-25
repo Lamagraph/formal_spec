@@ -2974,9 +2974,9 @@ Qed.
       { rewrite <- HloadK. exact Hout. }
       assert (Hprep_snd : snd (Loader.prepare rd0 (a1, a2)) = Some (pa1, pa2))
         by (rewrite Hprep; reflexivity).
-      destruct (Loader.prepare_correct rd0 a1 a2 pa1 pa2 Hprep_snd) as [[Hr1 Hr2]|[Hr1 Hr2]].
-      - assert (Hdec1 : Rd.decode (Rd.mem rd0 a1) = Some pa1).
-        { destruct (Rd.read rd0 a1) as [s1 r1] eqn:Er1. cbn in Hr1.
+      destruct (Loader.prepare_correct rd0 a1 a2 pa1 pa2 Hprep_snd) as [Hr1 Hr2].
+      assert (Hdec1 : Rd.decode (Rd.mem rd0 a1) = Some pa1).
+      { destruct (Rd.read rd0 a1) as [s1 r1] eqn:Er1. cbn in Hr1.
           pose proof (Rd.read_correct rd0 a1) as Hrc. rewrite Er1 in Hrc. cbn in Hrc.
           rewrite Hr1 in Hrc. exact Hrc. }
         assert (Hdec2 : Rd.decode (Rd.mem rd0 a2) = Some pa2).
@@ -2996,32 +2996,7 @@ Qed.
           - apply (read_decode_rd0 rd0 s a2 Hrd0). exact Hdec2. }
         exists a1, a2, alpha, beta.
         split; [reflexivity|]. split; [exact Hla1|]. split; [exact Hla2|].
-        split; [left; split; assumption|].
-        unfold is_active_pair. split; [exact Hne|]. split.
-        { unfold has_agent. rewrite Hla1. discriminate. }
-        split; [unfold has_agent; rewrite Hla2; discriminate | exact Hlink].
-      - assert (Hdec1 : Rd.decode (Rd.mem rd0 a1) = Some pa2).
-        { destruct (Rd.read rd0 a1) as [s1 r1] eqn:Er1. cbn in Hr1.
-          pose proof (Rd.read_correct rd0 a1) as Hrc. rewrite Er1 in Hrc. cbn in Hrc.
-          rewrite Hr1 in Hrc. exact Hrc. }
-        assert (Hdec2 : Rd.decode (Rd.mem rd0 a2) = Some pa1).
-        { destruct (Rd.read rd0 a1) as [s1 r1] eqn:Er1.
-          destruct (Rd.read s1 a2) as [s2 r2] eqn:Er2. cbn in Hr2. rewrite Er2 in Hr2. cbn in Hr2.
-          pose proof (Rd.read_correct s1 a2) as Hrc. rewrite Er2 in Hrc. cbn in Hrc.
-          rewrite Hr2 in Hrc.
-          pose proof (Rd.read_mem_stable rd0 s1 a1 ltac:(rewrite Er1; reflexivity) a2) as Hstab.
-          rewrite <- Hstab. exact Hrc. }
-        assert (Hpa1 : pa_label pa1 = beta).
-        { apply (mem_wr_decode_label s N a2 beta Hmem).
-          - apply (agent_label_Some_In ctx.A N a2 beta Hla2).
-          - apply (read_decode_rd0 rd0 s a2 Hrd0). exact Hdec2. }
-        assert (Hpa2 : pa_label pa2 = alpha).
-        { apply (mem_wr_decode_label s N a1 alpha Hmem).
-          - apply (agent_label_Some_In ctx.A N a1 alpha Hla1).
-          - apply (read_decode_rd0 rd0 s a1 Hrd0). exact Hdec1. }
-        exists a1, a2, alpha, beta.
-        split; [reflexivity|]. split; [exact Hla1|]. split; [exact Hla2|].
-        split; [right; split; assumption|].
+        split; [exact Hpa1|]. split; [exact Hpa2|].
         unfold is_active_pair. split; [exact Hne|]. split.
         { unfold has_agent. rewrite Hla1. discriminate. }
         split; [unfold has_agent; rewrite Hla2; discriminate | exact Hlink]. }
@@ -3384,7 +3359,7 @@ Qed.
     destruct Hrest as [pa1 [pa2 [bases [k [p [Hred [Haq [Hsub [Hsq [Hmem [Halive [HoutL [Hfp [Hblocks [Hliveblock Hgfinal]]]]]]]]]]]]]]].
     unfold Core.pending_splice_static_wr in Hred. destruct Hred as [Hrediter Hpend].
     unfold Core.pending_splice_wr in Hpend.
-    destruct Hpend as [a1 [a2 [alpha [beta [Hp [Hla1 [Hla2 [Hpin Hap]]]]]]]].
+    destruct Hpend as [a1 [a2 [alpha [beta [Hp [Hla1 [Hla2 [Hpin1 [Hpin2 Hap]]]]]]]]].
     assert (Hres0 : Reducer.result (Ctrl.cu_red s) = Reducer.reduce pa1 pa2 bases).
     { unfold Ctrl.ctl_reduce_done in Hdone. rewrite Hrediter in Hdone.
       rewrite Hrediter. exact (Reducer.corr_reduce_done pa1 pa2 bases k Hdone). }
@@ -3444,35 +3419,17 @@ Qed.
       split. { rewrite Hds. exact Hsq. }
       split. { rewrite Hda. exact Haq. }
       left.
-      destruct Hpin as [[Hpin1 Hpin2]|[Hpin1 Hpin2]].
-      + exists res, a1, a2, r, bases, pa1, pa2, alpha, beta.
-        split; [rewrite Hresd; exact HredSome|].
-        split; [reflexivity|]. split; [exact HredSome|].
-        split; [exact Hr2|]. split; [exact Hla1|]. split; [exact Hla2|].
-        split; [exact Hpin1|]. split; [exact Hpin2|].
-        split; [exact Hap|].
-        split.
-        { rewrite Hp in Hexcl. rewrite Hds. exact Hexcl. }
-        split. { cbn [Ctrl.cu_load]. rewrite Hdl. exact HoutL. }
-        split. { rewrite Hda. apply (Hgfinal r Hr2). }
-        left. cbn [Ctrl.cu_load]. rewrite Hdl. rewrite Hfp, Hp. reflexivity.
-      + exists res, a2, a1, r, bases, pa1, pa2, beta, alpha.
-        split; [rewrite Hresd; exact HredSome|].
-        split; [reflexivity|]. split; [exact HredSome|].
-        split; [exact Hr2|]. split; [exact Hla2|]. split; [exact Hla1|].
-        split; [exact Hpin1|]. split; [exact Hpin2|].
-        split.
-        { unfold is_active_pair in Hap |- *. destruct Hap as [Hne [Ha1 [Ha2 Hl]]].
-          split; [intro Heq; apply Hne; symmetry; exact Heq|].
-          split; [exact Ha2|]. split; [exact Ha1|].
-          apply (proj1 (has_link_sym ctx.A N (a1, 0) (a2, 0)) Hl). }
-        split.
-        { rewrite Hp in Hexcl.
-          unfold Core.canon_pair in Hexcl |- *.
-          rewrite (Nat.min_comm), (Nat.max_comm), Hds. exact Hexcl. }
-        split. { cbn [Ctrl.cu_load]. rewrite Hdl. exact HoutL. }
-        split. { rewrite Hda. apply (Hgfinal r Hr2). }
-        right. cbn [Ctrl.cu_load]. rewrite Hdl. rewrite Hfp, Hp. reflexivity.
+      exists res, a1, a2, r, bases, pa1, pa2, alpha, beta.
+      split; [rewrite Hresd; exact HredSome|].
+      split; [reflexivity|]. split; [exact HredSome|].
+      split; [exact Hr2|]. split; [exact Hla1|]. split; [exact Hla2|].
+      split; [exact Hpin1|]. split; [exact Hpin2|].
+      split; [exact Hap|].
+      split.
+      { rewrite Hp in Hexcl. rewrite Hds. exact Hexcl. }
+      split. { cbn [Ctrl.cu_load]. rewrite Hdl. exact HoutL. }
+      split. { rewrite Hda. apply (Hgfinal r Hr2). }
+      cbn [Ctrl.cu_load]. rewrite Hdl. rewrite Hfp, Hp. reflexivity.
     - exists (mkApplyDesc nil nil),
              (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s))),
              (Ctrl.cu_stor (Ctrl.cu_drive s)), 0.
@@ -3879,71 +3836,31 @@ Qed.
   Qed.
 
   (** [apply_entry]: the [CtlApply] done advance. The post-splice net is
-      [splice_at ... N a1 a2 r ba] (or the swapped orientation when
+      [splice_at ... N a1 a2 r bases] (or the swapped orientation when
       [ru_lhs r = (beta, alpha)]); the [None] witness keeps [N] (the
       [CtlFree1] no-op disjunct, [free_target = (0, 0)] by the T8 guard).
       Rule validity comes from [sys_valid] via the arm's [sys_rules]
-      fact. The address facts the current laws do not source -- range
-      disjointness, RHS liveness (pointwise and per block cell), RHS
-      block-vs-survivor disjointness, stored-pair non-touch, and
-      free-target cell avoidance -- are taken as the premise [Hextra]
-      (the missing allocator contiguity law: per-agent allocations are
-      not tied to the [ba + x] placement by [AllocatorSig]). Memory for
-      survivors comes from the pre-advance [mem_represents_wr0] at the
-      done iterate ([corr_apply_done]); new agents from
-      [result_nodes_at] + [apply_decode_nodes]. *)
+      fact. The address facts are discharged from the arm's
+      [grant_facts_final]: RHS non-membership, RHS liveness (pointwise
+      and per block cell), RHS block-vs-survivor disjointness, and
+      RHS-RHS spacing. Stored-pair non-touch follows from
+      [pair_disjoint] + [stored_sub] + the arm's fired-pair exclusion,
+      and free-target cell avoidance from [free_target]'s shape:
+      [prepare_correct] in input order pins [fetched_pair = (a1, a2)]
+      and [pa1] to the agent at [a1], so the freed block is
+      [[a1, a1 + agent_block_size alpha)], disjoint from every survivor
+      block ([blocks_disjoint] + [agent_label]) and every RHS block
+      ([grant_facts_final]). Memory for survivors comes from the
+      pre-advance [mem_represents_wr0] at the done iterate
+      ([corr_apply_done]); new agents from [result_nodes_at] +
+      [apply_decode_nodes]. *)
   Lemma apply_entry (s : t) (N : Net ctx.A) :
     rep_inv_phase s N ->
     Ctrl.cu_ctl s = CtlApply ->
     Ctrl.ctl_apply_done s = true ->
-    (forall (rr : ReductionResult ctx.A ctx.P) (a1 a2 : nat) (r : Rule ctx.A) (bases : list nat)
-           (pa1 pa2 : PreparedAgent ctx.A ctx.P) (alpha beta : ctx.A),
-       Reducer.result (Ctrl.cu_red s) = Some rr ->
-       Reducer.reduce pa1 pa2 bases = Some rr ->
-       sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
-       agent_label ctx.A N a1 = Some alpha ->
-       agent_label ctx.A N a2 = Some beta ->
-       pa_label pa1 = alpha -> pa_label pa2 = beta ->
-       is_active_pair ctx.A (sys_arity reducer_cfg.S) N a1 a2 ->
-       (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
-          nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
-          nth_error bases i = Some b -> ~ has_agent ctx.A N b) /\
-       (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
-          nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
-          nth_error bases i = Some b ->
-          Alloc.is_free (Ctrl.cu_alloc s) b = false) /\
-       (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
-          nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
-          nth_error bases i = Some b ->
-          forall j, j < Core.agent_block_size la ->
-          Alloc.is_free (Ctrl.cu_alloc s) (b + j) = false) /\
-       (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
-          nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
-          nth_error bases i = Some b ->
-          forall (a : nat) (lb : ctx.A), In (a, lb) (nt_agents N) ->
-            b + Core.agent_block_size la <= a \/ a + Core.agent_block_size lb <= b) /\
-       (forall (i1 i2 : nat) (x1 x2 : nat) (la1 la2 : ctx.A) (b1 b2 : nat),
-          nth_error (nt_agents (ru_rhs r)) i1 = Some (x1, la1) ->
-          nth_error bases i1 = Some b1 ->
-          nth_error (nt_agents (ru_rhs r)) i2 = Some (x2, la2) ->
-          nth_error bases i2 = Some b2 ->
-          b1 <> b2 ->
-          b1 + Core.agent_block_size la1 <= b2 \/ b2 + Core.agent_block_size la2 <= b1) /\
-       (forall p, In p (Stor.stored (Ctrl.cu_stor s)) ->
-          fst p <> a1 /\ fst p <> a2 /\ snd p <> a1 /\ snd p <> a2) /\
-       (forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) -> a <> a1 -> a <> a2 ->
-          forall i, i < Core.agent_block_size la ->
-          ~ (fst (Ctrl.free_target (Ctrl.cu_drive s)) <= a + i /\
-             a + i < fst (Ctrl.free_target (Ctrl.cu_drive s)) + snd (Ctrl.free_target (Ctrl.cu_drive s)))) /\
-       (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
-          nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
-          nth_error bases i = Some b ->
-          forall j, j < Core.agent_block_size la ->
-          ~ (fst (Ctrl.free_target (Ctrl.cu_drive s)) <= b + j /\
-             b + j < fst (Ctrl.free_target (Ctrl.cu_drive s)) + snd (Ctrl.free_target (Ctrl.cu_drive s))))) ->
     exists N', rep_inv_phase (step s) N'.
   Proof.
-    intros Hinv Hctl Hdone Hextra.
+    intros Hinv Hctl Hdone.
     assert (Hdrive_carry : Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s /\
       Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
       Ctrl.cu_load (Ctrl.cu_drive s) = Ctrl.cu_load s /\
@@ -4003,10 +3920,8 @@ Qed.
       - assert (Ctrl.cu_drive s = s)
           by (unfold Ctrl.cu_drive; rewrite Hctl, Hproto; reflexivity).
         rewrite H. rewrite <- Hwr', <- Hproc. reflexivity. }
-    destruct Hwit as [[rr [a1 [a2 [r [bases [pa1 [pa2 [alpha [beta [Hres [Hd [Hred [Hrule [Hla1 [Hla2 [Hpin1 [Hpin2 [Hap [Hexcl HoutL]]]]]]]]]]]]]]]]]]] | [Hnone Hd0]].
-    - destruct (Hextra rr a1 a2 r bases pa1 pa2 alpha beta
-                  Hres Hred Hrule Hla1 Hla2 Hpin1 Hpin2 Hap)
-        as [Hdis [HRHS_live [HRHS_block_live [HRHS_block_disj [Hspacing [Htouch [Htg_surv_block Htg_rhs_block]]]]]]].
+    destruct Hwit as [[rr [a1 [a2 [r [bases [pa1 [pa2 [alpha [beta [Hres [Hd [Hred [Hrule [Hla1 [Hla2 [Hpin1 [Hpin2 [Hap [Hexcl [HoutL [Hgfinal Hfp]]]]]]]]]]]]]]]]]]]]] | [Hnone Hd0]].
+    - destruct Hgfinal as [Hg_dis [Hg_live [Hg_disj Hg_spacing]]].
       assert (Hrule_ab : sys_rules reducer_cfg.S alpha beta = Some r)
         by (rewrite <- Hpin1, <- Hpin2; exact Hrule).
       pose proof (sys_valid_wf ctx.A reducer_cfg.S alpha beta r Hrule_ab) as Hrhs_wf.
@@ -4028,12 +3943,41 @@ Qed.
           2: { rewrite nth_error_map, Hpr in Hi. discriminate Hi. }
           rewrite nth_error_map, Hpr in Hi. injection Hi as Hi. subst b.
           apply (Hmem_nodes pr). apply (nth_error_In _ _ Hpr). }
+      assert (HRHS_live : forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+                  nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+                  nth_error bases i = Some b ->
+                  Alloc.is_free (Ctrl.cu_alloc s) b = false).
+      { intros i x la b Hnth Hb.
+        pose proof (Hg_live i x la b Hnth Hb 0 ltac:(unfold Core.agent_block_size;
+          pose proof (agent_size.size_positive (agent_tag.tag la)); lia)) as Hlive0.
+        rewrite Nat.add_0_r in Hlive0. exact Hlive0. }
+      assert (HRHS_block_live : forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+                  nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+                  nth_error bases i = Some b ->
+                  forall j, j < Core.agent_block_size la ->
+                  Alloc.is_free (Ctrl.cu_alloc s) (b + j) = false).
+      { intros i x la b Hnth Hb. exact (Hg_live i x la b Hnth Hb). }
+      assert (HRHS_block_disj : forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
+                  nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
+                  nth_error bases i = Some b ->
+                  forall (a0 : nat) (lb : ctx.A), In (a0, lb) (nt_agents N) ->
+                    b + Core.agent_block_size la <= a0 \/ a0 + Core.agent_block_size lb <= b).
+      { intros i x la b Hnth Hb. exact (Hg_disj i x la b Hnth Hb). }
+      assert (Hspacing : forall (i1 i2 : nat) (x1 x2 : nat) (la1 la2 : ctx.A) (b1 b2 : nat),
+                  nth_error (nt_agents (ru_rhs r)) i1 = Some (x1, la1) ->
+                  nth_error bases i1 = Some b1 ->
+                  nth_error (nt_agents (ru_rhs r)) i2 = Some (x2, la2) ->
+                  nth_error bases i2 = Some b2 ->
+                  b1 <> b2 ->
+                  b1 + Core.agent_block_size la1 <= b2 \/ b2 + Core.agent_block_size la2 <= b1).
+      { intros i1 i2 x1 x2 la1 la2 b1 b2 Hnth1 Hb1 Hnth2 Hb2 Hne.
+        exact (Hg_spacing i1 i2 x1 x2 la1 la2 b1 b2 Hnth1 Hb1 Hnth2 Hb2 Hne). }
       assert (Hdisj_b : forall b, In b bases -> ~ has_agent ctx.A N b).
       { intros b Hb. destruct (In_nth_error bases b Hb) as [i Hb_i].
         assert (Hi_lt : (i < length (nt_agents (ru_rhs r)))%nat).
         { rewrite <- Hlen_bases. apply (nth_error_lt _ _ _ _ Hb_i). }
         destruct (nth_error_some_of_lt _ _ _ Hi_lt) as [[x lx] Hnth].
-        exact (Hdis i x lx b Hnth Hb_i). }
+        exact (Hg_dis i x lx b Hnth Hb_i). }
       assert (HRHS_dec : forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
                   nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
                   nth_error bases i = Some b ->
@@ -4044,6 +3988,59 @@ Qed.
         exists pa. split; [| exact Hlab].
         apply (Processor.apply_decode_nodes wr0 st0 d wr' st' ares Happly b pa).
         rewrite Hd. exact Hin. }
+      assert (Htg : Ctrl.free_target (Ctrl.cu_drive s) = (a1, Core.agent_block_size alpha)).
+      { unfold Ctrl.free_target. rewrite Hd_red, Hres, Hd_load, HoutL, Hfp. cbn [fst snd].
+        unfold Core.agent_block_size. rewrite Hpin1. reflexivity. }
+      assert (Ha1_in : In (a1, alpha) (nt_agents N)).
+      { apply (agent_label_Some_In ctx.A N a1 alpha Hla1). }
+      assert (Htouch : forall p, In p (Stor.stored (Ctrl.cu_stor s)) ->
+                  fst p <> a1 /\ fst p <> a2 /\ snd p <> a1 /\ snd p <> a2).
+      { intros p Hp.
+        assert (Hapfs : is_active_pair ctx.A (sys_arity reducer_cfg.S) N (fst p) (snd p)).
+        { assert (Hsub' : Core.stored_sub_stor (Ctrl.cu_stor s) N) by exact Hsub.
+          pose proof (Hsub' p Hp) as Hin.
+          pose proof (active_pairs_list_sound ctx.A (sys_arity reducer_cfg.S) N
+                        (Core.canon_pair p) Hin) as [_ Hapcd].
+          unfold Core.canon_pair in Hapcd. cbn [fst snd] in Hapcd.
+          assert (Hle : (fst p <= snd p)%nat \/ (snd p < fst p)%nat) by lia.
+          destruct Hle as [Hle | Hgt].
+          - rewrite (Nat.min_l _ _ Hle), (Nat.max_r _ _ Hle) in Hapcd. exact Hapcd.
+          - rewrite (Nat.min_r _ _ (Nat.lt_le_incl _ _ Hgt)),
+                    (Nat.max_l _ _ (Nat.lt_le_incl _ _ Hgt)) in Hapcd.
+            unfold is_active_pair in Hapcd |- *.
+            destruct Hapcd as [Hne [Ha [Hb Hl]]].
+            split; [intro Heq; apply Hne; symmetry; exact Heq |].
+            split; [exact Hb |]. split; [exact Ha |].
+            apply (proj1 (has_link_sym ctx.A N (snd p, 0) (fst p, 0)) Hl). }
+        assert (Hdist : ~ ((fst p = a1 /\ snd p = a2) \/ (fst p = a2 /\ snd p = a1))).
+        { intro Hsame.
+          apply Hexcl.
+          apply in_map_iff. exists p. split.
+          - unfold Core.canon_pair. cbn [fst snd].
+            destruct Hsame as [[H1 H2] | [H1 H2]]; rewrite H1, H2; f_equal; lia.
+          - exact Hp. }
+        assert (Hswap : forall x y, is_active_pair ctx.A (sys_arity reducer_cfg.S) N x y ->
+                  is_active_pair ctx.A (sys_arity reducer_cfg.S) N y x).
+        { intros x y Hxy. unfold is_active_pair in Hxy |- *.
+          destruct Hxy as [Hne [Hx [Hy Hl]]].
+          split; [intro Heq; apply Hne; symmetry; exact Heq |].
+          split; [exact Hy |]. split; [exact Hx |].
+          apply (proj1 (has_link_sym ctx.A N (x, 0) (y, 0)) Hl). }
+        assert (Hap_sym := Hswap a1 a2 Hap).
+        assert (Hapfs_sym := Hswap (fst p) (snd p) Hapfs).
+        repeat split.
+        - intro Heq. apply Hdist. left. split; [exact Heq |].
+          symmetry. apply (pair_disjoint ctx.A (sys_arity reducer_cfg.S) N Hwf a1 a2 (fst p) (snd p)
+                   Hap Hapfs (eq_sym Heq)).
+        - intro Heq. apply Hdist. right. split; [exact Heq |].
+          symmetry. apply (pair_disjoint ctx.A (sys_arity reducer_cfg.S) N Hwf a2 a1 (fst p) (snd p)
+                   Hap_sym Hapfs (eq_sym Heq)).
+        - intro Heq. apply Hdist. right. split; [| exact Heq].
+          symmetry. apply (pair_disjoint ctx.A (sys_arity reducer_cfg.S) N Hwf a1 a2 (snd p) (fst p)
+                   Hap Hapfs_sym (eq_sym Heq)).
+        - intro Heq. apply Hdist. left. split; [| exact Heq].
+          symmetry. apply (pair_disjoint ctx.A (sys_arity reducer_cfg.S) N Hwf a2 a1 (snd p) (fst p)
+                   Hap_sym Hapfs_sym (eq_sym Heq)). }
       assert (Htg_cell : forall (u1 u2 : nat) (a : nat) (la : ctx.A) (i : nat),
                   (u1 = a1 /\ u2 = a2) \/ (u1 = a2 /\ u2 = a1) ->
                   In (a, la) (nt_agents (splice_at ctx.A (sys_arity reducer_cfg.S) N u1 u2 r bases)) ->
@@ -4063,16 +4060,18 @@ Qed.
           { apply (agent_id_le_max_agent_id ctx.A N y).
             apply (proj2 (has_agent_In ctx.A N y)). apply (in_map fst _ _ Hsurv). }
           rewrite (splice_map_le ctx.A N r bases y Hyle) in Hmap. subst a.
-          apply (Htg_surv_block y la Hsurv).
-          + destruct Hperm as [[-> ->] | [-> ->]]; assumption.
-          + destruct Hperm as [[-> ->] | [-> ->]]; assumption.
-          + exact Hi.
+          rewrite Htg. cbn [fst snd]. intros [Hlo Hhi].
+          assert (Hne : y <> a1).
+          { destruct Hperm as [[Hu1 Hu2] | [Hu1 Hu2]];
+              [rewrite Hu1 in Hf1; exact Hf1 | rewrite Hu2 in Hf2; exact Hf2]. }
+          destruct (Hblocks y a1 la alpha Hsurv Ha1_in Hne) as [Hle | Hle]; lia.
         - apply in_map_iff in Hrhs. destruct Hrhs as [[x lx] [Hfresh Hx]].
           injection Hfresh as Hy Hlx. subst y. subst lx.
           destruct (rhs_fresh_base N r bases x la Hndrhs Hlen_bases Hx)
             as [i0 [b [Hnth [Hb Hmapb]]]].
           rewrite Hmapb in Hmap. subst a.
-          exact (Htg_rhs_block i0 x la b Hnth Hb i Hi). }
+          rewrite Htg. cbn [fst snd]. intros [Hlo Hhi].
+          destruct (Hg_disj i0 x la b Hnth Hb a1 alpha Ha1_in) as [Hle | Hle]; lia. }
       destruct Hlhs as [Hlhs | Hlhs].
       + exists (splice_at ctx.A (sys_arity reducer_cfg.S) N a1 a2 r bases).
         unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
