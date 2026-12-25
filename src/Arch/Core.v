@@ -100,7 +100,9 @@ Module Type CoreSig
     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
-    (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size).
+    (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+    (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
+  Include (RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
 
   (** [Ctrl] is the controller FSM ([MakeController]) over the six parts. *)
   Module Ctrl.
@@ -991,10 +993,13 @@ End CoreSig.
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      : CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
        loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-       Rhs agent_size agent_tag.
+       Rhs agent_size agent_tag align.
+
+  Include align.
 
    (** [Ctrl] is the controller FSM (S5) over the six parts: it provides the
        composite state [cu_state], the initial-state factory [cu_init], the

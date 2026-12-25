@@ -28,10 +28,10 @@
  * composition (task #76, A7b).
  *
  * **Layering.** [RhsShape] is a **leaf** in [Arch]: it requires only Stdlib +
- * [LamaGraph.Arch.ClockDomain] + [LamaGraph.Arch.ComputeUnitContext]. It does
- * **not** depend on [INet] (the map is a parameter, so the rule table is not
- * needed here). It sits at the same layer as the other parts ([LoaderSig],
- * [ReducerSig], [ReductionResultProcessorSig]).
+ * [LamaGraph.Arch.ClockDomain] + [LamaGraph.Arch.ComputeUnitContext] (the
+ * [RhsSizeAlignment] module type of 65-T8 additionally references the
+ * [INet] rule/net vocabulary). It sits at the same layer as the other
+ * parts ([LoaderSig], [ReducerSig], [ReductionResultProcessorSig]).
  *)
 
 Require Import Stdlib.Lists.List.
@@ -40,6 +40,10 @@ Require Import Stdlib.micromega.Lia.
 Require Import LamaGraph.Arch.ClockDomain.
 Require Import LamaGraph.Arch.Util.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.AgentSizeSig.
+Require Import LamaGraph.Arch.Reducer.
+Require Import LamaGraph.INet.Net.
+Require Import LamaGraph.INet.Agent.
 
 (**************************************************************************)
 (** ** The RHS-sizes info record *)
@@ -180,3 +184,28 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
     | None => True
     end.
 End RhsShapeSig.
+
+(** [RhsSizeAlignment] is the **size-by-tag alignment** (65-T8): the
+    per-agent sizes [Rhs.rhs_map] emits are the oracle sizes of the rule's
+    RHS agents, and distinct RHS agents' blocks are disjoint. The system
+    is taken via [reducer_cfg.S]: a module type cannot take a [System]
+    term binder, so the [ReducerParams] module is the binder. *)
+Module Type RhsSizeAlignment (clk : ClockCfg) (ctx : ComputeUnitContext)
+    (reducer_cfg : ReducerParams ctx) (agent_size : AgentSizeSig)
+    (agent_tag : AgentTag ctx agent_size) (Rhs : RhsShapeSig clk ctx).
+  (** The per-agent sizes [rhs_map] emits for a LHS pair are exactly the
+      oracle sizes of the rule's RHS agents, in [nt_agents] order. (65-T8) *)
+  Parameter rhs_per_agent_sizes : forall (l1 l2 : ctx.A) (r : Rule ctx.A)
+      (info : RhsSizesInfo),
+    sys_rules reducer_cfg.S l1 l2 = Some r -> Rhs.rhs_map (l1, l2) = Some info ->
+    rsi_per_agent info = map (fun p => agent_size.size (agent_tag.tag (snd p)))
+                             (nt_agents (ru_rhs r)).
+  (** RHS agent ids are cumulative block offsets: distinct RHS agents'
+      blocks [x, x + size(tag lx)) are disjoint. (65-T8) *)
+  Parameter rhs_ids_spaced : forall (r : Rule ctx.A) (x y : nat) (lx ly : ctx.A),
+    In (x, lx) (nt_agents (ru_rhs r)) -> In (y, ly) (nt_agents (ru_rhs r)) ->
+    x <> y ->
+    x + agent_size.size (agent_tag.tag lx) <= y \/
+    y + agent_size.size (agent_tag.tag ly) <= x.
+End RhsSizeAlignment.
+

@@ -112,10 +112,11 @@ Module MakeInfraProgress
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
        loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-       Rhs agent_size agent_tag).
+       Rhs agent_size agent_tag align).
 
    (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
@@ -152,7 +153,7 @@ Module MakeInfraProgress
    Module ISP := MakeInfraStayProg clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-     Rhs agent_size agent_tag Core.
+     Rhs agent_size agent_tag align Core.
 
    (** [IB] is the BRIDGE sub-functor ([MakeInfraBridge]) instantiated over
        the *same* parameters, re-establishing the C5/C7 step-evaluation lemmas
@@ -162,7 +163,7 @@ Module MakeInfraProgress
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-     Rhs agent_size agent_tag Core.
+     Rhs agent_size agent_tag align Core.
 
 
    (** [pf_phase_checkready_after_done]: the free-protocol analogue of

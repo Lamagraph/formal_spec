@@ -112,10 +112,11 @@ Module MakeInfraBridge
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
        loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-       Rhs agent_size agent_tag).
+       Rhs agent_size agent_tag align).
 
    (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
@@ -308,7 +309,7 @@ Module MakeInfraBridge
    Module IF := MakeInfraFree clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-     Rhs agent_size agent_tag Core.
+     Rhs agent_size agent_tag align Core.
 
    (** [IA] is the ALLOC/PA sub-functor ([MakeInfraAlloc]) instantiated over
        the *same* parameters, re-establishing the C4 alloc-protocol trajectory
@@ -319,7 +320,7 @@ Module MakeInfraBridge
    Module IA := MakeInfraAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-     Rhs agent_size agent_tag Core.
+     Rhs agent_size agent_tag align Core.
 
    (** [IS] is the SAVE/PS sub-functor ([MakeInfraSave]) instantiated over the
        *same* parameters, re-establishing the C5 save-protocol trajectory
@@ -331,7 +332,7 @@ Module MakeInfraBridge
    Module IS := MakeInfraSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-     Rhs agent_size agent_tag Core.
+     Rhs agent_size agent_tag align Core.
 
 
  (**************************************************************************)

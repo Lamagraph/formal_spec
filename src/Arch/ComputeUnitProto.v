@@ -3631,32 +3631,42 @@ Module MakeController (clk : ClockCfg)
       Freeing only the LHS agent (not a live RHS agent) keeps the freed
       block reusable without stale decode; the second LHS agent leaks,
       as before. The oracle's [size_bounded] guardrail bounds the freed
-      size by [agent_size.size_bound] (see [free_target_size_bounded]). *)
+      size by [agent_size.size_bound] (see [free_target_size_bounded]).
+      Guard (65-T8): free only when [Reducer.result (cu_red st)] is
+      [Some _]; when it is [None] (no rule fired) the LHS pair is still
+      live, so free nothing: [(0, 0)]. *)
   Definition free_target (st : cu_state) : nat * nat :=
-    match Loader.out (cu_load st), Loader.fetched_pair (cu_load st) with
-    | Some (PPair _ _ pa1 _), (a1, _) =>
+    match Reducer.result (cu_red st),
+          Loader.out (cu_load st), Loader.fetched_pair (cu_load st) with
+    | Some _, Some (PPair _ _ pa1 _), (a1, _) =>
         (a1, agent_size.size (agent_tag.tag (pa_label pa1)))
-    | _, _ => (0, 0)
+    | _, _, _ => (0, 0)
     end.
 
-  (** [free_target_size_bounded]: when the loader has produced a [PPair],
+  (** [free_target_size_bounded]: when a rule has fired (the reducer
+      has produced a result) and the loader has produced a [PPair],
       the freed size is bounded by the oracle's [size_bound]. *)
-  Lemma free_target_size_bounded (st : cu_state) (pa1 pa2 : PreparedAgent ctx.A ctx.P) :
+  Lemma free_target_size_bounded (st : cu_state) (rr : ReductionResult ctx.A ctx.P)
+      (pa1 pa2 : PreparedAgent ctx.A ctx.P) :
+    Reducer.result (cu_red st) = Some rr ->
     Loader.out (cu_load st) = Some (PPair ctx.A ctx.P pa1 pa2) ->
     snd (free_target st) <= agent_size.size_bound.
   Proof.
-    intros Hout. unfold free_target. rewrite Hout.
+    intros Hres Hout. unfold free_target. rewrite Hres, Hout.
     destruct (Loader.fetched_pair (cu_load st)) as [a1 a2]. simpl.
     apply agent_size.size_bounded.
   Qed.
 
-  (** [free_target_size_positive]: when the loader has produced a [PPair],
+  (** [free_target_size_positive]: when a rule has fired (the reducer
+      has produced a result) and the loader has produced a [PPair],
       the freed size is positive (the oracle's [size_positive] guardrail). *)
-  Lemma free_target_size_positive (st : cu_state) (pa1 pa2 : PreparedAgent ctx.A ctx.P) :
+  Lemma free_target_size_positive (st : cu_state) (rr : ReductionResult ctx.A ctx.P)
+      (pa1 pa2 : PreparedAgent ctx.A ctx.P) :
+    Reducer.result (cu_red st) = Some rr ->
     Loader.out (cu_load st) = Some (PPair ctx.A ctx.P pa1 pa2) ->
     0 < snd (free_target st).
   Proof.
-    intros Hout. unfold free_target. rewrite Hout.
+    intros Hres Hout. unfold free_target. rewrite Hres, Hout.
     destruct (Loader.fetched_pair (cu_load st)) as [a1 a2]. simpl.
     apply agent_size.size_positive.
   Qed.

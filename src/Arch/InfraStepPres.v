@@ -90,10 +90,11 @@ Module MakeInfraStepPres
                   ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
+     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
        loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-       Rhs agent_size agent_tag).
+       Rhs agent_size agent_tag align).
 
 
 
@@ -131,7 +132,7 @@ Module MakeInfraStepPres
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-     Rhs agent_size agent_tag Core.
+     Rhs agent_size agent_tag align Core.
 
    (** [IG] is the GET sub-functor ([MakeInfraGet]) instantiated over the
        *same* parameters, re-establishing the C2 step-evaluation lemma
@@ -141,7 +142,7 @@ Module MakeInfraStepPres
    Module IG := MakeInfraGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-     Rhs agent_size agent_tag Core.
+     Rhs agent_size agent_tag align Core.
 
 
   (**************************************************************************)
