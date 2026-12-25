@@ -5935,3 +5935,260 @@ Proof.
     exists y2. exists p2. split; [exact Hfree2|].
     exact (step_star_iso_trans lam_agent lam_system _ _ _ Hwf_framed H1 H2).
 Qed.
+
+(**************************************************************************)
+(** ** Join lifting (right regime) *)
+
+Lemma has_agent_join (N1 N2 : Net lam_agent) (x : nat) :
+  has_agent lam_agent (join N1 N2) x
+  <-> has_agent lam_agent N1 x \/ has_agent lam_agent N2 x.
+Proof.
+  unfold has_agent, agent_label, join. cbn [nt_agents].
+  rewrite agent_label_lookup_app.
+  destruct (agent_label_lookup lam_agent x (nt_agents N1)) eqn:El.
+  - split.
+    + intros _. left. discriminate.
+    + intros [H|H]; [exact H | discriminate].
+  - split.
+    + intro H. right. exact H.
+    + intros [H|H]; [exfalso; exact (H eq_refl) | exact H].
+Qed.
+
+Lemma agent_label_join_notin (N1 N2 : Net lam_agent) (x : nat)
+    (Hx1 : ~ has_agent lam_agent N1 x) :
+  agent_label lam_agent (join N1 N2) x = agent_label lam_agent N2 x.
+Proof.
+  unfold agent_label, join. cbn [nt_agents]. rewrite agent_label_lookup_app.
+  destruct (agent_label_lookup lam_agent x (nt_agents N1)) eqn:El; [|reflexivity].
+  exfalso. apply Hx1. unfold has_agent, agent_label. congruence.
+Qed.
+
+Lemma agent_label_join_in_left (N1 N2 : Net lam_agent) (x : nat)
+    (Hx1 : has_agent lam_agent N1 x) :
+  agent_label lam_agent (join N1 N2) x = agent_label lam_agent N1 x.
+Proof.
+  unfold agent_label, join. cbn [nt_agents]. rewrite agent_label_lookup_app.
+  destruct (agent_label_lookup lam_agent x (nt_agents N1)) eqn:El; [reflexivity|].
+  exfalso. apply Hx1. unfold has_agent, agent_label. congruence.
+Qed.
+
+Lemma list_max_app_aux (l1 l2 : list nat) :
+  list_max (l1 ++ l2) = Nat.max (list_max l1) (list_max l2).
+Proof. induction l1 as [|a l1 IH]; simpl; [lia | rewrite IH; lia]. Qed.
+
+Lemma max_agent_id_join_right (N1 N2 : Net lam_agent)
+    (Hmax : max_agent_id lam_agent N1 <= max_agent_id lam_agent N2) :
+  max_agent_id lam_agent (join N1 N2) = max_agent_id lam_agent N2.
+Proof.
+  unfold max_agent_id, join. cbn [nt_agents]. rewrite map_app, list_max_app_aux.
+  unfold max_agent_id in Hmax.
+  apply Nat.max_r. exact Hmax.
+Qed.
+
+Lemma well_formed_join (N1 N2 : Net lam_agent)
+    (Hwf1 : well_formed lam_agent lam_arity N1)
+    (Hwf2 : well_formed lam_agent lam_arity N2)
+    (Hdisj : forall x, has_agent lam_agent N1 x -> ~ has_agent lam_agent N2 x) :
+  well_formed lam_agent lam_arity (join N1 N2).
+Proof.
+  refine (mkWellFormed lam_agent lam_arity (join N1 N2) _ _ _ _ _).
+  - unfold join. cbn [nt_agents]. rewrite map_app.
+    apply NoDup_app.
+    + exact (wf_ids Hwf1).
+    + exact (wf_ids Hwf2).
+    + intros x Hx1 Hx2.
+      apply (proj2 (has_agent_In lam_agent N1 x)) in Hx1.
+      apply (proj2 (has_agent_In lam_agent N2 x)) in Hx2.
+      exact (Hdisj x Hx1 Hx2).
+  - intros a b p q Hl. unfold join in Hl. cbn [nt_links] in Hl.
+    apply in_app_iff in Hl. destruct Hl as [Hl|Hl].
+    + destruct (wf_links Hwf1 a b p q Hl) as [Ha [Hb Hrng]].
+      split; [apply (proj2 (has_agent_join N1 N2 a)); left; exact Ha |].
+      split; [apply (proj2 (has_agent_join N1 N2 b)); left; exact Hb |].
+      intros la lb Hla Hlb.
+      rewrite (agent_label_join_in_left N1 N2 a Ha) in Hla.
+      rewrite (agent_label_join_in_left N1 N2 b Hb) in Hlb.
+      exact (Hrng la lb Hla Hlb).
+    + destruct (wf_links Hwf2 a b p q Hl) as [Ha [Hb Hrng]].
+      assert (Hna : ~ has_agent lam_agent N1 a).
+      { intro Hx. apply (Hdisj a Hx). exact Ha. }
+      assert (Hnb : ~ has_agent lam_agent N1 b).
+      { intro Hx. apply (Hdisj b Hx). exact Hb. }
+      split; [apply (proj2 (has_agent_join N1 N2 a)); right; exact Ha |].
+      split; [apply (proj2 (has_agent_join N1 N2 b)); right; exact Hb |].
+      intros la lb Hla Hlb.
+      rewrite (agent_label_join_notin N1 N2 a Hna) in Hla.
+      rewrite (agent_label_join_notin N1 N2 b Hnb) in Hlb.
+      exact (Hrng la lb Hla Hlb).
+  - intros pr l1 l2 Hl1 Hl2 Hne. unfold join in Hl1, Hl2. cbn [nt_links] in Hl1, Hl2.
+    apply in_app_iff in Hl1. apply in_app_iff in Hl2.
+    destruct Hl1 as [Hl1|Hl1]; destruct Hl2 as [Hl2|Hl2].
+    + exact (wf_ports Hwf1 pr l1 l2 Hl1 Hl2 Hne).
+    + intros [He1 He2]. destruct l1 as [[x1 u1] [y1 v1]]. simpl in He1.
+      destruct He1 as [He1|He1]; subst pr.
+      * destruct (wf_link_agents lam_agent lam_arity N1 Hwf1 x1 y1 u1 v1 Hl1) as [Hx _].
+        destruct l2 as [[x2 u2] [y2 v2]]. simpl in He2.
+        destruct He2 as [He2|He2].
+        -- injection He2 as Hx2 _. subst x2.
+           destruct (wf_link_agents lam_agent lam_arity N2 Hwf2 x1 y2 u2 v2 Hl2) as [Hx2 _].
+           exact (Hdisj x1 Hx Hx2).
+        -- injection He2 as Hy2 _. subst y2.
+           destruct (wf_link_agents lam_agent lam_arity N2 Hwf2 x2 x1 u2 v2 Hl2) as [_ Hx2].
+           exact (Hdisj x1 Hx Hx2).
+      * destruct (wf_link_agents lam_agent lam_arity N1 Hwf1 x1 y1 u1 v1 Hl1) as [_ Hy].
+        destruct l2 as [[x2 u2] [y2 v2]]. simpl in He2.
+        destruct He2 as [He2|He2].
+        -- injection He2 as Hx2 _. subst x2.
+           destruct (wf_link_agents lam_agent lam_arity N2 Hwf2 y1 y2 u2 v2 Hl2) as [Hx2 _].
+           exact (Hdisj y1 Hy Hx2).
+        -- injection He2 as Hy2 _. subst y2.
+           destruct (wf_link_agents lam_agent lam_arity N2 Hwf2 x2 y1 u2 v2 Hl2) as [_ Hx2].
+           exact (Hdisj y1 Hy Hx2).
+    + intros [He1 He2]. destruct l1 as [[x1 u1] [y1 v1]]. simpl in He1.
+      destruct He1 as [He1|He1]; subst pr.
+      * destruct (wf_link_agents lam_agent lam_arity N2 Hwf2 x1 y1 u1 v1 Hl1) as [Hx _].
+        destruct l2 as [[x2 u2] [y2 v2]]. simpl in He2.
+        destruct He2 as [He2|He2].
+        -- injection He2 as Hx2 _. subst x2.
+           destruct (wf_link_agents lam_agent lam_arity N1 Hwf1 x1 y2 u2 v2 Hl2) as [Hx2 _].
+           exact (Hdisj x1 Hx2 Hx).
+        -- injection He2 as Hy2 _. subst y2.
+           destruct (wf_link_agents lam_agent lam_arity N1 Hwf1 x2 x1 u2 v2 Hl2) as [_ Hx2].
+           exact (Hdisj x1 Hx2 Hx).
+      * destruct (wf_link_agents lam_agent lam_arity N2 Hwf2 x1 y1 u1 v1 Hl1) as [_ Hy].
+        destruct l2 as [[x2 u2] [y2 v2]]. simpl in He2.
+        destruct He2 as [He2|He2].
+        -- injection He2 as Hx2 _. subst x2.
+           destruct (wf_link_agents lam_agent lam_arity N1 Hwf1 y1 y2 u2 v2 Hl2) as [Hx2 _].
+           exact (Hdisj y1 Hx2 Hy).
+        -- injection He2 as Hy2 _. subst y2.
+           destruct (wf_link_agents lam_agent lam_arity N1 Hwf1 x2 y1 u2 v2 Hl2) as [_ Hx2].
+           exact (Hdisj y1 Hx2 Hy).
+    + exact (wf_ports Hwf2 pr l1 l2 Hl1 Hl2 Hne).
+  - intros l Hl. unfold join in Hl. cbn [nt_links] in Hl.
+    apply in_app_iff in Hl. destruct Hl as [Hl|Hl];
+    [exact (wf_canonical Hwf1 l Hl) | exact (wf_canonical Hwf2 l Hl)].
+  - intros l Hl. unfold join in Hl. cbn [nt_links] in Hl.
+    apply in_app_iff in Hl. destruct Hl as [Hl|Hl];
+    [exact (wf_ends Hwf1 l Hl) | exact (wf_ends Hwf2 l Hl)].
+Qed.
+
+Lemma map_fst_snd_id (l : list (nat * lam_agent)) :
+  map (fun p => (fst p, snd p)) l = l.
+Proof. induction l as [|x l IH]; simpl; [reflexivity|]. destruct x. simpl. rewrite IH. reflexivity. Qed.
+
+Lemma map_mk_link_id (l : list (port_ref * port_ref))
+    (Hcan : forall x, In x l -> x = mk_link (fst x) (snd x)) :
+  map (fun l0 => mk_link (fst (fst l0), snd (fst l0)) (fst (snd l0), snd (snd l0))) l = l.
+Proof.
+  induction l as [|x l IH]; simpl; [reflexivity|].
+  destruct x as [[a1 p1] [a2 p2]]; simpl.
+  rewrite (Hcan _ (or_introl eq_refl)).
+  rewrite IH; [reflexivity|]. intros y Hy. apply Hcan. right. exact Hy.
+Qed.
+
+Definition in_N1 (N1 : Net lam_agent) (x : nat) : bool :=
+  match agent_label_lookup lam_agent x (nt_agents N1) with
+  | Some _ => true
+  | None => false
+  end.
+
+Definition join_left_map (N1 N2 N2' : Net lam_agent)
+    (H : net_iso lam_agent lam_arity N2 N2') (x : nat) : nat :=
+  if in_N1 N1 x then x else ni_map H x.
+
+Lemma in_N1_true (N1 : Net lam_agent) (x : nat)
+    (Hx : has_agent lam_agent N1 x) : in_N1 N1 x = true.
+Proof.
+  unfold in_N1.
+  destruct (agent_label_lookup lam_agent x (nt_agents N1)) eqn:E; [reflexivity|].
+  exfalso. unfold has_agent, agent_label in Hx. rewrite E in Hx. exact (Hx eq_refl).
+Qed.
+
+Lemma in_N1_false (N1 : Net lam_agent) (x : nat)
+    (Hx : ~ has_agent lam_agent N1 x) : in_N1 N1 x = false.
+Proof.
+  unfold in_N1.
+  destruct (agent_label_lookup lam_agent x (nt_agents N1)) eqn:E; [|reflexivity].
+  exfalso. apply Hx. unfold has_agent, agent_label. rewrite E. discriminate.
+Qed.
+
+Lemma join_left_map_id (N1 N2 N2' : Net lam_agent)
+    (H : net_iso lam_agent lam_arity N2 N2') (x : nat)
+    (Hx : has_agent lam_agent N1 x) :
+  join_left_map N1 N2 N2' H x = x.
+Proof. unfold join_left_map. rewrite (in_N1_true N1 x Hx). reflexivity. Qed.
+
+Lemma join_left_map_ni (N1 N2 N2' : Net lam_agent)
+    (H : net_iso lam_agent lam_arity N2 N2') (x : nat)
+    (Hx : ~ has_agent lam_agent N1 x) :
+  join_left_map N1 N2 N2' H x = ni_map H x.
+Proof. unfold join_left_map. rewrite (in_N1_false N1 x Hx). reflexivity. Qed.
+
+Lemma net_iso_join_left (N1 N2 N2' : Net lam_agent)
+    (Hwf1 : well_formed lam_agent lam_arity N1)
+    (Hwf2 : well_formed lam_agent lam_arity N2)
+    (Hdisj : forall x, has_agent lam_agent N1 x -> ~ has_agent lam_agent N2 x)
+    (Hdisj2 : forall x, has_agent lam_agent N1 x -> ~ has_agent lam_agent N2' x)
+    (H : net_iso lam_agent lam_arity N2 N2') :
+  net_iso lam_agent lam_arity (join N1 N2) (join N1 N2').
+Proof.
+  refine (mkNetIso (join_left_map N1 N2 N2' H) _ _ _).
+  - unfold join. cbn [nt_agents]. rewrite map_app.
+    assert (E1 : map (fun p => (join_left_map N1 N2 N2' H (fst p), snd p)) (nt_agents N1)
+                  = nt_agents N1).
+    { rewrite <- (map_fst_snd_id (nt_agents N1)) at 2. apply map_ext_in.
+      intros [a la] Hp. simpl.
+      rewrite (join_left_map_id N1 N2 N2' H a). reflexivity.
+      apply (proj2 (has_agent_In lam_agent N1 a)).
+      exact (in_map fst _ _ Hp). }
+    assert (E2 : map (fun p => (join_left_map N1 N2 N2' H (fst p), snd p)) (nt_agents N2)
+                  = map (fun p => (ni_map H (fst p), snd p)) (nt_agents N2)).
+    { apply map_ext_in. intros [a la] Hp. simpl.
+      rewrite (join_left_map_ni N1 N2 N2' H a). reflexivity.
+      intro Hx. apply (Hdisj a Hx).
+      apply (proj2 (has_agent_In lam_agent N2 a)). exact (in_map fst _ _ Hp). }
+    rewrite E1, E2. apply Permutation_app.
+    + apply Permutation_refl.
+    + exact (ni_agents H).
+  - intros a1 a2 Ha1 Ha2 Heq.
+    apply (proj1 (has_agent_join N1 N2 a1)) in Ha1.
+    apply (proj1 (has_agent_join N1 N2 a2)) in Ha2.
+    destruct Ha1 as [Ha1|Ha1]; destruct Ha2 as [Ha2|Ha2].
+    + rewrite (join_left_map_id N1 N2 N2' H a1 Ha1) in Heq.
+      rewrite (join_left_map_id N1 N2 N2' H a2 Ha2) in Heq. exact Heq.
+    + rewrite (join_left_map_id N1 N2 N2' H a1 Ha1) in Heq.
+      rewrite (join_left_map_ni N1 N2 N2' H a2) in Heq; [|].
+      { exfalso. apply (Hdisj2 a1 Ha1).
+        rewrite Heq. apply (net_iso_agent_fwd lam_agent lam_arity N2 N2' H a2 Ha2). }
+      intro Hx. apply (Hdisj a2 Hx). exact Ha2.
+    + rewrite (join_left_map_ni N1 N2 N2' H a1) in Heq; [|].
+      { rewrite (join_left_map_id N1 N2 N2' H a2 Ha2) in Heq.
+        exfalso. apply (Hdisj2 a2 Ha2).
+        rewrite <- Heq. apply (net_iso_agent_fwd lam_agent lam_arity N2 N2' H a1 Ha1). }
+      intro Hx. apply (Hdisj a1 Hx). exact Ha1.
+    + rewrite (join_left_map_ni N1 N2 N2' H a1) in Heq; [|intro Hx; apply (Hdisj a1 Hx); exact Ha1].
+      rewrite (join_left_map_ni N1 N2 N2' H a2) in Heq; [|intro Hx; apply (Hdisj a2 Hx); exact Ha2].
+      exact (ni_inj H _ _ Ha1 Ha2 Heq).
+  - unfold join. cbn [nt_links]. rewrite map_app.
+    assert (E1 : map (fun l0 => mk_link (join_left_map N1 N2 N2' H (fst (fst l0)), snd (fst l0))
+                            (join_left_map N1 N2 N2' H (fst (snd l0)), snd (snd l0))) (nt_links N1)
+                  = nt_links N1).
+    { rewrite <- (map_mk_link_id (nt_links N1) (wf_canonical Hwf1)) at 2.
+      apply map_ext_in. intros [[a1 p1] [a2 p2]] Hl. simpl.
+      destruct (wf_link_agents lam_agent lam_arity N1 Hwf1 a1 a2 p1 p2 Hl) as [Ha1 Ha2].
+      rewrite (join_left_map_id N1 N2 N2' H a1 Ha1).
+      rewrite (join_left_map_id N1 N2 N2' H a2 Ha2). reflexivity. }
+    assert (E2 : map (fun l0 => mk_link (join_left_map N1 N2 N2' H (fst (fst l0)), snd (fst l0))
+                            (join_left_map N1 N2 N2' H (fst (snd l0)), snd (snd l0))) (nt_links N2)
+                  = map (fun l0 => mk_link (ni_map H (fst (fst l0)), snd (fst l0))
+                                   (ni_map H (fst (snd l0)), snd (snd l0))) (nt_links N2)).
+    { apply map_ext_in. intros [[a1 p1] [a2 p2]] Hl. simpl.
+      destruct (wf_link_agents lam_agent lam_arity N2 Hwf2 a1 a2 p1 p2 Hl) as [Ha1 Ha2].
+      rewrite (join_left_map_ni N1 N2 N2' H a1); [|intro Hx; apply (Hdisj a1 Hx); exact Ha1].
+      rewrite (join_left_map_ni N1 N2 N2' H a2); [|intro Hx; apply (Hdisj a2 Hx); exact Ha2].
+      reflexivity. }
+    setoid_rewrite E1. setoid_rewrite E2. apply Permutation_app.
+    + apply Permutation_refl.
+    + exact (ni_links H).
+Qed.
