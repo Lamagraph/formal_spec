@@ -4232,3 +4232,107 @@ Proof.
       - apply (agent_id_le_max_agent_id lam_agent N a1). exact Ha1. }
     pose proof (fresh_id_gt_max lam_agent N (fst q)). lia.
 Qed.
+
+(** [add_agent] and [add_link] commute definitionally: both only prepend to
+    their respective list. *)
+Lemma add_agent_add_link_comm (N : Net lam_agent) (k : nat) (l : port_ref * port_ref) :
+  add_link (add_agent N k A) l = add_agent (add_link N l) k A.
+Proof. reflexivity. Qed.
+
+(** Non-boundary case of the frame commutation, with the frame agent [k]
+    outside: [raw_splice] commutes with [add_link] (mixed) and with
+    [add_agent]. *)
+Lemma raw_splice_add_link_add_agent_comm_mixed (N : Net lam_agent) (l0 : port_ref * port_ref)
+    (k a1 a2 : nat) (r : Rule lam_agent)
+    (Hag : (fst (fst l0) <> a1 /\ fst (fst l0) <> a2 \/ snd (fst l0) = 0)
+           /\ (fst (snd l0) <> a1 /\ fst (snd l0) <> a2 \/ snd (snd l0) = 0))
+    (Hmm1 : fst (fst l0) <> a1) (Hmm2 : fst (fst l0) <> a2)
+    (Hcan : l0 = mk_link (fst l0) (snd l0))
+    (Hkmax : k <= max_agent_id lam_agent N) (Hk1 : k <> a1) (Hk2 : k <> a2) :
+  raw_splice lam_agent lam_arity (add_link (add_agent N k A) l0) a1 a2 r
+    = add_link (add_agent (raw_splice lam_agent lam_arity N a1 a2 r) k A) l0.
+Proof.
+  rewrite (add_agent_add_link_comm N k l0).
+  rewrite (raw_splice_add_agent_comm (add_link N l0) k a1 a2 Hkmax Hk1 Hk2 r).
+  rewrite (raw_splice_add_link_comm_mixed N l0 a1 a2 r Hag Hmm1 Hmm2 Hcan).
+  reflexivity.
+Qed.
+
+(** Hand-off boundary case of the frame commutation, with the frame agent [k]
+    outside: the frame link's second end is rewired to the freshened RHS port. *)
+Lemma raw_splice_add_link_add_agent_comm_handoff (N : Net lam_agent) (k : nat) (y p : nat)
+    (a1 a2 : nat) (r : Rule lam_agent)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (Hneq : a1 <> a2) (Hk1 : k <> a1) (Hk2 : k <> a2)
+    (i : nat) (c0 : connection lam_agent) (pr : port_ref)
+    (Hbp : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 (y, p) = Some i)
+    (Hcb : conn_of_bound lam_agent (ru_conn r) i = Some c0)
+    (Hhp : handoff_port lam_agent c0 = Some pr)
+    (Hkmax : k <= max_agent_id lam_agent N) :
+  raw_splice lam_agent lam_arity (add_link (add_agent N k A) (mk_link (k, 1) (y, p))) a1 a2 r
+    = add_link (add_agent (raw_splice lam_agent lam_arity N a1 a2 r) k A)
+        (mk_link (k, 1) (freshen_pr lam_agent N pr)).
+Proof.
+  rewrite (add_agent_add_link_comm N k (mk_link (k, 1) (y, p))).
+  rewrite (raw_splice_add_agent_comm (add_link N (mk_link (k, 1) (y, p))) k a1 a2 Hkmax Hk1 Hk2 r).
+  rewrite (raw_splice_add_link_comm_handoff N k y p a1 a2 r Hconn Hneq Hk1 Hk2 i c0 pr Hbp Hcb Hhp).
+  reflexivity.
+Qed.
+
+(** Wire boundary case of the frame commutation, with the frame agent [k]
+    outside: the frame link is dropped by the wire filter and the wire
+    materialization joins [(k, 1)] to the resolved far endpoint [f]. *)
+Lemma raw_splice_add_link_add_agent_iso_wire (N : Net lam_agent) (k : nat) (y p : nat)
+    (a1 a2 : nat) (r : Rule lam_agent)
+    (Hwf : well_formed lam_agent lam_arity N)
+    (Hconn : conn_valid lam_agent lam_arity (ru_lhs r) (ru_rhs r) (ru_conn r))
+    (Hneq : a1 <> a2) (Hk1 : k <> a1) (Hk2 : k <> a2)
+    (Hfresh : ~ has_agent lam_agent N k) (Hkmax : k <= max_agent_id lam_agent N)
+    (i i' : nat) (c : connection lam_agent) (Hc : In c (ru_conn r))
+    (Hwp : wire_positions lam_agent c = Some (i, i'))
+    (Hi : i < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+    (Hi' : i' < lam_arity (fst (ru_lhs r)) + lam_arity (snd (ru_lhs r)))
+    (Hbp : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 (y, p) = Some i)
+    (f : port_ref)
+    (Hfar : far_endpoint_in lam_agent (nt_links N)
+              (bound_port_of_pos (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 i') = Some f)
+    (Hfnb : bound_pos_of (lam_arity (fst (ru_lhs r))) (lam_arity (snd (ru_lhs r))) a1 a2 f = None)
+    (Hfar_yp : far_endpoint_in lam_agent (nt_links N) (y, p) = None) :
+  net_iso lam_agent lam_arity
+    (raw_splice lam_agent lam_arity (add_link (add_agent N k A) (mk_link (k, 1) (y, p))) a1 a2 r)
+    (add_link (add_agent (raw_splice lam_agent lam_arity N a1 a2 r) k A) (mk_link (k, 1) f)).
+Proof.
+  assert (Hperm : Permutation
+    (splice_links lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r)
+    (mk_link (k, 1) f :: splice_links lam_agent lam_arity N a1 a2 r)).
+  { exact (splice_links_add_link_wire N k y p a1 a2 r Hwf Hconn Hneq Hk1 Hk2 Hfresh Hkmax
+             i i' c Hc Hwp Hi Hi' Hbp f Hfar Hfnb Hfar_yp). }
+  rewrite (add_agent_add_link_comm N k (mk_link (k, 1) (y, p))).
+  rewrite (raw_splice_add_agent_comm (add_link N (mk_link (k, 1) (y, p))) k a1 a2 Hkmax Hk1 Hk2 r).
+  rewrite (add_agent_add_link_comm (raw_splice lam_agent lam_arity N a1 a2 r) k (mk_link (k, 1) f)).
+  refine (mkNetIso (fun x => x) _ _ _).
+  - assert (E : map (fun pp : nat * lam_agent => (fst pp, snd pp))
+                    (splice_agents lam_agent (add_link N (mk_link (k, 1) (y, p))) a1 a2 r)
+                  = splice_agents lam_agent N a1 a2 r).
+    { change (splice_agents lam_agent (add_link N (mk_link (k, 1) (y, p))) a1 a2 r)
+        with (splice_agents lam_agent N a1 a2 r).
+      induction (splice_agents lam_agent N a1 a2 r) as [|pp pps IHpps]; simpl.
+      - reflexivity.
+      - destruct pp as [a A]. simpl. rewrite IHpps. reflexivity. }
+    unfold add_agent. simpl.
+    apply Permutation_cons.
+    + reflexivity.
+    + change (nt_agents (raw_splice lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r))
+        with (splice_agents lam_agent (add_link N (mk_link (k, 1) (y, p))) a1 a2 r).
+      change (nt_agents (add_link (raw_splice lam_agent lam_arity N a1 a2 r) (mk_link (k, 1) f)))
+        with (splice_agents lam_agent N a1 a2 r).
+      rewrite E. apply Permutation_refl.
+  - intros a1' a2' _ _ H. exact H.
+  - assert (Hmap_eq : forall l : port_ref * port_ref,
+        mk_link (fst (fst l), snd (fst l)) (fst (snd l), snd (snd l)) = mk_link (fst l) (snd l)).
+    { intros [x y0]. destruct x as [a p0]. destruct y0 as [b q]. reflexivity. }
+    cbn [nt_links nt_agents raw_splice add_link add_agent].
+    rewrite (map_ext _ (fun l : port_ref * port_ref => mk_link (fst l) (snd l)) Hmap_eq _).
+    rewrite (splice_links_canonical lam_agent lam_arity (add_link N (mk_link (k, 1) (y, p))) a1 a2 r).
+    exact Hperm.
+Qed.
