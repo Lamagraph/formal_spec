@@ -4,8 +4,7 @@
  * This module holds the top-level (pre-Section) definitions and lemmas that
  * underpin the [step_commuting] witness developed in [Commutation]: the signed
  * translation [shift], the witnessing renaming [comm_map], and the two fresh-id
- * facts they rely on. It is the first of the split [Commutation] modules
- * (task #91, S8b); [Commutation] now [Require]s and [Export]s it.
+ * facts they rely on. The [Commutation*] layers [Require Export] it.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -15,6 +14,7 @@ Require Import Stdlib.micromega.Lia.
 Require Import Net.
 Require Import Freshen.
 Require Import LamaGraph.INet.Agent.
+Require Import INetTactics.
 
 (* [Net] opens [type_scope] globally, and that opens transitively here. In
    Rocq 9.3 the notation [/\] is declared only in [type_scope], so it must
@@ -86,17 +86,15 @@ Proof.
     change (negb (Nat.eqb (fresh_id A N (fst q)) c) && negb (Nat.eqb (fresh_id A N (fst q)) d) = true).
     apply (proj2 (andb_true_iff _ _)); split.
     - apply (proj2 (negb_true_iff _)).
-      destruct (Nat.eqb (fresh_id A N (fst q)) c) eqn:Hb.
+      eqb_cases (fresh_id A N (fst q)) c Hb.
       + exfalso.
-        apply (proj1 (Nat.eqb_eq (fresh_id A N (fst q)) c)) in Hb.
         assert (Hgt : fresh_id A N (fst q) > c).
         { exact (fresh_id_above_all A N (fst q) c Hc). }
         rewrite <- Hb in Hgt. lia.
       + reflexivity.
     - apply (proj2 (negb_true_iff _)).
-      destruct (Nat.eqb (fresh_id A N (fst q)) d) eqn:Hb.
+      eqb_cases (fresh_id A N (fst q)) d Hb.
       + exfalso.
-        apply (proj1 (Nat.eqb_eq (fresh_id A N (fst q)) d)) in Hb.
         assert (Hgt : fresh_id A N (fst q) > d).
         { exact (fresh_id_above_all A N (fst q) d Hd). }
         rewrite <- Hb in Hgt. lia.
