@@ -307,7 +307,14 @@ Thread through `Processor`/`Core`/composition headers.
   Internal drive is instance intent, not enforced by a law (no
   `ApMem.step` mention in signature) — accepted for S4.
 
-### S5: Composition — one `cu_mem`, `cu_drive`, pinned laws (proof-bearing) [ ]
+### S5: Composition — one `cu_mem`, `cu_drive`, pinned laws (proof-bearing) [done] (W1 c562f51, W2 9e3a431, W3 8102b57, W4 8a88828, W5 be08a33; dune green)
+
+**Tests note:** pinned-law `Print Assumptions` could not be re-run: the
+lemmas live in the parameterized `MakeComputeUnitImpl` functor, and
+`rocq_assumptions`/theorem-mode `rocq_start` cannot resolve them
+without instantiation (pre-existing limitation, not an S5 regression).
+Evidence instead: `dune build` green, zero `Admitted`/`Admit`/`Abort`,
+every file gated `rocq_compile_file mode=full`.
 
 **Code:** `src/Arch/ComputeUnitProto.v` / `Core.v`: `cu_state` gains
 `cu_mem : Mem.t`; `cu_drive` steps `Mem.step` in `CtlPrepare`/`CtlApply`;
@@ -381,6 +388,34 @@ beyond `Classical_Prop.classic`).
 `grep -rn "MemView\|MemSig\|read_lat\|write_lat"` empty outside history;
 zero `Admitted`/`Admit`/`Abort`.
 **Docs:** `docs/cu-signatures.md` regenerated from sources;
+
+#### Proof Plan (synthesized from analysis-1..2, 2026-12-28)
+
+- `MemCfg`: only `Parameter D : Type` (delete `read_lat`/`write_lat`).
+  `Mem.MemorySig` gains `Parameter read_cap : nat` and
+  `Parameter write_cap : nat`; `cycle_bound_read_le`/`cycle_bound_write_le`
+  retargeted to them. Names avoid the `read_lat`/`write_lat` substrings
+  (grep gate). `Core.global_cycle_bound` + `CUGlobal` `gcb_Loader`/
+  `gcb_Processor` use `MemClk.read_cap`/`MemClk.write_cap`; six `Hrl`/`Hwl`
+  asserts retarget RHS only. Rename `read_lat_bound` → `read_bound`
+  (Loader) and `write_lat_bound` → `write_bound` (Processor), 42 sites.
+- Delete `MemView` + legacy `MemSig` (`Mem.v` contiguous cut); rewrite
+  `Mem.v` module header. Delete pure `MemorySig` from `MemContents.v`;
+  keep only `DecodeSig` (drop now-unused `ClockDomain` import).
+- Pure `(Mem : MemorySig clk ctx mem_cfg)` binder deleted at 31 sites
+  (27 files, `mem_cfg Mem MemClk` → `mem_cfg MemClk` patterns).
+  `ProtoGet`: drop the 4th `rd0 : Mem.t` component entirely — state
+  `ChannelPhase * Rq.t * Stor.t`, `snap := Stor.t`, `pstep`/`seed_load`
+  patterns updated, `read_decode_rd0`/`get_traj_rd` deleted, `init_get_proto`
+  filler gone, `InfraGet` `snap` retyped. `rd0` is provably inert
+  (`pstep` carries it unchanged, never reads it).
+- One topological pass (Mem.v → MemContents → Loader/Processor renames →
+  ComputeUnitProto ProtoGet → Core → Infra*/CU*/MakeComputeUnit/
+  ComputeUnitImpl sweep); no intermediate green build. Then docs:
+  `docs/cu-signatures.md` regenerated from parsed headers,
+  `docs/design.md` #65 record checked; `dune build @doc` green.
+- Recorded debt: `read_cap`/`write_cap` are instance obligations (no
+  instances exist).
 `docs/design.md` standing-decision entry for port-driven memory;
 `docs/cu-signatures.md` diagram no longer shows `MemView`/`MemSig`.
 
