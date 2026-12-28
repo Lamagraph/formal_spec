@@ -625,6 +625,13 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       (win1 : option (nat * cfg.D)) (rin2 : option nat) (win2 : option (nat * cfg.D)),
     cycle_bound (step s rin1 win1) rin2 win2 <= cycle_bound s rin2 win2.
 
+  (** [cycle_bound_write_le]: a write-only request (read port idle) is
+      bounded by the configured write latency [cfg.write_lat]. This caps
+      exactly the input shape folded by [write_lat_bound] in
+      [ReductionResultProcessorSig]; reads are not capped here. *)
+  Parameter cycle_bound_write_le : forall (s : t) (aw : nat * cfg.D),
+    cycle_bound s None (Some aw) <= cfg.write_lat.
+
   (**************************************************************************)
   (** ** The contract — the six laws *)
 

@@ -251,7 +251,7 @@ Module CoreDefs
      + Rhs.cycle_bound (Ctrl.cu_rhs s) None
      + alloc_worst_bound (Ctrl.cu_alloc s)
      + Reducer.init_cycle_bound
-     + Processor.init_cycle_bound
+     + S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)
      + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0))
      + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0)).
 
