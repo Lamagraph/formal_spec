@@ -247,7 +247,7 @@ Module CoreDefs
   Definition global_cycle_bound (s : t) : nat :=
      20
      + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
-     + 2 * Loader.init_cycle_bound
+     + S (2 * Loader.init_cycle_bound) * S (mem_cfg.read_lat)
      + Rhs.cycle_bound (Ctrl.cu_rhs s) None
      + alloc_worst_bound (Ctrl.cu_alloc s)
      + Reducer.init_cycle_bound
@@ -458,7 +458,9 @@ Module CoreDefs
           Reducer.done (Ctrl.cu_red s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLNone
+          Ctrl.cu_proto s = Ctrl.PLNone /\
+          MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false
       | CtlGet =>
           Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
           Ctrl.PG.Rp.in_flight (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) = false /\
@@ -473,7 +475,9 @@ Module CoreDefs
           Reducer.done (Ctrl.cu_red s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLGet (Ctrl.init_get_proto s)
+          Ctrl.cu_proto s = Ctrl.PLGet (Ctrl.init_get_proto s) /\
+          MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false
       | CtlPrepare =>
           Loader.out (Ctrl.cu_load s) = None /\
           Reducer.busy (Ctrl.cu_red s) = true /\
@@ -486,7 +490,9 @@ Module CoreDefs
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone /\
-          (exists (p : nat * nat), Ctrl.cu_load s = Loader.init p)
+          (exists (p : nat * nat), Ctrl.cu_load s = Loader.init p) /\
+          MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false
        | CtlAlloc =>
            Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
            Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -516,7 +522,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
   (* The [CtlPrepare -> CtlAlloc] transition requires a [PPair] loader
      output, so the [CtlAlloc] entry pins [Loader.out] to a [PPair]. *)
   /\ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
-        Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2))
+        Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2)) /\
+        MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+        MemClk.in_flight_read (Ctrl.cu_mem s) = false
       | CtlReduce =>
           Reducer.busy (Ctrl.cu_red s) = true /\
           Reducer.done (Ctrl.cu_red s) = false /\
@@ -526,7 +534,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone /\
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat),
-             Ctrl.cu_red s = Reducer.init pa1 pa2 bases)
+             Ctrl.cu_red s = Reducer.init pa1 pa2 bases) /\
+          MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false
       | CtlApply =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Processor.done (Ctrl.cu_proc s) = false /\
@@ -534,22 +544,30 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone /\
           (exists (d : ApplyDesc ctx.A ctx.P) (st0 : Stor.t),
-             Ctrl.cu_proc s = Processor.init d st0)
+             Ctrl.cu_proc s = Processor.init d st0) /\
+          MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false
       | CtlFree1 =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
-          Ctrl.cu_proto s = Ctrl.PLFree (Ctrl.init_free_proto s)
+          Ctrl.cu_proto s = Ctrl.PLFree (Ctrl.init_free_proto s) /\
+          MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false
       | CtlFree2 =>
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           (exists (frst0 : Ctrl.PF.state) (p : nat * nat),
             Ctrl.cu_proto s = Ctrl.PLFree frst0 /\
             snd (fst frst0) = FreePending2 p /\
-            fst (fst frst0) = CheckReady)
+            fst (fst frst0) = CheckReady) /\
+          MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false
       | CtlSave =>
           Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
-          Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false
+          Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false /\
+          MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false
       end.
 
   (**************************************************************************)
@@ -611,8 +629,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
   Definition alloc_cand (s : t) : Rtl.sig Alloc.t :=
     fun k => Ctrl.cu_alloc (Ctrl.cu_drive (cu_sig s k)).
 
-  Definition load_cand (s : t) : Rtl.sig Loader.state :=
-    fun k => Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)).
+  Definition load_cand (s : t) : Rtl.sig (Loader.state * MemClk.t) :=
+    fun k => (Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)),
+              Ctrl.cu_mem (Ctrl.cu_drive (cu_sig s k))).
 
   Definition red_cand (s : t) : Rtl.sig Reducer.state :=
     fun k => Ctrl.cu_red (Ctrl.cu_drive (cu_sig s k)).
@@ -631,8 +650,8 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
   Definition alloc_sig (s : t) : Rtl.sig Alloc.t :=
     Rtl.reg_en (Ctrl.cu_alloc s) (en_alloc s) (alloc_cand s).
 
-  Definition load_sig (s : t) : Rtl.sig Loader.state :=
-    Rtl.reg_en (Ctrl.cu_load s) (en_load s) (load_cand s).
+  Definition load_sig (s : t) : Rtl.sig (Loader.state * MemClk.t) :=
+    Rtl.reg_en (Ctrl.cu_load s, Ctrl.cu_mem s) (en_load s) (load_cand s).
 
   Definition red_sig (s : t) : Rtl.sig Reducer.state :=
     Rtl.reg_en (Ctrl.cu_red s) (en_red s) (red_cand s).
@@ -760,7 +779,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
         mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
         alloc_live (Ctrl.cu_alloc s) N /\
         blocks_disjoint N /\
-        alloc_live_block (Ctrl.cu_alloc s) N
+        alloc_live_block (Ctrl.cu_alloc s) N /\
+        MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+        MemClk.in_flight_read (Ctrl.cu_mem s) = false
     | CtlGet =>
         exists (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (rd0 : Mem.t) (n : nat),
           Ctrl.cu_proto s = Ctrl.PLGet (fst (get_traj gst0 stor0 n)) /\
@@ -772,11 +793,15 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
           alloc_live (Ctrl.cu_alloc s) N /\
           blocks_disjoint N /\
-          alloc_live_block (Ctrl.cu_alloc s) N
+          alloc_live_block (Ctrl.cu_alloc s) N /\
+          MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false
     | CtlPrepare =>
-        exists (p : nat * nat) (k : nat),
-          Ctrl.cu_load s = iter (Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem s) a)) k (Loader.init p) /\
-          mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
+        exists (p : nat * nat) (ms0 : MemClk.t) (k : nat),
+          (Ctrl.cu_load s, Ctrl.cu_mem s) = Loader.joint_traj k (Loader.init p) ms0 /\
+          MemClk.in_flight_write ms0 = false /\
+          MemClk.in_flight_read ms0 = false /\
+          mem_represents (fun a => MemClk.mem ms0 a) N /\
           stored_sub_excl s N p /\
           is_active_pair ctx.A (sys_arity reducer_cfg.S) N (fst p) (snd p) /\
           alloc_quiescent (Ctrl.cu_alloc s) /\
@@ -810,9 +835,11 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
               blocks_disjoint N /\
               alloc_live_block (Ctrl.cu_alloc s) N /\
               Loader.fetched_pair (Ctrl.cu_load s) = p /\
-              forall (r : Rule ctx.A),
+              (forall (r : Rule ctx.A),
                 sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
-                grant_facts_final (Ctrl.cu_alloc s) N r bases
+                grant_facts_final (Ctrl.cu_alloc s) N r bases) /\
+              MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+              MemClk.in_flight_read (Ctrl.cu_mem s) = false
     | CtlReduce =>
         exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat) (k : nat)
                (p : nat * nat),
@@ -826,12 +853,15 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Loader.fetched_pair (Ctrl.cu_load s) = p /\
           blocks_disjoint N /\
           alloc_live_block (Ctrl.cu_alloc s) N /\
-          forall (r : Rule ctx.A),
+          (forall (r : Rule ctx.A),
             sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
-            grant_facts_final (Ctrl.cu_alloc s) N r bases
+            grant_facts_final (Ctrl.cu_alloc s) N r bases) /\
+          MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false
     | CtlApply =>
         exists (d : ApplyDesc ctx.A ctx.P) (ms0 : MemClk.t) (st0 : Stor.t) (k : nat),
           (Ctrl.cu_proc s, Ctrl.cu_mem s) = Processor.joint_traj k (Processor.init d st0) ms0 /\
+          MemClk.in_flight_read ms0 = false /\
           mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
           alloc_live (Ctrl.cu_alloc s) N /\
           blocks_disjoint N /\
@@ -887,7 +917,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
                 forall i, i < agent_block_size la ->
                 ~ (fst tg <= a + i /\ a + i < fst tg + snd tg)))
            \/ (exists (Npre : Net ctx.A), N = Npre /\ tg = (0, 0) /\
-             Reducer.result (Ctrl.cu_red s) = None))
+             Reducer.result (Ctrl.cu_red s) = None)) /\
+           MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+           MemClk.in_flight_read (Ctrl.cu_mem s) = false
     | CtlFree2 =>
         exists (tg : nat * nat) (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat),
           Ctrl.cu_proto s = Ctrl.PLFree (fst (free_traj frst0 alloc0 n)) /\
@@ -910,7 +942,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
                 forall i, i < agent_block_size la ->
                 ~ (fst tg <= a + i /\ a + i < fst tg + snd tg)))
            \/ (exists (Npre : Net ctx.A), N = Npre /\ tg = (0, 0) /\
-             Reducer.result (Ctrl.cu_red s) = None))
+             Reducer.result (Ctrl.cu_red s) = None)) /\
+           MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+           MemClk.in_flight_read (Ctrl.cu_mem s) = false
     | CtlSave =>
         exists (stor0 : Stor.t),
           Ctrl.cu_proto s = Ctrl.PLSave (Ctrl.init_save_proto s) /\
@@ -927,7 +961,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
              agent_label ctx.A Npre a1 = Some alpha /\
              blocks_disjoint Npre)
            \/ (exists (Npre : Net ctx.A), N = Npre /\
-             Reducer.result (Ctrl.cu_red s) = None))
+             Reducer.result (Ctrl.cu_red s) = None)) /\
+           MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+           MemClk.in_flight_read (Ctrl.cu_mem s) = false
     end.
 
 
@@ -935,6 +971,64 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       invariant [rep_inv_phase] of the current controller phase. Defined
       after [rep_inv_phase] since it aliases it. *)
   Definition rep_inv (s : t) (N : Net ctx.A) : Prop := rep_inv_phase s N.
+
+  (** [mem_phase_exclusive s] is **memory phase exclusivity**, stated on
+      the current memory state (the throughout form): at most one memory
+      port can be in flight in a phase. In [CtlPrepare] the joint drive
+      holds the write port idle, so only a read may be in flight; in
+      [CtlApply] the joint drive holds the read port idle, so only a
+      write may be in flight; in every other phase the memory is not
+      driven, so both ports are quiescent. It is derived from
+      [rep_inv_phase] (not a top-level conjunct of it): the driving
+      phases' entry quiescence propagates along their joint trajectories,
+      and the other arms carry the current-state quiescence directly. *)
+  Definition mem_phase_exclusive (s : t) : Prop :=
+    match Ctrl.cu_ctl s with
+    | CtlPrepare => MemClk.in_flight_write (Ctrl.cu_mem s) = false
+    | CtlApply => MemClk.in_flight_read (Ctrl.cu_mem s) = false
+    | _ => MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
+           MemClk.in_flight_read (Ctrl.cu_mem s) = false
+    end.
+
+  Lemma mem_phase_exclusive_of_rep_inv_phase (s : t) (N : Net ctx.A) :
+    rep_inv_phase s N -> mem_phase_exclusive s.
+  Proof.
+    intros H. unfold rep_inv_phase in H. unfold mem_phase_exclusive.
+    destruct (Ctrl.cu_ctl s) eqn:Hctl.
+    - destruct H as [_ H]. do 7 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
+    - destruct H as [_ H]. do 4 (destruct H as [? H]). do 10 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
+    - destruct H as [_ H].
+      destruct H as [p H]. destruct H as [ms0 H]. destruct H as [k H].
+      destruct H as [Hpin [Hwr [Hrd _]]].
+      assert (Hmem : Ctrl.cu_mem s = snd (Loader.joint_traj k (Loader.init p) ms0)).
+      { rewrite <- Hpin. reflexivity. }
+      rewrite Hmem.
+      apply (Loader.joint_write_quiescent k (Loader.init p) ms0 Hwr).
+    - destruct H as [_ H]. do 4 (destruct H as [? H]). do 5 (destruct H as [? H]).
+      destruct H as [info H]. do 2 (destruct H as [? H]).
+      destruct H as [pa1 H]. destruct H as [pa2 H]. do 2 (destruct H as [? H]).
+      destruct H as [bases H]. destruct H as [p H]. do 9 (destruct H as [? H]).
+      destruct H as [Hwr Hrd]. split; assumption.
+    - destruct H as [_ H]. do 5 (destruct H as [? H]). do 11 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
+    - destruct H as [_ H].
+      destruct H as [d H]. destruct H as [ms0 H]. destruct H as [st0 H]. destruct H as [k H].
+      destruct H as [Hpin [Hrd _]].
+      assert (Hq : forall k', MemClk.in_flight_read ms0 = false ->
+                  MemClk.in_flight_read (snd (Processor.joint_traj k' (Processor.init d st0) ms0)) = false).
+      { induction k' as [| k' IH]; intros Hq0.
+        - cbn. exact Hq0.
+        - rewrite Processor.joint_traj_S.
+          destruct (Processor.joint_traj k' (Processor.init d st0) ms0) as [s0 ms'] eqn:Etraj.
+          unfold Processor.joint_step. simpl.
+          apply (MemClk.idle_read_preserves_quiescence ms' (Processor.wr_req s0)).
+          pose proof (IH Hq0) as HI. simpl in HI. exact HI. }
+      assert (Hmem : Ctrl.cu_mem s = snd (Processor.joint_traj k (Processor.init d st0) ms0)).
+      { rewrite <- Hpin. reflexivity. }
+      rewrite Hmem. apply (Hq k Hrd).
+    - destruct H as [_ H]. do 4 (destruct H as [? H]). do 12 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
+    - destruct H as [_ H]. do 4 (destruct H as [? H]). do 12 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
+    - destruct H as [_ H]. do 1 (destruct H as [? H]). do 10 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
+  Qed.
 End CoreDefs.
 
 (** [CoreSig] is the **interface** of the shared core ([MakeCore]): the
@@ -996,7 +1090,7 @@ Module Type CoreSig
 
   Parameter wiring_load : forall (s : t) (k : nat),
     (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlPrepare) ->
-    Ctrl.cu_load (cu_sig s k) = load_sig s k.
+    (Ctrl.cu_load (cu_sig s k), Ctrl.cu_mem (cu_sig s k)) = load_sig s k.
 
   Parameter wiring_red : forall (s : t) (k : nat),
     (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlReduce) ->
@@ -1124,13 +1218,14 @@ Module Type CoreSig
 
   (** [en_load_drives_loader]: when the loader is enabled at cycle [k]
       ([en_load s k = true], i.e. the composite is in [CtlPrepare]/[PLNone] at
-      [cu_sig s k]), the driven state's loader is one [Loader.step] ahead of
-      the current loader. The other parts' enables are analogous. *)
+      [cu_sig s k]), the driven state's loader and memory are one
+      [Loader.joint_step] ahead of the current loader/memory pair. The
+      other parts' enables are analogous. *)
   Parameter en_load_drives_loader : forall (s : t) (k : nat),
     en_load s k = true ->
-    Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)) =
-      Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem (cu_sig s k)) a)
-        (Ctrl.cu_load (cu_sig s k)).
+    (Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)),
+     Ctrl.cu_mem (Ctrl.cu_drive (cu_sig s k))) =
+      Loader.joint_step (Ctrl.cu_load (cu_sig s k), Ctrl.cu_mem (cu_sig s k)).
 
   Parameter en_red_drives_reducer : forall (s : t) (k : nat),
     en_red s k = true ->
@@ -1145,14 +1240,14 @@ Module Type CoreSig
 
 
   (** [wiring_all_true_load]: if the loader is enabled at every cycle
-      [j < n], the gated loader waveform equals the [Loader.step] trajectory
-      from the entry loader — the ungated (all-true-enable) case of
-      [wiring_load]. This, with [wiring_load], subsumes the former
-      [prepare_bridge] (the [CtlPrepare]-stay part-trajectory law). The other
-      parts' corollaries are analogous. *)
+      [j < n], the gated loader/memory waveform equals the [Loader.joint_traj]
+      trajectory from the entry loader/memory pair — the ungated
+      (all-true-enable) case of [wiring_load]. This, with [wiring_load],
+      subsumes the former [prepare_bridge] (the [CtlPrepare]-stay
+      part-trajectory law). The other parts' corollaries are analogous. *)
   Parameter wiring_all_true_load : forall (s : t) (n : nat),
     (forall j, j < n -> en_load s j = true) ->
-    load_sig s n = iter (Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem s) a)) n (Ctrl.cu_load s).
+    load_sig s n = Loader.joint_traj n (Ctrl.cu_load s) (Ctrl.cu_mem s).
 
   Parameter wiring_all_true_red : forall (s : t) (n : nat),
     (forall j, j < n -> en_red s j = true) ->
@@ -1393,19 +1488,27 @@ End CoreSig.
   Qed.
 
 
-  Lemma hrel_load (s : t) (k : nat) :
-    Ctrl.cu_load (Ctrl.cu_drive (iter step k s)) =
-      if en_load s k then load_cand s k else Ctrl.cu_load (iter step k s).
+  (** [hrel_load_prepare]: the loader/memory-pair relational law, under
+      [CtlPrepare] stay. The pair form is only valid under stay: in
+      [CtlApply] the memory steps with the processor, so the pair is not
+      carried there. Under [CtlPrepare], [PLNone] enables the joint drive
+      and any other protocol leaves the state unchanged. *)
+  Lemma hrel_load_prepare (s : t) (k : nat) :
+    Ctrl.cu_ctl (iter step k s) = CtlPrepare ->
+    (Ctrl.cu_load (Ctrl.cu_drive (iter step k s)),
+     Ctrl.cu_mem (Ctrl.cu_drive (iter step k s))) =
+      if en_load s k then load_cand s k else (Ctrl.cu_load (iter step k s), Ctrl.cu_mem (iter step k s)).
   Proof.
-    set (st := iter step k s).
+    intro Hprep. set (st := iter step k s) in *.
     unfold en_load, load_cand.
-    change (Ctrl.cu_load (Ctrl.cu_drive st) =
+    change ((Ctrl.cu_load (Ctrl.cu_drive st), Ctrl.cu_mem (Ctrl.cu_drive st)) =
             if (match Ctrl.cu_ctl st, Ctrl.cu_proto st with
                | CtlPrepare, Ctrl.PLNone => true
                | _, _ => false end)
-            then Ctrl.cu_load (Ctrl.cu_drive st) else Ctrl.cu_load st).
-    destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
-      simpl; unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
+            then (Ctrl.cu_load (Ctrl.cu_drive st), Ctrl.cu_mem (Ctrl.cu_drive st)) else (Ctrl.cu_load st, Ctrl.cu_mem st)).
+    rewrite Hprep.
+    destruct (Ctrl.cu_proto st) eqn:Hpr;
+      simpl; unfold Ctrl.cu_drive; rewrite Hprep, Hpr; simpl;
       repeat (rewrite let_pair_eq); simpl; reflexivity.
   Qed.
 
@@ -1427,20 +1530,27 @@ End CoreSig.
   Qed.
 
 
-  Lemma hrel_proc (s : t) (k : nat) :
+  (** [hrel_proc_apply]: the processor/memory-pair relational law, under
+      [CtlApply] stay. The pair form is only valid under stay: in
+      [CtlPrepare] the memory now steps with the loader, so the pair is
+      not carried there. Under [CtlApply], [PLNone] enables the joint
+      drive and any other protocol leaves the state unchanged. *)
+  Lemma hrel_proc_apply (s : t) (k : nat) :
+    Ctrl.cu_ctl (iter step k s) = CtlApply ->
     (Ctrl.cu_proc (Ctrl.cu_drive (iter step k s)),
      Ctrl.cu_mem (Ctrl.cu_drive (iter step k s))) =
       if en_proc s k then proc_cand s k else (Ctrl.cu_proc (iter step k s), Ctrl.cu_mem (iter step k s)).
   Proof.
-    set (st := iter step k s).
+    intro Happ. set (st := iter step k s) in *.
     unfold en_proc, proc_cand.
     change ((Ctrl.cu_proc (Ctrl.cu_drive st), Ctrl.cu_mem (Ctrl.cu_drive st)) =
             if (match Ctrl.cu_ctl st, Ctrl.cu_proto st with
                | CtlApply, Ctrl.PLNone => true
                | _, _ => false end)
             then (Ctrl.cu_proc (Ctrl.cu_drive st), Ctrl.cu_mem (Ctrl.cu_drive st)) else (Ctrl.cu_proc st, Ctrl.cu_mem st)).
-    destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
-      simpl; unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
+    rewrite Happ.
+    destruct (Ctrl.cu_proto st) eqn:Hpr;
+      simpl; unfold Ctrl.cu_drive; rewrite Happ, Hpr; simpl;
       repeat (rewrite let_pair_eq); simpl; reflexivity.
   Qed.
 
@@ -1475,6 +1585,35 @@ End CoreSig.
       exact (Hrel k).
   Qed.
 
+  (** [wiring_generic_bounded]: the [reg_en] wiring law with both the
+      relational law and the per-step carry law bounded by a stay
+      predicate [P]: they are only needed at indices [<= k], where the
+      trace stays in the part's phase. This is what the shared-memory
+      pair projections need: the (loader, memory) pair is carried only
+      under [CtlPrepare] stay and the (processor, memory) pair only
+      under [CtlApply] stay, since [cu_mem] steps in both phases. *)
+  Lemma wiring_generic_bounded (A : Type) (p : t -> A) (s : t)
+      (en : nat -> bool) (cand : nat -> A) (P : nat -> Prop)
+      (Hrel : forall k, P k -> p (Ctrl.cu_drive (iter step k s)) =
+                      if en k then cand k else p (iter step k s))
+      (Hpf : forall j, P j -> p (step (iter step j s)) =
+                      p (Ctrl.cu_drive (iter step j s))) :
+    forall k, (forall j, j <= k -> P j) ->
+              p (iter step k s) = Rtl.reg_en (p s) en cand k.
+  Proof.
+    intros k. induction k as [|k IH].
+    - intros _. symmetry. apply Rtl.reg_en_0.
+    - intros Hstay.
+      assert (Hpk : P k) by (apply Hstay; lia).
+      assert (Hk : p (iter step k s) = Rtl.reg_en (p s) en cand k).
+      { apply IH. intros j Hj. apply Hstay. lia. }
+      rewrite Rtl.reg_en_spec.
+      rewrite <- Hk.
+      rewrite (iter_step _ step k s).
+      rewrite (Hpf k Hpk).
+      exact (Hrel k Hpk).
+  Qed.
+
 
   (**************************************************************************)
   (** ** The wiring laws *)
@@ -1507,17 +1646,18 @@ End CoreSig.
 
   Lemma wiring_load : forall (s : t) (k : nat),
     (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlPrepare) ->
-    Ctrl.cu_load (cu_sig s k) = load_sig s k.
+    (Ctrl.cu_load (cu_sig s k), Ctrl.cu_mem (cu_sig s k)) = load_sig s k.
   Proof.
     intros s k Hstay.
     unfold cu_sig, load_sig.
-    change (Ctrl.cu_load (iter step k s) =
-            Rtl.reg_en (Ctrl.cu_load s) (en_load s) (load_cand s) k).
-    apply (wiring_generic _ (fun st => Ctrl.cu_load st) s (en_load s) (load_cand s)
-               (fun k0 => hrel_load s k0) k).
+    change ((Ctrl.cu_load (iter step k s), Ctrl.cu_mem (iter step k s)) =
+            Rtl.reg_en (Ctrl.cu_load s, Ctrl.cu_mem s) (en_load s) (load_cand s) k).
+    refine (wiring_generic_bounded _ (fun st => (Ctrl.cu_load st, Ctrl.cu_mem st)) s (en_load s) (load_cand s)
+               (fun j => Ctrl.cu_ctl (iter step j s) = CtlPrepare)
+               (fun k0 => hrel_load_prepare s k0) _ k Hstay).
     intros j Hj.
-    set (st := iter step j s).
-    assert (Hctl : Ctrl.cu_ctl st = CtlPrepare) by (apply Hstay; lia).
+    set (st := iter step j s) in *.
+    assert (Hctl : Ctrl.cu_ctl st = CtlPrepare) by exact Hj.
     unfold step, Ctrl.cu_step. cbv zeta.
     rewrite (cu_drive_ctl st). rewrite Hctl.
     destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive st));
@@ -1553,11 +1693,12 @@ End CoreSig.
     unfold cu_sig, proc_sig.
     change ((Ctrl.cu_proc (iter step k s), Ctrl.cu_mem (iter step k s)) =
             Rtl.reg_en (Ctrl.cu_proc s, Ctrl.cu_mem s) (en_proc s) (proc_cand s) k).
-    apply (wiring_generic _ (fun st => (Ctrl.cu_proc st, Ctrl.cu_mem st)) s (en_proc s) (proc_cand s)
-               (fun k0 => hrel_proc s k0) k).
+    refine (wiring_generic_bounded _ (fun st => (Ctrl.cu_proc st, Ctrl.cu_mem st)) s (en_proc s) (proc_cand s)
+               (fun j => Ctrl.cu_ctl (iter step j s) = CtlApply)
+               (fun k0 => hrel_proc_apply s k0) _ k Hstay).
     intros j Hj.
-    set (st := iter step j s).
-    assert (Hctl : Ctrl.cu_ctl st = CtlApply) by (apply Hstay; lia).
+    set (st := iter step j s) in *.
+    assert (Hctl : Ctrl.cu_ctl st = CtlApply) by exact Hj.
     unfold step, Ctrl.cu_step. cbv zeta.
     rewrite (cu_drive_ctl st). rewrite Hctl.
     destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive st));
@@ -2003,21 +2144,18 @@ End CoreSig.
   (** ** The all-true corollaries (issue #92 S29c) *)
 
   (** [en_load_drives_loader]: the [CtlPrepare]/[PLNone] arm of [Ctrl.cu_drive]
-      steps the loader, so when the loader is enabled at cycle [k] the driven
-      loader is one [Loader.step] ahead. Proved by unfolding the enable (which
-      pins the phase + proto to the driving arm) and the [cu_drive] match. The
-      other parts' enables are analogous. *)
+      steps the loader and memory jointly, so when the loader is enabled at
+      cycle [k] the driven loader/memory pair is one [Loader.joint_step]
+      ahead. Proved by unfolding the enable (which pins the phase + proto to
+      the driving arm) and the [cu_drive] match. The other parts' enables are
+      analogous. *)
   Lemma en_load_drives_loader (s : t) (k : nat) :
     en_load s k = true ->
-    Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)) =
-      Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem (cu_sig s k)) a)
-        (Ctrl.cu_load (cu_sig s k)).
+    (Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)),
+     Ctrl.cu_mem (Ctrl.cu_drive (cu_sig s k))) =
+      Loader.joint_step (Ctrl.cu_load (cu_sig s k), Ctrl.cu_mem (cu_sig s k)).
   Proof.
     intro Hen.
-    (* [unfold en_load in Hen] exposes the joint match over [cu_sig s k].
-       [destruct ... eqn:Hph] re-normalizes [Hen], reducing the match to
-       [false = true] in every non-driving arm ([try discriminate Hen] closes
-       those); the driving arm is proved directly. *)
     unfold en_load in Hen.
     destruct (Ctrl.cu_ctl (cu_sig s k)) eqn:Hph;
       destruct (Ctrl.cu_proto (cu_sig s k)) eqn:Hpr;
@@ -2058,8 +2196,8 @@ End CoreSig.
   (** [wiring_all_true_load]: induction on [n]. The step case uses
       [Rtl.reg_en_spec] (the enable at [n'] is [true] by [Hen]), the
       [en_load_drives_loader] fact, [wiring_load] (to replace the composite
-      loader by the gated waveform), the IH, and [Util.iter_comm]. The other
-      parts' corollaries are analogous. *)
+      loader/memory pair by the gated waveform), [Util.iter_comm], and
+      the IH. The other parts' corollaries are analogous. *)
   Lemma cu_drive_cu_proc_prepare (st : t) :
     Ctrl.cu_ctl st = CtlPrepare ->
     Ctrl.cu_proc (Ctrl.cu_drive st) = Ctrl.cu_proc st.
@@ -2089,38 +2227,9 @@ End CoreSig.
       apply IH. intros j Hj. apply Hstay. lia.
   Qed.
 
-  Lemma cu_drive_cu_mem_prepare (st : t) :
-    Ctrl.cu_ctl st = CtlPrepare ->
-    Ctrl.cu_mem (Ctrl.cu_drive st) = Ctrl.cu_mem st.
-  Proof.
-    intros Hctl. unfold Ctrl.cu_drive. rewrite Hctl.
-    destruct (Ctrl.cu_proto st) eqn:Hpr; cbn [Ctrl.cu_mem]; try reflexivity.
-  Qed.
-
-  Lemma cu_mem_prepare_stay (s : t) (k : nat) :
-    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlPrepare) ->
-    Ctrl.cu_mem (iter step k s) = Ctrl.cu_mem s.
-  Proof.
-    induction k as [| k IH].
-    - intros _. reflexivity.
-    - intros Hstay.
-      rewrite (iter_step _ step k s).
-      assert (Hctl_k : Ctrl.cu_ctl (iter step k s) = CtlPrepare)
-        by (apply Hstay; lia).
-      assert (Hmem_step : Ctrl.cu_mem (step (iter step k s))
-                           = Ctrl.cu_mem (iter step k s)).
-      { set (st := iter step k s) in *.
-        unfold step, Ctrl.cu_step. cbv zeta.
-        rewrite (cu_drive_ctl st). rewrite Hctl_k.
-        destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive st));
-          simpl; apply cu_drive_cu_mem_prepare; exact Hctl_k. }
-      rewrite Hmem_step.
-      apply IH. intros j Hj. apply Hstay. lia.
-  Qed.
-
   Lemma wiring_all_true_load (s : t) (n : nat)
       (Hen : forall j, j < n -> en_load s j = true) :
-    load_sig s n = iter (Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem s) a)) n (Ctrl.cu_load s).
+    load_sig s n = Loader.joint_traj n (Ctrl.cu_load s) (Ctrl.cu_mem s).
   Proof.
     induction n as [| n' IH].
     - unfold load_sig. rewrite Rtl.reg_en_0. reflexivity.
@@ -2129,10 +2238,11 @@ End CoreSig.
       assert (Hen' : en_load s n' = true). { apply Hen. lia. }
       rewrite Hen'. cbn.
       unfold load_cand.
-      assert (Hdrive : Ctrl.cu_load (Ctrl.cu_drive (cu_sig s n'))
-                     = Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem (cu_sig s n')) a)
-                         (Ctrl.cu_load (cu_sig s n'))).
+      assert (Hdrive : (Ctrl.cu_load (Ctrl.cu_drive (cu_sig s n')),
+                        Ctrl.cu_mem (Ctrl.cu_drive (cu_sig s n'))) =
+                      Loader.joint_step (Ctrl.cu_load (cu_sig s n'), Ctrl.cu_mem (cu_sig s n'))).
       { apply (en_load_drives_loader s n'). exact Hen'. }
+      rewrite Hdrive.
       assert (Hstay : forall j, j <= n' ->
                       Ctrl.cu_ctl (iter step j s) = CtlPrepare).
       { intros j Hj.
@@ -2141,13 +2251,15 @@ End CoreSig.
         destruct (Ctrl.cu_ctl (iter step j s)) eqn:E;
           destruct (Ctrl.cu_proto (iter step j s)) eqn:P;
           simpl in Henj; try discriminate Henj; reflexivity. }
-      assert (Hmem : Ctrl.cu_mem (cu_sig s n') = Ctrl.cu_mem s).
-      { unfold cu_sig, Ltl.trace_of_step. apply cu_mem_prepare_stay. exact Hstay. }
-      rewrite Hmem in Hdrive.
-      rewrite Hdrive.
-      rewrite (Util.iter_comm _ (Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem s) a)) n' (Ctrl.cu_load s)).
-      f_equal.
       rewrite (wiring_load s n' Hstay).
+      change (iter Loader.joint_step n' (Loader.step (Ctrl.cu_load s)
+             (MemClk.read_out (Ctrl.cu_mem s) (Loader.req (Ctrl.cu_load s)) None),
+           MemClk.step (Ctrl.cu_mem s) (Loader.req (Ctrl.cu_load s)) None))
+        with (iter Loader.joint_step n' (Loader.joint_step (Ctrl.cu_load s, Ctrl.cu_mem s))).
+      rewrite (Util.iter_comm _ Loader.joint_step n' (Ctrl.cu_load s, Ctrl.cu_mem s)).
+      f_equal.
+      change (iter Loader.joint_step n' (Ctrl.cu_load s, Ctrl.cu_mem s))
+        with (Loader.joint_traj n' (Ctrl.cu_load s) (Ctrl.cu_mem s)).
       apply IH. intros j Hj. apply Hen. lia.
   Qed.
 

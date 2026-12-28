@@ -2480,7 +2480,9 @@ Module MakeController (clk : ClockCfg)
       state + the responder-port input) and steps the responder part with that
       input (the other responder port is held idle); for a direct-drive phase
       ([CtlPrepare] / [CtlReduce] / [CtlApply]) it steps the part's own
-      [step]. The controller phase [cu_ctl] is **unchanged** (the phase advance
+      [step] — jointly with the clocked memory in [CtlPrepare]
+      ([Loader.joint_step]) and [CtlApply] ([Processor.joint_step]). The
+      controller phase [cu_ctl] is **unchanged** (the phase advance
       is done by [cu_step], not [cu_drive]). The protocol-local state
       [cu_proto] is updated to the next joint state (for a protocol phase) or
       kept unchanged (for a direct-drive phase). The live part states are
@@ -2496,9 +2498,10 @@ Module MakeController (clk : ClockCfg)
         mkCuState CtlGet (PLGet gst') (cu_alloc st) stor'
           (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st) (cu_mem st)
     | CtlPrepare, PLNone =>
+        let (load', mem') := Loader.joint_step (cu_load st, cu_mem st) in
         mkCuState CtlPrepare PLNone (cu_alloc st) (cu_stor st)
-          (Loader.feed_step (fun a => MemClk.mem (cu_mem st) a) (cu_load st)) (cu_red st) (cu_proc st)
-          (Rhs.step (cu_rhs st) (rhs_input st)) (cu_mem st)
+          load' (cu_red st) (cu_proc st)
+          (Rhs.step (cu_rhs st) (rhs_input st)) mem'
     | CtlAlloc, (PLAlloc ast) =>
         let (ast', resp_in) := PA.pstep ast (cu_alloc st) in
         let alloc' := Alloc.step (cu_alloc st) resp_in None in
@@ -2533,8 +2536,8 @@ Module MakeController (clk : ClockCfg)
 
   (** [seed_load st] seeds the loader from the driven get protocol: when
       the protocol has loaded a pair [(p)], the loader is (re-)initialized
-      on that pair with the **current** memory state ([cu_mem st]) —
-      not from the frozen snapshot [rd0] in the [PLGet] joint state;
+      on that pair ([Loader.init p], which takes no memory state — the
+      memory state is carried unchanged by the seeding [cu_step] branch);
       otherwise the loader state is carried unchanged. *)
   Definition seed_load (st : cu_state) : Loader.state :=
     match cu_proto st with
