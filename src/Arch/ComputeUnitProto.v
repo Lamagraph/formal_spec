@@ -167,6 +167,65 @@ End WidthFree.
     [ProtoFree] modules for the concrete joint-state shapes. *)
 
 (**************************************************************************)
+(** ** Snapshot responder correctness (issue #98, S11) *)
+
+(** [snapshot_out_correct] is the single proof of the trajectory
+    argument shared by the snapshot responders ([MakeAllocResponder],
+    [MakeGetResponder], [MakeSaveResponder]): a response pinned at
+    some cycle by [Hcorr] and stable thereafter by [Hstable] is the
+    pure core's result at every cycle where it appears. Each adapter
+    supplies its own [step] / [out] / [expected] and the two goals;
+    [MakeReadResponder] cannot use it (validity keyed on the
+    completion state), and the ack adapters need no trajectory
+    argument. *)
+
+Lemma snapshot_stable_some {T R S : Type}
+  (step : T -> option R -> T) (out : T -> option R -> option S)
+  (Hstable : forall s r n m, n <= m ->
+             match out (iter (fun s' => step s' (Some r)) n s) (Some r) with
+             | Some resp => out (iter (fun s' => step s' (Some r)) m s) (Some r) = Some resp
+             | None => True
+             end)
+  (s : T) (r : R) (n m : nat) (resp : S) :
+  n <= m ->
+  out (iter (fun s' => step s' (Some r)) n s) (Some r) = Some resp ->
+  out (iter (fun s' => step s' (Some r)) m s) (Some r) = Some resp.
+Proof.
+  intros Hle Hout.
+  pose proof (Hstable s r n m Hle) as Hs.
+  exact (match Hout with eq_refl => Hs end).
+Qed.
+
+Lemma snapshot_out_correct {T R S : Type}
+  (step : T -> option R -> T) (out : T -> option R -> option S)
+  (expected : T -> R -> S)
+  (Hcorr : forall s0 r, exists k,
+             out (iter (fun s' => step s' (Some r)) k s0) (Some r)
+               = Some (expected s0 r))
+  (Hstable : forall s r n m, n <= m ->
+             match out (iter (fun s' => step s' (Some r)) n s) (Some r) with
+             | Some resp => out (iter (fun s' => step s' (Some r)) m s) (Some r) = Some resp
+             | None => True
+             end)
+  (s0 : T) (req : R) (m : nat) (resp : S) :
+  out (iter (fun s' => step s' (Some req)) m s0) (Some req) = Some resp ->
+  resp = expected s0 req.
+Proof.
+  intro Hout.
+  destruct (Hcorr s0 req) as [k Hout_k].
+  destruct (Nat.leb m k) eqn:Hmk.
+  - apply (proj1 (Nat.leb_le m k)) in Hmk.
+    pose proof (snapshot_stable_some step out Hstable s0 req m k resp Hmk Hout) as Hk.
+    pose proof (eq_trans (eq_sym Hk) Hout_k) as H_inj.
+    injection H_inj as Hresp. exact Hresp.
+  - apply (proj1 (Nat.leb_nle m k)) in Hmk.
+    assert (Hkm : k <= m) by lia.
+    pose proof (snapshot_stable_some step out Hstable s0 req k m (expected s0 req) Hkm Hout_k) as Hm.
+    pose proof (eq_trans (eq_sym Hout) Hm) as H_inj.
+    injection H_inj as Hresp. exact Hresp.
+Qed.
+
+(**************************************************************************)
 (** ** The ResponderSig adapters *)
 
 (** [MakeAllocResponder Alloc] adapts the allocator's **alloc port** to
@@ -205,41 +264,21 @@ Module MakeAllocResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorS
   Qed.
 
   (** [alloc_out_correct_on_traj]: on the held-request trajectory from [s0],
-      the alloc response, once it appears, equals the pure core's result.
-      Proved by combining [corr_alloc] (which pins the response at the
-      handling cycle) with [stable_alloc] (which extends it to every later
-      cycle) (D1). *)
+      the alloc response, once it appears, equals the pure core's result
+      (D1). The [Hcorr] goal is [Alloc.corr_alloc] minus its
+      state-equality conjunct; the [Hstable] goal is [Alloc.stable_alloc]. *)
   Lemma alloc_out_correct_on_traj (s0 : t) (n : nat) (m : nat) (resp : AllocRes) :
     out (iter (fun s' => step s' (Some n)) m s0) (Some n) = Some resp ->
     resp = snd (Alloc.alloc s0 n).
   Proof.
     intro Hout.
-    pose proof (Alloc.corr_alloc s0 n) as Hcorr.
-    destruct Hcorr as [k [Hkb [r [Hout_k [Hr _]]]]].
-    destruct (Nat.leb m k) eqn:Hmk.
-    - apply (proj1 (Nat.leb_le m k)) in Hmk.
-      pose proof (Alloc.stable_alloc s0 (Some n) None m k Hmk) as Hstable.
-      unfold out, step in Hout.
-      change (Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) m s0) (Some n) None = Some resp) in Hout.
-      set (SC := Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) m s0) (Some n) None) in *.
-      rewrite Hout in Hstable.
-      simpl in Hstable.
-      rewrite Hstable in Hout_k.
-      injection Hout_k as Hresp_r.
-      exact (eq_trans Hresp_r Hr).
-    - apply (proj1 (Nat.leb_nle m k)) in Hmk.
-      assert (Hkm : k <= m). { lia. }
-      pose proof (Alloc.stable_alloc s0 (Some n) None k m Hkm) as Hstable.
-      unfold out, step in Hout_k.
-      change (Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) k s0) (Some n) None = Some r) in Hout_k.
-      set (SC := Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) k s0) (Some n) None) in *.
-      rewrite Hout_k in Hstable.
-      simpl in Hstable.
-      unfold out, step in Hout.
-      change (Alloc.alloc_out (iter (fun s' => Alloc.step s' (Some n) None) m s0) (Some n) None = Some resp) in Hout.
-      rewrite Hstable in Hout.
-      injection Hout as Hr_resp.
-      exact (eq_trans (eq_sym Hr_resp) Hr).
+    refine (snapshot_out_correct step out (fun s0 n => snd (Alloc.alloc s0 n))
+              _ _ s0 n m resp Hout).
+    - intros s1 n1.
+      destruct (Alloc.corr_alloc s1 n1) as [k [_ [r [Hout_k [Hr _]]]]].
+      exists k. unfold out, step, t. rewrite Hout_k. f_equal. exact Hr.
+    - intros s1 n1 n2 n3 Hle. unfold out, step.
+      exact (Alloc.stable_alloc s1 (Some n1) None n2 n3 Hle).
   Qed.
 
   Lemma correct (s0 : t) (s : t) (r : option nat) (resp : AllocRes) :
@@ -395,42 +434,19 @@ Module MakeGetResponder (clk : ClockCfg)
 
   (** [get_out_correct_on_traj]: on the held-request trajectory from the
       snapshot [s0], the get response, once it appears, equals
-      [get_res_of s0]. Proved from [corr_get_res] + [Stor.stable_get] (D1). *)
+      [get_res_of s0] (D1). The [Hcorr] goal is [corr_get_res] minus
+      its bound conjunct; the [Hstable] goal is [Stor.stable_get]. *)
   Lemma get_out_correct_on_traj (s0 : t) (m : nat) (resp : GetRes) :
     out (iter (fun s' => step s' (Some tt)) m s0) (Some tt) = Some resp ->
     resp = get_res_of s0.
   Proof.
     intro Hout.
-    pose proof (corr_get_res s0) as Hcorr.
-    destruct Hcorr as [k [Hkb Hout_k]].
-    destruct (Nat.leb m k) eqn:Hmk.
-    - apply (proj1 (Nat.leb_le m k)) in Hmk.
-      pose proof (Stor.stable_get s0 (Some tt) None m k Hmk) as Hstable.
-      unfold out, step in Hout.
-      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) m s0) (Some tt) None = Some resp) in Hout.
-      set (SC := Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) m s0) (Some tt) None) in *.
-      rewrite Hout in Hstable.
-      simpl in Hstable.
-      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) k s0) (Some tt) None = Some resp) in Hstable.
-      unfold out, step in Hout_k.
-      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) k s0) (Some tt) None = Some (get_res_of s0)) in Hout_k.
-      rewrite Hstable in Hout_k.
-      injection Hout_k as Hresp.
-      exact Hresp.
-    - apply (proj1 (Nat.leb_nle m k)) in Hmk.
-      assert (Hkm : k <= m). { lia. }
-      pose proof (Stor.stable_get s0 (Some tt) None k m Hkm) as Hstable.
-      unfold out, step in Hout_k.
-      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) k s0) (Some tt) None = Some (get_res_of s0)) in Hout_k.
-      set (SC := Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) k s0) (Some tt) None) in *.
-      rewrite Hout_k in Hstable.
-      simpl in Hstable.
-      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) m s0) (Some tt) None = Some (get_res_of s0)) in Hstable.
-      unfold out, step in Hout.
-      change (Stor.get_out (iter (fun s' => Stor.step s' (Some tt) None) m s0) (Some tt) None = Some resp) in Hout.
-      rewrite Hstable in Hout.
-      injection Hout as Hresp.
-      exact (eq_sym Hresp).
+    refine (snapshot_out_correct step out (fun s0 _ => get_res_of s0)
+              _ _ s0 tt m resp Hout).
+    - intros s1 pr1. destruct pr1.
+      destruct (corr_get_res s1) as [k [_ Hout_k]]. exists k. exact Hout_k.
+    - intros s1 r1 n1 n2 Hle. destruct r1. unfold out, step.
+      exact (Stor.stable_get s1 (Some tt) None n1 n2 Hle).
   Qed.
 
   Lemma correct (s0 : t) (s : t) (r : option unit) (resp : GetRes) :
@@ -531,43 +547,22 @@ Module MakeSaveResponder (clk : ClockCfg)
 
   (** [save_out_correct_on_traj]: on the held-request trajectory from the
       snapshot [s0], the save response, once it appears, equals
-      [save_res_of s0 a1 a2]. Proved from [corr_save_res] +
-      [Stor.stable_save] (D1). *)
+      [save_res_of s0 a1 a2] (D1). The [Hcorr] goal is
+      [corr_save_res] minus its bound conjunct; the [Hstable] goal is
+      [Stor.stable_save]. *)
   Lemma save_out_correct_on_traj (s0 : t) (m : nat) (a1 a2 : nat) (resp : SaveRes) :
     out (iter (fun s' => step s' (Some (a1, a2))) m s0) (Some (a1, a2)) = Some resp ->
     resp = save_res_of s0 a1 a2.
   Proof.
     intro Hout.
-    pose proof (corr_save_res s0 a1 a2) as Hcorr.
-    destruct Hcorr as [k [Hkb Hout_k]].
-    destruct (Nat.leb m k) eqn:Hmk.
-    - apply (proj1 (Nat.leb_le m k)) in Hmk.
-      pose proof (Stor.stable_save s0 None (Some (a1, a2)) m k Hmk) as Hstable.
-      unfold out, step in Hout.
-      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) m s0) None (Some (a1, a2)) = Some resp) in Hout.
-      set (SC := Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) m s0) None (Some (a1, a2))) in *.
-      rewrite Hout in Hstable.
-      simpl in Hstable.
-      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) k s0) None (Some (a1, a2)) = Some resp) in Hstable.
-      unfold out, step in Hout_k.
-      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) k s0) None (Some (a1, a2)) = Some (save_res_of s0 a1 a2)) in Hout_k.
-      rewrite Hstable in Hout_k.
-      injection Hout_k as Hresp.
-      exact Hresp.
-    - apply (proj1 (Nat.leb_nle m k)) in Hmk.
-      assert (Hkm : k <= m). { lia. }
-      pose proof (Stor.stable_save s0 None (Some (a1, a2)) k m Hkm) as Hstable.
-      unfold out, step in Hout_k.
-      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) k s0) None (Some (a1, a2)) = Some (save_res_of s0 a1 a2)) in Hout_k.
-      set (SC := Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) k s0) None (Some (a1, a2))) in *.
-      rewrite Hout_k in Hstable.
-      simpl in Hstable.
-      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) m s0) None (Some (a1, a2)) = Some (save_res_of s0 a1 a2)) in Hstable.
-      unfold out, step in Hout.
-      change (Stor.save_out (iter (fun s' => Stor.step s' None (Some (a1, a2))) m s0) None (Some (a1, a2)) = Some resp) in Hout.
-      rewrite Hstable in Hout.
-      injection Hout as Hresp.
-      exact (eq_sym Hresp).
+    refine (snapshot_out_correct step out
+              (fun s0 pr => save_res_of s0 (fst pr) (snd pr))
+              _ _ s0 (a1, a2) m resp Hout).
+    - intros s1 pr1. destruct pr1 as [b1 b2].
+      destruct (corr_save_res s1 b1 b2) as [k [_ Hout_k]].
+      exists k. exact Hout_k.
+    - intros s pr n1 n2 Hle. unfold out, step.
+      exact (Stor.stable_save s None (Some pr) n1 n2 Hle).
   Qed.
 
   Lemma correct (s0 : t) (s : t) (r : option (nat * nat)) (resp : SaveRes) :
@@ -1059,9 +1054,7 @@ Module MakeLoaderRequester (clk : ClockCfg) (ctx : ComputeUnitContext)
   Proof. destruct a; simpl; discriminate || eauto. Qed.
 
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
-  Proof.
-    destruct s; simpl; intros H; try discriminate; reflexivity.
-  Qed.
+  Proof. intros H. unfold step. reflexivity. Qed.
 
   (** Window: the loaded pair, exposed for the composite machine. *)
   Definition loaded_pair (s : t) : option (nat * nat) :=
@@ -1231,9 +1224,7 @@ Module MakeProcessorRequester (clk : ClockCfg).
     end.
 
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
-  Proof.
-    destruct s; simpl; intros H; try discriminate; reflexivity.
-  Qed.
+  Proof. intros H. unfold step. reflexivity. Qed.
 
 End MakeProcessorRequester.
 
@@ -1281,9 +1272,7 @@ Module MakeFreeRequester (clk : ClockCfg).
     end.
 
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
-  Proof.
-    destruct s; simpl; intros H; try discriminate; reflexivity.
-  Qed.
+  Proof. intros H. unfold step. reflexivity. Qed.
 
 End MakeFreeRequester.
 
