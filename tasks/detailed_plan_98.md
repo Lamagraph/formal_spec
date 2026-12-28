@@ -133,7 +133,16 @@ generalizes.
   statement is needed verbatim by a consumer.
 - `Closes #86` in the last commit of this subtask.
 
-### S4: Progress-lemma scheme (#87)
+### S4: Progress-lemma scheme (#87) [done]
+
+**Result (2026-12-28, `fee4e4c`, Closes #87):** the free-tail shape was
+the only genuine common one. `CUHelpers.free2_suffix`/`free1_suffix`
+single-source the PF trajectory + quiescence carry-through; CtlFree1/
+CtlFree2 are direct instances, CtlApply and `reduce_suffix_tight` reach
+them after their first leg, `unit_progress_CtlReduce`'s duplicate
+~260-line proof deleted. CtlIdle/Get/Prepare/Alloc/Save keep distinct
+tight suffixes (no common shape). Net −603 lines; all statements
+verbatim; pinned diff clean (FNV-1a hashes match S1 snapshot).
 
 **Code:** `src/Arch/CUGlobal.v`, `src/Arch/InfraProgress.v`,
 `src/Arch/MakeComputeUnit.v`.
