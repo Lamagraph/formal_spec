@@ -182,7 +182,19 @@ name `dune build <file>.vo` iteration as a hard violation.
   parameter; keep instances only where the statement differs in
   substance.
 
-### S6: Bounded-first-witness + monotonicity (#85)
+### S6: Bounded-first-witness + monotonicity (#85) [done]
+
+**Result (2026-12-28, `0be2de1`, Closes #85):** `Util.first_true_or_all_false`,
+`bounded_first_witness`, `traj_fst_mono`, `traj_snd_mono`, `leb_mono`;
+`first_true`/`first_true_dec` deleted from `InfraGet`/`InfraStayProg`/`Infra`.
+Net −71 lines (scheme cost +135, consumers −206). All proofs developed
+interactively via rocq-mcp (compliance confirmed).
+
+**Accepted pinned-assumption delta:** `unit_progress` now depends on two
+fewer functor parameters (`Processor.done_sticky`, `Reducer.done_sticky`)
+— a strengthening, since the old monotonicity argument needed them.
+`one_step_soundness`/`inv_preservation` byte-identical. S13's audit must
+expect exactly this delta vs the S1 snapshot.
 
 **Code:** `src/Arch/Util.v` plus consumers of `first_true` / `*_mono`.
 **Tests:** `dune build` green; no statement of a pinned law touched.
