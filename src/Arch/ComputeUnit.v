@@ -156,7 +156,7 @@ Module Type ComputeUnitSig
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (reducer : ReducerSig clk ctx reducer_cfg)
-    (processor : ReductionResultProcessorSig clk ctx mem_cfg Mem Dec
+    (processor : ReductionResultProcessorSig clk ctx mem_cfg MemClk Dec
                  ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem storage)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig).

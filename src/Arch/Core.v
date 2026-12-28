@@ -100,7 +100,7 @@ Module CoreDefs
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem Dec
+    (Processor : ReductionResultProcessorSig clk ctx mem_cfg MemClk Dec
                      ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
@@ -272,7 +272,7 @@ Module CoreDefs
       [stored_sub_excl] adds the fetched-pair exclusion: the pair [p]
       currently being handled has been removed from storage, so its
       canonical form must not occur among the canonicalized stored
-      pairs. [mem_represents_wr0] is the label-only writer-memory
+      pairs. [mem_represents] is the label-only writer-memory
       representation (65-S1b): every agent of [N] decodes, via the
       bridge transport of the writer word, to a prepared agent with
       the net's label. [alloc_quiescent] / [stor_quiescent] are the
@@ -301,15 +301,15 @@ Module CoreDefs
   (** Forward-only memory representation (65-S1b): every agent of
       [N] decodes, via the [Dec] decode parameter, to a prepared agent
       with the net's label. *)
-  Definition mem_represents_wr0 (w : Mem.t) (N : Net ctx.A) : Prop :=
+  Definition mem_represents (c : nat -> mem_cfg.D) (N : Net ctx.A) : Prop :=
     forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
-      exists pa, Dec.decode (Mem.mem w a) = Some pa /\
+      exists pa, Dec.decode (c a) = Some pa /\
         pa_label pa = la.
 
 
   (** [alloc_live a N]: every agent address of [N] is live in allocator
       state [a] (not free). The address-based companion of
-      [mem_represents_wr0] in [rep_inv_phase] (65-S1b): the current
+      [mem_represents] in [rep_inv_phase] (65-S1b): the current
       net's agents occupy allocator cells, so a future allocation
       cannot hand one of their addresses to a new agent. *)
   Definition alloc_live (a : Alloc.t) (N : Net ctx.A) : Prop :=
@@ -530,11 +530,12 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       | CtlApply =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Processor.done (Ctrl.cu_proc s) = false /\
+          MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone /\
-          (exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : Stor.t),
-             Ctrl.cu_proc s = Processor.init d wr0 st0)
+          (exists (d : ApplyDesc ctx.A ctx.P) (st0 : Stor.t),
+             Ctrl.cu_proc s = Processor.init d st0)
       | CtlFree1 =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
@@ -617,8 +618,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
   Definition red_cand (s : t) : Rtl.sig Reducer.state :=
     fun k => Ctrl.cu_red (Ctrl.cu_drive (cu_sig s k)).
 
-  Definition proc_cand (s : t) : Rtl.sig Processor.state :=
-    fun k => Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s k)).
+  Definition proc_cand (s : t) : Rtl.sig (Processor.state * MemClk.t) :=
+    fun k => (Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s k)),
+              Ctrl.cu_mem (Ctrl.cu_drive (cu_sig s k))).
 
 
   (**************************************************************************)
@@ -636,8 +638,8 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
   Definition red_sig (s : t) : Rtl.sig Reducer.state :=
     Rtl.reg_en (Ctrl.cu_red s) (en_red s) (red_cand s).
 
-  Definition proc_sig (s : t) : Rtl.sig Processor.state :=
-    Rtl.reg_en (Ctrl.cu_proc s) (en_proc s) (proc_cand s).
+  Definition proc_sig (s : t) : Rtl.sig (Processor.state * MemClk.t) :=
+    Rtl.reg_en (Ctrl.cu_proc s, Ctrl.cu_mem s) (en_proc s) (proc_cand s).
 
 
   (**************************************************************************)
@@ -735,7 +737,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       in the controller phase [Ctrl.cu_ctl s]. The leading [well_formed]
       conjunct holds in every arm. The memory clause is forward-only and
       stated against the current net [N] via the processor's writer state
-      ([mem_represents_wr0]), with no history. Every arm carries
+      ([mem_represents]), with no history. Every arm carries
       [alloc_live] and the 65-T8 block facts [blocks_disjoint N] and
       [alloc_live_block (Ctrl.cu_alloc s) N]. [N] is the pre-splice net
       up to [CtlReduce] and the post-splice net from [CtlFree1] onward:
@@ -756,7 +758,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
         stored_sub s N /\
         alloc_quiescent (Ctrl.cu_alloc s) /\
         stor_quiescent (Ctrl.cu_stor s) /\
-        mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+        mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
         alloc_live (Ctrl.cu_alloc s) N /\
         blocks_disjoint N /\
         alloc_live_block (Ctrl.cu_alloc s) N
@@ -768,14 +770,14 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           stored_sub_stor stor0 N /\
           stor_quiescent stor0 /\
           alloc_quiescent (Ctrl.cu_alloc s) /\
-          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
           alloc_live (Ctrl.cu_alloc s) N /\
           blocks_disjoint N /\
           alloc_live_block (Ctrl.cu_alloc s) N
     | CtlPrepare =>
         exists (p : nat * nat) (k : nat),
-          Ctrl.cu_load s = iter (Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc s)) a)) k (Loader.init p) /\
-          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          Ctrl.cu_load s = iter (Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem s) a)) k (Loader.init p) /\
+          mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
           stored_sub_excl s N p /\
           is_active_pair ctx.A (sys_arity reducer_cfg.S) N (fst p) (snd p) /\
           alloc_quiescent (Ctrl.cu_alloc s) /\
@@ -804,7 +806,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
               pending_splice_wr pa1 pa2 N p /\
               stored_sub_excl s N p /\
               stor_quiescent (Ctrl.cu_stor s) /\
-              mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+              mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
               alloc_live (Ctrl.cu_alloc s) N /\
               blocks_disjoint N /\
               alloc_live_block (Ctrl.cu_alloc s) N /\
@@ -819,7 +821,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           alloc_quiescent (Ctrl.cu_alloc s) /\
           stored_sub_excl s N p /\
           stor_quiescent (Ctrl.cu_stor s) /\
-          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
           alloc_live (Ctrl.cu_alloc s) N /\
           Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2) /\
           Loader.fetched_pair (Ctrl.cu_load s) = p /\
@@ -829,9 +831,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
             sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
             grant_facts_final (Ctrl.cu_alloc s) N r bases
     | CtlApply =>
-        exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : Stor.t) (k : nat),
-          Ctrl.cu_proc s = iter Processor.step k (Processor.init d wr0 st0) /\
-          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+        exists (d : ApplyDesc ctx.A ctx.P) (ms0 : MemClk.t) (st0 : Stor.t) (k : nat),
+          (Ctrl.cu_proc s, Ctrl.cu_mem s) = Processor.joint_traj k (Processor.init d st0) ms0 /\
+          mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
           alloc_live (Ctrl.cu_alloc s) N /\
           blocks_disjoint N /\
           alloc_live_block (Ctrl.cu_alloc s) N /\
@@ -870,7 +872,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_alloc s = snd (free_traj frst0 alloc0 n) /\
           frst0 = (CheckReady, FreePending tg, alloc0) /\
           alloc_quiescent alloc0 /\
-          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
           alloc_live (Ctrl.cu_alloc s) N /\
           blocks_disjoint N /\
           alloc_live_block (Ctrl.cu_alloc s) N /\
@@ -893,7 +895,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_alloc s = snd (free_traj frst0 alloc0 n) /\
           frst0 = (CheckReady, FreePending tg, alloc0) /\
           alloc_quiescent alloc0 /\
-          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
           alloc_live (Ctrl.cu_alloc s) N /\
           blocks_disjoint N /\
           alloc_live_block (Ctrl.cu_alloc s) N /\
@@ -916,7 +918,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_stor s = stor0 /\
           stor_quiescent stor0 /\
           alloc_quiescent (Ctrl.cu_alloc s) /\
-          mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
+          mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
           alloc_live (Ctrl.cu_alloc s) N /\
           blocks_disjoint N /\
           alloc_live_block (Ctrl.cu_alloc s) N /\
@@ -969,7 +971,7 @@ Module Type CoreSig
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem Dec
+    (Processor : ReductionResultProcessorSig clk ctx mem_cfg MemClk Dec
                      ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
@@ -1003,7 +1005,7 @@ Module Type CoreSig
 
   Parameter wiring_proc : forall (s : t) (k : nat),
     (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlApply) ->
-    Ctrl.cu_proc (cu_sig s k) = proc_sig s k.
+    (Ctrl.cu_proc (cu_sig s k), Ctrl.cu_mem (cu_sig s k)) = proc_sig s k.
 
 
   (** ** Per-phase [step] evaluation laws (issue #92 S29b) *)
@@ -1023,7 +1025,7 @@ Module Type CoreSig
       then Ctrl.mkCuState CtlPrepare Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.seed_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
 
   Parameter step_alloc_eval : forall (st : t),
@@ -1033,7 +1035,7 @@ Module Type CoreSig
       then Ctrl.mkCuState CtlReduce Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.seed_red (Ctrl.cu_drive st))
-           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
 
   Parameter step_free1_eval : forall (st : t),
@@ -1043,7 +1045,7 @@ Module Type CoreSig
       then Ctrl.mkCuState CtlFree2 (Ctrl.cu_proto (Ctrl.cu_drive st))
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
 
   Parameter step_free2_eval : forall (st : t),
@@ -1054,7 +1056,7 @@ Module Type CoreSig
            (Ctrl.PLSave (Ctrl.init_save_proto (Ctrl.cu_drive st)))
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
 
   Parameter step_save_eval : forall (st : t),
@@ -1063,7 +1065,7 @@ Module Type CoreSig
       Ctrl.mkCuState CtlIdle Ctrl.PLNone
         (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
         (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-        (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)).
+        (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st)).
 
 
   (**************************************************************************)
@@ -1128,7 +1130,7 @@ Module Type CoreSig
   Parameter en_load_drives_loader : forall (s : t) (k : nat),
     en_load s k = true ->
     Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)) =
-      Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc (cu_sig s k))) a)
+      Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem (cu_sig s k)) a)
         (Ctrl.cu_load (cu_sig s k)).
 
   Parameter en_red_drives_reducer : forall (s : t) (k : nat),
@@ -1138,8 +1140,9 @@ Module Type CoreSig
 
   Parameter en_proc_drives_processor : forall (s : t) (k : nat),
     en_proc s k = true ->
-    Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s k)) =
-      Processor.step (Ctrl.cu_proc (cu_sig s k)).
+    (Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s k)),
+     Ctrl.cu_mem (Ctrl.cu_drive (cu_sig s k))) =
+      Processor.joint_step (Ctrl.cu_proc (cu_sig s k), Ctrl.cu_mem (cu_sig s k)).
 
 
   (** [wiring_all_true_load]: if the loader is enabled at every cycle
@@ -1150,7 +1153,7 @@ Module Type CoreSig
       parts' corollaries are analogous. *)
   Parameter wiring_all_true_load : forall (s : t) (n : nat),
     (forall j, j < n -> en_load s j = true) ->
-    load_sig s n = iter (Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc s)) a)) n (Ctrl.cu_load s).
+    load_sig s n = iter (Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem s) a)) n (Ctrl.cu_load s).
 
   Parameter wiring_all_true_red : forall (s : t) (n : nat),
     (forall j, j < n -> en_red s j = true) ->
@@ -1158,7 +1161,7 @@ Module Type CoreSig
 
   Parameter wiring_all_true_proc : forall (s : t) (n : nat),
     (forall j, j < n -> en_proc s j = true) ->
-    proc_sig s n = iter Processor.step n (Ctrl.cu_proc s).
+    proc_sig s n = Processor.joint_traj n (Ctrl.cu_proc s) (Ctrl.cu_mem s).
 End CoreSig.
 
 (**************************************************************************)
@@ -1214,7 +1217,7 @@ End CoreSig.
      (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
      (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-     (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem Dec
+     (Processor : ReductionResultProcessorSig clk ctx mem_cfg MemClk Dec
                       ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
@@ -1426,16 +1429,17 @@ End CoreSig.
 
 
   Lemma hrel_proc (s : t) (k : nat) :
-    Ctrl.cu_proc (Ctrl.cu_drive (iter step k s)) =
-      if en_proc s k then proc_cand s k else Ctrl.cu_proc (iter step k s).
+    (Ctrl.cu_proc (Ctrl.cu_drive (iter step k s)),
+     Ctrl.cu_mem (Ctrl.cu_drive (iter step k s))) =
+      if en_proc s k then proc_cand s k else (Ctrl.cu_proc (iter step k s), Ctrl.cu_mem (iter step k s)).
   Proof.
     set (st := iter step k s).
     unfold en_proc, proc_cand.
-    change (Ctrl.cu_proc (Ctrl.cu_drive st) =
+    change ((Ctrl.cu_proc (Ctrl.cu_drive st), Ctrl.cu_mem (Ctrl.cu_drive st)) =
             if (match Ctrl.cu_ctl st, Ctrl.cu_proto st with
                | CtlApply, Ctrl.PLNone => true
                | _, _ => false end)
-            then Ctrl.cu_proc (Ctrl.cu_drive st) else Ctrl.cu_proc st).
+            then (Ctrl.cu_proc (Ctrl.cu_drive st), Ctrl.cu_mem (Ctrl.cu_drive st)) else (Ctrl.cu_proc st, Ctrl.cu_mem st)).
     destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
       simpl; unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
       repeat (rewrite let_pair_eq); simpl; reflexivity.
@@ -1544,13 +1548,13 @@ End CoreSig.
 
   Lemma wiring_proc : forall (s : t) (k : nat),
     (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlApply) ->
-    Ctrl.cu_proc (cu_sig s k) = proc_sig s k.
+    (Ctrl.cu_proc (cu_sig s k), Ctrl.cu_mem (cu_sig s k)) = proc_sig s k.
   Proof.
     intros s k Hstay.
     unfold cu_sig, proc_sig.
-    change (Ctrl.cu_proc (iter step k s) =
-            Rtl.reg_en (Ctrl.cu_proc s) (en_proc s) (proc_cand s) k).
-    apply (wiring_generic _ (fun st => Ctrl.cu_proc st) s (en_proc s) (proc_cand s)
+    change ((Ctrl.cu_proc (iter step k s), Ctrl.cu_mem (iter step k s)) =
+            Rtl.reg_en (Ctrl.cu_proc s, Ctrl.cu_mem s) (en_proc s) (proc_cand s) k).
+    apply (wiring_generic _ (fun st => (Ctrl.cu_proc st, Ctrl.cu_mem st)) s (en_proc s) (proc_cand s)
                (fun k0 => hrel_proc s k0) k).
     intros j Hj.
     set (st := iter step j s).
@@ -1583,7 +1587,7 @@ End CoreSig.
       then Ctrl.mkCuState CtlPrepare Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.seed_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
     intro Hph.
@@ -1609,7 +1613,7 @@ End CoreSig.
       then Ctrl.mkCuState CtlReduce Ctrl.PLNone
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.seed_red (Ctrl.cu_drive st))
-           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
     intro Hph.
@@ -1634,7 +1638,7 @@ End CoreSig.
       then Ctrl.mkCuState CtlFree2 (Ctrl.cu_proto (Ctrl.cu_drive st))
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
     intro Hph.
@@ -1660,7 +1664,7 @@ End CoreSig.
            (Ctrl.PLSave (Ctrl.init_save_proto (Ctrl.cu_drive st)))
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
     intro Hph.
@@ -1685,7 +1689,7 @@ End CoreSig.
       Ctrl.mkCuState CtlIdle Ctrl.PLNone
         (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
         (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
-        (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)).
+        (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st)).
   Proof.
     intro Hph.
     unfold step.
@@ -2007,7 +2011,7 @@ End CoreSig.
   Lemma en_load_drives_loader (s : t) (k : nat) :
     en_load s k = true ->
     Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)) =
-      Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc (cu_sig s k))) a)
+      Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem (cu_sig s k)) a)
         (Ctrl.cu_load (cu_sig s k)).
   Proof.
     intro Hen.
@@ -2039,8 +2043,9 @@ End CoreSig.
 
   Lemma en_proc_drives_processor (s : t) (k : nat) :
     en_proc s k = true ->
-    Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s k)) =
-      Processor.step (Ctrl.cu_proc (cu_sig s k)).
+    (Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s k)),
+     Ctrl.cu_mem (Ctrl.cu_drive (cu_sig s k))) =
+      Processor.joint_step (Ctrl.cu_proc (cu_sig s k), Ctrl.cu_mem (cu_sig s k)).
   Proof.
     intro Hen.
     unfold en_proc in Hen.
@@ -2085,9 +2090,38 @@ End CoreSig.
       apply IH. intros j Hj. apply Hstay. lia.
   Qed.
 
+  Lemma cu_drive_cu_mem_prepare (st : t) :
+    Ctrl.cu_ctl st = CtlPrepare ->
+    Ctrl.cu_mem (Ctrl.cu_drive st) = Ctrl.cu_mem st.
+  Proof.
+    intros Hctl. unfold Ctrl.cu_drive. rewrite Hctl.
+    destruct (Ctrl.cu_proto st) eqn:Hpr; cbn [Ctrl.cu_mem]; try reflexivity.
+  Qed.
+
+  Lemma cu_mem_prepare_stay (s : t) (k : nat) :
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlPrepare) ->
+    Ctrl.cu_mem (iter step k s) = Ctrl.cu_mem s.
+  Proof.
+    induction k as [| k IH].
+    - intros _. reflexivity.
+    - intros Hstay.
+      rewrite (iter_step _ step k s).
+      assert (Hctl_k : Ctrl.cu_ctl (iter step k s) = CtlPrepare)
+        by (apply Hstay; lia).
+      assert (Hmem_step : Ctrl.cu_mem (step (iter step k s))
+                           = Ctrl.cu_mem (iter step k s)).
+      { set (st := iter step k s) in *.
+        unfold step, Ctrl.cu_step. cbv zeta.
+        rewrite (cu_drive_ctl st). rewrite Hctl_k.
+        destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive st));
+          simpl; apply cu_drive_cu_mem_prepare; exact Hctl_k. }
+      rewrite Hmem_step.
+      apply IH. intros j Hj. apply Hstay. lia.
+  Qed.
+
   Lemma wiring_all_true_load (s : t) (n : nat)
       (Hen : forall j, j < n -> en_load s j = true) :
-    load_sig s n = iter (Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc s)) a)) n (Ctrl.cu_load s).
+    load_sig s n = iter (Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem s) a)) n (Ctrl.cu_load s).
   Proof.
     induction n as [| n' IH].
     - unfold load_sig. rewrite Rtl.reg_en_0. reflexivity.
@@ -2097,7 +2131,7 @@ End CoreSig.
       rewrite Hen'. cbn.
       unfold load_cand.
       assert (Hdrive : Ctrl.cu_load (Ctrl.cu_drive (cu_sig s n'))
-                     = Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc (cu_sig s n'))) a)
+                     = Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem (cu_sig s n')) a)
                          (Ctrl.cu_load (cu_sig s n'))).
       { apply (en_load_drives_loader s n'). exact Hen'. }
       assert (Hstay : forall j, j <= n' ->
@@ -2108,11 +2142,11 @@ End CoreSig.
         destruct (Ctrl.cu_ctl (iter step j s)) eqn:E;
           destruct (Ctrl.cu_proto (iter step j s)) eqn:P;
           simpl in Henj; try discriminate Henj; reflexivity. }
-      assert (Hproc : Ctrl.cu_proc (cu_sig s n') = Ctrl.cu_proc s).
-      { unfold cu_sig, Ltl.trace_of_step. apply cu_proc_prepare_stay. exact Hstay. }
-      rewrite Hproc in Hdrive.
+      assert (Hmem : Ctrl.cu_mem (cu_sig s n') = Ctrl.cu_mem s).
+      { unfold cu_sig, Ltl.trace_of_step. apply cu_mem_prepare_stay. exact Hstay. }
+      rewrite Hmem in Hdrive.
       rewrite Hdrive.
-      rewrite (Util.iter_comm _ (Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc s)) a)) n' (Ctrl.cu_load s)).
+      rewrite (Util.iter_comm _ (Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem s) a)) n' (Ctrl.cu_load s)).
       f_equal.
       rewrite (wiring_load s n' Hstay).
       apply IH. intros j Hj. apply Hen. lia.
@@ -2151,7 +2185,7 @@ End CoreSig.
 
   Lemma wiring_all_true_proc (s : t) (n : nat)
       (Hen : forall j, j < n -> en_proc s j = true) :
-    proc_sig s n = iter Processor.step n (Ctrl.cu_proc s).
+    proc_sig s n = Processor.joint_traj n (Ctrl.cu_proc s) (Ctrl.cu_mem s).
   Proof.
     induction n as [| n' IH].
     - unfold proc_sig. rewrite Rtl.reg_en_0. reflexivity.
@@ -2160,12 +2194,19 @@ End CoreSig.
       assert (Hen' : en_proc s n' = true). { apply Hen. lia. }
       rewrite Hen'. cbn.
       unfold proc_cand.
-      assert (Hdrive : Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s n'))
-                     = Processor.step (Ctrl.cu_proc (cu_sig s n'))).
+      assert (Hdrive : (Ctrl.cu_proc (Ctrl.cu_drive (cu_sig s n')),
+                        Ctrl.cu_mem (Ctrl.cu_drive (cu_sig s n'))) =
+                     Processor.joint_step (Ctrl.cu_proc (cu_sig s n'), Ctrl.cu_mem (cu_sig s n'))).
       { apply (en_proc_drives_processor s n'). exact Hen'. }
       rewrite Hdrive.
-      rewrite (Util.iter_comm _ Processor.step n' (Ctrl.cu_proc s)).
+      change (iter Processor.joint_step n' (Processor.step (Ctrl.cu_proc s)
+              (MemClk.write_out (Ctrl.cu_mem s) None (Processor.wr_req (Ctrl.cu_proc s))),
+            MemClk.step (Ctrl.cu_mem s) None (Processor.wr_req (Ctrl.cu_proc s))))
+        with (iter Processor.joint_step n' (Processor.joint_step (Ctrl.cu_proc s, Ctrl.cu_mem s))).
+      rewrite (Util.iter_comm _ Processor.joint_step n' (Ctrl.cu_proc s, Ctrl.cu_mem s)).
       f_equal.
+      change (iter Processor.joint_step n' (Ctrl.cu_proc s, Ctrl.cu_mem s))
+        with (Processor.joint_traj n' (Ctrl.cu_proc s) (Ctrl.cu_mem s)).
       assert (Hstay : forall j, j <= n' ->
                       Ctrl.cu_ctl (iter step j s) = CtlApply).
       { intros j Hj.

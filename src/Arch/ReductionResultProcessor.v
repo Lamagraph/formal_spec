@@ -52,11 +52,11 @@
  * composition-layer law, not the processor's.
  *
  * **The machine (DECIDE-P5).** **Moore** machine ([init d wr st] / [step] /
- * [done] / [wr_state] / [st_state] / [res] / [cycle_bound] / [progress]);
+ * [done] / [wr_req] / [st_state] / [res] / [cycle_bound] / [progress]);
  * **six relational laws** stated in terms of the seams' behavior, plus the
  * **correspondence law** ([corr_apply], P1): from the initial state, the
  * delta is fully applied within [cycle_bound] cycles, and at that cycle the
- * [wr_state] / [st_state] / [res] windows equal the pure core [apply]'s three
+ * memory contents / [st_state] / [res] windows equal the pure core [apply]'s three
  * results (**propositional equality**) — the machine↔core refinement.
  *
  * **Layering.** [ReductionResultProcessor] sits in the **Arch** layer, at the
@@ -153,7 +153,7 @@ Inductive ApplyRes := AApplied | AOom.
     helpers** (the encoding + the boundary detector), the **pure core**
     ([apply]) and proofs of the six contract laws, and the **machine**
     (DECIDE-P5): the opaque state [state], the operations [init] / [step],
-    the windows [done] / [wr_state] / [st_state] / [res] / [cycle_bound], and
+    the windows [done] / [wr_req] / [st_state] / [res] / [cycle_bound], and
     the proof of the [progress] law. The concrete write strategy, the
     encoding, and the boundary detection are implementation details — they
     are how an implementation discharges the contract, not part of it.
@@ -169,9 +169,13 @@ Inductive ApplyRes := AApplied | AOom.
     * [mem_cfg : MemCfg] is the **memory configuration** (the word type
       [mem_cfg.D], the memory-form write-data); the label type and the
       encoding come from [ctx].
-    * [Mem : MemorySig clk ctx mem_cfg] is the **memory contents view**
-      the processor drives (DECIDE-P2): the processor threads the memory
-      state [Mem.t] through [apply] and the machine.
+    * [MemClk : Mem.MemorySig clk mem_cfg] is the **clocked memory** the
+      processor drives (DECIDE-P2, port-driven #103 S3): the processor
+      presents write requests through the Moore window [wr_req] and the
+      memory steps jointly with it via [joint_step]. The pure core
+      [apply] works over the memory **contents function**
+      ([nat -> mem_cfg.D]); only [MemClk.mem] pointwise is pinned by
+      the memory laws.
     * [ap_alloc_cfg : RegionCfg] / [ap_alloc : AllocatorSig clk ap_alloc_cfg]
       and [ap_mem_cfg : MemCfg] / [ap_mem : MemView ap_mem_cfg] are the
       **backing components** of the active-pairs storage (the active-pairs
@@ -192,7 +196,7 @@ Inductive ApplyRes := AApplied | AOom.
       [Parameter]s — an implementing module supplies the definitions and the
       proofs. *)
 Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitContext)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (mem_cfg : MemCfg) (MemClk : Mem.MemorySig clk mem_cfg)
     (Dec : DecodeSig ctx mem_cfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
@@ -231,12 +235,13 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
   (**************************************************************************)
   (** ** Pure core (A1) *)
 
-  (** [apply wr0 st0 d] is the **pure core**: it applies the delta [d] to the
-      writer state [wr0] and the storage state [st0], returning the final
-      writer state, the final storage state, and the response. It is a single
-      pure, time-free operation (A1: no state, no clock). The per-cycle
-      trajectory is the **machine** below, not the core. *)
-  Parameter apply : Mem.t -> st.t -> ApplyDesc ctx.A ctx.P -> Mem.t * st.t * ApplyRes.
+  (** [apply c0 st0 d] is the **pure core**: it applies the delta [d] to the
+      memory contents function [c0] and the storage state [st0], returning
+      the final contents function, the final storage state, and the
+      response. It is a single pure, time-free operation (A1: no state, no
+      clock). The per-cycle trajectory is the **machine** below, not the
+      core. *)
+  Parameter apply : (nat -> mem_cfg.D) -> st.t -> ApplyDesc ctx.A ctx.P -> (nat -> mem_cfg.D) * st.t * ApplyRes.
 
   (**************************************************************************)
   (** ** The contract — the six laws *)
@@ -282,9 +287,9 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
         stored, none dropped.
       (On [AOom], some saves were dropped — the [l] in the no-fabrication
       clause is then a proper sub-multiset of [new_boundary_pairs d].) *)
-  Parameter boundary_pairs_saved : forall (wr0 : Mem.t) (st0 : st.t)
-        (d : ApplyDesc ctx.A ctx.P) (wr' : Mem.t) (st' : st.t) (res : ApplyRes),
-    apply wr0 st0 d = (wr', st', res)
+  Parameter boundary_pairs_saved : forall (c0 : nat -> mem_cfg.D) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (c' : nat -> mem_cfg.D) (st' : st.t) (res : ApplyRes),
+    apply c0 st0 d = (c', st', res)
     -> (exists (l : list (nat * nat)),
           Permutation (st.stored st') (st.stored st0 ++ l)
           /\ Forall (fun p => In p (new_boundary_pairs d)) l)
@@ -300,11 +305,11 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       modulo a later write to the same address overwriting it — needs
       last-occurrence semantics over the opaque [write] and is pinned by the
       implementation, not the signature.) *)
-  Parameter no_fabrication : forall (wr0 : Mem.t) (st0 : st.t)
-        (d : ApplyDesc ctx.A ctx.P) (wr' : Mem.t) (st' : st.t) (res : ApplyRes),
-    apply wr0 st0 d = (wr', st', res)
-    -> forall a, Mem.mem wr' a = Mem.mem wr0 a
-                 \/ In (a, Mem.mem wr' a) (encode d).
+  Parameter no_fabrication : forall (c0 : nat -> mem_cfg.D) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (c' : nat -> mem_cfg.D) (st' : st.t) (res : ApplyRes),
+    apply c0 st0 d = (c', st', res)
+    -> forall a, c' a = c0 a
+                 \/ In (a, c' a) (encode d).
 
   (** **Law 6 — oom_only_on_save.** The OOM is **only** from a save: if the
       response is [AOom], then the storage **ended full** — the backing
@@ -318,9 +323,9 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       hence the final storage's allocator is full. Conversely, with no boundary
       pairs to save, the response is [AApplied]. The region-full condition is
       named once in [AllocatorSig.region_full]. *)
-  Parameter oom_only_on_save : forall (wr0 : Mem.t) (st0 : st.t)
-        (d : ApplyDesc ctx.A ctx.P) (wr' : Mem.t) (st' : st.t) (res : ApplyRes),
-    apply wr0 st0 d = (wr', st', res)
+  Parameter oom_only_on_save : forall (c0 : nat -> mem_cfg.D) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (c' : nat -> mem_cfg.D) (st' : st.t) (res : ApplyRes),
+    apply c0 st0 d = (c', st', res)
     -> (res = AOom -> ap_alloc.region_full (fst st'))
        /\ (new_boundary_pairs d = nil -> res = AApplied).
 
@@ -329,24 +334,24 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
 
   (** **apply_decode_nodes.** In the final state of [apply], every node
       [d] writes decodes to its [pa] (final-state law; consumer: 65-S1b). *)
-  Parameter apply_decode_nodes : forall (wr0 : Mem.t) (st0 : st.t)
-        (d : ApplyDesc ctx.A ctx.P) (wr' : Mem.t) (st' : st.t) (res : ApplyRes),
-    apply wr0 st0 d = (wr', st', res)
+  Parameter apply_decode_nodes : forall (c0 : nat -> mem_cfg.D) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (c' : nat -> mem_cfg.D) (st' : st.t) (res : ApplyRes),
+    apply c0 st0 d = (c', st', res)
     -> forall (a : nat) (pa : PreparedAgent ctx.A ctx.P),
-         In (a, pa) (ad_nodes d) -> Dec.decode (Mem.mem wr' a) = Some pa.
+         In (a, pa) (ad_nodes d) -> Dec.decode (c' a) = Some pa.
 
   (** **apply_decode_rewire.** A rewire entry whose old endpoint decoded
       before [apply] still decodes after, with the same label and with the
       rewired aux target at port [snd old] (consumer: 65-S1b). *)
-  Parameter apply_decode_rewire : forall (wr0 : Mem.t) (st0 : st.t)
-        (d : ApplyDesc ctx.A ctx.P) (wr' : Mem.t) (st' : st.t) (res : ApplyRes),
-    apply wr0 st0 d = (wr', st', res)
+  Parameter apply_decode_rewire : forall (c0 : nat -> mem_cfg.D) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (c' : nat -> mem_cfg.D) (st' : st.t) (res : ApplyRes),
+    apply c0 st0 d = (c', st', res)
     -> forall (old new : port_ref),
          In (old, new) (ad_rewire d) ->
          forall (pa1 : PreparedAgent ctx.A ctx.P),
-           Dec.decode (Mem.mem wr0 (fst old)) = Some pa1 ->
+           Dec.decode (c0 (fst old)) = Some pa1 ->
            exists (pa2 : PreparedAgent ctx.A ctx.P) (pf : port_field ctx.P),
-             Dec.decode (Mem.mem wr' (fst old)) = Some pa2 /\
+             Dec.decode (c' (fst old)) = Some pa2 /\
              pa_label pa2 = pa_label pa1 /\
              nth_error (pa_ports pa2) (snd old) = Some pf /\
              aux_target pf = Some new.
@@ -355,177 +360,303 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
   Parameter encode_empty : encode (mkApplyDesc nil nil) = nil.
 
   (**************************************************************************)
-  (** ** The machine — the *how* — Moore (DECIDE-P5) *)
+  (** ** The machine — the *how* — Moore (DECIDE-P5), port-driven (#103 S3) *)
 
   (** [state] is the processor's **opaque machine state**. It is **local**: it
-      carries the processing phase + in-flight data (the delta, the writer
-      state, the storage state, the pending writes/saves), **not** the
-      net/memory/stack. Its layout is an implementation detail; the only
-      windows into it are [done] / [wr_state] / [st_state] / [res] /
-      [cycle_bound]. (Mirrors the [ReducerSig] / [LoaderSig] opaque-state
-      pattern.) *)
+      carries the processing phase + in-flight data (the delta, the storage
+      state, the pending writes/saves), **not** the net/memory/stack — the
+      memory state is carried by the composition ([cu_mem]) and stepped
+      jointly with the processor via [joint_step]. Its layout is an
+      implementation detail; the only windows into it are [done] /
+      [wr_req] / [st_state] / [res] / [cycle_bound]. *)
   Parameter state : Type.
 
-  (** [init d wr0 st0] creates the **initial state** from the delta [d], the
-      initial writer state [wr0], and the initial storage state [st0]. The
-      delta and the initial states are **baked into** the state, so [step]
-      needs no per-cycle input (Moore, DECIDE-P5). *)
-  Parameter init : ApplyDesc ctx.A ctx.P -> Mem.t -> st.t -> state.
+  (** [init d st0] creates the **initial state** from the delta [d] and the
+      initial storage state [st0]. The delta and the initial storage state
+      are **baked into** the state; the memory state is threaded separately
+      by the composition, so [step] needs no per-cycle input beyond the
+      memory's pre-step ack (Moore, DECIDE-P5). *)
+  Parameter init : ApplyDesc ctx.A ctx.P -> st.t -> state.
 
-  (** [step s] advances the machine by **one cycle**: the next state after
-      [s]. It is the per-cycle transition (A2: state changes only by an
-      explicit step; there is no implicit "the step takes N cycles"). The
-      per-cycle trajectory is how the processor **sequentially** issues the
-      writes and save-requests (one or a few per cycle). *)
-  Parameter step : state -> state.
+  (** [step s ack] advances the machine by **one cycle**, consuming the
+      memory's **pre-step ack** [ack] ([MemClk.write_out] evaluated on the
+      current memory state with [wr_req s] held). The per-cycle trajectory
+      is how the processor **sequentially** issues the writes and
+      save-requests (one or a few per cycle). *)
+  Parameter step : state -> bool -> state.
 
   (** [done s] is [true] when the delta has been **fully applied** (all
       writes + rewiring done, all new pairs saved or OOM'd). *)
   Parameter done : state -> bool.
 
-  (** [wr_state s] is the **writer state** threaded through the processor's
-      machine state [s]: the final writer state the apply has reached. It is
-      the window that lets the composition read back the writer state the
-      processor threaded (the correspondence law tying it to the pure core
-      [apply]'s final writer state is added in S5). *)
-  Parameter wr_state : state -> Mem.t.
+  (** [wr_req s] is the **write request** presented by state [s] on the
+      memory's write port: [Some (a, w)] while the write of [w] to [a] is
+      to be held, [None] when no write is pending. It is a Moore window:
+      the request is read from the current state before stepping. *)
+  Parameter wr_req : state -> option (nat * mem_cfg.D).
 
   (** [st_state s] is the **storage state** threaded through the processor's
-      machine state [s]: the final storage state the apply has reached. It is
-      the window that lets the composition read back the storage state the
-      processor threaded (the correspondence law tying it to the pure core
-      [apply]'s final storage state is added in S5). *)
+      machine state [s]: the storage state the apply has reached. It is the
+      window that lets the composition read back the storage state the
+      processor threaded. *)
   Parameter st_state : state -> st.t.
 
   (** [res s] is the **processor response** in the state [s]: [Some r] (where
       [r] is [AApplied] / [AOom]) when the delta has been **fully applied**,
       [None] otherwise (still in flight). It is the window that ties the
-      machine's output to the pure core [apply]'s response (the correspondence
-      law is added in S5). *)
+      machine's output to the pure core [apply]'s response. *)
   Parameter res : state -> option ApplyRes.
 
-  (** [cycle_bound s] is the **uniform bound** on the number of cycles to
-      [done] from [s]. The bound is a function of the state (the size of the
-      delta), not a fixed parameter. *)
-  Parameter cycle_bound : state -> nat.
+  (**************************************************************************)
+  (** ** The joint processor/memory drive *)
 
-  (** **init_done_false.** A freshly seeded processor is not done yet
-      (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
-  Parameter init_done_false : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t),
-    done (init d wr0 st0) = false.
+  (** [joint_step (s, ms)] advances the processor [s] and the clocked
+      memory [ms] by **one cycle**: the processor consumes the memory's
+      pre-step ack for its current request, and the memory steps with the
+      read port idle and the processor's [wr_req] held on the write port.
+      The ack is evaluated on the **pre-step** memory state — the same
+      state whose [wr_req] is held — so the pair is a well-defined
+      simultaneous update. *)
+  Definition joint_step (p : state * MemClk.t) : state * MemClk.t :=
+    match p with
+    | (s, ms) => (step s (MemClk.write_out ms None (wr_req s)),
+                  MemClk.step ms None (wr_req s))
+    end.
 
-  (** **init_wr_state.** A freshly seeded processor threads the initial
-      writer state (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
-  Parameter init_wr_state : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t),
-    wr_state (init d wr0 st0) = wr0.
+  (** [joint_traj k s ms] is the [k]-fold [joint_step] trajectory from the
+      processor state [s] and memory state [ms]. *)
+  Definition joint_traj (k : nat) (s : state) (ms : MemClk.t) : state * MemClk.t :=
+    iter joint_step k (s, ms).
 
-  (** **init_st_state.** A freshly seeded processor threads the initial
-      storage state (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
-  Parameter init_st_state : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t),
-    st_state (init d wr0 st0) = st0.
+  Lemma joint_traj_0 : forall (s : state) (ms : MemClk.t),
+    joint_traj 0 s ms = (s, ms).
+  Proof. intros s ms. reflexivity. Qed.
 
-  (** **init_cycle_bound.** Uniform cap on [cycle_bound] at seeded
-      initial states (consumer: 65-T3 [global_cycle_bound] caps, 65-S1/S2). *)
-  Parameter init_cycle_bound : nat.
-
-  Parameter cycle_bound_init : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t),
-    cycle_bound (init d wr0 st0) <= init_cycle_bound.
-
-  (** [progress] is the **progress law** (A10): from any non-done state [s],
-      the delta is fully applied within [cycle_bound s] cycles. It is
-      **per-delta** and **uniformly bounded**, and **local** — over the
-      processor's own [state], no net/global state in the contract. *)
-  Parameter progress : forall (s : state),
-    done s = false -> exists n : nat, n <= cycle_bound s /\ done (iter step n s) = true.
+  Lemma joint_traj_S : forall (k : nat) (s : state) (ms : MemClk.t),
+    joint_traj (S k) s ms = joint_step (joint_traj k s ms).
+  Proof. intros k s ms. unfold joint_traj. apply iter_step. Qed.
 
   (**************************************************************************)
-  (** ** The [sig] waveform and the folded progress law (issue #92, S24) *)
+  (** ** The [wr_req] laws *)
 
-  (** [sig_state s] is the **state waveform** of the processor from start
-      state [s]: the [Rtl.sig] trajectory of the input-independent [step]
+  (** **wr_req_encode.** A write requested along the joint trajectory from
+      [init d st0] is a write of [encode d]: no request outside the delta's
+      encoding is ever presented. *)
+  Parameter wr_req_encode : forall (d : ApplyDesc ctx.A ctx.P) (st0 : st.t)
+      (ms0 : MemClk.t) (k : nat) (aw : nat * mem_cfg.D),
+    wr_req (fst (joint_traj k (init d st0) ms0)) = Some aw -> In aw (encode d).
+
+  (** **wr_req_stable_waiting.** With no ack ([false]) the request is
+      stable: a request that has not completed is re-presented unchanged. *)
+  Parameter wr_req_stable_waiting : forall (s : state),
+    wr_req (step s false) = wr_req s.
+
+  (** **wr_req_none_when_done.** Once [done], no write is pending. *)
+  Parameter wr_req_none_when_done : forall (s : state),
+    done s = true -> wr_req s = None.
+
+  (** **wr_req_none_stable.** An absent request stays absent under a
+      no-ack step (derived from [wr_req_stable_waiting]). *)
+  Lemma wr_req_none_stable : forall (s : state),
+    wr_req s = None -> wr_req (step s false) = None.
+  Proof. intros s H. rewrite wr_req_stable_waiting. exact H. Qed.
+
+  (**************************************************************************)
+  (** ** The [done] / [res] laws *)
+
+  (** **done_res_consistent.** [done] and [res] agree: a done state has a
+      response, a non-done state has none. *)
+  Parameter done_res_consistent : forall (s : state),
+    (done s = true -> exists ares, res s = Some ares)
+    /\ (done s = false -> res s = None).
+
+  (** **res_stable.** Once done, the response is latched under every ack. *)
+  Parameter res_stable : forall (s : state) (ack : bool),
+    done s = true -> res (step s ack) = res s.
+
+  (** **done_sticky.** Once [done] is [true], it stays [true] under [step]
+      for every ack (completion is latched: a fully-applied delta stays
+      applied). This makes the [done] predicate on the joint trajectory
+      monotone, which the composition's per-phase progress argument needs. *)
+  Parameter done_sticky : forall (s : state) (ack : bool),
+    done s = true -> done (step s ack) = true.
+
+  (**************************************************************************)
+  (** ** Initial-state laws *)
+
+  (** **init_done_false.** A freshly seeded processor is not done yet. *)
+  Parameter init_done_false : forall (d : ApplyDesc ctx.A ctx.P) (st0 : st.t),
+    done (init d st0) = false.
+
+  (** **init_st_state.** A freshly seeded processor threads the initial
+      storage state. *)
+  Parameter init_st_state : forall (d : ApplyDesc ctx.A ctx.P) (st0 : st.t),
+    st_state (init d st0) = st0.
+
+  (**************************************************************************)
+  (** ** The cycle bound *)
+
+  (** [cycle_bound s ack] is the **uniform bound** on the number of cycles
+      to [done] from [s] when the ack [ack] is held. The bound is a
+      function of the state (the size of the delta), not a fixed parameter. *)
+  Parameter cycle_bound : state -> bool -> nat.
+
+  (** [cycle_bound_step_mono]: [cycle_bound] is **monotone non-increasing**
+      under one step (any ack): stepping does not increase the bound
+      evaluated with any ack. *)
+  Parameter cycle_bound_step_mono : forall (s : state) (ack1 ack2 : bool),
+    cycle_bound (step s ack1) ack2 <= cycle_bound s ack2.
+
+  (** Alias for [cycle_bound_step_mono] under the short name. *)
+  Lemma step_mono : forall (s : state) (ack1 ack2 : bool),
+    cycle_bound (step s ack1) ack2 <= cycle_bound s ack2.
+  Proof. intros s ack1 ack2. apply cycle_bound_step_mono. Qed.
+
+  (** **init_cycle_bound.** Uniform cap on [cycle_bound] at seeded initial
+      states (for the held-ack evaluation). *)
+  Parameter init_cycle_bound : nat.
+
+  Parameter cycle_bound_init : forall (d : ApplyDesc ctx.A ctx.P) (st0 : st.t),
+    cycle_bound (init d st0) true <= init_cycle_bound.
+
+  (**************************************************************************)
+  (** ** The progress laws *)
+
+  (** **progress.** From any non-done state [s], holding the ack [true]
+      reaches [done] within [cycle_bound s true] cycles (the processor-side
+      bound, ignoring memory latency). *)
+  Parameter progress : forall (s : state),
+    done s = false -> exists n, n <= cycle_bound s true /\ done (iter (fun s' => step s' true) n s) = true.
+
+  (** [write_lat_bound ms0 d] is the **memory-latency allowance** for the
+      delta [d] from memory state [ms0]: the fold-max of
+      [MemClk.cycle_bound ms0 None (Some aw)] over [encode d] — the slowest
+      single encoded write, with the read port idle. *)
+  Definition write_lat_bound (ms0 : MemClk.t) (d : ApplyDesc ctx.A ctx.P) : nat :=
+    fold_right (fun aw acc => Nat.max (MemClk.cycle_bound ms0 None (Some aw)) acc) 0 (encode d).
+
+  (** **progress_joint.** From any cycle [k] of the joint trajectory from
+      [init d st0] / [ms0], [done] is reached within
+      [S (cycle_bound (fst (joint_traj k ...)) true) * S (write_lat_bound ms0 d)]
+      further cycles: each processor step is allowed one memory-latency
+      window, and the [S] factors cover the strict progress step. The
+      bound is stated from an arbitrary [k] so the composition can restart
+      the argument mid-phase. *)
+  Parameter progress_joint : forall (d : ApplyDesc ctx.A ctx.P) (st0 : st.t)
+      (ms0 : MemClk.t) (k : nat),
+    exists n, n <= S (cycle_bound (fst (joint_traj k (init d st0) ms0)) true) * S (write_lat_bound ms0 d)
+              /\ done (fst (joint_traj (k + n) (init d st0) ms0)) = true.
+
+  (**************************************************************************)
+  (** ** The [sig] waveform and the folded progress law *)
+
+  (** [sig_state s ms] is the **joint state waveform** from processor state
+      [s] and memory state [ms]: the [Rtl.sig] trajectory of [joint_step]
       driven by the constant [tt] input (a named instance of [unfold],
       A2/A3). *)
-  Definition sig_state (s : state) : Rtl.sig state :=
-    unfold s (fun st _ => step st) (sig_const tt).
+  Definition sig_state (s : state) (ms : MemClk.t) : Rtl.sig (state * MemClk.t) :=
+    unfold (s, ms) (fun st _ => joint_step st) (sig_const tt).
 
-  (** The waveform is the [iter] trajectory. *)
-  Lemma sig_state_iter : forall (s : state) (k : nat),
-    sig_state s k = iter step k s.
-  Proof. intros s k. unfold sig_state. apply sig_iter. Qed.
+  (** The waveform is the [joint_traj] trajectory. *)
+  Lemma sig_state_iter : forall (s : state) (ms : MemClk.t) (k : nat),
+    sig_state s ms k = joint_traj k s ms.
+  Proof. intros s ms k. unfold sig_state, joint_traj. apply sig_iter. Qed.
 
-  (** **progress_sig.** The **folded** form of [progress]: from a non-done
-      start state [s], [done] holds within [cycle_bound s] on the
+  (** **progress_sig.** The **folded** form of [progress_joint]: from the
+      seeded joint state, [done] holds within the joint bound on the
       [sig_state] waveform, stated as a [LeadsTo] so the [Ltl]/[LtlTac]
-      layer fires on it. Derived from [progress] via [sig_state_iter]. *)
-  Lemma progress_sig : forall (s : state), done s = false ->
-    LeadsTo (cycle_bound s)
-      (fun k => k = 0 /\ done s = false)
-      (fun k => done (sig_state s k) = true).
+      layer fires on it. Derived from [progress_joint] via
+      [sig_state_iter]. *)
+  Lemma progress_sig : forall (d : ApplyDesc ctx.A ctx.P) (st0 : st.t) (ms0 : MemClk.t),
+    LeadsTo (S (cycle_bound (init d st0) true) * S (write_lat_bound ms0 d))
+      (fun k => k = 0 /\ done (init d st0) = false)
+      (fun k => done (fst (sig_state (init d st0) ms0 k)) = true).
   Proof.
-    intros s Hdone. unfold LeadsTo. intros k [Hk0 _]. subst k.
-    destruct (progress s Hdone) as [n [Hn Hdone2]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hdone2.
+    intros d st0 ms0. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    destruct (progress_joint d st0 ms0 0) as [n [Hn Hdone]].
+    simpl in Hn. simpl in Hdone.
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hdone.
   Qed.
-
-  (** [done_sticky]: once [done] is [true], it stays [true] under [step]
-      (completion is latched: a fully-applied delta stays applied). This
-      makes the [done] predicate on the [step] trajectory monotone, which the
-      composition's per-phase progress argument (the [CtlApply -> CtlFree1]
-      transition bound) needs. (Mirrors [LoaderSig.out_sticky].) *)
-  Parameter done_sticky : forall (s : state),
-    done s = true -> done (step s) = true.
 
   (**************************************************************************)
   (** ** The correspondence law (P1) *)
 
-  (** **corr_apply.** From the initial state [init d wr0 st0], there is a cycle
-      [k] within [cycle_bound (init d wr0 st0)] at which the machine has
-      **fully applied** the delta ([done = true]), and at [k] the [wr_state] /
-      [st_state] / [res] windows equal the pure core [apply wr0 st0 d]'s three
-      results (**propositional equality**). *)
-  Parameter corr_apply : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t),
-    exists k, k <= cycle_bound (init d wr0 st0) /\
-      match apply wr0 st0 d with
-      | (wr', st', ares) =>
-          done (iter step k (init d wr0 st0)) = true /\
-          wr_state (iter step k (init d wr0 st0)) = wr' /\
-          st_state (iter step k (init d wr0 st0)) = st' /\
-          res (iter step k (init d wr0 st0)) = Some ares
-      end.
-
-  (** **corr_apply_done.** At any [done] iterate from [init d wr0 st0], the
-      [wr_state]/[st_state]/[res] windows equal the pure core
-      [apply wr0 st0 d] (consumer: 65-S1/S2 stay/advance lemmas, 65-S5
-      packaging). *)
-  Parameter corr_apply_done : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t) (k : nat),
-    done (iter step k (init d wr0 st0)) = true ->
-    match apply wr0 st0 d with
-    | (wr', st', ares) =>
-        wr_state (iter step k (init d wr0 st0)) = wr' /\
-        st_state (iter step k (init d wr0 st0)) = st' /\
-        res (iter step k (init d wr0 st0)) = Some ares
+  (** **corr_apply_done.** At any [done] joint iterate from
+      [init d st0] / [ms0], the memory contents pointwise, [st_state] and
+      [res] equal the pure core [apply]'s three results for the initial
+      contents function [fun a => MemClk.mem ms0 a]. *)
+  Parameter corr_apply_done : forall (d : ApplyDesc ctx.A ctx.P) (st0 : st.t)
+      (ms0 : MemClk.t) (k : nat),
+    done (fst (joint_traj k (init d st0) ms0)) = true ->
+    match apply (fun a => MemClk.mem ms0 a) st0 d with
+    | (c', st', ares) =>
+        (forall a, MemClk.mem (snd (joint_traj k (init d st0) ms0)) a = c' a) /\
+        st_state (fst (joint_traj k (init d st0) ms0)) = st' /\
+        res (fst (joint_traj k (init d st0) ms0)) = Some ares
     end.
 
-  (** **step_wr_state_local.** One step from an [init d wr0 st0] iterate
-      changes [wr_state] only at addresses in [encode d] (consumer: 65-S1/S2
-      stay/advance lemmas, 65-S5 packaging). *)
-  (** **step_wr_state_local.** One step from an [init d wr0 st0] iterate
-      changes [wr_state] only at addresses in [encode d] (consumer: 65-S1/S2
-      stay/advance lemmas, 65-S5 packaging). *)
-  Parameter step_wr_state_local : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t) (k : nat) (b : nat),
-    ~ In b (map fst (encode d)) ->
-    Mem.mem (wr_state (step (iter step k (init d wr0 st0)))) b =
-    Mem.mem (wr_state (iter step k (init d wr0 st0))) b.
+  (** **corr_apply.** From the initial joint state there is a cycle [k]
+      within the joint bound at which the machine has **fully applied**
+      the delta ([done = true]), and at [k] the memory contents
+      pointwise, [st_state] and [res] equal the pure core [apply]'s
+      three results. Derived from [progress_joint] and
+      [corr_apply_done]. *)
+  Lemma corr_apply : forall (d : ApplyDesc ctx.A ctx.P) (st0 : st.t) (ms0 : MemClk.t),
+    exists k, k <= S (cycle_bound (init d st0) true) * S (write_lat_bound ms0 d) /\
+      match apply (fun a => MemClk.mem ms0 a) st0 d with
+      | (c', st', ares) =>
+          done (fst (joint_traj k (init d st0) ms0)) = true /\
+          (forall a, MemClk.mem (snd (joint_traj k (init d st0) ms0)) a = c' a) /\
+          st_state (fst (joint_traj k (init d st0) ms0)) = st' /\
+          res (fst (joint_traj k (init d st0) ms0)) = Some ares
+      end.
+  Proof.
+    intros d st0 ms0.
+    destruct (progress_joint d st0 ms0 0) as [n [Hn Hdone]].
+    simpl in Hn. simpl in Hdone.
+    exists n. split; [lia|].
+    destruct (apply (fun a => MemClk.mem ms0 a) st0 d) as [[c' st'] ares] eqn:E.
+    simpl.
+    pose proof (corr_apply_done d st0 ms0 n) as Hcd.
+    rewrite E in Hcd. simpl in Hcd.
+    simpl in Hdone.
+    destruct (Hcd Hdone) as [Hmem [Hst Hres]].
+    split; [exact Hdone|]. split; [exact Hmem|]. split; assumption.
+  Qed.
 
-  (** **step_decode_rewire_label.** One machine step preserves the decode
-      label at a rewire old endpoint (consumer: 65-S2 [apply_stay];
-      placed here, next to [step_wr_state_local], since [step]/[init]/
-      [wr_state] are only declared in the machine section above). *)
+  (** **step_wr_state_local.** One joint step from a [joint_traj] iterate
+      changes the memory contents only at addresses in [encode d]
+      (derived from the memory laws and [wr_req_encode]). *)
+  Lemma step_wr_state_local : forall (d : ApplyDesc ctx.A ctx.P) (st0 : st.t)
+      (ms0 : MemClk.t) (k : nat) (b : nat),
+    ~ In b (map fst (encode d)) ->
+    MemClk.mem (snd (joint_step (joint_traj k (init d st0) ms0))) b =
+    MemClk.mem (snd (joint_traj k (init d st0) ms0)) b.
+  Proof.
+    intros d st0 ms0 k b Hnin.
+    destruct (joint_traj k (init d st0) ms0) as [s ms] eqn:Etraj.
+    unfold joint_step. simpl.
+    destruct (wr_req s) as [[a w] |] eqn:Er.
+    - assert (Hba : b <> a).
+      { intro Hb. apply Hnin. subst b.
+        assert (Hin : In (a, w) (encode d)).
+        { apply (wr_req_encode d st0 ms0 k (a, w)).
+          rewrite Etraj. simpl. exact Er. }
+        exact (in_map _ _ (a, w) Hin). }
+      destruct (MemClk.write_out ms None (Some (a, w))) eqn:Eack.
+      + apply (MemClk.write_local ms a w None Eack b Hba).
+      + apply (MemClk.no_write_no_change ms None (Some (a, w)) Eack b).
+    - pose proof (MemClk.no_write_req_no_completion ms None) as Hfalse.
+      apply (MemClk.no_write_no_change ms None None Hfalse b).
+  Qed.
+
+  (** **step_decode_rewire_label.** One joint step preserves the decode
+      label at a rewire old endpoint. *)
   Parameter step_decode_rewire_label : forall (d : ApplyDesc ctx.A ctx.P)
-      (wr0 : Mem.t) (st0 : st.t) (k : nat) (old new : port_ref),
+      (st0 : st.t) (ms0 : MemClk.t) (k : nat) (old new : port_ref),
     In (old, new) (ad_rewire d) ->
-    forall pa, Dec.decode (Mem.mem (wr_state (iter step k (init d wr0 st0))) (fst old)) = Some pa ->
-    exists pa', Dec.decode (Mem.mem (wr_state (step (iter step k (init d wr0 st0)))) (fst old)) = Some pa' /\
+    forall pa, Dec.decode (MemClk.mem (snd (joint_traj k (init d st0) ms0)) (fst old)) = Some pa ->
+    exists pa', Dec.decode (MemClk.mem (snd (joint_step (joint_traj k (init d st0) ms0))) (fst old)) = Some pa' /\
                 pa_label pa' = pa_label pa.
 
 End ReductionResultProcessorSig.

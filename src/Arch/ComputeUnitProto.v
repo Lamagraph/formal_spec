@@ -2068,7 +2068,7 @@ Module MakeController (clk : ClockCfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem Dec
+    (Processor : ReductionResultProcessorSig clk ctx mem_cfg MemClk Dec
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size).
@@ -2127,7 +2127,8 @@ Module MakeController (clk : ClockCfg)
     cu_load  : Loader.state;
     cu_red   : Reducer.state;
     cu_proc  : Processor.state;
-    cu_rhs   : Rhs.state
+    cu_rhs   : Rhs.state;
+    cu_mem   : MemClk.t
   }.
 
   (** [cu_init] is the **initial composite state**: the controller in
@@ -2141,7 +2142,7 @@ Module MakeController (clk : ClockCfg)
       delta + writer state) that are not available at machine startup, so they
       are **threaded as parameters** (the real initialization is worked out in
       S6). *)
-  Definition cu_init (m0 : Mem.t)
+  Definition cu_init (m0 : MemClk.t)
       (pa1 pa2 : PreparedAgent ctx.A ctx.P) : cu_state :=
     mkCuState
       CtlIdle
@@ -2150,8 +2151,9 @@ Module MakeController (clk : ClockCfg)
       Stor.init
       (Loader.init (0, 0))
       (Reducer.init pa1 pa2 nil)
-      (Processor.init (mkApplyDesc nil nil) m0 Stor.init)
-      Rhs.init.
+      (Processor.init (mkApplyDesc nil nil) Stor.init)
+      Rhs.init
+      m0.
 
   (** [proto_consistent st] is the **consistency invariant** tying the
       controller phase [cu_ctl st] to the protocol-local state [cu_proto st]:
@@ -2447,7 +2449,7 @@ Module MakeController (clk : ClockCfg)
       (entered from [CtlIdle]): phase [CheckReady], aux state [NotLoaded],
       snapshot = (the storage state, the reader state from the loader). *)
   Definition init_get_proto (st : cu_state) : PG.state :=
-    (CheckReady, NotLoaded, cu_stor st, Processor.wr_state (cu_proc st)).
+    (CheckReady, NotLoaded, cu_stor st, Mem.init).
 
   (** [init_alloc_proto st] is the initial joint state of the alloc protocol
       (entered from [CtlPrepare]): phase [CheckReady], aux state
@@ -2492,37 +2494,38 @@ Module MakeController (clk : ClockCfg)
         let (gst', resp_in) := PG.pstep gst (cu_stor st) in
         let stor' := Stor.step (cu_stor st) resp_in None in
         mkCuState CtlGet (PLGet gst') (cu_alloc st) stor'
-          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st) (cu_mem st)
     | CtlPrepare, PLNone =>
         mkCuState CtlPrepare PLNone (cu_alloc st) (cu_stor st)
-          (Loader.feed_step (fun a => Mem.mem (Processor.wr_state (cu_proc st)) a) (cu_load st)) (cu_red st) (cu_proc st)
-          (Rhs.step (cu_rhs st) (rhs_input st))
+          (Loader.feed_step (fun a => MemClk.mem (cu_mem st) a) (cu_load st)) (cu_red st) (cu_proc st)
+          (Rhs.step (cu_rhs st) (rhs_input st)) (cu_mem st)
     | CtlAlloc, (PLAlloc ast) =>
         let (ast', resp_in) := PA.pstep ast (cu_alloc st) in
         let alloc' := Alloc.step (cu_alloc st) resp_in None in
         mkCuState CtlAlloc (PLAlloc ast') alloc' (cu_stor st)
-          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st) (cu_mem st)
     | CtlReduce, PLNone =>
         mkCuState CtlReduce PLNone (cu_alloc st) (cu_stor st) (cu_load st)
-          (Reducer.step (cu_red st)) (cu_proc st) (cu_rhs st)
+          (Reducer.step (cu_red st)) (cu_proc st) (cu_rhs st) (cu_mem st)
     | CtlApply, PLNone =>
+        let (proc', mem') := Processor.joint_step (cu_proc st, cu_mem st) in
         mkCuState CtlApply PLNone (cu_alloc st) (cu_stor st) (cu_load st)
-          (cu_red st) (Processor.step (cu_proc st)) (cu_rhs st)
+          (cu_red st) proc' (cu_rhs st) mem'
     | CtlFree1, (PLFree frst) =>
         let (frst', resp_in) := PF.pstep frst (cu_alloc st) in
         let alloc' := Alloc.step (cu_alloc st) None resp_in in
         mkCuState CtlFree1 (PLFree frst') alloc' (cu_stor st)
-          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st) (cu_mem st)
     | CtlFree2, (PLFree frst) =>
         let (frst', resp_in) := PF.pstep frst (cu_alloc st) in
         let alloc' := Alloc.step (cu_alloc st) None resp_in in
         mkCuState CtlFree2 (PLFree frst') alloc' (cu_stor st)
-          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st) (cu_mem st)
     | CtlSave, (PLSave sst) =>
         let (sst', resp_in) := PS.pstep sst (cu_stor st) in
         let stor' := Stor.step (cu_stor st) None resp_in in
         mkCuState CtlSave (PLSave sst') (cu_alloc st) stor'
-          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st)
+          (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st) (cu_mem st)
     | _, _ => st
     end.
 
@@ -2544,8 +2547,7 @@ Module MakeController (clk : ClockCfg)
       unchanged (only the get protocol and the storage are stepped). *)
   Lemma cu_drive_cu_proc_get (st : cu_state) :
     cu_ctl st = CtlGet ->
-    Processor.wr_state (cu_proc (cu_drive st)) =
-    Processor.wr_state (cu_proc st).
+    cu_proc (cu_drive st) = cu_proc st.
   Proof.
     intros H. unfold cu_drive. rewrite H.
     destruct (cu_proto st) as [| gst | | |]; cbn [cu_proc];
@@ -2558,8 +2560,7 @@ Module MakeController (clk : ClockCfg)
       the writer state is carried too. *)
   Lemma cu_drive_cu_proc_carry (st : cu_state) :
     cu_ctl st <> CtlApply ->
-    Processor.wr_state (cu_proc (cu_drive st)) =
-    Processor.wr_state (cu_proc st).
+    cu_proc (cu_drive st) = cu_proc st.
   Proof.
     intros Hne. unfold cu_drive.
     destruct (cu_ctl st) eqn:Hctl.
@@ -2587,8 +2588,8 @@ Module MakeController (clk : ClockCfg)
       from the current processor and the storage is the driven one. *)
   Definition seed_proc (st : cu_state) : Processor.state :=
     match Reducer.result (cu_red st) with
-    | Some rr => Processor.init (result_to_apply_desc rr) (Processor.wr_state (cu_proc st)) (cu_stor st)
-    | None => Processor.init (mkApplyDesc nil nil) (Processor.wr_state (cu_proc st)) (cu_stor st) end.
+    | Some rr => Processor.init (result_to_apply_desc rr) (cu_stor st)
+    | None => Processor.init (mkApplyDesc nil nil) (cu_stor st) end.
 
   (**************************************************************************)
   (** ** The composite step (S4) *)
@@ -2618,54 +2619,54 @@ Module MakeController (clk : ClockCfg)
         if ctl_has_reducible_pair st'
         then mkCuState CtlGet (PLGet (init_get_proto st'))
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st') (cu_rhs st')
+               (cu_proc st') (cu_rhs st') (cu_mem st')
         else st'
     | CtlGet =>
         if ctl_get_done st'
         then mkCuState CtlPrepare PLNone
                (cu_alloc st') (cu_stor st') (seed_load st') (cu_red st')
-               (cu_proc st') (cu_rhs st')
+               (cu_proc st') (cu_rhs st') (cu_mem st')
         else st'
     | CtlPrepare =>
         if ctl_prepare_done st'
         then mkCuState CtlAlloc (PLAlloc (init_alloc_proto st'))
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st') (cu_rhs st')
+               (cu_proc st') (cu_rhs st') (cu_mem st')
         else st'
     | CtlAlloc =>
         if ctl_alloc_done st'
         then mkCuState CtlReduce PLNone
                (cu_alloc st') (cu_stor st') (cu_load st') (seed_red st')
-               (cu_proc st') (cu_rhs st')
+               (cu_proc st') (cu_rhs st') (cu_mem st')
         else st'
     | CtlReduce =>
         if ctl_reduce_done st'
         then mkCuState CtlApply PLNone
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (seed_proc st') (cu_rhs st')
+               (seed_proc st') (cu_rhs st') (cu_mem st')
         else st'
     | CtlApply =>
         if ctl_apply_done st'
         then mkCuState CtlFree1 (PLFree (init_free_proto st'))
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st') (cu_rhs st')
+               (cu_proc st') (cu_rhs st') (cu_mem st')
         else st'
     | CtlFree1 =>
         if ctl_free1_done st'
         then mkCuState CtlFree2 (cu_proto st')
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st') (cu_rhs st')
+               (cu_proc st') (cu_rhs st') (cu_mem st')
         else st'
     | CtlFree2 =>
         if ctl_free2_done st'
         then mkCuState CtlSave (PLSave (init_save_proto st'))
                (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-               (cu_proc st') (cu_rhs st')
+               (cu_proc st') (cu_rhs st') (cu_mem st')
         else st'
     | CtlSave =>
         mkCuState CtlIdle PLNone
           (cu_alloc st') (cu_stor st') (cu_load st') (cu_red st')
-          (cu_proc st') (cu_rhs st')
+          (cu_proc st') (cu_rhs st') (cu_mem st')
     end.
 
   (**************************************************************************)
@@ -2755,16 +2756,14 @@ Module MakeController (clk : ClockCfg)
       re-initializes the processor on the result's delta. *)
   Lemma seed_proc_result (st : cu_state) (rr : ReductionResult ctx.A ctx.P) :
     Reducer.result (cu_red st) = Some rr ->
-    seed_proc st = Processor.init (result_to_apply_desc rr)
-                                  (Processor.wr_state (cu_proc st)) (cu_stor st).
+    seed_proc st = Processor.init (result_to_apply_desc rr) (cu_stor st).
   Proof. intros H. unfold seed_proc. rewrite H. reflexivity. Qed.
 
   (** [seed_proc_none]: on no reducer result, [seed_proc]
       re-initializes the processor on an empty delta. *)
   Lemma seed_proc_none (st : cu_state) :
     Reducer.result (cu_red st) = None ->
-    seed_proc st = Processor.init (mkApplyDesc nil nil)
-                                  (Processor.wr_state (cu_proc st)) (cu_stor st).
+    seed_proc st = Processor.init (mkApplyDesc nil nil) (cu_stor st).
   Proof. intros H. unfold seed_proc. rewrite H. reflexivity. Qed.
 
   (** [cu_step_loader_init]: a [CtlGet → CtlPrepare] step with a loaded
@@ -2809,7 +2808,6 @@ Module MakeController (clk : ClockCfg)
     ctl_reduce_done (cu_drive st) = true ->
     Reducer.result (cu_red (cu_drive st)) = Some rr ->
     cu_proc (cu_step st) = Processor.init (result_to_apply_desc rr)
-                                          (Processor.wr_state (cu_proc (cu_drive st)))
                                           (cu_stor (cu_drive st)).
   Proof.
     intros Hph Hdone Hres.
