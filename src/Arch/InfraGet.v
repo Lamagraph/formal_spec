@@ -104,6 +104,50 @@ Open Scope bool_scope.
        here so the local references are unchanged. *)
    Definition get_traj := Core.get_traj.
 
+   (** [GetJoint] is the [JointTraj] bundle for the get channel
+       (issue #98, S5): [get_traj] over the [Ctrl.PG] windows, with
+       the one-step / base laws by [reflexivity]. [GetJointBridge] is
+       the resulting [JointTrajBridge] instance; the bridge lemmas
+       below are its [traj_from_request] / [traj_from_checkready]. *)
+   (* [GetJoint] is deliberately unsignatured: a module declared
+      `: JointTraj ...` would be opaque outside, and its [snap] /
+      [state] would not unfold at use sites. It is checked against
+      [JointTraj] only when [GetJointBridge] is applied. *)
+   Module GetJoint.
+     Definition state := Ctrl.PG.state.
+     Definition snap := (Stor.t * Rd.t)%type.
+     Definition pstep := Ctrl.PG.pstep.
+     Definition PQ (rq : Ctrl.PG.Rq.t) (snap0 : snap) (live : Ctrl.PG.Rp.t)
+         (k : nat) : (state * Ctrl.PG.Rp.t)%type :=
+       Ctrl.PG.PQ rq (fst snap0) (snd snap0) live k.
+     Definition traj := get_traj.
+     Definition mk_state (ph : ChannelPhase) (rq : Ctrl.PG.Rq.t)
+         (snap0 : snap) : state :=
+       (ph, rq, fst snap0, snd snap0).
+     Lemma Htraj_S : forall (st0 : state) (live : Ctrl.PG.Rp.t) (n : nat),
+       traj st0 live (S n) =
+         let (st, live') := traj st0 live n in
+         let (st', resp_in) := pstep st live' in
+         (st', Ctrl.PG.Rp.step live' resp_in).
+     Proof. reflexivity. Qed.
+     Lemma HPQ_S : forall (rq : Ctrl.PG.Rq.t) (snap0 : snap)
+         (live : Ctrl.PG.Rp.t) (n : nat),
+       PQ rq snap0 live (S n) =
+         let (st, live') := PQ rq snap0 live n in
+         let (st', resp_in) := pstep st live' in
+         (st', Ctrl.PG.Rp.step live' resp_in).
+     Proof. reflexivity. Qed.
+     Lemma HPQ_0 : forall (rq : Ctrl.PG.Rq.t) (snap0 : snap)
+         (live : Ctrl.PG.Rp.t),
+       PQ rq snap0 live 0 = (mk_state Request rq snap0, live).
+     Proof. reflexivity. Qed.
+     Lemma Htraj_0 : forall (st0 : state) (live : Ctrl.PG.Rp.t),
+       traj st0 live 0 = (st0, live).
+     Proof. reflexivity. Qed.
+   End GetJoint.
+   Module GetJointBridge := JointTrajBridge p_get Ctrl.PG.Rq Ctrl.PG.Rp
+       GetJoint.
+
    (** [step_get_eval] is the [CtlGet] branch of [Ctrl.cu_step] (the [step]
        evaluation in [CtlGet]). Restated over the local [step] so the bridge
        proof's [rewrite]s match; the proof delegates to the shared-core
@@ -135,14 +179,11 @@ Open Scope bool_scope.
      get_traj (Request, rq, stor0, rd0) live n
        = Ctrl.PG.PQ rq stor0 rd0 live n.
    Proof.
-     induction n as [| n' IH].
-     - reflexivity.
-     - cbn.
-       repeat (rewrite let_pair_eq).
-       rewrite IH.
-       repeat (rewrite let_pair_eq).
-       cbn.
-       reflexivity.
+     change (get_traj (Request, rq, stor0, rd0) live n) with
+       (GetJoint.traj (GetJoint.mk_state Request rq (stor0, rd0)) live n).
+     change (Ctrl.PG.PQ rq stor0 rd0 live n) with
+       (GetJoint.PQ rq (stor0, rd0) live n).
+     exact (GetJointBridge.traj_from_request rq (stor0, rd0) live n).
    Qed.
 
    (** [pg_aux gst] is the get protocol's requester auxiliary state (the 2nd
@@ -221,25 +262,14 @@ Open Scope bool_scope.
      get_traj (CheckReady, NotLoaded, stor0, rd0) live (S c)
        = Ctrl.PG.PQ NotLoaded stor0 rd0 (Ctrl.PG.Rp.step live None) c.
    Proof.
-     induction c as [| c' IH].
-     - (* c = 0: get_traj ... 1 = (Request, NotLoaded, stor0, rd0, Rp.step live None)
-          = PQ ... 0. The CheckReady->Request transition fires (ready = true). *)
-       cbn.
-       repeat (rewrite let_pair_eq).
-       rewrite Hidle.
-       cbn.
-       repeat (rewrite let_pair_eq).
-       cbn.
-       reflexivity.
-     - (* c = S c': expand both sides one level (keeping the recursive call
-          intact), then rewrite the recursive call with the IH. *)
-       rewrite (get_traj_S (CheckReady, NotLoaded, stor0, rd0) live (S c')).
-       rewrite (PQ_S NotLoaded stor0 rd0 (Ctrl.PG.Rp.step live None) c').
-       rewrite IH.
-       cbn.
-       repeat (rewrite let_pair_eq).
-       cbn.
-       reflexivity.
+     change (get_traj (CheckReady, NotLoaded, stor0, rd0) live (S c)) with
+       (GetJoint.traj (GetJoint.mk_state CheckReady NotLoaded (stor0, rd0))
+          live (S c)).
+     change (Ctrl.PG.PQ NotLoaded stor0 rd0 (Ctrl.PG.Rp.step live None) c) with
+       (GetJoint.PQ NotLoaded (stor0, rd0) (Ctrl.PG.Rp.step live None) c).
+     apply (GetJointBridge.traj_from_checkready NotLoaded (stor0, rd0) live
+              tt Hreq Hidle).
+     cbn. rewrite Hidle. cbn. reflexivity.
    Qed.
 
    (** [get_stay_when_notloaded]: while the get protocol's aux state stays

@@ -354,3 +354,105 @@ Module MakeChannelSig (clk : ClockCfg) (p : ProtocolParams)
     exists c. split; [unfold cycle_bound; lia|]. exact Hdone.
   Qed.
 End MakeChannelSig.
+
+(**************************************************************************)
+(** ** Joint-trajectory bridge scheme (issue #98, S5) *)
+
+(** [JointTraj] bundles, for one channel, the generalized trajectory
+    [traj] (the [Core] [get_traj] / [alloc_traj] / [free_traj] /
+    [save_traj] fixpoints, which start in **any** phase) together with
+    the joint-state constructor [mk_state] and the one-step / base
+    laws relating [traj] to the channel's [PQ] (which starts in
+    [Request] at cycle 0). Both trajectories have the same one-step
+    recurrence (one [pstep] plus one [Resp.step]), so those four
+    laws are all the correspondence needs. *)
+
+Module Type JointTraj (p : ProtocolParams)
+    (Req : RequesterSig p) (Resp : ChannelResponder p).
+  (** [state] is the joint state: phase + requester state + snapshot. *)
+  Parameter state : Type.
+  (** [snap] is the snapshot type carried in the joint state. *)
+  Parameter snap : Type.
+  (** [pstep st live] advances the joint state by one cycle, given the
+      live responder state [live]. *)
+  Parameter pstep : state -> Resp.t -> state * option p.R.
+  (** [PQ] is the channel trajectory from [Request] at cycle 0. *)
+  Parameter PQ : Req.t -> snap -> Resp.t -> nat -> state * Resp.t.
+  (** [traj] is the generalized trajectory from an arbitrary entry
+      joint state. *)
+  Parameter traj : state -> Resp.t -> nat -> state * Resp.t.
+  (** [mk_state ph rq snap] is the joint state of phase [ph] with
+      requester state [rq] and snapshot [snap]. *)
+  Parameter mk_state : ChannelPhase -> Req.t -> snap -> state.
+  (** The one-step unfolding of [traj]. *)
+  Parameter Htraj_S : forall (st0 : state) (live : Resp.t) (n : nat),
+    traj st0 live (S n) =
+      let (st, live') := traj st0 live n in
+      let (st', resp_in) := pstep st live' in
+      (st', Resp.step live' resp_in).
+  (** The one-step unfolding of [PQ], in the same let-form. *)
+  Parameter HPQ_S : forall (rq : Req.t) (snap0 : snap) (live : Resp.t)
+      (n : nat),
+    PQ rq snap0 live (S n) =
+      let (st, live') := PQ rq snap0 live n in
+      let (st', resp_in) := pstep st live' in
+      (st', Resp.step live' resp_in).
+  (** [PQ] starts in [Request]. *)
+  Parameter HPQ_0 : forall (rq : Req.t) (snap0 : snap) (live : Resp.t),
+    PQ rq snap0 live 0 = (mk_state Request rq snap0, live).
+  (** [traj] starts at its entry state. *)
+  Parameter Htraj_0 : forall (st0 : state) (live : Resp.t),
+    traj st0 live 0 = (st0, live).
+End JointTraj.
+
+(** [JointTrajBridge] is the **single** proof of the joint-state vs
+    [PQ] trajectory correspondence for every channel, from a
+    [JointTraj] bundle. The [CheckReady] -> [Request] entry step
+    ([Hstep]) is a hypothesis of [traj_from_checkready], not of the
+    functor, since it depends on the entry requester state. Instances
+    ([get_traj_from_checkready], [alloc_traj_from_checkready],
+    [free_traj_from_checkready{,2}], [get_traj_from_request]) supply
+    the bundle from their [Ctrl.P*] windows and discharge it by
+    [reflexivity] (the [S] / base laws) and [Hstep] by
+    [cbn; rewrite Hreq, Hidle], keeping their statements verbatim.
+
+    The bundle takes the concrete [state] / [snap] / [pstep] / [PQ]
+    windows rather than a [ChannelBody] itself: through the [Core]
+    parameter projection, [Body.state] / [Body.Snap] do not unfold
+    (even for [fst] / [destruct]), which is why the [Infra*] lemmas
+    have always used [Ctrl.P*.PQ] / [Ctrl.P*.pstep] directly. The
+    bundle re-bundles exactly those windows; [ChannelBody] still
+    folds [PQ_step] / [pprogress] / [correct] for the [Sig] layer. *)
+
+Module JointTrajBridge
+  (p : ProtocolParams)
+  (Req : RequesterSig p) (Resp : ChannelResponder p)
+  (T : JointTraj p Req Resp).
+
+  Lemma traj_from_request (rq : Req.t) (snap : T.snap) (live : Resp.t)
+      (n : nat) :
+    T.traj (T.mk_state Request rq snap) live n = T.PQ rq snap live n.
+  Proof.
+    induction n as [| n IH].
+    - rewrite (T.Htraj_0 _ _). rewrite (T.HPQ_0 _ _ _). reflexivity.
+    - rewrite (T.Htraj_S _ _ n). rewrite (T.HPQ_S _ _ _ n). rewrite IH.
+      cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+  Qed.
+
+  Lemma traj_from_checkready (rq : Req.t) (snap : T.snap) (live : Resp.t)
+      (r : p.R)
+      (Hreq : Req.req rq = Some r) (Hidle : Resp.in_flight live = false)
+      (Hstep : T.pstep (T.mk_state CheckReady rq snap) live
+                = (T.mk_state Request (Req.step rq) snap, None))
+      (c : nat) :
+    T.traj (T.mk_state CheckReady rq snap) live (S c)
+      = T.PQ (Req.step rq) snap (Resp.step live None) c.
+  Proof.
+    induction c as [| c IH].
+    - rewrite (T.Htraj_S _ _ 0). rewrite (T.Htraj_0 _ _).
+      rewrite (T.HPQ_0 _ _ _). cbn [fst snd]. rewrite Hstep. reflexivity.
+    - rewrite (T.Htraj_S _ _ (S c)). rewrite (T.HPQ_S _ _ _ c). rewrite IH.
+      cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+  Qed.
+
+End JointTrajBridge.
