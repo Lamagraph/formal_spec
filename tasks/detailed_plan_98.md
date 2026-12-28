@@ -166,7 +166,13 @@ pinned diff clean.
 - Unify the `*_mono` lemmas (trajectory monotonicity) into instances of
   one scheme over the trajectory function.
 
-### S7: Shared trace-step lemma (#84)
+### S7: Shared trace-step lemma (#84) [done]
+
+**Result (2026-12-28, `4b4b737`):** `iter_step`, `iter_add2`, `iter_add3`
+added to `Util.v`; 106 `iter_S`+`iter_comm` sites across 19 files migrated
+plus `iter_add` chains. Net −93 lines in `src/Arch`; `dune build` green;
+pinned-law assumption lists identical to the S1 snapshot. `Util.iter`
+itself untouched.
 
 **Code:** `src/Arch/Util.v` plus consumers.
 **Tests:** `dune build` green.
