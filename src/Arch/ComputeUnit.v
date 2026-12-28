@@ -120,7 +120,6 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
      * [reducer] / [reducer_cfg] — the reducer (the *what*: the abstract
        splice).
      * [processor] — the reduction-result processor, over the same [Mem].
-     * [hw_mem] / [hw_mem_cfg] — an (currently unused) clocked memory.
      * [agent_size] — the **agent-size oracle** (issue #70): the pure tag→size
        mapping the composition threads through to the controller, where
        [Ctrl.free_target] derives the freed block's size as
@@ -158,7 +157,6 @@ Module Type ComputeUnitSig
     (reducer_cfg : ReducerParams ctx) (reducer : ReducerSig clk ctx reducer_cfg)
     (processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
                  ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem storage)
-    (hw_mem_cfg : MemCfg) (hw_mem : MemSig clk hw_mem_cfg)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig).
 

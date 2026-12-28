@@ -88,10 +88,9 @@ Module MakeComputeUnitImpl
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
-    (hw_mem_cfg : MemCfg) (hw_mem : MemSig clk hw_mem_cfg)
   : ComputeUnitSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem
       Stor mem_cfg Mem Loader reducer_cfg Reducer Processor
-      hw_mem_cfg hw_mem Rhs agent_size.
+      Rhs agent_size.
 
   Module Impl := MakeComputeUnit clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align.
