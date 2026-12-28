@@ -271,3 +271,16 @@ No new modules are needed for #70; #65 adds one packaging module
    strengthen `ComputeUnitSig.unit_progress` with the premises; or derive
    `Hppair` from a strengthened `rep_inv` + a new loader correctness law.
    See `tasks/detailed_plan_65.md`, 65-S5.
+
+## Hub #98 — whole-`Arch` proof dedup (complete; #98 stays open)
+
+**Status (2026-12-28): dedup work complete and merged to `dev`** from
+`feature/98-arch-dedup` (S1–S13, `tasks/detailed_plan_98.md`):
+`CoreDefs` single-sourcing, stay/progress/bridge/first-witness/channel
+schemes, hotspot cleanups, and a measured golf pass; final quality gate
+(`dune build` + `rocqchk` + `dune build @doc`) green, pinned-law
+axiom audit unchanged except the accepted S6 `done_sticky` strengthening.
+**#98 itself remains open** as the tracker for the remaining adopted
+sub-issues: #89 (partial — `pprogress` and snapshot responders done;
+`progress`-transfer / `pcorrect` schemes outstanding), #90 (LTL `Wait`,
+code pre-existing on `dev`), and #83 (LTL/CTL unification).
