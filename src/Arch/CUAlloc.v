@@ -1293,15 +1293,12 @@ Module MakeAlloc
     Inf.Ctrl.PF.Rp.cycle_bound (snd (Inf.alloc_traj ast0 A0 n)) (Some (0, 0))
       <= Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0)).
   Proof.
-    induction n as [| n IH].
-    - cbn. apply Nat.le_refl.
-    - rewrite (Inf.alloc_traj_S ast0 A0 n). cbn.
-      destruct (Inf.alloc_traj ast0 A0 n) as [ast alloc] eqn:Htraj. cbn.
-      destruct (Inf.Ctrl.PA.pstep ast alloc) as [ast' resp_in] eqn:Hp. cbn.
-      apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound alloc (Some (0, 0))).
-      + unfold Inf.Ctrl.PF.Rp.cycle_bound, Inf.Ctrl.PA.Rp.step.
-        exact (Alloc.cycle_bound_step_mono alloc resp_in None None (Some (0, 0))).
-      + cbn in IH. exact IH.
+    apply (traj_snd_mono Inf.alloc_traj Inf.Ctrl.PA.pstep Inf.Ctrl.PA.Rp.step
+              (fun l : Alloc.t => Inf.Ctrl.PF.Rp.cycle_bound l (Some (0, 0))) ast0 A0).
+    - reflexivity.
+    - intros n'. apply Inf.alloc_traj_S.
+    - intros l resp. unfold Inf.Ctrl.PF.Rp.cycle_bound, Inf.Ctrl.PA.Rp.step.
+      exact (Alloc.cycle_bound_step_mono l resp None None (Some (0, 0))).
   Qed.
 
   Lemma alloc_traj_1_not_done (i a : nat) (bases_rev : list nat) (snap A0 : Alloc.t) :

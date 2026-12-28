@@ -380,43 +380,23 @@ Open Scope bool_scope.
       pa_is_waiting2 (fst (Ctrl.PA.pstep ast live)) = true.
     Proof.
       intro Hwait.
-      cbn in Hwait.
-      destruct (Nat.leb_spec 1 (Ctrl.PA.Rq.progress (pa_aux ast))) as [Hle | Hlt].
-      - (* Hle : 1 <= progress (pa_aux ast). Monotonicity gives the conclusion. *)
-        apply Nat.leb_le.
-        apply Nat.le_trans with (Ctrl.PA.Rq.progress (pa_aux ast)).
-        + exact Hle.
-        + exact (pa_progress_mono ast live).
-      - (* Hlt : progress (pa_aux ast) < 1, contradicting Hwait. *)
-        exfalso.
-        destruct (Ctrl.PA.Rq.progress (pa_aux ast)) as [ | n'].
-        + cbn in Hwait. discriminate Hwait.
-        + lia.
+      unfold pa_is_waiting2 in *.
+      apply (leb_mono 1 _ _ (pa_progress_mono ast live)).
+      exact Hwait.
     Qed.
 
     (** [pa_is_ready_mono]: the aux state, once [Ready] (progress >= 2), stays
-        [Ready] through one protocol step. Clone of [pf_is_freed_mono]. *)
+        [Ready] through one protocol step (threshold corollary of
+        [pa_progress_mono], via [Util.leb_mono]; same shape as
+        [pa_is_waiting2_mono]). *)
     Lemma pa_is_ready_mono (ast : Ctrl.PA.state) (live : Alloc.t) :
       pa_is_ready ast = true ->
       pa_is_ready (fst (Ctrl.PA.pstep ast live)) = true.
     Proof.
       intro Hready.
-      cbn in Hready.
-      destruct (Nat.leb_spec 2 (Ctrl.PA.Rq.progress (pa_aux ast))) as [Hle | Hlt].
-      - (* Hle : 2 <= progress (pa_aux ast). Monotonicity gives the conclusion. *)
-        apply Nat.leb_le.
-        apply Nat.le_trans with (Ctrl.PA.Rq.progress (pa_aux ast)).
-        + exact Hle.
-        + exact (pa_progress_mono ast live).
-      - (* Hlt : progress (pa_aux ast) < 2, contradicting Hready. *)
-        exfalso.
-        destruct (Ctrl.PA.Rq.progress (pa_aux ast)) as [ | n'].
-        + (* n = 0: Hready : false = true. *)
-          discriminate Hready.
-        + (* n = S n': Hlt : S n' < 2 forces n' = 0; Hready says n' = S _. *)
-          destruct n' as [ | n''].
-          * cbn in Hready. discriminate Hready.
-          * lia.
+      unfold pa_is_ready in *.
+      apply (leb_mono 2 _ _ (pa_progress_mono ast live)).
+      exact Hready.
     Qed.
 
     (** [pa_is_allocdone_mono]: the aux state, once [AllocDone], stays [AllocDone]
@@ -701,15 +681,12 @@ Open Scope bool_scope.
      Ctrl.PA.Rp.cycle_bound (snd (alloc_traj ast0 A0 n)) (Some a)
        <= Ctrl.PA.Rp.cycle_bound A0 (Some a).
    Proof.
-     induction n as [| n IH].
-     - cbn. apply Nat.le_refl.
-     - rewrite (alloc_traj_S ast0 A0 n). cbn.
-       destruct (alloc_traj ast0 A0 n) as [ast alloc] eqn:Htraj. cbn.
-       destruct (Ctrl.PA.pstep ast alloc) as [ast' resp_in] eqn:Hp. cbn.
-       apply Nat.le_trans with (Ctrl.PA.Rp.cycle_bound alloc (Some a)).
-       + unfold Ctrl.PA.Rp.cycle_bound, Ctrl.PA.Rp.step.
-         exact (Alloc.cycle_bound_step_mono alloc resp_in None (Some a) None).
-       + cbn in IH. exact IH.
+     apply (traj_snd_mono alloc_traj Ctrl.PA.pstep Ctrl.PA.Rp.step
+               (fun l : Alloc.t => Ctrl.PA.Rp.cycle_bound l (Some a)) ast0 A0).
+     - reflexivity.
+     - intros n'. apply alloc_traj_S.
+     - intros l resp. unfold Ctrl.PA.Rp.cycle_bound, Ctrl.PA.Rp.step.
+       exact (Alloc.cycle_bound_step_mono l resp None (Some a) None).
    Qed.
 
    (** [in_flight_free_idle_alloc_traj]: the free-port in-flight window stays

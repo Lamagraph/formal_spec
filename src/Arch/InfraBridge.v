@@ -1318,18 +1318,19 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
     1 <=? Ctrl.PF.Rq.progress
            (snd (fst (fst (Core.free_traj frst0 alloc0 (S n))))) = true.
   Proof.
-    intros H.
-    cbn [Core.free_traj].
-    destruct (Core.free_traj frst0 alloc0 n) as [[ [ph rq] snap] live] eqn:E.
-    cbn [Ctrl.PF.Rq.progress] in H.
-    destruct ph as [| | |]; destruct rq as [t | t |].
-    all: try (cbn in H; discriminate H).
-    all: try (destruct t as [b sz]).
-    all: cbn [Ctrl.PF.pstep Ctrl.PF.Rq.step Ctrl.PF.Rq.req
-              Ctrl.PF.Rq.progress Ctrl.PF.Rq.consume].
-    all: try reflexivity.
-    - destruct (Ctrl.PF.Rp.out live (Some (b, sz))); reflexivity.
-    - destruct (Ctrl.PF.Rp.out live None); reflexivity.
+    apply (traj_fst_mono Core.free_traj Ctrl.PF.pstep Ctrl.PF.Rp.step
+              (fun frst : Ctrl.PF.state => (1 <=? Ctrl.PF.Rq.progress (snd (fst frst))) = true)
+              frst0 alloc0 n).
+    - intros n'. reflexivity.
+    - intros q l Hpend.
+      destruct q as [[ph rq] snap]. cbn in Hpend |- *.
+      destruct ph as [| | |]; destruct rq as [t | t |].
+      all: try (cbn in Hpend; discriminate Hpend).
+      all: try (destruct t as [b sz]).
+      all: cbn [Ctrl.PF.pstep Ctrl.PF.Rq.step Ctrl.PF.Rq.req Ctrl.PF.Rq.progress Ctrl.PF.Rq.consume].
+      all: try reflexivity.
+      + destruct (Ctrl.PF.Rp.out l (Some (b, sz))); reflexivity.
+      + destruct (Ctrl.PF.Rp.out l None); reflexivity.
   Qed.
 
   Lemma free_traj_freed_mono (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
@@ -1337,17 +1338,18 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
     snd (fst (fst (Core.free_traj frst0 alloc0 n))) = Freed ->
     snd (fst (fst (Core.free_traj frst0 alloc0 (S n)))) = Freed.
   Proof.
-    intros H.
-    cbn [Core.free_traj].
-    destruct (Core.free_traj frst0 alloc0 n) as [[ [ph rq] snap] live] eqn:E.
-    cbn in H.
-    destruct ph as [| | |]; destruct rq as [t | t |].
-    all: try discriminate H.
-    all: try (destruct t as [b sz]).
-    all: cbn [Ctrl.PF.pstep Ctrl.PF.Rq.step Ctrl.PF.Rq.req
-              Ctrl.PF.Rq.progress Ctrl.PF.Rq.consume].
-    all: try reflexivity.
-    all: destruct (Ctrl.PF.Rp.out live None); reflexivity.
+    apply (traj_fst_mono Core.free_traj Ctrl.PF.pstep Ctrl.PF.Rp.step
+              (fun frst : Ctrl.PF.state => snd (fst frst) = Freed)
+              frst0 alloc0 n).
+    - intros n'. reflexivity.
+    - intros q l Hfreed.
+      destruct q as [[ph rq] snap]. cbn in Hfreed |- *.
+      destruct ph as [| | |]; destruct rq as [t | t |].
+      all: try discriminate Hfreed.
+      all: try (destruct t as [b sz]).
+      all: cbn [Ctrl.PF.pstep Ctrl.PF.Rq.step Ctrl.PF.Rq.req Ctrl.PF.Rq.progress Ctrl.PF.Rq.consume].
+      all: try reflexivity.
+      all: destruct (Ctrl.PF.Rp.out l None); reflexivity.
   Qed.
 
   Lemma filter_lookup_none (P : (nat * ctx.A) -> bool) (l : list (nat * ctx.A)) (a : nat) :
@@ -5713,19 +5715,20 @@ Qed.
     pf_is_pending2 (fst (Core.free_traj frst0 alloc0 m)) = true ->
     pf_is_pending2 (fst (Core.free_traj frst0 alloc0 (S m))) = true.
   Proof.
-    intros Hpend.
-    destruct (Core.free_traj frst0 alloc0 m) as [[ [ph rq] snap] live] eqn:Etraj.
-    unfold pf_is_pending2, pf_aux in Hpend. cbn in Hpend.
-    destruct rq as [[b sz] | [b sz] | ]; cbn in Hpend; try discriminate Hpend.
-    all: destruct ph as [| | |].
-    all: cbn [Core.free_traj]. all: rewrite Etraj. all: repeat (rewrite let_pair_eq).
-    all: unfold pf_is_pending2, pf_aux.
-    all: cbn [Ctrl.PF.pstep Ctrl.PF.Rq.step Ctrl.PF.Rq.req Ctrl.PF.Rq.consume
-              fst snd Ctrl.PF.Rq.progress].
-    all: destruct (Ctrl.PF.Rp.in_flight live).
-    all: try (destruct (Ctrl.PF.Rp.out live (Some (b, sz))) as [u |]).
-    all: destruct (Ctrl.PF.Rp.out live None) as [u2 |].
-    all: cbn. all: reflexivity.
+    apply (traj_fst_mono Core.free_traj Ctrl.PF.pstep Ctrl.PF.Rp.step
+              (fun frst : Ctrl.PF.state => pf_is_pending2 frst = true)
+              frst0 alloc0 m).
+    - intros n'. reflexivity.
+    - intros q l Hpend.
+      destruct q as [[ph rq] snap].
+      unfold pf_is_pending2, pf_aux in Hpend. cbn in Hpend.
+      destruct rq as [[b sz] | [b sz] | ]; cbn in Hpend; try discriminate Hpend.
+      all: destruct ph as [| | |].
+      all: cbn [Ctrl.PF.pstep Ctrl.PF.Rq.step Ctrl.PF.Rq.req Ctrl.PF.Rq.consume fst snd Ctrl.PF.Rq.progress].
+      all: destruct (Ctrl.PF.Rp.in_flight l).
+      all: try (destruct (Ctrl.PF.Rp.out l (Some (b, sz))) as [u |]).
+      all: destruct (Ctrl.PF.Rp.out l None) as [u2 |].
+      all: unfold pf_is_pending2, pf_aux. all: cbn. all: reflexivity.
   Qed.
 
   (** [pf_is_freed_aux]: [pf_is_freed] on a trajectory state means the aux

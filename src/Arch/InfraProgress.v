@@ -28,8 +28,8 @@
  * [pf_aux], [pf_is_pending2], [pf_is_freed], … — in [InfraFree], reached
  * through the [IB.IF] instance), the C9 alloc-protocol auxiliary-step lemmas
  * ([pa_aux_w0_step_to_w1], [pa_aux_checkready_allocating2_step_to_done] — in
- * [InfraStayProg]), and the C2 [first_true] helper (in [InfraGet], reached
- * through the [ISP.IG] instance). Those are re-established here by
+ * [InfraStayProg]). (The former C2 [first_true] helper is now
+ * [Util.bounded_first_witness].) Those are re-established here by
  * instantiating [MakeInfraStayProg] / [MakeInfraBridge] as the [ISP] / [IB]
  * modules, and the references are qualified accordingly (a mechanical
  * reference qualification — the proof content is unchanged).
@@ -148,7 +148,7 @@ Module MakeInfraProgress
        ([MakeInfraStayProg]) instantiated over the *same* parameters,
        re-establishing the C9 alloc-protocol auxiliary-step lemmas
        ([pa_aux_w0_step_to_w1], [pa_aux_checkready_allocating2_step_to_done])
-       and the C2 [first_true] helper (through [ISP.IG]). The C10 alloc
+       The C10 alloc
        cluster is stated over [ISP.IB.IA.*] (see the module header). *)
    Module ISP := MakeInfraStayProg clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
@@ -1183,15 +1183,6 @@ Module MakeInfraProgress
        rewrite Haux.
        cbn.
        reflexivity. }
-     (* Monotonicity: the aux, once pending2, stays pending2 along free_traj. *)
-     assert (Hmono : forall k, P k = true -> P (S k) = true).
-     { intros k Hpk.
-       unfold P.
-       rewrite (IB.IF.free_traj_S frst0 (IB.IF.Ctrl.cu_alloc s) k).
-       repeat (rewrite let_pair_eq).
-       cbn.
-       apply IB.IF.pf_is_pending2_mono.
-       exact Hpk. }
      (* c > 0 (PQ 0 is Request, not Done) + expand PQ … c via PQ_S. *)
      destruct c as [| c'].
      * (* c = 0: PQ … 0 is in the Request phase, not Done. Contradiction. *)
@@ -1321,8 +1312,8 @@ Module MakeInfraProgress
            change (frst0) with (CheckReady, FreePending (IB.IF.Ctrl.free_target s), IB.IF.Ctrl.cu_alloc s).
            rewrite Htraj.
            exact Haux_loaded. }
-         (* Tail: first_true, free1_stay_when_pending, step_free1_eval, bound. *)
-         pose proof (ISP.IG.first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst_t.
+         (* Tail: bounded_first_witness, free1_stay_when_pending, step_free1_eval, bound. *)
+         pose proof (bounded_first_witness P ((S c') + 2) Hloaded) as Hfirst_t.
          destruct Hfirst_t as [m [Hm [Hpm Hj]]].
          assert (Hmneq0 : m <> 0).
          { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
@@ -1581,7 +1572,7 @@ Module MakeInfraProgress
            change (frst0) with (CheckReady, FreePending (IB.IF.Ctrl.free_target s), IB.IF.Ctrl.cu_alloc s).
            rewrite Htraj.
            exact Haux_loaded. }
-         pose proof (ISP.IG.first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst_t.
+         pose proof (bounded_first_witness P ((S c') + 2) Hloaded) as Hfirst_t.
          destruct Hfirst_t as [m [Hm [Hpm Hj]]].
          assert (Hmneq0 : m <> 0).
          { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
@@ -1817,15 +1808,6 @@ Module MakeInfraProgress
        rewrite Haux0.
        cbn.
        reflexivity. }
-     (* Monotonicity: the aux, once pending2, stays pending2 along free_traj. *)
-     assert (Hmono : forall k, P k = true -> P (S k) = true).
-     { intros k Hpk.
-       unfold P.
-       rewrite (IB.IF.free_traj_S frst0 (IB.IF.Ctrl.cu_alloc s) k).
-       repeat (rewrite let_pair_eq).
-       cbn.
-       apply IB.IF.pf_is_freed_mono.
-       exact Hpk. }
      (* c > 0 (PQ 0 is Request, not Done) + expand PQ … c via PQ_S. *)
      destruct c as [| c'].
      * (* c = 0: PQ … 0 is in the Request phase, not Done. Contradiction. *)
@@ -1963,8 +1945,8 @@ Module MakeInfraProgress
            change (IB.IF.Ctrl.PF.Rp.step (IB.IF.Ctrl.cu_alloc s) None) with live0 in Htraj.
            rewrite <- Htraj in Haux_loaded.
            exact Haux_loaded. }
-         (* Tail: first_true, free2_stay_when_pending, step_free2_eval, bound. *)
-         pose proof (ISP.IG.first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst_t.
+         (* Tail: bounded_first_witness, free2_stay_when_pending, step_free2_eval, bound. *)
+         pose proof (bounded_first_witness P ((S c') + 2) Hloaded) as Hfirst_t.
          destruct Hfirst_t as [m [Hm [Hpm Hj]]].
          assert (Hmneq0 : m <> 0).
          { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
@@ -2131,7 +2113,7 @@ Module MakeInfraProgress
            change (IB.IF.Ctrl.PF.Rp.step (IB.IF.Ctrl.cu_alloc s) None) with live0 in Htraj.
            rewrite <- Htraj in Haux_loaded.
            exact Haux_loaded. }
-         pose proof (ISP.IG.first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst_t.
+         pose proof (bounded_first_witness P ((S c') + 2) Hloaded) as Hfirst_t.
          destruct Hfirst_t as [m [Hm [Hpm Hj]]].
          assert (Hmneq0 : m <> 0).
          { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }

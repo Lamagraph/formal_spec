@@ -27,14 +27,14 @@
  * [InfraBridge]), the C4 alloc-protocol trajectory and its laws
  * ([alloc_traj], [alloc_traj_S], [pa_aux], [pa_is_waiting2],
  * [pa_is_allocdone] — in [InfraAlloc], reached through the [IB] instance),
- * the C1 controller-step lemma ([step_ctl] — in [InfraCore]), and the C2
- * [first_true] helper (in [InfraGet]). Those are re-established here by
- * instantiating [MakeInfraBridge] / [MakeInfraGet] as the [IB] / [IG]
- * modules, and the references are qualified accordingly (a mechanical
- * reference qualification — the proof content is unchanged).
+ * and the C1 controller-step lemma ([step_ctl] — in [InfraCore]). Those
+ * are re-established here by instantiating [MakeInfraBridge] as the [IB]
+ * module, and the references are qualified accordingly (a mechanical
+ * reference qualification — the proof content is unchanged). The former
+ * C2 [first_true] helper is now [Util.bounded_first_witness].
  *
- * **Non-convertible module projections.** Because [IB] / [IG] are *separate*
- * [Core.MakeCore] instantiations, their [*.t] / [*.step] / [*.Ctrl.*]
+ * **Non-convertible module projections.** Because [IB] is a *separate*
+ * [Core.MakeCore] instantiation, its [*.t] / [*.step] / [*.Ctrl.*]
  * projections are **not convertible** to this module's local [t] / [step] /
  * [Ctrl.*] (two module-functor applications of [Core.MakeCore] yield
  * non-convertible module projections). So a C9 lemma that references a
@@ -151,16 +151,6 @@ Module MakeInfraStayProg
      ap_mem_cfg ApMem Stor
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
      Rhs agent_size agent_tag align Core.
-
-   (** [IG] is the GET/PG sub-functor ([MakeInfraGet]) instantiated over the
-       *same* parameters, re-establishing the C2 [first_true] helper used by
-       the small-progress lemmas. [first_true] is polymorphic (no [t]), so
-       any instance serves; [IG] is the C2 home. *)
-   Module IG := MakeInfraGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-     ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-     Rhs agent_size agent_tag align Core.
-
 
    (** [step_ctl]: one [step] advances the controller phase to
        [Ctrl.ctl_next_phase] (the per-cycle transition drives the controller
@@ -329,37 +319,6 @@ Module MakeInfraStayProg
      intros j Hj. exact (Hstay j Hj).
    Qed.
 
-   (** [first_true_or_all_false]: decidable search for the first [true]
-        step of a boolean predicate (no monotonicity needed). Used by the
-        two-stage [prepare_progress] for the [Rhs] window, whose output is
-        not known to be sticky. *)
-   Lemma first_true_or_all_false (P : nat -> bool) (bound : nat) :
-     (forall j, j <= bound -> P j = false)
-     \/ exists m, m <= bound /\ P m = true /\ (forall j, j < m -> P j = false).
-   Proof.
-     induction bound as [| b IH].
-     - destruct (P 0) eqn:H0.
-       + right. exists 0. split; [lia|]. split; [exact H0|]. intros j Hj. lia.
-       + left. intros j Hj. assert (j = 0) by lia. subst j. exact H0.
-     - destruct IH as [Hall | [m [Hm [Hpm Hmin]]]].
-       + destruct (P (S b)) eqn:Hsb.
-         * right. exists (S b). split; [lia|]. split; [exact Hsb|].
-           intros j Hj. assert (j <= b) by lia. apply Hall. assumption.
-         * left. intros j Hj. destruct (Nat.eq_dec j (S b)) as [->|Hne].
-           -- exact Hsb.
-           -- assert (j <= b) by lia. apply Hall. assumption.
-       + right. exists m. split; [lia|]. split; [exact Hpm|exact Hmin].
-   Qed.
-
-   Lemma first_true_dec (P : nat -> bool) (bound : nat) :
-     P 0 = false -> P bound = true ->
-     exists m, m <= bound /\ P m = true /\ (forall j, j < m -> P j = false).
-   Proof.
-     intros H0 HB.
-     destruct (first_true_or_all_false P bound) as [Hall | Hex].
-     - exfalso. specialize (Hall bound (le_n bound)). rewrite HB in Hall. discriminate Hall.
-     - exact Hex.
-   Qed.
 
    (** [rhs_cycle_bound_none_iter_le]: iterating [Rhs.step] with input
         [None] does not increase the input-free bound (by
@@ -592,16 +551,7 @@ Module MakeInfraStayProg
         - intro Hneq. unfold P.
           destruct (Loader.out (iter Loader.step j (IB.Ctrl.cu_load s))) eqn:Hout_j;
           [ cbn; reflexivity | exfalso; apply Hneq; reflexivity ]. }
-      assert (Hmono : forall k, P k = true -> P (S k) = true).
-      { intros k Hpk.
-        pose proof (proj1 (P_true k) Hpk) as Hsome.
-        pose proof (Loader.out_sticky (iter Loader.step k (IB.Ctrl.cu_load s)) Hsome) as Hst.
-        assert (Hiter : Loader.out (iter Loader.step (S k) (IB.Ctrl.cu_load s))
-                     = Loader.out (Loader.step (iter Loader.step k (IB.Ctrl.cu_load s)))).
-        { rewrite (iter_step _ Loader.step k (IB.Ctrl.cu_load s)). reflexivity. }
-        rewrite <- Hiter in Hst.
-        exact (proj2 (P_true (S k)) Hst). }
-      pose proof (IG.first_true P n0 Hmono H0 Hpn0) as Hfirst.
+      pose proof (bounded_first_witness P n0 Hpn0) as Hfirst.
       destruct Hfirst as [m [Hm [Hpm Hj]]].
       assert (Hmneq0 : m <> 0).
       { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
@@ -673,7 +623,7 @@ Module MakeInfraStayProg
       { unfold Q. cbn. rewrite Hrhs_m_none. cbn. reflexivity. }
       assert (HQnr : Q nr = true).
       { unfold Q. rewrite Hbnd, Hmap. cbn. reflexivity. }
-      destruct (first_true_dec Q nr HQ0 HQnr) as [j0 [Hj0le [HQj0 Hfirst2]]].
+      destruct (bounded_first_witness Q nr HQnr) as [j0 [Hj0le [HQj0 Hfirst2]]].
       assert (Hj0pos : 0 < j0).
       { destruct j0 as [| j']; [rewrite HQ0 in HQj0; discriminate HQj0 | lia]. }
       assert (Hstage2_none : forall j, j <= j0 - 1 ->
@@ -816,7 +766,7 @@ Module MakeInfraStayProg
        within [Reducer.cycle_bound (cu_red s)] global cycles. The reducer's
        [progress] law bounds the [Reducer.step] trajectory at which [done]
        becomes true; [done_sticky] makes that predicate monotone, so
-       [first_true] finds the first such step [m]; the stay lemma keeps the
+       [bounded_first_witness] gives the first such step [m]; the stay lemma keeps the
        controller in [CtlReduce] for all steps < m; at step m the
        [CtlReduce -> CtlApply] transition fires. Mirrors
        [prepare_progress]. *)
@@ -844,18 +794,7 @@ Module MakeInfraStayProg
      { unfold P. cbn. exact Hdone0. }
      assert (Hpn0 : P n0 = true).
      { unfold P. exact Hn0. }
-     (* P is monotone (done_sticky). *)
-     assert (Hmono : forall k, P k = true -> P (S k) = true).
-     { intros k Hpk.
-       pose proof (Reducer.done_sticky (iter Reducer.step k (IB.Ctrl.cu_red s)) Hpk) as Hst.
-       unfold P.
-       (* Bridge Hst's form to P (S k)'s form (iter_S + iter_comm). *)
-       assert (Hiter : Reducer.done (iter Reducer.step (S k) (IB.Ctrl.cu_red s))
-                    = Reducer.done (Reducer.step (iter Reducer.step k (IB.Ctrl.cu_red s)))).
-       { rewrite (iter_step _ Reducer.step k (IB.Ctrl.cu_red s)). reflexivity. }
-       rewrite Hiter.
-       exact Hst. }
-     pose proof (IG.first_true P n0 Hmono H0 Hpn0) as Hfirst.
+     pose proof (bounded_first_witness P n0 Hpn0) as Hfirst.
      destruct Hfirst as [m [Hm [Hpm Hj]]].
      (* m > 0: P m = true and P 0 = false. *)
      assert (Hmneq0 : m <> 0).
@@ -1016,7 +955,7 @@ Module MakeInfraStayProg
         at step n). This is the reusable core of the CtlApply -> CtlFree1
         transition: the reducer's [progress] law bounds the [Processor.step]
         trajectory at which [done] becomes true; [done_sticky] makes that
-        predicate monotone, so [first_true] finds the first such step [m];
+        predicate monotone, so [bounded_first_witness] gives the first such step [m];
         the stay lemma keeps the controller in [CtlApply] for all steps < m;
         at step m the [CtlApply -> CtlFree1] transition fires. *)
     Lemma apply_to_free1 (s : IB.t) :
@@ -1040,19 +979,7 @@ Module MakeInfraStayProg
       { unfold P. cbn. exact Hpd. }
       assert (Hpn0 : P n0 = true).
       { unfold P. exact Hn0. }
-      (* P is monotone (done_sticky). *)
-      assert (Hmono : forall k, P k = true -> P (S k) = true).
-      { intros k Hpk.
-        pose proof (Processor.done_sticky (iter Processor.step k (IB.Ctrl.cu_proc s)) Hpk) as Hst.
-        unfold P.
-        assert (Hiter : Processor.done (iter Processor.step (S k) (IB.Ctrl.cu_proc s))
-                     = Processor.done (Processor.step (iter Processor.step k (IB.Ctrl.cu_proc s)))).
-        {
-          rewrite (iter_step _ Processor.step k (IB.Ctrl.cu_proc s)).
-          reflexivity. }
-        rewrite Hiter.
-        exact Hst. }
-      pose proof (IG.first_true P n0 Hmono H0 Hpn0) as Hfirst.
+      pose proof (bounded_first_witness P n0 Hpn0) as Hfirst.
       destruct Hfirst as [m [Hm [Hpm Hj]]].
       (* m > 0: P m = true and P 0 = false. *)
       assert (Hmneq0 : m <> 0).

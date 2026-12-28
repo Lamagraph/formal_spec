@@ -83,17 +83,7 @@ Module MakeReduce
     { unfold P. cbn. exact Hdone0. }
     assert (Hpn0 : P n0 = true).
     { unfold P. exact Hn0. }
-    (* P is monotone (done_sticky). *)
-    assert (Hmono : forall k, P k = true -> P (S k) = true).
-    { intros k Hpk.
-      pose proof (Reducer.done_sticky (iter Reducer.step k (Inf.Ctrl.cu_red s)) Hpk) as Hst.
-      unfold P.
-      assert (Hiter : Reducer.done (iter Reducer.step (S k) (Inf.Ctrl.cu_red s))
-                   = Reducer.done (Reducer.step (iter Reducer.step k (Inf.Ctrl.cu_red s)))).
-      { rewrite (iter_step _ Reducer.step k (Inf.Ctrl.cu_red s)). reflexivity. }
-      rewrite Hiter.
-      exact Hst. }
-    pose proof (Inf.first_true P n0 Hmono H0 Hpn0) as Hfirst.
+    pose proof (bounded_first_witness P n0 Hpn0) as Hfirst.
     destruct Hfirst as [m [Hm [Hpm Hj]]].
     (* m > 0: P m = true and P 0 = false. *)
     assert (Hmneq0 : m <> 0).

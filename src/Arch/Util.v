@@ -624,6 +624,141 @@ Proof.
       apply (Hdrive_proto _ k Hctl_k Hproto_k Hlive_k).
 Qed.
 
+(**
+  Bounded first witness (issue #98, S6) — the ONE first-witness search for
+  the [Arch] layer. [first_true_or_all_false] scans [0 .. bound] with no
+  monotonicity assumption: either [P] is [false] everywhere up to [bound],
+  or there is a least [m <= bound] with [P m = true] and [P j = false] for
+  every [j < m]. [bounded_first_witness] is the corollary the progress
+  lemmas use: a single [P bound = true] (no monotonicity, no [P 0 = false]
+  needed) yields that least witness. This replaces the former
+  [InfraGet.first_true] (monotone + [P 0] hypothesis) and
+  [InfraStayProg.first_true_or_all_false] / [first_true_dec] (the latter
+  also took a redundant [P 0 = false] premise).
+
+  Instances (all former [first_true] / [first_true_dec] call sites, now
+  calling [bounded_first_witness] with only the bound-witness hypothesis):
+  [InfraGet.get_progress] (twice, [pg_is_loaded] on [get_traj]),
+  [InfraStayProg.prepare_progress] ([Loader.out] window, and the [Rhs]
+  window via the former [first_true_dec]), [reduce_progress] and
+  [apply_to_free1] ([done] on [iter] trajectories),
+  [InfraProgress.free1_progress] / [free2_progress] ([pf_is_pending2] /
+  [pf_is_freed] on [free_traj]), and [CUReduce.reduce_progress_stay].
+*)
+Lemma first_true_or_all_false (P : nat -> bool) (bound : nat) :
+  (forall j, j <= bound -> P j = false)
+  \/ exists m, m <= bound /\ P m = true /\ (forall j, j < m -> P j = false).
+Proof.
+  induction bound as [| b IH].
+  - destruct (P 0) eqn:H0.
+    + right. exists 0. split; [lia|]. split; [exact H0|]. intros j Hj. lia.
+    + left. intros j Hj. assert (j = 0) by lia. subst j. exact H0.
+  - destruct IH as [Hall | [m [Hm [Hpm Hmin]]]].
+    + destruct (P (S b)) eqn:Hsb.
+      * right. exists (S b). split; [lia|]. split; [exact Hsb|].
+        intros j Hj. assert (j <= b) by lia. apply Hall. assumption.
+      * left. intros j Hj. destruct (Nat.eq_dec j (S b)) as [->|Hne].
+        -- exact Hsb.
+        -- assert (j <= b) by lia. apply Hall. assumption.
+    + right. exists m. split; [lia|]. split; [exact Hpm|exact Hmin].
+Qed.
+
+Lemma bounded_first_witness (P : nat -> bool) (bound : nat) :
+  P bound = true ->
+  exists m, m <= bound /\ P m = true /\ (forall j, j < m -> P j = false).
+Proof.
+  intros HB.
+  destruct (first_true_or_all_false P bound) as [Hall | Hex].
+  - exfalso. specialize (Hall bound (le_n bound)). rewrite HB in Hall. discriminate Hall.
+  - exact Hex.
+Qed.
+
+(**
+  Trajectory monotonicity schemes (issue #98, S6) — the ONE pair-trajectory
+  lifting for the joint protocol trajectories ([get_traj] / [alloc_traj] /
+  [free_traj] / [save_traj], all of the form
+  [traj q0 live0 (S n) = let (q, l) := traj q0 live0 n in
+   let (q', resp) := pstep q l in (q', rstep l resp)]). The one-step fact
+  is a hypothesis; the scheme only does the trajectory unfolding.
+
+  - [traj_fst_mono]: a predicate on the protocol state preserved by one
+    [pstep] is preserved from step [n] to step [S n]. Instances:
+    [InfraBridge.free_traj_pending2_mono], [free_traj_freed_mono] and
+    [pf_is_pending2_mono_traj] (the three [free_traj] first-component
+    monotonicity lemmas, whose former proofs re-did the [traj] destruct).
+  - [traj_snd_mono]: a [nat] value of the live part that never increases
+    under [rstep] is bounded by its entry value at every step [n].
+    Instances: [InfraFree.free_traj_cb_decreasing],
+    [InfraAlloc.alloc_traj_cb_decreasing] and
+    [CUAlloc.pf_cycle_bound_alloc_traj_mono] (all [cycle_bound] values).
+  - [leb_mono]: the threshold corollary of numeric monotonicity, used by
+    the [InfraAlloc] threshold lemmas [pa_is_waiting2_mono] /
+    [pa_is_ready_mono] over [pa_progress_mono]. The match-based
+    one-step monos ([pg_is_loaded_mono], [pa_is_allocdone_mono],
+    [pf_is_pending2_mono] / [pf_is_freed_mono], which have no numeric
+    progress lemma) are not instances and keep their case analyses.
+*)
+Lemma traj_fst_mono {Q L R : Type}
+  (traj : Q -> L -> nat -> Q * L)
+  (pstep : Q -> L -> Q * R)
+  (rstep : L -> R -> L)
+  (Pred : Q -> Prop)
+  (q0 : Q) (live0 : L) (n : nat) :
+  (forall n', traj q0 live0 (S n') =
+     let (q, l) := traj q0 live0 n' in
+     let (q', resp) := pstep q l in
+     (q', rstep l resp)) ->
+  (forall q l, Pred q -> Pred (fst (pstep q l))) ->
+  Pred (fst (traj q0 live0 n)) ->
+  Pred (fst (traj q0 live0 (S n))).
+Proof.
+  intros HtrajS Hstep Hn.
+  rewrite (HtrajS n).
+  destruct (traj q0 live0 n) as [q l] eqn:E.
+  cbn.
+  assert (Hstep' : Pred (fst (pstep q l))).
+  { apply (Hstep q l). cbn in Hn. exact Hn. }
+  destruct (pstep q l) as [q' resp] eqn:Hp.
+  cbn in Hstep'.
+  cbn.
+  exact Hstep'.
+Qed.
+
+Lemma traj_snd_mono {Q L R : Type}
+  (traj : Q -> L -> nat -> Q * L)
+  (pstep : Q -> L -> Q * R)
+  (rstep : L -> R -> L)
+  (val : L -> nat)
+  (q0 : Q) (live0 : L) :
+  traj q0 live0 0 = (q0, live0) ->
+  (forall n', traj q0 live0 (S n') =
+     let (q, l) := traj q0 live0 n' in
+     let (q', resp) := pstep q l in
+     (q', rstep l resp)) ->
+  (forall l resp, val (rstep l resp) <= val l) ->
+  forall n, val (snd (traj q0 live0 n)) <= val live0.
+Proof.
+  intros H0 HtrajS Hstep n.
+  induction n as [| n IH].
+  - rewrite H0. cbn. apply Nat.le_refl.
+  - rewrite (HtrajS n).
+    destruct (traj q0 live0 n) as [q l] eqn:E.
+    cbn.
+    apply Nat.le_trans with (val l).
+    + destruct (pstep q l) as [q' resp] eqn:Hp.
+      cbn. apply Hstep.
+    + cbn in IH. exact IH.
+Qed.
+
+Lemma leb_mono (t a b : nat) : a <= b -> (t <=? a) = true -> (t <=? b) = true.
+Proof.
+  intros Hab H.
+  apply Nat.leb_le.
+  apply Nat.le_trans with a.
+  - apply Nat.leb_le. exact H.
+  - exact Hab.
+Qed.
+
 (* [list_elemb P l] is the boolean "some element of [l] satisfies [P]". The
    elements are (start_word, k, arity) triples — the elements of [in_alloc]. *)
 Fixpoint list_elemb (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) : bool :=

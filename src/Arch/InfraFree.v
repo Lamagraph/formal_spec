@@ -878,22 +878,13 @@ Open Scope bool_scope.
      Ctrl.PF.Rp.cycle_bound (snd (free_traj frst0 A0 n)) r
      <= Ctrl.PF.Rp.cycle_bound A0 r.
    Proof.
-     induction n as [| n' IH].
-     - cbn. lia.
-     - rewrite (free_traj_S frst0 A0 n').
-       repeat (rewrite let_pair_eq).
-       cbn.
-       apply Nat.le_trans with
-         (Ctrl.PF.Rp.cycle_bound (snd (free_traj frst0 A0 n')) r).
-       + unfold Ctrl.PF.Rp.cycle_bound.
-         cbn.
-         set (resp_in := snd (Ctrl.PF.pstep (fst (free_traj frst0 A0 n'))
-                                   (snd (free_traj frst0 A0 n')))).
-         change (Ctrl.PF.Rp.step (snd (free_traj frst0 A0 n')) resp_in)
-           with (Alloc.step (snd (free_traj frst0 A0 n')) None resp_in).
-         exact (Alloc.cycle_bound_step_mono
-           (snd (free_traj frst0 A0 n')) None resp_in None r).
-       + exact IH.
+     apply (traj_snd_mono free_traj Ctrl.PF.pstep Ctrl.PF.Rp.step
+               (fun l : Alloc.t => Ctrl.PF.Rp.cycle_bound l r) frst0 A0).
+     - reflexivity.
+     - intros n'. apply free_traj_S.
+     - intros l resp. unfold Ctrl.PF.Rp.cycle_bound.
+       change (Ctrl.PF.Rp.step l resp) with (Alloc.step l None resp).
+       exact (Alloc.cycle_bound_step_mono l None resp None r).
    Qed.
    Lemma PF_PQ_S (rq : Ctrl.PF.Rq.t) (alloc0 : Alloc.t) (live : Alloc.t)
        (c : nat) :

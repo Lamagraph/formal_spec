@@ -514,61 +514,6 @@ Open Scope bool_scope.
           apply Hdone.
     Qed.
 
-   (** [first_true]: for a monotone boolean predicate [P] (once true, stays
-       true) that is false at 0 and true at [bound], there is a **first** step
-       [m <= bound] where [P] becomes true (false at every earlier step). This
-       is the well-ordering of [nat] applied to the upward-closed set
-       {[k | P k = true]}. *)
-   Lemma first_true (P : nat -> bool) (bound : nat)
-      (Hmono : forall k, P k = true -> P (S k) = true)
-      (H0 : P 0 = false)
-      (HB : P bound = true) :
-    exists m, m <= bound /\ P m = true /\ (forall j, j < m -> P j = false).
-   Proof.
-     (* Upward closure: P j = true and j <= k implies P k = true. *)
-     assert (Hup : forall j k, j <= k -> P j = true -> P k = true).
-     { intros j k Hjk Hpj.
-       induction Hjk as [| k' Hjk' IH].
-       - assumption.
-       - apply Hmono.
-         exact IH. }
-     (* Move [HB] into the goal so the IH carries the [P b' = true] premise. *)
-     revert HB.
-     induction bound as [| b' IHb].
-     - (* bound = 0: P 0 = true and P 0 = false. Contradiction. *)
-       intro HB.
-       exfalso.
-       rewrite HB in H0.
-       discriminate H0.
-     - (* bound = S b'. *)
-       intro HB. (* HB : P (S b') = true *)
-       destruct (P b') eqn:Hpb.
-       + (* P b' = true: the first true step is <= b' (use the IH). *)
-         pose proof (IHb eq_refl) as Him.
-         destruct Him as [m [Hm [Hpm Hj]]].
-         exists m.
-         split. { lia. }
-         split. { assumption. }
-         { intros j Hjlt.
-           exact (Hj j Hjlt). }
-       + (* P b' = false: the first true step is S b'. *)
-         exists (S b').
-         split. { lia. }
-         split. { assumption. }
-         { intros j Hjlt.
-           assert (Hjb : j <= b'). { lia. }
-           assert (Hpjfalse : P j = false).
-           { destruct (P j) eqn:Hpf.
-             + (* P j = true: contradicts Hup + Hpb. *)
-               exfalso.
-               pose proof (Hup j b' Hjb Hpf) as Hpbtrue.
-               rewrite Hpb in Hpbtrue.
-               discriminate Hpbtrue.
-             + (* P j = false. *)
-               reflexivity. }
-           assumption. }
-   Qed.
-
    (** The loader requester has a pending request ([req = Some _]) exactly when
        its aux is [NotLoaded] ([req (Loaded _) = None]). Used by the phase/aux
        invariant below. *)
@@ -690,7 +635,7 @@ Open Scope bool_scope.
        ([idle_preserves_stored]), so the snapshot's reducible pair survives to
        the post-[CheckReady] live storage and the response is [GPair]
        ([get_response_gpair]). The aux is monotone ([pg_is_loaded_mono]), so
-       [first_true] gives the first step [m] where it is [Loaded]; while it
+       [bounded_first_witness] gives the first step [m] where it is [Loaded]; while it
        stays [NotLoaded] the controller stays in [CtlGet]
        ([get_stay_when_notloaded]), and at step [m] it advances to [CtlPrepare]. *)
     Lemma get_progress (s : t) :
@@ -740,15 +685,6 @@ Open Scope bool_scope.
         rewrite Haux.
         cbn.
         reflexivity. }
-      (* Monotonicity: the aux, once Loaded, stays Loaded along get_traj. *)
-      assert (Hmono : forall k, P k = true -> P (S k) = true).
-      { intros k Hpk.
-        unfold P.
-        rewrite (get_traj_S gst (Ctrl.cu_stor s) k).
-        repeat (rewrite let_pair_eq).
-        cbn.
-        apply pg_is_loaded_mono.
-        exact Hpk. }
       (* Subtask A: c > 0 (PQ 0 is Request, not Done) + expand PQ … c via PQ_S. *)
       destruct c as [| c'].
       * (* c = 0: PQ … 0 is in the Request phase, not Done. Contradiction. *)
@@ -902,8 +838,8 @@ Open Scope bool_scope.
               change (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) with live0 in Htraj.
               rewrite Htraj.
               exact Haux_loaded. }
-            (* Tail: first_true, get_stay_when_notloaded, step_get_eval, bound. *)
-            pose proof (first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst.
+            (* Tail: bounded_first_witness, get_stay_when_notloaded, step_get_eval, bound. *)
+            pose proof (bounded_first_witness P ((S c') + 2) Hloaded) as Hfirst.
             destruct Hfirst as [m [Hm [Hpm Hj]]].
             (* m > 0: P m = true and P 0 = false. Needed to relate j <= m - 1
                and j < m (nat subtraction truncates at 0). *)
@@ -1081,7 +1017,7 @@ Open Scope bool_scope.
               change (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) with live0 in Htraj.
               rewrite Htraj.
               exact Haux_loaded. }
-            pose proof (first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst.
+            pose proof (bounded_first_witness P ((S c') + 2) Hloaded) as Hfirst.
             destruct Hfirst as [m [Hm [Hpm Hj]]].
             (* m > 0: P m = true and P 0 = false. Needed to relate j <= m - 1
                and j < m (nat subtraction truncates at 0). *)

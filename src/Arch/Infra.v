@@ -248,15 +248,6 @@ Module MakeInfra
   Proof.
     exact (IG.get_progress s).
   Qed.
-  Lemma first_true (P : nat -> bool) (bound : nat) :
-    (forall k, P k = true -> P (S k) = true) ->
-    P 0 = false ->
-    P bound = true ->
-    exists m, m <= bound /\ P m = true /\ (forall j, j < m -> P j = false).
-  Proof.
-    exact (IG.first_true P bound).
-  Qed.
-
   (** C3 — [MakeInfraFree]: the FREE protocol. *)
   Definition free_traj := IF.free_traj.
   Lemma free_traj_S (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t) (n : nat) :
