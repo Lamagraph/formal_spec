@@ -6,7 +6,7 @@
  * and not yet reduced. It is an **abstract module type**
  * ([ActivePairsStorageSig]): **one interface, swappable internals**. The
  * storage is **backed by** an [AllocatorSig] (the active-pairs allocator) and
- * a [MemSig] (the active-pairs memory): it has **no state of its own** — its
+ * a [MemView] contents view (the active-pairs memory): it has **no state of its own** — its
  * state [t] is the **combined state** of the backing components
  * ([Alloc.t * Mem.t]), and the [stored] window is **derived** from them (the
  * pairs decoded from the memory at the allocator's live addresses). The
@@ -64,7 +64,7 @@
  * and the clock/time abstractions). It is **not Stdlib-only**: it
  * [Require Import]s [ClockDomain] (for [ClockCfg]), [Util] (for [iter]),
  * [Allocator] (for [RegionCfg] / [AllocatorSig] / [range_cells] /
- * [region_full]), and [Mem] (for [MemCfg] / [MemSig]) in addition to Rocq
+ * [region_full]), and [Mem] (for [MemCfg] / [MemView]) in addition to Rocq
  * Stdlib. This is Arch→Arch, a valid downward dependency. It is **region-agnostic** and **encoding-agnostic**
  * — the element is a bare pair of addresses [(nat * nat)], with no [EncParams],
  * no [Layout], no [Memory] bundle; the backing components' word type
@@ -199,7 +199,7 @@ Inductive GetRes := GPair : nat -> nat -> GetRes | GEmpty : GetRes.
       allocator): it owns the allocation metadata (which addresses are live)
       and its region [alloc_cfg.rc_lo .. alloc_cfg.rc_hi] is the storage's
       capacity (DECIDE-AP3).
-    * [mem_cfg : MemCfg] / [Mem : MemSig clk mem_cfg] are the **backing memory**
+    * [mem_cfg : MemCfg] / [Mem : MemView mem_cfg] are the **backing memory**
       (the active-pairs memory, e.g. register-based): it holds the words
       ([mem_cfg.D]) at the live addresses.
     * The **pure core is kept** (A1: [get_pair] / [save_pair] stay pure and
@@ -215,7 +215,7 @@ Inductive GetRes := GPair : nat -> nat -> GetRes | GEmpty : GetRes.
       implementing module supplies the definitions and the proofs. *)
 Module Type ActivePairsStorageSig (clk : ClockCfg)
     (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
-    (mem_cfg : MemCfg) (Mem : MemSig clk mem_cfg).
+    (mem_cfg : MemCfg) (Mem : MemView mem_cfg).
 
   (** [t] is the storage's **state** — the **combined state** of the backing
       components: the allocator state ([Alloc.t]) paired with the memory state

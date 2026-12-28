@@ -41,8 +41,8 @@
  * [mem], the **swappable decode** function [decode], the **pure read**
  * operation [read], and the two laws ([read_correct],
  * [read_mem_stable]). The memory's **machine** (the per-cycle
- * trajectory) is a separate concern, owned by [MemSig] and by the
- * loader machine itself.
+ * trajectory) is a separate concern, owned by the clocked memory
+ * machine ([Mem]) and by the loader machine itself.
  *
  * **DECIDE-L4 (removed, #100) — orientation by agent type.** The former
  * orientation order [le] was a parameter of the deleted
@@ -106,8 +106,8 @@
  *
  * **Deferred scope (out of this module).** The **memory machine**
  * ([MemorySig] carries the read contract — [mem], [decode],
- * [read_correct], [read_mem_stable]; the clocked memory machine is
- * [MemSig]); the **storage/reducer handshake** (the per-cycle protocol
+ * [read_correct], [read_mem_stable]; the clocked memory machine
+ * lives in [Mem]); the **storage/reducer handshake** (the per-cycle protocol
  * that feeds the loader's [init] and consumes its [out]); and **concrete
  * implementations** (a two-phase load, a pipelined load, ...) — including the
  * **concrete machine** (the per-cycle [step] + the discharge of the

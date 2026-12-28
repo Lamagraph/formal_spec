@@ -14,11 +14,11 @@
  * [progress] law. The per-cycle trajectory is a separate concern,
  * owned by the machines that thread [t] ([LoaderSig],
  * [ReductionResultProcessorSig]); cycle-accuracy of a concrete
- * hardware memory lives in [MemSig] ([Mem]), which extends the same
+ * hardware memory lives in the clocked machine in [Mem], which extends the same
  * [MemView] contents window with the two-port Mealy machine.
  * [clk : ClockCfg] is a module-type parameter (A4): it is unused in
  * the signature body and pins the clock domain on the interface,
- * mirroring [MemSig] / [ReducerSig] / [AllocatorSig].
+ * mirroring the clocked memory machine / [ReducerSig] / [AllocatorSig].
  *
  * The [t] / [mem] / [init] declarations come from [MemView] (the
  * single source of truth for the contents window); this module adds

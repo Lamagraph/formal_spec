@@ -25,7 +25,7 @@
  * **Layering.** [AgentSizeSig] is a near-leaf in [Arch]: it requires only
  * Stdlib and the shared [ComputeUnitContext] (for the [AgentTag] label type).
  * It sits at the **same layer** as [LamaGraph.Arch.Allocator]
- * ([AllocatorSig]) and [LamaGraph.Arch.Mem] ([MemSig]) — an abstract
+ * ([AllocatorSig]) and [LamaGraph.Arch.Mem] ([MemView]) — an abstract
  * signature with concrete instances, no dependency on the compute unit.
  * It is **wired into** [LamaGraph.Arch.ComputeUnit] ([ComputeUnitSig] takes
  * an [AgentSizeSig] instance as a parameter) and threaded by

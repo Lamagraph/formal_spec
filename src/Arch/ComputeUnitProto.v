@@ -353,7 +353,7 @@ End MakeFreeResponder.
     trajectory implication (D1). *)
 Module MakeGetResponder (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
 
   Definition t := Stor.t.
@@ -470,7 +470,7 @@ End MakeGetResponder.
     the start of the transaction) via the trajectory implication (D1). *)
 Module MakeSaveResponder (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
 
   Definition t := Stor.t.
@@ -954,7 +954,7 @@ End MakeFreeRequester.
 Module ProtoGet (clk : ClockCfg)
     (ctx : ComputeUnitContext)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg).
   Module Rq := MakeLoaderRequester clk ctx.
@@ -1503,7 +1503,7 @@ End ProtoAlloc.
     are bound to nested modules. *)
 Module ProtoSave (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
   Module Rq := MakeProcessorRequester clk.
   Module Rp := MakeSaveResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor.
@@ -2062,7 +2062,7 @@ Module MakeController (clk : ClockCfg)
     (ctx : ComputeUnitContext)
     (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
+    (ap_mem_cfg : MemCfg) (ApMem : MemView ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg Mem)

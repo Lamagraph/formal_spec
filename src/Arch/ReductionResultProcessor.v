@@ -34,7 +34,7 @@
  * carry the write behaviour ([step_wr_state_local] and the decode laws
  * pin the resulting contents). No separate writer seam exists (#100);
  * a concrete [MemorySig] instance is a future task — it can be built
- * on the clocked [MemSig] or a simpler register file.
+ * on the clocked memory machine or a simpler register file.
  * * **Storage** = **thread [st.t]** and reuse
  *   [ActivePairsStorageSig.save_pair] per detected pair. No new storage seam
  *   type; the OOM response stays visible to the processor.
@@ -65,7 +65,7 @@
  * [Agent] (for [PreparedAgent] and [EncParams] / [port_field]),
  * [ComputeUnitContext] (for the shared label type [A] and encoding [P]),
  * [LamaGraph.INet.Net] (for [port_ref]), [Allocator] (for [RegionCfg] /
- * [AllocatorSig]), [Mem] (for [MemCfg] / [MemSig]), and [ActivePairsStorage]
+ * [AllocatorSig]), [Mem] (for [MemCfg] / [MemView]), and [ActivePairsStorage]
  * (for [ActivePairsStorageSig] / [save_pair] / [SaveRes]). Dependency
  * direction stays acyclic: Arch→Arch / Arch→INet.
  *
@@ -173,7 +173,7 @@ Inductive ApplyRes := AApplied | AOom.
       the processor drives (DECIDE-P2): the processor threads the memory
       state [Mem.t] through [apply] and the machine.
     * [ap_alloc_cfg : RegionCfg] / [ap_alloc : AllocatorSig clk ap_alloc_cfg]
-      and [ap_mem_cfg : MemCfg] / [ap_mem : MemSig clk ap_mem_cfg] are the
+      and [ap_mem_cfg : MemCfg] / [ap_mem : MemView ap_mem_cfg] are the
       **backing components** of the active-pairs storage (the active-pairs
       allocator + memory). They are declared so the reworked storage sig
       [st] can be named (the storage's state is the combined state of the
@@ -194,7 +194,7 @@ Inductive ApplyRes := AApplied | AOom.
 Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitContext)
     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
     (st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
 
   (**************************************************************************)
