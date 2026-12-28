@@ -68,76 +68,16 @@ Module MakeFree2
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
     intros Hwc Hctl.
-    (* Keep a copy of Hwc for free2_progress (which expects Inf.Core.well_configured s). *)
-    assert (Hwc_orig : Inf.Core.well_configured s).
-    { exact Hwc. }
-    (* Extract the existential from Inf.Core.well_configured (CtlFree2 case: 3 conjuncts). *)
-    unfold Inf.Core.well_configured in Hwc.
-    rewrite Hctl in Hwc.
-    cbn in Hwc.
-    assert (Hexist : exists (frst0 : Inf.Ctrl.PF.state) (p : nat * nat),
-      Inf.Ctrl.cu_proto s = Inf.Ctrl.PLFree frst0 /\
-      snd (fst frst0) = FreePending2 p /\
-      fst (fst frst0) = CheckReady).
-    { destruct Hwc as [_ [_ H3]]. exact H3. }
-    destruct Hexist as [frst0 [p [Hproto [Haux Hphase]]]].
-    (* free2_progress: CtlFree2 -> CtlSave. *)
-    pose proof (Inf.free2_progress s frst0 p Hwc_orig Hctl Hproto Haux Hphase) as Hf2.
-    destruct Hf2 as [n1 [Hn1 Hctl1]].
-    (* save_progress: CtlSave -> CtlIdle. *)
-    set (s1 := iter Inf.step n1 s).
-    assert (Hctl_s1 : Inf.Ctrl.cu_ctl s1 = CtlSave).
-    { exact Hctl1. }
-    assert (Hsave : Inf.Ctrl.cu_ctl (Inf.step s1) = CtlIdle).
-    { exact (Inf.save_progress s1 Hctl_s1). }
-    (* n = n1 + 1. *)
-    assert (Hiter : iter Inf.step (n1 + 1) s = Inf.step (iter Inf.step n1 s)).
-    { assert (Hadd : n1 + 1 = S n1).
-      { lia. }
-      rewrite Hadd.
-      rewrite (iter_step _ Inf.step n1 s).
-      reflexivity. }
-    assert (Hbound : n1 + 1 <= Inf.Core.global_cycle_bound s).
-    { unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
-      cbn.
-      set (A0 := Inf.Ctrl.cu_alloc s).
-      (* Shrink the goal: bind each CB term to a short name so the
-          arithmetic solver constructs a small witness. *)
-      set (CBg := Inf.Ctrl.PG.Rp.cycle_bound (Inf.Ctrl.PG.Rp.step (Inf.Ctrl.cu_stor s) None) (Some tt)).
-      set (CBp := Loader.cycle_bound (Inf.Ctrl.cu_load s)).
-      set (CBr := Reducer.cycle_bound (Inf.Ctrl.cu_red s)).
-      set (CBa := Processor.cycle_bound (Inf.Ctrl.cu_proc s)).
-      set (AC := Inf.Core.alloc_chain A0 (Inf.Core.Ctrl.alloc_sizes s)).
-      set (X := Inf.Core.Ctrl.PF.Rp.cycle_bound AC (Some (0, 0))).
-      (* cycle_bound_step_mono: stepping does not increase the free cycle_bound. *)
-      assert (Hstep_mono :
-        Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step A0 None) (Some (0, 0))
-        <= Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
-      { exact (Alloc.cycle_bound_step_mono A0 None None None (Some (0, 0))). }
-      (* Chain: step_mono + alloc_chain monotonicity. *)
-      assert (Hchain :
-        Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step A0 None) (Some (0, 0))
-        <= X).
-      { apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound A0 (Some (0, 0))).
-        - exact Hstep_mono.
-        - exact (Inf.pf_cycle_bound_alloc_chain_mono A0 (Inf.Core.Ctrl.alloc_sizes s)). }
-      (* Rewrite Hn1 to use A0 (so lia can connect it to Hchain). *)
-      change (Inf.Ctrl.cu_alloc s) with A0 in Hn1.
-      (* n1 + 1 <= X + 4, from Hn1 (n1 <= T + 3) and Hchain (T <= X). *)
-      assert (Hn1b : n1 + 1 <= X + 4).
-      { lia. }
-      (* X + 4 <= 19 + CBg + CBp + CBA1 + CBA2 + CBr + CBa + X + X:
-          all CB terms and X are nat (>= 0) and 4 <= 19. *)
-      apply Nat.le_trans with (X + 4).
-      exact Hn1b.
-      lia. }
-    assert (Hendpoint : Inf.Ctrl.cu_ctl (iter Inf.step (n1 + 1) s) = CtlIdle).
-    { rewrite Hiter.
-      exact Hsave. }
+    (* 98-S4: the [CtlFree2 -> CtlSave -> CtlIdle] tail is [H.free2_suffix]. *)
+    pose proof (H.free2_suffix s Hwc Hctl) as [n [Hn_pos [Hn Hend]]].
+    assert (Hn_global : n <= Inf.Core.global_cycle_bound s).
+    { eapply Nat.le_trans; [exact Hn | exact (H.free2_tight_le_global s s eq_refl)]. }
     assert (Hnonidle : Inf.Ctrl.cu_ctl s <> CtlIdle).
     { rewrite Hctl. discriminate. }
-    destruct (H.first_idle_completed s (n1 + 1) Hnonidle ltac:(lia) Hendpoint) as [n [Hnle Hcomp]].
-    exists n. split; [lia | exact Hcomp].
+    destruct (H.first_idle_completed s n Hnonidle Hn_pos Hend) as [m [Hmle Hcomp]].
+    exists m. split.
+    - eapply Nat.le_trans; [exact Hmle | exact Hn_global].
+    - exact Hcomp.
   Qed.
 
 End MakeFree2.
