@@ -286,7 +286,7 @@ consume.
   `idx_encode_ok` (hypotheses-as-arguments `Definition` mirrors
   `Encode.v:351` and reverts cleanly in the induction).
 
-### S4: Indexed decode and round-trip (`IndexedDecode.v`)
+### S4: Indexed decode and round-trip (`IndexedDecode.v`) [done] (9a6eb31)
 
 **Code:** New file `src/LambdaCalculus/IndexedDecode.v`: `classify` /
 `decode_port_fuel` / `decode_port` / `decode` for `idx_agent` (same
@@ -397,6 +397,15 @@ in practice and why `rule_id_id` nevertheless checks full tags.
   `rule_id_id`.
 
 ## Design Notes (discovered during implementation)
+
+- S4 (9a6eb31): the pinned ambient `idx_decode_aux` statement is false
+  without two extra hypotheses — `Hdfresh` (`fst r < k` for
+  `r ∈ dctx`) and `HnotID` (no `dctx` port sits on an `ID` agent in
+  `N`): an extra `ID` agent in an arbitrary ambient net can intercept
+  a `dup_chain` and change the decoded `Ref`. Both are trivial at the
+  top-level call (`dctx = nil`); S5 must carry them in any ambient
+  generalisation. `idx_tree_main_linked` was proved locally in
+  `IndexedDecode.v` (not patched into `IndexedEncode.v`).
 
 ### User guidance (verbatim, 2026-12-28)
 
