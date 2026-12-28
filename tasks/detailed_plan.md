@@ -261,13 +261,51 @@ headers/bodies.
 ### S4: `ActivePairsStorageSig` drives clocked memory internally (proof-bearing) [ ]
 
 **Code:** `src/Arch/ActivePairsStorage.v`: binder becomes
-`(Mem : Mem.MemorySig clk mem_cfg)`; `t := Alloc.t * Mem.t` unchanged in
+`(ApMem : Mem.MemorySig clk ap_mem_cfg)`; `t := Alloc.t * Mem.t` unchanged in
 shape but the machine drives `Mem.step` on get (read port) / save (write
 port); `get_pair` / `save_pair` stay logical specifications over
 `Mem.mem`; `corr_get` / `corr_save` restated over memory trajectories.
 Thread through `Processor`/`Core`/composition headers.
 **Tests:** `dune build` green; proof-strategy Phase 1.
 **Docs:** storage header updated (no pure-view backing).
+
+#### Proof Plan (synthesized from analysis-1..4, 2026-12-28)
+
+- Final statement (frozen): `ActivePairsStorageSig (clk) (alloc_cfg)
+  (Alloc) (ap_mem_cfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)`.
+  Internal drive: `t := Alloc.t * ApMem.t`, `init`, `stored` (via
+  `ApMem.mem`/`ApMem.init`) shape-unchanged; `step : t -> option unit
+  -> option (nat * nat) -> t`, `get_out`/`save_out`, `get_pair`/
+  `save_pair` signatures verbatim (instance's `step` evaluates
+  `ApMem.read_out`/`write_out` on `snd s` and steps `ApMem` internally —
+  storage already owns the memory state, unlike Loader/Processor).
+  `cycle_bound` stays a `Parameter` + new `cycle_bound_step_mono`
+  (Allocator form, total). `progress_get`/`progress_save`, `sig_state`,
+  `progress_*_sig` derived — verbatim. No `cycle_bound` Definition
+  from `ApMem.cycle_bound` (write address/word not signature-visible).
+- Correspondence: `stor_eq s1 s2 := fst s1 = fst s2 /\ forall a,
+  ApMem.mem (snd s1) a = ApMem.mem (snd s2) a` (Definition) +
+  derived `stored_stor_eq`. `corr_get`/`corr_save`/`corr_joint`
+  restated with `stor_eq` replacing propositional state equality
+  (unattainable: `ApMem.step` with `win = None` may advance metadata
+  with `mem` unchanged); output conjunct stays FIRST in each arm so
+  the three downstream `destruct Hmatch as [Hout _]` sites are
+  verbatim. `progress_joint` derived from `progress_get`/
+  `progress_save` + `stable_get`/`stable_save` (fallback: keep
+  Parameter if the derivation fails).
+- No-op laws strengthened: `save_oom_unchanged` and
+  `get_none_unchanged` conclude `s' = s` (header already claims
+  unchangedness; no consumers of the weak `stored`-only forms).
+  All other contract laws verbatim. No `encode_pair` parameter.
+- Threading: 28 files, binder-only (`MemView ap_mem_cfg` -> 
+  `ApMem : Mem.MemorySig clk ap_mem_cfg`, qualified; consumers pass
+  positionally, zero `ApMem.*` projections). `cu_drive` CtlGet/CtlSave
+  unchanged; Processor binder-only. Expect one W1 pass landing green.
+- Recorded debt: satisfiability for arbitrary `Alloc`/`ApMem`
+  instances unestablished (no phase field in `t`; instance must encode
+  in-flight state in `ApMem.in_flight_*` + deterministic recomputation).
+  Internal drive is instance intent, not enforced by a law (no
+  `ApMem.step` mention in signature) — accepted for S4.
 
 ### S5: Composition — one `cu_mem`, `cu_drive`, pinned laws (proof-bearing) [ ]
 
