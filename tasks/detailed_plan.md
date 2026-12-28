@@ -512,6 +512,20 @@ via `(x,0)–(a,i)` and `(y,0)–(b,i)` satisfy
 required). User decision: attempt Tier 3. If the chain-of-IA case
 appears, Blocked protocol (do not invent Tier 4).
 
+### S6b approach round (2026-12-28)
+
+Tier 3 pinned shape refuted by `probe97_D` (ade512b): the shifted
+equation `l' + d_i = l` is vacuous there; wire materializes original
+levels. Four focused approaches: provenance (A) and shadow (B) and
+levelled simulation (C) not viable as standalone devices;
+counterexample synthesis (D) found the unshifted clause
+`idx_auxaux_wire_exposure_eq` (`l = l' -> d1 = d1' /\ d2 = d2'` for
+exposed far ends of an active `IA–IA` pair, lex premises dropped) —
+semantically forced by `wire_conn`, BFS-validated (926 nets, 0 bad
+pairs). User decision: attempt `idx_good'''` = `idx_good'` + eq
+clause + `idx_auxaux_wire_exposure_id`. If this blocks, defer S6b
+and finish #97 with S6a.
+
 ## Design Notes (discovered during implementation)
 
 - S4 (9a6eb31): the pinned ambient `idx_decode_aux` statement is false
