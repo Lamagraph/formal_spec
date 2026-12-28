@@ -32,6 +32,24 @@
  *     distinct [ID--ID] case (lo-side and hi-side) and for the
  *     [IA--ID] case.
  *
+ * Strengthening (S6b retry): [idx_good'] adds two wire-entry clauses
+ * to [idx_good] — [idx_auxaux_ok] (Tier 1: an auxiliary--auxiliary
+ * link between the two sides of an active [ID--ID] pair constrains
+ * the deltas) and [idx_auxaux_wire_ok] with its equal-tag variant
+ * [idx_auxaux_wire_id_ok] (Tier 2: the same constraint for the
+ * far endpoints of an [IA--IA] wire step).  The base case
+ * [idx_good'_encode] and the transfer [idx_good'_net_iso] are
+ * proved.  Preservation is not: [probe97_C] satisfies [idx_good']
+ * yet its [IA--IA] [raw_splice] materializes a bad active
+ * [ID--ID] pair ([probe97_C_good'], [probe97_C_step_bad];
+ * [probe97_C] is a genuine step source:
+ * [probe97_C_well_formed], [probe97_C_active_pair],
+ * [probe97_C_rule]).  Tier 1 + Tier 2 as stated therefore do not
+ * make [idx_active_ok] inductive; a plain wire-exposure clause
+ * (constraining a wired far endpoint against the fired pair
+ * without an auxiliary link between the far endpoints) would be
+ * needed, and its own preservation is not established here.
+ *
  * Pilot hunt (before any proof): a [Compute] stepper firing the
  * first correctly oriented active pair (both orientations tried,
  * via [raw_splice] and [idx_rules]) was run for 11 steps on eight
@@ -127,6 +145,93 @@ Definition idx_exposed_ok (N : Net idx_agent) : Prop :=
 (** The full reachable-net invariant. *)
 Definition idx_good (N : Net idx_agent) : Prop :=
   idx_agent_bounds N /\ idx_active_ok N /\ idx_exposed_ok N.
+
+(** Tier 1 (S6b retry, global analysis): the active-pair aux--aux
+    clause.  When an active [ID--ID] pair is joined by an auxiliary
+    link, a distinct-tag step rewires that link to the main ports of
+    a fresh replica and a fresh lower copy; the replica's level is
+    [hi_l + lo_d_i], so the fresh pair is active at equal level
+    exactly when [hi_l + lo_d_i = lo_l].  [idx_active_ok] of the
+    spliced net in that case needs the two deltas to agree, which is
+    what this clause records for the pre-existing aux--aux link.
+    Only the lower agent's aux port [i] enters the level equation,
+    since only the lower delta shifts the replica level. *)
+Definition idx_auxaux_ok (N : Net idx_agent) : Prop :=
+  forall a b l d1 d2 l' d1' d2' i j,
+    is_active_pair idx_agent idx_arity N a b ->
+    agent_label idx_agent N a = Some (ID l d1 d2) ->
+    agent_label idx_agent N b = Some (ID l' d1' d2') ->
+    idx_tag_eqb l d1 d2 l' d1' d2' = false ->
+    idx_tag_lt l d1 d2 l' d1' d2' = true ->
+    (1 <= i)%nat -> (i <= 2)%nat ->
+    (1 <= j)%nat -> (j <= 2)%nat ->
+    has_link idx_agent N (a, i) (b, j) ->
+    (l' + (match i with | 1%nat => d1 | _ => d2 end))%Z = l ->
+    d1 = d1' /\ d2 = d2'.
+
+(** Tier 2 (S6b retry, global analysis): the wire-entry companion of
+    Tier 1.  A wire (annihilation) step materializes a main--main
+    link between the far endpoints of the two wired auxiliary ports
+    of the fired pair.  If the two far endpoints [x] and [y] are
+    [ID] agents already joined by an auxiliary link, the spliced net
+    has an active pair carrying that auxiliary link, so Tier 1 of
+    the spliced net is exactly the statement this clause records
+    for the pre-step net: [x] and [y] main-exposed to the two wired
+    auxiliary ports (the same index [i]) of a common active
+    annihilation pair, with the level equation at [x]'s auxiliary
+    port [p].  The fired pair is an [IA--IA] pair here; the
+    equal-tag [ID--ID] annihilation case is the separate variant
+    [idx_auxaux_wire_id_ok] below. *)
+Definition idx_auxaux_wire_ok (N : Net idx_agent) : Prop :=
+  forall x y l d1 d2 l' d1' d2' p q a b i,
+    agent_label idx_agent N x = Some (ID l d1 d2) ->
+    agent_label idx_agent N y = Some (ID l' d1' d2') ->
+    idx_tag_eqb l d1 d2 l' d1' d2' = false ->
+    idx_tag_lt l d1 d2 l' d1' d2' = true ->
+    (1 <= p)%nat -> (p <= 2)%nat ->
+    (1 <= q)%nat -> (q <= 2)%nat ->
+    has_link idx_agent N (x, p) (y, q) ->
+    is_active_pair idx_agent idx_arity N a b ->
+    agent_label idx_agent N a = Some IA ->
+    agent_label idx_agent N b = Some IA ->
+    (1 <= i)%nat -> (i <= 2)%nat ->
+    ((has_link idx_agent N (x, 0) (a, i) /\ has_link idx_agent N (y, 0) (b, i)) \/
+     (has_link idx_agent N (x, 0) (b, i) /\ has_link idx_agent N (y, 0) (a, i))) ->
+    (l' + (match p with | 1%nat => d1 | _ => d2 end))%Z = l ->
+    d1 = d1' /\ d2 = d2'.
+
+(** The equal-tag [ID--ID] annihilation variant of Tier 2: the same
+    wire-entry statement, with the fired pair two [ID] agents of
+    equal full tag (the annihilation case of [rule_id_id], whose
+    wire materialization creates the active pair carrying a
+    pre-existing auxiliary link, exactly as for [IA--IA]).  The
+    frozen Tier 2 above covers the [IA--IA] fired pair; this variant
+    is the annihilation companion for the [ID--ID] fired pair. *)
+Definition idx_auxaux_wire_id_ok (N : Net idx_agent) : Prop :=
+  forall x y l d1 d2 l' d1' d2' p q a b i la da1 da2,
+    agent_label idx_agent N x = Some (ID l d1 d2) ->
+    agent_label idx_agent N y = Some (ID l' d1' d2') ->
+    idx_tag_eqb l d1 d2 l' d1' d2' = false ->
+    idx_tag_lt l d1 d2 l' d1' d2' = true ->
+    (1 <= p)%nat -> (p <= 2)%nat ->
+    (1 <= q)%nat -> (q <= 2)%nat ->
+    has_link idx_agent N (x, p) (y, q) ->
+    is_active_pair idx_agent idx_arity N a b ->
+    agent_label idx_agent N a = Some (ID la da1 da2) ->
+    agent_label idx_agent N b = Some (ID la da1 da2) ->
+    (1 <= i)%nat -> (i <= 2)%nat ->
+    ((has_link idx_agent N (x, 0) (a, i) /\ has_link idx_agent N (y, 0) (b, i)) \/
+     (has_link idx_agent N (x, 0) (b, i) /\ has_link idx_agent N (y, 0) (a, i))) ->
+    (l' + (match p with | 1%nat => d1 | _ => d2 end))%Z = l ->
+    d1 = d1' /\ d2 = d2'.
+
+(** The strengthened reachable-net invariant of the S6b retry:
+    [idx_good] plus the Tier 1 aux--aux clause and its Tier 2
+    wire-entry companions (the [IA--IA] and the equal-tag
+    [ID--ID] annihilation variants). *)
+Definition idx_good' (N : Net idx_agent) : Prop :=
+  idx_good N /\ idx_auxaux_ok N /\ idx_auxaux_wire_ok N /\
+  idx_auxaux_wire_id_ok N.
 
 (** The non-negativity corollary of [idx_agent_bounds]: reachable
     [ID] levels are at least 0. *)
@@ -403,6 +508,82 @@ Proof.
   - destruct occs as [| o [| o2 rest]]; simpl; try exact I.
     destruct (split_half nat (o :: o2 :: rest)) as [lo hi] eqn:Hsplit.
     cbn [build_tree_aux]. reflexivity.
+Qed.
+
+
+(** A [tree_res_link] joins a parent port to a child root, so one
+    end has port [0] (the root port is [0] by hypothesis). *)
+Lemma tree_res_link_one_zero : forall (r : TreeRes) (parent : port_ref) a b p q,
+    (match r with | NodeRes _ root _ _ => snd root = 0%nat | LeafRes _ => True end) ->
+    In ((a, p), (b, q)) (tree_res_link r parent) -> p = 0%nat \/ q = 0%nat.
+Proof.
+  destruct r as [o | net root ports k]; intros parent a b p q Hroot Hin; simpl in Hin.
+  - destruct Hin.
+  - destruct Hin as [Hin|[]]. unfold mk_link in Hin.
+    destruct (PortRefOrder.leb parent root); simpl in Hin.
+    + pose proof (f_equal (fun l : port_ref * port_ref => snd (snd l)) Hin) as Hq.
+      simpl in Hq. right. rewrite <- Hq. exact Hroot.
+    + pose proof (f_equal (fun l : port_ref * port_ref => snd (fst l)) Hin) as Hp.
+      simpl in Hp. left. rewrite <- Hp. exact Hroot.
+Qed.
+
+(** Every link of a built tree joins a parent auxiliary port to a
+    child root, so one end has port [0]. *)
+Lemma tree_link_one_zero : forall fuel occs start lvl a b p q,
+    In ((a, p), (b, q)) (nt_links (tree_res_net (build_tree_aux fuel occs start lvl))) ->
+    p = 0%nat \/ q = 0%nat.
+Proof.
+  induction fuel as [| fuel' IH]; intros occs start lvl a b p q Hin.
+  - cbn [build_tree_aux tree_res_net] in Hin. destruct Hin.
+  - destruct occs as [| o [| o2 rest]].
+    + cbn [build_tree_aux tree_res_net] in Hin. destruct Hin.
+    + cbn [build_tree_aux tree_res_net] in Hin. destruct Hin.
+    + destruct (split_half nat (o :: o2 :: rest)) as [lo hi] eqn:Hsplit.
+      cbn [build_tree_aux] in Hin. rewrite Hsplit in Hin.
+      remember (build_tree_aux fuel' lo (S start) lvl) as left eqn:Eleft.
+      remember (build_tree_aux fuel' hi (tree_res_next left (S start)) lvl) as right eqn:Eright.
+      destruct left as [lo_occ | lnet lroot lports lk]; destruct right as [hi_occ | rnet rroot rports rk].
+      all: simpl in Hin.
+      * destruct Hin.
+      * destruct Hin as [Hin|Hin].
+        -- pose proof (tree_root_port fuel' hi (tree_res_next (LeafRes lo_occ) (S start)) lvl) as Hr.
+           rewrite <- Eright in Hr. simpl in Hr.
+           unfold mk_link in Hin. destruct (PortRefOrder.leb (start, 2) rroot); simpl in Hin.
+           ++ pose proof (f_equal (fun l : port_ref * port_ref => snd (snd l)) Hin) as Hq.
+              simpl in Hq. right. rewrite <- Hq. exact Hr.
+           ++ pose proof (f_equal (fun l : port_ref * port_ref => snd (fst l)) Hin) as Hp.
+              simpl in Hp. left. rewrite <- Hp. exact Hr.
+        -- apply (IH hi (tree_res_next (LeafRes lo_occ) (S start)) lvl a b p q).
+           rewrite <- Eright. exact Hin.
+      * destruct Hin as [Hin|Hin].
+        -- pose proof (tree_root_port fuel' lo (S start) lvl) as Hr.
+           rewrite <- Eleft in Hr. simpl in Hr.
+           unfold mk_link in Hin. destruct (PortRefOrder.leb (start, 1) lroot); simpl in Hin.
+           ++ pose proof (f_equal (fun l : port_ref * port_ref => snd (snd l)) Hin) as Hq.
+              simpl in Hq. right. rewrite <- Hq. exact Hr.
+           ++ pose proof (f_equal (fun l : port_ref * port_ref => snd (fst l)) Hin) as Hp.
+              simpl in Hp. left. rewrite <- Hp. exact Hr.
+        -- rewrite app_nil_r in Hin. apply (IH lo (S start) lvl a b p q).
+           rewrite <- Eleft. exact Hin.
+      * destruct Hin as [Hin|[Hin|Hin]].
+        -- pose proof (tree_root_port fuel' lo (S start) lvl) as Hr.
+           rewrite <- Eleft in Hr. simpl in Hr.
+           unfold mk_link in Hin. destruct (PortRefOrder.leb (start, 1) lroot); simpl in Hin.
+           ++ pose proof (f_equal (fun l : port_ref * port_ref => snd (snd l)) Hin) as Hq.
+              simpl in Hq. right. rewrite <- Hq. exact Hr.
+           ++ pose proof (f_equal (fun l : port_ref * port_ref => snd (fst l)) Hin) as Hp.
+              simpl in Hp. left. rewrite <- Hp. exact Hr.
+        -- pose proof (tree_root_port fuel' hi (tree_res_next (NodeRes lnet lroot lports lk) (S start)) lvl) as Hr.
+           rewrite <- Eright in Hr. simpl in Hr.
+           unfold mk_link in Hin. destruct (PortRefOrder.leb (start, 2) rroot); simpl in Hin.
+           ++ pose proof (f_equal (fun l : port_ref * port_ref => snd (snd l)) Hin) as Hq.
+              simpl in Hq. right. rewrite <- Hq. exact Hr.
+           ++ pose proof (f_equal (fun l : port_ref * port_ref => snd (fst l)) Hin) as Hp.
+              simpl in Hp. left. rewrite <- Hp. exact Hr.
+        -- apply in_app_or in Hin. destruct Hin as [Hin|Hin].
+           ++ apply (IH lo (S start) lvl a b p q). rewrite <- Eleft. exact Hin.
+           ++ apply (IH hi (tree_res_next (NodeRes lnet lroot lports lk) (S start)) lvl a b p q).
+              rewrite <- Eright. exact Hin.
 Qed.
 
 (** Every tree link has both ports at most [2], and never both ports
@@ -2554,6 +2735,418 @@ Proof.
   - apply idx_exposed_ok_encode.
 Qed.
 
+(** Tier 1 at the encoding: vacuous, since an active pair cannot
+    have an [ID] side. *)
+Lemma idx_auxaux_ok_encode : forall M, idx_auxaux_ok (encode M).
+Proof.
+  intros M a b l d1 d2 l' d1' d2' i j Hpair Ha.
+  destruct (encode_active_pair_IA M a b Hpair) as [Hla _].
+  rewrite Ha in Hla. discriminate.
+Qed.
+
+(** The equal-tag [ID--ID] Tier 2 variant at the encoding: vacuous
+    for the same reason. *)
+Lemma idx_auxaux_wire_id_ok_encode : forall M, idx_auxaux_wire_id_ok (encode M).
+Proof.
+  intros M x y l d1 d2 l' d1' d2' p q a b i la da1 da2 _ _ _ _ _ _ _ _ _ Hpair Ha.
+  destruct (encode_active_pair_IA M a b Hpair) as [Hla _].
+  rewrite Ha in Hla. discriminate.
+Qed.
+
+(** Every auxiliary--auxiliary link of an [encode_aux] net has an
+    [IA] endpoint: tree links join an auxiliary port to a main
+    port, and every other link is added under a fresh [IA] agent. *)
+Lemma encode_aux_auxaux_IA : forall t ctx k lvl a b p q,
+    In ((a, p), (b, q)) (nt_links (enc_net (encode_aux t ctx k lvl))) ->
+    (1 <= p)%nat -> (1 <= q)%nat ->
+    agent_label idx_agent (enc_net (encode_aux t ctx k lvl)) a = Some IA \/
+    agent_label idx_agent (enc_net (encode_aux t ctx k lvl)) b = Some IA.
+Proof.
+  intros t. induction t as [n | body IH | f IHf a0 IHa];
+    intros ctx k lvl a b p q Hin Hp Hq.
+  - simpl in Hin. destruct Hin.
+  - cbn [encode_aux] in Hin.
+    destruct (length (occ_levels body 0 lvl)) as [|[|m]] eqn:Hlen.
+    + destruct (encode_aux body (nil :: ctx) (S k) lvl) as [netb outb ctxb kb] eqn:Hb.
+      simpl in Hin.
+      destruct Hin as [Hin|[Hin|Hin]].
+      * assert (Hl : In ((a, p), (b, q)) (mk_link (k, 2) (kb, 0) :: nil))
+          by (simpl; left; exact Hin).
+        apply mk_link_cases in Hl.
+        destruct Hl as [[Hx Hy]|[Hx Hy]]; injection Hx as Hp2 Ha;
+          injection Hy as Hq2 Hb2; subst a b p q; lia.
+      * assert (Hl : In ((a, p), (b, q)) (mk_link (k, 1) outb :: nil))
+          by (simpl; left; exact Hin).
+        apply mk_link_cases in Hl.
+        destruct Hl as [[Hx Hy]|[Hx Hy]].
+        -- injection Hx as Hp2 Ha. subst a p. left.
+           cbn [encode_aux]. rewrite Hlen. rewrite Hb. simpl.
+           rewrite !label_add_link. apply label_add_agent_self.
+        -- injection Hy as Hq2 Hb2. subst b q. right.
+           cbn [encode_aux]. rewrite Hlen. rewrite Hb. simpl.
+           rewrite !label_add_link. apply label_add_agent_self.
+      * assert (Hin' : In ((a, p), (b, q))
+                  (nt_links (enc_net (encode_aux body (nil :: ctx) (S k) lvl)))).
+        { rewrite Hb. simpl. exact Hin. }
+        destruct (IH (nil :: ctx) (S k) lvl a b p q Hin' Hp Hq) as [Hla|Hlb].
+        -- assert (Hha : has_agent idx_agent
+                    (enc_net (encode_aux body (nil :: ctx) (S k) lvl)) a).
+           { unfold has_agent. rewrite Hla. discriminate. }
+           pose proof (enc_net_ids_ge body (nil :: ctx) (S k) lvl a Hha) as Hge1.
+           pose proof (enc_net_ids_lt body (nil :: ctx) (S k) lvl a Hha) as Hlt1.
+           rewrite Hb in Hlt1. simpl in Hlt1.
+           assert (Hla' : agent_label idx_agent netb a = Some IA).
+           { pose proof (f_equal enc_net Hb) as Hnet. simpl in Hnet.
+             rewrite <- Hnet. exact Hla. }
+           left. cbn [encode_aux]. rewrite Hlen. rewrite Hb. simpl.
+           rewrite !label_add_link.
+           rewrite (label_add_agent_ne _ k a IA ltac:(lia)).
+           rewrite (label_add_agent_ne _ kb a IE ltac:(lia)).
+           exact Hla'.
+        -- assert (Hhb : has_agent idx_agent
+                    (enc_net (encode_aux body (nil :: ctx) (S k) lvl)) b).
+           { unfold has_agent. rewrite Hlb. discriminate. }
+           pose proof (enc_net_ids_ge body (nil :: ctx) (S k) lvl b Hhb) as Hge1.
+           pose proof (enc_net_ids_lt body (nil :: ctx) (S k) lvl b Hhb) as Hlt1.
+           rewrite Hb in Hlt1. simpl in Hlt1.
+           assert (Hlb' : agent_label idx_agent netb b = Some IA).
+           { pose proof (f_equal enc_net Hb) as Hnet. simpl in Hnet.
+             rewrite <- Hnet. exact Hlb. }
+           right. cbn [encode_aux]. rewrite Hlen. rewrite Hb. simpl.
+           rewrite !label_add_link.
+           rewrite (label_add_agent_ne _ k b IA ltac:(lia)).
+           rewrite (label_add_agent_ne _ kb b IE ltac:(lia)).
+           exact Hlb'.
+    + destruct (encode_aux body (((k, 2) :: nil) :: ctx) (S k) lvl)
+        as [netb outb ctxb kb] eqn:Hb.
+      simpl in Hin.
+      destruct Hin as [Hin|Hin].
+      * assert (Hl : In ((a, p), (b, q)) (mk_link (k, 1) outb :: nil))
+          by (simpl; left; exact Hin).
+        apply mk_link_cases in Hl.
+        destruct Hl as [[Hx Hy]|[Hx Hy]].
+        -- injection Hx as Hp2 Ha. subst a p. left.
+           cbn [encode_aux]. rewrite Hlen. rewrite Hb. simpl.
+           rewrite label_add_link. apply label_add_agent_self.
+        -- injection Hy as Hq2 Hb2. subst b q. right.
+           cbn [encode_aux]. rewrite Hlen. rewrite Hb. simpl.
+           rewrite label_add_link. apply label_add_agent_self.
+      * assert (Hin' : In ((a, p), (b, q))
+                  (nt_links (enc_net
+                    (encode_aux body (((k, 2) :: nil) :: ctx) (S k) lvl)))).
+        { rewrite Hb. simpl. exact Hin. }
+        destruct (IH (((k, 2) :: nil) :: ctx) (S k) lvl a b p q Hin' Hp Hq)
+          as [Hla|Hlb].
+        -- assert (Hha : has_agent idx_agent
+                    (enc_net (encode_aux body (((k, 2) :: nil) :: ctx)
+                       (S k) lvl)) a).
+           { unfold has_agent. rewrite Hla. discriminate. }
+           pose proof (enc_net_ids_ge body (((k, 2) :: nil) :: ctx)
+             (S k) lvl a Hha) as Hge1.
+           assert (Hla' : agent_label idx_agent netb a = Some IA).
+           { pose proof (f_equal enc_net Hb) as Hnet. simpl in Hnet.
+             rewrite <- Hnet. exact Hla. }
+           left. cbn [encode_aux]. rewrite Hlen. rewrite Hb. simpl.
+           rewrite label_add_link.
+           rewrite (label_add_agent_ne _ k a IA ltac:(lia)).
+           exact Hla'.
+        -- assert (Hhb : has_agent idx_agent
+                    (enc_net (encode_aux body (((k, 2) :: nil) :: ctx)
+                       (S k) lvl)) b).
+           { unfold has_agent. rewrite Hlb. discriminate. }
+           pose proof (enc_net_ids_ge body (((k, 2) :: nil) :: ctx)
+             (S k) lvl b Hhb) as Hge1.
+           assert (Hlb' : agent_label idx_agent netb b = Some IA).
+           { pose proof (f_equal enc_net Hb) as Hnet. simpl in Hnet.
+             rewrite <- Hnet. exact Hlb. }
+           right. cbn [encode_aux]. rewrite Hlen. rewrite Hb. simpl.
+           rewrite label_add_link.
+           rewrite (label_add_agent_ne _ k b IA ltac:(lia)).
+           exact Hlb'.
+    + destruct (build_tree (occ_levels body 0 lvl) (S k) lvl)
+        as [oo | tnet troot tports tk] eqn:Htree.
+      * destruct (encode_aux body (((k, 2) :: nil) :: ctx) (S k) lvl)
+          as [netb outb ctxb kb] eqn:Hb.
+        simpl in Hin.
+        destruct Hin as [Hin|Hin].
+        -- assert (Hl : In ((a, p), (b, q)) (mk_link (k, 1) outb :: nil))
+             by (simpl; left; exact Hin).
+           apply mk_link_cases in Hl.
+           destruct Hl as [[Hx Hy]|[Hx Hy]].
+           ++ injection Hx as Hp2 Ha. subst a p. left.
+              cbn [encode_aux]. rewrite Hlen. rewrite Htree. rewrite Hb. simpl.
+              rewrite label_add_link. apply label_add_agent_self.
+           ++ injection Hy as Hq2 Hb2. subst b q. right.
+              cbn [encode_aux]. rewrite Hlen. rewrite Htree. rewrite Hb. simpl.
+              rewrite label_add_link. apply label_add_agent_self.
+        -- assert (Hin' : In ((a, p), (b, q))
+                     (nt_links (enc_net
+                       (encode_aux body (((k, 2) :: nil) :: ctx) (S k) lvl)))).
+           { rewrite Hb. simpl. exact Hin. }
+           destruct (IH (((k, 2) :: nil) :: ctx) (S k) lvl a b p q Hin' Hp Hq)
+             as [Hla|Hlb].
+           ++ assert (Hha : has_agent idx_agent
+                       (enc_net (encode_aux body (((k, 2) :: nil) :: ctx)
+                          (S k) lvl)) a).
+              { unfold has_agent. rewrite Hla. discriminate. }
+              pose proof (enc_net_ids_ge body (((k, 2) :: nil) :: ctx)
+                (S k) lvl a Hha) as Hge1.
+              assert (Hla' : agent_label idx_agent netb a = Some IA).
+              { pose proof (f_equal enc_net Hb) as Hnet. simpl in Hnet.
+                rewrite <- Hnet. exact Hla. }
+              left. cbn [encode_aux]. rewrite Hlen. rewrite Htree. rewrite Hb. simpl.
+              rewrite label_add_link.
+              rewrite (label_add_agent_ne _ k a IA ltac:(lia)).
+              exact Hla'.
+           ++ assert (Hhb : has_agent idx_agent
+                       (enc_net (encode_aux body (((k, 2) :: nil) :: ctx)
+                          (S k) lvl)) b).
+              { unfold has_agent. rewrite Hlb. discriminate. }
+              pose proof (enc_net_ids_ge body (((k, 2) :: nil) :: ctx)
+                (S k) lvl b Hhb) as Hge1.
+              assert (Hlb' : agent_label idx_agent netb b = Some IA).
+              { pose proof (f_equal enc_net Hb) as Hnet. simpl in Hnet.
+                rewrite <- Hnet. exact Hlb. }
+              right. cbn [encode_aux]. rewrite Hlen. rewrite Htree. rewrite Hb. simpl.
+              rewrite label_add_link.
+              rewrite (label_add_agent_ne _ k b IA ltac:(lia)).
+              exact Hlb'.
+      * destruct (encode_aux body (tports :: ctx) tk lvl)
+          as [netb outb ctxb kb] eqn:Hb.
+        simpl in Hin.
+        destruct Hin as [Hin|[Hin|Hin]].
+        -- assert (Hl : In ((a, p), (b, q)) (mk_link (k, 2) troot :: nil))
+             by (simpl; left; exact Hin).
+           apply mk_link_cases in Hl.
+           destruct Hl as [[Hx Hy]|[Hx Hy]].
+           ++ assert (Hr : snd troot = 0%nat).
+              { pose proof (tree_root_port (length (occ_levels body 0 lvl))
+                  (occ_levels body 0 lvl) (S k) lvl) as Hr.
+                unfold build_tree in Htree. rewrite Htree in Hr.
+                simpl in Hr. exact Hr. }
+              destruct troot as [tr tp]. simpl in Hr.
+              injection Hx as Hp2 Ha. injection Hy as Hq2 Hb2.
+              subst a b p q. lia.
+           ++ assert (Hr : snd troot = 0%nat).
+              { pose proof (tree_root_port (length (occ_levels body 0 lvl))
+                  (occ_levels body 0 lvl) (S k) lvl) as Hr.
+                unfold build_tree in Htree. rewrite Htree in Hr.
+                simpl in Hr. exact Hr. }
+              destruct troot as [tr tp]. simpl in Hr.
+              injection Hx as Hp2 Ha. injection Hy as Hq2 Hb2.
+              subst a b p q. lia.
+        -- assert (Hl : In ((a, p), (b, q)) (mk_link (k, 1) outb :: nil))
+             by (simpl; left; exact Hin).
+           apply mk_link_cases in Hl.
+           destruct Hl as [[Hx Hy]|[Hx Hy]].
+           ++ injection Hx as Hp2 Ha. subst a p. left.
+              cbn [encode_aux]. rewrite Hlen. rewrite Htree. rewrite Hb. simpl.
+              rewrite !label_add_link. apply label_add_agent_self.
+           ++ injection Hy as Hq2 Hb2. subst b q. right.
+              cbn [encode_aux]. rewrite Hlen. rewrite Htree. rewrite Hb. simpl.
+              rewrite !label_add_link. apply label_add_agent_self.
+        -- apply in_app_or in Hin. destruct Hin as [Hin|Hin].
+           ++ assert (Hin' : In ((a, p), (b, q))
+                        (nt_links (tree_res_net
+                          (build_tree_aux (length (occ_levels body 0 lvl))
+                            (occ_levels body 0 lvl) (S k) lvl)))).
+              { unfold build_tree in Htree. rewrite Htree. simpl. exact Hin. }
+              destruct (tree_link_one_zero _ _ _ _ _ _ _ _ Hin') as [Hp0|Hq0]; lia.
+           ++ assert (Hin' : In ((a, p), (b, q))
+                        (nt_links (enc_net
+                          (encode_aux body (tports :: ctx) tk lvl)))).
+              { rewrite Hb. simpl. exact Hin. }
+              destruct (IH (tports :: ctx) tk lvl a b p q Hin' Hp Hq) as [Hla|Hlb].
+              ** assert (Hha : has_agent idx_agent
+                           (enc_net (encode_aux body (tports :: ctx) tk lvl)) a).
+                 { unfold has_agent. rewrite Hla. discriminate. }
+                 pose proof (enc_net_ids_ge body (tports :: ctx) tk lvl a Hha) as Hge1.
+                 assert (Htk : (S k <= tk)%nat).
+                 { pose proof (tree_res_next_ge (length (occ_levels body 0 lvl))
+                     (occ_levels body 0 lvl) (S k) lvl) as Htk.
+                   unfold build_tree in Htree. rewrite Htree in Htk.
+                   simpl in Htk. exact Htk. }
+                 assert (Hla' : agent_label idx_agent netb a = Some IA).
+                 { pose proof (f_equal enc_net Hb) as Hnet. simpl in Hnet.
+                   rewrite <- Hnet. exact Hla. }
+                 assert (Hnone : agent_label idx_agent tnet a = None).
+                 { destruct (agent_label idx_agent tnet a) as [la|] eqn:E;
+                     [| reflexivity]. exfalso.
+                   assert (Hha2 : has_agent idx_agent
+                             (tree_res_net (build_tree_aux
+                               (length (occ_levels body 0 lvl))
+                               (occ_levels body 0 lvl) (S k) lvl)) a).
+                   { unfold has_agent. unfold build_tree in Htree.
+                     rewrite Htree. simpl. rewrite E. discriminate. }
+                   pose proof (tree_net_ids_lt (length (occ_levels body 0 lvl))
+                     (occ_levels body 0 lvl) (S k) lvl a Hha2) as Hlt2.
+                   unfold build_tree in Htree. rewrite Htree in Hlt2.
+                   simpl in Hlt2. lia. }
+                 left. cbn [encode_aux]. rewrite Hlen. rewrite Htree. rewrite Hb. simpl.
+                 rewrite !label_add_link.
+                 rewrite (label_add_agent_ne _ k a IA ltac:(lia)).
+                 rewrite (label_join_right tnet netb a Hnone).
+                 exact Hla'.
+              ** assert (Hhb : has_agent idx_agent
+                           (enc_net (encode_aux body (tports :: ctx) tk lvl)) b).
+                 { unfold has_agent. rewrite Hlb. discriminate. }
+                 pose proof (enc_net_ids_ge body (tports :: ctx) tk lvl b Hhb) as Hge1.
+                 assert (Htk : (S k <= tk)%nat).
+                 { pose proof (tree_res_next_ge (length (occ_levels body 0 lvl))
+                     (occ_levels body 0 lvl) (S k) lvl) as Htk.
+                   unfold build_tree in Htree. rewrite Htree in Htk.
+                   simpl in Htk. exact Htk. }
+                 assert (Hlb' : agent_label idx_agent netb b = Some IA).
+                 { pose proof (f_equal enc_net Hb) as Hnet. simpl in Hnet.
+                   rewrite <- Hnet. exact Hlb. }
+                 assert (Hnone : agent_label idx_agent tnet b = None).
+                 { destruct (agent_label idx_agent tnet b) as [la|] eqn:E;
+                     [| reflexivity]. exfalso.
+                   assert (Hhb2 : has_agent idx_agent
+                             (tree_res_net (build_tree_aux
+                               (length (occ_levels body 0 lvl))
+                               (occ_levels body 0 lvl) (S k) lvl)) b).
+                   { unfold has_agent. unfold build_tree in Htree.
+                     rewrite Htree. simpl. rewrite E. discriminate. }
+                   pose proof (tree_net_ids_lt (length (occ_levels body 0 lvl))
+                     (occ_levels body 0 lvl) (S k) lvl b Hhb2) as Hlt2.
+                   unfold build_tree in Htree. rewrite Htree in Hlt2.
+                   simpl in Hlt2. lia. }
+                 right. cbn [encode_aux]. rewrite Hlen. rewrite Htree. rewrite Hb. simpl.
+                 rewrite !label_add_link.
+                 rewrite (label_add_agent_ne _ k b IA ltac:(lia)).
+                 rewrite (label_join_right tnet netb b Hnone).
+                 exact Hlb'.
+  - cbn [encode_aux] in Hin.
+    destruct (encode_aux f ctx k lvl) as [netf outf ctxf kf] eqn:Hf.
+    destruct (encode_aux a0 ctxf kf (S lvl)) as [neta outa ctxa ka] eqn:Ha.
+    simpl in Hin. rewrite Ha in Hin. simpl in Hin.
+    assert (Happ : enc_net (encode_aux (App f a0) ctx k lvl) =
+      idx_add_link (idx_add_link (idx_add_agent (idx_join netf neta) ka IA)
+        (mk_link (ka, 0) outf)) (mk_link (ka, 2) outa)).
+    { cbn [encode_aux]. rewrite Hf. simpl. rewrite Ha. reflexivity. }
+    destruct Hin as [Hin|[Hin|Hin]].
+    + assert (Hl : In ((a, p), (b, q)) (mk_link (ka, 2) outa :: nil))
+        by (simpl; left; exact Hin).
+      apply mk_link_cases in Hl.
+      destruct Hl as [[Hx Hy]|[Hx Hy]].
+      * injection Hx as Hp2 Ha2. subst a p. left.
+        rewrite Happ. rewrite !label_add_link. apply label_add_agent_self.
+      * injection Hy as Hq2 Hb2. subst b q. right.
+        rewrite Happ. rewrite !label_add_link. apply label_add_agent_self.
+    + assert (Hl : In ((a, p), (b, q)) (mk_link (ka, 0) outf :: nil))
+        by (simpl; left; exact Hin).
+      apply mk_link_cases in Hl.
+      destruct Hl as [[Hx Hy]|[Hx Hy]]; destruct outf as [of_ op];
+        injection Hx as Hp2 Ha2; injection Hy as Hq2 Hb2; subst a b p q; lia.
+    + apply in_app_or in Hin. destruct Hin as [Hin|Hin].
+      * assert (Hin' : In ((a, p), (b, q))
+                  (nt_links (enc_net (encode_aux f ctx k lvl)))).
+        { rewrite Hf. simpl. exact Hin. }
+        destruct (IHf ctx k lvl a b p q Hin' Hp Hq) as [Hla|Hlb].
+        -- assert (Hha : has_agent idx_agent
+                    (enc_net (encode_aux f ctx k lvl)) a).
+           { unfold has_agent. rewrite Hla. discriminate. }
+           pose proof (enc_net_ids_lt f ctx k lvl a Hha) as Hlt1.
+           rewrite Hf in Hlt1. simpl in Hlt1.
+           pose proof (idx_enc_k_ge a0 ctxf kf (S lvl)) as Hge1.
+           rewrite Ha in Hge1. simpl in Hge1.
+           assert (Hla' : agent_label idx_agent netf a = Some IA).
+           { pose proof (f_equal enc_net Hf) as Hnet. simpl in Hnet.
+             rewrite <- Hnet. exact Hla. }
+           left. rewrite Happ. rewrite !label_add_link.
+           rewrite (label_add_agent_ne _ ka a IA ltac:(lia)).
+           apply (label_join_left netf neta a IA Hla').
+        -- assert (Hhb : has_agent idx_agent
+                    (enc_net (encode_aux f ctx k lvl)) b).
+           { unfold has_agent. rewrite Hlb. discriminate. }
+           pose proof (enc_net_ids_lt f ctx k lvl b Hhb) as Hlt1.
+           rewrite Hf in Hlt1. simpl in Hlt1.
+           pose proof (idx_enc_k_ge a0 ctxf kf (S lvl)) as Hge1.
+           rewrite Ha in Hge1. simpl in Hge1.
+           assert (Hlb' : agent_label idx_agent netf b = Some IA).
+           { pose proof (f_equal enc_net Hf) as Hnet. simpl in Hnet.
+             rewrite <- Hnet. exact Hlb. }
+           right. rewrite Happ. rewrite !label_add_link.
+           rewrite (label_add_agent_ne _ ka b IA ltac:(lia)).
+           apply (label_join_left netf neta b IA Hlb').
+      * assert (Hin' : In ((a, p), (b, q))
+                  (nt_links (enc_net (encode_aux a0 ctxf kf (S lvl))))).
+        { rewrite Ha. simpl. exact Hin. }
+        destruct (IHa ctxf kf (S lvl) a b p q Hin' Hp Hq) as [Hla|Hlb].
+        -- assert (Hha : has_agent idx_agent
+                    (enc_net (encode_aux a0 ctxf kf (S lvl))) a).
+           { unfold has_agent. rewrite Hla. discriminate. }
+           pose proof (enc_net_ids_lt a0 ctxf kf (S lvl) a Hha) as Hlt1.
+           rewrite Ha in Hlt1. simpl in Hlt1.
+           assert (Hla' : agent_label idx_agent neta a = Some IA).
+           { pose proof (f_equal enc_net Ha) as Hnet. simpl in Hnet.
+             rewrite <- Hnet. exact Hla. }
+           assert (Hnone : agent_label idx_agent netf a = None).
+           { destruct (agent_label idx_agent netf a) as [la|] eqn:E;
+               [| reflexivity]. exfalso.
+             assert (Hha2 : has_agent idx_agent
+                       (enc_net (encode_aux f ctx k lvl)) a).
+             { pose proof (f_equal enc_net Hf) as Hnet. simpl in Hnet.
+               rewrite Hnet. unfold has_agent. rewrite E. discriminate. }
+             pose proof (enc_net_ids_lt f ctx k lvl a Hha2) as Hlt2.
+             rewrite Hf in Hlt2. simpl in Hlt2.
+             pose proof (enc_net_ids_ge a0 ctxf kf (S lvl) a Hha) as Hge2.
+             lia. }
+           left. rewrite Happ. rewrite !label_add_link.
+           rewrite (label_add_agent_ne _ ka a IA ltac:(lia)).
+           rewrite (label_join_right netf neta a Hnone).
+           exact Hla'.
+        -- assert (Hhb : has_agent idx_agent
+                    (enc_net (encode_aux a0 ctxf kf (S lvl))) b).
+           { unfold has_agent. rewrite Hlb. discriminate. }
+           pose proof (enc_net_ids_lt a0 ctxf kf (S lvl) b Hhb) as Hlt1.
+           rewrite Ha in Hlt1. simpl in Hlt1.
+           assert (Hlb' : agent_label idx_agent neta b = Some IA).
+           { pose proof (f_equal enc_net Ha) as Hnet. simpl in Hnet.
+             rewrite <- Hnet. exact Hlb. }
+           assert (Hnone : agent_label idx_agent netf b = None).
+           { destruct (agent_label idx_agent netf b) as [la|] eqn:E;
+               [| reflexivity]. exfalso.
+             assert (Hhb2 : has_agent idx_agent
+                       (enc_net (encode_aux f ctx k lvl)) b).
+             { pose proof (f_equal enc_net Hf) as Hnet. simpl in Hnet.
+               rewrite Hnet. unfold has_agent. rewrite E. discriminate. }
+             pose proof (enc_net_ids_lt f ctx k lvl b Hhb2) as Hlt2.
+             rewrite Hf in Hlt2. simpl in Hlt2.
+             pose proof (enc_net_ids_ge a0 ctxf kf (S lvl) b Hhb) as Hge2.
+             lia. }
+           right. rewrite Happ. rewrite !label_add_link.
+           rewrite (label_add_agent_ne _ ka b IA ltac:(lia)).
+           rewrite (label_join_right netf neta b Hnone).
+           exact Hlb'.
+Qed.
+
+(** Tier 2 at the encoding: an auxiliary--auxiliary link between
+    two [ID] agents does not exist. *)
+Lemma idx_auxaux_wire_ok_encode : forall M, idx_auxaux_wire_ok (encode M).
+Proof.
+  intros M x y l d1 d2 l' d1' d2' p q a b i Hx Hy Heq Hlt Hp1 Hp2 Hq1 Hq2
+    Hlink _ _ _ _ _ _ _.
+  unfold has_link in Hlink. unfold encode in Hx, Hy.
+  destruct Hlink as [Hlink|Hlink].
+  - destruct (encode_aux_auxaux_IA M nil 0 0 x y p q Hlink Hp1 Hq1)
+      as [Hla|Hlb]; rewrite Hx in Hla || rewrite Hy in Hlb; discriminate.
+  - destruct (encode_aux_auxaux_IA M nil 0 0 y x q p Hlink Hq1 Hp1)
+      as [Hla|Hlb]; rewrite Hy in Hla || rewrite Hx in Hlb; discriminate.
+Qed.
+
+(** The base case of [idx_reachable_good] for the strengthened
+    invariant. *)
+Lemma idx_good'_encode : forall M, idx_good' (encode M).
+Proof.
+  intros M. unfold idx_good'. split; [| split; [| split]].
+  - apply idx_good_encode.
+  - apply idx_auxaux_ok_encode.
+  - apply idx_auxaux_wire_ok_encode.
+  - apply idx_auxaux_wire_id_ok_encode.
+Qed.
+
 (** A link between images of agents of [N1] pulls back to a link of
     [N1]: follow the [ni_links] permutation to a preimage link, use
     well-formedness for its endpoints being agents, then [ni_inj] to
@@ -2739,6 +3332,150 @@ Proof.
       exact (proj2 (proj2 He) a b l d1 d2 i ee l'' d1'' d2'' Hpair' Hx' Hy' Hi1 Hi2 Hlink' He_lab' Heq_l).
 Qed.
 
+(** The strengthened invariant [idx_good'] is preserved along
+    [net_iso]: the Tier 1 and Tier 2 clauses pull back through
+    [net_iso_surj], [net_iso_label_back], [net_iso_has_link_pre],
+    and [net_iso_active_pair_back]; their conclusions are tag-only. *)
+Lemma idx_good'_net_iso : forall N1 N2,
+  well_formed idx_agent idx_arity N1 ->
+  net_iso idx_agent idx_arity N1 N2 ->
+  idx_good' N1 -> idx_good' N2.
+Proof.
+  intros N1 N2 Hwf Hiso [Hg [Ht1 [Ht2 Ht2id]]].
+  unfold idx_good'. split; [| split; [| split]].
+  - apply (idx_good_net_iso N1 N2 Hwf Hiso Hg).
+  - intros x y l d1 d2 l' d1' d2' i j Hpair Hx Hy Heq Hlt Hi1 Hi2 Hj1 Hj2 Hlink.
+    destruct Hpair as [Hne [Hx_agent [Hy_agent Hpair_link]]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso x Hx_agent)
+      as [a [Ha1 Hmapx]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso y Hy_agent)
+      as [b [Hb1 Hmapy]].
+    assert (Hpair' : is_active_pair idx_agent idx_arity N1 a b).
+    { apply (net_iso_active_pair_back N1 N2 Hiso Hwf a b Ha1 Hb1).
+      rewrite Hmapx, Hmapy.
+      split; [exact Hne | split; [exact Hx_agent |
+        split; [exact Hy_agent | exact Hpair_link]]]. }
+    assert (Hx' : agent_label idx_agent N1 a = Some (ID l d1 d2)).
+    { rewrite <- Hmapx in Hx.
+      exact (net_iso_label_back N1 N2 Hiso Hwf a (ID l d1 d2) Ha1 Hx). }
+    assert (Hy' : agent_label idx_agent N1 b = Some (ID l' d1' d2')).
+    { rewrite <- Hmapy in Hy.
+      exact (net_iso_label_back N1 N2 Hiso Hwf b (ID l' d1' d2') Hb1 Hy). }
+    assert (Hlink' : has_link idx_agent N1 (a, i) (b, j)).
+    { apply (net_iso_has_link_pre N1 N2 Hiso Hwf a b i j Ha1 Hb1).
+      rewrite Hmapx, Hmapy. exact Hlink. }
+    exact (Ht1 a b l d1 d2 l' d1' d2' i j Hpair' Hx' Hy' Heq Hlt
+             Hi1 Hi2 Hj1 Hj2 Hlink').
+  - intros x y l d1 d2 l' d1' d2' p q a b i Hx Hy Heq Hlt Hp1 Hp2 Hq1 Hq2
+      Hlink Hpair Ha Hb Hi1 Hi2 Hexp Heq_l.
+    assert (Hx_agent : has_agent idx_agent N2 x).
+    { apply (label_Some_has_agent N2 x (ID l d1 d2) Hx). }
+    assert (Hy_agent : has_agent idx_agent N2 y).
+    { apply (label_Some_has_agent N2 y (ID l' d1' d2') Hy). }
+    assert (Ha_agent : has_agent idx_agent N2 a).
+    { apply (label_Some_has_agent N2 a IA Ha). }
+    assert (Hb_agent : has_agent idx_agent N2 b).
+    { apply (label_Some_has_agent N2 b IA Hb). }
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso x Hx_agent)
+      as [xx [Hxx Hmapx]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso y Hy_agent)
+      as [yy [Hyy Hmapy]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso a Ha_agent)
+      as [aa [Haa Hmapa]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso b Hb_agent)
+      as [bb [Hbb Hmapb]].
+    assert (Hx' : agent_label idx_agent N1 xx = Some (ID l d1 d2)).
+    { rewrite <- Hmapx in Hx.
+      exact (net_iso_label_back N1 N2 Hiso Hwf xx (ID l d1 d2) Hxx Hx). }
+    assert (Hy' : agent_label idx_agent N1 yy = Some (ID l' d1' d2')).
+    { rewrite <- Hmapy in Hy.
+      exact (net_iso_label_back N1 N2 Hiso Hwf yy (ID l' d1' d2') Hyy Hy). }
+    assert (Ha' : agent_label idx_agent N1 aa = Some IA).
+    { rewrite <- Hmapa in Ha.
+      exact (net_iso_label_back N1 N2 Hiso Hwf aa IA Haa Ha). }
+    assert (Hb' : agent_label idx_agent N1 bb = Some IA).
+    { rewrite <- Hmapb in Hb.
+      exact (net_iso_label_back N1 N2 Hiso Hwf bb IA Hbb Hb). }
+    assert (Hlink' : has_link idx_agent N1 (xx, p) (yy, q)).
+    { apply (net_iso_has_link_pre N1 N2 Hiso Hwf xx yy p q Hxx Hyy).
+      rewrite Hmapx, Hmapy. exact Hlink. }
+    destruct Hpair as [Hne [Ha2 [Hb2 Hpair_link]]].
+    assert (Hpair' : is_active_pair idx_agent idx_arity N1 aa bb).
+    { apply (net_iso_active_pair_back N1 N2 Hiso Hwf aa bb Haa Hbb).
+      rewrite Hmapa, Hmapb.
+      split; [exact Hne | split; [exact Ha2 |
+        split; [exact Hb2 | exact Hpair_link]]]. }
+    assert (Hexp' : ((has_link idx_agent N1 (xx, 0) (aa, i) /\
+                      has_link idx_agent N1 (yy, 0) (bb, i)) \/
+                     (has_link idx_agent N1 (xx, 0) (bb, i) /\
+                      has_link idx_agent N1 (yy, 0) (aa, i)))).
+    { destruct Hexp as [[H1 H2]|[H1 H2]]; [left|right]; split.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf xx aa 0 i Hxx Haa).
+        rewrite Hmapx, Hmapa. exact H1.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf yy bb 0 i Hyy Hbb).
+        rewrite Hmapy, Hmapb. exact H2.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf xx bb 0 i Hxx Hbb).
+        rewrite Hmapx, Hmapb. exact H1.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf yy aa 0 i Hyy Haa).
+        rewrite Hmapy, Hmapa. exact H2. }
+    exact (Ht2 xx yy l d1 d2 l' d1' d2' p q aa bb i Hx' Hy' Heq Hlt
+             Hp1 Hp2 Hq1 Hq2 Hlink' Hpair' Ha' Hb' Hi1 Hi2 Hexp' Heq_l).
+  - intros x y l d1 d2 l' d1' d2' p q a b i la da1 da2 Hx Hy Heq Hlt Hp1 Hp2
+      Hq1 Hq2 Hlink Hpair Ha Hb Hi1 Hi2 Hexp Heq_l.
+    assert (Hx_agent : has_agent idx_agent N2 x).
+    { apply (label_Some_has_agent N2 x (ID l d1 d2) Hx). }
+    assert (Hy_agent : has_agent idx_agent N2 y).
+    { apply (label_Some_has_agent N2 y (ID l' d1' d2') Hy). }
+    assert (Ha_agent : has_agent idx_agent N2 a).
+    { apply (label_Some_has_agent N2 a (ID la da1 da2) Ha). }
+    assert (Hb_agent : has_agent idx_agent N2 b).
+    { apply (label_Some_has_agent N2 b (ID la da1 da2) Hb). }
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso x Hx_agent)
+      as [xx [Hxx Hmapx]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso y Hy_agent)
+      as [yy [Hyy Hmapy]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso a Ha_agent)
+      as [aa [Haa Hmapa]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso b Hb_agent)
+      as [bb [Hbb Hmapb]].
+    assert (Hx' : agent_label idx_agent N1 xx = Some (ID l d1 d2)).
+    { rewrite <- Hmapx in Hx.
+      exact (net_iso_label_back N1 N2 Hiso Hwf xx (ID l d1 d2) Hxx Hx). }
+    assert (Hy' : agent_label idx_agent N1 yy = Some (ID l' d1' d2')).
+    { rewrite <- Hmapy in Hy.
+      exact (net_iso_label_back N1 N2 Hiso Hwf yy (ID l' d1' d2') Hyy Hy). }
+    assert (Ha' : agent_label idx_agent N1 aa = Some (ID la da1 da2)).
+    { rewrite <- Hmapa in Ha.
+      exact (net_iso_label_back N1 N2 Hiso Hwf aa (ID la da1 da2) Haa Ha). }
+    assert (Hb' : agent_label idx_agent N1 bb = Some (ID la da1 da2)).
+    { rewrite <- Hmapb in Hb.
+      exact (net_iso_label_back N1 N2 Hiso Hwf bb (ID la da1 da2) Hbb Hb). }
+    assert (Hlink' : has_link idx_agent N1 (xx, p) (yy, q)).
+    { apply (net_iso_has_link_pre N1 N2 Hiso Hwf xx yy p q Hxx Hyy).
+      rewrite Hmapx, Hmapy. exact Hlink. }
+    destruct Hpair as [Hne [Ha2 [Hb2 Hpair_link]]].
+    assert (Hpair' : is_active_pair idx_agent idx_arity N1 aa bb).
+    { apply (net_iso_active_pair_back N1 N2 Hiso Hwf aa bb Haa Hbb).
+      rewrite Hmapa, Hmapb.
+      split; [exact Hne | split; [exact Ha2 |
+        split; [exact Hb2 | exact Hpair_link]]]. }
+    assert (Hexp' : ((has_link idx_agent N1 (xx, 0) (aa, i) /\
+                      has_link idx_agent N1 (yy, 0) (bb, i)) \/
+                     (has_link idx_agent N1 (xx, 0) (bb, i) /\
+                      has_link idx_agent N1 (yy, 0) (aa, i)))).
+    { destruct Hexp as [[H1 H2]|[H1 H2]]; [left|right]; split.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf xx aa 0 i Hxx Haa).
+        rewrite Hmapx, Hmapa. exact H1.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf yy bb 0 i Hyy Hbb).
+        rewrite Hmapy, Hmapb. exact H2.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf xx bb 0 i Hxx Hbb).
+        rewrite Hmapx, Hmapb. exact H1.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf yy aa 0 i Hyy Haa).
+        rewrite Hmapy, Hmapa. exact H2. }
+    exact (Ht2id xx yy l d1 d2 l' d1' d2' p q aa bb i la da1 da2 Hx' Hy' Heq
+             Hlt Hp1 Hp2 Hq1 Hq2 Hlink' Hpair' Ha' Hb' Hi1 Hi2 Hexp' Heq_l).
+Qed.
+
 (** Bounds are preserved by [raw_splice]: kept agents inherit their
     label from [N]; fresh agents are enumerated from the RHS of the
     fired rule.  In the distinct [ID--ID] case the two replicas are
@@ -2864,3 +3601,219 @@ Proof.
       * simpl in Hccx. destruct Hccx.
 Qed.
 
+(**************************************************************************)
+(** ** S6b probes (global analysis, re-verified) *)
+
+(** [probe97_N0]: an active [ID--ID] pair [0]--[1] joined by an
+    auxiliary link, with [hi_l + lo_d1 = lo_l] but different deltas.
+    Tier 1 excludes it. *)
+Definition probe97_N0 : Net idx_agent :=
+  mkNet ((0, ID 6 0 0) :: (1, ID 6 1 0) :: nil)
+        ((((0, 0), (1, 0)) :: ((0, 1), (1, 1)) :: nil)).
+
+(** [probe97_W]: an active [IA--IA] pair whose wired auxiliary port
+    [1] exposes two [ID] agents joined by an auxiliary link, with
+    [hi_l + lo_d1 = lo_l] but different deltas.  Tier 1 holds
+    vacuously here (the only active pair is [IA--IA]); firing the
+    [IA--IA] wire step materializes the [ID--ID] main--main link,
+    after which Tier 1 fails.  Tier 2 excludes [probe97_W] itself. *)
+Definition probe97_W : Net idx_agent :=
+  mkNet ((0, IA) :: (1, IA) :: (2, ID 6 0 0) :: (3, ID 6 1 0) :: nil)
+        ((((0, 0), (1, 0)) :: ((0, 1), (2, 0)) :: ((1, 1), (3, 0)) ::
+          ((2, 1), (3, 2)) :: nil)).
+
+(** [probe97_C]: [probe97_W] without the auxiliary link between the
+    exposed [ID] agents.  Tier 1 and Tier 2 both hold vacuously
+    here, but firing the [IA--IA] wire step still materializes a
+    bad active [ID--ID] pair: this shows the Tier 1 + Tier 2
+    strengthening as stated does not by itself make
+    [idx_active_ok] inductive; see [probe97_C_step_bad]. *)
+Definition probe97_C : Net idx_agent :=
+  mkNet ((0, IA) :: (1, IA) :: (2, ID 6 0 0) :: (3, ID 6 1 0) :: nil)
+        ((((0, 0), (1, 0)) :: ((0, 1), (2, 0)) :: ((1, 1), (3, 0)) :: nil)).
+
+Lemma probe97_N0_not_auxaux_ok : ~ idx_auxaux_ok probe97_N0.
+Proof.
+  intros H. unfold idx_auxaux_ok in H.
+  assert (Hpair : is_active_pair idx_agent idx_arity probe97_N0 0 1).
+  { unfold is_active_pair, has_link, has_agent, agent_label. simpl.
+    repeat split.
+    - lia.
+    - discriminate.
+    - discriminate.
+    - left. left. reflexivity. }
+  assert (Hla : agent_label idx_agent probe97_N0 0 = Some (ID 6%Z 0%Z 0%Z)) by reflexivity.
+  assert (Hlb : agent_label idx_agent probe97_N0 1 = Some (ID 6%Z 1%Z 0%Z)) by reflexivity.
+  assert (Heq : idx_tag_eqb 6%Z 0%Z 0%Z 6%Z 1%Z 0%Z = false) by reflexivity.
+  assert (Hlt : idx_tag_lt 6%Z 0%Z 0%Z 6%Z 1%Z 0%Z = true) by reflexivity.
+  assert (Hlink : has_link idx_agent probe97_N0 (0, 1) (1, 1)).
+  { unfold has_link. simpl. left. right. left. reflexivity. }
+  destruct (H 0 1 6%Z 0%Z 0%Z 6%Z 1%Z 0%Z 1 1 Hpair Hla Hlb Heq Hlt
+              (le_n 1) (le_S 1 1 (le_n 1)) (le_n 1) (le_S 1 1 (le_n 1))
+              Hlink eq_refl) as [Hd1 Hd2]. discriminate Hd1.
+Qed.
+Lemma probe97_W_auxaux_ok : idx_auxaux_ok probe97_W.
+Proof.
+  intros a b l d1 d2 l' d1' d2' i j Hpair Hla.
+  destruct Hpair as [_ [_ [_ Hlink]]].
+  unfold has_link in Hlink. simpl in Hlink.
+  repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+  all: try (injection Hlink as Hb Ha; subst a b; simpl in Hla; discriminate).
+  all: destruct Hlink.
+Qed.
+Lemma probe97_W_not_auxaux_wire_ok : ~ idx_auxaux_wire_ok probe97_W.
+Proof.
+  intros H. unfold idx_auxaux_wire_ok in H.
+  assert (Hpair : is_active_pair idx_agent idx_arity probe97_W 0 1).
+  { unfold is_active_pair, has_link, has_agent, agent_label. simpl.
+    repeat split.
+    - lia.
+    - discriminate.
+    - discriminate.
+    - left. left. reflexivity. }
+  assert (Hlx : agent_label idx_agent probe97_W 2 = Some (ID 6%Z 0%Z 0%Z)) by reflexivity.
+  assert (Hly : agent_label idx_agent probe97_W 3 = Some (ID 6%Z 1%Z 0%Z)) by reflexivity.
+  assert (Hla : agent_label idx_agent probe97_W 0 = Some IA) by reflexivity.
+  assert (Hlb : agent_label idx_agent probe97_W 1 = Some IA) by reflexivity.
+  assert (Heq : idx_tag_eqb 6%Z 0%Z 0%Z 6%Z 1%Z 0%Z = false) by reflexivity.
+  assert (Hlt : idx_tag_lt 6%Z 0%Z 0%Z 6%Z 1%Z 0%Z = true) by reflexivity.
+  assert (Hlink : has_link idx_agent probe97_W (2, 1) (3, 2)).
+  { unfold has_link. simpl. left. right. right. right. left. reflexivity. }
+  assert (Hex1 : has_link idx_agent probe97_W (2, 0) (0, 1)).
+  { unfold has_link. simpl. right. right. left. reflexivity. }
+  assert (Hex2 : has_link idx_agent probe97_W (3, 0) (1, 1)).
+  { unfold has_link. simpl. right. right. right. left. reflexivity. }
+  destruct (H 2 3 6%Z 0%Z 0%Z 6%Z 1%Z 0%Z 1 2 0 1 1 Hlx Hly Heq Hlt
+              (le_n 1) (le_S 1 1 (le_n 1)) (le_S 1 1 (le_n 1)) (le_n 2)
+              Hlink Hpair Hla Hlb (le_n 1) (le_S 1 1 (le_n 1))
+              (or_introl (conj Hex1 Hex2)) eq_refl) as [Hd1 Hd2].
+  discriminate Hd1.
+Qed.
+Lemma probe97_C_auxaux_ok : idx_auxaux_ok probe97_C.
+Proof.
+  intros a b l d1 d2 l' d1' d2' i j Hpair Hla.
+  destruct Hpair as [_ [_ [_ Hlink]]].
+  unfold has_link in Hlink. simpl in Hlink.
+  repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+  all: try (injection Hlink as Hb Ha; subst a b; simpl in Hla; discriminate).
+  all: destruct Hlink.
+Qed.
+Lemma probe97_C_auxaux_wire_ok : idx_auxaux_wire_ok probe97_C.
+Proof.
+  intros x y l d1 d2 l' d1' d2' p q a b i Hx Hy Heq Hlt Hp1 Hp2 Hq1 Hq2 Hlink.
+  unfold has_link in Hlink. simpl in Hlink.
+  repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+  all: try (injection Hlink as Hq Hp; lia).
+  all: destruct Hlink.
+Qed.
+Lemma probe97_C_good' : idx_good' probe97_C.
+Proof.
+  unfold idx_good', idx_good. split; [| split; [| split]].
+  - split; [| split].
+    + intros a l d1 d2 Hlab.
+      destruct a as [|[|[|[|a]]]]; simpl in Hlab; try discriminate Hlab.
+      * injection Hlab as Hd2 Hd1 Hl. subst l d1 d2. repeat split; lia.
+      * injection Hlab as Hd2 Hd1 Hl. subst l d1 d2. repeat split; lia.
+    + intros a b l d1 d2 l' d1' d2' Hpair Hla.
+      destruct Hpair as [_ [_ [_ Hlink]]].
+      unfold has_link in Hlink. simpl in Hlink.
+      repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+      all: try (injection Hlink as Hb Ha; subst a b; simpl in Hla; discriminate).
+      all: destruct Hlink.
+    + unfold idx_exposed_ok. split; [| split].
+      * intros a b l d1 d2 l' d1' d2' i e l'' d1'' d2'' Hpair Hla.
+        destruct Hpair as [_ [_ [_ Hlink]]].
+        unfold has_link in Hlink. simpl in Hlink.
+        repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+        all: try (injection Hlink as Hb Ha; subst a b; simpl in Hla; discriminate).
+        all: destruct Hlink.
+      * intros a b l d1 d2 l' d1' d2' j e l'' d1'' d2'' Hpair Hla.
+        destruct Hpair as [_ [_ [_ Hlink]]].
+        unfold has_link in Hlink. simpl in Hlink.
+        repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+        all: try (injection Hlink as Hb Ha; subst a b; simpl in Hla; discriminate).
+        all: destruct Hlink.
+      * intros a b l d1 d2 i e l'' d1'' d2'' Hpair _ Hlb.
+        destruct Hpair as [_ [_ [_ Hlink]]].
+        unfold has_link in Hlink. simpl in Hlink.
+        repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+        all: try (injection Hlink as Hb Ha; subst a b; simpl in Hlb; discriminate).
+        all: destruct Hlink.
+  - exact probe97_C_auxaux_ok.
+  - exact probe97_C_auxaux_wire_ok.
+  - intros x y l d1 d2 l' d1' d2' p q a b i la da1 da2 Hx Hy Heq Hlt
+      Hp1 Hp2 Hq1 Hq2 Hlink Hpair Hla.
+    destruct Hpair as [_ [_ [_ Hlink2]]].
+    unfold has_link in Hlink2. simpl in Hlink2.
+    repeat (destruct Hlink2 as [Hlink2|Hlink2]); try discriminate Hlink2.
+    all: try (injection Hlink2 as Hb Ha; subst a b; simpl in Hla; discriminate).
+    all: destruct Hlink2.
+Qed.
+Lemma probe97_C_step_bad :
+  ~ idx_active_ok (raw_splice idx_agent idx_arity probe97_C 0 1 rule_ia_ia).
+Proof.
+  intros H.
+  assert (Hpair : is_active_pair idx_agent idx_arity
+             (raw_splice idx_agent idx_arity probe97_C 0 1 rule_ia_ia) 2 3).
+  { unfold is_active_pair, has_link, has_agent, agent_label. simpl.
+    repeat split.
+    - lia.
+    - discriminate.
+    - discriminate.
+    - left. left. reflexivity. }
+  assert (Hlx : agent_label idx_agent
+             (raw_splice idx_agent idx_arity probe97_C 0 1 rule_ia_ia) 2
+             = Some (ID 6%Z 0%Z 0%Z)) by reflexivity.
+  assert (Hly : agent_label idx_agent
+             (raw_splice idx_agent idx_arity probe97_C 0 1 rule_ia_ia) 3
+             = Some (ID 6%Z 1%Z 0%Z)) by reflexivity.
+  destruct (H 2 3 6%Z 0%Z 0%Z 6%Z 1%Z 0%Z Hpair Hlx Hly eq_refl) as [Hd1 Hd2].
+  discriminate Hd1.
+Qed.
+
+(** [probe97_C] is well-formed, so the [IA--IA] step from it is a
+    genuine step: with [probe97_C_good'] and [probe97_C_step_bad],
+    the raw-splice preservation component of any [idx_good'_step]
+    is false for Tier 1 + Tier 2 as stated. *)
+Lemma probe97_C_well_formed : well_formed idx_agent idx_arity probe97_C.
+Proof.
+  constructor.
+  - repeat apply NoDup_cons.
+    + simpl. intros [H|[H|[H|[]]]]; discriminate.
+    + simpl. intros [H|[H|[]]]; discriminate.
+    + simpl. intros [H|[]]; discriminate.
+    + simpl. intros [].
+    + constructor.
+  - intros a b p q Hin. simpl in Hin.
+    destruct Hin as [Hin|[Hin|[Hin|[]]]].
+    all: injection Hin as Hq Hp Hb Ha; subst a b p q; repeat split;
+      try (unfold has_agent, agent_label; simpl; discriminate);
+      unfold agent_label, agent_label_lookup in H, H0; simpl in H, H0;
+      injection H as Heq; subst la; injection H0 as Heq0; subst lb;
+      simpl; lia.
+  - intros pr l1 l2 H1 H2 Hne [He1 He2]. simpl in H1, H2.
+    destruct H1 as [H1|[H1|[H1|[]]]]; destruct H2 as [H2|[H2|[H2|[]]]];
+      subst l1 l2.
+    all: try (exfalso; apply Hne; reflexivity).
+    all: destruct pr as [pa pp]; unfold link_end in He1, He2;
+      simpl in He1, He2; destruct He1 as [E1|E1]; destruct He2 as [E2|E2];
+      injection E1 as Ea Ep; subst pa pp; discriminate E2.
+  - intros l Hl. simpl in Hl.
+    destruct Hl as [Hl|[Hl|[Hl|[]]]]; subst l; reflexivity.
+  - intros l Hl. simpl in Hl.
+    destruct Hl as [Hl|[Hl|[Hl|[]]]]; subst l; discriminate.
+Qed.
+
+Lemma probe97_C_active_pair :
+  is_active_pair idx_agent idx_arity probe97_C 0 1.
+Proof.
+  unfold is_active_pair, has_link, has_agent, agent_label. simpl.
+  repeat split.
+  - lia.
+  - discriminate.
+  - discriminate.
+  - left. left. reflexivity.
+Qed.
+
+Lemma probe97_C_rule : idx_rules IA IA = Some rule_ia_ia /\ ru_lhs rule_ia_ia = (IA, IA).
+Proof. split; reflexivity. Qed.
