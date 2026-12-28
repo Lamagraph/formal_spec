@@ -225,7 +225,13 @@ itself untouched.
   helpers where the shape repeats >= 3 times). This subtask precedes
   S4/S8 because they consume it.
 
-### S8: Channel trajectory scheme
+### S8: Channel trajectory scheme [done]
+
+**Result (2026-12-28, `ee69211`):** `ChannelHandshake` + `ChannelProgress.pprogress`
+in `ChannelSig.v` replace the four ~300-line duplicated `pprogress` proofs
+(Get/Alloc/Save/Free handshake bundles in `ComputeUnitProto.v`). `*_traj_S`
+proofs now delegate to the S5 `JointTraj` bundles; dead `save_traj_S`
+deleted. Net −625 lines; `dune build` green; pinned diff = S6 delta only.
 
 **Code:** `src/Arch/ChannelSig.v`, `src/Arch/ComputeUnitProto.v`
 (`ProtoGet`/`ProtoAlloc`/`ProtoSave`/`ProtoFree`).
