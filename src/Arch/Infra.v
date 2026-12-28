@@ -557,22 +557,23 @@ Module MakeInfra
   Qed.
 
   (** C9 — [MakeInfraStayProg]: the stays + small progress. *)
-  Lemma prepare_progress (s : t) :
+  Lemma prepare_progress (s : t) (p : nat * nat) :
     well_configured s ->
     Ctrl.cu_ctl s = CtlPrepare ->
     Ctrl.cu_proto s = Ctrl.PLNone ->
     (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
-    (exists (p : nat * nat) (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+    (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
        Ctrl.cu_load s = Loader.init p /\
        Loader.prepare (fun a => MemClk.mem (Ctrl.cu_mem s) a) p
          = Some (pa1, pa2)) ->
     exists n,
-      n <= 2 * Loader.cycle_bound (Ctrl.cu_load s) None
-          + Rhs.cycle_bound (Ctrl.cu_rhs s) None
+      n <= S (2 * Loader.cycle_bound (Ctrl.cu_load s) None)
+             * S (Loader.read_lat_bound (Ctrl.cu_mem s) p)
+           + Rhs.cycle_bound (Ctrl.cu_rhs s) None
       /\ Ctrl.cu_ctl (iter step n s) = CtlAlloc
       /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlPrepare).
   Proof.
-    exact (ISP.prepare_progress s).
+    exact (ISP.prepare_progress s p).
   Qed.
   Lemma reduce_stay_when_notdone (s : t) (k : nat) :
     Ctrl.cu_ctl s = CtlReduce ->
