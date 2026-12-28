@@ -57,7 +57,7 @@ verbatim from `MemSig` (`src/Arch/Mem.v`).
 
 ## Subtasks
 
-### S1: Clocked `MemorySig` + `DecodeSig` (additive signature) [ ]
+### S1: Clocked `MemorySig` + `DecodeSig` (additive signature) [done] (b448c44)
 
 **Code:** `src/Arch/Mem.v`: new `Module Type MemorySig (clk : ClockCfg)
 (cfg : MemCfg)` carrying `t`/`mem`/`init` + the machine, `cycle_bound`,
