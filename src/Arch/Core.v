@@ -96,7 +96,7 @@ Module CoreDefs
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (mem_cfg : MemCfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -117,7 +117,7 @@ Module CoreDefs
        the free size from [Ctrl.free_target]. *)
    Module Ctrl := MakeController clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+     mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
      Rhs agent_size agent_tag.
 
 
@@ -130,8 +130,8 @@ Module CoreDefs
 
 
    (** [init] is the **initial state** of the unit. **Placeholder:** the
-       per-transaction values the concrete initialization needs (the reader
-       state [Mem.t], the writer state [Mem.t], the prepared agents) are
+       per-transaction values the concrete initialization needs (the memory
+       state [MemClk.t], the writer state [MemClk.t], the prepared agents) are
        **opaque** (from the seam / part Sigs) and cannot be constructed in the
        functor, so [init] is an abstract declaration. The concrete
        initialization is [Ctrl.cu_init rs0 wr0 pa1 pa2]; it is made concrete in
@@ -247,11 +247,11 @@ Module CoreDefs
   Definition global_cycle_bound (s : t) : nat :=
      20
      + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
-     + S (2 * Loader.init_cycle_bound) * S (mem_cfg.read_lat)
+     + S (2 * Loader.init_cycle_bound) * S (MemClk.read_cap)
      + Rhs.cycle_bound (Ctrl.cu_rhs s) None
      + alloc_worst_bound (Ctrl.cu_alloc s)
      + Reducer.init_cycle_bound
-     + S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)
+     + S (Processor.init_cycle_bound) * S (MemClk.write_cap)
      + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0))
      + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0)).
 
@@ -783,10 +783,10 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
         MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
         MemClk.in_flight_read (Ctrl.cu_mem s) = false
     | CtlGet =>
-        exists (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (rd0 : Mem.t) (n : nat),
+        exists (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (n : nat),
           Ctrl.cu_proto s = Ctrl.PLGet (fst (get_traj gst0 stor0 n)) /\
           Ctrl.cu_stor s = snd (get_traj gst0 stor0 n) /\
-          gst0 = (CheckReady, NotLoaded, stor0, rd0) /\
+          gst0 = (CheckReady, NotLoaded, stor0) /\
           stored_sub_stor stor0 N /\
           stor_quiescent stor0 /\
           alloc_quiescent (Ctrl.cu_alloc s) /\
@@ -997,7 +997,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
     intros H. unfold rep_inv_phase in H. unfold mem_phase_exclusive.
     destruct (Ctrl.cu_ctl s) eqn:Hctl.
     - destruct H as [_ H]. do 7 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
-    - destruct H as [_ H]. do 4 (destruct H as [? H]). do 10 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
+    - destruct H as [_ H]. do 3 (destruct H as [? H]). do 10 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
     - destruct H as [_ H].
       destruct H as [p H]. destruct H as [ms0 H]. destruct H as [k H].
       destruct H as [Hpin [Hwr [Hrd _]]].
@@ -1061,7 +1061,7 @@ Module Type CoreSig
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (mem_cfg : MemCfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -1070,7 +1070,7 @@ Module Type CoreSig
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
-  Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
+  Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
 
 
   (** [rep_inv_wf]: the leading [well_formed] conjunct of
@@ -1308,7 +1308,7 @@ End CoreSig.
      (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
      (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
      (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+     (mem_cfg : MemCfg)
      (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
      (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -1319,9 +1319,9 @@ End CoreSig.
      (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      : CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+       mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align.
-  Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
+  Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
 
 
   (**************************************************************************)

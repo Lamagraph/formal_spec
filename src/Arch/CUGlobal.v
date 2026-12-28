@@ -71,7 +71,7 @@ Module MakeCUGlobal
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (mem_cfg : MemCfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -81,26 +81,26 @@ Module MakeCUGlobal
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-         ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
+         ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer
          Processor Rhs agent_size agent_tag align).
 
   Module G := CUGet.MakeGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
+      ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
   Module I := CUIdle.MakeIdle clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
+      ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
+      ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
   Module P := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
+      ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
   Module AL := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
+      ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
   Module RD := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
+      ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
 
   (* [wc_reestablish s1 Hctl] : re-establish [well_configured s1] by unfolding
@@ -161,11 +161,11 @@ Module MakeCUGlobal
       plus fixed phase-transition overhead, and their total is bounded by
       [Inf.Core.global_cycle_bound s]. *)
   Definition gcb_PG        (s : Inf.t) : nat := Inf.Ctrl.PG.Rp.cycle_bound (Inf.Ctrl.PG.Rp.step (Inf.Ctrl.cu_stor s) None) (Some tt).
-  Definition gcb_Loader    (s : Inf.t) : nat := S (2 * Loader.init_cycle_bound) * S (mem_cfg.read_lat).
+  Definition gcb_Loader    (s : Inf.t) : nat := S (2 * Loader.init_cycle_bound) * S (MemClk.read_cap).
   Definition gcb_Rhs       (s : Inf.t) : nat := Rhs.cycle_bound (Inf.Ctrl.cu_rhs s) None.
   Definition gcb_PA        (s : Inf.t) : nat := Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s).
   Definition gcb_Reducer   (s : Inf.t) : nat := Reducer.init_cycle_bound.
-  Definition gcb_Processor (s : Inf.t) : nat := S (Processor.init_cycle_bound) * S (mem_cfg.write_lat).
+  Definition gcb_Processor (s : Inf.t) : nat := S (Processor.init_cycle_bound) * S (MemClk.write_cap).
   Definition gcb_PF        (s : Inf.t) : nat := Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)).
 
   (**************************************************************************)
@@ -553,14 +553,14 @@ Module MakeCUGlobal
     assert (Hn' : n <= gcb_Loader s + gcb_Rhs s).
     { unfold gcb_Loader, gcb_Rhs.
       pose proof (Loader.cycle_bound_init p None) as Hcb_init.
-      assert (Hrl : Loader.read_lat_bound (Inf.Ctrl.cu_mem s1) p <= mem_cfg.read_lat).
-      { unfold Loader.read_lat_bound.
+      assert (Hrl : Loader.read_bound (Inf.Ctrl.cu_mem s1) p <= MemClk.read_cap).
+      { unfold Loader.read_bound.
         pose proof (MemClk.cycle_bound_read_le (Inf.Ctrl.cu_mem s1) (fst p)) as H1.
         pose proof (MemClk.cycle_bound_read_le (Inf.Ctrl.cu_mem s1) (snd p)) as H2.
         lia. }
       assert (Hprod : S (2 * Loader.cycle_bound (Inf.Ctrl.cu_load s1) None)
-                      * S (Loader.read_lat_bound (Inf.Ctrl.cu_mem s1) p)
-                      <= S (2 * Loader.init_cycle_bound) * S (mem_cfg.read_lat)).
+                      * S (Loader.read_bound (Inf.Ctrl.cu_mem s1) p)
+                      <= S (2 * Loader.init_cycle_bound) * S (MemClk.read_cap)).
       { apply Nat.mul_le_mono; [ rewrite Hload_init; lia | lia ]. }
       rewrite Hrhs_s1 in Hn. lia. }
     exists (k + n).
@@ -781,15 +781,15 @@ Module MakeCUGlobal
         exact (proj1 Hq).
       - change (Inf.Ctrl.cu_mem s2) with (Inf.Ctrl.cu_mem (iter Inf.step n s1)).
         exact (proj2 Hq). }
-    assert (Hwl : Processor.write_lat_bound (Inf.Ctrl.cu_mem s1) d0 <= mem_cfg.write_lat).
-    { unfold Processor.write_lat_bound.
+    assert (Hwl : Processor.write_bound (Inf.Ctrl.cu_mem s1) d0 <= MemClk.write_cap).
+    { unfold Processor.write_bound.
       induction (Processor.encode d0) as [| aw rest IH]; simpl.
       - lia.
       - pose proof (MemClk.cycle_bound_write_le (Inf.Ctrl.cu_mem s1) aw) as Haw. lia. }
     assert (Hn' : n <= gcb_Processor s).
     { unfold gcb_Processor.
       apply Nat.le_trans with (S (Processor.cycle_bound (Inf.Ctrl.cu_proc s1) true)
-                               * S (Processor.write_lat_bound (Inf.Ctrl.cu_mem s1) d0)).
+                               * S (Processor.write_bound (Inf.Ctrl.cu_mem s1) d0)).
       - exact Hn.
       - apply Nat.mul_le_mono.
         + rewrite Hproc_init.

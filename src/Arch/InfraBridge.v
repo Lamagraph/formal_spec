@@ -105,7 +105,7 @@ Module MakeInfraBridge
      (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
      (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
      (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+     (mem_cfg : MemCfg)
      (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
      (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -116,7 +116,7 @@ Module MakeInfraBridge
      (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+       mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align).
 
    (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
@@ -235,21 +235,21 @@ Module MakeInfraBridge
        *same* parameters. *)
    Module IF := MakeInfraFree clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+     mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
      Rhs agent_size agent_tag align Core.
 
    (** [IA] is the ALLOC/PA sub-functor ([MakeInfraAlloc]) instantiated over
        the *same* parameters. *)
    Module IA := MakeInfraAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+     mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
      Rhs agent_size agent_tag align Core.
 
    (** [IS] is the SAVE/PS sub-functor ([MakeInfraSave]) instantiated over the
        *same* parameters. *)
    Module IS := MakeInfraSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+     mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
      Rhs agent_size agent_tag align Core.
 
    Lemma step_alloc_eval (st : IA.t) :
@@ -876,7 +876,7 @@ Proof.
     by (rewrite cu_ctl_drive; exact Hctl).
   unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
   rewrite Hctl in Hinv. cbn in Hinv.
-  destruct Hinv as [Hwf [gst0 [stor0 [rd0 [n [Hproto [Hstor [Hgst0 [Hsub [Hq [Haq [Hmem [Halive [Hblocks [Hliveblock [Hqw Hqr]]]]]]]]]]]]]]]].
+  destruct Hinv as [Hwf [gst0 [stor0 [n [Hproto [Hstor [Hgst0 [Hsub [Hq [Haq [Hmem [Halive [Hblocks [Hliveblock [Hqw Hqr]]]]]]]]]]]]]]].
   assert (Hdrive : Ctrl.cu_proto (Ctrl.cu_drive s) = Ctrl.PLGet (fst (get_traj gst0 stor0 (S n))) /\
                    Ctrl.cu_stor (Ctrl.cu_drive s) = snd (get_traj gst0 stor0 (S n))).
   { destruct (get_traj gst0 stor0 n) as [gst live] eqn:E.
@@ -900,7 +900,7 @@ Proof.
     destruct (Ctrl.PG.pstep _ _) as [? ?]; reflexivity. }
   unfold rep_inv_phase, Core.rep_inv_phase. rewrite HctlD. cbn.
   split; [exact Hwf|].
-  exists gst0, stor0, rd0, (S n).
+  exists gst0, stor0, (S n).
   split; [exact (proj1 Hdrive)|]. split; [exact (proj2 Hdrive)|].
   split; [exact Hgst0|]. split; [exact Hsub|]. split; [exact Hq|].
   split; [rewrite Halloc; exact Haq|].
@@ -1324,20 +1324,6 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
     - exact Hfree.
   Qed.
 
-  Lemma get_traj_rd (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (n : nat) :
-    snd (fst (Core.get_traj gst0 stor0 n)) = snd gst0.
-  Proof.
-    induction n as [| n IH].
-    - reflexivity.
-    - cbn [Core.get_traj].
-      destruct (Core.get_traj gst0 stor0 n) as [gst live] eqn:Htraj.
-      destruct gst as [a b].
-      destruct a as [[ph rq] stor].
-      cbn in IH. rewrite IH.
-      destruct ph as [| | |]; cbn [Ctrl.PG.pstep]; cbn.
-      all: try reflexivity.
-      destruct (Ctrl.PG.Rp.out live (Ctrl.PG.Rq.req rq)); reflexivity.
-  Qed.
 
   (** [canon_pair_cases]: [canon_pair] equality means the two pairs are
       equal up to swapping. *)
@@ -1383,19 +1369,19 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
       successor is the idle step [Stor.step live None None] pinned by
       [Stor.get_out_removes]; subsequent steps from a [Loaded] aux
       take [resp_in = None] and are idle no-ops by [Stor.idle_noop]. *)
-  Lemma get_traj_loaded_excl (stor0 : Stor.t) (rd0 : Mem.t) (n : nat) :
+  Lemma get_traj_loaded_excl (stor0 : Stor.t) (n : nat) :
     forall (gst : Ctrl.PG.state) (live : Stor.t),
-      Core.get_traj (CheckReady, NotLoaded, stor0, rd0) stor0 n = (gst, live) ->
-      forall p, snd (fst (fst gst)) = Loaded p ->
+      Core.get_traj (CheckReady, NotLoaded, stor0) stor0 n = (gst, live) ->
+      forall p, snd (fst gst) = Loaded p ->
         ~ In p (Stor.stored live) /\ ~ In (snd p, fst p) (Stor.stored live) /\
         Stor.in_flight_get live = false /\ Stor.in_flight_save live = false.
   Proof.
     induction n as [| n IH]; intros gst live Htraj p Hloaded.
     - injection Htraj as Hgst _. subst gst. cbn in Hloaded. discriminate Hloaded.
     - cbn [Core.get_traj] in Htraj.
-      destruct (Core.get_traj (CheckReady, NotLoaded, stor0, rd0) stor0 n)
+      destruct (Core.get_traj (CheckReady, NotLoaded, stor0) stor0 n)
         as [gst0 live0] eqn:Hrec.
-      destruct gst0 as [a b]. destruct a as [[ph rq] snap].
+      destruct gst0 as [a b]. destruct a as [ph rq].
       destruct ph as [| | |]; destruct rq as [| lp]; cbn [Ctrl.PG.pstep] in Htraj.
       all: cbn in Htraj.
       all: cbn in Hloaded.
@@ -1555,19 +1541,19 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
     split; assumption.
   Qed.
 
-  Lemma get_traj_stored_sub (stor0 : Stor.t) (rd0 : Mem.t) (n : nat) (N : Net ctx.A) :
+  Lemma get_traj_stored_sub (stor0 : Stor.t) (n : nat) (N : Net ctx.A) :
     Core.stored_sub_stor stor0 N ->
     forall (gst : Ctrl.PG.state) (live : Stor.t),
-      Core.get_traj (CheckReady, NotLoaded, stor0, rd0) stor0 n = (gst, live) ->
+      Core.get_traj (CheckReady, NotLoaded, stor0) stor0 n = (gst, live) ->
       Core.stored_sub_stor live N.
   Proof.
     induction n as [| n IH]; intros Hsub gst live Htraj.
     - injection Htraj as Hgst Hlive. subst gst live. exact Hsub.
     - cbn [Core.get_traj] in Htraj.
-      destruct (Core.get_traj (CheckReady, NotLoaded, stor0, rd0) stor0 n)
+      destruct (Core.get_traj (CheckReady, NotLoaded, stor0) stor0 n)
         as [gst0 live0] eqn:Hrec.
       assert (IHsub : Core.stored_sub_stor live0 N) by (apply (IH Hsub gst0 live0); exact eq_refl).
-      destruct gst0 as [a b]. destruct a as [[ph rq] snap].
+      destruct gst0 as [a b]. destruct a as [ph rq].
       destruct ph as [| | |]; destruct rq as [| lp]; cbn [Ctrl.PG.pstep] in Htraj.
       all: destruct (Ctrl.PG.Rp.out live0 (Some tt)) eqn:HoutS.
       all: destruct (Ctrl.PG.Rp.out live0 None) eqn:HoutN.
@@ -1641,21 +1627,21 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
         apply (proj1 (has_link_sym ctx.A N (b, 0) (a, 0)) Hl).
   Qed.
 
-  Lemma get_traj_loaded_active (stor0 : Stor.t) (rd0 : Mem.t) (n : nat) (N : Net ctx.A) :
+  Lemma get_traj_loaded_active (stor0 : Stor.t) (n : nat) (N : Net ctx.A) :
     Core.stored_sub_stor stor0 N ->
     forall (gst : Ctrl.PG.state) (live : Stor.t),
-      Core.get_traj (CheckReady, NotLoaded, stor0, rd0) stor0 n = (gst, live) ->
-      forall p, snd (fst (fst gst)) = Loaded p ->
+      Core.get_traj (CheckReady, NotLoaded, stor0) stor0 n = (gst, live) ->
+      forall p, snd (fst gst) = Loaded p ->
         is_active_pair ctx.A (sys_arity reducer_cfg.S) N (fst p) (snd p).
   Proof.
     induction n as [| n IH]; intros Hsub gst live Htraj p Hloaded.
     - injection Htraj as Hgst _. subst gst. cbn in Hloaded. discriminate Hloaded.
     - cbn [Core.get_traj] in Htraj.
-      destruct (Core.get_traj (CheckReady, NotLoaded, stor0, rd0) stor0 n)
+      destruct (Core.get_traj (CheckReady, NotLoaded, stor0) stor0 n)
         as [gst0 live0] eqn:Hrec.
       assert (IHsub : Core.stored_sub_stor live0 N)
-        by (exact (get_traj_stored_sub stor0 rd0 n N Hsub gst0 live0 Hrec)).
-      destruct gst0 as [a b]. destruct a as [[ph rq] snap].
+        by (exact (get_traj_stored_sub stor0 n N Hsub gst0 live0 Hrec)).
+      destruct gst0 as [a b]. destruct a as [ph rq].
       destruct ph as [| | |]; destruct rq as [| lp]; cbn [Ctrl.PG.pstep] in Htraj.
       all: cbn in Htraj. all: cbn in Hloaded.
       all: destruct (Ctrl.PG.Rp.out live0 (Some tt)) eqn:HoutS.
@@ -1705,7 +1691,7 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
     destruct Hrest as [Hliveblock Hrest]. destruct Hrest as [Hqw Hqr].
     split; [exact Hwf|].
     exists (Ctrl.init_get_proto s), (Ctrl.cu_stor s),
-           Mem.init, 0.
+           0.
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
     split; [exact Hsub|]. split; [exact Hsq|].
     split; [exact Haq|].
@@ -1725,29 +1711,23 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
 Proof.
   intros Hinv Hctl HdoneD.
   pose proof (get_stay s N Hinv Hctl) as HinvD.
-  destruct (Ctrl.ctl_get_done_loaded (Ctrl.cu_drive s) HdoneD) as [phase [stor' [rd [p Hproto']]]].
+  destruct (Ctrl.ctl_get_done_loaded (Ctrl.cu_drive s) HdoneD) as [phase [stor' [p Hproto']]].
   unfold rep_inv_phase, Core.rep_inv_phase in HinvD.
   rewrite (cu_ctl_drive s) in HinvD. cbn in HinvD.
   destruct HinvD as [Hwf Hrest]. rewrite Hctl in Hrest. cbn in Hrest.
-  destruct Hrest as [gst0 Hrest]. destruct Hrest as [stor0 Hrest]. destruct Hrest as [rd0 Hrest].
+  destruct Hrest as [gst0 Hrest]. destruct Hrest as [stor0 Hrest].
   destruct Hrest as [n Hrest]. destruct Hrest as [Hproto Hrest]. destruct Hrest as [Hstor Hrest].
   destruct Hrest as [Hgst0 Hrest]. destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hq Hrest].
   destruct Hrest as [Haq Hrest]. destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
   destruct Hrest as [Hblocks Hrest]. destruct Hrest as [Hliveblock Hrest].
   destruct Hrest as [Hqw Hqr].
-  assert (Hrd_eq : rd = rd0).
-  { assert (Heq : fst (Core.get_traj gst0 stor0 n) = (phase, Loaded p, stor', rd)).
-    { rewrite Hproto in Hproto'. injection Hproto' as Heq. exact Heq. }
-    pose proof (get_traj_rd gst0 stor0 n) as Hrdtr.
-    rewrite Heq in Hrdtr. rewrite Hgst0 in Hrdtr. cbn in Hrdtr. exact Hrdtr. }
-  rewrite Hrd_eq in Hproto'.
-  assert (Htraj : Core.get_traj gst0 stor0 n = ((phase, Loaded p, stor', rd0), Ctrl.cu_stor (Ctrl.cu_drive s))).
+  assert (Htraj : Core.get_traj gst0 stor0 n = ((phase, Loaded p, stor'), Ctrl.cu_stor (Ctrl.cu_drive s))).
   { destruct (Core.get_traj gst0 stor0 n) as [gst' live'] eqn:E.
     cbn in Hproto, Hstor.
     rewrite Hproto in Hproto'. injection Hproto' as Hg'.
     rewrite Hg'. rewrite <- Hstor. reflexivity. }
   rewrite Hgst0 in Htraj.
-  pose proof (get_traj_loaded_excl stor0 rd0 n _ _ Htraj p eq_refl) as [Hp [Hswap [Hqg Hqs]]].
+  pose proof (get_traj_loaded_excl stor0 n _ _ Htraj p eq_refl) as [Hp [Hswap [Hqg Hqs]]].
   assert (HExcl : ~ In (Core.canon_pair p) (map Core.canon_pair (Stor.stored (Ctrl.cu_stor (Ctrl.cu_drive s))))).
   { apply (canon_excl p (Stor.stored (Ctrl.cu_stor (Ctrl.cu_drive s))) Hp Hswap). }
   assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlGet)
@@ -1761,17 +1741,17 @@ Proof.
   { cbn [Ctrl.cu_load Ctrl.cu_mem].
     rewrite Loader.joint_traj_0.
     f_equal.
-    exact (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase stor' p rd0 Hproto'). }
+    exact (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase stor' p Hproto'). }
   split; [exact Hqw|]. split; [exact Hqr|].
   split. { exact Hmem. }
   split.
   { unfold Core.stored_sub_excl, Core.stored_sub.
     split.
     - cbn [Ctrl.cu_stor].
-      exact (get_traj_stored_sub stor0 rd0 n N Hsub (phase, Loaded p, stor', rd0) (Ctrl.cu_stor (Ctrl.cu_drive s)) Htraj).
+      exact (get_traj_stored_sub stor0 n N Hsub (phase, Loaded p, stor') (Ctrl.cu_stor (Ctrl.cu_drive s)) Htraj).
     - exact HExcl. }
   split.
-  { exact (get_traj_loaded_active stor0 rd0 n N Hsub _ _ Htraj p eq_refl). }
+  { exact (get_traj_loaded_active stor0 n N Hsub _ _ Htraj p eq_refl). }
   split; [exact Haq|].
   split.
   { unfold Core.stor_quiescent. split; assumption. }
@@ -1779,7 +1759,7 @@ Proof.
   split. { exact Hblocks. }
   split. { exact Hliveblock. }
   left. cbn [Ctrl.cu_load].
-  rewrite (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase stor' p rd0 Hproto').
+  rewrite (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase stor' p Hproto').
   apply Loader.init_out_none.
 Qed.
 
@@ -1796,16 +1776,6 @@ Qed.
     cbn in Hdec0. rewrite Hdec in Hdec0. injection Hdec0 as Hpa. subst pa0. exact Hlab.
   Qed.
 
-  (** [read_decode_rd0]: decoding a memory state equal to another
-      memory state is decoding that state. *)
-  Lemma read_decode_rd0 (rd0 rd1 : Mem.t) (a : nat) :
-    rd0 = rd1 ->
-    forall pa, Dec.decode (Mem.mem rd0 a) = Some pa ->
-               Dec.decode (Mem.mem rd1 a) = Some pa.
-  Proof.
-    intros Hrd pa Hdec. rewrite Hrd in Hdec.
-    exact Hdec.
-  Qed.
 
   (** **65-T9a alloc_terminal support lemmas.** *)
 

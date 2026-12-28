@@ -40,7 +40,7 @@ Module MakeAlloc
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (mem_cfg : MemCfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -50,10 +50,10 @@ Module MakeAlloc
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-         ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
+         ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer
          Processor Rhs agent_size agent_tag align).
-   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
-   Module R := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module R := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
 
 
    Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
@@ -1679,7 +1679,7 @@ Module MakeAlloc
     n1 <= Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s) + 1 ->
     exists n, n <= Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)
                + Reducer.init_cycle_bound
-               + S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)
+               + S (Processor.init_cycle_bound) * S (MemClk.write_cap)
                + 2 * Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)) + 8
               /\ Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
@@ -1718,7 +1718,7 @@ Module MakeAlloc
     (exists pa1 pa2, Loader.out (Inf.Ctrl.cu_load s) = Some (PPair _ _ pa1 pa2)) ->
     exists n, n <= Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)
                + Reducer.init_cycle_bound
-               + S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)
+               + S (Processor.init_cycle_bound) * S (MemClk.write_cap)
                + 2 * Inf.Ctrl.PF.Rp.cycle_bound
                    (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0)) + 8
               /\ Inf.Core.completed_reduction s (iter Inf.step n s).
@@ -1744,7 +1744,7 @@ Module MakeAlloc
     (exists pa1 pa2, Loader.out (Inf.Ctrl.cu_load s) = Some (PPair _ _ pa1 pa2)) ->
     exists n, n <= Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)
                + Reducer.init_cycle_bound
-               + S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)
+               + S (Processor.init_cycle_bound) * S (MemClk.write_cap)
                + 2 * Inf.Ctrl.PF.Rp.cycle_bound
                    (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0)) + 8
               /\ Inf.Core.completed_reduction s (iter Inf.step n s).

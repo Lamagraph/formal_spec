@@ -84,7 +84,7 @@ Module MakeComputeUnitImpl
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (mem_cfg : MemCfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -94,11 +94,11 @@ Module MakeComputeUnitImpl
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
   : ComputeUnitSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem
-      Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+      Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
       Rhs agent_size.
 
   Module Impl := MakeComputeUnit clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-    ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align.
+    ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align.
 
   Definition t := Impl.t.
   Definition init : t := Impl.init.
@@ -144,11 +144,11 @@ Module MakeComputeUnitImpl
         unfold rep_inv, Impl.rep_inv, Impl.Inf.Core.rep_inv,
                Impl.Inf.Core.rep_inv_phase in Hinv'.
         rewrite Hctl in Hinv'. cbn in Hinv'.
-        destruct Hinv' as [_ [gst0 [stor0 [rd0 [n [Hproto [Hstor [Hgst0 [Hsub [_ [_ [Hmem _]]]]]]]]]]]].
-        destruct (Impl.Inf.Core.get_traj (ChannelSig.CheckReady, NotLoaded, stor0, rd0) stor0 n)
+        destruct Hinv' as [_ [gst0 [stor0 [n [Hproto [Hstor [Hgst0 [Hsub [_ [_ [Hmem _]]]]]]]]]]].
+        destruct (Impl.Inf.Core.get_traj (ChannelSig.CheckReady, NotLoaded, stor0) stor0 n)
           as [gst live] eqn:E.
         assert (Hsub_live : Impl.Inf.Core.stored_sub_stor live N).
-        { apply (Impl.Inf.IB.get_traj_stored_sub stor0 rd0 n N Hsub gst live E). }
+        { apply (Impl.Inf.IB.get_traj_stored_sub stor0 n N Hsub gst live E). }
         rewrite Hgst0 in Hstor. rewrite E in Hstor. cbn in Hstor.
         rewrite Hstor in Hin.
         pose proof (Impl.Inf.IB.active_pair_canon N p (Hsub_live p Hin)) as Hact.

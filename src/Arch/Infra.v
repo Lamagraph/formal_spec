@@ -83,7 +83,7 @@ Module MakeInfra
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (mem_cfg : MemCfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -98,43 +98,43 @@ Module MakeInfra
 
   Module IC := MakeInfraCore clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+    mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
     Rhs agent_size agent_tag align.
   Module IG := MakeInfraGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+    mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
     Rhs agent_size agent_tag align IC.Core.
   Module IF := MakeInfraFree clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+    mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
     Rhs agent_size agent_tag align IC.Core.
   Module IA := MakeInfraAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+    mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
     Rhs agent_size agent_tag align IC.Core.
   Module IS := MakeInfraSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+    mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
     Rhs agent_size agent_tag align IC.Core.
   Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+    mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
     Rhs agent_size agent_tag align IC.Core.
   Module ISP := MakeInfraStayProg clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+    mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
     Rhs agent_size agent_tag align IC.Core.
   Module IP := MakeInfraProgress clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+    mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
     Rhs agent_size agent_tag align IC.Core.
   Module IE := MakeInfraEntry clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+    mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
     Rhs agent_size agent_tag align IC.Core.
   Module IPS := MakeInfraStepPres clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
-    mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+    mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
     Rhs agent_size agent_tag align IC.Core.
 
   (**************************************************************************)
@@ -568,7 +568,7 @@ Module MakeInfra
          = Some (pa1, pa2)) ->
     exists n,
       n <= S (2 * Loader.cycle_bound (Ctrl.cu_load s) None)
-             * S (Loader.read_lat_bound (Ctrl.cu_mem s) p)
+             * S (Loader.read_bound (Ctrl.cu_mem s) p)
            + Rhs.cycle_bound (Ctrl.cu_rhs s) None
       /\ Ctrl.cu_ctl (iter step n s) = CtlAlloc
       /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlPrepare).
@@ -590,7 +590,7 @@ Module MakeInfra
     Ctrl.cu_proc s = Processor.init d st0 ->
     exists n, 0 < n /\
       n <= S (Processor.cycle_bound (Processor.init d st0) true)
-            * S (Processor.write_lat_bound (Ctrl.cu_mem s) d) /\
+            * S (Processor.write_bound (Ctrl.cu_mem s) d) /\
       (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlApply) /\
       Ctrl.cu_ctl (iter step n s) = CtlFree1 /\
       Ctrl.cu_proto (iter step n s) =
@@ -883,7 +883,7 @@ Module Type InfraSig
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (mem_cfg : MemCfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -893,5 +893,5 @@ Module Type InfraSig
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
   Include (MakeInfra clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-    ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
+    ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
 End InfraSig.

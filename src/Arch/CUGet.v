@@ -39,7 +39,7 @@ Module MakeGet
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (mem_cfg : MemCfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -49,10 +49,10 @@ Module MakeGet
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-         ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
+         ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer
          Processor Rhs agent_size agent_tag align).
-   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
-   Module P := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module P := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
 
 
    Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
@@ -249,12 +249,12 @@ Module MakeGet
     Inf.Ctrl.cu_ctl st = CtlGet ->
     Inf.Ctrl.cu_proto st = Inf.Ctrl.PLGet gst0 ->
     Inf.Ctrl.cu_proto (Inf.Ctrl.cu_drive st) = Inf.Ctrl.PLGet gst ->
-    snd (fst (fst gst)) = Loaded p ->
-    snd (fst (fst gst0)) = Loaded p \/ In p (Stor.stored (Inf.Ctrl.cu_stor st)).
+    snd (fst gst) = Loaded p ->
+    snd (fst gst0) = Loaded p \/ In p (Stor.stored (Inf.Ctrl.cu_stor st)).
   Proof.
     intros Hc Hp0 Hproto_d Hloaded.
     unfold Inf.Ctrl.cu_drive in Hproto_d. rewrite Hc, Hp0 in Hproto_d.
-    destruct gst0 as [[[ph rq] stor0] rd0].
+    destruct gst0 as [[ph rq] stor0].
     cbn [Inf.Ctrl.PG.pstep] in Hproto_d.
     destruct ph as [| | |]; destruct rq as [| lp].
     all: cbn in Hproto_d.
@@ -284,7 +284,7 @@ Module MakeGet
     Inf.Ctrl.cu_proto s = Inf.Ctrl.PLGet (Inf.Ctrl.init_get_proto s) ->
     forall (gst : Inf.Ctrl.PG.state) (p : nat * nat),
       Inf.Ctrl.cu_proto (iter Inf.step n s) = Inf.Ctrl.PLGet gst ->
-      snd (fst (fst gst)) = Loaded p ->
+      snd (fst gst) = Loaded p ->
       In p (Stor.stored (Inf.Ctrl.cu_stor s)).
   Proof.
     intros Hctl Hstay Hproto.
@@ -333,7 +333,7 @@ Module MakeGet
     forall (gst : Inf.Ctrl.PG.state) (p : nat * nat),
       Inf.Ctrl.cu_proto (Inf.Ctrl.cu_drive (iter Inf.step n s)) =
         Inf.Ctrl.PLGet gst ->
-      snd (fst (fst gst)) = Loaded p ->
+      snd (fst gst) = Loaded p ->
       In p (Stor.stored (Inf.Ctrl.cu_stor s)).
   Proof.
     intros Hctl Hstay Hctl_n Hproto gst p Hproto_d Hloaded.
@@ -388,18 +388,18 @@ Module MakeGet
         rewrite Hsge, Hd in Hfinal.
         rewrite Hctl_drive in Hfinal. discriminate Hfinal. }
       destruct (Inf.Ctrl.ctl_get_done_loaded (Inf.Ctrl.cu_drive (iter Inf.step n' s)) Hdone_true)
-        as [phase [stor [rd [p Hproto]]]].
+        as [phase [stor [p Hproto]]].
       assert (Hstay' : forall k, k < n' -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet).
       { intros k Hk. apply Hstay. lia. }
       assert (Hin : In p (Stor.stored (Inf.Ctrl.cu_stor s))).
       { apply (get_drive_loaded_in_stored s n' Hctl Hstay' Hctl_pred Hproto_entry
-                 (phase, Loaded p, stor, rd) p Hproto). cbn. reflexivity. }
+                 (phase, Loaded p, stor) p Hproto). cbn. reflexivity. }
       replace (S n' - 1) with n' by lia.
       rewrite Hiter.
       pose proof (Inf.step_get_eval (iter Inf.step n' s) Hctl_drive) as Hsge.
       rewrite Hsge, Hdone_true.
       cbn.
-      rewrite (Inf.Ctrl.seed_load_loaded (Inf.Ctrl.cu_drive (iter Inf.step n' s)) phase stor p rd Hproto).
+      rewrite (Inf.Ctrl.seed_load_loaded (Inf.Ctrl.cu_drive (iter Inf.step n' s)) phase stor p Hproto).
       exists phase, stor, p. split; [reflexivity | exact Hin].
   Qed.
 
@@ -505,14 +505,14 @@ Module MakeGet
     destruct Hrest_pipe as [Hn2 Hcomp].
     rewrite Halloc_s1, Hrhs_s1, Hload_init in Hn2.
     pose proof (Loader.cycle_bound_init p None) as Hcb_init.
-    assert (Hrl : Loader.read_lat_bound (Inf.Ctrl.cu_mem s1) p <= mem_cfg.read_lat).
-    { unfold Loader.read_lat_bound.
+    assert (Hrl : Loader.read_bound (Inf.Ctrl.cu_mem s1) p <= MemClk.read_cap).
+    { unfold Loader.read_bound.
       pose proof (MemClk.cycle_bound_read_le (Inf.Ctrl.cu_mem s1) (fst p)) as H1.
       pose proof (MemClk.cycle_bound_read_le (Inf.Ctrl.cu_mem s1) (snd p)) as H2.
       lia. }
     assert (Hprod : S (2 * Loader.cycle_bound (Loader.init p) None)
-                    * S (Loader.read_lat_bound (Inf.Ctrl.cu_mem s1) p)
-                    <= S (2 * Loader.init_cycle_bound) * S (mem_cfg.read_lat)).
+                    * S (Loader.read_bound (Inf.Ctrl.cu_mem s1) p)
+                    <= S (2 * Loader.init_cycle_bound) * S (MemClk.read_cap)).
     { apply Nat.mul_le_mono; lia. }
     assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
     {

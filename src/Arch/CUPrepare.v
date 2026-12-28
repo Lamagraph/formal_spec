@@ -37,7 +37,7 @@ Module MakePrepare
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (mem_cfg : MemCfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -47,10 +47,10 @@ Module MakePrepare
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-         ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
+         ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer
          Processor Rhs agent_size agent_tag align).
-   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
-   Module A := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module A := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
 
 
    Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
@@ -294,11 +294,11 @@ Module MakePrepare
        Loader.prepare (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a) p
          = Some (pa1, pa2)) ->
     exists n, n <= (S (2 * Loader.cycle_bound (Inf.Ctrl.cu_load s) None)
-                    * S (Loader.read_lat_bound (Inf.Ctrl.cu_mem s) p)
+                    * S (Loader.read_bound (Inf.Ctrl.cu_mem s) p)
                     + Rhs.cycle_bound (Inf.Ctrl.cu_rhs s) None
                     + Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
                     + Reducer.init_cycle_bound
-                    + S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)
+                    + S (Processor.init_cycle_bound) * S (MemClk.write_cap)
                     + 2 * Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))
                     + 8) /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
@@ -458,14 +458,14 @@ Module MakePrepare
     destruct (unit_progress_CtlPrepare_tight s p Hwc_orig Hctl Hrhs_total
                 (ex_intro _ pa1 (ex_intro _ pa2 (conj Hload_init Hprep_some)))) as [n [Hn Hcomp]].
     exists n. split.
-    - assert (Hrl : Loader.read_lat_bound (Inf.Ctrl.cu_mem s) p <= mem_cfg.read_lat).
-      { unfold Loader.read_lat_bound.
+    - assert (Hrl : Loader.read_bound (Inf.Ctrl.cu_mem s) p <= MemClk.read_cap).
+      { unfold Loader.read_bound.
         pose proof (MemClk.cycle_bound_read_le (Inf.Ctrl.cu_mem s) (fst p)) as H1.
         pose proof (MemClk.cycle_bound_read_le (Inf.Ctrl.cu_mem s) (snd p)) as H2.
         lia. }
       assert (Hprod : S (2 * Loader.cycle_bound (Inf.Ctrl.cu_load s) None)
-                      * S (Loader.read_lat_bound (Inf.Ctrl.cu_mem s) p)
-                      <= S (2 * Loader.init_cycle_bound) * S (mem_cfg.read_lat)).
+                      * S (Loader.read_bound (Inf.Ctrl.cu_mem s) p)
+                      <= S (2 * Loader.init_cycle_bound) * S (MemClk.read_cap)).
       { apply Nat.mul_le_mono; lia. }
       unfold Inf.Core.global_cycle_bound.
       change (Inf.Core.alloc_worst_bound (Inf.Core.Ctrl.cu_alloc s))

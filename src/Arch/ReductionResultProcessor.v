@@ -528,23 +528,23 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
   Parameter progress : forall (s : state),
     done s = false -> exists n, n <= cycle_bound s true /\ done (iter (fun s' => step s' true) n s) = true.
 
-  (** [write_lat_bound ms0 d] is the **memory-latency allowance** for the
+  (** [write_bound ms0 d] is the **memory-latency allowance** for the
       delta [d] from memory state [ms0]: the fold-max of
       [MemClk.cycle_bound ms0 None (Some aw)] over [encode d] — the slowest
       single encoded write, with the read port idle. *)
-  Definition write_lat_bound (ms0 : MemClk.t) (d : ApplyDesc ctx.A ctx.P) : nat :=
+  Definition write_bound (ms0 : MemClk.t) (d : ApplyDesc ctx.A ctx.P) : nat :=
     fold_right (fun aw acc => Nat.max (MemClk.cycle_bound ms0 None (Some aw)) acc) 0 (encode d).
 
   (** **progress_joint.** From any cycle [k] of the joint trajectory from
       [init d st0] / [ms0], [done] is reached within
-      [S (cycle_bound (fst (joint_traj k ...)) true) * S (write_lat_bound ms0 d)]
+      [S (cycle_bound (fst (joint_traj k ...)) true) * S (write_bound ms0 d)]
       further cycles: each processor step is allowed one memory-latency
       window, and the [S] factors cover the strict progress step. The
       bound is stated from an arbitrary [k] so the composition can restart
       the argument mid-phase. *)
   Parameter progress_joint : forall (d : ApplyDesc ctx.A ctx.P) (st0 : st.t)
       (ms0 : MemClk.t) (k : nat),
-    exists n, n <= S (cycle_bound (fst (joint_traj k (init d st0) ms0)) true) * S (write_lat_bound ms0 d)
+    exists n, n <= S (cycle_bound (fst (joint_traj k (init d st0) ms0)) true) * S (write_bound ms0 d)
               /\ done (fst (joint_traj (k + n) (init d st0) ms0)) = true.
 
   (**************************************************************************)
@@ -568,7 +568,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       layer fires on it. Derived from [progress_joint] via
       [sig_state_iter]. *)
   Lemma progress_sig : forall (d : ApplyDesc ctx.A ctx.P) (st0 : st.t) (ms0 : MemClk.t),
-    LeadsTo (S (cycle_bound (init d st0) true) * S (write_lat_bound ms0 d))
+    LeadsTo (S (cycle_bound (init d st0) true) * S (write_bound ms0 d))
       (fun k => k = 0 /\ done (init d st0) = false)
       (fun k => done (fst (sig_state (init d st0) ms0 k)) = true).
   Proof.
@@ -602,7 +602,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       three results. Derived from [progress_joint] and
       [corr_apply_done]. *)
   Lemma corr_apply : forall (d : ApplyDesc ctx.A ctx.P) (st0 : st.t) (ms0 : MemClk.t),
-    exists k, k <= S (cycle_bound (init d st0) true) * S (write_lat_bound ms0 d) /\
+    exists k, k <= S (cycle_bound (init d st0) true) * S (write_bound ms0 d) /\
       match apply (fun a => MemClk.mem ms0 a) st0 d with
       | (c', st', ares) =>
           done (fst (joint_traj k (init d st0) ms0)) = true /\

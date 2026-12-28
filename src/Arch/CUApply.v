@@ -37,7 +37,7 @@ Module MakeApply
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (mem_cfg : MemCfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -47,9 +47,9 @@ Module MakeApply
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-         ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
+         ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer
          Processor Rhs agent_size agent_tag align).
-   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
 
 
    Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
@@ -106,19 +106,19 @@ Module MakeApply
     pose proof (H.free1_suffix s1 Hwc_s1 Hctl_s1) as [n2 [Hn2_pos [Hn2 Hend_s1]]].
     assert (Hcb_init : Processor.cycle_bound (Inf.Ctrl.cu_proc s) true <= Processor.init_cycle_bound).
     { rewrite Hproc_init. exact (Processor.cycle_bound_init d st0). }
-    assert (Hwl : Processor.write_lat_bound (Inf.Ctrl.cu_mem s) d <= mem_cfg.write_lat).
-    { unfold Processor.write_lat_bound.
+    assert (Hwl : Processor.write_bound (Inf.Ctrl.cu_mem s) d <= MemClk.write_cap).
+    { unfold Processor.write_bound.
       induction (Processor.encode d) as [| aw rest IH]; simpl.
       - lia.
       - pose proof (MemClk.cycle_bound_write_le (Inf.Ctrl.cu_mem s) aw) as Haw. lia. }
     assert (Hprod : S (Processor.cycle_bound (Inf.Ctrl.cu_proc s) true)
-                    * S (Processor.write_lat_bound (Inf.Ctrl.cu_mem s) d)
-                    <= S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)).
+                    * S (Processor.write_bound (Inf.Ctrl.cu_mem s) d)
+                    <= S (Processor.init_cycle_bound) * S (MemClk.write_cap)).
     { apply Nat.mul_le_mono; lia. }
     assert (Hbound : n1 + n2 <= Inf.Core.global_cycle_bound s).
     { apply Nat.le_trans with
         (S (Processor.cycle_bound (Inf.Ctrl.cu_proc s) true)
-         * S (Processor.write_lat_bound (Inf.Ctrl.cu_mem s) d)
+         * S (Processor.write_bound (Inf.Ctrl.cu_mem s) d)
          + (Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc s1) None) (Some (0, 0))
             + Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0)) + 7)).
       - lia.

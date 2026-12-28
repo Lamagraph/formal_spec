@@ -454,12 +454,12 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
     joint_traj (S k) ls ms = joint_step (joint_traj k ls ms).
   Proof. intros k ls ms. unfold joint_traj. apply iter_step. Qed.
 
-  (** [read_lat_bound ms0 p] is the **memory-latency allowance** for
+  (** [read_bound ms0 p] is the **memory-latency allowance** for
       the pair [p] from memory state [ms0]: the max of
       [MemClk.cycle_bound ms0 (Some (fst p)) None] and
       [MemClk.cycle_bound ms0 (Some (snd p)) None] — the slower of
       the two single read requests, with the write port idle. *)
-  Definition read_lat_bound (ms0 : MemClk.t) (p : nat * nat) : nat :=
+  Definition read_bound (ms0 : MemClk.t) (p : nat * nat) : nat :=
     Nat.max (MemClk.cycle_bound ms0 (Some (fst p)) None)
             (MemClk.cycle_bound ms0 (Some (snd p)) None).
 
@@ -596,14 +596,14 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   (** **progress_joint.** From any cycle [k] of the joint trajectory
       from [init p] / [ms0], [out] is produced within
       [S (2 * cycle_bound (fst (joint_traj k ...)) None) *
-       S (read_lat_bound ms0 p)] further cycles: each loader step is
+       S (read_bound ms0 p)] further cycles: each loader step is
       allowed one memory-latency window, and the [S] factors cover
       the strict progress step. The bound is stated from an
       arbitrary [k] so the composition can restart the argument
       mid-phase. A [Parameter] every implementation must prove. *)
   Parameter progress_joint : forall (p : nat * nat) (ms0 : MemClk.t) (k : nat),
     exists n, n <= S (2 * cycle_bound (fst (joint_traj k (init p) ms0)) None)
-                  * S (read_lat_bound ms0 p)
+                  * S (read_bound ms0 p)
               /\ out (fst (joint_traj (k + n) (init p) ms0)) <> None.
 
   (** [joint_sig_state] over the seeded pair: the folded progress
@@ -614,7 +614,7 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       fires on it. Derived from [progress_joint] via
       [joint_sig_state_iter]. *)
   Lemma progress_joint_sig : forall (p : nat * nat) (ms0 : MemClk.t),
-    LeadsTo (S (2 * cycle_bound (init p) None) * S (read_lat_bound ms0 p))
+    LeadsTo (S (2 * cycle_bound (init p) None) * S (read_bound ms0 p))
       (fun k => k = 0 /\ out (init p) = None)
       (fun k => out (fst (joint_sig_state (init p) ms0 k)) <> None).
   Proof.
@@ -626,14 +626,14 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
 
   (** **corr_prepare_joint.** From the initial joint state
       [(init p, ms0)], there is a cycle [k] within
-      [S (2 * cycle_bound (init p) None) * S (read_lat_bound ms0 p)]
+      [S (2 * cycle_bound (init p) None) * S (read_bound ms0 p)]
       at which the joint trajectory has **handled** the in-flight
       pair, and at [k] the [out] window equals the logical
       specification [prepare] applied to the initial memory
       contents [fun a => MemClk.mem ms0 a]. A [Parameter] every
       implementation must prove. *)
   Parameter corr_prepare_joint : forall (p : nat * nat) (ms0 : MemClk.t),
-    exists k, k <= S (2 * cycle_bound (init p) None) * S (read_lat_bound ms0 p) /\
+    exists k, k <= S (2 * cycle_bound (init p) None) * S (read_bound ms0 p) /\
       match prepare (fun a => MemClk.mem ms0 a) p with
       | Some (pa1, pa2) =>
           out (fst (joint_traj k (init p) ms0)) = Some (PPair ctx.A ctx.P pa1 pa2)

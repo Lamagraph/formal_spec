@@ -932,9 +932,9 @@ End MakeFreeRequester.
     (requester) drives the storage's get port (responder). The loader requests
     a pair; the storage responds with a pair or [GEmpty]; the loader consumes
     the pair.
-    * The **joint state** [state] is [ChannelPhase * Rq.t * Stor.t * Mem.t]: the
-      protocol [phase], the requester's auxiliary state, and the **snapshots**
-      of the storage / reader states at the **start of the transaction**
+    * The **joint state** [state] is [ChannelPhase * Rq.t * Stor.t]: the
+      protocol [phase], the requester's auxiliary state, and the **snapshot**
+      of the storage state at the **start of the transaction**
       (frozen; the live storage state is threaded separately).
     * [pstep] takes the joint state **and** the live storage state:
       [pstep : state * Stor.t -> state * option p_get.R]. The phases are
@@ -943,7 +943,7 @@ End MakeFreeRequester.
       hold the request; advance to [Done] when the response appears), and
       [Done] (consume the response, returning to [CheckReady]).
     * The coupled trajectory [PQ] threads the live storage state alongside the
-      joint state: [PQ : Rq.t * Stor.t * Mem.t * Stor.t * nat -> state *
+      joint state: [PQ : Rq.t * Stor.t * Stor.t * nat -> state *
       Stor.t].
     * [pprogress] / [pcorrect] are **re-derived** for the generalized functor
       (they do not come from [MakeProtocol]).
@@ -955,64 +955,63 @@ Module ProtoGet (clk : ClockCfg)
     (ctx : ComputeUnitContext)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
-    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg).
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem).
   Module Rq := MakeLoaderRequester clk ctx.
   Module Rp := MakeGetResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem Stor.
 
-  Definition state : Type := ChannelPhase * Rq.t * Stor.t * Mem.t.
+  Definition state : Type := ChannelPhase * Rq.t * Stor.t.
 
   Definition phase_of (st : state) : ChannelPhase :=
-    match st with (ph, _, _, _) => ph end.
+    match st with (ph, _, _) => ph end.
 
   Definition pstep (st : state) (live_stor : Stor.t) : state * option p_get.R :=
     match st with
-    | (CheckReady, rq, stor0, rd0) =>
+    | (CheckReady, rq, stor0) =>
         let rq' := Rq.step rq in
         let ready := (match Rq.req rq with
                        | None => false
                        | Some _ => true end)
                       && negb (Rp.in_flight live_stor) in
         let phase' := if ready then Request else CheckReady in
-        ((phase', rq', stor0, rd0), None)
-    | (Request, rq, stor0, rd0) =>
+        ((phase', rq', stor0), None)
+    | (Request, rq, stor0) =>
         let rq' := Rq.step rq in
         let resp_in := Rq.req rq in
         let out := Rp.out live_stor resp_in in
         let phase' := (match out with
                         | None => Wait
                         | Some _ => Done end) in
-        ((phase', rq', stor0, rd0), resp_in)
-    | (Wait, rq, stor0, rd0) =>
+        ((phase', rq', stor0), resp_in)
+    | (Wait, rq, stor0) =>
         let rq' := Rq.step rq in
         let resp_in := Rq.req rq in
         let out := Rp.out live_stor resp_in in
         let phase' := (match out with
                         | None => Wait
                         | Some _ => Done end) in
-        ((phase', rq', stor0, rd0), resp_in)
-    | (Done, rq, stor0, rd0) =>
+        ((phase', rq', stor0), resp_in)
+    | (Done, rq, stor0) =>
         let resp_in := Rq.req rq in
         match Rp.out live_stor resp_in with
         | Some s =>
             let rq' := Rq.consume rq s in
-            ((CheckReady, rq', stor0, rd0), None)
+            ((CheckReady, rq', stor0), None)
         | None =>
-            ((CheckReady, rq, stor0, rd0), None)
+            ((CheckReady, rq, stor0), None)
         end
     end.
 
-  Fixpoint PQ (rq : Rq.t) (stor0 : Stor.t) (rd0 : Mem.t) (live_stor : Stor.t)
+  Fixpoint PQ (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
       (c : nat) : state * Stor.t :=
     match c with
-    | 0 => ((Request, rq, stor0, rd0), live_stor)
+    | 0 => ((Request, rq, stor0), live_stor)
     | S c' =>
-        let (st_prev, resp_prev) := PQ rq stor0 rd0 live_stor c' in
+        let (st_prev, resp_prev) := PQ rq stor0 live_stor c' in
         let (st, resp_in) := pstep st_prev resp_prev in
         (st, Rp.step resp_prev resp_in)
     end.
 
-  Lemma pcorrect (rq : Rq.t) (stor0 : Stor.t) (rd0 : Mem.t) (live_stor : Stor.t)
+  Lemma pcorrect (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
       (r : p_get.R) (s : p_get.S) (n : nat)
       (Hreq : Rq.req rq = Some r)
       (Hout : Rp.out (iter (fun s' : Stor.t => Rp.step s' (Some r)) n live_stor) (Some r) = Some s) :
@@ -1023,19 +1022,19 @@ Module ProtoGet (clk : ClockCfg)
     exact (Rp.correct stor0 (iter f n live_stor) (Some r) s Hout).
   Qed.
 
-  (** [is_done_at rq stor0 rd0 live_stor c]: the [PQ] trajectory at cycle [c]
+  (** [is_done_at rq stor0 live_stor c]: the [PQ] trajectory at cycle [c]
       is in the [Done] phase. *)
-  Definition is_done_at (rq : Rq.t) (stor0 : Stor.t) (rd0 : Mem.t)
+  Definition is_done_at (rq : Rq.t) (stor0 : Stor.t)
       (live_stor : Stor.t) (c : nat) : Prop :=
-    match fst (PQ rq stor0 rd0 live_stor c) with
-    | (Done, _, _, _) => True
+    match fst (PQ rq stor0 live_stor c) with
+    | (Done, _, _) => True
     | _ => False end.
 
-  (** [is_handshake_at rq stor0 rd0 live_stor c]: the [PQ] trajectory at cycle
+  (** [is_handshake_at rq stor0 live_stor c]: the [PQ] trajectory at cycle
       [c] is in the [Request] or [Wait] phase (the handshake). *)
-  Definition is_handshake_at (rq : Rq.t) (stor0 : Stor.t) (rd0 : Mem.t)
+  Definition is_handshake_at (rq : Rq.t) (stor0 : Stor.t)
       (live_stor : Stor.t) (c : nat) : Prop :=
-    match fst (fst (fst (fst (PQ rq stor0 rd0 live_stor c)))) with
+    match fst (fst (fst (PQ rq stor0 live_stor c))) with
     | Request => True
     | Wait => True
     | _ => False end.
@@ -1047,26 +1046,26 @@ Module ProtoGet (clk : ClockCfg)
       instance; the [pprogress] below is a thin conversion of it. *)
   Module GetHandshake.
     Definition state := state.
-    Definition snap := (Stor.t * Mem.t)%type.
+    Definition snap := Stor.t.
     Definition phase_of := phase_of.
     Definition pstep := pstep.
     Definition PQ (rq : Rq.t) (snap0 : snap) (live : Rp.t) (k : nat)
         : state * Rp.t :=
-      PQ rq (fst snap0) (snd snap0) live k.
+      PQ rq snap0 live k.
     Definition handshake (st : state) (rq' : Rq.t) (snap0 : snap) : Prop :=
-      st = (Request, rq', fst snap0, snd snap0) \/
-      st = (Wait, rq', fst snap0, snd snap0).
+      st = (Request, rq', snap0) \/
+      st = (Wait, rq', snap0).
     Lemma HPQ_S : forall (rq : Rq.t) (snap0 : snap) (live : Rp.t) (n : nat),
       PQ rq snap0 live (S n) =
         let (st, live') := PQ rq snap0 live n in
         let (st', resp_in) := pstep st live' in
         (st', Rp.step live' resp_in).
-    Proof. intros rq snap0 live n. destruct snap0 as [s0 d0]. reflexivity. Qed.
+    Proof. intros rq snap0 live n. reflexivity. Qed.
     Lemma HPQ_0 : forall (rq : Rq.t) (snap0 : snap) (live : Rp.t),
       handshake (fst (PQ rq snap0 live 0)) rq snap0 /\
       snd (PQ rq snap0 live 0) = live.
     Proof.
-      intros rq snap0 live. destruct snap0 as [s0 d0].
+      intros rq snap0 live.
       split; [left; reflexivity|reflexivity].
     Qed.
     Lemma Hhandshake_not_done : forall (st : state) (rq' : Rq.t)
@@ -1114,33 +1113,33 @@ Module ProtoGet (clk : ClockCfg)
   End GetHandshake.
   Module GetProgress := ChannelProgress p_get Rq Rp GetHandshake.
 
-  Lemma pprogress (rq : Rq.t) (stor0 : Stor.t) (rd0 : Mem.t)
+  Lemma pprogress (rq : Rq.t) (stor0 : Stor.t)
       (live_stor : Stor.t)
       (r : p_get.R)
       (Hreq : Rq.req rq = Some r)
       (Hidle : Rp.in_flight live_stor = false) :
       exists c, c <= Rp.cycle_bound live_stor (Some r) + 1
-        /\ is_done_at rq stor0 rd0 live_stor c
+        /\ is_done_at rq stor0 live_stor c
         /\ c > 0
-        /\ snd (PQ rq stor0 rd0 live_stor (c - 1))
+        /\ snd (PQ rq stor0 live_stor (c - 1))
            = iter (fun s' : Stor.t => Rp.step s' (Some r)) (c - 1) live_stor
-        /\ is_handshake_at rq stor0 rd0 live_stor (c - 1).
+        /\ is_handshake_at rq stor0 live_stor (c - 1).
   Proof.
-    destruct (GetProgress.pprogress rq (stor0, rd0) live_stor r Hreq Hidle)
+    destruct (GetProgress.pprogress rq stor0 live_stor r Hreq Hidle)
       as [c [Hc [Hdone [Hpos [Hsnd [Hphase _]]]]]].
     exists c. split; [exact Hc|]. split.
     - unfold is_done_at.
-      destruct (PQ rq stor0 rd0 live_stor c) as [st resp] eqn:E.
+      destruct (PQ rq stor0 live_stor c) as [st resp] eqn:E.
       unfold GetHandshake.phase_of, GetHandshake.PQ in Hdone.
       simpl in Hdone. rewrite E in Hdone. simpl in Hdone.
-      unfold state in *. destruct st as [[[ph rq'] s0] d0]. simpl in Hdone. simpl.
+      unfold state in *. destruct st as [[ph rq'] s0]. simpl in Hdone. simpl.
       destruct ph; try (exfalso; discriminate Hdone); exact I.
     - split; [exact Hpos|]. split; [exact Hsnd|].
       unfold is_handshake_at.
-      destruct (PQ rq stor0 rd0 live_stor (c - 1)) as [st resp] eqn:E.
+      destruct (PQ rq stor0 live_stor (c - 1)) as [st resp] eqn:E.
       unfold GetHandshake.phase_of, GetHandshake.PQ in Hphase.
       simpl in Hphase. rewrite E in Hphase. simpl in Hphase.
-      unfold state in *. destruct st as [[[ph rq'] s0] d0]. simpl in Hphase. simpl.
+      unfold state in *. destruct st as [[ph rq'] s0]. simpl in Hphase. simpl.
       destruct ph; try (exfalso; destruct Hphase as [Hh|Hh];
                         discriminate Hh); exact I.
   Qed.
@@ -1148,12 +1147,12 @@ Module ProtoGet (clk : ClockCfg)
 
   (** ** The [ChannelBody] / [ChannelSig] view (issue #92, S32). *)
   Module Body : ChannelBody p_get WidthGet Rq Rp.
-    Definition Snap : Type := Stor.t * Mem.t.
+    Definition Snap : Type := Stor.t.
     Definition state := state.
     Definition phase_of := phase_of.
     Definition pstep := pstep.
     Definition PQ (rq : Rq.t) (snap : Snap) (live : Rp.t) (k : nat) :=
-      PQ rq (fst snap) (snd snap) live k.
+      PQ rq snap live k.
     Definition resp_valid := Rp.resp_valid.
     Lemma PQ_step : forall (rq : Rq.t) (snap : Snap) (live : Rp.t) (k : nat),
       PQ rq snap live (S k)
@@ -1161,9 +1160,9 @@ Module ProtoGet (clk : ClockCfg)
            Rp.step (snd (PQ rq snap live k))
              (snd (pstep (fst (PQ rq snap live k)) (snd (PQ rq snap live k))))).
     Proof.
-      intros rq snap live k. destruct snap as [stor0 rd0].
+      intros rq snap live k.
       unfold PQ, pstep. simpl.
-      destruct (ProtoGet.PQ rq stor0 rd0 live k) as [st resp] eqn:E.
+      destruct (ProtoGet.PQ rq snap live k) as [st resp] eqn:E.
       cbn [fst snd]. destruct (ProtoGet.pstep st resp) as [st' rin]. reflexivity.
     Qed.
     Lemma pprogress : forall (rq : Rq.t) (snap : Snap) (live : Rp.t)
@@ -1174,15 +1173,15 @@ Module ProtoGet (clk : ClockCfg)
         snd (PQ rq snap live (c - 1))
           = iter (fun s' => Rp.step s' (Some r)) (c - 1) live.
     Proof.
-      intros rq snap live r Hreq Hidle. destruct snap as [stor0 rd0].
-      destruct (pprogress rq stor0 rd0 live r Hreq Hidle)
+      intros rq snap live r Hreq Hidle.
+      destruct (pprogress rq snap live r Hreq Hidle)
         as [c [Hc [Hdone [Hpos [Hsnd _]]]]].
       exists c. split; [exact Hc|]. split.
       - unfold is_done_at in Hdone. simpl in Hdone.
         unfold PQ. simpl.
-        destruct (ProtoGet.PQ rq stor0 rd0 live c) as [st resp] eqn:E.
+        destruct (ProtoGet.PQ rq snap live c) as [st resp] eqn:E.
         unfold ProtoGet.state in *. destruct st as [a b].
-        destruct a as [a1 b1]. destruct a1 as [ph rq'].
+        destruct a as [ph rq'].
         simpl in Hdone. simpl.
         destruct ph; try (exfalso; exact Hdone). reflexivity.
       - split; [exact Hpos|]. exact Hsnd.
@@ -2064,7 +2063,7 @@ Module MakeController (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (mem_cfg : MemCfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -2082,7 +2081,7 @@ Module MakeController (clk : ClockCfg)
       state + the per-transaction snapshot) and its [pstep] (which takes the
       joint state **and** the live responder state, per D2). The composite
       machine (S4) drives the active part via these [pstep]s. *)
-  Module PG := ProtoGet clk ctx ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem.
+  Module PG := ProtoGet clk ctx ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor.
   Module PA := ProtoAlloc clk alloc_cfg Alloc.
   Module PS := ProtoSave clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor.
   Module PF := ProtoFree clk alloc_cfg Alloc.
@@ -2199,9 +2198,8 @@ Module MakeController (clk : ClockCfg)
       2nd component of the active protocol's joint state) out of [cu_proto].
       These projections extract that auxiliary state as an [option] — [Some]
       when the corresponding protocol is active, [None] otherwise. The
-      auxiliary state is the 2nd component of the joint state: for the 4-tuple
-      [PG.state] it is [snd (fst (fst _))], for the 3-tuples [PA.state] /
-      [PF.state] it is [snd (fst _)]. The completion predicates then test the
+      auxiliary state is the 2nd component of the joint state: for the 3-tuples [PG.state] /
+      [PA.state] / [PF.state] it is [snd (fst _)]. The completion predicates then test the
       extracted auxiliary state via the requester's [progress] accessor: the
       aux state is opaque behind [RequesterSig], so [progress] is the window
       that reveals transaction completion. *)
@@ -2211,7 +2209,7 @@ Module MakeController (clk : ClockCfg)
       ([cu_proto = PLGet _]); [None] otherwise. *)
   Definition get_aux (st : cu_state) : option (PG.Rq.t) :=
     match cu_proto st with
-    | PLGet gst => Some (snd (fst (fst gst)))
+    | PLGet gst => Some (snd (fst gst))
     | _ => None
     end.
 
@@ -2447,9 +2445,9 @@ Module MakeController (clk : ClockCfg)
 
   (** [init_get_proto st] is the initial joint state of the get protocol
       (entered from [CtlIdle]): phase [CheckReady], aux state [NotLoaded],
-      snapshot = (the storage state, the reader state from the loader). *)
+      snapshot = the storage state. *)
   Definition init_get_proto (st : cu_state) : PG.state :=
-    (CheckReady, NotLoaded, cu_stor st, Mem.init).
+    (CheckReady, NotLoaded, cu_stor st).
 
   (** [init_alloc_proto st] is the initial joint state of the alloc protocol
       (entered from [CtlPrepare]): phase [CheckReady], aux state
@@ -2541,7 +2539,7 @@ Module MakeController (clk : ClockCfg)
       otherwise the loader state is carried unchanged. *)
   Definition seed_load (st : cu_state) : Loader.state :=
     match cu_proto st with
-    | PLGet (_, Loaded p, _, _) =>
+    | PLGet (_, Loaded p, _) =>
         Loader.init p
     | _ => cu_load st end.
 
@@ -2678,14 +2676,14 @@ Module MakeController (clk : ClockCfg)
       its joint state. *)
   Lemma ctl_get_done_loaded (st : cu_state) :
     ctl_get_done st = true ->
-    exists (phase : ChannelPhase) (stor : Stor.t) (rd : Mem.t) (p : nat * nat),
-      cu_proto st = PLGet (phase, Loaded p, stor, rd).
+    exists (phase : ChannelPhase) (stor : Stor.t) (p : nat * nat),
+      cu_proto st = PLGet (phase, Loaded p, stor).
   Proof.
     intros Hdone. unfold ctl_get_done, get_aux in Hdone.
-    destruct (cu_proto st) as [| [[[phase rq] stor] rd] | | |] eqn:E;
+    destruct (cu_proto st) as [| [[phase rq] stor] | | |] eqn:E;
       simpl in Hdone; try discriminate.
     destruct (PG.Rq.progress_loaded rq Hdone) as [p Hp]. subst rq.
-    exists phase, stor, rd, p. reflexivity.
+    exists phase, stor, p. reflexivity.
   Qed.
 
   (** [ctl_alloc_done_allocdone]: a done alloc protocol has finished
@@ -2706,23 +2704,23 @@ Module MakeController (clk : ClockCfg)
       re-initializes the loader on the fetched pair. *)
   Lemma seed_load_loaded (st : cu_state) (phase : ChannelPhase) (stor : Stor.t)
       (p : nat * nat) :
-    forall rd : Mem.t, cu_proto st = PLGet (phase, Loaded p, stor, rd) ->
+    cu_proto st = PLGet (phase, Loaded p, stor) ->
     seed_load st = Loader.init p.
-  Proof. intros rd H. unfold seed_load. rewrite H. reflexivity. Qed.
+  Proof. intros H. unfold seed_load. rewrite H. reflexivity. Qed.
 
   (** [seed_load_carry]: without a loaded get joint state, [seed_load]
       carries the loader state unchanged. *)
   Lemma seed_load_carry (st : cu_state) :
-    (forall (phase : ChannelPhase) (stor : Stor.t) (rd : Mem.t) (p : nat * nat),
-       cu_proto st <> PLGet (phase, Loaded p, stor, rd)) ->
+    (forall (phase : ChannelPhase) (stor : Stor.t) (p : nat * nat),
+       cu_proto st <> PLGet (phase, Loaded p, stor)) ->
     seed_load st = cu_load st.
   Proof.
     intros H. unfold seed_load.
-    destruct (cu_proto st) as [| [[[phase rq] stor] rd] | | |] eqn:E;
+    destruct (cu_proto st) as [| [[phase rq] stor] | | |] eqn:E;
       [reflexivity | | reflexivity | reflexivity | reflexivity].
     destruct rq as [| p].
     - reflexivity.
-    - exfalso. apply (H phase stor rd p). reflexivity.
+    - exfalso. apply (H phase stor p). reflexivity.
   Qed.
 
   (** [seed_red_ppair_allocdone]: on a loader [PPair] with an
@@ -2772,16 +2770,15 @@ Module MakeController (clk : ClockCfg)
       get joint state seeds the loader on the fetched pair. *)
   Lemma cu_step_loader_init (st : cu_state) (phase : ChannelPhase) (stor : Stor.t)
       (p : nat * nat) :
-    forall rd : Mem.t,
     cu_ctl (cu_drive st) = CtlGet ->
     ctl_get_done (cu_drive st) = true ->
-    cu_proto (cu_drive st) = PLGet (phase, Loaded p, stor, rd) ->
+    cu_proto (cu_drive st) = PLGet (phase, Loaded p, stor) ->
     cu_load (cu_step st) = Loader.init p.
   Proof.
-    intros rd Hph Hdone Hproto.
+    intros Hph Hdone Hproto.
     unfold cu_step. cbv zeta. rewrite Hph, Hdone.
     cbn [cu_load].
-    rewrite (seed_load_loaded (cu_drive st) phase stor p rd Hproto).
+    rewrite (seed_load_loaded (cu_drive st) phase stor p Hproto).
     reflexivity.
   Qed.
 

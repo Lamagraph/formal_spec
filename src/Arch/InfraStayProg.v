@@ -100,7 +100,7 @@ Module MakeInfraStayProg
      (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
      (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
      (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+     (mem_cfg : MemCfg)
      (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
      (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
@@ -111,7 +111,7 @@ Module MakeInfraStayProg
      (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+       mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align).
 
    (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
@@ -149,7 +149,7 @@ Module MakeInfraStayProg
        the module header). *)
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
+     mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
      Rhs agent_size agent_tag align Core.
 
    (** [step_ctl]: one [step] advances the controller phase to
@@ -511,7 +511,7 @@ Module MakeInfraStayProg
        (protocol-local state [PLNone]) seeded on the pair [p], the
        controller reaches [CtlAlloc] within
        [S (2 * Loader.cycle_bound (cu_load s) None) *
-        S (Loader.read_lat_bound (cu_mem s) p) +
+        S (Loader.read_bound (cu_mem s) p) +
         Rhs.cycle_bound (cu_rhs s) None] global cycles, provided the LHS
        map is total ([Hrhs_total]) and [prepare] succeeds for the seeded
        pair ([Hppair] — a [PFail] would leave [Rhs] unpopulated forever).
@@ -533,7 +533,7 @@ Module MakeInfraStayProg
           = Some (pa1, pa2)) ->
      exists n,
        n <= S (2 * Loader.cycle_bound (IB.Ctrl.cu_load s) None)
-              * S (Loader.read_lat_bound (IB.Ctrl.cu_mem s) p)
+              * S (Loader.read_bound (IB.Ctrl.cu_mem s) p)
             + Rhs.cycle_bound (IB.Ctrl.cu_rhs s) None
        /\ IB.Ctrl.cu_ctl (iter IB.step n s) = CtlAlloc
        /\ (forall k, k < n -> IB.Ctrl.cu_ctl (iter IB.step k s) = CtlPrepare).
@@ -555,7 +555,7 @@ Module MakeInfraStayProg
      rewrite Loader.joint_sig_state_iter in Hjout.
      rewrite <- Hload_init in Hjout.
      assert (Hjb_bound : jb <= S (2 * Loader.cycle_bound (IB.Ctrl.cu_load s) None)
-                            * S (Loader.read_lat_bound (IB.Ctrl.cu_mem s) p)).
+                            * S (Loader.read_bound (IB.Ctrl.cu_mem s) p)).
      { rewrite <- Hload_init in Hjle. lia. }
      assert (Hjout_joint : Loader.out (fst (Loader.joint_traj jb
                               (IB.Ctrl.cu_load s) (IB.Ctrl.cu_mem s))) <> None)
@@ -1016,7 +1016,7 @@ Module MakeInfraStayProg
     (** [apply_to_free1]: from [CtlApply] at the seeded processor state
         [init d st0], the machine reaches [CtlFree1] at some step n > 0,
         within the joint bound
-        [S (cycle_bound (init d st0) true) * S (write_lat_bound (cu_mem s) d)].
+        [S (cycle_bound (init d st0) true) * S (write_bound (cu_mem s) d)].
         Provides the **bound**, the **stay property** (controller in
         [CtlApply] for all k < n), the **controller transition** (to
         [CtlFree1] at step n), and the **proto transition** (to
@@ -1033,7 +1033,7 @@ Module MakeInfraStayProg
       IB.Ctrl.cu_proc s = Processor.init d st0 ->
       exists n, 0 < n /\
         n <= S (Processor.cycle_bound (Processor.init d st0) true)
-              * S (Processor.write_lat_bound (IB.Ctrl.cu_mem s) d) /\
+              * S (Processor.write_bound (IB.Ctrl.cu_mem s) d) /\
         (forall k, k < n -> IB.Ctrl.cu_ctl (iter IB.step k s) = CtlApply) /\
         IB.Ctrl.cu_ctl (iter IB.step n s) = CtlFree1 /\
         IB.Ctrl.cu_proto (iter IB.step n s) =
