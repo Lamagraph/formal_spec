@@ -282,7 +282,14 @@ entry proofs with no genuine scheme instance. Pinned diff = S6 delta only.
   one dead `*_entry_same` chain — do not resurrect it).
 - Any remaining duplicate `rep_inv_wf`-style helpers: consolidate.
 
-### S11: `ComputeUnitProto.v` hotspot
+### S11: `ComputeUnitProto.v` hotspot [done]
+
+**Result (2026-12-28, `5d8bf0b`):** a first `Include`-based responder
+functor broke downstream transparency and was reverted; replaced by a
+standalone generic `snapshot_out_correct` lemma unifying the three
+snapshot responders (`Alloc`/`Get`/`Save`). Net −11 lines (the generic
+proof lives once; adapters keep local `Hcorr`/`Hstable` extraction).
+Pinned diff = S6 delta only; `MemoryBridge` untouched.
 
 **Code:** `src/Arch/ComputeUnitProto.v` (4,121 lines).
 **Tests:** `dune build` green.
