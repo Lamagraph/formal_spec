@@ -61,6 +61,31 @@ Module MakeGet
      simpl;
      repeat split.
 
+  Lemma get_drive_mem (s : Inf.t) :
+    Inf.Ctrl.cu_ctl s = CtlGet ->
+    Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_mem s.
+  Proof.
+    intros Hctl. unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s) as [| gst | | |]; rewrite Hctl; cbn.
+    - reflexivity.
+    - destruct (Inf.Ctrl.PG.pstep gst (Inf.Ctrl.cu_stor s)); reflexivity.
+    - reflexivity.
+    - reflexivity.
+    - reflexivity.
+  Qed.
+
+  Lemma get_step_mem (s : Inf.t) :
+    Inf.Ctrl.cu_ctl s = CtlGet ->
+    Inf.Ctrl.cu_mem (Inf.step s) = Inf.Ctrl.cu_mem s.
+  Proof.
+    intros Hctl.
+    assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = CtlGet).
+    { rewrite (Inf.cu_drive_preserves_ctl s). exact Hctl. }
+    pose proof (Inf.step_get_eval s Hctl_drive) as Hsge.
+    rewrite Hsge.
+    destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive s)); cbn;
+      rewrite (get_drive_mem s Hctl); reflexivity.
+  Qed.
+
   Lemma get_preserves_parts (s : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlGet ->
     (forall k, k <= n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet) ->
@@ -68,7 +93,8 @@ Module MakeGet
     Inf.Ctrl.cu_alloc (iter Inf.step n s) = Inf.Ctrl.cu_alloc s /\
     Inf.Ctrl.cu_red (iter Inf.step n s) = Inf.Ctrl.cu_red s /\
     Inf.Ctrl.cu_proc (iter Inf.step n s) = Inf.Ctrl.cu_proc s /\
-    Inf.Ctrl.cu_rhs (iter Inf.step n s) = Inf.Ctrl.cu_rhs s.
+    Inf.Ctrl.cu_rhs (iter Inf.step n s) = Inf.Ctrl.cu_rhs s /\
+    Inf.Ctrl.cu_mem (iter Inf.step n s) = Inf.Ctrl.cu_mem s.
   Proof.
     intros Hctl Hstay.
     induction n as [| n' IH].
@@ -78,7 +104,7 @@ Module MakeGet
       pose proof (IH Hstay') as Hrp'.
       repeat (rewrite let_pair_eq in Hrp').
       cbn in Hrp'.
-      destruct Hrp' as [Hload' [Halloc' [Hred' [Hproc' Hrhs']]]].
+      destruct Hrp' as [Hload' [Halloc' [Hred' [Hproc' [Hrhs' Hmem']]]]].
       assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlGet).
       { apply Hstay. lia. }
       assert (Hctl_next : Inf.Ctrl.cu_ctl (iter Inf.step (S n') s) = CtlGet).
@@ -103,12 +129,14 @@ Module MakeGet
       cbn in Hone.
       destruct Hone as [Hload1 [Halloc1 [Hred1 Hproc1]]].
       pose proof (Inf.step_preserves_rhs_in_get s' Hctln') as Hrhs1.
+      pose proof (get_step_mem s' Hctln') as Hmem1.
       repeat split.
       + rewrite Hload1. exact Hload'.
       + rewrite Halloc1. exact Halloc'.
       + rewrite Hred1. exact Hred'.
       + rewrite Hproc1. exact Hproc'.
       + rewrite Hrhs1. exact Hrhs'.
+      + rewrite Hmem1. exact Hmem'.
   Qed.
 
   (** [get_drive_stor_step]: a [CtlGet] drive either leaves the storage
@@ -382,7 +410,7 @@ Module MakeGet
     (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
     (forall p, In p (Stor.stored (Inf.Ctrl.cu_stor s)) ->
        exists pa1 pa2, Loader.prepare
-         (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc s)) a) p
+         (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a) p
          = Some (pa1, pa2)) ->
     exists n, n + 1 <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
@@ -427,7 +455,9 @@ Module MakeGet
     assert (Hproc_s1 : Inf.Ctrl.cu_proc s1 = Inf.Ctrl.cu_proc s).
     { rewrite Hiter_pred, Hproc_one. exact Hproc_pred. }
     assert (Hrhs_s1 : Inf.Ctrl.cu_rhs s1 = Inf.Ctrl.cu_rhs s).
-    { rewrite Hiter_pred, Hrhs_one. exact Hrhs_pred. }
+    { rewrite Hiter_pred, Hrhs_one. exact (proj1 Hrhs_pred). }
+    assert (Hmem_s1 : Inf.Ctrl.cu_mem s1 = Inf.Ctrl.cu_mem s).
+    { rewrite Hiter_pred. rewrite (get_step_mem _ Hctl_pred). exact (proj2 Hrhs_pred). }
     assert (Hproto_s1 : Inf.Ctrl.cu_proto s1 = Inf.Ctrl.PLNone).
     {
       rewrite Hiter_pred in Hctl_s1.
@@ -460,10 +490,11 @@ Module MakeGet
        [CtlGet], so [Hprep_stored] applies at [s1]'s writer state. *)
     assert (Hprep_exist_s1 : exists pa1 pa2,
       Loader.prepare
-        (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc s1)) a) p
+        (fun a => MemClk.mem (Inf.Ctrl.cu_mem s1) a) p
         = Some (pa1, pa2)).
     { destruct (Hprep_stored p Hin_stored) as [pa1 [pa2 Hprep_p]].
-      exists pa1, pa2. rewrite Hproc_s1. exact Hprep_p. }
+      exists pa1, pa2.
+      rewrite Hmem_s1. exact Hprep_p. }
     destruct Hprep_exist_s1 as [pa1 [pa2 Hprep_s1]].
     pose proof (P.unit_progress_CtlPrepare_tight s1 Hwc_s1 Hctl_s1 Hrhs_total
                   (ex_intro _ p (ex_intro _ pa1 (ex_intro _ pa2

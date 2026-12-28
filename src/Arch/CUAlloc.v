@@ -1664,7 +1664,7 @@ Module MakeAlloc
     n1 <= Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s) + 1 ->
     exists n, n <= Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)
                + Reducer.init_cycle_bound
-               + Processor.init_cycle_bound
+               + S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)
                + 2 * Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)) + 8
               /\ Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
@@ -1703,7 +1703,7 @@ Module MakeAlloc
     (exists pa1 pa2, Loader.out (Inf.Ctrl.cu_load s) = Some (PPair _ _ pa1 pa2)) ->
     exists n, n <= Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)
                + Reducer.init_cycle_bound
-               + Processor.init_cycle_bound
+               + S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)
                + 2 * Inf.Ctrl.PF.Rp.cycle_bound
                    (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0)) + 8
               /\ Inf.Core.completed_reduction s (iter Inf.step n s).
@@ -1729,7 +1729,7 @@ Module MakeAlloc
     (exists pa1 pa2, Loader.out (Inf.Ctrl.cu_load s) = Some (PPair _ _ pa1 pa2)) ->
     exists n, n <= Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)
                + Reducer.init_cycle_bound
-               + Processor.init_cycle_bound
+               + S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)
                + 2 * Inf.Ctrl.PF.Rp.cycle_bound
                    (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0)) + 8
               /\ Inf.Core.completed_reduction s (iter Inf.step n s).

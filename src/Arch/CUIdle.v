@@ -70,7 +70,8 @@ Module MakeIdle
     Inf.Ctrl.cu_alloc (Inf.step s) = Inf.Ctrl.cu_alloc s /\
     Inf.Ctrl.cu_red (Inf.step s) = Inf.Ctrl.cu_red s /\
     Inf.Ctrl.cu_proc (Inf.step s) = Inf.Ctrl.cu_proc s /\
-    Inf.Ctrl.cu_rhs (Inf.step s) = Inf.Ctrl.cu_rhs s.
+    Inf.Ctrl.cu_rhs (Inf.step s) = Inf.Ctrl.cu_rhs s /\
+    Inf.Ctrl.cu_mem (Inf.step s) = Inf.Ctrl.cu_mem s.
   Proof.
     intros Hctl Hred.
     unfold Inf.Core.has_reducible_pair, Inf.Core.has_reducible_pair in Hred.
@@ -83,7 +84,7 @@ Module MakeIdle
     cbn.
     destruct (Inf.Ctrl.ctl_has_reducible_pair s) eqn:Hhrp.
     - cbn.
-      tauto.
+      repeat split; reflexivity.
     - discriminate Hred.
   Qed.
 
@@ -276,7 +277,7 @@ Module MakeIdle
       destruct (Inf.Ctrl.cu_proto st) eqn:Hproto.
       + (* PLNone: cu_load (cu_drive st) = feed_step (snapshot) (cu_load st). *)
         assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) =
-          Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc st)) a)
+          Loader.feed_step (fun a => MemClk.mem (Inf.Ctrl.cu_mem st) a)
                            (Inf.Ctrl.cu_load st)).
         { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
           rewrite Hproto. cbn.
@@ -502,7 +503,7 @@ Module MakeIdle
     (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
     (forall p, In p (Stor.stored (Inf.Ctrl.cu_stor s)) ->
        exists pa1 pa2, Loader.prepare
-         (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc s)) a) p
+         (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a) p
          = Some (pa1, pa2)) ->
     exists n, n <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
@@ -535,12 +536,12 @@ Module MakeIdle
     destruct Htrans as [Hload_s1 Htrans].
     destruct Htrans as [Halloc_s1 Htrans].
     destruct Htrans as [Hred_s1 Htrans].
-    destruct Htrans as [Hproc_s1 Hrhs_s1].
+    destruct Htrans as [Hproc_s1 [Hrhs_s1 Hmem_s1]].
     (* init_get_proto is preserved by the CtlIdle->CtlGet step. *)
     assert (Hinit_eq : Inf.Ctrl.init_get_proto (Inf.step s) = Inf.Ctrl.init_get_proto s).
     { unfold Inf.Ctrl.init_get_proto.
       repeat (rewrite let_pair_eq).
-      rewrite Hstor_s1, Hproc_s1.
+      rewrite Hstor_s1.
       reflexivity. }
     (* The extra CtlGet conjunct: in_flight (step stor) = false. *)
     pose proof (Inf.get_entry_pg_quiescent s Hwc_orig Hctl Hctl_s1) as Hpgq.
@@ -569,10 +570,10 @@ Module MakeIdle
     (* Transport [Hprep_stored] to [s1] along storage/proc preservation. *)
     assert (Hprep_stored_s1 : forall p, In p (Stor.stored (Inf.Ctrl.cu_stor s1)) ->
        exists pa1 pa2, Loader.prepare
-         (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc s1)) a) p
+         (fun a => MemClk.mem (Inf.Ctrl.cu_mem s1) a) p
          = Some (pa1, pa2)).
     { intros p Hin. change s1 with (Inf.step s) in Hin |- *.
-      rewrite Hstor_s1 in Hin. rewrite Hproc_s1.
+      rewrite Hstor_s1 in Hin. rewrite Hmem_s1.
       exact (Hprep_stored p Hin). }
     pose proof (G.unit_progress_CtlGet s1 Hwc_s1 Hred_s1' Hctl_s1 Hrhs_total Hprep_stored_s1) as Hpipe.
     destruct Hpipe as [n Hrest].

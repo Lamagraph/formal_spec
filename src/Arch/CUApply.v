@@ -71,13 +71,14 @@ Module MakeApply
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hpa [Hproc [Hpf [Hpf2 [Hproto Hinit]]]]].
-    destruct Hinit as [d [wr0 [st0 Hproc_init]]].
-    pose proof (Inf.apply_to_free1 s Hctl Hproto Hproc) as Hatf.
+    destruct Hinit as [d [st0 Hproc_init]].
+    pose proof (Inf.apply_to_free1 s d st0 Hctl Hproto Hproc_init) as Hatf.
     destruct Hatf as [n1 Hrest_atf].
     destruct Hrest_atf as [Hn1pos Hrest_atf2].
     destruct Hrest_atf2 as [Hn1 Hrest_atf3].
     destruct Hrest_atf3 as [Hstay Hrest_atf4].
     destruct Hrest_atf4 as [Hctl1 Hproto_atf].
+    rewrite <- Hproc_init in Hn1.
     set (s1 := iter Inf.step n1 s).
     assert (Hctl_s1 : Inf.Ctrl.cu_ctl s1 = CtlFree1). { exact Hctl1. }
     (* Carry-through: [well_configured] at the [CtlFree1] entry. The
@@ -91,15 +92,35 @@ Module MakeApply
        discharge against [global_cycle_bound] by
        [H.proc_plus_free1_tight_le_global]. *)
     pose proof (H.free1_suffix s1 Hwc_s1 Hctl_s1) as [n2 [Hn2_pos [Hn2 Hend_s1]]].
-    assert (Hcb_init : Processor.cycle_bound (Inf.Ctrl.cu_proc s) <= Processor.init_cycle_bound).
-    { rewrite Hproc_init. exact (Processor.cycle_bound_init d wr0 st0). }
+    assert (Hcb_init : Processor.cycle_bound (Inf.Ctrl.cu_proc s) true <= Processor.init_cycle_bound).
+    { rewrite Hproc_init. exact (Processor.cycle_bound_init d st0). }
+    assert (Hwl : Processor.write_lat_bound (Inf.Ctrl.cu_mem s) d <= mem_cfg.write_lat).
+    { unfold Processor.write_lat_bound.
+      induction (Processor.encode d) as [| aw rest IH]; simpl.
+      - lia.
+      - pose proof (MemClk.cycle_bound_write_le (Inf.Ctrl.cu_mem s) aw) as Haw. lia. }
+    assert (Hprod : S (Processor.cycle_bound (Inf.Ctrl.cu_proc s) true)
+                    * S (Processor.write_lat_bound (Inf.Ctrl.cu_mem s) d)
+                    <= S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)).
+    { apply Nat.mul_le_mono; lia. }
     assert (Hbound : n1 + n2 <= Inf.Core.global_cycle_bound s).
     { apply Nat.le_trans with
-        (Processor.cycle_bound (Inf.Ctrl.cu_proc s)
+        (S (Processor.cycle_bound (Inf.Ctrl.cu_proc s) true)
+         * S (Processor.write_lat_bound (Inf.Ctrl.cu_mem s) d)
          + (Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc s1) None) (Some (0, 0))
             + Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0)) + 7)).
       - lia.
-      - exact (H.proc_plus_free1_tight_le_global s s1 Halloc_unchanged Hcb_init). }
+      - unfold Inf.Core.global_cycle_bound.
+        pose proof (Inf.pf_cycle_bound_alloc_chain_mono (Inf.Ctrl.cu_alloc s1)
+                      (Inf.Core.Ctrl.alloc_sizes s)) as Hchain2.
+        pose proof (H.pf_cycle_bound_step_le_chain (Inf.Ctrl.cu_alloc s1)
+                      (Inf.Core.Ctrl.alloc_sizes s)) as Hchain1.
+        rewrite Halloc_unchanged in Hchain1, Hchain2. rewrite Halloc_unchanged.
+        assert (Hchain2c : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))
+                        <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Core.alloc_chain (Inf.Ctrl.cu_alloc s)
+                            (Inf.Core.Ctrl.alloc_sizes s)) (Some (0, 0))).
+        { exact Hchain2. }
+        lia. }
     assert (Hendpoint : Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2) s) = CtlIdle).
     { assert (Hiter : iter Inf.step (n1 + n2) s = iter Inf.step n2 s1).
       { rewrite (iter_add _ Inf.step n1 n2 s). reflexivity. }

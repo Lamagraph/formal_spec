@@ -861,8 +861,8 @@ Module MakeHelpers
       entry) and the two free bounds by the two [alloc_chain] terms. *)
   Lemma proc_plus_free1_tight_le_global (s e : Inf.t) :
     Inf.Ctrl.cu_alloc e = Inf.Ctrl.cu_alloc s ->
-    Processor.cycle_bound (Inf.Ctrl.cu_proc s) <= Processor.init_cycle_bound ->
-    Processor.cycle_bound (Inf.Ctrl.cu_proc s)
+    Processor.cycle_bound (Inf.Ctrl.cu_proc s) true <= Processor.init_cycle_bound ->
+    Processor.cycle_bound (Inf.Ctrl.cu_proc s) true
     + (Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc e) None) (Some (0, 0))
        + Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc e) (Some (0, 0)) + 7)
     <= Inf.Core.global_cycle_bound s.

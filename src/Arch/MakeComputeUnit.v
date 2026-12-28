@@ -593,11 +593,11 @@ Open Scope bool_scope.
     (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
     (forall p, In p (Stor.stored (Inf.Ctrl.cu_stor s)) ->
        exists pa1 pa2, Loader.prepare
-         (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc s)) a) p
+         (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a) p
          = Some (pa1, pa2)) ->
     (exists (p : nat * nat) (pa1 pa2 : PreparedAgent ctx.A ctx.P),
        Inf.Ctrl.cu_load s = Loader.init p /\
-       Loader.prepare (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc s)) a) p
+       Loader.prepare (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a) p
          = Some (pa1, pa2)) ->
     exists n, n <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).

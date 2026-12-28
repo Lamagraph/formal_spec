@@ -530,7 +530,6 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       | CtlApply =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Processor.done (Ctrl.cu_proc s) = false /\
-          MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone /\

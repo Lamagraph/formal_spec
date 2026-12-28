@@ -122,7 +122,7 @@ Module MakeComputeUnitImpl
          [prepare_some_of_active]. *)
       assert (Hprep_stored : forall p, In p (Stor.stored (Impl.Inf.Ctrl.cu_stor s)) ->
          exists pa1 pa2, Loader.prepare
-           (fun a => Mem.mem (Processor.wr_state (Impl.Inf.Ctrl.cu_proc s)) a) p
+           (fun a => MemClk.mem (Impl.Inf.Ctrl.cu_mem s) a) p
            = Some (pa1, pa2)).
       { intros p Hin.
         pose proof Hinv as Hinv'.
@@ -137,7 +137,7 @@ Module MakeComputeUnitImpl
          [get_traj] live storage, then as in [CtlIdle]. *)
       assert (Hprep_stored : forall p, In p (Stor.stored (Impl.Inf.Ctrl.cu_stor s)) ->
          exists pa1 pa2, Loader.prepare
-           (fun a => Mem.mem (Processor.wr_state (Impl.Inf.Ctrl.cu_proc s)) a) p
+           (fun a => MemClk.mem (Impl.Inf.Ctrl.cu_mem s) a) p
            = Some (pa1, pa2)).
       { intros p Hin.
         pose proof Hinv as Hinv'.
@@ -161,7 +161,7 @@ Module MakeComputeUnitImpl
          pair via [fetched_pair] stability. *)
       assert (Hprep_load : exists (p : nat * nat) (pa1 pa2 : PreparedAgent ctx.A ctx.P),
          Impl.Inf.Ctrl.cu_load s = Loader.init p /\
-         Loader.prepare (fun a => Mem.mem (Processor.wr_state (Impl.Inf.Ctrl.cu_proc s)) a) p
+         Loader.prepare (fun a => MemClk.mem (Impl.Inf.Ctrl.cu_mem s) a) p
            = Some (pa1, pa2)).
       { pose proof Hinv as Hinv'.
         unfold rep_inv, Impl.rep_inv, Impl.Inf.Core.rep_inv,
