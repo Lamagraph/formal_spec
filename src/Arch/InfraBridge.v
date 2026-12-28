@@ -3333,11 +3333,11 @@ Qed.
           rewrite Hr1 in Hrc. exact Hrc. }
         assert (Hdec2 : Rd.decode (Rd.mem rd0 a2) = Some pa2).
         { destruct (Rd.read rd0 a1) as [s1 r1] eqn:Er1.
-          destruct (Rd.read s1 a2) as [s2 r2] eqn:Er2. cbn in Hr2. rewrite Er2 in Hr2. cbn in Hr2.
-          pose proof (Rd.read_correct s1 a2) as Hrc. rewrite Er2 in Hrc. cbn in Hrc.
-          rewrite Hr2 in Hrc.
+          (* [read] is now a definition, so [cbn in Hr2] already reduces
+             the second read to [decode (mem s1 a2)]. *)
+          cbn in Hr2.
           pose proof (Rd.read_mem_stable rd0 s1 a1 ltac:(rewrite Er1; reflexivity) a2) as Hstab.
-          rewrite <- Hstab. exact Hrc. }
+          rewrite <- Hstab. exact Hr2. }
         assert (Hpa1 : pa_label pa1 = alpha).
         { apply (mem_wr_decode_label s N a1 alpha Hmem).
           - apply (agent_label_Some_In ctx.A N a1 alpha Hla1).
