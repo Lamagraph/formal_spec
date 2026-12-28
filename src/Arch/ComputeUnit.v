@@ -61,6 +61,7 @@ Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
+Require Import MemContents.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.Step.
@@ -114,13 +115,12 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
        instance (e.g. register-based) distinct from the agents memory [mem].
      * [storage] — the active-pairs storage, **backed by** the two active-pairs
        components ([ap_alloc] + [ap_mem]); shared with the processor.
-     * [loader] / [loader_cfg] / [rd] — the active-pairs loader + its memory
-       reader seam.
+     * [loader] — the active-pairs loader, over the memory contents view
+       [Mem].
      * [reducer] / [reducer_cfg] — the reducer (the *what*: the abstract
        splice).
-     * [processor] / [proc_cfg] / [wr] — the reduction-result processor + its
-       memory writer seam.
-     * [mem] / [mem_cfg] — the memory.
+     * [processor] — the reduction-result processor, over the same [Mem].
+     * [hw_mem] / [hw_mem_cfg] — an (currently unused) clocked memory.
      * [agent_size] — the **agent-size oracle** (issue #70): the pure tag→size
        mapping the composition threads through to the controller, where
        [Ctrl.free_target] derives the freed block's size as
@@ -139,10 +139,9 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
      Note the **shared** parameters: [storage] (and its backing [ap_alloc] /
      [ap_mem]) is used by both the composition and the processor
      ([ReductionResultProcessorSig] takes the same [storage] + backing
-     components); [clk] is threaded through every part. The [cfg.D] word
-     type appears in [LoaderParams.D] / [ProcessorParams.D] / [MemCfg.D] — the
-     composition (#57) instantiates them consistently; the signature does not
-     enforce it (it is a parameterization, not a unification).
+      components); [clk] is threaded through every part. The loader and the
+      processor share the single memory contents view [Mem] (#100) — one
+      [mem_cfg.D] word type, enforced by the signature.
      * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
        declarations (types, operations, and the law statements) are all
        [Parameter]s — an implementing module supplies the definitions and the
@@ -154,13 +153,12 @@ Module Type ComputeUnitSig
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
     (storage : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
-    (loader_cfg : LoaderParams ctx) (rd : MemoryReaderSig clk ctx loader_cfg)
-    (loader : LoaderSig clk ctx loader_cfg rd)
+    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (loader : LoaderSig clk ctx mem_cfg Mem)
     (reducer_cfg : ReducerParams ctx) (reducer : ReducerSig clk ctx reducer_cfg)
-    (proc_cfg : ProcessorParams ctx) (wr : MemoryWriterSig clk ctx proc_cfg)
-    (processor : ReductionResultProcessorSig clk ctx proc_cfg wr
+    (processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
                  ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem storage)
-    (mem_cfg : MemCfg) (mem : MemSig clk mem_cfg)
+    (hw_mem_cfg : MemCfg) (hw_mem : MemSig clk hw_mem_cfg)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig).
 

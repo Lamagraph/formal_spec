@@ -68,7 +68,7 @@ End AgentSizeSig.
     agent's label to its size-oracle tag (issue #70, Option 2: the oracle's
     tag type [agent_size.agent_type] is kept abstract, distinct from the
     net's label type). The shared context [ctx] is a **functor parameter**
-    (the same pattern as [LoaderParams ctx] / [ReducerParams ctx]), so
+    (the same pattern as [MemCfg] / [ReducerParams ctx]), so
     [tag] has type [ctx.A -> agent_size.agent_type] and a [tag] applied to
     a [pa_label] typechecks by construction (the earlier [label]-as-
     [Parameter] form left [agent_tag.label] and [ctx.A] unrelated, and

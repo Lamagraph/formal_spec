@@ -79,8 +79,8 @@ Open Scope nat_scope.
      single request/response channel. It is a **module type** (rather than a
      record) because Rocq module types cannot be parameterized directly by
      term types — the role interfaces ([ResponderSig] / [RequesterSig]) are
-     parameterized by this module type instead (mirroring the [LoaderParams] /
-     [MemCfg] / [RegionCfg] idiom). A concrete protocol instantiates it with
+     parameterized by this module type instead (mirroring the [MemCfg] /
+     [RegionCfg] idiom). A concrete protocol instantiates it with
      the channel's request and response types, e.g. [Module MyP :
      ProtocolParams. Definition R := nat. Definition S := nat. End MyP.].
      Sharing **one** [ProtocolParams] across both roles is what ties the

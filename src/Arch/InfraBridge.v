@@ -74,6 +74,7 @@ Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
+Require Import MemContents.
 Require Import AgentSizeSig.
 Require Import Protocol.
 Require Import ChannelSig.
@@ -104,19 +105,17 @@ Module MakeInfraBridge
      (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
      (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
      (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-     (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg)
-     (Loader : LoaderSig clk ctx loader_cfg Rd)
+     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+     (Loader : LoaderSig clk ctx mem_cfg Mem)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
-     (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
-     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
-                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+     (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+                      ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
      (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+       mem_cfg Mem Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align).
 
    (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
@@ -232,21 +231,21 @@ Module MakeInfraBridge
        *same* parameters. *)
    Module IF := MakeInfraFree clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+     mem_cfg Mem Loader reducer_cfg Reducer Processor
      Rhs agent_size agent_tag align Core.
 
    (** [IA] is the ALLOC/PA sub-functor ([MakeInfraAlloc]) instantiated over
        the *same* parameters. *)
    Module IA := MakeInfraAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+     mem_cfg Mem Loader reducer_cfg Reducer Processor
      Rhs agent_size agent_tag align Core.
 
    (** [IS] is the SAVE/PS sub-functor ([MakeInfraSave]) instantiated over the
        *same* parameters. *)
    Module IS := MakeInfraSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+     mem_cfg Mem Loader reducer_cfg Reducer Processor
      Rhs agent_size agent_tag align Core.
 
    Lemma step_alloc_eval (st : IA.t) :
@@ -1265,7 +1264,7 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
       successor is the idle step [Stor.step live None None] pinned by
       [Stor.get_out_removes]; subsequent steps from a [Loaded] aux
       take [resp_in = None] and are idle no-ops by [Stor.idle_noop]. *)
-  Lemma get_traj_loaded_excl (stor0 : Stor.t) (rd0 : Rd.t) (n : nat) :
+  Lemma get_traj_loaded_excl (stor0 : Stor.t) (rd0 : Mem.t) (n : nat) :
     forall (gst : Ctrl.PG.state) (live : Stor.t),
       Core.get_traj (CheckReady, NotLoaded, stor0, rd0) stor0 n = (gst, live) ->
       forall p, snd (fst (fst gst)) = Loaded p ->
@@ -1437,7 +1436,7 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
     split; assumption.
   Qed.
 
-  Lemma get_traj_stored_sub (stor0 : Stor.t) (rd0 : Rd.t) (n : nat) (N : Net ctx.A) :
+  Lemma get_traj_stored_sub (stor0 : Stor.t) (rd0 : Mem.t) (n : nat) (N : Net ctx.A) :
     Core.stored_sub_stor stor0 N ->
     forall (gst : Ctrl.PG.state) (live : Stor.t),
       Core.get_traj (CheckReady, NotLoaded, stor0, rd0) stor0 n = (gst, live) ->
@@ -1523,7 +1522,7 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
         apply (proj1 (has_link_sym ctx.A N (b, 0) (a, 0)) Hl).
   Qed.
 
-  Lemma get_traj_loaded_active (stor0 : Stor.t) (rd0 : Rd.t) (n : nat) (N : Net ctx.A) :
+  Lemma get_traj_loaded_active (stor0 : Stor.t) (rd0 : Mem.t) (n : nat) (N : Net ctx.A) :
     Core.stored_sub_stor stor0 N ->
     forall (gst : Ctrl.PG.state) (live : Stor.t),
       Core.get_traj (CheckReady, NotLoaded, stor0, rd0) stor0 n = (gst, live) ->
@@ -1646,7 +1645,7 @@ Proof.
   unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
   split; [exact Hwf|].
   exists p,
-    (Bridge.rd_of_wr (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s)))), 0.
+    (Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s))), 0.
   split.
   { cbn. exact (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase stor' p rd0 Hproto'). }
   split.
@@ -1677,25 +1676,22 @@ Qed.
   Lemma mem_wr_decode_label (s : t) (N : Net ctx.A) (a : nat) (la : ctx.A) :
     Core.mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N ->
     In (a, la) (nt_agents N) ->
-    forall pa, Wr.decode (Wr.mem (Processor.wr_state (Ctrl.cu_proc s)) a) = Some pa ->
+    forall pa, Mem.decode (Mem.mem (Processor.wr_state (Ctrl.cu_proc s)) a) = Some pa ->
                pa_label pa = la.
   Proof.
     intros Hmem Hin pa Hdec.
     destruct (Hmem a la Hin) as [pa0 [Hdec0 Hlab]].
-    rewrite (Bridge.decode_transport (Wr.mem (Processor.wr_state (Ctrl.cu_proc s)) a)) in Hdec0.
     rewrite Hdec in Hdec0. injection Hdec0 as Hpa. subst pa0. exact Hlab.
   Qed.
 
   (** [read_decode_rd0]: decoding a bridged reader state is decoding
       the writer state it was bridged from. *)
-  Lemma read_decode_rd0 (rd0 : Rd.t) (s : t) (a : nat) :
-    rd0 = Bridge.rd_of_wr (Processor.wr_state (Ctrl.cu_proc s)) ->
-    forall pa, Rd.decode (Rd.mem rd0 a) = Some pa ->
-               Wr.decode (Wr.mem (Processor.wr_state (Ctrl.cu_proc s)) a) = Some pa.
+  Lemma read_decode_rd0 (rd0 : Mem.t) (s : t) (a : nat) :
+    rd0 = (Processor.wr_state (Ctrl.cu_proc s)) ->
+    forall pa, Mem.decode (Mem.mem rd0 a) = Some pa ->
+               Mem.decode (Mem.mem (Processor.wr_state (Ctrl.cu_proc s)) a) = Some pa.
   Proof.
     intros Hrd pa Hdec. rewrite Hrd in Hdec.
-    rewrite (Bridge.rd_of_wr_mem (Processor.wr_state (Ctrl.cu_proc s)) a) in Hdec.
-    rewrite (Bridge.decode_transport (Wr.mem (Processor.wr_state (Ctrl.cu_proc s)) a)) in Hdec.
     exact Hdec.
   Qed.
 
@@ -2357,10 +2353,9 @@ Proof.
           apply (Processor.rewire_applied (ad_rewire d)) in Hrew.
           destruct Hrew as [old [new [Hrew_in Ha]]]. subst x.
           rewrite (iter_step _ Processor.step k (Processor.init d wr0 st0)).
-          rewrite Bridge.decode_transport in Hdec.
           destruct (Processor.step_decode_rewire_label d wr0 st0 k old new Hrew_in pa Hdec)
             as [pa' [Hdec' Hlab']].
-          exists pa'. split; [rewrite Bridge.decode_transport; exact Hdec' |].
+          exists pa'. split; [exact Hdec' |].
           rewrite Hlab'. exact Hlab.
       - rewrite (iter_step _ Processor.step k (Processor.init d wr0 st0)).
         rewrite (Processor.step_wr_state_local d wr0 st0 k a Hnin).
@@ -3216,7 +3211,7 @@ Qed.
 
   (** [fetched_pair_iter]: the loader's retained pair is the [init] pair
       after any number of steps. *)
-  Lemma fetched_pair_iter (p : nat * nat) (rs : Rd.t) (k : nat) :
+  Lemma fetched_pair_iter (p : nat * nat) (rs : Mem.t) (k : nat) :
     Loader.fetched_pair (iter Loader.step k (Loader.init p rs)) = p.
   Proof.
     assert (Hgen : forall (m : nat) (x : Loader.state),
@@ -3327,16 +3322,16 @@ Qed.
       assert (Hprep_snd : snd (Loader.prepare rd0 (a1, a2)) = Some (pa1, pa2))
         by (rewrite Hprep; reflexivity).
       destruct (Loader.prepare_correct rd0 a1 a2 pa1 pa2 Hprep_snd) as [Hr1 Hr2].
-      assert (Hdec1 : Rd.decode (Rd.mem rd0 a1) = Some pa1).
-      { destruct (Rd.read rd0 a1) as [s1 r1] eqn:Er1. cbn in Hr1.
-          pose proof (Rd.read_correct rd0 a1) as Hrc. rewrite Er1 in Hrc. cbn in Hrc.
+      assert (Hdec1 : Mem.decode (Mem.mem rd0 a1) = Some pa1).
+      { destruct (Mem.read rd0 a1) as [s1 r1] eqn:Er1. cbn in Hr1.
+          pose proof (Mem.read_correct rd0 a1) as Hrc. rewrite Er1 in Hrc. cbn in Hrc.
           rewrite Hr1 in Hrc. exact Hrc. }
-        assert (Hdec2 : Rd.decode (Rd.mem rd0 a2) = Some pa2).
-        { destruct (Rd.read rd0 a1) as [s1 r1] eqn:Er1.
+        assert (Hdec2 : Mem.decode (Mem.mem rd0 a2) = Some pa2).
+        { destruct (Mem.read rd0 a1) as [s1 r1] eqn:Er1.
           (* [read] is now a definition, so [cbn in Hr2] already reduces
              the second read to [decode (mem s1 a2)]. *)
           cbn in Hr2.
-          pose proof (Rd.read_mem_stable rd0 s1 a1 ltac:(rewrite Er1; reflexivity) a2) as Hstab.
+          pose proof (Mem.read_mem_stable rd0 s1 a1 ltac:(rewrite Er1; reflexivity) a2) as Hstab.
           rewrite <- Hstab. exact Hr2. }
         assert (Hpa1 : pa_label pa1 = alpha).
         { apply (mem_wr_decode_label s N a1 alpha Hmem).
@@ -3779,8 +3774,8 @@ Qed.
   Qed.
 
 
-  (** [wr_decode_to_mem]: a [Wr.decode] hit is a [mem_represents_wr0] hit
-      (via [Bridge.decode_transport]). *)
+  (** [reduce_entry_drive_same]: a [CtlReduce] step whose drive has
+      completed the reduction preserves [rep_inv_phase]. *)
   Lemma reduce_entry_drive_same (s : t) (N : Net ctx.A) :
   rep_inv_phase s N ->
   Ctrl.cu_ctl s = CtlReduce ->
@@ -3892,11 +3887,6 @@ Proof.
   exact (reduce_entry_drive_same s N Hinv Hctl Hdone).
 Qed.
 
-Lemma wr_decode_to_mem (w : Wr.t) (a : nat) (pa : PreparedAgent ctx.A ctx.P) :
-    Wr.decode (Wr.mem w a) = Some pa ->
-    Rd.decode (Bridge.transport_wr (Wr.mem w a)) = Some pa.
-  Proof. intro H. rewrite Bridge.decode_transport. exact H. Qed.
-
   (** [splice_at_pres_pair]: an active pair of [N] disjoint from the fired
       pair [(a1, a2)] stays active in [splice_at ... N a1 a2 r bases]. Via
       [splice_at_iso] + [net_iso_pres_active_pair] + [raw_splice_pres_pair],
@@ -3993,14 +3983,14 @@ Lemma wr_decode_to_mem (w : Wr.t) (a : nat) (pa : PreparedAgent ctx.A ctx.P) :
   (** [mem_splice_at]: [mem_represents_wr0] transports from [N] to
       [splice_at ... N a1 a2 r ba] when survivors decode in [N] and the
       RHS agents decode at their [ba + x] addresses. *)
-  Lemma mem_splice_at (w : Wr.t) (N : Net ctx.A) (a1 a2 : nat) (r : Rule ctx.A) (bases : list nat) :
+  Lemma mem_splice_at (w : Mem.t) (N : Net ctx.A) (a1 a2 : nat) (r : Rule ctx.A) (bases : list nat) :
   Core.mem_represents_wr0 w N ->
   NoDup (map fst (nt_agents (ru_rhs r))) ->
   length bases = length (nt_agents (ru_rhs r)) ->
   (forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
      nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
      nth_error bases i = Some b ->
-     exists pa, Wr.decode (Wr.mem w b) = Some pa /\ pa_label pa = la) ->
+     exists pa, Mem.decode (Mem.mem w b) = Some pa /\ pa_label pa = la) ->
   Core.mem_represents_wr0 w (splice_at ctx.A (sys_arity reducer_cfg.S) N a1 a2 r bases).
 Proof.
   intros Hmem Hnd Hlen HRHS a la Hin.
@@ -4021,7 +4011,7 @@ Proof.
     rewrite Hmapb in Hmap. subst a.
     destruct (HRHS i x0 la b Hnth Hb) as [pa [Hdec Hlab]].
     exists pa. split.
-    + apply (wr_decode_to_mem w b pa Hdec).
+    + exact Hdec.
     + exact Hlab.
 Qed.
 
@@ -4425,7 +4415,7 @@ Qed.
       assert (HRHS_dec : forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
                   nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
                   nth_error bases i = Some b ->
-                  exists pa, Wr.decode (Wr.mem wr' b) = Some pa /\ pa_label pa = la).
+                  exists pa, Mem.decode (Mem.mem wr' b) = Some pa /\ pa_label pa = la).
       { intros i x la b Hnth Hb.
         destruct (Reducer.result_nodes_at pa1 pa2 bases rr r Hrule Hred i x la b Hnth Hb)
           as [pa [Hin Hlab]].
@@ -4738,7 +4728,7 @@ Proof.
     assert (HRHS_dec : forall (i : nat) (x : nat) (la : ctx.A) (b : nat),
                 nth_error (nt_agents (ru_rhs r)) i = Some (x, la) ->
                 nth_error bases i = Some b ->
-                exists pa, Wr.decode (Wr.mem wr' b) = Some pa /\ pa_label pa = la).
+                exists pa, Mem.decode (Mem.mem wr' b) = Some pa /\ pa_label pa = la).
     { intros i x la b Hnth Hb.
       destruct (Reducer.result_nodes_at pa1 pa2 bases rr r Hrule Hred i x la b Hnth Hb)
         as [pa [Hin Hlab]].

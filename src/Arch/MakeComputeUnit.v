@@ -64,6 +64,7 @@ Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.RawSplice.
 Require Import LamaGraph.INet.Step.
 Require Import ComputeUnitProto.
+Require Import MemContents.
 Require Import Core.
 Require Import Infra.
 Require Import CUIdle.
@@ -117,28 +118,26 @@ Open Scope bool_scope.
      (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
      (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
      (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-     (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg)
-     (Loader : LoaderSig clk ctx loader_cfg Rd)
+     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+     (Loader : LoaderSig clk ctx mem_cfg Mem)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
-     (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
-     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
-                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+     (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+                      ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
      (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
-   Module Inf := Infra.MakeInfra clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align.
-   Module Idle := CUIdle.MakeIdle clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
-   Module Get := CUGet.MakeGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
-   Module Prepare := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
-   Module Alloc := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
-   Module Reduce := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
-   Module Apply := CUApply.MakeApply clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
-   Module Free1 := CUFree1.MakeFree1 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
-   Module Free2 := CUFree2.MakeFree2 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
-   Module Save := CUSave.MakeSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
-   Module Helpers := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
-   Module Global := MakeCUGlobal clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+   Module Inf := Infra.MakeInfra clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align.
+   Module Idle := CUIdle.MakeIdle clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module Get := CUGet.MakeGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module Prepare := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module Alloc := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module Reduce := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module Apply := CUApply.MakeApply clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module Free1 := CUFree1.MakeFree1 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module Free2 := CUFree2.MakeFree2 clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module Save := CUSave.MakeSave clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module Helpers := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module Global := MakeCUGlobal clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
 
 
    (** Local aliases for the core type/predicate names. The generic iteration

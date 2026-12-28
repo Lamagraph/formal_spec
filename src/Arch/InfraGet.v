@@ -42,6 +42,7 @@ Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import ComputeUnitProto.
+Require Import MemContents.
 Require Import Core.
 
 Open Scope nat_scope.
@@ -54,19 +55,17 @@ Open Scope bool_scope.
      (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
      (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
      (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-     (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg)
-     (Loader : LoaderSig clk ctx loader_cfg Rd)
+     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+     (Loader : LoaderSig clk ctx mem_cfg Mem)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
-     (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
-     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
-                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+     (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+                      ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
      (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+       mem_cfg Mem Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align).
 
    (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
@@ -115,7 +114,7 @@ Open Scope bool_scope.
       [JointTraj] only when [GetJointBridge] is applied. *)
    Module GetJoint.
      Definition state := Ctrl.PG.state.
-     Definition snap := (Stor.t * Rd.t)%type.
+     Definition snap := (Stor.t * Mem.t)%type.
      Definition pstep := Ctrl.PG.pstep.
      Definition PQ (rq : Ctrl.PG.Rq.t) (snap0 : snap) (live : Ctrl.PG.Rp.t)
          (k : nat) : (state * Ctrl.PG.Rp.t)%type :=
@@ -175,7 +174,7 @@ Open Scope bool_scope.
        composite machine's [get_traj] trajectory when the entry phase is
        [Request]. *)
    Lemma get_traj_from_request (rq : Ctrl.PG.Rq.t) (stor0 : Stor.t)
-       (rd0 : Rd.t) (live : Stor.t) (n : nat) :
+       (rd0 : Mem.t) (live : Stor.t) (n : nat) :
      get_traj (Request, rq, stor0, rd0) live n
        = Ctrl.PG.PQ rq stor0 rd0 live n.
    Proof.
@@ -242,7 +241,7 @@ Open Scope bool_scope.
        (gst', Ctrl.PG.Rp.step stor resp_in).
    Proof. exact (GetJoint.Htraj_S gst0 stor0 n). Qed.
 
-   Lemma PQ_S (rq : Ctrl.PG.Rq.t) (stor0 : Stor.t) (rd0 : Rd.t) (live : Stor.t)
+   Lemma PQ_S (rq : Ctrl.PG.Rq.t) (stor0 : Stor.t) (rd0 : Mem.t) (live : Stor.t)
        (c : nat) :
      Ctrl.PG.PQ rq stor0 rd0 live (S c) =
        let (st_prev, resp_prev) := Ctrl.PG.PQ rq stor0 rd0 live c in
@@ -255,7 +254,7 @@ Open Scope bool_scope.
        [Request]) shifted by one step, at the post-[CheckReady] live storage.
        This aligns the composite machine's [get_traj] trajectory with [PG.PQ] so
        that [PG.pprogress] (stated for [PQ]) applies. *)
-   Lemma get_traj_from_checkready (stor0 : Stor.t) (rd0 : Rd.t) (live : Stor.t)
+   Lemma get_traj_from_checkready (stor0 : Stor.t) (rd0 : Mem.t) (live : Stor.t)
        (c : nat)
        (Hreq : Ctrl.PG.Rq.req NotLoaded = Some tt)
        (Hidle : Ctrl.PG.Rp.in_flight live = false) :
@@ -532,7 +531,7 @@ Open Scope bool_scope.
        constant across [Request]/[Wait] (the loader's [Rq.step] is the identity)
        and changes only on a [Done]-phase [consume], after which the phase is
        [CheckReady] (never [Request]/[Wait]). *)
-   Lemma pq_req_wait_notloaded (stor0 : Stor.t) (rd0 : Rd.t) (live0 : Stor.t) (n : nat) :
+   Lemma pq_req_wait_notloaded (stor0 : Stor.t) (rd0 : Mem.t) (live0 : Stor.t) (n : nat) :
      forall (st : Ctrl.PG.state) (live : Stor.t),
        Ctrl.PG.PQ NotLoaded stor0 rd0 live0 n = (st, live) ->
        match fst (fst (fst st)) with
@@ -613,7 +612,7 @@ Open Scope bool_scope.
    (** [pq_req_wait_notloaded']: the phase/aux invariant stated directly for the
        [PQ] trajectory (no need to name the state). Used by [get_progress] to
        contradict a [Loaded] aux in the [Request]/[Wait] phase. *)
-   Lemma pq_req_wait_notloaded' (stor0 : Stor.t) (rd0 : Rd.t) (live0 : Stor.t) (n : nat) :
+   Lemma pq_req_wait_notloaded' (stor0 : Stor.t) (rd0 : Mem.t) (live0 : Stor.t) (n : nat) :
      match fst (fst (fst (fst (Ctrl.PG.PQ NotLoaded stor0 rd0 live0 n)))) with
      | Request | Wait =>
          snd (fst (fst (fst (Ctrl.PG.PQ NotLoaded stor0 rd0 live0 n)))) = NotLoaded

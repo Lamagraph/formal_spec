@@ -21,6 +21,7 @@ Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import ComputeUnitProto.
+Require Import MemContents.
 Require Import ChannelSig.
 Require Import Core.
 Require Import Infra.
@@ -37,21 +38,19 @@ Module MakeGet
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg)
-    (Loader : LoaderSig clk ctx loader_cfg Rd)
+    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (Loader : LoaderSig clk ctx mem_cfg Mem)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
-    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
-    (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
-                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+                     ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-         ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-         proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align).
-   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
-   Module P := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+         ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+         Processor Rhs agent_size agent_tag align).
+   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
+   Module P := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
 
 
    Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
@@ -150,8 +149,7 @@ Module MakeGet
     exists (phase : ChannelPhase) (stor : Stor.t) (p : nat * nat),
       Inf.Ctrl.cu_load (iter Inf.step n s) =
         Loader.init p
-          (Bridge.rd_of_wr
-             (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s)))).
+          (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s))).
   Proof.
     intros Hctl Hstay Hfinal.
     destruct n as [| n'].
@@ -251,8 +249,7 @@ Module MakeGet
     destruct (get_exit_loader_init s n Hctl Hstay Hctl1) as [phase [stor [p Hload_init0]]].
     assert (Hload_init : Inf.Ctrl.cu_load s1 =
       Loader.init p
-        (Bridge.rd_of_wr
-           (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s))))).
+        (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s)))).
     { exact Hload_init0. }
     assert (Hloadout_s1 : Loader.out (Inf.Ctrl.cu_load s1) = None).
     { rewrite Hload_init. apply Loader.init_out_none. }
@@ -260,8 +257,7 @@ Module MakeGet
     { wc_reestablish s1 Hctl_s1.
       all: try (wc_close s1 Hloadout_s1 Hproto_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1).
       exists p,
-        (Bridge.rd_of_wr
-           (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s)))). exact Hload_init. }
+        (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s))). exact Hload_init. }
     assert (Hppair_s1 : forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1)) <> None ->
                exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1))
                                  = Some (PPair ctx.A ctx.P pa1 pa2)).
@@ -269,11 +265,9 @@ Module MakeGet
       rewrite Hload_init in Hj |- *.
       destruct (Loader.out (iter Loader.step j
         (Loader.init p
-           (Bridge.rd_of_wr
-              (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s))))))) as [r |] eqn:E.
+           (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s)))))) as [r |] eqn:E.
       - destruct (Loader.init_out_ppair p
-           (Bridge.rd_of_wr
-              (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s)))) j r E) as [pa1 [pa2 Hpair]].
+           (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s))) j r E) as [pa1 [pa2 Hpair]].
         exists pa1, pa2.
         rewrite Hpair.
         reflexivity.
@@ -285,8 +279,7 @@ Module MakeGet
     destruct Hrest_pipe as [Hn2 Hcomp].
     rewrite Halloc_s1, Hrhs_s1, Hload_init in Hn2.
     pose proof (Loader.cycle_bound_init p
-      (Bridge.rd_of_wr
-         (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s))))) as Hcb_init.
+      (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s)))) as Hcb_init.
     assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
     {
       rewrite (iter_add _ Inf.step n n2 s).

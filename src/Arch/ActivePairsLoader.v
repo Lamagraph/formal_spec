@@ -13,42 +13,43 @@
  *
  * **The role: the out-of-reducer preparer.** The loader is the preparer
  * anticipated by DECIDE-R4 ([LamaGraph.Arch.Reducer]): it takes a bare address
- * pair, loads the two agents through the memory reader, and **orients the
- * pair by agent type** — resolving the open "orientation criterion" ⚑ point
- * of the reducer (the reducer explicitly excludes orientation from its job;
- * the criterion is **by agent type**, DECIDE-L1). Dataflow: the active-pairs
- * storage ([LamaGraph.Arch.ActivePairsStorage], #50) hands the loader a bare
- * [(nat * nat)]; the memory reader hands it decoded agents; the loader hands
- * the reducer an oriented [(PreparedAgent * PreparedAgent)].
+ * pair and loads the two agents through the memory contents view
+ * ([MemorySig], #100), returning them **in input order** — [pa1] is the
+ * agent at [a1] and [pa2] the agent at [a2]. Orientation by agent type
+ * (DECIDE-L1/L4) was never stated as a law and has been removed
+ * with the orientation-parameter bundle (#100): no contract in this file orients pairs,
+ * and the reducer absorbs symmetry. Dataflow: the active-pairs storage
+ * ([LamaGraph.Arch.ActivePairsStorage], #50) hands the loader a bare
+ * [(nat * nat)]; the memory view hands it decoded agents; the loader
+ * hands the reducer the loaded [(PreparedAgent * PreparedAgent)].
  *
  * **DECIDE-L1 — the loader is the preparer.** The loader discharges
- * DECIDE-R4's "out-of-reducer preparer" and resolves the ⚑ orientation-
- * criterion point: orientation is **by agent type**.
+ * DECIDE-R4's "out-of-reducer preparer": load the two agents at the
+ * given addresses, in input order. (No orientation criterion is
+ * stated anywhere: see the note in the role paragraph above.)
  *
  * **DECIDE-L2 — single pure operation.** The pure core is the **single pure
- * operation** [prepare : rd.t -> (nat * nat) -> rd.t * option (PreparedAgent
+ * operation** [prepare : Mem.t -> (nat * nat) -> Mem.t * option (PreparedAgent
  * * PreparedAgent)] — it owns **no state of its own** (unlike the storage's
- * buffer); it **threads the reader's state** ([rd.t]) in and out. No I/O in
+ * buffer); it **threads the reader's state** ([Mem.t]) in and out. No I/O in
  * the core (A1: pure and time-free).
  *
- * **DECIDE-L3 — the reader is an external module.** The memory reader is a
- * **sibling component** (like [ActivePairsStorageSig]), abstracted by the
- * module type [MemoryReaderSig] and passed as a **module-type parameter**
- * [rd] of [LoaderSig]. The seam carries the **read contract**: the reader's
- * **opaque state** [t], the **memory window** [mem], the **swappable decode**
- * function [decode], the **pure read** operation [read], and the two laws
- * ([read_correct], [read_mem_stable]). The reader's **machine** (the
- * per-cycle trajectory) is a separate deferred task. This keeps the loader
- * decoupled from the not-yet-specified reader — [MemoryReaderSig] is the
- * seam.
+ * **DECIDE-L3 — the memory view is an external module.** The memory is
+ * abstracted by the module type [MemorySig] ([MemContents]) and passed as
+ * a **module-type parameter** [Mem] of [LoaderSig]. The view carries the
+ * **read contract**: the **opaque state** [t], the **memory window**
+ * [mem], the **swappable decode** function [decode], the **pure read**
+ * operation [read], and the two laws ([read_correct],
+ * [read_mem_stable]). The memory's **machine** (the per-cycle
+ * trajectory) is a separate concern, owned by [MemSig] and by the
+ * loader machine itself.
  *
- * **DECIDE-L4 — orientation by agent type, parameterized order.** The
- * orientation order [le : A -> A -> bool] is a **module-type parameter** of
- * [LoaderParams] (explicit and swappable, not hardcoded). It is a
- * **reflexive** order (a preorder): [le a a = true], so that **same-type
- * pairs are orientable in either order** — there is **no tie-break** (the
- * order among equal types is irrelevant to the reducer, which absorbs
- * symmetry). The output satisfies [le (pa_label pa1) (pa_label pa2) = true].
+ * **DECIDE-L4 (removed, #100) — orientation by agent type.** The former
+ * orientation order [le] was a parameter of the deleted
+ * orientation-parameter bundle that **no law ever used**; the contract
+ * pinned input order only. It has been deleted: if orientation is ever
+ * required, it must be added as a new law, not reintroduced as a
+ * dead parameter.
  *
  * **DECIDE-L5 — Moore machine with a result window.** The machine is
  * **Moore** (like [ReducerSig]): the address pair and the initial reader
@@ -103,10 +104,10 @@
  * the loader never reads/writes the memory regions), and no orientation
  * policy beyond [le] (the order is the parameter, not a hardcoded choice).
  *
- * **Deferred scope (out of this module).** The **memory reader's machine**
- * ([MemoryReaderSig] carries the read contract — [mem], [decode],
- * [read_correct], [read_mem_stable]; the reader's per-cycle machine is a
- * separate task); the **storage/reducer handshake** (the per-cycle protocol
+ * **Deferred scope (out of this module).** The **memory machine**
+ * ([MemorySig] carries the read contract — [mem], [decode],
+ * [read_correct], [read_mem_stable]; the clocked memory machine is
+ * [MemSig]); the **storage/reducer handshake** (the per-cycle protocol
  * that feeds the loader's [init] and consumes its [out]); and **concrete
  * implementations** (a two-phase load, a pipelined load, ...) — including the
  * **concrete machine** (the per-cycle [step] + the discharge of the
@@ -122,132 +123,17 @@ Require Import Rtl.
 Require Import Ltl.
 Require Import LamaGraph.Arch.Agent.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.Mem.
+Require Import MemContents.
 
 Open Scope nat_scope.
-
-(**************************************************************************)
-(** ** The loader configuration *)
-
-(** [LoaderParams ctx] packages the two **local** parameters of the loader
-    interface: the orientation order [le] (on the context's label type
-    [ctx.A]) and the **memory-form word type** [D] (the word type the
-    reader's [mem] window exposes and [decode] consumes — mirroring
-    [ProcessorParams.D] / [MemCfg.D]). The label type [A] and the encoding
-    [P] come from the **shared compute-unit context** [ctx]
-    ([ComputeUnitContext], Option C, task #92) — shared by construction with
-    the other components, not carried here. It is a **module type** (rather
-    than a record) because [LoaderSig] is parameterized by it, and Rocq
-    module-type parameters must be module types (a module type cannot be
-    parameterized directly by terms such as [le : ctx.A -> ctx.A -> bool]).
-    A concrete configuration is a module providing the two parameters, e.g.
-    [Module MyCfg : LoaderParams MyCtx. Definition le := .... Definition D
-    := .... End MyCfg.].
-    * [le] is a **reflexive** order (a preorder): [le a a = true], so that
-      **same-type pairs are orientable in either order** — there is **no
-      tie-break** (DECIDE-L4: the order among equal types is irrelevant to
-      the reducer, which absorbs symmetry).
-    * [D] is a **swappable parameter** (implementation-detail-free): the
-      reader's contract is stated over [D] without fixing the encoding. *)
-Module Type LoaderParams (ctx : ComputeUnitContext).
-  (** The orientation order on the context's label type [ctx.A] (reflexive;
-      DECIDE-L4). *)
-  Parameter le : ctx.A -> ctx.A -> bool.
-
-  (** The **memory-form word type**: the word type the reader's [mem] window
-      exposes and [decode] consumes (mirrors [ProcessorParams.D] /
-      [MemCfg.D]; a swappable parameter — the encoding is an implementation
-      detail). *)
-  Parameter D : Type.
-End LoaderParams.
-
-(**************************************************************************)
-(** ** The memory reader seam *)
-
-(** [MemoryReaderSig clk cfg] is a **pure view only** of the memory reader
-    (DECIDE-L3): the reader's **opaque state** [t], the **memory window**
-    [mem], the **swappable decode** function [decode], and the **pure read**
-    operation [read] **derived** from [mem] and [decode]. It has **no
-    clocked port**: no [step], response window, [in_flight], [cycle_bound],
-    or [progress] law — the per-cycle trajectory is a separate concern. The
-    two laws ([read_correct], [read_mem_stable]) are **derived** inside this
-    module type from the definition of [read], not assumed. The reader is a
-    **sibling component** (like [ActivePairsStorageSig]); this module type is
-    the **seam** the loader is parameterized by, keeping the loader decoupled
-    from the not-yet-specified reader. The label type [ctx.A] and the
-    encoding [ctx.P] come from the **shared compute-unit context** [ctx]
-    (Option C, task #92); [cfg] contributes the word type [cfg.D].
-    * [mem s a] is the **word stored at address [a]** in the state [s] — the
-      window into the opaque state [t] (the single source of truth for the
-      contents).
-    * [decode w] is the **decode function**: the agent decoded from the word
-      [w], or [None] if [w] does not decode to an agent (a **swappable
-      parameter** — the encoding is an implementation detail).
-    * [read s a] **reads** the agent at address [a] from the reader state
-      [s], returning the unchanged state together with the result:
-      * [(s, Some pa)] — success: the word at [a] decoded to [pa];
-      * [(s, None)] — failure: the word at [a] did not decode to an agent. *)
-Module Type MemoryReaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
-    (cfg : LoaderParams ctx).
-  (** [t] is the reader's **opaque state** (the memory contents plus any
-      in-flight read metadata the implementation owns). *)
-  Parameter t : Type.
-
-  (** [mem s a] is the **word stored at address [a]** in the state [s]. It is
-      the window into the opaque state [t] (the single source of truth for the
-      contents). *)
-  Parameter mem : t -> nat -> cfg.D.
-
-  (** [decode w] is the **decode function**: the agent decoded from the word
-      [w], or [None] if [w] does not decode to an agent. It is a **swappable
-      parameter** (the encoding is an implementation detail; the contract is
-      encoding-agnostic). *)
-  Parameter decode : cfg.D -> option (PreparedAgent ctx.A ctx.P).
-
-  (** [read s a] **reads** the agent at address [a] from the reader state [s],
-      returning the unchanged state together with the result:
-      * [(s, Some pa)] — success: the word at [a] decoded to [pa];
-      * [(s, None)] — failure: the word at [a] did not decode to an agent.
-      It is **derived** from [mem] and [decode]: a pure read changes no
-      state. *)
-  Definition read (s : t) (a : nat) : t * option (PreparedAgent ctx.A ctx.P)
-    := (s, decode (mem s a)).
-
-  (**************************************************************************)
-  (** ** The contract — the two laws (derived from [read]) *)
-
-  (** **read_correct.** [read s a] returns [Some pa] **iff** the word at [a]
-      decodes to [pa]: [decode (mem s a) = Some pa]. On failure, [decode (mem
-      s a) = None]. The reader fabricates no agent and hides none. Derived
-      from the definition of [read]. *)
-  Lemma read_correct : forall (s : t) (a : nat),
-    (match read s a with
-     | (_, Some pa) => decode (mem s a) = Some pa
-     | (_, None)    => decode (mem s a) = None
-     end).
-  Proof.
-    intros s a. unfold read.
-    destruct (decode (mem s a)); reflexivity.
-  Qed.
-
-  (** **read_mem_stable.** A **read** changes **no** address: the memory
-      contents are unchanged by a read (the reader is a pure read; it never
-      writes). Derived from the definition of [read], which returns the
-      state unchanged. *)
-  Lemma read_mem_stable : forall (s s' : t) (a : nat),
-    fst (read s a) = s' -> forall b, mem s' b = mem s b.
-  Proof.
-    intros s s' a H b. unfold read in H. cbn in H. subst s'.
-    reflexivity.
-  Qed.
-End MemoryReaderSig.
 
 (**************************************************************************)
 (** ** The loader response *)
 
 (** [PrepareRes A P] is the **loader response** of the machine:
-    * [PPair pa1 pa2] — handled: the **oriented** pair [(pa1, pa2)] was
-      produced (oriented by agent type,
-      [le (pa_label pa1) (pa_label pa2) = true]);
+    * [PPair pa1 pa2] — handled: the loaded pair [(pa1, pa2)] was
+      produced, in input order ([pa1] at [a1], [pa2] at [a2]);
     * [PFail] — handled: a load failed (an address did not decode to an
       agent).
     It distinguishes "**handled**" (a [PrepareRes] value) from "**not handled
@@ -260,10 +146,10 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
 (**************************************************************************)
 (** ** The active-pairs loader interface *)
 
-(** [LoaderSig clk ctx cfg rd] is the **abstract active-pairs loader** for
+(** [LoaderSig clk ctx mem_cfg Mem] is the **abstract active-pairs loader** for
     the clock domain [clk.dom], the shared context [ctx] (the label type
-    [ctx.A], the encoding [ctx.P]), the configuration [cfg] (the orientation
-    order [cfg.le]), and the memory reader [rd]: one interface, swappable
+    [ctx.A], the encoding [ctx.P]), the memory configuration [mem_cfg],
+    and the memory contents view [Mem]: one interface, swappable
     internals. An implementation provides the **pure core** — the single pure
     operation [prepare] and proofs of the three contract laws — and the
     **machine** (DECIDE-L5): the opaque state [state], the operations [init]
@@ -279,11 +165,11 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
     * [ctx : ComputeUnitContext] is the **shared compute-unit context**
       (Option C, task #92): the label type [ctx.A] and the encoding [ctx.P]
       shared by construction with the other components.
-    * [cfg : LoaderParams ctx] packages the orientation order (DECIDE-L4)
-      and the memory-form word type [cfg.D].
-    * [rd : MemoryReaderSig clk ctx cfg] is the **memory reader** the loader
-      drives (DECIDE-L3): the loader threads the reader's state [rd.t]
-      through [prepare] and the machine.
+    * [mem_cfg : MemCfg] is the **memory configuration** (the word type
+      [mem_cfg.D]).
+    * [Mem : MemorySig clk ctx mem_cfg] is the **memory contents view**
+      the loader drives (DECIDE-L3): the loader threads the memory state
+      [Mem.t] through [prepare] and the machine.
     * The **pure core is kept** (A1: [prepare] stays pure and time-free); the
       **machine is added** (the per-cycle trajectory, A1/A2). The machine
       state is **local** (the loading phase + in-flight data — the address
@@ -294,7 +180,7 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
       [Parameter]s — an implementing module supplies the definitions and the
       proofs. *)
 Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
-    (cfg : LoaderParams ctx) (rd : MemoryReaderSig clk ctx cfg).
+    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg).
 
   (** [prepare s (a1, a2)] is the **load**: it reads the two agents
       at addresses [a1] and [a2] through the reader (threading the reader
@@ -305,30 +191,30 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
         agent.
       The load strategy (two-phase, pipelined, ...) is an implementation
       detail; the contract is the two laws below. *)
-  Parameter prepare : rd.t -> (nat * nat)
-                   -> rd.t * option (PreparedAgent ctx.A ctx.P * PreparedAgent ctx.A ctx.P).
+  Parameter prepare : Mem.t -> (nat * nat)
+                   -> Mem.t * option (PreparedAgent ctx.A ctx.P * PreparedAgent ctx.A ctx.P).
 
   (**************************************************************************)
   (** ** The contract — the two laws *)
 
   (** **Law 1 — prepare_failure.** [prepare s (a1, a2)] fails ([None])
-      **iff** one of the two loads fails: the first load [rd.read s a1]
+      **iff** one of the two loads fails: the first load [Mem.read s a1]
       fails, or the second load (at the state the first load left) fails.
       The loader fabricates no failure and hides none. *)
-  Parameter prepare_failure : forall (s : rd.t) (a1 a2 : nat),
+  Parameter prepare_failure : forall (s : Mem.t) (a1 a2 : nat),
     snd (prepare s (a1, a2)) = None
-    <-> snd (rd.read s a1) = None
-       \/ snd (rd.read (fst (rd.read s a1)) a2) = None.
+    <-> snd (Mem.read s a1) = None
+       \/ snd (Mem.read (fst (Mem.read s a1)) a2) = None.
 
   (** **Law 2 — prepare_correct.** If [prepare s (a1, a2)] succeeds with
       [(pa1, pa2)], then the output is **exactly** the two loaded agents, in
       input order: [pa1] is the agent loaded at [a1] and [pa2] the one
       loaded at [a2]. No fabrication, no loss. *)
-  Parameter prepare_correct : forall (s : rd.t) (a1 a2 : nat)
+  Parameter prepare_correct : forall (s : Mem.t) (a1 a2 : nat)
         (pa1 pa2 : PreparedAgent ctx.A ctx.P),
     snd (prepare s (a1, a2)) = Some (pa1, pa2) ->
-      snd (rd.read s a1) = Some pa1 /\
-        snd (rd.read (fst (rd.read s a1)) a2) = Some pa2.
+      snd (Mem.read s a1) = Some pa1 /\
+        snd (Mem.read (fst (Mem.read s a1)) a2) = Some pa2.
 
   (**************************************************************************)
   (** ** The machine — the *how* — added (DECIDE-L5) *)
@@ -345,12 +231,12 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       [(a1, a2)] and the initial reader state [rs]. The pair and the reader
       state are **baked into** the state, so [step] needs no per-cycle input
       (Moore, DECIDE-L5). *)
-  Parameter init : (nat * nat) -> rd.t -> state.
+  Parameter init : (nat * nat) -> Mem.t -> state.
 
   (** [step s] advances the machine by **one cycle**: the next state after
       [s]. It is the per-cycle transition (A2: state changes only by an
       explicit step; there is no implicit "the step takes N cycles"). The
-      transition internally drives the reader (threads [rd.t]) as the load
+      transition internally drives the reader (threads [Mem.t]) as the load
       progresses. *)
   Parameter step : state -> state.
 
@@ -366,7 +252,7 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   Parameter fetched_pair : state -> nat * nat.
 
   (** **fetched_pair_init.** A freshly seeded loader retains its pair (65-T7). *)
-  Parameter fetched_pair_init : forall (p : nat * nat) (rs : rd.t), fetched_pair (init p rs) = p.
+  Parameter fetched_pair_init : forall (p : nat * nat) (rs : Mem.t), fetched_pair (init p rs) = p.
 
   (** **fetched_pair_step.** The retained pair is stable under [step] (65-T7). *)
   Parameter fetched_pair_step : forall (s : state), fetched_pair (step s) = fetched_pair s.
@@ -376,12 +262,12 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       the window that lets the composition read back the reader state the loader
       threaded (the correspondence law tying it to the pure core [prepare]'s
       final reader state is added in S5). *)
-  Parameter rd_state : state -> rd.t.
+  Parameter rd_state : state -> Mem.t.
 
   (** **init_rd_state.** A freshly seeded loader still holds the seed reader
       state [rs] (consumer: 65-S1 [mem_represents_rd] transfer across the
       [Get -> Prepare] seed). *)
-  Parameter init_rd_state : forall (p : nat * nat) (rs : rd.t),
+  Parameter init_rd_state : forall (p : nat * nat) (rs : Mem.t),
     rd_state (init p rs) = rs.
 
   (** [cycle_bound s] is the **uniform bound** on the number of cycles to
@@ -391,13 +277,13 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
 
   (** **init_out_none.** A freshly seeded loader has handled nothing yet
       (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
-  Parameter init_out_none : forall (p : nat * nat) (rs : rd.t),
+  Parameter init_out_none : forall (p : nat * nat) (rs : Mem.t),
     out (init p rs) = None.
 
   (** **init_out_ppair.** The first non-[None] output on the [step]
       trajectory from [init] is a [PPair] (consumer: 65-T3 seeded-loader
       entry, 65-S1/S2 [Hppair] transfer). *)
-  Parameter init_out_ppair : forall (p : nat * nat) (rs : rd.t) (k : nat)
+  Parameter init_out_ppair : forall (p : nat * nat) (rs : Mem.t) (k : nat)
       (r : PrepareRes ctx.A ctx.P),
     out (iter step k (init p rs)) = Some r ->
     exists pa1 pa2, r = PPair ctx.A ctx.P pa1 pa2.
@@ -406,7 +292,7 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       initial states (consumer: 65-T3 [global_cycle_bound] caps, 65-S1/S2). *)
   Parameter init_cycle_bound : nat.
 
-  Parameter cycle_bound_init : forall (p : nat * nat) (rs : rd.t),
+  Parameter cycle_bound_init : forall (p : nat * nat) (rs : Mem.t),
     cycle_bound (init p rs) <= init_cycle_bound.
 
   (**************************************************************************)
@@ -461,7 +347,7 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       window equals the pure core [prepare rs (a1, a2)]'s result (as a
       [PrepareRes]) and the [rd_state] window equals [prepare]'s final reader
       state (**propositional equality**). *)
-  Parameter corr_prepare : forall (a1 a2 : nat) (rs : rd.t),
+  Parameter corr_prepare : forall (a1 a2 : nat) (rs : Mem.t),
     exists k, k <= cycle_bound (init (a1, a2) rs) /\
       match prepare rs (a1, a2) with
       | (rs', Some (pa1, pa2)) =>
@@ -475,7 +361,7 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   (** **corr_prepare_done.** At any iterate whose [out] is a [PPair], the
       pure core [prepare] produced exactly that pair and that [rd_state]
       (done-iterate analogue of [corr_prepare]; consumer: 65-S1b). *)
-  Parameter corr_prepare_done : forall (a1 a2 : nat) (rs : rd.t) (k : nat)
+  Parameter corr_prepare_done : forall (a1 a2 : nat) (rs : Mem.t) (k : nat)
         (pa1 pa2 : PreparedAgent ctx.A ctx.P),
     out (iter step k (init (a1, a2) rs)) = Some (PPair ctx.A ctx.P pa1 pa2) ->
     exists rs', prepare rs (a1, a2) = (rs', Some (pa1, pa2)) /\
@@ -519,6 +405,6 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   (** **rd_state_mem_stable.** A loader step never changes the reader's
       memory view (consumer: 65-S1/S2 stay/advance lemmas, 65-S5 packaging). *)
   Parameter rd_state_mem_stable : forall (s : state) (b : nat),
-    rd.mem (rd_state (step s)) b = rd.mem (rd_state s) b.
+    Mem.mem (rd_state (step s)) b = Mem.mem (rd_state s) b.
 
 End LoaderSig.

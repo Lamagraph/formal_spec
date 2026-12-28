@@ -47,6 +47,7 @@ Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import ComputeUnitProto.
+Require Import MemContents.
 Require Import Core.
 Require Import Infra.
 Require Import CUHelpers.
@@ -70,38 +71,36 @@ Module MakeCUGlobal
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg)
-    (Loader : LoaderSig clk ctx loader_cfg Rd)
+    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (Loader : LoaderSig clk ctx mem_cfg Mem)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
-    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
-    (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
-                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+                     ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-         ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-         proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align).
+         ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+         Processor Rhs agent_size agent_tag align).
 
   Module G := CUGet.MakeGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+      ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+      Processor Rhs agent_size agent_tag align Inf.
   Module I := CUIdle.MakeIdle clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+      ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+      Processor Rhs agent_size agent_tag align Inf.
   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+      ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+      Processor Rhs agent_size agent_tag align Inf.
   Module P := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+      ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+      Processor Rhs agent_size agent_tag align Inf.
   Module AL := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+      ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+      Processor Rhs agent_size agent_tag align Inf.
   Module RD := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer
-      proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align Inf.
+      ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+      Processor Rhs agent_size agent_tag align Inf.
 
   (* [wc_reestablish s1 Hctl] : re-establish [well_configured s1] by unfolding
       the predicate, specializing to the next phase via [Hctl] (the
@@ -394,9 +393,8 @@ Module MakeCUGlobal
               try (rewrite Hrhs_s2; assumption);
               try (rewrite Hproto_s2; reflexivity);
               try (exists p,
-                     (Bridge.rd_of_wr
-                        (Processor.wr_state
-                           (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s1)))); exact Hload_init);
+                     (Processor.wr_state
+                           (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s1))); exact Hload_init);
               try (rewrite Halloc_s2; exact Hsz1);
               try (rewrite Hrhs_s2; exact Hsz2);
               try (rewrite Halloc_s2; exact Hpa);

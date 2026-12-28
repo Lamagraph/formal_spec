@@ -36,6 +36,7 @@ Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.Arch.RhsShape.
 Require Import LamaGraph.Arch.ReductionResultProcessor.
 Require Import LamaGraph.Arch.Mem.
+Require Import MemContents.
 Require Import LamaGraph.Arch.Protocol.
 Require Import LamaGraph.Arch.ChannelSig.
 Require Import LamaGraph.Arch.ComputeUnit.
@@ -652,8 +653,7 @@ Inductive free_rq_aux :=
     the loaded pair); the loader's machine state is carried externally (by the
     controller / composite machine), not here. The loaded pair is exposed
     through the [loaded_pair] window. *)
-Module MakeLoaderRequester (clk : ClockCfg) (ctx : ComputeUnitContext)
-    (loader_cfg : LoaderParams ctx).
+Module MakeLoaderRequester (clk : ClockCfg) (ctx : ComputeUnitContext).
 
   (** The auxiliary state: [NotLoaded] (before the get protocol) or [Loaded]
       (after, carrying the loaded pair). The loader's machine state is carried
@@ -932,7 +932,7 @@ End MakeFreeRequester.
     (requester) drives the storage's get port (responder). The loader requests
     a pair; the storage responds with a pair or [GEmpty]; the loader consumes
     the pair.
-    * The **joint state** [state] is [ChannelPhase * Rq.t * Stor.t * Rd.t]: the
+    * The **joint state** [state] is [ChannelPhase * Rq.t * Stor.t * Mem.t]: the
       protocol [phase], the requester's auxiliary state, and the **snapshots**
       of the storage / reader states at the **start of the transaction**
       (frozen; the live storage state is threaded separately).
@@ -943,7 +943,7 @@ End MakeFreeRequester.
       hold the request; advance to [Done] when the response appears), and
       [Done] (consume the response, returning to [CheckReady]).
     * The coupled trajectory [PQ] threads the live storage state alongside the
-      joint state: [PQ : Rq.t * Stor.t * Rd.t * Stor.t * nat -> state *
+      joint state: [PQ : Rq.t * Stor.t * Mem.t * Stor.t * nat -> state *
       Stor.t].
     * [pprogress] / [pcorrect] are **re-derived** for the generalized functor
       (they do not come from [MakeProtocol]).
@@ -956,11 +956,11 @@ Module ProtoGet (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
-    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg).
-  Module Rq := MakeLoaderRequester clk ctx loader_cfg.
+    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg).
+  Module Rq := MakeLoaderRequester clk ctx.
   Module Rp := MakeGetResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor.
 
-  Definition state : Type := ChannelPhase * Rq.t * Stor.t * Rd.t.
+  Definition state : Type := ChannelPhase * Rq.t * Stor.t * Mem.t.
 
   Definition phase_of (st : state) : ChannelPhase :=
     match st with (ph, _, _, _) => ph end.
@@ -1002,7 +1002,7 @@ Module ProtoGet (clk : ClockCfg)
         end
     end.
 
-  Fixpoint PQ (rq : Rq.t) (stor0 : Stor.t) (rd0 : Rd.t) (live_stor : Stor.t)
+  Fixpoint PQ (rq : Rq.t) (stor0 : Stor.t) (rd0 : Mem.t) (live_stor : Stor.t)
       (c : nat) : state * Stor.t :=
     match c with
     | 0 => ((Request, rq, stor0, rd0), live_stor)
@@ -1012,7 +1012,7 @@ Module ProtoGet (clk : ClockCfg)
         (st, Rp.step resp_prev resp_in)
     end.
 
-  Lemma pcorrect (rq : Rq.t) (stor0 : Stor.t) (rd0 : Rd.t) (live_stor : Stor.t)
+  Lemma pcorrect (rq : Rq.t) (stor0 : Stor.t) (rd0 : Mem.t) (live_stor : Stor.t)
       (r : p_get.R) (s : p_get.S) (n : nat)
       (Hreq : Rq.req rq = Some r)
       (Hout : Rp.out (iter (fun s' : Stor.t => Rp.step s' (Some r)) n live_stor) (Some r) = Some s) :
@@ -1025,7 +1025,7 @@ Module ProtoGet (clk : ClockCfg)
 
   (** [is_done_at rq stor0 rd0 live_stor c]: the [PQ] trajectory at cycle [c]
       is in the [Done] phase. *)
-  Definition is_done_at (rq : Rq.t) (stor0 : Stor.t) (rd0 : Rd.t)
+  Definition is_done_at (rq : Rq.t) (stor0 : Stor.t) (rd0 : Mem.t)
       (live_stor : Stor.t) (c : nat) : Prop :=
     match fst (PQ rq stor0 rd0 live_stor c) with
     | (Done, _, _, _) => True
@@ -1033,7 +1033,7 @@ Module ProtoGet (clk : ClockCfg)
 
   (** [is_handshake_at rq stor0 rd0 live_stor c]: the [PQ] trajectory at cycle
       [c] is in the [Request] or [Wait] phase (the handshake). *)
-  Definition is_handshake_at (rq : Rq.t) (stor0 : Stor.t) (rd0 : Rd.t)
+  Definition is_handshake_at (rq : Rq.t) (stor0 : Stor.t) (rd0 : Mem.t)
       (live_stor : Stor.t) (c : nat) : Prop :=
     match fst (fst (fst (fst (PQ rq stor0 rd0 live_stor c)))) with
     | Request => True
@@ -1047,7 +1047,7 @@ Module ProtoGet (clk : ClockCfg)
       instance; the [pprogress] below is a thin conversion of it. *)
   Module GetHandshake.
     Definition state := state.
-    Definition snap := (Stor.t * Rd.t)%type.
+    Definition snap := (Stor.t * Mem.t)%type.
     Definition phase_of := phase_of.
     Definition pstep := pstep.
     Definition PQ (rq : Rq.t) (snap0 : snap) (live : Rp.t) (k : nat)
@@ -1114,7 +1114,7 @@ Module ProtoGet (clk : ClockCfg)
   End GetHandshake.
   Module GetProgress := ChannelProgress p_get Rq Rp GetHandshake.
 
-  Lemma pprogress (rq : Rq.t) (stor0 : Stor.t) (rd0 : Rd.t)
+  Lemma pprogress (rq : Rq.t) (stor0 : Stor.t) (rd0 : Mem.t)
       (live_stor : Stor.t)
       (r : p_get.R)
       (Hreq : Rq.req rq = Some r)
@@ -1148,7 +1148,7 @@ Module ProtoGet (clk : ClockCfg)
 
   (** ** The [ChannelBody] / [ChannelSig] view (issue #92, S32). *)
   Module Body : ChannelBody p_get WidthGet Rq Rp.
-    Definition Snap : Type := Stor.t * Rd.t.
+    Definition Snap : Type := Stor.t * Mem.t.
     Definition state := state.
     Definition phase_of := phase_of.
     Definition pstep := pstep.
@@ -2050,32 +2050,6 @@ Inductive ctl_phase :=
   | CtlIdle | CtlGet | CtlPrepare | CtlAlloc
   | CtlReduce | CtlApply | CtlFree1 | CtlFree2 | CtlSave.
 
-(**************************************************************************)
-
-(** [MemoryBridge] is the [Wr]-to-[Rd] memory bridge (issue #65, T6): the
-    Loader reads through [Rd] while the Processor writes through [Wr], and
-    the two memory signatures carry independent data types ([loader_cfg.D]
-    vs [proc_cfg.D]). A bridge instance states that the two data types are
-    equal ([D_eq]), maps a writer state to a reader state ([rd_of_wr]), and
-    that the reader's memory view of the mapped state agrees with the
-    writer's memory view, transported along [D_eq] ([rd_of_wr_mem]). The
-    bridge is threaded through the controller / core / infra / [CU*] functors
-    (accepted, currently unused inside [MakeController]); commit 2 of T6
-    seeds the Loader from it. *)
-Module Type MemoryBridge (clk : ClockCfg) (ctx : ComputeUnitContext)
-    (loader_cfg : LoaderParams ctx) (proc_cfg : ProcessorParams ctx)
-    (Rd : MemoryReaderSig clk ctx loader_cfg)
-    (Wr : MemoryWriterSig clk ctx proc_cfg).
-  Parameter D_eq : proc_cfg.D = loader_cfg.D.
-  Parameter rd_of_wr : Wr.t -> Rd.t.
-  Definition transport_wr (d : proc_cfg.D) : loader_cfg.D :=
-    match D_eq in _ = X return X with eq_refl => d end.
-  Parameter rd_of_wr_mem : forall (w : Wr.t) (a : nat),
-    Rd.mem (rd_of_wr w) a = transport_wr (Wr.mem w a).
-  (** Decoding is preserved by the transport (65-S1b). *)
-  Parameter decode_transport : forall (d : proc_cfg.D),
-    Rd.decode (transport_wr d) = Wr.decode d.
-End MemoryBridge.
 
 (** [MakeController] packages the controller FSM over the six parts + the two
     active-pairs components (the active-pairs allocator + memory). The parts'
@@ -2090,12 +2064,10 @@ Module MakeController (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg)
-    (Loader : LoaderSig clk ctx loader_cfg Rd)
+    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (Loader : LoaderSig clk ctx mem_cfg Mem)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
-    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
-    (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
+    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size).
@@ -2109,7 +2081,7 @@ Module MakeController (clk : ClockCfg)
       state + the per-transaction snapshot) and its [pstep] (which takes the
       joint state **and** the live responder state, per D2). The composite
       machine (S4) drives the active part via these [pstep]s. *)
-  Module PG := ProtoGet clk ctx ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd.
+  Module PG := ProtoGet clk ctx ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem.
   Module PA := ProtoAlloc clk alloc_cfg Alloc.
   Module PS := ProtoSave clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor.
   Module PF := ProtoFree clk alloc_cfg Alloc.
@@ -2168,16 +2140,16 @@ Module MakeController (clk : ClockCfg)
       delta + writer state) that are not available at machine startup, so they
       are **threaded as parameters** (the real initialization is worked out in
       S6). *)
-  Definition cu_init (rs0 : Rd.t) (wr0 : Wr.t)
+  Definition cu_init (m0 : Mem.t)
       (pa1 pa2 : PreparedAgent ctx.A ctx.P) : cu_state :=
     mkCuState
       CtlIdle
       PLNone
       Alloc.init
       Stor.init
-      (Loader.init (0, 0) rs0)
+      (Loader.init (0, 0) m0)
       (Reducer.init pa1 pa2 nil)
-      (Processor.init (mkApplyDesc nil nil) wr0 Stor.init)
+      (Processor.init (mkApplyDesc nil nil) m0 Stor.init)
       Rhs.init.
 
   (** [proto_consistent st] is the **consistency invariant** tying the
@@ -2557,14 +2529,14 @@ Module MakeController (clk : ClockCfg)
 
   (** [seed_load st] seeds the loader from the driven get protocol: when
       the protocol has loaded a pair [(p)], the loader is (re-)initialized
-      on that pair with the reader state derived from the **current**
-      processor writer state ([Bridge.rd_of_wr (Processor.wr_state
-      (cu_proc st))]) — not from the frozen snapshot [rd0] in the [PLGet]
-      joint state; otherwise the loader state is carried unchanged. *)
+      on that pair with the **current** processor writer state
+      ([Processor.wr_state (cu_proc st)]) — not from the frozen snapshot
+      [rd0] in the [PLGet] joint state; otherwise the loader state is
+      carried unchanged. *)
   Definition seed_load (st : cu_state) : Loader.state :=
     match cu_proto st with
     | PLGet (_, Loaded p, _, _) =>
-        Loader.init p (Bridge.rd_of_wr (Processor.wr_state (cu_proc st)))
+        Loader.init p (Processor.wr_state (cu_proc st))
     | _ => cu_load st end.
 
   (** [cu_drive_cu_proc_get]: in [CtlGet], [cu_drive] carries [cu_proc]
@@ -2702,7 +2674,7 @@ Module MakeController (clk : ClockCfg)
       its joint state. *)
   Lemma ctl_get_done_loaded (st : cu_state) :
     ctl_get_done st = true ->
-    exists (phase : ChannelPhase) (stor : Stor.t) (rd : Rd.t) (p : nat * nat),
+    exists (phase : ChannelPhase) (stor : Stor.t) (rd : Mem.t) (p : nat * nat),
       cu_proto st = PLGet (phase, Loaded p, stor, rd).
   Proof.
     intros Hdone. unfold ctl_get_done, get_aux in Hdone.
@@ -2730,15 +2702,15 @@ Module MakeController (clk : ClockCfg)
       re-initializes the loader on the fetched pair. *)
   Lemma seed_load_loaded (st : cu_state) (phase : ChannelPhase) (stor : Stor.t)
       (p : nat * nat) :
-    forall rd : Rd.t, cu_proto st = PLGet (phase, Loaded p, stor, rd) ->
+    forall rd : Mem.t, cu_proto st = PLGet (phase, Loaded p, stor, rd) ->
     seed_load st = Loader.init p
-      (Bridge.rd_of_wr (Processor.wr_state (cu_proc st))).
+      (Processor.wr_state (cu_proc st)).
   Proof. intros rd H. unfold seed_load. rewrite H. reflexivity. Qed.
 
   (** [seed_load_carry]: without a loaded get joint state, [seed_load]
       carries the loader state unchanged. *)
   Lemma seed_load_carry (st : cu_state) :
-    (forall (phase : ChannelPhase) (stor : Stor.t) (rd : Rd.t) (p : nat * nat),
+    (forall (phase : ChannelPhase) (stor : Stor.t) (rd : Mem.t) (p : nat * nat),
        cu_proto st <> PLGet (phase, Loaded p, stor, rd)) ->
     seed_load st = cu_load st.
   Proof.
@@ -2799,12 +2771,12 @@ Module MakeController (clk : ClockCfg)
       get joint state seeds the loader on the fetched pair. *)
   Lemma cu_step_loader_init (st : cu_state) (phase : ChannelPhase) (stor : Stor.t)
       (p : nat * nat) :
-    forall rd : Rd.t,
+    forall rd : Mem.t,
     cu_ctl (cu_drive st) = CtlGet ->
     ctl_get_done (cu_drive st) = true ->
     cu_proto (cu_drive st) = PLGet (phase, Loaded p, stor, rd) ->
     cu_load (cu_step st) = Loader.init p
-      (Bridge.rd_of_wr (Processor.wr_state (cu_proc (cu_drive st)))).
+      (Processor.wr_state (cu_proc (cu_drive st))).
   Proof.
     intros rd Hph Hdone Hproto.
     unfold cu_step. cbv zeta. rewrite Hph, Hdone.

@@ -106,7 +106,7 @@
  *   never rejects an address.
  * * **No decoding.** The memory stores and returns **words** of type
  *   [cfg.D]; it does not decode them into agents or any higher-level
- *   structure. (The loader's [MemoryReaderSig] seam decodes; that is a
+ *   structure. (The loader's [MemorySig] contents view decodes; that is a
  *   different, higher-level abstraction.)
  * * **No allocation.** Managing which addresses are free/live is the
  *   allocator's job (#45/#49).
@@ -116,7 +116,7 @@
  * including the **concrete two-port machine** (the per-cycle [step] + the
  * discharge of the two [progress] laws and [ryw]); the instantiation of
  * [cfg.D] to a concrete word type; and the integration with the loader's
- * [MemoryReaderSig] seam. The signature's satisfiability is established when
+ * [MemorySig] contents view. The signature's satisfiability is established when
  * an implementation is built.
  *)
 

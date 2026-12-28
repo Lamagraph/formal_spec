@@ -27,16 +27,14 @@
  * writer, the storage). The global [raw_splice]-based soundness stays a
  * **composition-layer** law, not the processor's.
  *
- * **The two seams (DECIDE-P2).**
- * * **Writer** = a **pure "write addr+data as-is"** seam
- *   ([MemoryWriterSig]): opaque [t] + a window [mem] + [write : t -> nat ->
- *   cfg.D -> t], carrying the **write contract** ([write_correct],
- *   [write_local]). **No structural encoding or conversion** in the writer.
- *   [cfg.D] is the memory-form (asymmetric) write-data; the processor hands it
- *   already-re-encoded data. The seam mirrors [MemoryReaderSig] on the read
- *   side (a pure, synchronous operation); a concrete [MemoryWriterSig]
- *   instance is a future task — it can be built on the clocked [MemSig] or a
- *   simpler register file.
+ * **The memory view (DECIDE-P2).** The processor writes through the
+ * single memory contents view ([MemorySig], [MemContents]): opaque [t],
+ * a window [mem], and [decode]. The processor hands it already
+ * re-encoded (asymmetric) data; the pure core [apply] and the machine
+ * carry the write behaviour ([step_wr_state_local] and the decode laws
+ * pin the resulting contents). No separate writer seam exists (#100);
+ * a concrete [MemorySig] instance is a future task — it can be built
+ * on the clocked [MemSig] or a simpler register file.
  * * **Storage** = **thread [st.t]** and reuse
  *   [ActivePairsStorageSig.save_pair] per detected pair. No new storage seam
  *   type; the OOM response stays visible to the processor.
@@ -85,7 +83,7 @@
  * including the **concrete Moore machine** (the per-cycle [step] + the
  * discharge of the [progress] law); the **concrete encoding** (the
  * symmetric→asymmetric re-encoding via [pack_pf_main] / [pack_pf_aux]); and
- * the **instantiation** of [cfg.D] to a concrete word type. The signature's
+ * the **instantiation** of [mem_cfg.D] to a concrete word type. The signature's
  * satisfiability is established when an implementation is built.
  *)
 
@@ -102,51 +100,11 @@ Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.INet.Net.
 Require Import Allocator.
 Require Import Mem.
+Require Import MemContents.
 Require Import ActivePairsStorage.
 
 Open Scope nat_scope.
 Open Scope list_scope.
-
-(**************************************************************************)
-(** ** Processor configuration *)
-
-(** [ProcessorParams ctx] packages the **local** parameter of the processor
-    interface: the **memory-form write-data** [D] (the asymmetric word type
-    the writer accepts). The label type [A] and the encoding [P] come from
-    the **shared compute-unit context** [ctx] ([ComputeUnitContext], Option C,
-    task #92) — shared by construction with the other components, not carried
-    here. It is a **module type** (rather than a record) because
-    [ReductionResultProcessorSig] is parameterized by it, and Rocq
-    module-type parameters must be module types. A concrete configuration is
-    a module providing the parameter, e.g. [Module MyCfg : ProcessorParams
-    MyCtx. Definition D := .... End MyCfg.]. *)
-Module Type ProcessorParams (ctx : ComputeUnitContext).
-  (** The **memory-form (asymmetric) write-data**: the word type the writer
-      accepts. The processor hands the writer already-re-encoded data
-      (DECIDE-P2). *)
-  Parameter D : Type.
-End ProcessorParams.
-
-(**************************************************************************)
-(** ** The writer seam *)
-
-(** [MemoryWriterSig clk ctx cfg] is a **pure view only** of the memory
-    writer (DECIDE-P2): opaque [t] plus the windows [mem] and [decode].
-    It has **no clocked port** and **no pure write operation**: no [step],
-    response window, [in_flight], [cycle_bound], [progress], [write],
-    [write_correct], or [write_local]. The label type [ctx.A] and the
-    encoding [ctx.P] come from the **shared compute-unit context** [ctx]
-    (Option C, task #92); [cfg] contributes the word type [cfg.D].
-    * [mem s a] is the **word stored at address [a]** in the state [s]. It is
-      the window into the opaque state [t] (used to observe the state).
-    * [decode w] is the decode function for writer words (65-S1b). *)
-Module Type MemoryWriterSig (clk : ClockCfg) (ctx : ComputeUnitContext)
-    (cfg : ProcessorParams ctx).
-  Parameter t : Type.
-  Parameter mem : t -> nat -> cfg.D.
-  (** [decode w] is the decode function for writer words (65-S1b). *)
-  Parameter decode : cfg.D -> option (PreparedAgent ctx.A ctx.P).
-End MemoryWriterSig.
 
 (**************************************************************************)
 (** ** The input — the concretized delta *)
@@ -188,7 +146,7 @@ Inductive ApplyRes := AApplied | AOom.
     ap_mem_cfg ap_mem st] is the **abstract reduction-result processor** for
     the clock domain [clk.dom], the shared compute-unit context [ctx] (the
     label type [ctx.A], the encoding [ctx.P]), the configuration [cfg] (the
-    write-data [cfg.D]), the writer [wr], and the active-pairs storage [st]
+    write-data [mem_cfg.D]), the writer [wr], and the active-pairs storage [st]
     (backed by the active-pairs allocator [ap_alloc] / region [ap_alloc_cfg]
     and the active-pairs memory [ap_mem] / configuration [ap_mem_cfg]): one
     interface, swappable internals. An implementation provides the **pure
@@ -208,11 +166,12 @@ Inductive ApplyRes := AApplied | AOom.
       are shared by construction with the other components of the compute
       unit — the composition instantiates the context once and passes it to
       every component.
-    * [cfg : ProcessorParams ctx] packages the write-data (DECIDE-P2/P3); the
-      label type and the encoding come from [ctx].
-    * [wr : MemoryWriterSig clk ctx cfg] is the **writer** the processor drives
-      (DECIDE-P2): the processor threads the writer's state [wr.t] through
-      [apply] and the machine.
+    * [mem_cfg : MemCfg] is the **memory configuration** (the word type
+      [mem_cfg.D], the memory-form write-data); the label type and the
+      encoding come from [ctx].
+    * [Mem : MemorySig clk ctx mem_cfg] is the **memory contents view**
+      the processor drives (DECIDE-P2): the processor threads the memory
+      state [Mem.t] through [apply] and the machine.
     * [ap_alloc_cfg : RegionCfg] / [ap_alloc : AllocatorSig clk ap_alloc_cfg]
       and [ap_mem_cfg : MemCfg] / [ap_mem : MemSig clk ap_mem_cfg] are the
       **backing components** of the active-pairs storage (the active-pairs
@@ -233,7 +192,7 @@ Inductive ApplyRes := AApplied | AOom.
       [Parameter]s — an implementing module supplies the definitions and the
       proofs. *)
 Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitContext)
-    (cfg : ProcessorParams ctx) (wr : MemoryWriterSig clk ctx cfg)
+    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
     (st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
@@ -248,18 +207,18 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       The **exact** word layout is an implementation detail; the contract
       constrains the **addresses** (Law 2) and the **faithfulness** is
       discharged by the implementation. *)
-  Parameter enc_nodes : list (nat * PreparedAgent ctx.A ctx.P) -> list (nat * cfg.D).
+  Parameter enc_nodes : list (nat * PreparedAgent ctx.A ctx.P) -> list (nat * mem_cfg.D).
 
   (** [enc_rewire rewires] is the **rewire encoding**: the list of (address,
       word) pairs for the rewiring (the new endpoint written at the old
       endpoint's location — "rewiring is writing"). The rewiring unifies the
       old→new rewires and the RHS wire connections (P10), so a single encoding
       covers both. *)
-  Parameter enc_rewire : list (port_ref * port_ref) -> list (nat * cfg.D).
+  Parameter enc_rewire : list (port_ref * port_ref) -> list (nat * mem_cfg.D).
 
   (** [encode d] is the **whole encoding**: the concatenation of the node and
       rewire encodings (Law 1 pins this). *)
-  Parameter encode : ApplyDesc ctx.A ctx.P -> list (nat * cfg.D).
+  Parameter encode : ApplyDesc ctx.A ctx.P -> list (nat * mem_cfg.D).
 
   (** [new_boundary_pairs d] is the **boundary detector** (DECIDE-P4): the
       newly-created active pairs — main-port→main-port links among the result
@@ -276,7 +235,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       writer state, the final storage state, and the response. It is a single
       pure, time-free operation (A1: no state, no clock). The per-cycle
       trajectory is the **machine** below, not the core. *)
-  Parameter apply : wr.t -> st.t -> ApplyDesc ctx.A ctx.P -> wr.t * st.t * ApplyRes.
+  Parameter apply : Mem.t -> st.t -> ApplyDesc ctx.A ctx.P -> Mem.t * st.t * ApplyRes.
 
   (**************************************************************************)
   (** ** The contract — the six laws *)
@@ -295,7 +254,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       **words** — the faithful re-encoding — are discharged by the
       implementation). *)
   Parameter nodes_written : forall (nodes : list (nat * PreparedAgent ctx.A ctx.P))
-        (a : nat) (w : cfg.D),
+        (a : nat) (w : mem_cfg.D),
     In (a, w) (enc_nodes nodes)
     -> exists id : nat, exists pa : PreparedAgent ctx.A ctx.P, In (id, pa) nodes /\ a = id.
 
@@ -305,7 +264,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       ("rewiring is writing"). (The rewiring unifies the old→new rewires and
       the RHS wire connections, P10.) *)
   Parameter rewire_applied : forall (rewires : list (port_ref * port_ref))
-        (a : nat) (w : cfg.D),
+        (a : nat) (w : mem_cfg.D),
     In (a, w) (enc_rewire rewires)
     -> exists old : port_ref, exists new : port_ref, In (old, new) rewires /\ a = fst old.
 
@@ -322,8 +281,8 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
         stored, none dropped.
       (On [AOom], some saves were dropped — the [l] in the no-fabrication
       clause is then a proper sub-multiset of [new_boundary_pairs d].) *)
-  Parameter boundary_pairs_saved : forall (wr0 : wr.t) (st0 : st.t)
-        (d : ApplyDesc ctx.A ctx.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+  Parameter boundary_pairs_saved : forall (wr0 : Mem.t) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (wr' : Mem.t) (st' : st.t) (res : ApplyRes),
     apply wr0 st0 d = (wr', st', res)
     -> (exists (l : list (nat * nat)),
           Permutation (st.stored st') (st.stored st0 ++ l)
@@ -340,11 +299,11 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       modulo a later write to the same address overwriting it — needs
       last-occurrence semantics over the opaque [write] and is pinned by the
       implementation, not the signature.) *)
-  Parameter no_fabrication : forall (wr0 : wr.t) (st0 : st.t)
-        (d : ApplyDesc ctx.A ctx.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+  Parameter no_fabrication : forall (wr0 : Mem.t) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (wr' : Mem.t) (st' : st.t) (res : ApplyRes),
     apply wr0 st0 d = (wr', st', res)
-    -> forall a, wr.mem wr' a = wr.mem wr0 a
-                 \/ In (a, wr.mem wr' a) (encode d).
+    -> forall a, Mem.mem wr' a = Mem.mem wr0 a
+                 \/ In (a, Mem.mem wr' a) (encode d).
 
   (** **Law 6 — oom_only_on_save.** The OOM is **only** from a save: if the
       response is [AOom], then the storage **ended full** — the backing
@@ -358,8 +317,8 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       hence the final storage's allocator is full. Conversely, with no boundary
       pairs to save, the response is [AApplied]. The region-full condition is
       named once in [AllocatorSig.region_full]. *)
-  Parameter oom_only_on_save : forall (wr0 : wr.t) (st0 : st.t)
-        (d : ApplyDesc ctx.A ctx.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+  Parameter oom_only_on_save : forall (wr0 : Mem.t) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (wr' : Mem.t) (st' : st.t) (res : ApplyRes),
     apply wr0 st0 d = (wr', st', res)
     -> (res = AOom -> ap_alloc.region_full (fst st'))
        /\ (new_boundary_pairs d = nil -> res = AApplied).
@@ -369,24 +328,24 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
 
   (** **apply_decode_nodes.** In the final state of [apply], every node
       [d] writes decodes to its [pa] (final-state law; consumer: 65-S1b). *)
-  Parameter apply_decode_nodes : forall (wr0 : wr.t) (st0 : st.t)
-        (d : ApplyDesc ctx.A ctx.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+  Parameter apply_decode_nodes : forall (wr0 : Mem.t) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (wr' : Mem.t) (st' : st.t) (res : ApplyRes),
     apply wr0 st0 d = (wr', st', res)
     -> forall (a : nat) (pa : PreparedAgent ctx.A ctx.P),
-         In (a, pa) (ad_nodes d) -> wr.decode (wr.mem wr' a) = Some pa.
+         In (a, pa) (ad_nodes d) -> Mem.decode (Mem.mem wr' a) = Some pa.
 
   (** **apply_decode_rewire.** A rewire entry whose old endpoint decoded
       before [apply] still decodes after, with the same label and with the
       rewired aux target at port [snd old] (consumer: 65-S1b). *)
-  Parameter apply_decode_rewire : forall (wr0 : wr.t) (st0 : st.t)
-        (d : ApplyDesc ctx.A ctx.P) (wr' : wr.t) (st' : st.t) (res : ApplyRes),
+  Parameter apply_decode_rewire : forall (wr0 : Mem.t) (st0 : st.t)
+        (d : ApplyDesc ctx.A ctx.P) (wr' : Mem.t) (st' : st.t) (res : ApplyRes),
     apply wr0 st0 d = (wr', st', res)
     -> forall (old new : port_ref),
          In (old, new) (ad_rewire d) ->
          forall (pa1 : PreparedAgent ctx.A ctx.P),
-           wr.decode (wr.mem wr0 (fst old)) = Some pa1 ->
+           Mem.decode (Mem.mem wr0 (fst old)) = Some pa1 ->
            exists (pa2 : PreparedAgent ctx.A ctx.P) (pf : port_field ctx.P),
-             wr.decode (wr.mem wr' (fst old)) = Some pa2 /\
+             Mem.decode (Mem.mem wr' (fst old)) = Some pa2 /\
              pa_label pa2 = pa_label pa1 /\
              nth_error (pa_ports pa2) (snd old) = Some pf /\
              aux_target pf = Some new.
@@ -410,7 +369,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       initial writer state [wr0], and the initial storage state [st0]. The
       delta and the initial states are **baked into** the state, so [step]
       needs no per-cycle input (Moore, DECIDE-P5). *)
-  Parameter init : ApplyDesc ctx.A ctx.P -> wr.t -> st.t -> state.
+  Parameter init : ApplyDesc ctx.A ctx.P -> Mem.t -> st.t -> state.
 
   (** [step s] advances the machine by **one cycle**: the next state after
       [s]. It is the per-cycle transition (A2: state changes only by an
@@ -428,7 +387,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       the window that lets the composition read back the writer state the
       processor threaded (the correspondence law tying it to the pure core
       [apply]'s final writer state is added in S5). *)
-  Parameter wr_state : state -> wr.t.
+  Parameter wr_state : state -> Mem.t.
 
   (** [st_state s] is the **storage state** threaded through the processor's
       machine state [s]: the final storage state the apply has reached. It is
@@ -451,24 +410,24 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
 
   (** **init_done_false.** A freshly seeded processor is not done yet
       (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
-  Parameter init_done_false : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+  Parameter init_done_false : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t),
     done (init d wr0 st0) = false.
 
   (** **init_wr_state.** A freshly seeded processor threads the initial
       writer state (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
-  Parameter init_wr_state : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+  Parameter init_wr_state : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t),
     wr_state (init d wr0 st0) = wr0.
 
   (** **init_st_state.** A freshly seeded processor threads the initial
       storage state (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
-  Parameter init_st_state : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+  Parameter init_st_state : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t),
     st_state (init d wr0 st0) = st0.
 
   (** **init_cycle_bound.** Uniform cap on [cycle_bound] at seeded
       initial states (consumer: 65-T3 [global_cycle_bound] caps, 65-S1/S2). *)
   Parameter init_cycle_bound : nat.
 
-  Parameter cycle_bound_init : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+  Parameter cycle_bound_init : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t),
     cycle_bound (init d wr0 st0) <= init_cycle_bound.
 
   (** [progress] is the **progress law** (A10): from any non-done state [s],
@@ -523,7 +482,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       **fully applied** the delta ([done = true]), and at [k] the [wr_state] /
       [st_state] / [res] windows equal the pure core [apply wr0 st0 d]'s three
       results (**propositional equality**). *)
-  Parameter corr_apply : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t),
+  Parameter corr_apply : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t),
     exists k, k <= cycle_bound (init d wr0 st0) /\
       match apply wr0 st0 d with
       | (wr', st', ares) =>
@@ -537,7 +496,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       [wr_state]/[st_state]/[res] windows equal the pure core
       [apply wr0 st0 d] (consumer: 65-S1/S2 stay/advance lemmas, 65-S5
       packaging). *)
-  Parameter corr_apply_done : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t) (k : nat),
+  Parameter corr_apply_done : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t) (k : nat),
     done (iter step k (init d wr0 st0)) = true ->
     match apply wr0 st0 d with
     | (wr', st', ares) =>
@@ -552,20 +511,20 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
   (** **step_wr_state_local.** One step from an [init d wr0 st0] iterate
       changes [wr_state] only at addresses in [encode d] (consumer: 65-S1/S2
       stay/advance lemmas, 65-S5 packaging). *)
-  Parameter step_wr_state_local : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : wr.t) (st0 : st.t) (k : nat) (b : nat),
+  Parameter step_wr_state_local : forall (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : st.t) (k : nat) (b : nat),
     ~ In b (map fst (encode d)) ->
-    wr.mem (wr_state (step (iter step k (init d wr0 st0)))) b =
-    wr.mem (wr_state (iter step k (init d wr0 st0))) b.
+    Mem.mem (wr_state (step (iter step k (init d wr0 st0)))) b =
+    Mem.mem (wr_state (iter step k (init d wr0 st0))) b.
 
   (** **step_decode_rewire_label.** One machine step preserves the decode
       label at a rewire old endpoint (consumer: 65-S2 [apply_stay];
       placed here, next to [step_wr_state_local], since [step]/[init]/
       [wr_state] are only declared in the machine section above). *)
   Parameter step_decode_rewire_label : forall (d : ApplyDesc ctx.A ctx.P)
-      (wr0 : wr.t) (st0 : st.t) (k : nat) (old new : port_ref),
+      (wr0 : Mem.t) (st0 : st.t) (k : nat) (old new : port_ref),
     In (old, new) (ad_rewire d) ->
-    forall pa, wr.decode (wr.mem (wr_state (iter step k (init d wr0 st0))) (fst old)) = Some pa ->
-    exists pa', wr.decode (wr.mem (wr_state (step (iter step k (init d wr0 st0)))) (fst old)) = Some pa' /\
+    forall pa, Mem.decode (Mem.mem (wr_state (iter step k (init d wr0 st0))) (fst old)) = Some pa ->
+    exists pa', Mem.decode (Mem.mem (wr_state (step (iter step k (init d wr0 st0)))) (fst old)) = Some pa' /\
                 pa_label pa' = pa_label pa.
 
 End ReductionResultProcessorSig.

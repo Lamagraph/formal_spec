@@ -47,6 +47,7 @@ Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.Arch.RhsShape.
 Require Import LamaGraph.Arch.ReductionResultProcessor.
 Require Import LamaGraph.Arch.Mem.
+Require Import MemContents.
 Require Import LamaGraph.Arch.AgentSizeSig.
 Require Import LamaGraph.Arch.Protocol.
 Require Import LamaGraph.Arch.ChannelSig.
@@ -95,13 +96,11 @@ Module CoreDefs
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg)
-    (Loader : LoaderSig clk ctx loader_cfg Rd)
+    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (Loader : LoaderSig clk ctx mem_cfg Mem)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
-    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
-    (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
-                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+                     ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
@@ -117,7 +116,7 @@ Module CoreDefs
        the free size from [Ctrl.free_target]. *)
    Module Ctrl := MakeController clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+     mem_cfg Mem Loader reducer_cfg Reducer Processor
      Rhs agent_size agent_tag.
 
 
@@ -131,7 +130,7 @@ Module CoreDefs
 
    (** [init] is the **initial state** of the unit. **Placeholder:** the
        per-transaction values the concrete initialization needs (the reader
-       state [Rd.t], the writer state [Wr.t], the prepared agents) are
+       state [Mem.t], the writer state [Mem.t], the prepared agents) are
        **opaque** (from the seam / part Sigs) and cannot be constructed in the
        functor, so [init] is an abstract declaration. The concrete
        initialization is [Ctrl.cu_init rs0 wr0 pa1 pa2]; it is made concrete in
@@ -298,12 +297,12 @@ Module CoreDefs
 
 
 
-  (** Forward-only writer-memory representation (65-S1b): every agent of
-      [N] decodes, via the bridge transport of the writer word, to a
-      prepared agent with the net's label. *)
-  Definition mem_represents_wr0 (w : Wr.t) (N : Net ctx.A) : Prop :=
+  (** Forward-only memory representation (65-S1b): every agent of
+      [N] decodes, via the memory contents view, to a prepared agent
+      with the net's label. *)
+  Definition mem_represents_wr0 (w : Mem.t) (N : Net ctx.A) : Prop :=
     forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
-      exists pa, Rd.decode (Bridge.transport_wr (Wr.mem w a)) = Some pa /\
+      exists pa, Mem.decode (Mem.mem w a) = Some pa /\
         pa_label pa = la.
 
 
@@ -486,7 +485,7 @@ Module CoreDefs
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone /\
-          (exists (p : nat * nat) (rs : Rd.t), Ctrl.cu_load s = Loader.init p rs)
+          (exists (p : nat * nat) (rs : Mem.t), Ctrl.cu_load s = Loader.init p rs)
        | CtlAlloc =>
            Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
            Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -533,7 +532,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone /\
-          (exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Wr.t) (st0 : Stor.t),
+          (exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : Stor.t),
              Ctrl.cu_proc s = Processor.init d wr0 st0)
       | CtlFree1 =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
@@ -761,7 +760,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
         blocks_disjoint N /\
         alloc_live_block (Ctrl.cu_alloc s) N
     | CtlGet =>
-        exists (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (rd0 : Rd.t) (n : nat),
+        exists (gst0 : Ctrl.PG.state) (stor0 : Stor.t) (rd0 : Mem.t) (n : nat),
           Ctrl.cu_proto s = Ctrl.PLGet (fst (get_traj gst0 stor0 n)) /\
           Ctrl.cu_stor s = snd (get_traj gst0 stor0 n) /\
           gst0 = (CheckReady, NotLoaded, stor0, rd0) /\
@@ -773,9 +772,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           blocks_disjoint N /\
           alloc_live_block (Ctrl.cu_alloc s) N
     | CtlPrepare =>
-        exists (p : nat * nat) (rd0 : Rd.t) (k : nat),
+        exists (p : nat * nat) (rd0 : Mem.t) (k : nat),
           Ctrl.cu_load s = iter Loader.step k (Loader.init p rd0) /\
-          rd0 = Bridge.rd_of_wr (Processor.wr_state (Ctrl.cu_proc s)) /\
+          rd0 = Processor.wr_state (Ctrl.cu_proc s) /\
           mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
           stored_sub_excl s N p /\
           is_active_pair ctx.A (sys_arity reducer_cfg.S) N (fst p) (snd p) /\
@@ -830,7 +829,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
             sys_rules reducer_cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
             grant_facts_final (Ctrl.cu_alloc s) N r bases
     | CtlApply =>
-        exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Wr.t) (st0 : Stor.t) (k : nat),
+        exists (d : ApplyDesc ctx.A ctx.P) (wr0 : Mem.t) (st0 : Stor.t) (k : nat),
           Ctrl.cu_proc s = iter Processor.step k (Processor.init d wr0 st0) /\
           mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
           alloc_live (Ctrl.cu_alloc s) N /\
@@ -966,17 +965,15 @@ Module Type CoreSig
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-    (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg)
-    (Loader : LoaderSig clk ctx loader_cfg Rd)
+    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (Loader : LoaderSig clk ctx mem_cfg Mem)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
-    (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
-    (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
-                 ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+                     ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
-  Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align).
+  Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
 
 
   (** [rep_inv_wf]: the leading [well_formed] conjunct of
@@ -1211,21 +1208,19 @@ End CoreSig.
      (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
      (ap_mem_cfg : MemCfg) (ApMem : MemSig clk ap_mem_cfg)
      (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
-     (loader_cfg : LoaderParams ctx) (Rd : MemoryReaderSig clk ctx loader_cfg)
-     (Loader : LoaderSig clk ctx loader_cfg Rd)
+     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+     (Loader : LoaderSig clk ctx mem_cfg Mem)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-     (proc_cfg : ProcessorParams ctx) (Wr : MemoryWriterSig clk ctx proc_cfg)
-     (Bridge : MemoryBridge clk ctx loader_cfg proc_cfg Rd Wr)
-     (Processor : ReductionResultProcessorSig clk ctx proc_cfg Wr
-                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
+     (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+                      ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
      (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      : CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
+       mem_cfg Mem Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align.
-  Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align).
+  Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
 
 
   (**************************************************************************)
