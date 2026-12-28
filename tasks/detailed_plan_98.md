@@ -108,7 +108,14 @@ decision keeps two copies).
   and close S2 as an audit with no code change. Do not merge a
   half-unification.
 
-### S3: Stay-lemma scheme (#86)
+### S3: Stay-lemma scheme (#86) [done]
+
+**Result (2026-12-28, `6dedbe0`, Closes #86):** `Util.stay_scheme`
+(phase-parameterized, polymorphic over `T Phase Proto Q L`) replaces
+8 trajectory stay proofs (prepare/reduce/apply/get/alloc1/alloc2 alias/
+free1/free2), statements verbatim. `rep_inv_phase` stays heterogeneous
+and kept; `free1_stay`/`free2_stay` consolidated into one `free_stay`
+helper. Net −177 lines; `dune build` green; pinned diff clean.
 
 **Code:** `src/Arch/InfraBridge.v`, `src/Arch/InfraStayProg.v`, and the
 `CU*.v` phase files as needed.
