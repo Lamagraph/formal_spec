@@ -1671,7 +1671,7 @@ Proof.
   apply Loader.init_out_none.
 Qed.
 
-(** [mem_wr_decode_label]: a writer-memory decode of an agent of [N]
+(** [mem_wr_decode_label]: a memory decode of an agent of [N]
       has the net's label. *)
   Lemma mem_wr_decode_label (s : t) (N : Net ctx.A) (a : nat) (la : ctx.A) :
     Core.mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N ->
@@ -1684,8 +1684,8 @@ Qed.
     rewrite Hdec in Hdec0. injection Hdec0 as Hpa. subst pa0. exact Hlab.
   Qed.
 
-  (** [read_decode_rd0]: decoding a bridged reader state is decoding
-      the writer state it was bridged from. *)
+  (** [read_decode_rd0]: decoding a memory state [rd0] equal to the
+      processor's writer state is decoding the writer state. *)
   Lemma read_decode_rd0 (rd0 : Mem.t) (s : t) (a : nat) :
     rd0 = (Processor.wr_state (Ctrl.cu_proc s)) ->
     forall pa, Mem.decode (Mem.mem rd0 a) = Some pa ->
