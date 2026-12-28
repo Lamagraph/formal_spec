@@ -862,6 +862,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
         exists (d : ApplyDesc ctx.A ctx.P) (ms0 : MemClk.t) (st0 : Stor.t) (k : nat),
           (Ctrl.cu_proc s, Ctrl.cu_mem s) = Processor.joint_traj k (Processor.init d st0) ms0 /\
           MemClk.in_flight_read ms0 = false /\
+          MemClk.in_flight_write ms0 = false /\
           mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N /\
           alloc_live (Ctrl.cu_alloc s) N /\
           blocks_disjoint N /\
