@@ -487,6 +487,19 @@ in practice and why `rule_id_id` nevertheless checks full tags.
   counterexamples); `idx_in_range` hypothesis on the base case
   (unnecessary — bounds hold for every `encode` output).
 
+### S6b retry (global analysis, 2026-12-28)
+
+Global analysis (global-1..4) verdict: frozen `idx_good` is not
+inductive (statement gap — a concrete well-formed `idx_good` net
+fires to a bad active pair via a wire step; no reachable example in
+BFS depth 8). Retry with `idx_good' = idx_good /\ idx_auxaux_ok /\
+idx_auxaux_wire_ok` (Tier 1: active-pair aux–aux clause, lower-agent
+aux port only; Tier 2: wire-entry companion forbidding dangerous
+aux–aux-linked `ID` pairs simultaneously main-exposed to the two
+wired aux ports of a common active annihilation pair). Tier 2's own
+inductiveness is the open core; if it stalls (3 cycles), Blocked
+protocol again. User decision: attempt Tier 1 + Tier 2.
+
 ## Design Notes (discovered during implementation)
 
 - S4 (9a6eb31): the pinned ambient `idx_decode_aux` statement is false
