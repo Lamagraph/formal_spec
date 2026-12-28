@@ -214,7 +214,7 @@ convention, remaining-context invariant, fuelled-tree note.
   `App` composition); `LeafRes` unit (parent cannot recover the leaf
   delta occurrence).
 
-### S3: Well-formedness bundle (`IndexedEncode.v` continued)
+### S3: Well-formedness bundle (`IndexedEncode.v` continued) [done] (d4483dc)
 
 **Code:** Continue `src/LambdaCalculus/IndexedEncode.v` (same file, so
 no new module): generic `idx_rel_wf` (parameterised by agent type and
