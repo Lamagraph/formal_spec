@@ -423,7 +423,7 @@ are stale and it is not a valid fresh encoding.
   `encode_aux` fragments, not spliced nets); dropping `HM`/`HN`
   (needed for `well_formed` in `step_intro`).
 
-### S6: Unreachability invariant (`IndexedUnreachability.v`)
+### S6: Unreachability invariant (`IndexedUnreachability.v`) [blocked] (S6a done: 7a17475)
 
 **Code:** New file `src/LambdaCalculus/IndexedUnreachability.v`: the
 no-bad-`ID–ID`-active-pair invariant (equal-level active `ID–ID` pairs
@@ -505,6 +505,23 @@ in practice and why `rule_id_id` nevertheless checks full tags.
   `raw_splice_wf` is a separate `INet` concern. S1–S4 remain closed
   under the global context. The statement uses `prod`, not `/\`
   (`step` is a `Type` inductive).
+
+- S6 (7a17475, BLOCKED on S6b): S6a proved — `idx_good_encode` base
+  case, `net_iso` transfer of `idx_good`, `idx_agent_bounds_raw_splice`
+  (bounds preservation), `raw_splice_link_cases` (pilot hunt: 8 terms,
+  0–10 steps, no bad pair). `idx_active_ok`/`idx_exposed_ok`
+  preservation stalls on the both-fresh aux–aux subcase of rewired
+  links: a pre-existing aux–aux link between the fired pair rewiring
+  to fresh RHS main ports on each side can join a `hi`-replica
+  `(hi_l + lo_d1, hi_d1, hi_d2)` with a `lo`-copy `(lo_l, lo_d1,
+  lo_d2)` at equal level (`hi_l + lo_d1 = lo_l`, e.g. `lo_d1 = -1`,
+  `hi_l = lo_l + 1`) with different deltas — no frozen `idx_good`
+  clause rules this out (`idx_exposed_ok` covers aux links to
+  `(e, 0)`, not aux–aux links; a plain "aux–aux only between IA"
+  invariant is false after a distinct firing, whose `grid_rhs`
+  internal links are aux–aux ID–ID). Needs an aux–aux tag-relation
+  invariant. `rule_id_id` is NOT weakened; the invariant is
+  non-load-bearing.
 
 ### User guidance (verbatim, 2026-12-28)
 
