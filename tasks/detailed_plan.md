@@ -319,6 +319,59 @@ phase-exclusivity invariant stated + preserved in `Infra*`/`CU*`;
 beyond `Classical_Prop.classic`).
 **Docs:** `ComputeUnit`/`Core` headers updated.
 
+#### Proof Plan (synthesized from analysis-1..4, 2026-12-28)
+
+- `Mem.MemorySig` additions (new Parameters only): `cycle_bound_read_le :
+  forall s a, cycle_bound s (Some a) None <= cfg.read_lat` (read
+  analogue of `cycle_bound_write_le`; both caps reworked in S6);
+  `in_flight_read_clear_on_response` and `in_flight_write_clear_on_ack`
+  (response/ack ⇒ next window `false` — closes the zero-latency gap in
+  `*_consistent`).
+- `LoaderSig` joint drive (Processor pattern): `joint_step (ls, ms) :=
+  (step ls (MemClk.read_out ms (req ls) None), MemClk.step ms (req ls)
+  None)`, `joint_traj`, `read_lat_bound ms0 p := Nat.max (cycle_bound
+  ms0 (Some (fst p)) None) (cycle_bound ms0 (Some (snd p)) None)`,
+  `joint_sig_state` + `joint_sig_state_iter`. Derived: `joint_traj_0/S`,
+  `joint_mem_invariant` (win=None freeze), `joint_out_stable`,
+  `joint_fetched_pair`, `joint_write_quiescent`,
+  `joint_req_none_read_quiescent`, `joint_step_read_correct`,
+  `progress_joint_sig`. New Parameters (product bound — weaker/safer
+  obligation; sum needs a nonexistent stutter law): `progress_joint`
+  (from any `k`, bound `S (2 * cycle_bound (fst (joint_traj k (init p)
+  ms0)) None) * S (read_lat_bound ms0 p)`), `corr_prepare_joint`
+  (bound `S (2 * cycle_bound (init p) None) * S (read_lat_bound ms0 p)`,
+  contents function `fun a => MemClk.mem ms0 a`), `corr_prepare_done_joint`.
+  Feed laws (`feed_step`/`feed_traj`/`progress_sig`/`corr_prepare*`)
+  KEPT in S5 (removal = separate cleanup).
+- `ReductionResultProcessorSig`: derived `joint_wr_req_none_write_quiescent`
+  (exit drain via `wr_req_stable_waiting` + `in_flight_write_clear_on_ack`).
+- `cu_drive` `CtlPrepare` := `Loader.joint_step (cu_load st, cu_mem st)`
+  pair; delete `cu_drive_cu_mem_prepare`/`cu_mem_prepare_stay`;
+  `seed_load` unchanged (`Loader.init p`).
+- `Core`: `load_sig`/`wiring_load`/`en_load_drives_loader`/
+  `wiring_all_true_load` pair-valued over `joint_traj`; `global_cycle_bound`
+  prepare term `2 * Loader.init_cycle_bound` →
+  `S (2 * Loader.init_cycle_bound) * S (mem_cfg.read_lat)`; `rep_inv_phase`
+  `CtlPrepare` := joint pin `(cu_load s, cu_mem s) = joint_traj k (init p)
+  ms0` + entry `in_flight_write/read ms0 = false` + `mem_represents`
+  over `ms0`; `CtlApply` gains `in_flight_read ms0 = false`; other arms
+  append both-quiescent conjuncts at the END; `well_configured` appends
+  both-quiescent conjuncts at the end of every arm. `mem_phase_exclusive`
+  Definition (per-phase throughout form) + derived lemma from
+  `rep_inv_phase` (not a top-level conjunct).
+- Consumers: `InfraBridge` (`feed_traj_out_shape` → `joint_traj_out_shape`,
+  `prepare_stay`/`prepare_entry` over joint pin, `corr_prepare_done_joint`),
+  `InfraStayProg` (`prepare_progress` stage 1 via `progress_joint_sig`,
+  bound `S (2 * cycle_bound (cu_load s) None) * S (read_lat_bound (cu_mem s) p) + Rhs.cycle_bound`),
+  `CUPrepare`/`CUGlobal`/`CUIdle` (pair inductions, `cycle_bound_read_le`
+  discharges). Pinned law STATEMENTS verbatim; `Print Assumptions`
+  re-baselined (memory laws appear, no new axioms beyond classic).
+- Worker order strictly topological W1→W5 (no parallel groups):
+  W1 `Mem.v`+`LoaderSig`+`ProcessorSig` (additive, build stays green) →
+  W2 `ComputeUnitProto`+`Core` → W3 `InfraBridge` → W4
+  `InfraStayProg`/`Infra*` → W5 `CU*`+`MakeComputeUnit`+
+  `ComputeUnitImpl`. Recorded debt: 5 new Parameters, no instances.
+
 ### S6: Delete old signatures, slim `MemCfg`, docs [ ]
 
 **Code:** Delete `MemSig`, `MemView`, pure `MemorySig` (+ `read` /
