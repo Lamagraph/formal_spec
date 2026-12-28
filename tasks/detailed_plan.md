@@ -258,7 +258,7 @@ headers/bodies.
   (implementation constraint: OOM save is a true allocator no-op);
   recorded, not fixed in S3. `st_state`/`res` orphan status preserved.
 
-### S4: `ActivePairsStorageSig` drives clocked memory internally (proof-bearing) [ ]
+### S4: `ActivePairsStorageSig` drives clocked memory internally (proof-bearing) [done] (W1 2e7e7e6, single pass, dune green)
 
 **Code:** `src/Arch/ActivePairsStorage.v`: binder becomes
 `(ApMem : Mem.MemorySig clk ap_mem_cfg)`; `t := Alloc.t * Mem.t` unchanged in
