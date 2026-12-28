@@ -163,14 +163,16 @@ End LoaderParams.
 (**************************************************************************)
 (** ** The memory reader seam *)
 
-(** [MemoryReaderSig clk cfg] is the **read contract** the memory reader must
-    meet for the loader to consume it (DECIDE-L3): the reader's **opaque
-    state** [t], the **memory window** [mem], the **swappable decode**
-    function [decode], the **pure read** operation [read], and the two laws
-    ([read_correct], [read_mem_stable]). The reader is a **sibling component**
-    (like [ActivePairsStorageSig]); its **machine** (the per-cycle
-    trajectory) is a separate deferred task — this module type is the
-    **seam** the loader is parameterized by, keeping the loader decoupled
+(** [MemoryReaderSig clk cfg] is a **pure view only** of the memory reader
+    (DECIDE-L3): the reader's **opaque state** [t], the **memory window**
+    [mem], the **swappable decode** function [decode], and the **pure read**
+    operation [read] **derived** from [mem] and [decode]. It has **no
+    clocked port**: no [step], response window, [in_flight], [cycle_bound],
+    or [progress] law — the per-cycle trajectory is a separate concern. The
+    two laws ([read_correct], [read_mem_stable]) are **derived** inside this
+    module type from the definition of [read], not assumed. The reader is a
+    **sibling component** (like [ActivePairsStorageSig]); this module type is
+    the **seam** the loader is parameterized by, keeping the loader decoupled
     from the not-yet-specified reader. The label type [ctx.A] and the
     encoding [ctx.P] come from the **shared compute-unit context** [ctx]
     (Option C, task #92); [cfg] contributes the word type [cfg.D].
@@ -181,9 +183,9 @@ End LoaderParams.
       [w], or [None] if [w] does not decode to an agent (a **swappable
       parameter** — the encoding is an implementation detail).
     * [read s a] **reads** the agent at address [a] from the reader state
-      [s], returning the updated state together with the result:
-      * [(s', Some pa)] — success: the word at [a] decoded to [pa];
-      * [(_, None)] — failure: the word at [a] did not decode to an agent. *)
+      [s], returning the unchanged state together with the result:
+      * [(s, Some pa)] — success: the word at [a] decoded to [pa];
+      * [(s, None)] — failure: the word at [a] did not decode to an agent. *)
 Module Type MemoryReaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
     (cfg : LoaderParams ctx).
   (** [t] is the reader's **opaque state** (the memory contents plus any
@@ -202,92 +204,41 @@ Module Type MemoryReaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   Parameter decode : cfg.D -> option (PreparedAgent ctx.A ctx.P).
 
   (** [read s a] **reads** the agent at address [a] from the reader state [s],
-      returning the updated state together with the result:
-      * [(s', Some pa)] — success: the word at [a] decoded to [pa];
-      * [(_, None)] — failure: the word at [a] did not decode to an agent. *)
-  Parameter read : t -> nat -> t * option (PreparedAgent ctx.A ctx.P).
+      returning the unchanged state together with the result:
+      * [(s, Some pa)] — success: the word at [a] decoded to [pa];
+      * [(s, None)] — failure: the word at [a] did not decode to an agent.
+      It is **derived** from [mem] and [decode]: a pure read changes no
+      state. *)
+  Definition read (s : t) (a : nat) : t * option (PreparedAgent ctx.A ctx.P)
+    := (s, decode (mem s a)).
 
   (**************************************************************************)
-  (** ** The clocked port (the per-cycle trajectory) *)
-
-  (** [step s r] advances the reader by **one cycle**: the next state after
-      consuming the read-port request [r] ([None] = no request this cycle).
-      It is the per-cycle transition of the **clocked** reader (the held-request
-      handshake: a request is held on the port across its latency cycles until
-      it completes). *)
-  Parameter step : t -> option nat -> t.
-
-  (** [read_out s r] is the **read response** this cycle: [Some w] (the word)
-      when the in-flight read **completes**, [None] otherwise. The word is
-      decoded to an agent by [decode] (the driver applies [decode]; the port
-      itself returns the raw word, so [progress] is dischargeable from the
-      backing memory's read-progress law). *)
-  Parameter read_out : t -> option nat -> option cfg.D.
-
-  (** [in_flight s] is [true] iff a read request is **in flight** in the state
-      [s] (presented on the port and not yet completed). It is the quiescence
-      predicate: the driver consults it before presenting a new request. *)
-  Parameter in_flight : t -> bool.
-
-  (** [cycle_bound s r] is the **uniform bound** on the number of cycles to
-      complete the in-flight read request [r], computable from the state [s]
-      and the port input. *)
-  Parameter cycle_bound : t -> option nat -> nat.
-
-  (** **progress.** From any state [s] with a **read request** [Some a]
-      presented on the port, the read **completes** ([read_out <> None]) within
-      [cycle_bound s (Some a)] cycles. The request is **held** on the port
-      across the [n] cycles (the held-request handshake). *)
-  Parameter progress : forall (s : t) (a : nat),
-    exists n, n <= cycle_bound s (Some a) /\
-      read_out (iter (fun s' => step s' (Some a)) n s) (Some a) <> None.
-
-  (**************************************************************************)
-  (** ** The [sig] waveform and the folded progress law (issue #92, S23) *)
-
-  (** [sig_state a s] is the **state waveform** of the reader from start
-      state [s] with the request [Some a] **held** on the port: the
-      [Rtl.sig] trajectory of the input-specialized step driven by the
-      constant [tt] input (a named instance of [unfold], A2/A3). *)
-  Definition sig_state (a : nat) (s : t) : Rtl.sig t :=
-    unfold s (fun st _ => step st (Some a)) (sig_const tt).
-
-  (** The waveform is the held-request [iter] trajectory. *)
-  Lemma sig_state_iter : forall (a : nat) (s : t) (k : nat),
-    sig_state a s k = iter (fun s' => step s' (Some a)) k s.
-  Proof. intros a s k. unfold sig_state. apply sig_iter. Qed.
-
-  (** **progress_sig.** The **folded** form of [progress]: from cycle 0,
-      the held request completes within [cycle_bound s (Some a)] on the
-      [sig_state] waveform, stated as a [LeadsTo] so the [Ltl]/[LtlTac]
-      layer fires on it. Derived from [progress] via [sig_state_iter]. *)
-  Lemma progress_sig : forall (s : t) (a : nat),
-    LeadsTo (cycle_bound s (Some a))
-      (fun k => k = 0)
-      (fun k => read_out (sig_state a s k) (Some a) <> None).
-  Proof.
-    intros s a. unfold LeadsTo. intros k Hk0. subst k.
-    destruct (progress s a) as [n [Hn Hout]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
-  Qed.
-
-  (**************************************************************************)
-  (** ** The contract — the two laws *)
+  (** ** The contract — the two laws (derived from [read]) *)
 
   (** **read_correct.** [read s a] returns [Some pa] **iff** the word at [a]
       decodes to [pa]: [decode (mem s a) = Some pa]. On failure, [decode (mem
-      s a) = None]. The reader fabricates no agent and hides none. *)
-  Parameter read_correct : forall (s : t) (a : nat),
+      s a) = None]. The reader fabricates no agent and hides none. Derived
+      from the definition of [read]. *)
+  Lemma read_correct : forall (s : t) (a : nat),
     (match read s a with
      | (_, Some pa) => decode (mem s a) = Some pa
      | (_, None)    => decode (mem s a) = None
      end).
+  Proof.
+    intros s a. unfold read.
+    destruct (decode (mem s a)); reflexivity.
+  Qed.
 
   (** **read_mem_stable.** A **read** changes **no** address: the memory
       contents are unchanged by a read (the reader is a pure read; it never
-      writes). *)
-  Parameter read_mem_stable : forall (s s' : t) (a : nat),
+      writes). Derived from the definition of [read], which returns the
+      state unchanged. *)
+  Lemma read_mem_stable : forall (s s' : t) (a : nat),
     fst (read s a) = s' -> forall b, mem s' b = mem s b.
+  Proof.
+    intros s s' a H b. unfold read in H. cbn in H. subst s'.
+    reflexivity.
+  Qed.
 End MemoryReaderSig.
 
 (**************************************************************************)

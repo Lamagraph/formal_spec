@@ -130,104 +130,22 @@ End ProcessorParams.
 (**************************************************************************)
 (** ** The writer seam *)
 
-(** [MemoryWriterSig clk ctx cfg] is the **pure "write addr+data as-is"** seam
-    (DECIDE-P2): opaque [t] + a window [mem] + [write], carrying the
-    **write contract** (the two laws [write_correct], [write_local]).
-    **No structural encoding or conversion** in the writer — it writes the
-    data as-is. The label type [ctx.A] and the encoding [ctx.P] come from the
-    **shared compute-unit context** [ctx] (Option C, task #92); [cfg]
-    contributes the word type [cfg.D].
+(** [MemoryWriterSig clk ctx cfg] is a **pure view only** of the memory
+    writer (DECIDE-P2): opaque [t] plus the windows [mem] and [decode].
+    It has **no clocked port** and **no pure write operation**: no [step],
+    response window, [in_flight], [cycle_bound], [progress], [write],
+    [write_correct], or [write_local]. The label type [ctx.A] and the
+    encoding [ctx.P] come from the **shared compute-unit context** [ctx]
+    (Option C, task #92); [cfg] contributes the word type [cfg.D].
     * [mem s a] is the **word stored at address [a]** in the state [s]. It is
-      the window into the opaque state [t] (used by the contract laws to
-      observe the written state).
-    * [write s a d] **writes** the word [d] to address [a], returning the
-      updated state.
-    * The seam mirrors [MemoryReaderSig] on the read side (a pure,
-      synchronous operation); a concrete [MemoryWriterSig] instance is a
-      future task — it can be built on the clocked [MemSig] or a simpler
-      register file. The processor depends only on the pure seam. *)
+      the window into the opaque state [t] (used to observe the state).
+    * [decode w] is the decode function for writer words (65-S1b). *)
 Module Type MemoryWriterSig (clk : ClockCfg) (ctx : ComputeUnitContext)
     (cfg : ProcessorParams ctx).
   Parameter t : Type.
   Parameter mem : t -> nat -> cfg.D.
-  Parameter write : t -> nat -> cfg.D -> t.
   (** [decode w] is the decode function for writer words (65-S1b). *)
   Parameter decode : cfg.D -> option (PreparedAgent ctx.A ctx.P).
-
-  (**************************************************************************)
-  (** ** The clocked port (the per-cycle trajectory) *)
-
-  (** [step s r] advances the writer by **one cycle**: the next state after
-      consuming the write-port request [r] ([None] = no request this cycle).
-      It is the per-cycle transition of the **clocked** writer (the held-request
-      handshake: a request is held on the port across its latency cycles until
-      it completes). *)
-  Parameter step : t -> option (nat * cfg.D) -> t.
-
-  (** [write_out s r] is the **write acknowledgement** this cycle: [true] when
-      the in-flight write **completes**, [false] otherwise. A write requires no
-      response value, only an ack. *)
-  Parameter write_out : t -> option (nat * cfg.D) -> bool.
-
-  (** [in_flight s] is [true] iff a write request is **in flight** in the state
-      [s] (presented on the port and not yet completed). It is the quiescence
-      predicate: the driver consults it before presenting a new request. *)
-  Parameter in_flight : t -> bool.
-
-  (** [cycle_bound s r] is the **uniform bound** on the number of cycles to
-      complete the in-flight write request [r], computable from the state [s]
-      and the port input. *)
-  Parameter cycle_bound : t -> option (nat * cfg.D) -> nat.
-
-  (** **progress.** From any state [s] with a **write request** [Some (a, d)]
-      presented on the port, the write **completes** ([write_out = true]) within
-      [cycle_bound s (Some (a, d))] cycles. The request is **held** on the port
-      across the [n] cycles (the held-request handshake). *)
-  Parameter progress : forall (s : t) (a : nat) (d : cfg.D),
-    exists n, n <= cycle_bound s (Some (a, d)) /\
-      write_out (iter (fun s' => step s' (Some (a, d))) n s) (Some (a, d)) = true.
-
-  (**************************************************************************)
-  (** ** The [sig] waveform and the folded progress law (issue #92, S24) *)
-
-  (** [sig_state (a, d) s] is the **state waveform** of the writer from
-      start state [s] with the request [Some (a, d)] **held** on the port:
-      the [Rtl.sig] trajectory of the input-specialized step driven by the
-      constant [tt] input (a named instance of [unfold], A2/A3). *)
-  Definition sig_state (a : nat) (d : cfg.D) (s : t) : Rtl.sig t :=
-    unfold s (fun st _ => step st (Some (a, d))) (sig_const tt).
-
-  (** The waveform is the held-request [iter] trajectory. *)
-  Lemma sig_state_iter : forall (a : nat) (d : cfg.D) (s : t) (k : nat),
-    sig_state a d s k = iter (fun s' => step s' (Some (a, d))) k s.
-  Proof. intros a d s k. unfold sig_state. apply sig_iter. Qed.
-
-  (** **progress_sig.** The **folded** form of [progress]: from cycle 0,
-      the held write completes within [cycle_bound s (Some (a, d))] on the
-      [sig_state] waveform, stated as a [LeadsTo] so the [Ltl]/[LtlTac]
-      layer fires on it. Derived from [progress] via [sig_state_iter]. *)
-  Lemma progress_sig : forall (s : t) (a : nat) (d : cfg.D),
-    LeadsTo (cycle_bound s (Some (a, d)))
-      (fun k => k = 0)
-      (fun k => write_out (sig_state a d s k) (Some (a, d)) = true).
-  Proof.
-    intros s a d. unfold LeadsTo. intros k Hk0. subst k.
-    destruct (progress s a d) as [n [Hn Hout]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
-  Qed.
-
-  (**************************************************************************)
-  (** ** The contract — the two laws *)
-
-  (** **write_correct.** [write s a d] sets the address [a] to [d]: [mem (write
-      s a d) a = d]. *)
-  Parameter write_correct : forall (s : t) (a : nat) (d : cfg.D),
-    mem (write s a d) a = d.
-
-  (** **write_local.** A write to [a] changes **no other** address [b <> a]:
-      [b] holds the same word after the write as before. *)
-  Parameter write_local : forall (s : t) (a : nat) (d : cfg.D),
-    forall b, b <> a -> mem (write s a d) b = mem s b.
 End MemoryWriterSig.
 
 (**************************************************************************)
