@@ -72,6 +72,39 @@ verified by build only.
 **Docs:** `Mem.v` header rewritten for the clocked signature; `DecodeSig`
 doc comment.
 
+#### Proof Plan (synthesized from analysis-1..4, 2026-12-28)
+
+- Final statement: `Mem.MemorySig (clk : ClockCfg) (cfg : MemCfg)` appended
+  after `End MemSig` in `src/Arch/Mem.v`; `DecodeSig (ctx) (cfg)` in
+  `MemContents.v`. Existing `MemSig`/`MemView`/pure `MemorySig` untouched;
+  `MemCfg` not slimmed (S6). Qualified name `Mem.MemorySig` everywhere;
+  bare `MemorySig` must still resolve to `MemContents.MemorySig` (grep
+  audit + build gate).
+- Declaration order: inline `t`/`mem`/`init` Parameters (NOT
+  `Include (MemView cfg)` — locked design, S6-ready); `step`/`read_out`/
+  `write_out` verbatim; six contents laws verbatim; `cycle_bound :
+  t -> option nat -> option (nat * cfg.D) -> nat` + `cycle_bound_step_mono`
+  (Allocator form, documented as a restriction); `progress_read` /
+  `progress_write` in the specialized MemSig form (request destructed as
+  `Some a` / `Some (a, d)`, other port quantified arbitrarily), bounded by
+  `cycle_bound s (Some a) win` / `cycle_bound s rin (Some (a, d))` at the
+  **entry** state `s`; `sig_state` verbatim; `sig_state_iter` verbatim
+  proof; `progress_read_sig` / `progress_write_sig` with the
+  **syntactically identical** `cycle_bound` bound in `LeadsTo` and proof
+  bodies copied verbatim (`lia` treats the bound as an opaque atom);
+  `ryw` verbatim; per port: `in_flight_*` + `_consistent` verbatim, new
+  `_held` (other port pinned idle, Allocator form), new
+  `idle_*_preserves_quiescence`; `stable_read`/`stable_write` verbatim.
+- `DecodeSig`: one `Parameter decode : cfg.D -> option (PreparedAgent
+  ctx.A ctx.P)`, no `clk`, no laws.
+- Rejected/deferred: `*_uniform` and pure-core mono laws (no memory
+  analogue); `quiescent_no_*` (would forbid zero-latency memories — S5
+  decision point); `progress_joint` (derived lemma, possibly unneeded
+  under phase exclusivity — S5 decision point); general other-port
+  `*_held` (stronger than Allocator precedent).
+- Proofs: exactly three lemmas, no induction; `Mem.v` and
+  `MemContents.v` independent (single worker/file each).
+
 ### S2: `LoaderSig` port-driven (proof-bearing) [ ]
 
 **Code:** `src/Arch/ActivePairsLoader.v`: `LoaderSig` takes

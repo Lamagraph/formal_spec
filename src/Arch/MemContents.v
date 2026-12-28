@@ -102,3 +102,20 @@ Module Type MemorySig (clk : ClockCfg) (ctx : ComputeUnitContext)
     reflexivity.
   Qed.
 End MemorySig.
+
+(**************************************************************************)
+(** ** The decode parameter *)
+
+(** [DecodeSig ctx cfg] is the **decode** parameter: the agent decoded
+    from a memory word of type [cfg.D], or [None] if the word does not
+    decode to an agent. It is a **swappable parameter** (the encoding is
+    an implementation detail), separated from the clocked memory
+    signature ([Mem.MemorySig], task #103) because memory stores and
+    returns **words** and never decodes them. It has no [clk] binder
+    (decode is pure, combinational) and no laws: it is a bare parameter
+    the loader takes as a module binder (module binders cannot take
+    term functions directly). The pure [MemorySig] above bundles the
+    same [decode] with the contents view; task #103 S6 deletes it. *)
+Module Type DecodeSig (ctx : ComputeUnitContext) (cfg : MemCfg).
+  Parameter decode : cfg.D -> option (PreparedAgent ctx.A ctx.P).
+End DecodeSig.
