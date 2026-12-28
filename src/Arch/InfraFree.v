@@ -245,7 +245,7 @@ Open Scope bool_scope.
        let (frst, alloc) := free_traj frst0 alloc0 n in
        let (frst', resp_in) := Ctrl.PF.pstep frst alloc in
        (frst', Ctrl.PF.Rp.step alloc resp_in).
-   Proof. reflexivity. Qed.
+   Proof. exact (FreeJoint.Htraj_S frst0 alloc0 n). Qed.
 
    (** [pf_is_pending2_backward]: the [pf_is_pending2] predicate is
        **backward-closed** along the [free_traj] trajectory: if the aux state

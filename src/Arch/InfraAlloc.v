@@ -438,7 +438,7 @@ Open Scope bool_scope.
         let (ast, alloc) := alloc_traj ast0 alloc0 n in
         let (ast', resp_in) := Ctrl.PA.pstep ast alloc in
         (ast', Ctrl.PA.Rp.step alloc resp_in).
-    Proof. reflexivity. Qed.
+    Proof. exact (AllocJoint.Htraj_S ast0 alloc0 n). Qed.
 
     Lemma PA_PQ_S (rq : Ctrl.PA.Rq.t) (alloc0 : Alloc.t) (live : Alloc.t)
         (c : nat) :

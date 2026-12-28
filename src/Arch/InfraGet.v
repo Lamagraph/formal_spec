@@ -240,7 +240,7 @@ Open Scope bool_scope.
        let (gst, stor) := get_traj gst0 stor0 n in
        let (gst', resp_in) := Ctrl.PG.pstep gst stor in
        (gst', Ctrl.PG.Rp.step stor resp_in).
-   Proof. reflexivity. Qed.
+   Proof. exact (GetJoint.Htraj_S gst0 stor0 n). Qed.
 
    Lemma PQ_S (rq : Ctrl.PG.Rq.t) (stor0 : Stor.t) (rd0 : Rd.t) (live : Stor.t)
        (c : nat) :

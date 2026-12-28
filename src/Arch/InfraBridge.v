@@ -174,14 +174,6 @@ Module MakeInfraBridge
        (gst', Ctrl.PG.Rp.step stor resp_in).
    Proof. reflexivity. Qed.
 
-   (** [save_traj_S]: one-level expansion of [save_traj]. *)
-   Lemma save_traj_S (sst0 : Ctrl.PS.state) (stor0 : Stor.t) (n : nat) :
-     save_traj sst0 stor0 (S n) =
-       let (sst, stor) := save_traj sst0 stor0 n in
-       let (sst', resp_in) := Ctrl.PS.pstep sst stor in
-       (sst', Ctrl.PS.Rp.step stor resp_in).
-   Proof. reflexivity. Qed.
-
    (** [step_idle_eval]: the [CtlIdle] branch of [Ctrl.cu_step]: [step st]
        advances to [CtlGet] (initializing the get protocol) when the driven
        state has a reducible pair, else it is the driven state. *)
