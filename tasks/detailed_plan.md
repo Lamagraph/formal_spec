@@ -363,12 +363,15 @@ only; no claim for arbitrary reachable nets (canonicalisation is out of scope).
 
 **Code:** New file `src/LambdaCalculus/IndexedSimRed.v`: the one-step
 decode simulation for a β-redex — `encode (App (Abs M) N)` steps by the
-single `rule_ia_ia` splice to a net decoding to `App M N` (substitution),
-generalising the S2/S3 `beta_sim_decode` pattern of #67 to the indexed
-system. **Tests:** `beta_sim_decode_idx` (sigT / ambient form as in #67 S3 if
-needed); `Compute` probe on `(λx. x x) (λy. y y)` first step.
+single `rule_ia_ia` splice to a net decoding to `subst N M`
+(substitution, argument-first; **not** `App M N` and not net-equal to
+`encode (subst N M)` — one shared copy of `N`, stale `ID` tags, which
+`decode` ignores). **Tests:** `beta_sim_decode_idx` (sigT form);
+`Compute` probes on `(λx. x x) (λy. y y)` first step and `n = 0/1/2/3`
+occurrence cases.
 **Docs:** Header stating the single-`rule_ia_ia` restriction (no `ID`/`IE`
-rules fired) and why (mirrors #67 S3).
+rules fired) and why (mirrors #67 S3); note that the spliced net's tags
+are stale and it is not a valid fresh encoding.
 
 **Spec:**
 - Reuse the ambient-context formulation of #67 S3 where possible; do not
@@ -376,6 +379,49 @@ rules fired) and why (mirrors #67 S3).
   `SimRedDecode.v` lemmas to `idx_agent` (they are parameterized by the
   agent type only through `Agents.v` definitions; if adaptation is not
   mechanical, prove the single-splice lemma directly in the new file).
+
+#### Proof Plan (synthesized from analysis-1..4, 2026-12-28)
+
+- Corrected final statement: `beta_sim_decode_idx : forall M N,
+  idx_in_range M 1 -> idx_in_range N 0 ->
+  { N' : Net idx_agent & step idx_agent idx_system
+      (encode (App (Abs M) N)) N' /\ decode N' = subst N M }`.
+  The #67 files `BetaSplice.v`/`SimRedDecode.v`/`SimRedContext.v` do
+  not exist on this branch; `SimRed.v` is `lam_agent`-specific.
+  Prove the splice directly from the generic `INet` layer
+  (`step_intro` + `net_iso_reflexive` on `raw_splice`).
+- Single-source splice: `idx_beta_splice M N ctx k lvl := raw_splice
+  idx_agent idx_arity (enc_net (encode_aux (App (Abs M) N) ctx k lvl))
+  <argument agent id> k rule_ia_ia` (pair id written once). Entry
+  port: `idx_splice_entry M ctx k lvl arg_out` = `arg_out` if
+  `M = Ref 0` (the body output `(k,2)` is removed by the splice),
+  else `enc_out (encode_aux M ctx k lvl)`.
+- Ambient core `idx_splice_subst_decode_aux` (analysis-2): decode
+  through the splice with the four `idx_encode_aux_ok` hypotheses,
+  `Hdfresh`/`HnotID` analogues, `dup_chain_len` hypotheses into the
+  splice net, and `length (nt_links (idx_beta_splice …)) + c <= f`.
+  Core induction: `idx_decode_subst` on `M` (analysis-3 G4) with
+  `depth`, `pref`/`dctx0`, `binder_rewire b arg_out` (rewrites a
+  `(b,2)` output to `arg_out`), chain hypotheses split
+  `i < depth` / `i = depth` / `i > depth`, and an `Harg` hypothesis
+  decoding `arg_out` under any prefix of length `depth` to
+  `lift_rec N 0 depth`. G3: argument-decode-under-prefix lemma
+  (induction on `N`, prefix length `m`).
+- Interface lemma `idx_beta_splice_interface` (singleton interface =
+  `idx_splice_entry … :: nil`) — `decode` falls back to `Ref 0`
+  without it. Assembly: top-level instance of the ambient core at
+  `ctx = nil, k = lvl = 0, dctx = nil, c = 0`.
+- Dependency graph: G0 shape/step + G1 wire/partner computation →
+  {G2 chain preservation, G3 argument-under-prefix} → G4
+  `idx_decode_subst` → interface + assembly. Decode is level-blind,
+  so no level renormalisation; the `n = 0/1/≥2` occurrence split is
+  confined to discharging the core's `dup_chain`/`Hpar` hypotheses.
+- Single worktree worker (new file only).
+- Rejected alternatives: claiming net/`net_iso` equality with
+  `encode (subst N M)` (false — shared `N`, stale tags);
+  reusing `idx_decode_aux` directly (its ambient statement is about
+  `encode_aux` fragments, not spliced nets); dropping `HM`/`HN`
+  (needed for `well_formed` in `step_intro`).
 
 ### S6: Unreachability invariant (`IndexedUnreachability.v`)
 
