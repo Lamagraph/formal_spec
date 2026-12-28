@@ -64,7 +64,7 @@ invariant is non-load-bearing for correctness).
 
 ## Subtasks
 
-### S1: Indexed agent system (`IndexedAgents.v`)
+### S1: Indexed agent system (`IndexedAgents.v`) [done] (d1f3a6e)
 
 **Code:** New file `src/LambdaCalculus/IndexedAgents.v` (imports only
 `LamaGraph.INet.Net`, `LamaGraph.INet.Agent`, Stdlib): `idx_agent`,
