@@ -151,7 +151,7 @@ Module Type ComputeUnitSig
     (ctx : ComputeUnitContext)
     (alloc_cfg : RegionCfg) (alloc : AllocatorSig clk alloc_cfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemSig clk ap_mem_cfg)
+    (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
     (storage : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
     (loader : LoaderSig clk ctx mem_cfg Mem)
