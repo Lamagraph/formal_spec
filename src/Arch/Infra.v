@@ -557,11 +557,13 @@ Module MakeInfra
     Ctrl.cu_ctl s = CtlPrepare ->
     Ctrl.cu_proto s = Ctrl.PLNone ->
     (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
-    (forall j, Loader.out (iter Loader.step j (Ctrl.cu_load s)) <> None ->
-               exists pa1 pa2, Loader.out (iter Loader.step j (Ctrl.cu_load s))
-                                 = Some (PPair ctx.A ctx.P pa1 pa2)) ->
+    (exists (p : nat * nat) (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+       Ctrl.cu_load s = Loader.init p /\
+       Loader.prepare (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc s)) a) p
+         = Some (pa1, pa2)) ->
     exists n,
-      n <= Loader.cycle_bound (Ctrl.cu_load s) + Rhs.cycle_bound (Ctrl.cu_rhs s) None
+      n <= 2 * Loader.cycle_bound (Ctrl.cu_load s) None
+          + Rhs.cycle_bound (Ctrl.cu_rhs s) None
       /\ Ctrl.cu_ctl (iter step n s) = CtlAlloc
       /\ (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlPrepare).
   Proof.
