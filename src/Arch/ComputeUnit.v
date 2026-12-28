@@ -4,11 +4,11 @@
  * This module defines the **computation-unit signature** — the interface of the
  * **whole unit composed from the part signatures**, with the unit-level
  * ("basic") properties as **guardrails** for module developers. It is a single
- * module type — [ComputeUnitSig] — parameterized by the six part signatures
- * (allocator, storage, loader, reducer, processor, memory) + the two
- * memory-access seams (the reader and the writer) + the two active-pairs
- * components (the active-pairs allocator + memory), all clock-pinned via
- * [ClockCfg]. It declares the composite machine (the opaque state [t], the
+ * module type — [ComputeUnitSig] — parameterized by the part signatures
+ * (allocator, storage, loader, reducer, processor) + the clocked memory
+ * machine [Mem.MemorySig] and the swappable decode [DecodeSig] + the two
+ * active-pairs components (the active-pairs allocator + memory), all
+ * clock-pinned via [ClockCfg]. It declares the composite machine (the opaque state [t], the
  * scheduler-driven [step], the status window [status]), the auxiliary
  * predicates, the representation invariant [rep_inv], and the **core-three
  * unit laws**.

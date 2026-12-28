@@ -1051,21 +1051,6 @@ Module MakeHelpers
         rewrite Hdrive. rewrite Hpair_n. reflexivity.
   Qed.
 
-  Lemma processor_joint_read_quiescent (d : ApplyDesc ctx.A ctx.P)
-      (st0 : Stor.t) (ms0 : MemClk.t) :
-    MemClk.in_flight_read ms0 = false ->
-    forall k, MemClk.in_flight_read
-                (snd (Processor.joint_traj k (Processor.init d st0) ms0)) = false.
-  Proof.
-    intros Hrd k. induction k as [| k IH].
-    - rewrite Processor.joint_traj_0. cbn. exact Hrd.
-    - rewrite Processor.joint_traj_S.
-      destruct (Processor.joint_traj k (Processor.init d st0) ms0) as [s0 ms'] eqn:Etraj.
-      unfold Processor.joint_step. simpl.
-      apply (MemClk.idle_read_preserves_quiescence ms' (Processor.wr_req s0)).
-      simpl in IH. exact IH.
-  Qed.
-
   Lemma apply_exit_mem_quiescent (s : Inf.t) (d : ApplyDesc ctx.A ctx.P)
       (st0 : Stor.t) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlApply ->
@@ -1133,7 +1118,7 @@ Module MakeHelpers
           = snd (Processor.joint_traj n (Processor.init d st0) (Inf.Ctrl.cu_mem s))).
         { exact (f_equal snd Hpair). }
         rewrite Hmem_traj. exact Hqw.
-      + pose proof (processor_joint_read_quiescent d st0 (Inf.Ctrl.cu_mem s) Hrd n) as Hqr.
+      + pose proof (Processor.joint_read_quiescent d st0 (Inf.Ctrl.cu_mem s) n Hrd) as Hqr.
         assert (Hmem_traj : Inf.Ctrl.cu_mem (iter Inf.step n s)
           = snd (Processor.joint_traj n (Processor.init d st0) (Inf.Ctrl.cu_mem s))).
         { exact (f_equal snd Hpair). }

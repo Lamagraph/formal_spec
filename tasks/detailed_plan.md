@@ -186,7 +186,7 @@ trajectories. Thread the binder-type update through `Core.v`,
 - Satisfiability of the new law set is unestablished (no instance);
   recorded debt, as in S1.
 
-### S3: `ReductionResultProcessorSig` port-driven (proof-bearing) [done] (W1 9cbd5f6, W2 0cd23d2, W3 b575b07, W4 5818b36; cap law f37e656)
+### S3: `ReductionResultProcessorSig` port-driven (proof-bearing) [done] (W1 9cbd5f6, W2 0cd23d2, W3 b575b07, W4 5567d3e; cap law f37e656)
 
 **Code:** `src/Arch/ReductionResultProcessor.v`: takes
 `(Mem : Mem.MemorySig clk mem_cfg)`; `step` consumes write inputs;
@@ -258,7 +258,7 @@ headers/bodies.
   (implementation constraint: OOM save is a true allocator no-op);
   recorded, not fixed in S3. `st_state`/`res` orphan status preserved.
 
-### S4: `ActivePairsStorageSig` drives clocked memory internally (proof-bearing) [done] (W1 2e7e7e6, single pass, dune green)
+### S4: `ActivePairsStorageSig` drives clocked memory internally (proof-bearing) [done] (W1 535daf6, single pass, dune green)
 
 **Code:** `src/Arch/ActivePairsStorage.v`: binder becomes
 `(ApMem : Mem.MemorySig clk ap_mem_cfg)`; `t := Alloc.t * Mem.t` unchanged in
@@ -307,7 +307,7 @@ Thread through `Processor`/`Core`/composition headers.
   Internal drive is instance intent, not enforced by a law (no
   `ApMem.step` mention in signature) — accepted for S4.
 
-### S5: Composition — one `cu_mem`, `cu_drive`, pinned laws (proof-bearing) [done] (W1 c562f51, W2 9e3a431, W3 8102b57, W4 8a88828, W5 be08a33; dune green)
+### S5: Composition — one `cu_mem`, `cu_drive`, pinned laws (proof-bearing) [done] (W1 ba32fef, W2 abe1380, W3 52c06ba, W4 13755f5, W5 42df196; dune green)
 
 **Tests note:** pinned-law `Print Assumptions` could not be re-run: the
 lemmas live in the parameterized `MakeComputeUnitImpl` functor, and
@@ -379,7 +379,7 @@ beyond `Classical_Prop.classic`).
   `InfraStayProg`/`Infra*` → W5 `CU*`+`MakeComputeUnit`+
   `ComputeUnitImpl`. Recorded debt: 5 new Parameters, no instances.
 
-### S6: Delete old signatures, slim `MemCfg`, docs [done] (W1 befb83a, single pass, dune + @doc green)
+### S6: Delete old signatures, slim `MemCfg`, docs [done] (W1 8c709b2, single pass, dune + @doc green)
 
 **Code:** Delete `MemSig`, `MemView`, pure `MemorySig` (+ `read` /
 `read_correct` / `read_mem_stable`); `MemCfg` keeps only `D`; remove

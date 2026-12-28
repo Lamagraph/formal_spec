@@ -375,6 +375,20 @@ subtask, and at review — live in the design-principles family:
   polymorphic in it; the composition instantiates both with the same `A`." This
   is the foundation for the highly-modular, transparent architecture (task #92)
   and makes the RhsShape `A` wiring (task #76, A7b) share `A` by construction.
+- **One clocked memory machine, all parts port-driven (task #103).** Every
+  memory access goes through the single clocked two-port machine
+  `Mem.MemorySig` (read/write ports, `cycle_bound` latency laws, `sig_state`
+  waveforms): the loader drives the read port, the processor the write port,
+  and the active-pairs storage drives both internally from its own state.
+  Decode is a separate swappable `DecodeSig`, never part of memory. There is
+  no pure contents view (`MemView`/`MemorySig`/`MemSig` deleted, `MemCfg`
+  keeps only `D`); latency caps are instance `Parameter`s
+  (`read_cap`/`write_cap`) of the memory signature, and the composition
+  carries one `cu_mem` state stepped in `CtlPrepare`/`CtlApply` with a
+  phase-exclusivity invariant. *Why:* a single transparent contents view
+  behind one clock/sig-aware port-driven interface is the guardrail shape
+  component developers build against; pure-view seams duplicated the
+  clocked contract and hid latency from the composition.
 
 ## Open questions
 

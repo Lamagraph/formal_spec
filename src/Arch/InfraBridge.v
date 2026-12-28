@@ -4409,25 +4409,6 @@ Qed.
         destruct (Hspacing i1 i2 x1 y1 lx0 ly0 b1 b2 Hnth1 Hb1 Hnth2 Hb2 Hne) as [Hsp | Hsp]; lia.
   Qed.
 
-  (** [processor_joint_read_quiescent]: the [Processor] joint drive holds
-      the read port idle, so read-quiescence of the entry memory state
-      propagates along every [joint_traj] iterate. The read-port analogue
-      of [Loader.joint_write_quiescent], by induction on the index. *)
-  Lemma processor_joint_read_quiescent (d : ApplyDesc ctx.A ctx.P)
-      (st0 : Stor.t) (ms0 : MemClk.t) :
-    MemClk.in_flight_read ms0 = false ->
-    forall k, MemClk.in_flight_read
-                (snd (Processor.joint_traj k (Processor.init d st0) ms0)) = false.
-  Proof.
-    intros Hrd k. induction k as [| k IH].
-    - rewrite Processor.joint_traj_0. cbn. exact Hrd.
-    - rewrite Processor.joint_traj_S.
-      destruct (Processor.joint_traj k (Processor.init d st0) ms0) as [s0 ms'] eqn:Etraj.
-      unfold Processor.joint_step. simpl.
-      apply (MemClk.idle_read_preserves_quiescence ms' (Processor.wr_req s0)).
-      simpl in IH. exact IH.
-  Qed.
-
   (** [apply_entry]: the [CtlApply] done advance. The post-splice net is
       [splice_at ... N a1 a2 r bases] (or the swapped orientation when
       [ru_lhs r = (beta, alpha)]); the [None] witness keeps [N] (the
@@ -4539,7 +4520,7 @@ Qed.
     { rewrite HmemKdrive. apply (Processor.joint_wr_req_none_write_quiescent d st0 ms0 Kdrive Hwr).
       apply (Processor.wr_req_none_when_done _ HdoneKdrive). }
     assert (Hqr_drive : MemClk.in_flight_read (Ctrl.cu_mem (Ctrl.cu_drive s)) = false).
-    { rewrite HmemKdrive. apply (processor_joint_read_quiescent d st0 ms0 Hrd Kdrive). }
+    { rewrite HmemKdrive. apply (Processor.joint_read_quiescent d st0 ms0 Kdrive Hrd). }
     destruct (Processor.apply (fun a => MemClk.mem ms0 a) st0 d) as [[c' st'] ares] eqn:Happly.
     pose proof (Processor.corr_apply_done d st0 ms0 k Hdone_k) as Hcorr.
     rewrite Happly in Hcorr. destruct Hcorr as [Hpt [_ _]].
@@ -4890,7 +4871,7 @@ Proof.
   { rewrite HmemK. apply (Processor.joint_wr_req_none_write_quiescent d st0 ms0 k Hwr).
     apply (Processor.wr_req_none_when_done _ HdoneD_k). }
   assert (Hqr_drive : MemClk.in_flight_read (Ctrl.cu_mem (Ctrl.cu_drive s)) = false).
-  { rewrite HmemK. apply (processor_joint_read_quiescent d st0 ms0 Hrd k). }
+  { rewrite HmemK. apply (Processor.joint_read_quiescent d st0 ms0 k Hrd). }
   destruct (Processor.apply (fun a => MemClk.mem ms0 a) st0 d) as [[c' st'] ares] eqn:Happly.
   pose proof (Processor.corr_apply_done d st0 ms0 k HdoneD_k) as Hcorr.
   rewrite Happly in Hcorr. destruct Hcorr as [Hpt [_ _]].

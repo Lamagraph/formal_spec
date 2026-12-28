@@ -28,14 +28,14 @@
  * **composition-layer** law, not the processor's.
  *
  * **The memory view (DECIDE-P2).** The processor writes through the
- * single memory contents view ([MemorySig], [MemContents]): opaque [t],
- * a window [mem], and [decode]. The processor hands it already
- * re-encoded (asymmetric) data; the pure core [apply] and the machine
- * carry the write behaviour ([step_wr_state_local] and the decode laws
- * pin the resulting contents). No separate writer seam exists (#100);
- * a concrete [MemorySig] instance is a future task — it can be built
- * on the clocked memory machine or a simpler register file.
- * * **Storage** = **thread [st.t]** and reuse
+ * clocked two-port memory machine ([Mem.MemorySig], #103): the machine
+ * consumes pre-step write acknowledgements and drives the write port
+ * jointly with the memory through [joint_step] / [joint_traj]; the pure
+ * core [apply] is stated over a contents function, and the machine laws
+ * ([corr_apply_done], [step_wr_state_local], and the decode laws) pin
+ * the resulting contents. Decode is the separate swappable [DecodeSig].
+ * No separate writer seam exists; a concrete [Mem.MemorySig] instance
+ * is a future task. * **Storage** = **thread [st.t]** and reuse
  *   [ActivePairsStorageSig.save_pair] per detected pair. No new storage seam
  *   type; the OOM response stays visible to the processor.
  *
@@ -51,7 +51,7 @@
  * global "exactly the concrete [new_active_pairs]" equivalence is a
  * composition-layer law, not the processor's.
  *
- * **The machine (DECIDE-P5).** **Moore** machine ([init d wr st] / [step] /
+ * **The machine (DECIDE-P5).** **Moore** machine ([init d st0] / [step] /
  * [done] / [wr_req] / [st_state] / [res] / [cycle_bound] / [progress]);
  * **six relational laws** stated in terms of the seams' behavior, plus the
  * **correspondence law** ([corr_apply], P1): from the initial state, the
@@ -507,11 +507,6 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
   Parameter cycle_bound_step_mono : forall (s : state) (ack1 ack2 : bool),
     cycle_bound (step s ack1) ack2 <= cycle_bound s ack2.
 
-  (** Alias for [cycle_bound_step_mono] under the short name. *)
-  Lemma step_mono : forall (s : state) (ack1 ack2 : bool),
-    cycle_bound (step s ack1) ack2 <= cycle_bound s ack2.
-  Proof. intros s ack1 ack2. apply cycle_bound_step_mono. Qed.
-
   (** **init_cycle_bound.** Uniform cap on [cycle_bound] at seeded initial
       states (for the held-ack evaluation). *)
   Parameter init_cycle_bound : nat.
@@ -687,6 +682,23 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
           rewrite Hstable in Hreq. rewrite Er in Hreq. discriminate.
       + pose proof (IHk Hq) as IH. simpl in IH.
         apply (MemClk.idle_write_preserves_quiescence ms None (IH Er)).
+  Qed.
+
+  (** **joint_read_quiescent.** The joint drive holds the read port
+      idle, so read-quiescence of the entry memory state propagates
+      along every [joint_traj] iterate. *)
+  Lemma joint_read_quiescent : forall (d : ApplyDesc ctx.A ctx.P)
+      (st0 : st.t) (ms0 : MemClk.t) (k : nat),
+    MemClk.in_flight_read ms0 = false ->
+    MemClk.in_flight_read (snd (joint_traj k (init d st0) ms0)) = false.
+  Proof.
+    intros d st0 ms0 k Hrd. induction k as [| k IH].
+    - rewrite joint_traj_0. cbn. exact Hrd.
+    - rewrite joint_traj_S.
+      destruct (joint_traj k (init d st0) ms0) as [s0 ms'] eqn:Etraj.
+      unfold joint_step. simpl.
+      apply (MemClk.idle_read_preserves_quiescence ms' (wr_req s0)).
+      simpl in IH. exact IH.
   Qed.
 
 End ReductionResultProcessorSig.

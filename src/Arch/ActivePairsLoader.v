@@ -13,14 +13,14 @@
  *
  * **The role: the out-of-reducer preparer.** The loader is the preparer
  * anticipated by DECIDE-R4 ([LamaGraph.Arch.Reducer]): it takes a bare address
- * pair and loads the two agents through the memory contents view
- * ([MemorySig], #100), returning them **in input order** — [pa1] is the
+ * pair and loads the two agents through the clocked two-port memory
+ * ([Mem.MemorySig], #103), returning them **in input order** — [pa1] is the
  * agent at [a1] and [pa2] the agent at [a2]. Orientation by agent type
  * (DECIDE-L1/L4) was never stated as a law and has been removed
  * with the orientation-parameter bundle (#100): no contract in this file orients pairs,
  * and the reducer absorbs symmetry. Dataflow: the active-pairs storage
  * ([LamaGraph.Arch.ActivePairsStorage], #50) hands the loader a bare
- * [(nat * nat)]; the memory view hands it decoded agents; the loader
+ * [(nat * nat)]; the memory machine hands it decoded agents; the loader
  * hands the reducer the loaded [(PreparedAgent * PreparedAgent)].
  *
  * **DECIDE-L1 — the loader is the preparer.** The loader discharges
@@ -35,12 +35,13 @@
  * The machine below is a port-driven, clock/sig-aware realisation of
  * this specification: [step] consumes one read response per cycle
  * ([option mem_cfg.D]) and [req] presents the address awaiting a
- * response. The composition feeds [step] from the (snapshot) memory
- * contents through [feed_step] / [feed_traj]; the correspondence law
- * [corr_prepare] relates the fed trajectory to [prepare].
+ * response. The composition drives it jointly with the memory machine
+ * through [joint_step] / [joint_traj] (#103); the correspondence law
+ * [corr_prepare_joint] relates the joint trajectory to [prepare].
+ * (The older contents-function feed laws are kept as recorded debt.)
  *
  * **DECIDE-L3 — memory and decode are separate binders.** The
- * clocked memory is abstracted by [Mem.MemorySig] ([Mem]) and decode
+ * clocked memory is abstracted by [Mem.MemorySig] ([MemClk]) and decode
  * by [DecodeSig] ([MemContents]); both are **module-type parameters**
  * of [LoaderSig]. Memory stores words and never decodes; the loader
  * never threads a memory state — it consumes read responses only.
@@ -578,19 +579,6 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
         { pose proof (IHk ls ms Hq) as IH. rewrite Etraj in IH. simpl in IH.
           exact (IH Er). }
         apply (MemClk.idle_read_preserves_quiescence ms' None Hms').
-  Qed.
-
-  (** **joint_step_read_correct.** A read response produced by the
-      joint drive for the address presented by [req ls] returns the
-      memory contents at that address in the pre-step memory state
-      (by [MemClk.read_out_correct]). *)
-  Lemma joint_step_read_correct : forall (ls : state) (ms : MemClk.t)
-      (a : nat) (d : mem_cfg.D),
-    req ls = Some a -> MemClk.read_out ms (req ls) None = Some d ->
-    d = MemClk.mem ms a.
-  Proof.
-    intros ls ms a d Hreq Hresp. rewrite Hreq in Hresp.
-    apply (MemClk.read_out_correct ms a None d Hresp).
   Qed.
 
   (** **progress_joint.** From any cycle [k] of the joint trajectory
