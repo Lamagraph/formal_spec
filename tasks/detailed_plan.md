@@ -42,7 +42,7 @@ in `ComputeUnitProto.v` (grep first; if none, note in report).
 - Delete exactly the two functor blocks; keep `MakeGetResponder` /
   `MakeSaveResponder` / `MakeFreeResponder` untouched.
 
-### S2: Extract `MemView` from `MemSig`
+### S2: Extract `MemView` from `MemSig` [done] (df141dfdb1d40ca19c362c2d3cb93f677c6f6d78)
 
 **Code:** `src/Arch/Mem.v` — new `Module Type MemView (cfg : MemCfg)`
 with `t`, `mem`, `init` (statements/comments verbatim from `MemSig`);

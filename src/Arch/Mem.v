@@ -162,6 +162,40 @@ Module Type MemCfg.
 End MemCfg.
 
 (**************************************************************************)
+(** ** The contents view *)
+
+(** [MemView cfg] is the **contents-only window** into a memory: the
+    opaque state [t], the single window [mem] into its contents, and
+    the initial state [init] — and nothing else. It takes only the
+    configuration [cfg] (the word type [cfg.D]); it has **no clock**
+    and **no ports**: no [step], no [read_out] / [write_out], and no
+    laws. It is the **single source of truth** for the contents view:
+    every signature that needs only the contents takes a [MemView],
+    and the clocked machine ([MemSig]) extends it by [Include] rather
+    than restating these declarations. *)
+
+Module Type MemView (cfg : MemCfg).
+
+  (** [t] is the memory's **opaque state** — the contents plus any in-flight
+      request metadata the implementation owns. Its layout is an
+      implementation detail; the only window into the contents is [mem]. *)
+  Parameter t : Type.
+
+  (** [mem s a] is the **word stored at address [a]** in the state [s]. It
+      is the *only* window into the opaque state [t] (DECIDE-M4: the window
+      is the contents, the single source of truth). [init] carries **no**
+      content guarantee (DECIDE-M5: no default value) — reading an address
+      without a prior write gives no guarantee on the data. *)
+  Parameter mem : t -> nat -> cfg.D.
+
+  (** [init] is the initial state. It carries **no** content guarantee
+      (DECIDE-M5): the contents of [init] are unspecified, and reading an
+      address without a prior write gives no guarantee on the data. *)
+  Parameter init : t.
+
+End MemView.
+
+(**************************************************************************)
 (** ** The memory interface *)
 
 (** [MemSig clk cfg] is the **abstract memory** for the clock domain
@@ -193,22 +227,7 @@ End MemCfg.
       proofs. *)
 Module Type MemSig (clk : ClockCfg) (cfg : MemCfg).
 
-  (** [t] is the memory's **opaque state** — the contents plus any in-flight
-      request metadata the implementation owns. Its layout is an
-      implementation detail; the only window into the contents is [mem]. *)
-  Parameter t : Type.
-
-  (** [mem s a] is the **word stored at address [a]** in the state [s]. It
-      is the *only* window into the opaque state [t] (DECIDE-M4: the window
-      is the contents, the single source of truth). [init] carries **no**
-      content guarantee (DECIDE-M5: no default value) — reading an address
-      without a prior write gives no guarantee on the data. *)
-  Parameter mem : t -> nat -> cfg.D.
-
-  (** [init] is the initial state. It carries **no** content guarantee
-      (DECIDE-M5): the contents of [init] are unspecified, and reading an
-      address without a prior write gives no guarantee on the data. *)
-  Parameter init : t.
+  Include (MemView cfg).
 
   (**************************************************************************)
   (** ** The machine — the *how* — a two-port Mealy machine (DECIDE-M7) *)
