@@ -58,7 +58,7 @@ no ports — the single source of truth for the contents view).
 - Reuse: the moved declarations are the existing `MemSig` ones; do not
   reword statements. `MemSig`'s `clk` binder stays on `MemSig` only.
 
-### S3: One `MemorySig`; `LoaderSig`/`ProcessorSig` reparameterized; `MemoryBridge` deleted
+### S3: One `MemorySig`; `LoaderSig`/`ProcessorSig` reparameterized; `MemoryBridge` deleted [done] (e0de78f)
 
 **Code:**
 - New `src/Arch/MemContents.v` (imports `Mem`, `Agent`,
@@ -166,7 +166,7 @@ the single memory instance; remove stale bridge references.
   `MemoryBridge|LoaderParams|ProcessorParams|MemoryReaderSig|MemoryWriterSig|rd_of_wr|decode_transport|transport_wr`
   in `src/Arch`.
 
-### S4: Active-pairs storage on `MemView`; `MemSig` leaves the CU layer
+### S4: Active-pairs storage on `MemView`; `MemSig` leaves the CU layer [done] (f368913, 85c7123)
 
 **Code:** `ActivePairsStorageSig` takes `(Mem : MemView mem_cfg)`
 instead of `(Mem : MemSig clk mem_cfg)` (body already uses only
@@ -186,7 +186,7 @@ responders updated.
   beyond header/rename indicates a missed site — investigate, do not
   weaken statements.
 
-### S5: Drop the unused `mem : MemSig` from `ComputeUnitSig`
+### S5: Drop the unused `mem : MemSig` from `ComputeUnitSig` [done] (8c7df10)
 
 **Code:** `src/Arch/ComputeUnit.v` — remove `(mem_cfg : MemCfg)
 (mem : MemSig clk mem_cfg)` from `ComputeUnitSig`; `ComputeUnitImpl.v`

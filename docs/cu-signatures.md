@@ -22,9 +22,12 @@ diagram to match.
   `ap_alloc_cfg`/`ApAlloc`).
 - `CoreSig` and `InfraSig` take the **identical** part bundle. The full
   edge set is drawn for `CoreSig`; `InfraSig` is the same bundle.
-  `ComputeUnitSig` deliberately does **not** take `Bridge`, `agent_tag`,
-  or `align` — the packaging functor `MakeComputeUnitImpl` supplies them
-  internally.
+  `ComputeUnitSig` deliberately does **not** take `agent_tag` or
+  `align` — the packaging functor `MakeComputeUnitImpl` supplies them
+  internally. The loader and the processor share the single memory
+  contents view `MemorySig` (#100); the clocked memory machine
+  `MemSig` is parameterized by nothing in the CU layer — it lives only
+  in `Mem.v`.
 
 ## Main diagram
 
@@ -37,13 +40,10 @@ flowchart TB
     end
 
     subgraph PARTS["Compute-unit parts"]
-        LoaderParams["LoaderParams"]
-        MemoryReaderSig["MemoryReaderSig<br/>(pure view, #99)"]
+        MemorySig["MemorySig<br/>(pure contents view, #100)"]
         LoaderSig["LoaderSig"]
         ReducerParams["ReducerParams"]
         ReducerSig["ReducerSig"]
-        ProcessorParams["ProcessorParams"]
-        MemoryWriterSig["MemoryWriterSig<br/>(pure view, #99)"]
         ProcessorSig["ReductionResultProcessorSig"]
         RhsMap["RhsMap"]
         RhsMapLaws["RhsMapLaws"]
@@ -59,9 +59,9 @@ flowchart TB
         RegionCfg["RegionCfg"]
         AllocatorSig["AllocatorSig"]
         MemCfg["MemCfg"]
-        MemSig["MemSig"]
+        MemView["MemView<br/>(t / mem / init)"]
+        MemSig["MemSig<br/>(clocked memory, Mem.v only)"]
         Storage["ActivePairsStorageSig"]
-        MemoryBridge["MemoryBridge"]
     end
 
     subgraph MATH["Abstract INet model (downward dependency)"]
@@ -72,21 +72,23 @@ flowchart TB
     %% Foundations
     AllocatorSig --> ClockCfg
     AllocatorSig --> RegionCfg
+    MemView --> MemCfg
     MemSig --> ClockCfg
     MemSig --> MemCfg
+    MemSig -. "Include" .-> MemView
+    MemorySig --> ClockCfg
+    MemorySig --> Ctx
+    MemorySig --> MemCfg
+    MemorySig -. "Include" .-> MemView
     Storage --> ClockCfg
     Storage --> AllocatorSig
-    Storage --> MemSig
+    Storage --> MemView
 
     %% Loader part
-    LoaderParams --> Ctx
-    MemoryReaderSig --> ClockCfg
-    MemoryReaderSig --> Ctx
-    MemoryReaderSig --> LoaderParams
     LoaderSig --> ClockCfg
     LoaderSig --> Ctx
-    LoaderSig --> LoaderParams
-    LoaderSig --> MemoryReaderSig
+    LoaderSig --> MemCfg
+    LoaderSig --> MemorySig
 
     %% Reducer part
     ReducerParams --> Ctx
@@ -95,16 +97,12 @@ flowchart TB
     ReducerSig --> ReducerParams
 
     %% Processor part
-    ProcessorParams --> Ctx
-    MemoryWriterSig --> ClockCfg
-    MemoryWriterSig --> Ctx
-    MemoryWriterSig --> ProcessorParams
     ProcessorSig --> ClockCfg
     ProcessorSig --> Ctx
-    ProcessorSig --> ProcessorParams
-    ProcessorSig --> MemoryWriterSig
+    ProcessorSig --> MemCfg
+    ProcessorSig --> MemorySig
     ProcessorSig --> AllocatorSig
-    ProcessorSig --> MemSig
+    ProcessorSig --> MemView
     ProcessorSig --> Storage
 
     %% RHS shape / sizing
@@ -123,28 +121,17 @@ flowchart TB
     RhsSizeAlignment --> AgentTag
     RhsSizeAlignment --> RhsShapeSig
 
-    %% Reader/writer bridge
-    MemoryBridge --> ClockCfg
-    MemoryBridge --> Ctx
-    MemoryBridge --> LoaderParams
-    MemoryBridge --> ProcessorParams
-    MemoryBridge --> MemoryReaderSig
-    MemoryBridge --> MemoryWriterSig
-
     %% Core composition (InfraSig takes the same bundle)
     CoreSig --> ClockCfg
     CoreSig --> Ctx
     CoreSig --> AllocatorSig
-    CoreSig --> MemSig
+    CoreSig --> MemView
     CoreSig --> Storage
-    CoreSig --> LoaderParams
-    CoreSig --> MemoryReaderSig
+    CoreSig --> MemCfg
+    CoreSig --> MemorySig
     CoreSig --> LoaderSig
     CoreSig --> ReducerParams
     CoreSig --> ReducerSig
-    CoreSig --> ProcessorParams
-    CoreSig --> MemoryWriterSig
-    CoreSig --> MemoryBridge
     CoreSig --> ProcessorSig
     CoreSig --> RhsShapeSig
     CoreSig --> AgentSizeSig
@@ -152,19 +139,17 @@ flowchart TB
     CoreSig --> RhsSizeAlignment
     CoreSig -. "same part bundle as" .-> InfraSig
 
-    %% External interface (no Bridge / agent_tag / align)
+    %% External interface (no agent_tag / align)
     ComputeUnitSig --> ClockCfg
     ComputeUnitSig --> Ctx
     ComputeUnitSig --> AllocatorSig
-    ComputeUnitSig --> MemSig
+    ComputeUnitSig --> MemView
     ComputeUnitSig --> Storage
-    ComputeUnitSig --> LoaderParams
-    ComputeUnitSig --> MemoryReaderSig
+    ComputeUnitSig --> MemCfg
+    ComputeUnitSig --> MemorySig
     ComputeUnitSig --> LoaderSig
     ComputeUnitSig --> ReducerParams
     ComputeUnitSig --> ReducerSig
-    ComputeUnitSig --> ProcessorParams
-    ComputeUnitSig --> MemoryWriterSig
     ComputeUnitSig --> ProcessorSig
     ComputeUnitSig --> RhsShapeSig
     ComputeUnitSig --> AgentSizeSig
