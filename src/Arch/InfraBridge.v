@@ -876,7 +876,7 @@ Proof.
     by (rewrite cu_ctl_drive; exact Hctl).
   unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
   rewrite Hctl in Hinv. cbn in Hinv.
-  destruct Hinv as [Hwf [gst0 [stor0 [rd0 [n [Hproto [Hstor [Hgst0 [Hsub [Hq [Haq [Hmem [Halive [Hblocks Hliveblock]]]]]]]]]]]]]].
+  destruct Hinv as [Hwf [gst0 [stor0 [rd0 [n [Hproto [Hstor [Hgst0 [Hsub [Hq [Haq [Hmem [Halive [Hblocks [Hliveblock [Hqw Hqr]]]]]]]]]]]]]]]].
   assert (Hdrive : Ctrl.cu_proto (Ctrl.cu_drive s) = Ctrl.PLGet (fst (get_traj gst0 stor0 (S n))) /\
                    Ctrl.cu_stor (Ctrl.cu_drive s) = snd (get_traj gst0 stor0 (S n))).
   { destruct (get_traj gst0 stor0 n) as [gst live] eqn:E.
@@ -906,59 +906,77 @@ Proof.
   split; [rewrite Halloc; exact Haq|].
   split; [rewrite HmemD; exact Hmem|].
   split; [rewrite Halloc; exact Halive|].
-  split; [exact Hblocks|]. rewrite Halloc. exact Hliveblock.
+  split; [exact Hblocks|].
+  split; [rewrite Halloc; exact Hliveblock|].
+  split; [rewrite HmemD; exact Hqw|].
+  rewrite HmemD. exact Hqr.
 Qed.
 
-Lemma feed_out_stable (c : nat -> mem_cfg.D) (s : Loader.state) (d : nat) :
-  Loader.out s <> None -> Loader.out (Loader.feed_traj c d s) = Loader.out s.
+Lemma joint_out_iter_stable (ls : Loader.state) (ms : MemClk.t)
+  (k d : nat) :
+  Loader.out (fst (Loader.joint_traj k ls ms)) <> None ->
+  Loader.out (fst (Loader.joint_traj (k + d) ls ms))
+    = Loader.out (fst (Loader.joint_traj k ls ms)).
 Proof.
-  induction d as [| d IH]; intros Hne.
-  - reflexivity.
-  - assert (Hd : Loader.out (Loader.feed_traj c d s) = Loader.out s)
-      by (apply IH; exact Hne).
-    assert (Hne_d : Loader.out (Loader.feed_traj c d s) <> None)
-      by (rewrite Hd; exact Hne).
-    unfold Loader.feed_traj. rewrite (iter_step _ (Loader.feed_step c) d s).
-    unfold Loader.feed_step. rewrite (Loader.out_stable _ _ Hne_d). exact Hd.
+  intros Hne.
+  unfold Loader.joint_traj. rewrite iter_add.
+  destruct (iter Loader.joint_step k (ls, ms)) as [ls' ms'] eqn:E.
+  cbn.
+  assert (Hne' : Loader.out ls' <> None).
+  { intro Heq. apply Hne. unfold Loader.joint_traj. rewrite E. exact Heq. }
+  change (iter Loader.joint_step d (ls', ms')) with
+    (Loader.joint_traj d ls' ms').
+  rewrite (Loader.joint_out_stable d ls' ms' Hne').
+  reflexivity.
 Qed.
 
-Lemma feed_traj_out_shape (c : nat -> mem_cfg.D) (p : nat * nat) (k : nat)
+Lemma joint_traj_out_shape (p : nat * nat) (ms0 : MemClk.t) (k : nat)
   (pa1 pa2 : PreparedAgent ctx.A ctx.P) :
-  Loader.prepare c p = Some (pa1, pa2) ->
-  Loader.out (Loader.feed_traj c k (Loader.init p)) = None \/
-  exists pa1 pa2, Loader.out (Loader.feed_traj c k (Loader.init p))
+  Loader.prepare (fun a => MemClk.mem ms0 a) p = Some (pa1, pa2) ->
+  Loader.out (fst (Loader.joint_traj k (Loader.init p) ms0)) = None \/
+  exists pa1 pa2, Loader.out (fst (Loader.joint_traj k (Loader.init p) ms0))
                   = Some (PPair ctx.A ctx.P pa1 pa2).
 Proof.
   intros Hprep.
-  destruct (Loader.out (Loader.feed_traj c k (Loader.init p))) as [res|] eqn:Hout.
+  destruct (Loader.out (fst (Loader.joint_traj k (Loader.init p) ms0))) as [res|] eqn:Hout.
   - destruct res as [pa1' pa2' |].
     + right. exists pa1', pa2'. reflexivity.
     + exfalso.
-      destruct (Loader.corr_prepare p c) as [k0 [_ Hcorr]].
+      destruct (Loader.corr_prepare_joint p ms0) as [k0 [_ Hcorr]].
     rewrite Hprep in Hcorr.
     assert (Hcases : k <= k0 \/ k0 < k) by lia.
     destruct Hcases as [Hle|Hlt].
-    * assert (Hsplit : Loader.feed_traj c k0 (Loader.init p)
-                         = Loader.feed_traj c (k0 - k)
-                             (Loader.feed_traj c k (Loader.init p))).
-      { unfold Loader.feed_traj.
-        rewrite <- (iter_add _ (Loader.feed_step c) k (k0 - k) (Loader.init p)).
-        f_equal. lia. }
-      rewrite Hsplit in Hcorr.
-      pose proof (feed_out_stable c (Loader.feed_traj c k (Loader.init p))
-                    (k0 - k) ltac:(rewrite Hout; discriminate)) as Hstab.
+    * assert (Hstab := joint_out_iter_stable (Loader.init p) ms0 k (k0 - k)
+                ltac:(rewrite Hout; discriminate)).
+      replace (k + (k0 - k)) with k0 in Hstab by lia.
       rewrite Hstab, Hout in Hcorr. discriminate Hcorr.
-    * assert (Hsplit : Loader.feed_traj c k (Loader.init p)
-                         = Loader.feed_traj c (k - k0)
-                             (Loader.feed_traj c k0 (Loader.init p))).
-      { unfold Loader.feed_traj.
-        rewrite <- (iter_add _ (Loader.feed_step c) k0 (k - k0) (Loader.init p)).
-        f_equal. lia. }
-      rewrite Hsplit in Hout.
-      pose proof (feed_out_stable c (Loader.feed_traj c k0 (Loader.init p))
-                    (k - k0) ltac:(rewrite Hcorr; discriminate)) as Hstab.
+    * assert (Hstab := joint_out_iter_stable (Loader.init p) ms0 k0 (k - k0)
+                ltac:(rewrite Hcorr; discriminate)).
+      replace (k0 + (k - k0)) with k in Hstab by lia.
       rewrite Hstab, Hcorr in Hout. discriminate Hout.
   - left. reflexivity.
+Qed.
+
+Lemma prepare_some_of_active_c (c : nat -> mem_cfg.D) (N : Net ctx.A) (p : nat * nat) :
+  Core.mem_represents c N ->
+  is_active_pair ctx.A (sys_arity reducer_cfg.S) N (fst p) (snd p) ->
+  exists pa1 pa2, Loader.prepare c p = Some (pa1, pa2).
+Proof.
+  intros Hmem Hact. destruct p as [a1 a2]. cbn [fst snd] in Hact.
+  unfold is_active_pair in Hact.
+  destruct Hact as [_ [Hag1 [Hag2 _]]].
+  unfold has_agent in Hag1, Hag2.
+  assert (Hdec1 : exists pa, Dec.decode (c a1) = Some pa).
+  { destruct (agent_label ctx.A N a1) as [la|] eqn:Hla; [| exfalso; apply Hag1; reflexivity].
+    destruct (Hmem a1 la (agent_label_Some_In ctx.A N a1 la Hla))
+      as [pa [Hdec _]]. exists pa. exact Hdec. }
+  assert (Hdec2 : exists pa, Dec.decode (c a2) = Some pa).
+  { destruct (agent_label ctx.A N a2) as [la|] eqn:Hla; [| exfalso; apply Hag2; reflexivity].
+    destruct (Hmem a2 la (agent_label_Some_In ctx.A N a2 la Hla))
+      as [pa [Hdec _]]. exists pa. exact Hdec. }
+  destruct Hdec1 as [pa1 H1]. destruct Hdec2 as [pa2 H2].
+  exists pa1, pa2.
+  apply (Loader.prepare_success _ a1 a2 pa1 pa2); assumption.
 Qed.
 
 Lemma prepare_some_of_active (s : t) (N : Net ctx.A) (p : nat * nat) :
@@ -968,23 +986,8 @@ Lemma prepare_some_of_active (s : t) (N : Net ctx.A) (p : nat * nat) :
     Loader.prepare (fun a => MemClk.mem (Ctrl.cu_mem s) a) p
     = Some (pa1, pa2).
 Proof.
-  intros Hmem Hact. destruct p as [a1 a2]. cbn [fst snd] in Hact.
-  unfold is_active_pair in Hact.
-  destruct Hact as [_ [Hag1 [Hag2 _]]].
-  unfold has_agent in Hag1, Hag2.
-  assert (Hdec1 : exists pa,
-             Dec.decode (MemClk.mem (Ctrl.cu_mem s) a1) = Some pa).
-  { destruct (agent_label ctx.A N a1) as [la|] eqn:Hla; [| exfalso; apply Hag1; reflexivity].
-    destruct (Hmem a1 la (agent_label_Some_In ctx.A N a1 la Hla))
-      as [pa [Hdec _]]. exists pa. exact Hdec. }
-  assert (Hdec2 : exists pa,
-             Dec.decode (MemClk.mem (Ctrl.cu_mem s) a2) = Some pa).
-  { destruct (agent_label ctx.A N a2) as [la|] eqn:Hla; [| exfalso; apply Hag2; reflexivity].
-    destruct (Hmem a2 la (agent_label_Some_In ctx.A N a2 la Hla))
-      as [pa [Hdec _]]. exists pa. exact Hdec. }
-  destruct Hdec1 as [pa1 H1]. destruct Hdec2 as [pa2 H2].
-  exists pa1, pa2.
-  apply (Loader.prepare_success _ a1 a2 pa1 pa2); assumption.
+  intros Hmem Hact.
+  exact (prepare_some_of_active_c _ _ _ Hmem Hact).
 Qed.
 
 Lemma prepare_stay (s : t) (N : Net ctx.A) :
@@ -996,20 +999,27 @@ Proof.
     by (rewrite cu_ctl_drive; exact Hctl).
   unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
   rewrite Hctl in Hinv. cbn in Hinv.
-  destruct Hinv as [Hwf Hrest]. destruct Hrest as [p [k Hrest]].
-  destruct Hrest as [Hload Hrest]. destruct Hrest as [Hmem Hrest].
+  destruct Hinv as [Hwf Hrest]. destruct Hrest as [p [ms0 [k Hrest]]].
+  destruct Hrest as [Hpin Hrest]. destruct Hrest as [Hwr Hrest].
+  destruct Hrest as [Hrd Hrest]. destruct Hrest as [Hmem Hrest].
   destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hact Hrest].
   destruct Hrest as [Haq Hrest]. destruct Hrest as [Hsq Hrest].
   destruct Hrest as [Halive Hrest]. destruct Hrest as [Hblocks Hrest].
-  destruct Hrest as [Hliveblock Hpin].
+  destruct Hrest as [Hliveblock Hout_pin].
+  assert (Hload_fst : Ctrl.cu_load s = fst (Loader.joint_traj k (Loader.init p) ms0)).
+  { rewrite <- Hpin. reflexivity. }
+  assert (Hmem_snd : Ctrl.cu_mem s = snd (Loader.joint_traj k (Loader.init p) ms0)).
+  { rewrite <- Hpin. reflexivity. }
+  assert (Hmem_eq : forall a, MemClk.mem (Ctrl.cu_mem s) a = MemClk.mem ms0 a).
+  { intro a. rewrite Hmem_snd. apply Loader.joint_mem_invariant. }
+  destruct (prepare_some_of_active_c (fun a => MemClk.mem ms0 a) N p Hmem Hact) as [pp1 [pp2 Hprep_some]].
   assert (Hdrive_cases : (Ctrl.cu_drive s = s) \/
-    (Ctrl.cu_load (Ctrl.cu_drive s)
-       = Loader.feed_step (fun a => MemClk.mem (Ctrl.cu_mem s) a)
-           (Ctrl.cu_load s) /\
-     Ctrl.cu_rhs (Ctrl.cu_drive s) = Rhs.step (Ctrl.cu_rhs s) (Ctrl.rhs_input s) /\
-     Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s /\
-     Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
-     Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s)).
+    ((Ctrl.cu_load (Ctrl.cu_drive s), Ctrl.cu_mem (Ctrl.cu_drive s))
+       = Loader.joint_step (Ctrl.cu_load s, Ctrl.cu_mem s) /\
+      Ctrl.cu_rhs (Ctrl.cu_drive s) = Rhs.step (Ctrl.cu_rhs s) (Ctrl.rhs_input s) /\
+      Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s /\
+      Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
+      Ctrl.cu_proc (Ctrl.cu_drive s) = Ctrl.cu_proc s)).
   { unfold Ctrl.cu_drive. rewrite Hctl.
     destruct (Ctrl.cu_proto s) as [| gst| ast| frst| sst]; cbn.
     - right. repeat split; reflexivity.
@@ -1017,43 +1027,46 @@ Proof.
     - left. reflexivity.
     - left. reflexivity.
     - left. reflexivity. }
-  destruct Hdrive_cases as [Hd | [HloadD [HrhsD [HallocD [HstorD HprocD]]]]].
+  destruct Hdrive_cases as [Hd | [Hjoint [HrhsD [HallocD [HstorD HprocD]]]]].
   - rewrite Hd. unfold rep_inv_phase, Core.rep_inv_phase.
     rewrite Hctl. cbn. split; [exact Hwf|].
-    exists p, k.
-    split; [exact Hload|]. split; [exact Hmem|].
-    split; [exact Hsub|]. split; [exact Hact|]. split; [exact Haq|].
-    split; [exact Hsq|]. split; [exact Halive|]. split; [exact Hblocks|].
-    split; [exact Hliveblock|]. exact Hpin.
-  - assert (HloadS : Ctrl.cu_load (Ctrl.cu_drive s)
-                      = iter (Loader.feed_step
-                                (fun a => MemClk.mem (Ctrl.cu_mem s) a))
-                          (S k) (Loader.init p)).
-    { rewrite HloadD, Hload. symmetry. apply iter_step. }
-    assert (HmemD : Ctrl.cu_mem (Ctrl.cu_drive s) = Ctrl.cu_mem s).
-    { unfold Ctrl.cu_drive. rewrite Hctl.
-      destruct (Ctrl.cu_proto s); reflexivity. }
+    exists p, ms0, k.
+    split; [exact Hpin|]. split; [exact Hwr|]. split; [exact Hrd|].
+    split; [exact Hmem|]. split; [exact Hsub|]. split; [exact Hact|].
+    split; [exact Haq|]. split; [exact Hsq|]. split; [exact Halive|].
+    split; [exact Hblocks|]. split; [exact Hliveblock|]. exact Hout_pin.
+  - assert (HpinS : (Ctrl.cu_load (Ctrl.cu_drive s), Ctrl.cu_mem (Ctrl.cu_drive s))
+                      = Loader.joint_traj (S k) (Loader.init p) ms0).
+    { rewrite Hjoint, Hpin. symmetry. apply Loader.joint_traj_S. }
+    assert (HloadD_fst : Ctrl.cu_load (Ctrl.cu_drive s)
+                           = fst (Loader.joint_step (Ctrl.cu_load s, Ctrl.cu_mem s))).
+    { assert (Htmp : fst (Ctrl.cu_load (Ctrl.cu_drive s), Ctrl.cu_mem (Ctrl.cu_drive s))
+                = fst (Loader.joint_step (Ctrl.cu_load s, Ctrl.cu_mem s)))
+        by (rewrite Hjoint; reflexivity). exact Htmp. }
+    assert (Hshape_k : Loader.out (Ctrl.cu_load s) = None \/
+                       exists pa1 pa2,
+                         Loader.out (Ctrl.cu_load s)
+                           = Some (PPair ctx.A ctx.P pa1 pa2)).
+    { rewrite Hload_fst.
+      apply (joint_traj_out_shape p ms0 k pp1 pp2 Hprep_some). }
+    assert (Hshape_Sk : Loader.out (Ctrl.cu_load (Ctrl.cu_drive s)) = None \/
+                        exists pa1 pa2,
+                          Loader.out (Ctrl.cu_load (Ctrl.cu_drive s))
+                            = Some (PPair ctx.A ctx.P pa1 pa2)).
+    { assert (HloadS_fst : Ctrl.cu_load (Ctrl.cu_drive s)
+                             = fst (Loader.joint_traj (S k) (Loader.init p) ms0)).
+      { assert (Htmp : fst (Ctrl.cu_load (Ctrl.cu_drive s), Ctrl.cu_mem (Ctrl.cu_drive s))
+                    = fst (Loader.joint_traj (S k) (Loader.init p) ms0))
+          by (rewrite HpinS; reflexivity). exact Htmp. }
+      rewrite HloadS_fst.
+      apply (joint_traj_out_shape p ms0 (S k) pp1 pp2 Hprep_some). }
     assert (Hout : Loader.out (Ctrl.cu_load (Ctrl.cu_drive s)) = None \/
                    exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
                      Loader.out (Ctrl.cu_load (Ctrl.cu_drive s))
                        = Some (PPair ctx.A ctx.P pa1 pa2) /\
                      forall info, Rhs.out (Ctrl.cu_rhs (Ctrl.cu_drive s)) = Some info ->
                                   Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info).
-    { destruct (prepare_some_of_active s N p Hmem Hact)
-        as [pp1 [pp2 Hprep_some]].
-      assert (Hshape_k : Loader.out (Ctrl.cu_load s) = None \/
-                         exists pa1 pa2,
-                           Loader.out (Ctrl.cu_load s)
-                             = Some (PPair ctx.A ctx.P pa1 pa2)).
-      { rewrite Hload.
-        apply (feed_traj_out_shape _ p k pp1 pp2 Hprep_some). }
-      assert (Hshape_Sk : Loader.out (Ctrl.cu_load (Ctrl.cu_drive s)) = None \/
-                          exists pa1 pa2,
-                            Loader.out (Ctrl.cu_load (Ctrl.cu_drive s))
-                              = Some (PPair ctx.A ctx.P pa1 pa2)).
-      { rewrite HloadS.
-        apply (feed_traj_out_shape _ p (S k) pp1 pp2 Hprep_some). }
-      destruct Hshape_k as [Hout_none | [pa1 [pa2 Hout_pp]]].
+    { destruct Hshape_k as [Hout_none | [pa1 [pa2 Hout_pp]]].
       - destruct Hshape_Sk as [Hnew_none | [pa1' [pa2' Hnew_pp]]].
         + left. exact Hnew_none.
         + right. exists pa1', pa2'. split; [exact Hnew_pp|].
@@ -1062,7 +1075,7 @@ Proof.
           cbn in Hrhs. rewrite (Rhs.out_step_none _) in Hrhs.
           discriminate Hrhs.
       - right. exists pa1, pa2. split.
-        + rewrite HloadD. unfold Loader.feed_step.
+        + rewrite HloadD_fst. unfold Loader.joint_step. cbn [fst].
           rewrite (Loader.out_stable _ _
                      ltac:(rewrite Hout_pp; discriminate)).
           exact Hout_pp.
@@ -1072,9 +1085,9 @@ Proof.
           exact (Rhs.out_step_pinned _ _ info Hrhs). }
     unfold rep_inv_phase, Core.rep_inv_phase. rewrite HctlD. cbn.
     split; [exact Hwf|].
-    exists p, (S k).
-    split. { rewrite HmemD. exact HloadS. }
-    split; [rewrite HmemD; exact Hmem|].
+    exists p, ms0, (S k).
+    split; [exact HpinS|]. split; [exact Hwr|]. split; [exact Hrd|].
+    split; [exact Hmem|].
     split. { unfold Core.stored_sub_excl, Core.stored_sub in Hsub |- *.
              rewrite HstorD. exact Hsub. }
     split; [exact Hact|].
@@ -1103,7 +1116,8 @@ Proof.
   destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hsq Hrest].
   destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
   destruct Hrest as [HoutL Hrest]. destruct Hrest as [Hfp Hrest].
-  destruct Hrest as [Hblocks [Hliveblock Hgfinal]].
+  destruct Hrest as [Hblocks Hrest]. destruct Hrest as [Hliveblock Hrest].
+  destruct Hrest as [Hgfinal Hrest]. destruct Hrest as [Hqw Hqr].
   unfold Core.pending_splice_static_wr in Hred. destruct Hred as [Hrediter Hpend].
   assert (Hdrive_cases : (Ctrl.cu_drive s = s) \/
     (Ctrl.cu_red (Ctrl.cu_drive s) = Reducer.step (Ctrl.cu_red s) /\
@@ -1127,7 +1141,7 @@ Proof.
     split; [exact Hmem|]. split; [exact Halive|].
     split; [exact HoutL|]. split; [exact Hfp|].
     split; [exact Hblocks|]. split; [exact Hliveblock|].
-    exact Hgfinal.
+    split; [exact Hgfinal|]. split; [exact Hqw|]. exact Hqr.
   - assert (HredS : Ctrl.cu_red (Ctrl.cu_drive s) = iter Reducer.step (S k) (Reducer.init pa1 pa2 bases)).
     { rewrite HredD, Hrediter. symmetry. apply iter_step. }
     unfold rep_inv_phase, Core.rep_inv_phase. rewrite HctlD. cbn.
@@ -1143,7 +1157,9 @@ Proof.
     split; [rewrite HloadD; exact Hfp|].
     split; [exact Hblocks|].
     split; [rewrite HallocD; exact Hliveblock|].
-    intros r Hr. rewrite HallocD. apply (Hgfinal r Hr).
+    split. { intros r Hr. rewrite HallocD. apply (Hgfinal r Hr). }
+    split; [rewrite HmemD; exact Hqw|].
+    rewrite HmemD. exact Hqr.
 Qed.
 
 Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
@@ -1667,10 +1683,6 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
       all: exact (get_out_gpair_stored live0 a1 a2 HoutS).
   Qed.
 
-  Lemma out_iter_stable (c : nat -> mem_cfg.D) (s : Loader.state) (d : nat) :
-    Loader.out s <> None -> Loader.out (Loader.feed_traj c d s) = Loader.out s.
-  Proof. intros. apply feed_out_stable. assumption. Qed.
-
   Lemma idle_entry (s : t) (N : Net ctx.A) :
     rep_inv_phase s N ->
     Ctrl.cu_ctl s = CtlIdle ->
@@ -1686,7 +1698,11 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
     rewrite Hstep, Hdrive, Hpair.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv |- *.
     rewrite Hctl in Hinv. cbn in Hinv |- *.
-    destruct Hinv as [Hwf [Hsub [Haq [Hsq [Hmem [Halive [Hblocks Hliveblock]]]]]]].
+    destruct Hinv as [Hwf Hrest].
+    destruct Hrest as [Hsub Hrest]. destruct Hrest as [Haq Hrest].
+    destruct Hrest as [Hsq Hrest]. destruct Hrest as [Hmem Hrest].
+    destruct Hrest as [Halive Hrest]. destruct Hrest as [Hblocks Hrest].
+    destruct Hrest as [Hliveblock Hrest]. destruct Hrest as [Hqw Hqr].
     split; [exact Hwf|].
     exists (Ctrl.init_get_proto s), (Ctrl.cu_stor s),
            Mem.init, 0.
@@ -1694,7 +1710,8 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
     split; [exact Hsub|]. split; [exact Hsq|].
     split; [exact Haq|].
     split; [exact Hmem|]. split; [exact Halive|].
-    split; [exact Hblocks|]. exact Hliveblock.
+    split; [exact Hblocks|]. split; [exact Hliveblock|].
+    split; [exact Hqw|]. exact Hqr.
   Qed.
 
 
@@ -1716,7 +1733,8 @@ Proof.
   destruct Hrest as [n Hrest]. destruct Hrest as [Hproto Hrest]. destruct Hrest as [Hstor Hrest].
   destruct Hrest as [Hgst0 Hrest]. destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hq Hrest].
   destruct Hrest as [Haq Hrest]. destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
-  destruct Hrest as [Hblocks Hliveblock].
+  destruct Hrest as [Hblocks Hrest]. destruct Hrest as [Hliveblock Hrest].
+  destruct Hrest as [Hqw Hqr].
   assert (Hrd_eq : rd = rd0).
   { assert (Heq : fst (Core.get_traj gst0 stor0 n) = (phase, Loaded p, stor', rd)).
     { rewrite Hproto in Hproto'. injection Hproto' as Heq. exact Heq. }
@@ -1738,11 +1756,14 @@ Proof.
   rewrite Hstep, HdoneD.
   unfold rep_inv_phase, Core.rep_inv_phase. cbn [Ctrl.cu_ctl].
   split; [exact Hwf|].
-  exists p, 0.
+  exists p, (Ctrl.cu_mem (Ctrl.cu_drive s)), 0.
   split.
-  { cbn. exact (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase stor' p rd0 Hproto'). }
-  split.
-  { exact Hmem. }
+  { cbn [Ctrl.cu_load Ctrl.cu_mem].
+    rewrite Loader.joint_traj_0.
+    f_equal.
+    exact (Ctrl.seed_load_loaded (Ctrl.cu_drive s) phase stor' p rd0 Hproto'). }
+  split; [exact Hqw|]. split; [exact Hqr|].
+  split. { exact Hmem. }
   split.
   { unfold Core.stored_sub_excl, Core.stored_sub.
     split.
@@ -2314,7 +2335,9 @@ Proof.
   destruct Hrest as [Hpend Hrest]. destruct Hrest as [Hsub Hrest].
   destruct Hrest as [Hsq Hrest]. destruct Hrest as [Hmem Hrest].
   destruct Hrest as [Halive Hrest]. destruct Hrest as [Hblocks Hrest].
-  destruct Hrest as [Hliveblock Hgfinal].
+  destruct Hrest as [Hliveblock Hrest].
+  destruct Hrest as [Hfp Hrest]. destruct Hrest as [Hgfinal Hrest].
+  destruct Hrest as [Hqw Hqr].
   assert (Hdrive : Ctrl.cu_proto (Ctrl.cu_drive s) = Ctrl.PLAlloc (fst (Core.alloc_traj ast0 alloc0 (S n))) /\
                    Ctrl.cu_alloc (Ctrl.cu_drive s) = snd (Core.alloc_traj ast0 alloc0 (S n)) /\
                    Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
@@ -2365,13 +2388,15 @@ Proof.
   split; [exact HliveS|].
   split; [exact Hblocks|].
   split; [exact HliveblockS|].
-  split; [rewrite (proj1 (proj2 (proj2 (proj2 Hdrive)))); exact (proj1 Hgfinal)|].
-  intros r Hr. unfold Core.grant_facts_final.
-  repeat split.
-  - intros i x la b H1 H2. destruct i; simpl in H2; discriminate H2.
-  - intros i x la b H1 H2. destruct i; simpl in H2; discriminate H2.
-  - intros i x la b H1 H2. destruct i; simpl in H2; discriminate H2.
-  - intros i1 i2 x1 x2 la1 la2 b1 b2 H1 H2 H3 H4 Hne. destruct i1; simpl in H2; discriminate H2.
+  split; [rewrite (proj1 (proj2 (proj2 (proj2 Hdrive)))); exact Hfp|].
+  split.
+  { intros r Hr. unfold Core.grant_facts_final.
+    repeat split.
+    all: try (intros i x la b H1 H2; destruct i; simpl in H2; discriminate H2).
+    intros i1 i2 x1 x2 la1 la2 b1 b2 H1 H2 H3 H4 Hne.
+    destruct i1; simpl in H2; discriminate H2. }
+  split; [rewrite (proj2 (proj2 (proj2 (proj2 (proj2 Hdrive))))); exact Hqw|].
+  rewrite (proj2 (proj2 (proj2 (proj2 (proj2 Hdrive))))). exact Hqr.
 Qed.
 
 Lemma apply_stay (s : t) (N : Net ctx.A) :
@@ -2385,7 +2410,15 @@ Proof.
   - (* PLNone: the drive steps the processor once. *)
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
-    destruct Hinv as [Hwf [d [ms0 [st0 [k [Hproc [Hmem [Halive [Hblocks [Hliveblock [Hsub [Hsq [Haq Hwit]]]]]]]]]]]]].
+    destruct Hinv as [Hwf Hrest].
+    destruct Hrest as [d Hrest]. destruct Hrest as [ms0 Hrest].
+    destruct Hrest as [st0 Hrest]. destruct Hrest as [k Hrest].
+    destruct Hrest as [Hproc Hrest]. destruct Hrest as [Hrd Hrest].
+    destruct Hrest as [Hwr Hrest].
+    destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
+    destruct Hrest as [Hblocks Hrest]. destruct Hrest as [Hliveblock Hrest].
+    destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hsq Hrest].
+    destruct Hrest as [Haq Hwit].
     assert (HprocD : (Ctrl.cu_proc (Ctrl.cu_drive s), Ctrl.cu_mem (Ctrl.cu_drive s))
                         = Processor.joint_traj (S k) (Processor.init d st0) ms0).
     { unfold Ctrl.cu_drive. rewrite Hctl, Hproto. cbn [Ctrl.cu_proc Ctrl.cu_mem].
@@ -2407,6 +2440,8 @@ Proof.
     split; [exact Hwf|].
     exists d, ms0, st0, (S k).
     split; [exact HprocD|].
+    split; [exact Hrd|].
+    split; [exact Hwr|].
     split.
     { intros a la Hin.
       destruct (Hmem a la Hin) as [pa [Hdec Hlab]].
@@ -3305,18 +3340,12 @@ Qed.
   Qed.
 
 
-  (** [fetched_pair_iter]: the loader's retained pair is the [init] pair
-      after any number of steps. *)
-  Lemma fetched_pair_iter (p : nat * nat) (c : nat -> mem_cfg.D) (k : nat) :
-    Loader.fetched_pair (Loader.feed_traj c k (Loader.init p)) = p.
+  (** [joint_fetched_pair_iter]: the loader's retained pair is the
+      [init] pair along any [joint_traj]. *)
+  Lemma joint_fetched_pair_iter (p : nat * nat) (ms0 : MemClk.t) (k : nat) :
+    Loader.fetched_pair (fst (Loader.joint_traj k (Loader.init p) ms0)) = p.
   Proof.
-    assert (Hgen : forall (m : nat) (x : Loader.state),
-               Loader.fetched_pair (Loader.feed_traj c m x) = Loader.fetched_pair x).
-    { intros m. induction m as [| m IH]; intros x.
-      - reflexivity.
-      - unfold Loader.feed_traj in *. rewrite (iter_step _ (Loader.feed_step c) m x).
-        unfold Loader.feed_step. rewrite Loader.fetched_pair_step. exact (IH x). }
-    rewrite Hgen. apply Loader.fetched_pair_init.
+    rewrite Loader.joint_fetched_pair. apply Loader.fetched_pair_init.
   Qed.
 
   Lemma prepare_entry (s : t) (N : Net ctx.A) :
@@ -3329,12 +3358,21 @@ Qed.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
     destruct Hinv as [Hwf Hrest].
-    destruct Hrest as [p [k Hrest]].
-    destruct Hrest as [Hload Hrest]. destruct Hrest as [Hmem Hrest].
+    destruct Hrest as [p [ms0 [k Hrest]]].
+    destruct Hrest as [Hpin Hrest]. destruct Hrest as [Hwr Hrest].
+    destruct Hrest as [Hrd Hrest]. destruct Hrest as [Hmem Hrest].
     destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hact Hrest].
     destruct Hrest as [Haq Hrest]. destruct Hrest as [Hsq Hrest].
     destruct Hrest as [Halive Hrest]. destruct Hrest as [Hblocks Hrest].
-    destruct Hrest as [Hliveblock Hpin].
+    destruct Hrest as [Hliveblock Hout_pin].
+    assert (Hmem_snd : Ctrl.cu_mem s = snd (Loader.joint_traj k (Loader.init p) ms0)).
+    { rewrite <- Hpin. reflexivity. }
+    assert (Hmem_eq : forall a, MemClk.mem (Ctrl.cu_mem s) a = MemClk.mem ms0 a).
+    { intro a. rewrite Hmem_snd. apply Loader.joint_mem_invariant. }
+    assert (Hmem_cu : Core.mem_represents (fun a => MemClk.mem (Ctrl.cu_mem s) a) N).
+    { intros a la Hin. destruct (Hmem a la Hin) as [pa [Hdec Hlab]].
+      exists pa. split; [rewrite Hmem_eq; exact Hdec | exact Hlab]. }
+    destruct (prepare_some_of_active_c (fun a => MemClk.mem ms0 a) N p Hmem Hact) as [pp1 [pp2 Hprep_some]].
     assert (Hctl_drive : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlPrepare).
     { unfold Ctrl.cu_drive. rewrite Hctl.
       destruct (Ctrl.cu_proto s); try reflexivity; exact Hctl. }
@@ -3344,40 +3382,63 @@ Qed.
     split; [exact Hwf|].
     exists (Ctrl.init_alloc_proto (Ctrl.cu_drive s)), (Ctrl.cu_alloc (Ctrl.cu_drive s)), (Ctrl.alloc_sizes (Ctrl.cu_drive s)), 0.
     cbn [Ctrl.cu_proto Ctrl.cu_alloc Ctrl.cu_stor Ctrl.cu_load Ctrl.cu_rhs Core.alloc_traj].
-    assert (Hdrive : exists K, Ctrl.cu_load (Ctrl.cu_drive s)
-                             = iter (Loader.feed_step
-                                       (fun a => MemClk.mem (Ctrl.cu_mem s) a))
-                                 K (Loader.init p) /\
-                        Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s /\
-                        Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
-                        Ctrl.cu_mem (Ctrl.cu_drive s) = Ctrl.cu_mem s).
+    assert (Hdrive : exists K, (Ctrl.cu_load (Ctrl.cu_drive s), Ctrl.cu_mem (Ctrl.cu_drive s))
+                             = Loader.joint_traj K (Loader.init p) ms0 /\
+                         Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s /\
+                         Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s).
     { unfold Ctrl.cu_drive. rewrite Hctl.
       destruct (Ctrl.cu_proto s) as [| gst| ast| frst| sst].
-      - exists (S k). split; [| split; [| split]].
-        + cbn [Ctrl.cu_load]. rewrite Hload. symmetry. apply iter_step.
-        + reflexivity. + reflexivity. + reflexivity.
-      - exists k. split; [exact Hload|].
-        destruct (Ctrl.PG.pstep gst (Ctrl.cu_stor s)) as [gst' resp_in]; repeat split; reflexivity.
-      - exists k. split; [exact Hload|].
-        destruct (Ctrl.PA.pstep ast (Ctrl.cu_alloc s)) as [ast' resp_in]; repeat split; reflexivity.
-      - exists k. split; [exact Hload|].
-        destruct (Ctrl.PF.pstep frst (Ctrl.cu_alloc s)) as [frst' resp_in]; repeat split; reflexivity.
-      - exists k. split; [exact Hload|].
-        destruct (Ctrl.PS.pstep sst (Ctrl.cu_stor s)) as [sst' resp_in]; repeat split; reflexivity. }
-    destruct Hdrive as [K [HloadK [HallocK [HstorK HmemK]]]].
+      - exists (S k). split; [| split].
+        + cbn [Ctrl.cu_load Ctrl.cu_mem]. rewrite Hpin. symmetry.
+          rewrite Loader.joint_traj_S.
+          destruct (Loader.joint_step (Loader.joint_traj k (Loader.init p) ms0)) as [l' m'] eqn:E.
+          cbn. reflexivity.
+        + reflexivity. + reflexivity.
+      - exists k. split; [| split].
+        + cbn [Ctrl.cu_load Ctrl.cu_mem]. exact Hpin.
+        + destruct (Ctrl.PG.pstep gst (Ctrl.cu_stor s)) as [gst' resp_in]; reflexivity.
+        + destruct (Ctrl.PG.pstep gst (Ctrl.cu_stor s)) as [gst' resp_in]; reflexivity.
+      - exists k. split; [| split].
+        + cbn [Ctrl.cu_load Ctrl.cu_mem]. exact Hpin.
+        + destruct (Ctrl.PA.pstep ast (Ctrl.cu_alloc s)) as [ast' resp_in]; reflexivity.
+        + destruct (Ctrl.PA.pstep ast (Ctrl.cu_alloc s)) as [ast' resp_in]; reflexivity.
+      - exists k. split; [| split].
+        + cbn [Ctrl.cu_load Ctrl.cu_mem]. exact Hpin.
+        + destruct (Ctrl.PF.pstep frst (Ctrl.cu_alloc s)) as [frst' resp_in]; reflexivity.
+        + destruct (Ctrl.PF.pstep frst (Ctrl.cu_alloc s)) as [frst' resp_in]; reflexivity.
+      - exists k. split; [| split].
+        + cbn [Ctrl.cu_load Ctrl.cu_mem]. exact Hpin.
+        + destruct (Ctrl.PS.pstep sst (Ctrl.cu_stor s)) as [sst' resp_in]; reflexivity.
+        + destruct (Ctrl.PS.pstep sst (Ctrl.cu_stor s)) as [sst' resp_in]; reflexivity. }
+    destruct Hdrive as [K [HpinK [HallocK HstorK]]].
+    assert (HmemK : Ctrl.cu_mem (Ctrl.cu_drive s) = snd (Loader.joint_traj K (Loader.init p) ms0)).
+    { assert (Htmp : snd (Ctrl.cu_load (Ctrl.cu_drive s), Ctrl.cu_mem (Ctrl.cu_drive s))
+                  = snd (Loader.joint_traj K (Loader.init p) ms0)) by (rewrite HpinK; reflexivity). exact Htmp. }
+    assert (HloadK : Ctrl.cu_load (Ctrl.cu_drive s) = fst (Loader.joint_traj K (Loader.init p) ms0)).
+    { assert (Htmp : fst (Ctrl.cu_load (Ctrl.cu_drive s), Ctrl.cu_mem (Ctrl.cu_drive s))
+                  = fst (Loader.joint_traj K (Loader.init p) ms0)) by (rewrite HpinK; reflexivity). exact Htmp. }
+    assert (Hmem_drive : Core.mem_represents (fun a => MemClk.mem (Ctrl.cu_mem (Ctrl.cu_drive s)) a) N).
+    { intros a la Hin. destruct (Hmem a la Hin) as [pa [Hdec Hlab]].
+      exists pa. split; [| exact Hlab].
+      rewrite HmemK. rewrite Loader.joint_mem_invariant. exact Hdec. }
+    assert (Hqw_drive : MemClk.in_flight_write (Ctrl.cu_mem (Ctrl.cu_drive s)) = false).
+    { rewrite HmemK. apply (Loader.joint_write_quiescent K (Loader.init p) ms0 Hwr). }
     unfold Ctrl.ctl_prepare_done in Hdone.
     destruct (Loader.out (Ctrl.cu_load (Ctrl.cu_drive s))) as [res|] eqn:Hout; [| discriminate Hdone].
     destruct (Rhs.out (Ctrl.cu_rhs (Ctrl.cu_drive s))) as [info|] eqn:Hrhs; [| discriminate Hdone].
+    assert (Hqr_drive : MemClk.in_flight_read (Ctrl.cu_mem (Ctrl.cu_drive s)) = false).
+    { rewrite HmemK. apply (Loader.joint_req_none_read_quiescent K (Loader.init p) ms0 Hrd).
+      assert (Hout_fst : Loader.out (fst (Loader.joint_traj K (Loader.init p) ms0)) = Some res).
+      { rewrite <- HloadK. exact Hout. }
+      apply Loader.req_none_when_done. rewrite Hout_fst. discriminate. }
     assert (Hshape_K : Loader.out (Ctrl.cu_load (Ctrl.cu_drive s)) = None \/
                        exists pa1 pa2,
                          Loader.out (Ctrl.cu_load (Ctrl.cu_drive s))
                            = Some (PPair ctx.A ctx.P pa1 pa2)).
-    { destruct (prepare_some_of_active s N p Hmem Hact) as [pp1 [pp2 Hprep_some]].
-      rewrite HloadK.
-      apply (feed_traj_out_shape _ p K pp1 pp2 Hprep_some). }
+    { rewrite HloadK.
+      apply (joint_traj_out_shape p ms0 K pp1 pp2 Hprep_some). }
     destruct res as [pa1 pa2 |].
-    - (* PPair: Hout is the loaded pair. *)
-      split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+    - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
       split; [rewrite HallocK; exact Haq|].
       split. { rewrite HallocK. exact Hliveblock. }
       exists info. split; [reflexivity|]. split.
@@ -3385,13 +3446,11 @@ Qed.
       exists pa1, pa2. split; [reflexivity|].
       assert (Hrhs_map_pin : Rhs.rhs_map (pa_label pa1, pa_label pa2) = Some info).
       { assert (Hdrive_eq : (Ctrl.cu_proto s = Ctrl.PLNone /\
-                             Ctrl.cu_load (Ctrl.cu_drive s)
-                               = Loader.feed_step
-                                   (fun a => MemClk.mem (Ctrl.cu_mem s) a)
-                                   (Ctrl.cu_load s) /\
-                             Ctrl.cu_rhs (Ctrl.cu_drive s)
-                               = Rhs.step (Ctrl.cu_rhs s) (Ctrl.rhs_input s))
-                            \/ Ctrl.cu_drive s = s).
+                              (Ctrl.cu_load (Ctrl.cu_drive s), Ctrl.cu_mem (Ctrl.cu_drive s))
+                                = Loader.joint_step (Ctrl.cu_load s, Ctrl.cu_mem s) /\
+                              Ctrl.cu_rhs (Ctrl.cu_drive s)
+                                = Rhs.step (Ctrl.cu_rhs s) (Ctrl.rhs_input s))
+                             \/ Ctrl.cu_drive s = s).
         { unfold Ctrl.cu_drive. rewrite Hctl.
           destruct (Ctrl.cu_proto s) as [| gst| ast| frst| sst]; cbn.
           - left. repeat split; reflexivity.
@@ -3399,16 +3458,19 @@ Qed.
           - right. reflexivity.
           - right. reflexivity.
           - right. reflexivity. }
-        destruct Hdrive_eq as [[Hproto_pl [Hload_step Hrhs_step]] | Hdrive_id].
-        - destruct (Loader.out (Ctrl.cu_load s)) as [ro|] eqn:Hout_s.
+        destruct Hdrive_eq as [[Hproto_pl [Hjoint_step Hrhs_step]] | Hdrive_id].
+        - assert (Hload_step : Ctrl.cu_load (Ctrl.cu_drive s)
+                                = fst (Loader.joint_step (Ctrl.cu_load s, Ctrl.cu_mem s))).
+          { assert (Htmp : fst (Ctrl.cu_load (Ctrl.cu_drive s), Ctrl.cu_mem (Ctrl.cu_drive s))
+                        = fst (Loader.joint_step (Ctrl.cu_load s, Ctrl.cu_mem s)))
+              by (rewrite Hjoint_step; reflexivity). exact Htmp. }
+          destruct (Loader.out (Ctrl.cu_load s)) as [ro|] eqn:Hout_s.
           + destruct ro as [pa1' pa2' |].
             * assert (Hpa_eq : pa1 = pa1' /\ pa2 = pa2').
               { assert (Hstable : Loader.out
-                    (Loader.feed_step
-                       (fun a => MemClk.mem (Ctrl.cu_mem s) a)
-                       (Ctrl.cu_load s))
+                    (fst (Loader.joint_step (Ctrl.cu_load s, Ctrl.cu_mem s)))
                     = Loader.out (Ctrl.cu_load s)).
-                { unfold Loader.feed_step. apply Loader.out_stable.
+                { unfold Loader.joint_step. cbn [fst]. apply Loader.out_stable.
                   rewrite Hout_s. discriminate. }
                 rewrite Hload_step in Hout. rewrite Hstable, Hout_s in Hout.
                 injection Hout as H2 H1. subst pa1 pa2. split; reflexivity. }
@@ -3417,18 +3479,16 @@ Qed.
               rewrite Hrhs_step in Hrhs.
               exact (Rhs.out_step_pinned _ _ info Hrhs).
             * assert (Hstable : Loader.out
-                    (Loader.feed_step
-                       (fun a => MemClk.mem (Ctrl.cu_mem s) a)
-                       (Ctrl.cu_load s))
+                    (fst (Loader.joint_step (Ctrl.cu_load s, Ctrl.cu_mem s)))
                     = Loader.out (Ctrl.cu_load s)).
-              { unfold Loader.feed_step. apply Loader.out_stable.
+              { unfold Loader.joint_step. cbn [fst]. apply Loader.out_stable.
                 rewrite Hout_s. discriminate. }
               rewrite Hload_step, Hstable, Hout_s in Hout. discriminate Hout.
           + unfold Ctrl.rhs_input in Hrhs_step. rewrite Hout_s in Hrhs_step. cbn in Hrhs_step.
             rewrite Hrhs_step in Hrhs.
             rewrite (Rhs.out_step_none _) in Hrhs. discriminate Hrhs.
         - rewrite Hdrive_id in Hout, Hrhs.
-          destruct Hpin as [Hloader_none | [pa1' [pa2' [Hout' Hpin']]]].
+          destruct Hout_pin as [Hloader_none | [pa1' [pa2' [Hout' Hpin']]]].
           + rewrite Hloader_none in Hout. discriminate Hout.
           + rewrite Hout' in Hout. injection Hout as H2 H1. subst pa1 pa2.
             apply (Hpin' info Hrhs). }
@@ -3442,19 +3502,19 @@ Qed.
         destruct (agent_label ctx.A N a1) as [alpha|] eqn:Hla1; [| exfalso; apply Hag1; reflexivity].
         destruct (agent_label ctx.A N a2) as [beta|] eqn:Hla2; [| exfalso; apply Hag2; reflexivity].
         assert (Hprep : Loader.prepare
-                          (fun a => MemClk.mem (Ctrl.cu_mem s) a)
+                          (fun a => MemClk.mem ms0 a)
                           (a1, a2) = Some (pa1, pa2)).
-        { apply (Loader.corr_prepare_done (a1, a2) _ K pa1 pa2).
-          unfold Loader.feed_traj. rewrite <- HloadK. exact Hout. }
+        { apply (Loader.corr_prepare_done_joint (a1, a2) ms0 K pa1 pa2).
+          rewrite <- HloadK. exact Hout. }
         destruct (Loader.prepare_correct _ a1 a2 pa1 pa2 Hprep) as [Hr1 Hr2].
         assert (Hpa1 : pa_label pa1 = alpha).
-        { apply (mem_wr_decode_label s N a1 alpha Hmem).
+        { apply (mem_wr_decode_label s N a1 alpha Hmem_cu).
           - apply (agent_label_Some_In ctx.A N a1 alpha Hla1).
-          - exact Hr1. }
+          - rewrite (Hmem_eq a1). exact Hr1. }
         assert (Hpa2 : pa_label pa2 = beta).
-        { apply (mem_wr_decode_label s N a2 beta Hmem).
+        { apply (mem_wr_decode_label s N a2 beta Hmem_cu).
           - apply (agent_label_Some_In ctx.A N a2 beta Hla2).
-          - exact Hr2. }
+          - rewrite (Hmem_eq a2). exact Hr2. }
         exists a1, a2, alpha, beta.
         split; [reflexivity|]. split; [exact Hla1|]. split; [exact Hla2|].
         split; [exact Hpa1|]. split; [exact Hpa2|].
@@ -3467,21 +3527,23 @@ Qed.
       { unfold Core.stored_sub_excl, Core.stored_sub. cbn [Ctrl.cu_stor].
         rewrite HstorK. unfold Core.stored_sub in Hsub. exact Hsub. }
       split; [rewrite HstorK; exact Hsq|].
-      split; [cbn; rewrite HmemK; exact Hmem|].
+      split; [cbn; exact Hmem_drive|].
       split. { rewrite HallocK. exact Halive. }
       split. { exact Hblocks. }
       split. { rewrite HallocK. exact Hliveblock. }
-      split. { cbn [Ctrl.cu_load]. rewrite HloadK. apply fetched_pair_iter. }
-      intros r0 _. unfold Core.grant_facts_final. repeat split.
-      + intros i x la b _ Hb. destruct i; cbn in Hb; discriminate Hb.
-      + intros i x la b _ Hb. destruct i; cbn in Hb; discriminate Hb.
-      + intros i x la b _ Hb. destruct i; cbn in Hb; discriminate Hb.
-      + intros i1 i2 x1 x2 la1 la2 b1 b2 _ Hb1 _ _ _. destruct i1; cbn in Hb1; discriminate Hb1.
+      split. { cbn [Ctrl.cu_load]. rewrite HloadK. apply joint_fetched_pair_iter. }
+      split.
+      { intros r0 _. unfold Core.grant_facts_final. repeat split.
+        + intros i x la b _ Hb. destruct i; cbn in Hb; discriminate Hb.
+        + intros i x la b _ Hb. destruct i; cbn in Hb; discriminate Hb.
+        + intros i x la b _ Hb. destruct i; cbn in Hb; discriminate Hb.
+        + intros i1 i2 x1 x2 la1 la2 b1 b2 _ Hb1 _ _ _. destruct i1; cbn in Hb1; discriminate Hb1. }
+      split; [cbn; exact Hqw_drive|].
+      cbn. exact Hqr_drive.
     - (* PFail: excluded by the prepare-success shape. *)
       exfalso. rewrite Hout in Hshape_K.
       destruct Hshape_K as [Hn | [qa1 [qa2 Hpp]]]; discriminate.
   Qed.
-
 
   Lemma alloc_terminal (s : t) (N : Net ctx.A) :
     rep_inv_phase s N ->
@@ -3755,7 +3817,7 @@ Qed.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
     destruct Hinv as [Hwf Hrest].
-    destruct Hrest as [pa1 [pa2 [bases [k [p [Hred [Haq [Hsub [Hsq [Hmem [Halive [HoutL [Hfp [Hblocks [Hliveblock Hgfinal]]]]]]]]]]]]]]].
+    destruct Hrest as [pa1 [pa2 [bases [k [p [Hred [Haq [Hsub [Hsq [Hmem [Halive [HoutL [Hfp [Hblocks [Hliveblock [Hgfinal [Hqw Hqr]]]]]]]]]]]]]]]]].
     unfold Core.pending_splice_static_wr in Hred. destruct Hred as [Hrediter Hpend].
     unfold Core.pending_splice_wr in Hpend.
     destruct Hpend as [a1 [a2 [alpha [beta [Hp [Hla1 [Hla2 [Hpin1 [Hpin2 Hap]]]]]]]]].
@@ -3801,6 +3863,10 @@ Qed.
         - reflexivity.
         - rewrite Hresd. exact HredSome. }
       split.
+      { rewrite Hdm. exact Hqr. }
+      split.
+      { rewrite Hdm. exact Hqw. }
+      split.
       { rewrite Hdm. exact Hmem. }
       split.
       { rewrite Hda. exact Halive. }
@@ -3831,6 +3897,10 @@ Qed.
       { cbn [Ctrl.cu_proc Ctrl.cu_mem]. rewrite (Ctrl.seed_proc_none (Ctrl.cu_drive s)).
         - reflexivity.
         - rewrite Hresd. exact HredNone. }
+      split.
+      { rewrite Hdm. exact Hqr. }
+      split.
+      { rewrite Hdm. exact Hqw. }
       split.
       { rewrite Hdm. exact Hmem. }
       split.
@@ -3906,7 +3976,8 @@ Proof.
   destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hsq Hrest].
   destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
   destruct Hrest as [HoutL Hrest]. destruct Hrest as [Hfp Hrest].
-  destruct Hrest as [Hblocks [Hliveblock Hgfinal]].
+  destruct Hrest as [Hblocks Hrest]. destruct Hrest as [Hliveblock Hrest].
+  destruct Hrest as [Hgfinal Hrest]. destruct Hrest as [Hqw Hqr].
   unfold Core.pending_splice_static_wr in Hred. destruct Hred as [Hrediter Hpend].
   unfold Core.pending_splice_wr in Hpend.
   destruct Hpend as [a1 [a2 [alpha [beta [Hp [Hla1 [Hla2 [Hpin1 [Hpin2 Hap]]]]]]]]].
@@ -3935,6 +4006,10 @@ Proof.
       - reflexivity.
       - rewrite Hresd. exact HredSome. }
     split.
+    { cbn [Ctrl.cu_mem]. exact Hqr. }
+    split.
+    { cbn [Ctrl.cu_mem]. exact Hqw. }
+    split.
     { cbn [Ctrl.cu_mem]. exact Hmem. }
     split. { exact Halive. }
     split. { exact Hblocks. }
@@ -3961,6 +4036,10 @@ Proof.
     { cbn [Ctrl.cu_proc Ctrl.cu_mem]. rewrite (Ctrl.seed_proc_none (Ctrl.cu_drive s)).
       - reflexivity.
       - rewrite Hresd. exact HredNone. }
+    split.
+    { cbn [Ctrl.cu_mem]. exact Hqr. }
+    split.
+    { cbn [Ctrl.cu_mem]. exact Hqw. }
     split.
     { cbn [Ctrl.cu_mem]. exact Hmem. }
     split. { exact Halive. }
@@ -4360,6 +4439,25 @@ Qed.
         destruct (Hspacing i1 i2 x1 y1 lx0 ly0 b1 b2 Hnth1 Hb1 Hnth2 Hb2 Hne) as [Hsp | Hsp]; lia.
   Qed.
 
+  (** [processor_joint_read_quiescent]: the [Processor] joint drive holds
+      the read port idle, so read-quiescence of the entry memory state
+      propagates along every [joint_traj] iterate. The read-port analogue
+      of [Loader.joint_write_quiescent], by induction on the index. *)
+  Lemma processor_joint_read_quiescent (d : ApplyDesc ctx.A ctx.P)
+      (st0 : Stor.t) (ms0 : MemClk.t) :
+    MemClk.in_flight_read ms0 = false ->
+    forall k, MemClk.in_flight_read
+                (snd (Processor.joint_traj k (Processor.init d st0) ms0)) = false.
+  Proof.
+    intros Hrd k. induction k as [| k IH].
+    - rewrite Processor.joint_traj_0. cbn. exact Hrd.
+    - rewrite Processor.joint_traj_S.
+      destruct (Processor.joint_traj k (Processor.init d st0) ms0) as [s0 ms'] eqn:Etraj.
+      unfold Processor.joint_step. simpl.
+      apply (MemClk.idle_read_preserves_quiescence ms' (Processor.wr_req s0)).
+      simpl in IH. exact IH.
+  Qed.
+
   (** [apply_entry]: the [CtlApply] done advance. The post-splice net is
       [splice_at ... N a1 a2 r bases] (or the swapped orientation when
       [ru_lhs r = (beta, alpha)]); the [None] witness keeps [N] (the
@@ -4423,12 +4521,55 @@ Qed.
     rewrite Hstep, Hd_done.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
-    destruct Hinv as [Hwf [d [ms0 [st0 [k [Hproc [Hmem [Halive [Hblocks [Hliveblock [Hsub [Hsq [Haq Hwit]]]]]]]]]]]]].
+    destruct Hinv as [Hwf Hrest].
+    destruct Hrest as [d Hrest]. destruct Hrest as [ms0 Hrest].
+    destruct Hrest as [st0 Hrest]. destruct Hrest as [k Hrest].
+    destruct Hrest as [Hproc Hrest]. destruct Hrest as [Hrd Hrest].
+    destruct Hrest as [Hwr Hrest].
+    destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
+    destruct Hrest as [Hblocks Hrest]. destruct Hrest as [Hliveblock Hrest].
+    destruct Hrest as [Hsub Hrest]. destruct Hrest as [Hsq Hrest].
+    destruct Hrest as [Haq Hwit].
     unfold Ctrl.ctl_apply_done in Hdone.
     assert (Hdone_k : Processor.done (fst (Processor.joint_traj k (Processor.init d st0) ms0)) = true).
     { rewrite <- Hproc. exact Hdone. }
     assert (HmemK : Ctrl.cu_mem s = snd (Processor.joint_traj k (Processor.init d st0) ms0)).
     { rewrite <- Hproc. reflexivity. }
+    assert (Hdrive_quies : exists K,
+      Ctrl.cu_mem (Ctrl.cu_drive s)
+        = snd (Processor.joint_traj K (Processor.init d st0) ms0) /\
+      Processor.done (fst (Processor.joint_traj K (Processor.init d st0) ms0)) = true).
+    { destruct (Ctrl.cu_proto s) eqn:Hproto.
+      - exists (S k). split.
+        + assert (HprocD : (Ctrl.cu_proc (Ctrl.cu_drive s), Ctrl.cu_mem (Ctrl.cu_drive s))
+                              = Processor.joint_traj (S k) (Processor.init d st0) ms0).
+          { unfold Ctrl.cu_drive. rewrite Hctl, Hproto. cbn [Ctrl.cu_proc Ctrl.cu_mem].
+            rewrite Processor.joint_traj_S. rewrite <- Hproc. reflexivity. }
+          rewrite <- HprocD. reflexivity.
+        + pose proof (Processor.done_sticky (fst (Processor.joint_traj k (Processor.init d st0) ms0))
+                (MemClk.write_out (snd (Processor.joint_traj k (Processor.init d st0) ms0)) None
+                  (Processor.wr_req (fst (Processor.joint_traj k (Processor.init d st0) ms0)))) Hdone_k) as Hdstep.
+          rewrite Processor.joint_traj_S.
+          destruct (Processor.joint_traj k (Processor.init d st0) ms0) as [s0 ms0'] eqn:Etraj.
+          cbn in Hdstep. unfold Processor.joint_step. cbn [fst]. exact Hdstep.
+      - exists k. split; [| exact Hdone_k].
+        assert (Ctrl.cu_drive s = s) by (unfold Ctrl.cu_drive; rewrite Hctl, Hproto; reflexivity).
+        rewrite H. exact HmemK.
+      - exists k. split; [| exact Hdone_k].
+        assert (Ctrl.cu_drive s = s) by (unfold Ctrl.cu_drive; rewrite Hctl, Hproto; reflexivity).
+        rewrite H. exact HmemK.
+      - exists k. split; [| exact Hdone_k].
+        assert (Ctrl.cu_drive s = s) by (unfold Ctrl.cu_drive; rewrite Hctl, Hproto; reflexivity).
+        rewrite H. exact HmemK.
+      - exists k. split; [| exact Hdone_k].
+        assert (Ctrl.cu_drive s = s) by (unfold Ctrl.cu_drive; rewrite Hctl, Hproto; reflexivity).
+        rewrite H. exact HmemK. }
+    destruct Hdrive_quies as [Kdrive [HmemKdrive HdoneKdrive]].
+    assert (Hqw_drive : MemClk.in_flight_write (Ctrl.cu_mem (Ctrl.cu_drive s)) = false).
+    { rewrite HmemKdrive. apply (Processor.joint_wr_req_none_write_quiescent d st0 ms0 Kdrive Hwr).
+      apply (Processor.wr_req_none_when_done _ HdoneKdrive). }
+    assert (Hqr_drive : MemClk.in_flight_read (Ctrl.cu_mem (Ctrl.cu_drive s)) = false).
+    { rewrite HmemKdrive. apply (processor_joint_read_quiescent d st0 ms0 Hrd Kdrive). }
     destruct (Processor.apply (fun a => MemClk.mem ms0 a) st0 d) as [[c' st'] ares] eqn:Happly.
     pose proof (Processor.corr_apply_done d st0 ms0 k Hdone_k) as Hcorr.
     rewrite Happly in Hcorr. destruct Hcorr as [Hpt [_ _]].
@@ -4650,10 +4791,12 @@ Qed.
         { unfold Core.stored_sub. cbn [Ctrl.cu_stor]. rewrite Hd_stor.
           apply (stored_sub_splice_at (Ctrl.cu_stor s) N a1 a2 r bases Hwf Hap Hsub Htouch). }
         split; [rewrite Hd_stor; exact Hsq|].
+        split.
         left. exists N, a1, a2, r, bases, alpha.
         split; [reflexivity|]. split; [exact Hla1|]. split; [exact Hblocks|].
         intros a la Hin i Hi.
         exact (Htg_cell a1 a2 a la i (or_introl (conj eq_refl eq_refl)) Hin Hi).
+        split; [cbn [Ctrl.cu_mem]; exact Hqw_drive | cbn [Ctrl.cu_mem]; exact Hqr_drive].
         }
         split; [exact Hla1|]. split; [exact Hla2|]. split; [exact Hap|].
         split; [exact Hrule_ab|]. split; [exact Hlhs|]. split; [exact Hnd_bases|].
@@ -4698,10 +4841,12 @@ Qed.
           intros p Hp. destruct (Htouch p Hp) as [T1 [T2 [T3 T4]]].
           repeat split; assumption. }
         split; [rewrite Hd_stor; exact Hsq|].
+        split.
         left. exists N, a2, a1, r, bases, beta.
         split; [reflexivity|]. split; [exact Hla2|]. split; [exact Hblocks|].
         intros a la Hin i Hi.
         exact (Htg_cell a2 a1 a la i (or_intror (conj eq_refl eq_refl)) Hin Hi).
+        split; [cbn [Ctrl.cu_mem]; exact Hqw_drive | cbn [Ctrl.cu_mem]; exact Hqr_drive].
         }
         split; [exact Hla2|]. split; [exact Hla1|].
         split.
@@ -4732,9 +4877,11 @@ Qed.
       split.
       { unfold Core.stored_sub. cbn [Ctrl.cu_stor]. rewrite Hd_stor. exact Hsub. }
       split; [rewrite Hd_stor; exact Hsq|].
+      split.
       right. exists N.
       split; [reflexivity|]. split; [exact Htg00|].
       cbn [Ctrl.cu_red]. rewrite Hd_red. exact Hnone.
+      split; [cbn [Ctrl.cu_mem]; exact Hqw_drive | cbn [Ctrl.cu_mem]; exact Hqr_drive].
   Qed.
 
 
@@ -4761,7 +4908,7 @@ Proof.
   rewrite (cu_ctl_drive s) in HinvD. cbn in HinvD.
   destruct HinvD as [Hwf Hrest]. rewrite Hctl in Hrest. cbn in Hrest.
   destruct Hrest as [d Hrest]. destruct Hrest as [ms0 Hrest]. destruct Hrest as [st0 Hrest]. destruct Hrest as [k Hrest].
-  destruct Hrest as [Hproc Hrest]. destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
+  destruct Hrest as [Hproc Hrest]. destruct Hrest as [Hrd Hrest]. destruct Hrest as [Hwr Hrest]. destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
   destruct Hrest as [Hblocks Hrest]. destruct Hrest as [Hliveblock Hrest]. destruct Hrest as [Hsub Hrest].
   destruct Hrest as [Hsq Hrest]. destruct Hrest as [Haq Hwit].
   unfold Ctrl.ctl_apply_done in HdoneD.
@@ -4769,6 +4916,11 @@ Proof.
   { rewrite <- Hproc. exact HdoneD. }
   assert (HmemK : Ctrl.cu_mem (Ctrl.cu_drive s) = snd (Processor.joint_traj k (Processor.init d st0) ms0)).
   { rewrite <- Hproc. reflexivity. }
+  assert (Hqw_drive : MemClk.in_flight_write (Ctrl.cu_mem (Ctrl.cu_drive s)) = false).
+  { rewrite HmemK. apply (Processor.joint_wr_req_none_write_quiescent d st0 ms0 k Hwr).
+    apply (Processor.wr_req_none_when_done _ HdoneD_k). }
+  assert (Hqr_drive : MemClk.in_flight_read (Ctrl.cu_mem (Ctrl.cu_drive s)) = false).
+  { rewrite HmemK. apply (processor_joint_read_quiescent d st0 ms0 Hrd k). }
   destruct (Processor.apply (fun a => MemClk.mem ms0 a) st0 d) as [[c' st'] ares] eqn:Happly.
   pose proof (Processor.corr_apply_done d st0 ms0 k HdoneD_k) as Hcorr.
   rewrite Happly in Hcorr. destruct Hcorr as [Hpt [_ _]].
@@ -4973,10 +5125,12 @@ Proof.
       { unfold Core.stored_sub. cbn [Ctrl.cu_stor].
         apply (stored_sub_splice_at (Ctrl.cu_stor (Ctrl.cu_drive s)) N a1 a2 r bases Hwf Hap Hsub Htouch). }
       split; [exact Hsq|].
+      split.
       left. exists N, a1, a2, r, bases, alpha.
       split; [reflexivity|]. split; [exact Hla1|]. split; [exact Hblocks|].
       intros a la Hin i Hi.
       exact (Htg_cell a1 a2 a la i (or_introl (conj eq_refl eq_refl)) Hin Hi).
+      split; [cbn [Ctrl.cu_mem]; exact Hqw_drive | cbn [Ctrl.cu_mem]; exact Hqr_drive].
       }
       split; [exact Hla1|]. split; [exact Hla2|]. split; [exact Hap|].
       split; [exact Hrule_ab|]. split; [exact Hlhs|]. split; [exact Hnd_bases|].
@@ -5020,10 +5174,12 @@ Proof.
         intros p Hp. destruct (Htouch p Hp) as [T1 [T2 [T3 T4]]].
         repeat split; assumption. }
       split; [exact Hsq|].
+      split.
       left. exists N, a2, a1, r, bases, beta.
       split; [reflexivity|]. split; [exact Hla2|]. split; [exact Hblocks|].
       intros a la Hin i Hi.
       exact (Htg_cell a2 a1 a la i (or_intror (conj eq_refl eq_refl)) Hin Hi).
+      split; [cbn [Ctrl.cu_mem]; exact Hqw_drive | cbn [Ctrl.cu_mem]; exact Hqr_drive].
       }
       split; [exact Hla2|]. split; [exact Hla1|].
       split.
@@ -5055,9 +5211,11 @@ Proof.
     split.
     { unfold Core.stored_sub. cbn [Ctrl.cu_stor]. exact Hsub. }
     split; [exact Hsq|].
+    split.
     right. exists N.
     split; [reflexivity|]. split; [exact Htg00|].
     cbn [Ctrl.cu_red]. exact Hnone.
+    split; [cbn [Ctrl.cu_mem]; exact Hqw_drive | cbn [Ctrl.cu_mem]; exact Hqr_drive].
 Qed.
 
 Lemma apply_entry_drive (s : t) (N : Net ctx.A) :
@@ -5182,7 +5340,7 @@ Proof.
   all: assert (Hcell : forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
     forall i, i < Core.agent_block_size la ->
     ~ (fst tg <= a + i /\ a + i < fst tg + snd tg))
-    by (destruct Hdisj0 as [[Npre [a1 [a2 [r [ba [alpha [HNpre [Hla1 [Hbd Hcell0]]]]]]]]] |
+    by (destruct Hdisj0 as [Hdisj0 [Hqw Hqr]]; destruct Hdisj0 as [[Npre [a1 [a2 [r [ba [alpha [HNpre [Hla1 [Hbd Hcell0]]]]]]]]] |
           [Npre [HNpre [Htg00 _]]]];
         [exact Hcell0 | subst tg; intros a la _ i _; cbn [fst snd]; lia]).
   all: destruct (Core.free_traj frst0 alloc0 n) as [frst live] eqn:Etraj.
@@ -5221,12 +5379,15 @@ Proof.
   all: split; [unfold Core.stored_sub; cbn [Ctrl.cu_stor]; rewrite Hdst;
     exact Hsq |].
   all: split; [rewrite Hdst; exact Hsq0|].
-  all: destruct Hdisj0 as [[Npre [a1 [a2 [r [ba [alpha [HNpre [Hla1 [Hbd Hcell0]]]]]]]]] |
+  all: split.
+  all: destruct Hdisj0 as [Hdisj0 [Hqw Hqr]].
+  1, 3: destruct Hdisj0 as [[Npre [a1 [a2 [r [ba [alpha [HNpre [Hla1 [Hbd Hcell0]]]]]]]]] |
         [Npre [HNpre [Htg00 Hnone]]]];
     [left; exists Npre, a1, a2, r, ba, alpha; split; [exact HNpre|];
      split; [exact Hla1|]; split; [exact Hbd|]; exact Hcell0
      | right; exists Npre; split; [exact HNpre|]; split; [exact Htg00|];
        rewrite Hdr; exact Hnone].
+  all: split; [rewrite Hdc; exact Hqw | rewrite Hdc; exact Hqr].
 Qed.
 
 Lemma free1_stay (s : t) (N : Net ctx.A) :
@@ -5252,7 +5413,7 @@ Proof. intros Hinv Hctl. exact (free_stay s N Hinv (or_intror Hctl)). Qed.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
     destruct Hinv as [Hwf [stor0 [Hproto [Hstor [Hsq [Haq [Hmem [Halive [Hblocks Hsplit]]]]]]]]].
-    destruct Hsplit as [Hliveblock [Hsub Hdisj]].
+    destruct Hsplit as [Hliveblock [Hsub [Hdisj [Hqw Hqr]]]].
     assert (Hdrive : Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
                      Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s /\
                      Ctrl.cu_load (Ctrl.cu_drive s) = Ctrl.cu_load s /\
@@ -5280,7 +5441,9 @@ Proof. intros Hinv Hctl. exact (free_stay s N Hinv (or_intror Hctl)). Qed.
     split. { rewrite Hdc. exact Hmem. }
     split; [rewrite Hda; exact Halive|].
     split; [exact Hblocks|].
-    rewrite Hda. exact Hliveblock.
+    split; [rewrite Hda; exact Hliveblock|].
+    split; [rewrite Hdc; exact Hqw|].
+    rewrite Hdc. exact Hqr.
   Qed.
 
   (** [save_advance]: the [CtlSave] advance step — [step] always moves
@@ -5355,11 +5518,13 @@ Proof.
   split; [cbn; exact Hmem|].
   split. { cbn [Ctrl.cu_alloc]. exact Halive. }
   split. { cbn [Ctrl.cu_load]. exact Hout. }
-  destruct Hgfinal as [Hfp Hgfinal].
+  destruct Hgfinal as [Hfp [Hgfinal [Hqw Hqr]]].
   split. { cbn [Ctrl.cu_load]. exact Hfp. }
   split. { exact Hblocks. }
   split. { cbn [Ctrl.cu_alloc]. exact Hliveblock. }
-  intros r Hr. cbn [Ctrl.cu_alloc]. apply (Hfinal r Hr).
+  split.
+  { intros r Hr. cbn [Ctrl.cu_alloc]. apply (Hfinal r Hr). }
+  split. { cbn. exact Hqw. } cbn. exact Hqr.
 Qed.
 
 Lemma free1_entry_drive (s : t) (N : Net ctx.A) :
@@ -5440,10 +5605,13 @@ Proof.
   split; [cbn; exact Hliveblock|].
   split.
   { unfold Core.stored_sub. cbn [Ctrl.cu_stor]. exact Hsq. }
+  destruct Hdisj0 as [Hdisj0 [Hqw Hqr]].
+  split.
   destruct Hdisj0 as [[Npre [a1 [a2 [r [bases [alpha [HNpre [Hla1 [Hbd _]]]]]]]]] | [Npre [HNpre [_ Hnone]]]].
   - left. exists Npre, a1, a2, r, bases, alpha.
     split; [exact HNpre|]. split; [exact Hla1|]. exact Hbd.
   - right. exists Npre. split; [exact HNpre|]. exact Hnone.
+  - split. { cbn. exact Hqw. } cbn. exact Hqr.
 Qed.
 
   (** **inv_preservation (invariant preservation).** The representation
@@ -5557,7 +5725,7 @@ Qed.
     intros Hinv Hctl Hnone.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv. cbn in Hinv.
-    destruct Hinv as [Hwf [d [wr0 [st0 [k [Hproc [Hmem [Halive [Hblocks [Hliveblock [Hsub [Hsq [Haq Hwit]]]]]]]]]]]]].
+    destruct Hinv as [Hwf [d [wr0 [st0 [k [Hproc [Hrd [Hwr [Hmem [Halive [Hblocks [Hliveblock [Hsub [Hsq [Haq Hwit]]]]]]]]]]]]]]].
     destruct Hwit as [Hwit | [pa1 [pa2 [bases [kred [p [Hrediter [Hdone [Hnone' [Hd [HoutL [Hfp Hpend]]]]]]]]]]]].
     - destruct Hwit as [rr [a1 [a2 [r [bases [pa1 [pa2 [alpha [beta [Hres _]]]]]]]]]]. rewrite Hres in Hnone. discriminate Hnone.
     - unfold Core.pending_splice_wr in Hpend.
@@ -6032,7 +6200,7 @@ Qed.
                   rewrite (cu_ctl_drive (iter step k s)) in HinvD. cbn in HinvD.
                   destruct HinvD as [Hwf Hrest]. rewrite Hctl in Hrest. cbn in Hrest.
                    destruct Hrest as [d Hrest]. destruct Hrest as [wr0 Hrest]. destruct Hrest as [st0 Hrest]. destruct Hrest as [kred Hrest].
-                   destruct Hrest as [Hproc Hrest]. destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
+                   destruct Hrest as [Hproc Hrest]. destruct Hrest as [Hrd Hrest]. destruct Hrest as [Hwr Hrest]. destruct Hrest as [Hmem Hrest]. destruct Hrest as [Halive Hrest].
                    destruct Hrest as [Hblocks Hrest]. destruct Hrest as [Hliveblock Hrest]. destruct Hrest as [Hsub Hrest].
                    destruct Hrest as [Hsq Hrest]. destruct Hrest as [Haq Hwit].
                   destruct Hwit as [Hwit | Hwit].
