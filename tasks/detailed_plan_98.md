@@ -82,7 +82,14 @@ once here and recorded.
 - Output: ranked candidate list feeding S3–S12, each with estimated
   saving, statement-change? (yes/no), and risk.
 
-### S2: `CoreSig`/`MakeCore` single-source decision
+### S2: `CoreSig`/`MakeCore` single-source decision [done]
+
+**Result (2026-12-28, `53ec31e`):** implemented, not audit-only. The 48
+shared definition bodies (41 `Definition` + 6 `Fixpoint` + `Parameter
+init`) were code-identical in both copies; a new `CoreDefs` functor
+(`Core.v:91`) holds them once and both `CoreSig` and `MakeCore` `Include`
+it. `Core.v`: 2,825 → 2,333 lines; `dune build` green; pinned-law
+assumption lists byte-identical to the S1 snapshot.
 
 **Code:** `src/Arch/Core.v` only (both copies, byte-identically, if the
 decision keeps two copies).
