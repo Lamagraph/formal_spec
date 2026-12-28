@@ -302,7 +302,13 @@ Pinned diff = S6 delta only; `MemoryBridge` untouched.
 - Do not touch `MemoryBridge` semantics; `transport_wr` must keep the
   `match D_eq in _ = X return X with eq_refl => d end` form.
 
-### S12: Measured golf pass
+### S12: Measured golf pass [done]
+
+**Result (2026-12-28, `8654506`):** `joint_wiring_generic` in `MakeCore`
+replaces the five `joint_wiring_*` proofs (statements verbatim); dead
+`Util.firstn_nil` deleted (exact stdlib hit). `sig_state_iter`/
+`progress_sig` clones rejected (already 3–5 lines). Net −190 lines;
+pinned diff = S6 delta only.
 
 **Code:** Any remaining hotspot file flagged by S1.
 **Tests:** Timing before/after per proof; keep only improvements.
