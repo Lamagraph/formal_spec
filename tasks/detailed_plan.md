@@ -105,7 +105,7 @@ doc comment.
 - Proofs: exactly three lemmas, no induction; `Mem.v` and
   `MemContents.v` independent (single worker/file each).
 
-### S2: `LoaderSig` port-driven (proof-bearing) [ ]
+### S2: `LoaderSig` port-driven (proof-bearing) [done] (W1 9e28b7b, W2 ea97a70, W3 2efad3a, W4 14aade7)
 
 **Code:** `src/Arch/ActivePairsLoader.v`: `LoaderSig` takes
 `(Mem : Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)`;
@@ -251,3 +251,12 @@ zero `Admitted`/`Admit`/`Abort`.
   `InfraBridge.v`, `InfraGet.v`, `ReductionResultProcessor.v`).
 - `MemView`/`MemorySig`/`MemSig` are referenced in 27 `src/Arch/*.v`
   files — binder threading is the dominant cost of S2–S5.
+- S2 design catch (statement-audit analyst, confirmed in proofs):
+  old `init_out_ppair` was jointly unsatisfiable with `corr_prepare`'s
+  `PFail` arm; dropped. `Hppair` premises now carry prepare-success
+  (`Hprep_stored`/`Hprep_load`), discharged from `mem_represents_wr0`
+  + `is_active_pair`. `mem_represents_wr0` restated over `Dec.decode`
+  (single decode source; the pure `Mem.decode` is S3 leftover).
+  `LoaderSig.progress_sig` is a `Parameter`, not derived: held-response
+  `progress` does not determine the fed trajectory (no Some-invariance
+  law); implementations discharge it alongside `progress`.
