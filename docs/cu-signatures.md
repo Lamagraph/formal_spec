@@ -38,12 +38,12 @@ flowchart TB
 
     subgraph PARTS["Compute-unit parts"]
         LoaderParams["LoaderParams"]
-        MemoryReaderSig["MemoryReaderSig"]
+        MemoryReaderSig["MemoryReaderSig<br/>(pure view, #99)"]
         LoaderSig["LoaderSig"]
         ReducerParams["ReducerParams"]
         ReducerSig["ReducerSig"]
         ProcessorParams["ProcessorParams"]
-        MemoryWriterSig["MemoryWriterSig"]
+        MemoryWriterSig["MemoryWriterSig<br/>(pure view, #99)"]
         ProcessorSig["ReductionResultProcessorSig"]
         RhsMap["RhsMap"]
         RhsMapLaws["RhsMapLaws"]
@@ -51,13 +51,6 @@ flowchart TB
         RhsSizeAlignment["RhsSizeAlignment"]
         AgentSizeSig["AgentSizeSig"]
         AgentTag["AgentTag"]
-    end
-
-    subgraph SEAMS["Memory seams (Mem-backed adapters)"]
-        ReaderSeamData["ReaderSeamData"]
-        WriterSeamData["WriterSeamData"]
-        MakeReaderSeam["MakeReaderSeam (functor)"]
-        MakeWriterSeam["MakeWriterSeam (functor)"]
     end
 
     subgraph FOUND["Shared foundations"]
@@ -129,26 +122,6 @@ flowchart TB
     RhsSizeAlignment --> AgentSizeSig
     RhsSizeAlignment --> AgentTag
     RhsSizeAlignment --> RhsShapeSig
-
-    %% Memory seams
-    ReaderSeamData --> Ctx
-    ReaderSeamData --> MemCfg
-    WriterSeamData --> ClockCfg
-    WriterSeamData --> Ctx
-    WriterSeamData --> MemCfg
-    WriterSeamData --> MemSig
-    MakeReaderSeam --> ClockCfg
-    MakeReaderSeam --> Ctx
-    MakeReaderSeam --> MemCfg
-    MakeReaderSeam --> MemSig
-    MakeReaderSeam --> ReaderSeamData
-    MakeReaderSeam -. "produces" .-> MemoryReaderSig
-    MakeWriterSeam --> ClockCfg
-    MakeWriterSeam --> Ctx
-    MakeWriterSeam --> MemCfg
-    MakeWriterSeam --> MemSig
-    MakeWriterSeam --> WriterSeamData
-    MakeWriterSeam -. "produces" .-> MemoryWriterSig
 
     %% Reader/writer bridge
     MemoryBridge --> ClockCfg

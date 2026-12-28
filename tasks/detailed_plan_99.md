@@ -60,7 +60,16 @@ stating they are pure views only (no clocked port).
 - Do not touch `LoaderSig`, `ReductionResultProcessorSig`, `MemoryBridge`,
   or any composition functor in this subtask.
 
-### S2: Delete the seam functors and data bundles
+### S2: Delete the seam functors and data bundles [done]
+
+**Result (2026-12-28, `dede4d6`, Closes #99):** 248 lines deleted from
+`ComputeUnitProto.v` (seam-adapters section + now-unused `Rtl`/`Ltl`
+imports). Pinned-law audit: `unit_progress` = #98 snapshot minus the
+accepted S6 `done_sticky` delta; `one_step_soundness`/
+`inv_preservation` additionally drop `Rd.read`/`read_correct`/
+`read_mem_stable` — a strengthening from S1's `Parameter`→`Definition`/
+`Lemma` change (they no longer appear as functor-parameter axioms).
+`docs/cu-signatures.md` updated in the close-out pass.
 
 **Code:** `src/Arch/ComputeUnitProto.v` (delete `ReaderSeamData` line 736,
 `MakeReaderSeam` line 741, `WriterSeamData` line 843, `MakeWriterSeam`
