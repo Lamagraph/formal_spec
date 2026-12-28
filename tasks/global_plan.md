@@ -227,19 +227,16 @@ merging, and all gated on S6a.)
 
 ## Completion pair: #70 (AgentSizeSig free side) + #65 (guardrail proofs)
 
-Status (2026-12-25, after #92 and #76 merged to `dev`): #70 Phase 1
-(signature + concrete oracles) and Phase 2 PART 1 (wiring of the
-`agent_size`/`agent_tag` parameters) are done; #65's `cu_step`,
-`unit_progress` (with `Hrhs_total`/`Hppair` premises) and a vacuous
-`inv_preservation` (over the `s`-independent `rep_inv`) are done.
-Remaining: #70's oracle-sized `free_target`, and #65's strengthened
-`rep_inv` + `inv_preservation` + `one_step_soundness` + `ComputeUnitSig`
-packaging.
+**Status (2026-12-28): both complete and merged to `dev`** — #70
+(`0487849`, oracle-sized `free_target`) and #65 (`c875e9f`,
+phase-aware `rep_inv`, `inv_preservation`, `one_step_soundness`,
+`MakeComputeUnitImpl` packaging). Both issues closed manually
+(`Closes` fires only on the `dev → main` release merge).
 
-| Order | Issue | Remaining work |
+| Order | Issue | Work delivered |
 |-------|-------|----------------|
-| 1 | #70 | `free_target` from `agent_size.size (agent_tag.tag (pa_label _))` instead of `AgentSizeOne.size tt`; free-side acceptance sweep. Alloc-side sizing is **superseded by #76** (`RhsShapeSig`/`alloc_sizes`), not by `AgentSizeSig`. |
-| 2 | #65 | Strengthen `rep_inv` to relate `s` and `N`; re-prove `inv_preservation`; prove `one_step_soundness`; package a `ComputeUnitSig` implementation. |
+| 1 | #70 | `free_target` from `agent_size.size (agent_tag.tag (pa_label _))` instead of `AgentSizeOne.size tt`; free-side acceptance sweep. Alloc-side sizing was **superseded by #76** (`RhsShapeSig`/`alloc_sizes`), not by `AgentSizeSig`. |
+| 2 | #65 | Strengthened `rep_inv` to relate `s` and `N` (address-based, per-write allocation); re-proved `inv_preservation`; proved `one_step_soundness`; packaged a `ComputeUnitSig` implementation. |
 
 **Dependencies.** #70 first: it is small and self-contained (the PF protocol
 is already generic in `(base, size)` and all free bounds are size-uniform via
