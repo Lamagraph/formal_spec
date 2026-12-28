@@ -311,6 +311,54 @@ only; no claim for arbitrary reachable nets (canonicalisation is out of scope).
   to the sub-tree/binder, leaf ports read as `Ref` with the correct de
   Bruijn index after the remaining-context consumption lemmas).
 
+#### Proof Plan (synthesized from analysis-1..4, 2026-12-28)
+
+- Decode definitions: clone the agent-agnostic plumbing from
+  `Decode.v` (`link_partner_rec`/`link_partner`, `index_of`,
+  `decode_port_fuel_compute`, `decode_port_fuel_stable`) and
+  re-instantiate `classify`/`decode_port_fuel`/`decode_port`/`decode`
+  with `IA`/`ID`: `(a,0)` IA → `PC_Abs`, `(a,1)` IA → `PC_App`,
+  `(d,1)`/`(d,2)` ID → `PC_ID` following `link_partner N (d,0)`,
+  else `None`. `decode` fuel = `length (nt_links N)`, `Ref 0` fallback.
+  S3 exported only `idx_enc_out_valid` — no shape/link-membership
+  lemmas; derive them locally (`cbn` + `mk_link_ends`).
+- Main lemma (ambient form — a body-only `decode_port_fuel_some` is
+  *false* for the indexed encoding, verified by counterexample):
+  `idx_decode_aux` as in analysis-2: `idx_extends N (enc_net
+  (encode_aux t ctx k lvl))` (agent/link inclusion; partner-stability
+  via `well_formed N` + `wf_ports`), `length dctx = length ctx`,
+  `NoDup dctx`, every `p ∈ nth_entry ctx i` collapses to
+  `nth_port dctx i` within `c` steps via `dup_chain_len`, the four
+  `idx_encode_aux_ok` hypotheses, and
+  `length (nt_links (enc_net …)) + c <= f` →
+  `decode_port_fuel f N (enc_out …) dctx = Some t`.
+  `dup_chain_len N p q l`: `l = 0` and `p = q`, or `p = (d,1)|(d,2)`
+  with `agent_label N d = Some (ID _ _ _)` and
+  `link_partner N (d,0) = Some q'` and `dup_chain_len N q' q l'`,
+  `l = S l'`.
+- Tree transparency: `idx_build_tree_decode` by fuel induction on
+  `build_tree_aux` (children `LeafRes` via one `PC_ID` hop at
+  `(start,1)`/`(start,2)`; `NodeRes` children via IH; fuel
+  `Nat.pred (length occs)` hops); step-0 lemma
+  `idx_tree_main_linked` (every non-root `ID` agent `d` in a tree net
+  has `link_partner net (d,0) = Some (parent,1)` or `Some (parent,2)`,
+  `~ port_used net root`) — append-only patch to `IndexedEncode.v`
+  or proved locally from `build_tree_aux_wf`; prefer the patch for
+  S5/S6 reuse.
+- Interface group: `idx_encode_aux_free_char` (induction on `t`;
+  *not* derivable from `idx_net_ok` alone) →
+  `idx_encode_interface_singleton` → `idx_roundtrip`.
+- Dependency graph: G0 plumbing → G1 `idx_extends` → G3 tree →
+  G5 `idx_decode_aux` → interface → `idx_roundtrip`; G4
+  (`idx_encode_aux_free_char`) independent of G3.
+- Single worktree worker (new `IndexedDecode.v` + optional append-only
+  `IndexedEncode.v` patch). Mandatory probe: `Compute (decode
+  (encode M) = M)` for the `l_norm` term in Tests.
+- Rejected alternatives: body-only `decode_port_fuel_some` (false);
+  parameterising `Decode.v` over the agent type (clone the
+  agent-agnostic parts instead); special leaf handling (leaf ports
+  climb via `(d,1)/(d,2)` → `PC_ID` → `(d,0)` like any ID port).
+
 ### S5: Step simulation for the indexed system (single `rule_ia_ia`)
 
 **Code:** New file `src/LambdaCalculus/IndexedSimRed.v`: the one-step
