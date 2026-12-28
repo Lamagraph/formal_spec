@@ -521,18 +521,6 @@ Proof.
   reflexivity.
 Qed.
 
-(** [iter_add3]: splitting [a + b + c + d] iterations of [f] into [a],
-    then [b], then [c], then [d] iterations. The three-term form of the
-    [iter_add] chain used when a bound decomposes into four phase
-    bounds. *)
-Lemma iter_add3 (A : Type) (f : A -> A) (a b c d : nat) (x : A) :
-  iter f ((a + b + c) + d) x = iter f d (iter f c (iter f b (iter f a x))).
-Proof.
-  intros. rewrite (iter_add A f (a + b + c) d x).
-  rewrite (iter_add2 A f a b c x).
-  reflexivity.
-Qed.
-
 (**
   [stay_scheme]: the ONE phase-parameterized stay lemma for the
   controller phases (issue #98 S3). While a phase's window predicate
