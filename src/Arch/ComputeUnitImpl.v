@@ -15,23 +15,24 @@
  * | [one_step_soundness] | [Impl.one_step_soundness], via [status s = CuIdle] iff [cu_ctl s = CtlIdle] |
  *
  * **Premise bridges.** [MakeComputeUnit.unit_progress] carries two
- * extra premises the signature does not have: [Hrhs_total] and
- * [Hppair]. Instead of calling it, [unit_progress] here dispatches
- * directly on the controller phase to the per-phase lemmas, so each
- * premise is supplied only where it is actually used:
+ * extra premises the signature does not have: [Hrhs_total] and the
+ * prepare-success premises [Hprep_stored] / [Hprep_load]. Instead of
+ * calling it, [unit_progress] here dispatches directly on the
+ * controller phase to the per-phase lemmas, so each premise is
+ * supplied only where it is actually used:
  * * [Hrhs_total] is [Rhs.rhs_map_total] (a [RhsShapeSig] law).
- * * [CtlPrepare] needs [Hppair]; it is derived from the [rep_inv]
- *   [CtlPrepare] arm, which pins [cu_load s] to a [Loader.init]
- *   iterate, plus the [LoaderSig] first-output law
- *   [Loader.init_out_ppair] (via [iter_add]).
+ * * [CtlIdle] / [CtlGet] need [Hprep_stored] (prepare success for
+ *   every pair stored at [s]); it is discharged from the [rep_inv]
+ *   [stored_sub] / [stored_sub_stor] + [mem_represents_wr0] conjuncts
+ *   via [active_pair_canon] / [prepare_some_of_active] (for [CtlGet]
+ *   along the [get_traj] live storage via [get_traj_stored_sub]).
+ * * [CtlPrepare] needs [Hprep_load] (prepare success for the seeded
+ *   pair); it is derived from the [rep_inv] [CtlPrepare] arm's
+ *   [is_active_pair] conjunct via [prepare_some_of_active], with the
+ *   [well_configured] seed pair identified with the [rep_inv] pair
+ *   through [fetched_pair] stability.
  * * [CtlAlloc] needs only a single [Loader.out = Some (PPair _ _)] at
  *   [cu_load s], extracted from the [well_configured] [CtlAlloc] arm.
- * * [CtlIdle] / [CtlGet] need no first-output premise at all: the
- *   loader is reseeded at the [CtlGet -> CtlPrepare] transition, so
- *   their per-phase lemmas were restated without [Hppair] (65-S5).
- *   The old, over-strong [Hppair] on the pre-seed loader state is not
- *   derivable from the part contracts (a non-[init] loader state with
- *   [out = None] may step to [PFail]) — and is not needed.
  * * [CtlReduce] / [CtlApply] / [CtlFree1] / [CtlFree2] / [CtlSave]
  *   need no extra premise.
  *
@@ -52,6 +53,7 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.
 Require Import ClockDomain.
 Require Import Util.
@@ -60,6 +62,7 @@ Require Import ActivePairsStorage.
 Require Import ActivePairsLoader.
 Require Import Reducer.
 Require Import LamaGraph.Arch.ComputeUnitContext.
+Require Import LamaGraph.Arch.Agent.
 Require Import LamaGraph.Arch.RhsShape.
 Require Import ReductionResultProcessor.
 Require Import Mem.
@@ -69,6 +72,7 @@ Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import LamaGraph.INet.Step.
 Require Import ComputeUnitProto.
+Require Import ChannelSig.
 Require Import MemContents.
 Require Import MakeComputeUnit.
 
@@ -113,29 +117,74 @@ Module MakeComputeUnitImpl
   Proof.
     intros Hinv Hwc Hred.
     destruct (Impl.Inf.Ctrl.cu_ctl s) eqn:Hctl.
-    - (* CtlIdle *)
-      exact (Impl.unit_progress_CtlIdle s Hwc Hctl Hred Rhs.rhs_map_total).
-    - (* CtlGet: n + 1 <= gcb implies n <= gcb. *)
-      pose proof (Impl.unit_progress_CtlGet s Hwc Hred Hctl Rhs.rhs_map_total) as Hres.
+    - (* CtlIdle: [Hprep_stored] from [rep_inv]'s [stored_sub] and
+         [mem_represents_wr0], via [active_pair_canon] /
+         [prepare_some_of_active]. *)
+      assert (Hprep_stored : forall p, In p (Stor.stored (Impl.Inf.Ctrl.cu_stor s)) ->
+         exists pa1 pa2, Loader.prepare
+           (fun a => Mem.mem (Processor.wr_state (Impl.Inf.Ctrl.cu_proc s)) a) p
+           = Some (pa1, pa2)).
+      { intros p Hin.
+        pose proof Hinv as Hinv'.
+        unfold rep_inv, Impl.rep_inv, Impl.Inf.Core.rep_inv,
+               Impl.Inf.Core.rep_inv_phase in Hinv'.
+        rewrite Hctl in Hinv'. cbn in Hinv'.
+        destruct Hinv' as [_ [Hsub [_ [_ [Hmem _]]]]].
+        pose proof (Impl.Inf.IB.active_pair_canon N p (Hsub p Hin)) as Hact.
+        exact (Impl.Inf.IB.prepare_some_of_active s N p Hmem Hact). }
+      exact (Impl.unit_progress_CtlIdle s Hwc Hctl Hred Rhs.rhs_map_total Hprep_stored).
+    - (* CtlGet: [Hprep_stored] via [get_traj_stored_sub] along the
+         [get_traj] live storage, then as in [CtlIdle]. *)
+      assert (Hprep_stored : forall p, In p (Stor.stored (Impl.Inf.Ctrl.cu_stor s)) ->
+         exists pa1 pa2, Loader.prepare
+           (fun a => Mem.mem (Processor.wr_state (Impl.Inf.Ctrl.cu_proc s)) a) p
+           = Some (pa1, pa2)).
+      { intros p Hin.
+        pose proof Hinv as Hinv'.
+        unfold rep_inv, Impl.rep_inv, Impl.Inf.Core.rep_inv,
+               Impl.Inf.Core.rep_inv_phase in Hinv'.
+        rewrite Hctl in Hinv'. cbn in Hinv'.
+        destruct Hinv' as [_ [gst0 [stor0 [rd0 [n [Hproto [Hstor [Hgst0 [Hsub [_ [_ [Hmem _]]]]]]]]]]]].
+        destruct (Impl.Inf.Core.get_traj (ChannelSig.CheckReady, NotLoaded, stor0, rd0) stor0 n)
+          as [gst live] eqn:E.
+        assert (Hsub_live : Impl.Inf.Core.stored_sub_stor live N).
+        { apply (Impl.Inf.IB.get_traj_stored_sub stor0 rd0 n N Hsub gst live E). }
+        rewrite Hgst0 in Hstor. rewrite E in Hstor. cbn in Hstor.
+        rewrite Hstor in Hin.
+        pose proof (Impl.Inf.IB.active_pair_canon N p (Hsub_live p Hin)) as Hact.
+        exact (Impl.Inf.IB.prepare_some_of_active s N p Hmem Hact). }
+      pose proof (Impl.unit_progress_CtlGet s Hwc Hred Hctl Rhs.rhs_map_total Hprep_stored) as Hres.
       destruct Hres as [n [Hn Hcomp]].
       exists n. split; [unfold global_cycle_bound, Impl.global_cycle_bound; lia | exact Hcomp].
-    - (* CtlPrepare: Hppair from the rep_inv init-iterate pin. *)
-      assert (Hppair : forall j, Loader.out (iter Loader.step j (Impl.Inf.Ctrl.cu_load s)) <> None ->
-                         exists pa1 pa2, Loader.out (iter Loader.step j (Impl.Inf.Ctrl.cu_load s))
-                                           = Some (PPair ctx.A ctx.P pa1 pa2)).
+    - (* CtlPrepare: [Hprep_load] from [rep_inv]'s active pair; the
+         [well_configured] seed pair is identified with the [rep_inv]
+         pair via [fetched_pair] stability. *)
+      assert (Hprep_load : exists (p : nat * nat) (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+         Impl.Inf.Ctrl.cu_load s = Loader.init p /\
+         Loader.prepare (fun a => Mem.mem (Processor.wr_state (Impl.Inf.Ctrl.cu_proc s)) a) p
+           = Some (pa1, pa2)).
       { pose proof Hinv as Hinv'.
         unfold rep_inv, Impl.rep_inv, Impl.Inf.Core.rep_inv,
                Impl.Inf.Core.rep_inv_phase in Hinv'.
         rewrite Hctl in Hinv'. cbn in Hinv'.
-        destruct Hinv' as [_ [p [rd0 [k [Hload _]]]]].
-        intros j Hj.
-        rewrite Hload in Hj |- *.
-        rewrite <- (iter_add _ Loader.step k j (Loader.init p rd0)) in Hj |- *.
-        destruct (Loader.out (iter Loader.step (k + j) (Loader.init p rd0))) as [r |] eqn:E.
-        - destruct (Loader.init_out_ppair p rd0 (k + j) r E) as [pa1 [pa2 Hpair]].
-          exists pa1, pa2. rewrite Hpair. reflexivity.
-        - exfalso. apply Hj. reflexivity. }
-      exact (Impl.unit_progress_CtlPrepare s Hwc Hctl Rhs.rhs_map_total Hppair).
+        destruct Hinv' as [_ [p [k [Hload [Hmem [_ [Hact _]]]]]]].
+        pose proof Hwc as Hwc'.
+        unfold well_configured, Impl.well_configured,
+               Impl.Inf.Core.well_configured in Hwc'.
+        rewrite Hctl in Hwc'. cbn in Hwc'.
+        repeat (destruct Hwc' as [_ Hwc']).
+        destruct Hwc' as [p0 Hload_init0].
+        assert (Hp_eq : p0 = p).
+        { assert (Hf1 : Loader.fetched_pair (Impl.Inf.Ctrl.cu_load s) = p0).
+          { rewrite Hload_init0. apply Loader.fetched_pair_init. }
+          assert (Hf2 : Loader.fetched_pair (Impl.Inf.Ctrl.cu_load s) = p).
+          { rewrite Hload. apply Impl.Inf.IB.fetched_pair_iter. }
+          rewrite Hf1 in Hf2. exact Hf2. }
+        subst p0.
+        destruct (Impl.Inf.IB.prepare_some_of_active s N p Hmem Hact)
+          as [pa1 [pa2 Hprep_p]].
+        exists p, pa1, pa2. split; [exact Hload_init0 | exact Hprep_p]. }
+      exact (Impl.unit_progress_CtlPrepare s Hwc Hctl Rhs.rhs_map_total Hprep_load).
     - (* CtlAlloc: single PPair output from well_configured. *)
       assert (Hppair0 : exists pa1 pa2, Loader.out (Impl.Inf.Ctrl.cu_load s)
                                          = Some (PPair ctx.A ctx.P pa1 pa2)).

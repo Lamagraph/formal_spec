@@ -1,4 +1,5 @@
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Logic.Classical_Prop.
@@ -110,6 +111,74 @@ Module MakeGet
       + rewrite Hrhs1. exact Hrhs'.
   Qed.
 
+  (** [get_drive_stor_step]: a [CtlGet] drive either leaves the storage
+      unchanged (non-[PLGet] protocol state) or advances it by one
+      [Stor.step _ ri None] with [ri] in {[None], [Some tt]} (the get
+      requester's [req]). The [ri] is taken as [snd (PG.pstep ...)] so no
+      case analysis on the responder's [out] is needed. *)
+  Lemma get_drive_stor_step (st : Inf.t) :
+    Inf.Ctrl.cu_ctl st = CtlGet ->
+    (exists ri, Inf.Ctrl.cu_stor (Inf.Ctrl.cu_drive st) =
+                  Stor.step (Inf.Ctrl.cu_stor st) ri None /\
+                (ri = None \/ ri = Some tt)) \/
+    Inf.Ctrl.cu_stor (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_stor st.
+  Proof.
+    intros Hc.
+    unfold Inf.Ctrl.cu_drive. rewrite Hc.
+    destruct (Inf.Ctrl.cu_proto st) as [| gst | | |] eqn:Hp.
+    - right. reflexivity.
+    - left.
+      exists (snd (Inf.Ctrl.PG.pstep gst (Inf.Ctrl.cu_stor st))).
+      destruct (Inf.Ctrl.PG.pstep gst (Inf.Ctrl.cu_stor st)) as [gst' resp_in] eqn:E.
+      split.
+      + cbn. reflexivity.
+      + destruct resp_in as [u |].
+        * right. destruct u. reflexivity.
+        * left. reflexivity.
+    - right. reflexivity.
+    - right. reflexivity.
+    - right. reflexivity.
+  Qed.
+
+  (** [get_stored_sub_iter]: along a [CtlGet] stay, the live storage only
+      loses pairs: any pair stored at [iter step n s] was already stored
+      at [s]. Each drive step applies [Stor.step _ resp_in None] with
+      [resp_in] in {[Some tt], [None]} (the get requester's [req]), so the
+      [step_get_stored_sub] / [step_none_stored_sub] laws apply. *)
+  Lemma get_stored_sub_iter (s : Inf.t) (n : nat) :
+    Inf.Ctrl.cu_ctl s = CtlGet ->
+    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet) ->
+    forall q, In q (Stor.stored (Inf.Ctrl.cu_stor (iter Inf.step n s))) ->
+              In q (Stor.stored (Inf.Ctrl.cu_stor s)).
+  Proof.
+    intros Hctl Hstay.
+    induction n as [| n IH]; intros q Hq.
+    - cbn in Hq. exact Hq.
+    - assert (Hstay' : forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet).
+      { intros k Hk. apply Hstay. lia. }
+      assert (Hctl_n : Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlGet).
+      { apply Hstay. lia. }
+      assert (Hiter : iter Inf.step (S n) s = Inf.step (iter Inf.step n s)).
+      { exact (iter_step _ Inf.step n s). }
+      rewrite Hiter in Hq.
+      assert (Hdrive_ctl : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step n s)) = CtlGet).
+      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step n s)). exact Hctl_n. }
+      pose proof (Inf.step_get_eval (iter Inf.step n s) Hdrive_ctl) as Hsae.
+      destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive (iter Inf.step n s))) eqn:Hd.
+      + rewrite Hsae in Hq. cbn in Hq.
+        apply (IH Hstay').
+        destruct (get_drive_stor_step (iter Inf.step n s) Hctl_n) as [[ri [Hstor_eq [Hri | Hri]]] | Heq].
+        * rewrite Hstor_eq, Hri in Hq. exact (Stor.step_none_stored_sub _ q Hq).
+        * rewrite Hstor_eq, Hri in Hq. exact (Stor.step_get_stored_sub _ q Hq).
+        * rewrite Heq in Hq. exact Hq.
+      + rewrite Hsae in Hq. cbn in Hq.
+        apply (IH Hstay').
+        destruct (get_drive_stor_step (iter Inf.step n s) Hctl_n) as [[ri [Hstor_eq [Hri | Hri]]] | Heq].
+        * rewrite Hstor_eq, Hri in Hq. exact (Stor.step_none_stored_sub _ q Hq).
+        * rewrite Hstor_eq, Hri in Hq. exact (Stor.step_get_stored_sub _ q Hq).
+        * rewrite Heq in Hq. exact Hq.
+  Qed.
+
   Lemma get_exit_seed_load (s : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlGet ->
     (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet) ->
@@ -143,16 +212,138 @@ Module MakeGet
       reflexivity.
   Qed.
 
+  (** [drive_loaded_cases]: one [cu_drive] step from a [PLGet] state whose
+      result is [Loaded p] either carried an already-[Loaded p] aux state
+      through, or loaded [(a1, a2)] at the current storage via a [GPair]
+      response. *)
+  Lemma drive_loaded_cases (st : Inf.t) (gst0 gst : Inf.Ctrl.PG.state)
+      (p : nat * nat) :
+    Inf.Ctrl.cu_ctl st = CtlGet ->
+    Inf.Ctrl.cu_proto st = Inf.Ctrl.PLGet gst0 ->
+    Inf.Ctrl.cu_proto (Inf.Ctrl.cu_drive st) = Inf.Ctrl.PLGet gst ->
+    snd (fst (fst gst)) = Loaded p ->
+    snd (fst (fst gst0)) = Loaded p \/ In p (Stor.stored (Inf.Ctrl.cu_stor st)).
+  Proof.
+    intros Hc Hp0 Hproto_d Hloaded.
+    unfold Inf.Ctrl.cu_drive in Hproto_d. rewrite Hc, Hp0 in Hproto_d.
+    destruct gst0 as [[[ph rq] stor0] rd0].
+    cbn [Inf.Ctrl.PG.pstep] in Hproto_d.
+    destruct ph as [| | |]; destruct rq as [| lp].
+    all: cbn in Hproto_d.
+    all: destruct (Inf.Ctrl.PG.Rp.out (Inf.Ctrl.cu_stor st) (Some tt)) eqn:HoutS.
+    all: destruct (Inf.Ctrl.PG.Rp.out (Inf.Ctrl.cu_stor st) None) eqn:HoutN.
+    all: try rewrite HoutS in Hproto_d. all: try rewrite HoutN in Hproto_d.
+    all: cbn in Hproto_d.
+    all: injection Hproto_d as Hgst. all: subst gst.
+    all: cbn in Hloaded.
+    all: try unfold Inf.Ctrl.PG.Rq.step in Hloaded.
+    all: cbn in Hloaded.
+    all: try discriminate Hloaded.
+    all: try (left; cbn; injection Hloaded as <-; reflexivity).
+    all: destruct g as [a1 a2 |]; [| discriminate Hloaded].
+    all: right.
+    all: injection Hloaded as Hp_eq; subst p.
+    all: change (Inf.Ctrl.PG.Rp.out (Inf.Ctrl.cu_stor st) (Some tt))
+          with (Stor.get_out (Inf.Ctrl.cu_stor st) (Some tt) None) in HoutS.
+    all: exact (Inf.IB.get_out_gpair_stored _ a1 a2 HoutS).
+  Qed.
+
+  (** [get_proto_loaded_in_stored]: a pair loaded in the get protocol at
+      [iter step n s] was already stored at the [CtlGet] entry [s]. *)
+  Lemma get_proto_loaded_in_stored (s : Inf.t) (n : nat) :
+    Inf.Ctrl.cu_ctl s = CtlGet ->
+    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet) ->
+    Inf.Ctrl.cu_proto s = Inf.Ctrl.PLGet (Inf.Ctrl.init_get_proto s) ->
+    forall (gst : Inf.Ctrl.PG.state) (p : nat * nat),
+      Inf.Ctrl.cu_proto (iter Inf.step n s) = Inf.Ctrl.PLGet gst ->
+      snd (fst (fst gst)) = Loaded p ->
+      In p (Stor.stored (Inf.Ctrl.cu_stor s)).
+  Proof.
+    intros Hctl Hstay Hproto.
+    induction n as [| n IH]; intros gst p Hproto_n Hloaded.
+    - cbn in Hproto_n. rewrite Hproto in Hproto_n. unfold Inf.Ctrl.init_get_proto in Hproto_n.
+      injection Hproto_n as Hgst. subst gst. cbn in Hloaded. discriminate Hloaded.
+    - assert (Hstay' : forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet).
+      { intros k Hk. apply Hstay. lia. }
+      assert (Hctl_n : Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlGet).
+      { apply Hstay. lia. }
+      assert (Hiter : iter Inf.step (S n) s = Inf.step (iter Inf.step n s)).
+      { exact (iter_step _ Inf.step n s). }
+      rewrite Hiter in Hproto_n.
+      assert (Hdrive_ctl : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step n s)) = CtlGet).
+      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step n s)). exact Hctl_n. }
+      pose proof (Inf.step_get_eval (iter Inf.step n s) Hdrive_ctl) as Hsae.
+      destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive (iter Inf.step n s))) eqn:Hd.
+      + rewrite Hsae in Hproto_n. cbn in Hproto_n. discriminate Hproto_n.
+      + rewrite Hsae in Hproto_n.
+        destruct (Inf.Ctrl.cu_proto (iter Inf.step n s)) as [| gst0 | | |] eqn:Hp0.
+        * assert (Hdrive_eq : Inf.Ctrl.cu_drive (iter Inf.step n s) = iter Inf.step n s).
+          { unfold Inf.Ctrl.cu_drive. rewrite Hctl_n, Hp0. reflexivity. }
+          rewrite Hdrive_eq in Hproto_n. rewrite Hp0 in Hproto_n. discriminate Hproto_n.
+        * destruct (drive_loaded_cases (iter Inf.step n s) gst0 gst p Hctl_n Hp0 Hproto_n Hloaded)
+            as [Hcarried | Hin].
+          -- exact (IH Hstay' gst0 p eq_refl Hcarried).
+          -- exact (get_stored_sub_iter s n Hctl Hstay' p Hin).
+        * assert (Hdrive_eq : Inf.Ctrl.cu_drive (iter Inf.step n s) = iter Inf.step n s).
+          { unfold Inf.Ctrl.cu_drive. rewrite Hctl_n, Hp0. reflexivity. }
+          rewrite Hdrive_eq in Hproto_n. rewrite Hp0 in Hproto_n. discriminate Hproto_n.
+        * assert (Hdrive_eq : Inf.Ctrl.cu_drive (iter Inf.step n s) = iter Inf.step n s).
+          { unfold Inf.Ctrl.cu_drive. rewrite Hctl_n, Hp0. reflexivity. }
+          rewrite Hdrive_eq in Hproto_n. rewrite Hp0 in Hproto_n. discriminate Hproto_n.
+        * assert (Hdrive_eq : Inf.Ctrl.cu_drive (iter Inf.step n s) = iter Inf.step n s).
+          { unfold Inf.Ctrl.cu_drive. rewrite Hctl_n, Hp0. reflexivity. }
+          rewrite Hdrive_eq in Hproto_n. rewrite Hp0 in Hproto_n. discriminate Hproto_n.
+  Qed.
+
+  (** [get_drive_loaded_in_stored]: a pair loaded in the drive of
+      [iter step n s] was already stored at the [CtlGet] entry [s]. *)
+  Lemma get_drive_loaded_in_stored (s : Inf.t) (n : nat) :
+    Inf.Ctrl.cu_ctl s = CtlGet ->
+    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet) ->
+    Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlGet ->
+    Inf.Ctrl.cu_proto s = Inf.Ctrl.PLGet (Inf.Ctrl.init_get_proto s) ->
+    forall (gst : Inf.Ctrl.PG.state) (p : nat * nat),
+      Inf.Ctrl.cu_proto (Inf.Ctrl.cu_drive (iter Inf.step n s)) =
+        Inf.Ctrl.PLGet gst ->
+      snd (fst (fst gst)) = Loaded p ->
+      In p (Stor.stored (Inf.Ctrl.cu_stor s)).
+  Proof.
+    intros Hctl Hstay Hctl_n Hproto gst p Hproto_d Hloaded.
+    destruct (Inf.Ctrl.cu_proto (iter Inf.step n s)) as [| gst0 | | |] eqn:Hp0.
+    - assert (Hdrive_eq : Inf.Ctrl.cu_drive (iter Inf.step n s) = iter Inf.step n s).
+      { unfold Inf.Ctrl.cu_drive. rewrite Hctl_n, Hp0. reflexivity. }
+      rewrite Hdrive_eq in Hproto_d.
+      exact (get_proto_loaded_in_stored s n Hctl Hstay Hproto gst p Hproto_d Hloaded).
+    - destruct (drive_loaded_cases (iter Inf.step n s) gst0 gst p Hctl_n Hp0 Hproto_d Hloaded)
+        as [Hcarried | Hin].
+      + exact (get_proto_loaded_in_stored s n Hctl Hstay Hproto gst0 p Hp0 Hcarried).
+      + exact (get_stored_sub_iter s n Hctl Hstay p Hin).
+    - assert (Hdrive_eq : Inf.Ctrl.cu_drive (iter Inf.step n s) = iter Inf.step n s).
+      { unfold Inf.Ctrl.cu_drive. rewrite Hctl_n, Hp0. reflexivity. }
+      rewrite Hdrive_eq in Hproto_d.
+      exact (get_proto_loaded_in_stored s n Hctl Hstay Hproto gst p Hproto_d Hloaded).
+    - assert (Hdrive_eq : Inf.Ctrl.cu_drive (iter Inf.step n s) = iter Inf.step n s).
+      { unfold Inf.Ctrl.cu_drive. rewrite Hctl_n, Hp0. reflexivity. }
+      rewrite Hdrive_eq in Hproto_d.
+      exact (get_proto_loaded_in_stored s n Hctl Hstay Hproto gst p Hproto_d Hloaded).
+    - assert (Hdrive_eq : Inf.Ctrl.cu_drive (iter Inf.step n s) = iter Inf.step n s).
+      { unfold Inf.Ctrl.cu_drive. rewrite Hctl_n, Hp0. reflexivity. }
+      rewrite Hdrive_eq in Hproto_d.
+      exact (get_proto_loaded_in_stored s n Hctl Hstay Hproto gst p Hproto_d Hloaded).
+  Qed.
+
+
   Lemma get_exit_loader_init (s : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlGet ->
     (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet) ->
     Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlPrepare ->
+    Inf.Ctrl.cu_proto s = Inf.Ctrl.PLGet (Inf.Ctrl.init_get_proto s) ->
     exists (phase : ChannelPhase) (stor : Stor.t) (p : nat * nat),
       Inf.Ctrl.cu_load (iter Inf.step n s) =
-        Loader.init p
-          (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s))).
+        Loader.init p /\
+      In p (Stor.stored (Inf.Ctrl.cu_stor s)).
   Proof.
-    intros Hctl Hstay Hfinal.
+    intros Hctl Hstay Hfinal Hproto_entry.
     destruct n as [| n'].
     - cbn in Hfinal. rewrite Hctl in Hfinal. discriminate Hfinal.
     - assert (Hctl_pred : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlGet).
@@ -170,15 +361,18 @@ Module MakeGet
         rewrite Hctl_drive in Hfinal. discriminate Hfinal. }
       destruct (Inf.Ctrl.ctl_get_done_loaded (Inf.Ctrl.cu_drive (iter Inf.step n' s)) Hdone_true)
         as [phase [stor [rd [p Hproto]]]].
+      assert (Hstay' : forall k, k < n' -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet).
+      { intros k Hk. apply Hstay. lia. }
+      assert (Hin : In p (Stor.stored (Inf.Ctrl.cu_stor s))).
+      { apply (get_drive_loaded_in_stored s n' Hctl Hstay' Hctl_pred Hproto_entry
+                 (phase, Loaded p, stor, rd) p Hproto). cbn. reflexivity. }
       replace (S n' - 1) with n' by lia.
       rewrite Hiter.
       pose proof (Inf.step_get_eval (iter Inf.step n' s) Hctl_drive) as Hsge.
       rewrite Hsge, Hdone_true.
       cbn.
       rewrite (Inf.Ctrl.seed_load_loaded (Inf.Ctrl.cu_drive (iter Inf.step n' s)) phase stor p rd Hproto).
-      exists phase, stor, p.
-      rewrite (Inf.Ctrl.cu_drive_cu_proc_get (iter Inf.step n' s) Hctl_pred).
-      reflexivity.
+      exists phase, stor, p. split; [reflexivity | exact Hin].
   Qed.
 
   Lemma unit_progress_CtlGet (s : Inf.t) :
@@ -186,10 +380,14 @@ Module MakeGet
     Inf.Core.has_reducible_pair s ->
     Inf.Ctrl.cu_ctl s = CtlGet ->
     (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
+    (forall p, In p (Stor.stored (Inf.Ctrl.cu_stor s)) ->
+       exists pa1 pa2, Loader.prepare
+         (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc s)) a) p
+         = Some (pa1, pa2)) ->
     exists n, n + 1 <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hctl Hrhs_total.
+    intros Hwc Hred Hctl Hrhs_total Hprep_stored.
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
@@ -247,40 +445,33 @@ Module MakeGet
         rewrite Hctl_drive_pred in Hctl_s1.
         discriminate Hctl_s1.
     }
-    destruct (get_exit_loader_init s n Hctl Hstay Hctl1) as [phase [stor [p Hload_init0]]].
-    assert (Hload_init : Inf.Ctrl.cu_load s1 =
-      Loader.init p
-        (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s)))).
+    destruct (get_exit_loader_init s n Hctl Hstay Hctl1 Hproto)
+      as [phase [stor [p [Hload_init0 Hin_stored]]]].
+    assert (Hload_init : Inf.Ctrl.cu_load s1 = Loader.init p).
     { exact Hload_init0. }
     assert (Hloadout_s1 : Loader.out (Inf.Ctrl.cu_load s1) = None).
     { rewrite Hload_init. apply Loader.init_out_none. }
     assert (Hwc_s1 : Inf.Core.well_configured s1).
     { wc_reestablish s1 Hctl_s1.
       all: try (wc_close s1 Hloadout_s1 Hproto_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1).
-      exists p,
-        (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s))). exact Hload_init. }
-    assert (Hppair_s1 : forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1)) <> None ->
-               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s1))
-                                 = Some (PPair ctx.A ctx.P pa1 pa2)).
-    { intros j Hj.
-      rewrite Hload_init in Hj |- *.
-      destruct (Loader.out (iter Loader.step j
-        (Loader.init p
-           (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s)))))) as [r |] eqn:E.
-      - destruct (Loader.init_out_ppair p
-           (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s))) j r E) as [pa1 [pa2 Hpair]].
-        exists pa1, pa2.
-        rewrite Hpair.
-        reflexivity.
-      - exfalso.
-        apply Hj.
-        reflexivity. }
-    pose proof (P.unit_progress_CtlPrepare_tight s1 Hwc_s1 Hctl_s1 Hrhs_total Hppair_s1) as Hpipe.
+      exists p. exact Hload_init. }
+    (* Prepare-success existential for the fetched pair at [s1]: the
+       fetched pair was stored at [s], and [cu_proc] is preserved through
+       [CtlGet], so [Hprep_stored] applies at [s1]'s writer state. *)
+    assert (Hprep_exist_s1 : exists pa1 pa2,
+      Loader.prepare
+        (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc s1)) a) p
+        = Some (pa1, pa2)).
+    { destruct (Hprep_stored p Hin_stored) as [pa1 [pa2 Hprep_p]].
+      exists pa1, pa2. rewrite Hproc_s1. exact Hprep_p. }
+    destruct Hprep_exist_s1 as [pa1 [pa2 Hprep_s1]].
+    pose proof (P.unit_progress_CtlPrepare_tight s1 Hwc_s1 Hctl_s1 Hrhs_total
+                  (ex_intro _ p (ex_intro _ pa1 (ex_intro _ pa2
+                     (conj Hload_init Hprep_s1))))) as Hpipe.
     destruct Hpipe as [n2 Hrest_pipe].
     destruct Hrest_pipe as [Hn2 Hcomp].
     rewrite Halloc_s1, Hrhs_s1, Hload_init in Hn2.
-    pose proof (Loader.cycle_bound_init p
-      (Processor.wr_state (Inf.Ctrl.cu_proc (iter Inf.step (n - 1) s)))) as Hcb_init.
+    pose proof (Loader.cycle_bound_init p None) as Hcb_init.
     assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
     {
       rewrite (iter_add _ Inf.step n n2 s).

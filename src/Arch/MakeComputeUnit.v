@@ -40,6 +40,7 @@
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Logic.Classical_Prop.
@@ -590,18 +591,23 @@ Open Scope bool_scope.
     Inf.Core.well_configured s ->
     Inf.Core.has_reducible_pair s ->
     (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
-    (forall j, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s)) <> None ->
-               exists pa1 pa2, Loader.out (iter Loader.step j (Inf.Ctrl.cu_load s))
-                                 = Some (PPair ctx.A ctx.P pa1 pa2)) ->
+    (forall p, In p (Stor.stored (Inf.Ctrl.cu_stor s)) ->
+       exists pa1 pa2, Loader.prepare
+         (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc s)) a) p
+         = Some (pa1, pa2)) ->
+    (exists (p : nat * nat) (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+       Inf.Ctrl.cu_load s = Loader.init p /\
+       Loader.prepare (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc s)) a) p
+         = Some (pa1, pa2)) ->
     exists n, n <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hred Hrhs_total Hppair.
+    intros Hwc Hred Hrhs_total Hprep_stored Hprep_load.
     destruct (Inf.Ctrl.cu_ctl s) eqn:Hctl.
     - (* CtlIdle *)
-      exact (unit_progress_CtlIdle s Hwc Hctl Hred Hrhs_total).
+      exact (unit_progress_CtlIdle s Hwc Hctl Hred Hrhs_total Hprep_stored).
     - (* CtlGet: n + 1 <= gcb implies n <= gcb. *)
-      pose proof (unit_progress_CtlGet s Hwc Hred Hctl Hrhs_total) as Hres.
+      pose proof (unit_progress_CtlGet s Hwc Hred Hctl Hrhs_total Hprep_stored) as Hres.
       destruct Hres as [n Hrest].
       destruct Hrest as [Hn Hcomp].
       exists n.
@@ -609,7 +615,7 @@ Open Scope bool_scope.
       + lia.
       + exact Hcomp.
     - (* CtlPrepare *)
-      exact (unit_progress_CtlPrepare s Hwc Hctl Hrhs_total Hppair).
+      exact (unit_progress_CtlPrepare s Hwc Hctl Hrhs_total Hprep_load).
     - (* CtlAlloc *)
       assert (Hppair0 : exists pa1 pa2, Loader.out (Inf.Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2)).
       { pose proof Hwc as Hwc'. unfold Inf.Core.well_configured in Hwc'.

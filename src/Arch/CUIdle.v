@@ -1,4 +1,5 @@
 Require Import Stdlib.Arith.PeanoNat.
+Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.
 Require Import Stdlib.Logic.Classical_Prop.
@@ -273,13 +274,16 @@ Module MakeIdle
     - exfalso. apply Hne. reflexivity.
     - (* CtlPrepare: the loader is stepped (PLNone) or carried (others). *)
       destruct (Inf.Ctrl.cu_proto st) eqn:Hproto.
-      + (* PLNone: cu_load (cu_drive st) = Loader.step (cu_load st). *)
-        assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Loader.step (Inf.Ctrl.cu_load st)).
+      + (* PLNone: cu_load (cu_drive st) = feed_step (snapshot) (cu_load st). *)
+        assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) =
+          Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc st)) a)
+                           (Inf.Ctrl.cu_load st)).
         { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
           rewrite Hproto. cbn.
           repeat (rewrite let_pair_eq). cbn. reflexivity. }
         rewrite Heq.
-        exact (Loader.out_sticky (Inf.Ctrl.cu_load st) Hout).
+        unfold Loader.feed_step.
+        exact (Loader.out_sticky _ _ Hout).
       + (* PLGet: cu_load carried. *)
         assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
         { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
@@ -496,10 +500,14 @@ Module MakeIdle
     Inf.Ctrl.cu_ctl s = CtlIdle ->
     Inf.Core.has_reducible_pair s ->
     (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
+    (forall p, In p (Stor.stored (Inf.Ctrl.cu_stor s)) ->
+       exists pa1 pa2, Loader.prepare
+         (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc s)) a) p
+         = Some (pa1, pa2)) ->
     exists n, n <= Inf.Core.global_cycle_bound s /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
-    intros Hwc Hctl Hred Hrhs_total.
+    intros Hwc Hctl Hred Hrhs_total Hprep_stored.
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
@@ -532,7 +540,7 @@ Module MakeIdle
     assert (Hinit_eq : Inf.Ctrl.init_get_proto (Inf.step s) = Inf.Ctrl.init_get_proto s).
     { unfold Inf.Ctrl.init_get_proto.
       repeat (rewrite let_pair_eq).
-      rewrite Hstor_s1, Hload_s1.
+      rewrite Hstor_s1, Hproc_s1.
       reflexivity. }
     (* The extra CtlGet conjunct: in_flight (step stor) = false. *)
     pose proof (Inf.get_entry_pg_quiescent s Hwc_orig Hctl Hctl_s1) as Hpgq.
@@ -558,7 +566,15 @@ Module MakeIdle
     (* Downstream: the CtlGet -> ... -> CtlIdle pipeline (one cycle of slack).
        [unit_progress_CtlGet] reseeds the loader at the [CtlGet -> CtlPrepare]
        transition, so no first-output premise on [cu_load s] is needed here. *)
-    pose proof (G.unit_progress_CtlGet s1 Hwc_s1 Hred_s1' Hctl_s1 Hrhs_total) as Hpipe.
+    (* Transport [Hprep_stored] to [s1] along storage/proc preservation. *)
+    assert (Hprep_stored_s1 : forall p, In p (Stor.stored (Inf.Ctrl.cu_stor s1)) ->
+       exists pa1 pa2, Loader.prepare
+         (fun a => Mem.mem (Processor.wr_state (Inf.Ctrl.cu_proc s1)) a) p
+         = Some (pa1, pa2)).
+    { intros p Hin. change s1 with (Inf.step s) in Hin |- *.
+      rewrite Hstor_s1 in Hin. rewrite Hproc_s1.
+      exact (Hprep_stored p Hin). }
+    pose proof (G.unit_progress_CtlGet s1 Hwc_s1 Hred_s1' Hctl_s1 Hrhs_total Hprep_stored_s1) as Hpipe.
     destruct Hpipe as [n Hrest].
     destruct Hrest as [Hn Hcomp].
     (* Inf.Core.global_cycle_bound s1 = Inf.Core.global_cycle_bound s (the 5 bound-relevant parts
