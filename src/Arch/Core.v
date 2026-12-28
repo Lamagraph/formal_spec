@@ -299,11 +299,11 @@ Module CoreDefs
 
 
   (** Forward-only memory representation (65-S1b): every agent of
-      [N] decodes, via the memory contents view, to a prepared agent
+      [N] decodes, via the [Dec] decode parameter, to a prepared agent
       with the net's label. *)
   Definition mem_represents_wr0 (w : Mem.t) (N : Net ctx.A) : Prop :=
     forall (a : nat) (la : ctx.A), In (a, la) (nt_agents N) ->
-      exists pa, Mem.decode (Mem.mem w a) = Some pa /\
+      exists pa, Dec.decode (Mem.mem w a) = Some pa /\
         pa_label pa = la.
 
 
