@@ -198,6 +198,66 @@ headers/bodies.
 **Tests:** `dune build` green; proof-strategy Phase 1.
 **Docs:** signature header updated.
 
+#### Proof Plan (synthesized from analysis-1..4, 2026-12-28)
+
+- Final statement (frozen): `ReductionResultProcessorSig (clk) (ctx)
+  (mem_cfg) (MemClk : Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx
+  mem_cfg) (ap_alloc_cfg) (ap_alloc) (ap_mem_cfg) (ap_mem : MemView)
+  (st : ActivePairsStorageSig ...)`. Pure `Mem` binder removed from the
+  signature (consumers keep it only for `ProtoGet`). `apply :
+  (nat -> mem_cfg.D) -> st.t -> ApplyDesc -> (nat -> mem_cfg.D) * st.t
+  * ApplyRes` (Parameter; contents function, not `Mem.t` — only
+  `Mem.mem` pointwise is pinned by `Mem` laws). Laws restated over
+  `c0`/`c'` + `Dec.decode`; `oom_only_on_save`/`boundary_pairs_saved`/
+  `no_fabrication` kept verbatim apart from `wr0`/`wr'` dropping.
+  Machine: `init : ApplyDesc -> st.t -> state`; `step : state -> bool
+  -> state` (pre-step ack); Moore `wr_req : state -> option (nat *
+  mem_cfg.D)`; `done`, `st_state`, `res`. Joint drive (Definitions):
+  `joint_step (s, ms) := (step s (MemClk.write_out ms None (wr_req s)),
+  MemClk.step ms None (wr_req s))`, `joint_traj := iter joint_step`.
+  `wr_req_encode` (joint_traj from init, membership in `encode d`),
+  `wr_req_stable_waiting`, `wr_req_none_when_done`, `wr_req_none_stable`,
+  `done_res_consistent`, `res_stable`, `done_sticky` (all inputs),
+  `init_done_false` (kept, drop `wr0`), `init_st_state`.
+  `cycle_bound : state -> bool -> nat` + `cycle_bound_step_mono` +
+  `init_cycle_bound` + `cycle_bound_init` (true only). `progress`
+  (held `true`, Parameter) + `progress_joint` (Parameter, from any
+  `k`: bound `S (cycle_bound (fst (joint_traj ... k)) true) *
+  S (write_lat_bound ms0 d)`, `write_lat_bound` = fold max of
+  `MemClk.cycle_bound ms0 None (Some aw)` over `encode d`). `sig_state`
+  over joint product + `sig_state_iter` derived; `progress_sig`
+  derived from `progress_joint`. `corr_apply_done` (Parameter, joint,
+  pointwise `MemClk.mem (snd ...) = c'` + `st_state` + `res`);
+  `corr_apply` derived; `step_wr_state_local` derived (Mem laws +
+  `wr_req_encode`); `step_decode_rewire_label` Parameter (joint).
+- `cu_mem` pulled forward into S3: `cu_state` gains `cu_mem :
+  MemClk.t`; `cu_init` sets it from the clocked `m0`; `cu_drive`
+  `CtlApply` is the `joint_step` pair (pre-step ack); `CtlPrepare`
+  feed source becomes `fun a => MemClk.mem (cu_mem st) a`; `seed_proc`
+  drops `wr0`; `init_get_proto` filler := `Mem.init`. `mem_represents_wr0`
+  generalizes to `mem_represents (c : nat -> mem_cfg.D)`. S5 then only
+  drives the read port in `CtlPrepare` + phase-exclusivity invariant.
+- Storage `st.t`/`st_state` threading untouched; `cu_stor` not stepped
+  in `CtlApply` (pre-existing separation preserved).
+- Lemma decomposition (order): signature + derived lemmas ->
+  `ComputeUnitProto` (`cu_mem`, `cu_init`, `cu_drive`, `seed_proc`) ->
+  `Core` (`mem_represents`, `well_configured` CtlApply
+  `in_flight_write` premise, `rep_inv_phase` CtlApply joint pin,
+  `proc_sig`/`wiring_*` joint) -> `InfraBridge` (`apply_stay`,
+  `corr_apply_done` transfers) -> `InfraStayProg` (`apply_to_free1`
+  joint bound) -> `Infra`/`InfraGet` -> `CUGet`/`CUPrepare`/`CUGlobal`/
+  `CUIdle`/`CUApply`/`CUAlloc` -> `MakeComputeUnit` ->
+  `ComputeUnitImpl`. No intermediate green build (one topological pass).
+- Rejected: contents-function ack feed (acks evolve with `Mem.t`);
+  `apply` as `Definition`/over `Mem.t`; `wr_req` encode-order law;
+  deriving `step_decode_rewire_label` from `Mem` laws (counterexample);
+  `cycle_bound` `Definition` from `Mem` (off-by-one / non-monotone);
+  `wr_req_consistent` (false in save phase); `init_done_false` drop
+  (kept — implementations delay `done`).
+- `oom_only_on_save` first conjunct is pre-existing satisfiability debt
+  (implementation constraint: OOM save is a true allocator no-op);
+  recorded, not fixed in S3. `st_state`/`res` orphan status preserved.
+
 ### S4: `ActivePairsStorageSig` drives clocked memory internally (proof-bearing) [ ]
 
 **Code:** `src/Arch/ActivePairsStorage.v`: binder becomes
