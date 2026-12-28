@@ -259,6 +259,50 @@ Open Scope bool_scope.
        re-aliased here so the local references are unchanged. *)
    Definition alloc_traj := Core.alloc_traj.
 
+   (** [AllocJoint] is the [JointTraj] bundle for the alloc channel
+       (issue #98, S5), over the [Ctrl.PA] windows, with the one-step /
+       base laws by [reflexivity]. Deliberately unsignatured (see
+       [GetJoint] in [InfraGet]): it is checked against [JointTraj]
+       only when [AllocJointBridge] is applied. The bridge lemma
+       [alloc_traj_from_checkready] below is its
+       [traj_from_checkready]; note its [PQ] argument is
+       [Ctrl.PA.Rq.step rq], not [rq] — the [CheckReady] step advances
+       the requester, unlike the Get/Free entry auxes. *)
+   Module AllocJoint.
+     Definition state := Ctrl.PA.state.
+     Definition snap := Alloc.t.
+     Definition pstep := Ctrl.PA.pstep.
+     Definition PQ (rq : Ctrl.PA.Rq.t) (snap0 : snap) (live : Ctrl.PA.Rp.t)
+         (k : nat) : (state * Ctrl.PA.Rp.t)%type :=
+       Ctrl.PA.PQ rq snap0 live k.
+     Definition traj := alloc_traj.
+     Definition mk_state (ph : ChannelPhase) (rq : Ctrl.PA.Rq.t)
+         (snap0 : snap) : state :=
+       (ph, rq, snap0).
+     Lemma Htraj_S : forall (st0 : state) (live : Ctrl.PA.Rp.t) (n : nat),
+       traj st0 live (S n) =
+         let (st, live') := traj st0 live n in
+         let (st', resp_in) := pstep st live' in
+         (st', Ctrl.PA.Rp.step live' resp_in).
+     Proof. reflexivity. Qed.
+     Lemma HPQ_S : forall (rq : Ctrl.PA.Rq.t) (snap0 : snap)
+         (live : Ctrl.PA.Rp.t) (n : nat),
+       PQ rq snap0 live (S n) =
+         let (st, live') := PQ rq snap0 live n in
+         let (st', resp_in) := pstep st live' in
+         (st', Ctrl.PA.Rp.step live' resp_in).
+     Proof. reflexivity. Qed.
+     Lemma HPQ_0 : forall (rq : Ctrl.PA.Rq.t) (snap0 : snap)
+         (live : Ctrl.PA.Rp.t),
+       PQ rq snap0 live 0 = (mk_state Request rq snap0, live).
+     Proof. reflexivity. Qed.
+     Lemma Htraj_0 : forall (st0 : state) (live : Ctrl.PA.Rp.t),
+       traj st0 live 0 = (st0, live).
+     Proof. reflexivity. Qed.
+   End AllocJoint.
+   Module AllocJointBridge := JointTrajBridge p_alloc Ctrl.PA.Rq
+       Ctrl.PA.Rp AllocJoint.
+
     (** [pa_aux ast] is the alloc protocol's requester auxiliary state (the 2nd
         component of the joint state): [Waiting1 n] before the first alloc
         ack, [Waiting2 (a1, n)] after the first ack, [Ready (a1, n)] after the
@@ -336,43 +380,23 @@ Open Scope bool_scope.
       pa_is_waiting2 (fst (Ctrl.PA.pstep ast live)) = true.
     Proof.
       intro Hwait.
-      cbn in Hwait.
-      destruct (Nat.leb_spec 1 (Ctrl.PA.Rq.progress (pa_aux ast))) as [Hle | Hlt].
-      - (* Hle : 1 <= progress (pa_aux ast). Monotonicity gives the conclusion. *)
-        apply Nat.leb_le.
-        apply Nat.le_trans with (Ctrl.PA.Rq.progress (pa_aux ast)).
-        + exact Hle.
-        + exact (pa_progress_mono ast live).
-      - (* Hlt : progress (pa_aux ast) < 1, contradicting Hwait. *)
-        exfalso.
-        destruct (Ctrl.PA.Rq.progress (pa_aux ast)) as [ | n'].
-        + cbn in Hwait. discriminate Hwait.
-        + lia.
+      unfold pa_is_waiting2 in *.
+      apply (leb_mono 1 _ _ (pa_progress_mono ast live)).
+      exact Hwait.
     Qed.
 
     (** [pa_is_ready_mono]: the aux state, once [Ready] (progress >= 2), stays
-        [Ready] through one protocol step. Clone of [pf_is_freed_mono]. *)
+        [Ready] through one protocol step (threshold corollary of
+        [pa_progress_mono], via [Util.leb_mono]; same shape as
+        [pa_is_waiting2_mono]). *)
     Lemma pa_is_ready_mono (ast : Ctrl.PA.state) (live : Alloc.t) :
       pa_is_ready ast = true ->
       pa_is_ready (fst (Ctrl.PA.pstep ast live)) = true.
     Proof.
       intro Hready.
-      cbn in Hready.
-      destruct (Nat.leb_spec 2 (Ctrl.PA.Rq.progress (pa_aux ast))) as [Hle | Hlt].
-      - (* Hle : 2 <= progress (pa_aux ast). Monotonicity gives the conclusion. *)
-        apply Nat.leb_le.
-        apply Nat.le_trans with (Ctrl.PA.Rq.progress (pa_aux ast)).
-        + exact Hle.
-        + exact (pa_progress_mono ast live).
-      - (* Hlt : progress (pa_aux ast) < 2, contradicting Hready. *)
-        exfalso.
-        destruct (Ctrl.PA.Rq.progress (pa_aux ast)) as [ | n'].
-        + (* n = 0: Hready : false = true. *)
-          discriminate Hready.
-        + (* n = S n': Hlt : S n' < 2 forces n' = 0; Hready says n' = S _. *)
-          destruct n' as [ | n''].
-          * cbn in Hready. discriminate Hready.
-          * lia.
+      unfold pa_is_ready in *.
+      apply (leb_mono 2 _ _ (pa_progress_mono ast live)).
+      exact Hready.
     Qed.
 
     (** [pa_is_allocdone_mono]: the aux state, once [AllocDone], stays [AllocDone]
@@ -414,7 +438,7 @@ Open Scope bool_scope.
         let (ast, alloc) := alloc_traj ast0 alloc0 n in
         let (ast', resp_in) := Ctrl.PA.pstep ast alloc in
         (ast', Ctrl.PA.Rp.step alloc resp_in).
-    Proof. reflexivity. Qed.
+    Proof. exact (AllocJoint.Htraj_S ast0 alloc0 n). Qed.
 
     Lemma PA_PQ_S (rq : Ctrl.PA.Rq.t) (alloc0 : Alloc.t) (live : Alloc.t)
         (c : nat) :
@@ -657,15 +681,12 @@ Open Scope bool_scope.
      Ctrl.PA.Rp.cycle_bound (snd (alloc_traj ast0 A0 n)) (Some a)
        <= Ctrl.PA.Rp.cycle_bound A0 (Some a).
    Proof.
-     induction n as [| n IH].
-     - cbn. apply Nat.le_refl.
-     - rewrite (alloc_traj_S ast0 A0 n). cbn.
-       destruct (alloc_traj ast0 A0 n) as [ast alloc] eqn:Htraj. cbn.
-       destruct (Ctrl.PA.pstep ast alloc) as [ast' resp_in] eqn:Hp. cbn.
-       apply Nat.le_trans with (Ctrl.PA.Rp.cycle_bound alloc (Some a)).
-       + unfold Ctrl.PA.Rp.cycle_bound, Ctrl.PA.Rp.step.
-         exact (Alloc.cycle_bound_step_mono alloc resp_in None (Some a) None).
-       + cbn in IH. exact IH.
+     apply (traj_snd_mono alloc_traj Ctrl.PA.pstep Ctrl.PA.Rp.step
+               (fun l : Alloc.t => Ctrl.PA.Rp.cycle_bound l (Some a)) ast0 A0).
+     - reflexivity.
+     - intros n'. apply alloc_traj_S.
+     - intros l resp. unfold Ctrl.PA.Rp.cycle_bound, Ctrl.PA.Rp.step.
+       exact (Alloc.cycle_bound_step_mono l resp None (Some a) None).
    Qed.
 
    (** [in_flight_free_idle_alloc_traj]: the free-port in-flight window stays
@@ -977,25 +998,12 @@ Open Scope bool_scope.
       alloc_traj (CheckReady, rq, alloc0) live (S c)
         = Ctrl.PA.PQ (Ctrl.PA.Rq.step rq) alloc0 (Ctrl.PA.Rp.step live None) c.
     Proof.
-      induction c as [| c' IH].
-      - (* c = 0: the CheckReady->Request transition fires (ready = true). *)
-        cbn.
-        repeat (rewrite let_pair_eq).
-        rewrite Hidle.
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
-        rewrite Hreq.
-        cbn.
-        reflexivity.
-      - (* c = S c': expand both sides one level, rewrite the recursive call with IH. *)
-        rewrite (alloc_traj_S (CheckReady, rq, alloc0) live (S c')).
-        rewrite (PA_PQ_S (Ctrl.PA.Rq.step rq) alloc0 (Ctrl.PA.Rp.step live None) c').
-        rewrite IH.
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
-        reflexivity.
+      change (alloc_traj (CheckReady, rq, alloc0) live (S c)) with
+        (AllocJoint.traj (AllocJoint.mk_state CheckReady rq alloc0) live (S c)).
+      change (Ctrl.PA.PQ (Ctrl.PA.Rq.step rq) alloc0 (Ctrl.PA.Rp.step live None) c) with
+        (AllocJoint.PQ (Ctrl.PA.Rq.step rq) alloc0 (Ctrl.PA.Rp.step live None) c).
+      apply (AllocJointBridge.traj_from_checkready rq alloc0 live sz Hreq Hidle).
+      cbn. rewrite Hreq, Hidle. cbn. reflexivity.
     Qed.
 
     (** [pa_pq_no_done_before_impl_initial_aux]: in the Alloc protocol

@@ -84,8 +84,7 @@ Module MakeGet
       { apply Hstay. lia. }
       set (s' := iter Inf.step n' s).
       assert (Hiter : iter Inf.step (S n') s = Inf.step s').
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
+      { rewrite (iter_step _ Inf.step n' s).
         change (iter Inf.step n' s) with s'.
         reflexivity. }
       rewrite Hiter.
@@ -124,9 +123,7 @@ Module MakeGet
     - assert (Hctl_pred : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlGet).
       { apply Hstay. lia. }
       assert (Hiter : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       assert (Hdone_true : Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive (iter Inf.step n' s)) = true).
       { destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive (iter Inf.step n' s))) eqn:Hd; [reflexivity|].
         exfalso.
@@ -162,9 +159,7 @@ Module MakeGet
     - assert (Hctl_pred : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlGet).
       { apply Hstay. lia. }
       assert (Hiter : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step n' s)) = CtlGet).
       { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step n' s)). exact Hctl_pred. }
       assert (Hdone_true : Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive (iter Inf.step n' s)) = true).
@@ -223,8 +218,7 @@ Module MakeGet
     { change (s1) with (iter Inf.step n s).
       assert (Hm1 : n = S (n - 1)). { lia. }
       rewrite Hm1 at 1.
-      rewrite (iter_S _ Inf.step (n - 1) s).
-      rewrite (iter_comm _ Inf.step (n - 1) s).
+      rewrite (iter_step _ Inf.step (n - 1) s).
       reflexivity. }
     pose proof (Inf.step_preserves_load_alloc_red_proc_mem_in_get (iter Inf.step (n - 1) s) Hctl_pred) as Hone_pred.
     destruct Hone_pred as [Halloc_one [Hred_one Hproc_one]].

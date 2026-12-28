@@ -27,14 +27,14 @@
  * [InfraBridge]), the C4 alloc-protocol trajectory and its laws
  * ([alloc_traj], [alloc_traj_S], [pa_aux], [pa_is_waiting2],
  * [pa_is_allocdone] — in [InfraAlloc], reached through the [IB] instance),
- * the C1 controller-step lemma ([step_ctl] — in [InfraCore]), and the C2
- * [first_true] helper (in [InfraGet]). Those are re-established here by
- * instantiating [MakeInfraBridge] / [MakeInfraGet] as the [IB] / [IG]
- * modules, and the references are qualified accordingly (a mechanical
- * reference qualification — the proof content is unchanged).
+ * and the C1 controller-step lemma ([step_ctl] — in [InfraCore]). Those
+ * are re-established here by instantiating [MakeInfraBridge] as the [IB]
+ * module, and the references are qualified accordingly (a mechanical
+ * reference qualification — the proof content is unchanged). The former
+ * C2 [first_true] helper is now [Util.bounded_first_witness].
  *
- * **Non-convertible module projections.** Because [IB] / [IG] are *separate*
- * [Core.MakeCore] instantiations, their [*.t] / [*.step] / [*.Ctrl.*]
+ * **Non-convertible module projections.** Because [IB] is a *separate*
+ * [Core.MakeCore] instantiation, its [*.t] / [*.step] / [*.Ctrl.*]
  * projections are **not convertible** to this module's local [t] / [step] /
  * [Ctrl.*] (two module-functor applications of [Core.MakeCore] yield
  * non-convertible module projections). So a C9 lemma that references a
@@ -152,16 +152,6 @@ Module MakeInfraStayProg
      loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
      Rhs agent_size agent_tag align Core.
 
-   (** [IG] is the GET/PG sub-functor ([MakeInfraGet]) instantiated over the
-       *same* parameters, re-establishing the C2 [first_true] helper used by
-       the small-progress lemmas. [first_true] is polymorphic (no [t]), so
-       any instance serves; [IG] is the C2 home. *)
-   Module IG := MakeInfraGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-     ap_mem_cfg ApMem Stor
-     loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor
-     Rhs agent_size agent_tag align Core.
-
-
    (** [step_ctl]: one [step] advances the controller phase to
        [Ctrl.ctl_next_phase] (the per-cycle transition drives the controller
        FSM, S5). A basic sanity check that the composite machine's [step] is
@@ -263,129 +253,72 @@ Module MakeInfraStayProg
                            IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
    Proof.
      intros Hctl Hproto Hout.
-     induction k as [| k IH]; intros j Hjle.
-     - (* k = 0: j = 0, the entry state. *)
-       assert (Hj0 : j = 0). { lia. }
-       subst j. split; auto.
-     - (* k = S k: j <= S k. *)
-       assert (Hjle' : j <= k \/ j = S k). { lia. }
-       destruct Hjle' as [Hjle' | Hjle'].
-       + (* j <= k: IH. *)
-         assert (Hout_k : forall j0, j0 <= k -> Loader.out (iter Loader.step j0 (IB.Ctrl.cu_load s)) = None).
-         { intros j0 Hj0.
-           assert (Hj0S : j0 <= S k). { lia. }
-           exact (Hout j0 Hj0S). }
-         exact (IH Hout_k j Hjle').
-       + (* j = S k: show the transition at step k does not fire. *) {
-         subst j.
-         assert (Hout_k : forall j0, j0 <= k -> Loader.out (iter Loader.step j0 (IB.Ctrl.cu_load s)) = None).
-         { intros j0 Hj0.
-           assert (Hj0S : j0 <= S k). { lia. }
-           exact (Hout j0 Hj0S). }
-         assert (Hk : IB.Ctrl.cu_ctl (iter IB.step k s) = CtlPrepare).
-         { exact (proj1 (IH Hout_k k (le_n k))). }
-         assert (Hkproto : IB.Ctrl.cu_proto (iter IB.step k s) = IB.Ctrl.PLNone).
-         { exact (proj2 (IH Hout_k k (le_n k))). }
-         (* The driven state stays in CtlPrepare / PLNone. *)
-         assert (Hdrive : IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive (iter IB.step k s)) = CtlPrepare).
-         { unfold IB.Ctrl.cu_drive.
-           rewrite Hk, Hkproto.
-           cbn. reflexivity. }
-         (* The loader's out window after one more Loader.step is None. *)
-         assert (Hdone_false : IB.Ctrl.ctl_prepare_done (IB.Ctrl.cu_drive (iter IB.step k s)) = false).
-         { unfold IB.Ctrl.ctl_prepare_done.
-           (* cu_drive steps the loader: cu_load (cu_drive st) = Loader.step (cu_load st). *)
-            assert (Hload_drive : IB.Ctrl.cu_load (IB.Ctrl.cu_drive (iter IB.step k s))
-                               = Loader.step (IB.Ctrl.cu_load (iter IB.step k s))).
-            { unfold IB.Ctrl.cu_drive.
-              rewrite Hk, Hkproto.
-              cbn. reflexivity. }
-           rewrite Hload_drive.
-           (* Bridge: cu_load (iter step k s) = iter Loader.step k (cu_load s). *)
-           assert (Hen : forall j, j < k -> Core.en_load s j = true).
-           { intros j Hj.
-             assert (Hj_le : j <= k). { lia. }
-             assert (Hjctl : IB.Ctrl.cu_ctl (iter IB.step j s) = CtlPrepare).
-             { exact (proj1 (IH Hout_k j Hj_le)). }
-             assert (Hjproto : IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
-             { exact (proj2 (IH Hout_k j Hj_le)). }
-             unfold Core.en_load.
-             change (Core.cu_sig s j) with (iter IB.step j s).
-             rewrite Hjctl, Hjproto.
-             cbn. reflexivity. }
-           pose proof (Core.wiring_all_true_load s k Hen) as Hsig.
-           change (iter IB.step k s) with (Core.cu_sig s k).
-           assert (Hstay : forall j, j <= k ->
-                           Core.Ctrl.cu_ctl (iter Core.step j s) = CtlPrepare).
-           { intros j Hj. exact (proj1 (IH Hout_k j Hj)). }
-           rewrite (Core.wiring_load s k Hstay).
-           rewrite Hsig.
-           (* Loader.step (iter Loader.step k s0) = iter Loader.step (S k) s0. *)
-           assert (HstepS : Loader.step (iter Loader.step k (IB.Ctrl.cu_load s))
-                         = iter Loader.step (S k) (IB.Ctrl.cu_load s)).
-           { cbn.
-             rewrite (iter_comm _ Loader.step k (IB.Ctrl.cu_load s)).
-             reflexivity. }
-           rewrite HstepS.
-           (* Hout with j = S k: S k <= S k. Rewrite it to reduce the match. *)
-           rewrite (Hout (S k) (le_n (S k))).
-           cbn. reflexivity. }
-         (* Normalize [iter step (S k) s] to [step (iter step k s)] (plain
-            [cbn] does not iota-reduce the nested-recursive [iter]). *)
-         rewrite (iter_S _ IB.step k s).
-         rewrite (iter_comm _ IB.step k s).
-         (* step_ctl: the next phase is CtlPrepare (done = false). *)
-         rewrite (step_ctl (iter IB.step k s)).
-         unfold IB.Ctrl.ctl_next_phase.
-         rewrite Hdrive.
-         cbn.
-         rewrite Hdone_false.
-         cbn.
-         split.
-         - (* cu_ctl = CtlPrepare *)
-           reflexivity.
-         - (* cu_proto = PLNone: step keeps the driven state (done = false),
-              and cu_drive keeps PLNone in the CtlPrepare branch. *)
-           assert (Hstep_eq : IB.step (iter IB.step k s) = IB.Ctrl.cu_drive (iter IB.step k s)).
-           { rewrite (IB.step_prepare_eval (iter IB.step k s) Hdrive).
-             cbn. rewrite Hdone_false. cbn. reflexivity. }
-           rewrite Hstep_eq.
-           unfold IB.Ctrl.cu_drive.
-           rewrite Hk, Hkproto.
-           cbn. reflexivity. }
+     (* Instance of [Util.stay_scheme] ([PLNone] phase, trajectory
+        [(tt, iter Loader.step j (cu_load s))]). *)
+     assert (Hpart_drive : forall st, IB.Ctrl.cu_ctl st = CtlPrepare ->
+       IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
+       IB.Ctrl.cu_load (IB.Ctrl.cu_drive st) = Loader.step (IB.Ctrl.cu_load st)).
+     { intros st Hc Hp. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
+     assert (Hdrive_ctl : forall st (q' : unit), IB.Ctrl.cu_ctl st = CtlPrepare ->
+       IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
+       IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlPrepare).
+     { intros st q' Hc Hp. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
+     assert (Hdrive_proto : forall st n, IB.Ctrl.cu_ctl st = CtlPrepare ->
+       IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
+       IB.Ctrl.cu_load st = iter Loader.step n (IB.Ctrl.cu_load s) ->
+       IB.Ctrl.cu_proto (IB.Ctrl.cu_drive st) = IB.Ctrl.PLNone).
+     { intros st n Hc Hp Hl. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
+     assert (Hwin : forall j, j <= k ->
+       (match Loader.out (iter Loader.step j (IB.Ctrl.cu_load s)) with
+        None => false | Some _ => true end) = false).
+     { intros j Hj.
+       destruct (Loader.out (iter Loader.step j (IB.Ctrl.cu_load s))) as [res|] eqn:E;
+       [| reflexivity]. rewrite (Hout j Hj) in E. discriminate E. }
+     assert (Hdone_false : forall st n, IB.Ctrl.cu_ctl st = CtlPrepare ->
+       IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
+       IB.Ctrl.cu_load st = iter Loader.step n (IB.Ctrl.cu_load s) ->
+       (match Loader.out (iter Loader.step (S n) (IB.Ctrl.cu_load s)) with
+        None => false | Some _ => true end) = false ->
+       IB.Ctrl.ctl_prepare_done (IB.Ctrl.cu_drive st) = false).
+     { intros st n Hc Hp Hl HwinS.
+       assert (HoutS : Loader.out (iter Loader.step (S n) (IB.Ctrl.cu_load s)) = None).
+       { destruct (Loader.out (iter Loader.step (S n) (IB.Ctrl.cu_load s))) as [res|] eqn:E;
+         [| reflexivity]. discriminate HwinS. }
+       unfold IB.Ctrl.ctl_prepare_done. rewrite (Hpart_drive st Hc Hp). rewrite Hl.
+       rewrite <- (iter_step _ Loader.step n (IB.Ctrl.cu_load s)). rewrite HoutS.
+       reflexivity. }
+     assert (Hstep_false : forall st, IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlPrepare ->
+       IB.Ctrl.ctl_prepare_done (IB.Ctrl.cu_drive st) = false ->
+       IB.step st = IB.Ctrl.cu_drive st).
+     { intros st Hph Hdone. rewrite (IB.step_prepare_eval st Hph). rewrite Hdone.
+       cbn. reflexivity. }
+     assert (Hwire : forall n, (forall j, j <= n ->
+         IB.Ctrl.cu_ctl (iter IB.step j s) = CtlPrepare /\
+         IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone) ->
+       IB.Ctrl.cu_load (iter IB.step n s) = iter Loader.step n (IB.Ctrl.cu_load s) /\
+       IB.Ctrl.cu_proto (iter IB.step n s) = IB.Ctrl.PLNone).
+     { intros n Hstay. split.
+       - assert (Hen : forall j, j < n -> Core.en_load s j = true).
+         { intros j Hj. assert (Hj_le : j <= n) by lia.
+           destruct (Hstay j Hj_le) as [Hctl_j Hproto_j]. unfold Core.en_load.
+           change (Core.cu_sig s j) with (iter IB.step j s).
+           rewrite Hctl_j, Hproto_j. cbn. reflexivity. }
+         pose proof (Core.wiring_all_true_load s n Hen) as Hsig.
+         change (iter IB.step n s) with (Core.cu_sig s n).
+         assert (Hstay_ctl : forall j, j <= n ->
+             Core.Ctrl.cu_ctl (iter Core.step j s) = CtlPrepare)
+           by (intros j Hj; exact (proj1 (Hstay j Hj))).
+         rewrite (Core.wiring_load s n Hstay_ctl). rewrite Hsig. reflexivity.
+       - exact (proj2 (Hstay n (le_n n))). }
+     pose proof (stay_scheme IB.step IB.Ctrl.cu_drive IB.Ctrl.cu_ctl IB.Ctrl.cu_proto
+       (fun _ => IB.Ctrl.PLNone) (fun _ x n => (tt, iter Loader.step n x))
+       IB.Ctrl.cu_load IB.Ctrl.ctl_prepare_done
+       (fun p => match Loader.out (snd p) with None => false | Some _ => true end)
+       s CtlPrepare tt k Hctl Hproto ltac:(reflexivity) Hwin
+       Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
+     intros j Hj. exact (Hstay j Hj).
    Qed.
 
-   (** [first_true_or_all_false]: decidable search for the first [true]
-        step of a boolean predicate (no monotonicity needed). Used by the
-        two-stage [prepare_progress] for the [Rhs] window, whose output is
-        not known to be sticky. *)
-   Lemma first_true_or_all_false (P : nat -> bool) (bound : nat) :
-     (forall j, j <= bound -> P j = false)
-     \/ exists m, m <= bound /\ P m = true /\ (forall j, j < m -> P j = false).
-   Proof.
-     induction bound as [| b IH].
-     - destruct (P 0) eqn:H0.
-       + right. exists 0. split; [lia|]. split; [exact H0|]. intros j Hj. lia.
-       + left. intros j Hj. assert (j = 0) by lia. subst j. exact H0.
-     - destruct IH as [Hall | [m [Hm [Hpm Hmin]]]].
-       + destruct (P (S b)) eqn:Hsb.
-         * right. exists (S b). split; [lia|]. split; [exact Hsb|].
-           intros j Hj. assert (j <= b) by lia. apply Hall. assumption.
-         * left. intros j Hj. destruct (Nat.eq_dec j (S b)) as [->|Hne].
-           -- exact Hsb.
-           -- assert (j <= b) by lia. apply Hall. assumption.
-       + right. exists m. split; [lia|]. split; [exact Hpm|exact Hmin].
-   Qed.
-
-   Lemma first_true_dec (P : nat -> bool) (bound : nat) :
-     P 0 = false -> P bound = true ->
-     exists m, m <= bound /\ P m = true /\ (forall j, j < m -> P j = false).
-   Proof.
-     intros H0 HB.
-     destruct (first_true_or_all_false P bound) as [Hall | Hex].
-     - exfalso. specialize (Hall bound (le_n bound)). rewrite HB in Hall. discriminate Hall.
-     - exact Hex.
-   Qed.
 
    (** [rhs_cycle_bound_none_iter_le]: iterating [Rhs.step] with input
         [None] does not increase the input-free bound (by
@@ -396,7 +329,7 @@ Module MakeInfraStayProg
    Proof.
      induction k as [| k IH].
      - cbn. lia.
-     - rewrite (iter_S _ _ k s0). rewrite (iter_comm _ (fun s' : Rhs.state => Rhs.step s' None) k s0).
+     - rewrite (iter_step _ (fun s' : Rhs.state => Rhs.step s' None) k s0).
        eapply Nat.le_trans. apply Rhs.cycle_bound_step_le. exact IH.
    Qed.
 
@@ -408,7 +341,7 @@ Module MakeInfraStayProg
    Proof.
      induction k as [| k IH]; intro H0.
      - cbn. exact H0.
-     - rewrite (iter_S _ _ k s0). rewrite (iter_comm _ (fun s' : Rhs.state => Rhs.step s' None) k s0).
+     - rewrite (iter_step _ (fun s' : Rhs.state => Rhs.step s' None) k s0).
        apply Rhs.out_step_none.
    Qed.
 
@@ -451,7 +384,7 @@ Module MakeInfraStayProg
          assert (Hstep_eq : IB.step (iter IB.step k s) = IB.Ctrl.cu_drive (iter IB.step k s)).
          { rewrite (IB.step_prepare_eval (iter IB.step k s) Hdrive_ctl).
            rewrite Hdone_false. cbn. reflexivity. }
-         rewrite (iter_S _ IB.step k s). rewrite (iter_comm _ IB.step k s).
+         rewrite (iter_step _ IB.step k s).
          rewrite Hstep_eq.
          assert (Houtk : Loader.out (iter Loader.step k (IB.Ctrl.cu_load s)) = None).
          { apply Hout. lia. }
@@ -508,8 +441,7 @@ Module MakeInfraStayProg
          assert (Hdrive_ctl : IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive (iter IB.step k s)) = CtlPrepare).
          { unfold IB.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn. reflexivity. }
          assert (Hout_S : Loader.out (iter Loader.step (S k) (IB.Ctrl.cu_load s)) = Some (PPair ctx.A ctx.P pa1 pa2)).
-         { rewrite (iter_S _ Loader.step k (IB.Ctrl.cu_load s)).
-           rewrite (iter_comm _ Loader.step k (IB.Ctrl.cu_load s)).
+         { rewrite (iter_step _ Loader.step k (IB.Ctrl.cu_load s)).
            assert (Hiter_out : Loader.out (iter Loader.step k (IB.Ctrl.cu_load s)) = Some (PPair ctx.A ctx.P pa1 pa2)).
            { rewrite <- Hload_k. exact Hout_k. }
            assert (Hne : Loader.out (iter Loader.step k (IB.Ctrl.cu_load s)) <> None).
@@ -532,16 +464,14 @@ Module MakeInfraStayProg
              rewrite Heq, Hrhs_k.
              assert (Heqiter : iter (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) (S k) (IB.Ctrl.cu_rhs s)
                                      = Rhs.step (iter (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) k (IB.Ctrl.cu_rhs s)) (Some (pa_label pa1, pa_label pa2))).
-                          { rewrite (iter_S _ _ k (IB.Ctrl.cu_rhs s)).
-                            rewrite (iter_comm _ (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) k (IB.Ctrl.cu_rhs s)).
-                            reflexivity. }
+                          { exact (iter_step _ (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) k (IB.Ctrl.cu_rhs s)). }
                           rewrite <- Heqiter.
              apply Hrhs_none. lia. }
            rewrite Hrhs_drive. cbn. reflexivity. }
          assert (Hstep_eq : IB.step (iter IB.step k s) = IB.Ctrl.cu_drive (iter IB.step k s)).
          { rewrite (IB.step_prepare_eval (iter IB.step k s) Hdrive_ctl).
            rewrite Hdone_false. cbn. reflexivity. }
-         rewrite (iter_S _ IB.step k s). rewrite (iter_comm _ IB.step k s).
+         rewrite (iter_step _ IB.step k s).
          rewrite Hstep_eq.
          split.
          * unfold IB.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn. reflexivity.
@@ -621,18 +551,7 @@ Module MakeInfraStayProg
         - intro Hneq. unfold P.
           destruct (Loader.out (iter Loader.step j (IB.Ctrl.cu_load s))) eqn:Hout_j;
           [ cbn; reflexivity | exfalso; apply Hneq; reflexivity ]. }
-      assert (Hmono : forall k, P k = true -> P (S k) = true).
-      { intros k Hpk.
-        pose proof (proj1 (P_true k) Hpk) as Hsome.
-        pose proof (Loader.out_sticky (iter Loader.step k (IB.Ctrl.cu_load s)) Hsome) as Hst.
-        assert (Hiter : Loader.out (iter Loader.step (S k) (IB.Ctrl.cu_load s))
-                     = Loader.out (Loader.step (iter Loader.step k (IB.Ctrl.cu_load s)))).
-        { rewrite (iter_S _ Loader.step k (IB.Ctrl.cu_load s)).
-          rewrite (iter_comm _ Loader.step k (IB.Ctrl.cu_load s)).
-          reflexivity. }
-        rewrite <- Hiter in Hst.
-        exact (proj2 (P_true (S k)) Hst). }
-      pose proof (IG.first_true P n0 Hmono H0 Hpn0) as Hfirst.
+      pose proof (bounded_first_witness P n0 Hpn0) as Hfirst.
       destruct Hfirst as [m [Hm [Hpm Hj]]].
       assert (Hmneq0 : m <> 0).
       { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
@@ -667,23 +586,19 @@ Module MakeInfraStayProg
       { rewrite (IB.step_prepare_eval _ Hdrive_m1). rewrite Hdone_m1. cbn. reflexivity. }
       assert (HmS : m = S (m - 1)) by lia.
       assert (Hctl_m : IB.Ctrl.cu_ctl (iter IB.step m s) = CtlPrepare).
-      { rewrite HmS at 1. rewrite (iter_S _ IB.step (m - 1) s).
-        rewrite (iter_comm _ IB.step (m - 1) s). rewrite Hstep_m1. exact Hdrive_m1. }
+      { rewrite HmS at 1. rewrite (iter_step _ IB.step (m - 1) s). rewrite Hstep_m1. exact Hdrive_m1. }
       assert (Hproto_m : IB.Ctrl.cu_proto (iter IB.step m s) = IB.Ctrl.PLNone).
-      { rewrite HmS at 1. rewrite (iter_S _ IB.step (m - 1) s).
-        rewrite (iter_comm _ IB.step (m - 1) s). rewrite Hstep_m1.
+      { rewrite HmS at 1. rewrite (iter_step _ IB.step (m - 1) s). rewrite Hstep_m1.
         unfold IB.Ctrl.cu_drive. rewrite Hctl_m1, Hproto_m1. cbn. reflexivity. }
       assert (Hload_m : IB.Ctrl.cu_load (iter IB.step m s) = iter Loader.step m (IB.Ctrl.cu_load s)).
-      { rewrite HmS at 1 2. rewrite (iter_S _ IB.step (m - 1) s).
-        rewrite (iter_comm _ IB.step (m - 1) s). rewrite Hstep_m1.
+      { rewrite HmS at 1 2. rewrite (iter_step _ IB.step (m - 1) s). rewrite Hstep_m1.
         unfold IB.Ctrl.cu_drive. rewrite Hctl_m1, Hproto_m1. cbn.
         rewrite Hload_m1.
         rewrite (iter_comm _ Loader.step (m - 1) (IB.Ctrl.cu_load s)).
         reflexivity. }
       assert (Hrhs_m : IB.Ctrl.cu_rhs (iter IB.step m s)
                      = iter (fun s' : Rhs.state => Rhs.step s' None) m (IB.Ctrl.cu_rhs s)).
-      { rewrite HmS at 1 2. rewrite (iter_S _ IB.step (m - 1) s).
-        rewrite (iter_comm _ IB.step (m - 1) s). rewrite Hstep_m1.
+      { rewrite HmS at 1 2. rewrite (iter_step _ IB.step (m - 1) s). rewrite Hstep_m1.
         unfold IB.Ctrl.cu_drive. rewrite Hctl_m1, Hproto_m1. cbn.
         unfold IB.Ctrl.rhs_input. rewrite Hload_m1, Hout_m1.
         rewrite Hrhs_m1.
@@ -708,7 +623,7 @@ Module MakeInfraStayProg
       { unfold Q. cbn. rewrite Hrhs_m_none. cbn. reflexivity. }
       assert (HQnr : Q nr = true).
       { unfold Q. rewrite Hbnd, Hmap. cbn. reflexivity. }
-      destruct (first_true_dec Q nr HQ0 HQnr) as [j0 [Hj0le [HQj0 Hfirst2]]].
+      destruct (bounded_first_witness Q nr HQnr) as [j0 [Hj0le [HQj0 Hfirst2]]].
       assert (Hj0pos : 0 < j0).
       { destruct j0 as [| j']; [rewrite HQ0 in HQj0; discriminate HQj0 | lia]. }
       assert (Hstage2_none : forall j, j <= j0 - 1 ->
@@ -732,8 +647,7 @@ Module MakeInfraStayProg
           rewrite Hiter_split.
           assert (Hj0S : j0 = S (j0 - 1)) by lia.
           rewrite Hj0S at 1.
-          rewrite (iter_S _ IB.step (j0 - 1) (iter IB.step m s)).
-          rewrite (iter_comm _ IB.step (j0 - 1) (iter IB.step m s)).
+          rewrite (iter_step _ IB.step (j0 - 1) (iter IB.step m s)).
           destruct (Hstay2 (j0 - 1) (le_n (j0 - 1))) as [Hctl_t [Hproto_t [Hload_t [Hout_t Hrhs_t]]]].
           assert (Hdrive_t : IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive (iter IB.step (j0 - 1) (iter IB.step m s))) = CtlPrepare).
           { unfold IB.Ctrl.cu_drive. rewrite Hctl_t, Hproto_t. cbn. reflexivity. }
@@ -757,8 +671,7 @@ Module MakeInfraStayProg
               assert (Heqiter : iter (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) j0 (IB.Ctrl.cu_rhs (iter IB.step m s))
                               = Rhs.step (iter (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) (j0 - 1) (IB.Ctrl.cu_rhs (iter IB.step m s))) (Some (pa_label pa1, pa_label pa2))).
               { rewrite Hj0S at 1.
-                rewrite (iter_S _ _ (j0 - 1) (IB.Ctrl.cu_rhs (iter IB.step m s))).
-                rewrite (iter_comm _ (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) (j0 - 1) (IB.Ctrl.cu_rhs (iter IB.step m s))).
+                rewrite (iter_step _ (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) (j0 - 1) (IB.Ctrl.cu_rhs (iter IB.step m s))).
                 reflexivity. }
               rewrite Heq, Hrhs_t, <- Heqiter.
               unfold Q in HQj0.
@@ -794,96 +707,58 @@ Module MakeInfraStayProg
                            IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
    Proof.
      intros Hctl Hproto Hdone.
-     induction k as [| k IH]; intros j Hjle.
-     - (* k = 0: j = 0, the entry state. *)
-       assert (Hj0 : j = 0). { lia. }
-       subst j. split; auto.
-     - (* k = S k: j <= S k. *)
-       assert (Hjle' : j <= k \/ j = S k). { lia. }
-       destruct Hjle' as [Hjle' | Hjle'].
-       + (* j <= k: IH. *)
-         assert (Hdone_k : forall j0, j0 <= k -> Reducer.done (iter Reducer.step j0 (IB.Ctrl.cu_red s)) = false).
-         { intros j0 Hj0.
-           assert (Hj0S : j0 <= S k). { lia. }
-           exact (Hdone j0 Hj0S). }
-         exact (IH Hdone_k j Hjle').
-       + (* j = S k: show the transition at step k does not fire. *) {
-         subst j.
-         assert (Hdone_k : forall j0, j0 <= k -> Reducer.done (iter Reducer.step j0 (IB.Ctrl.cu_red s)) = false).
-         { intros j0 Hj0.
-           assert (Hj0S : j0 <= S k). { lia. }
-           exact (Hdone j0 Hj0S). }
-         assert (Hk : IB.Ctrl.cu_ctl (iter IB.step k s) = CtlReduce).
-         { exact (proj1 (IH Hdone_k k (le_n k))). }
-         assert (Hkproto : IB.Ctrl.cu_proto (iter IB.step k s) = IB.Ctrl.PLNone).
-         { exact (proj2 (IH Hdone_k k (le_n k))). }
-         (* The driven state stays in CtlReduce / PLNone. *)
-         assert (Hdrive : IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive (iter IB.step k s)) = CtlReduce).
-         { unfold IB.Ctrl.cu_drive.
-           rewrite Hk, Hkproto.
-           cbn. reflexivity. }
-         (* The reducer's done window after one more Reducer.step is false. *)
-         assert (Hdone_false : IB.Ctrl.ctl_reduce_done (IB.Ctrl.cu_drive (iter IB.step k s)) = false).
-         { unfold IB.Ctrl.ctl_reduce_done.
-           (* cu_drive steps the reducer: cu_red (cu_drive st) = Reducer.step (cu_red st). *)
-           assert (Hred_drive : IB.Ctrl.cu_red (IB.Ctrl.cu_drive (iter IB.step k s))
-                              = Reducer.step (IB.Ctrl.cu_red (iter IB.step k s))).
-           { unfold IB.Ctrl.cu_drive.
-             rewrite Hk, Hkproto.
-             cbn. reflexivity. }
-           rewrite Hred_drive.
-           (* Bridge: cu_red (iter step k s) = iter Reducer.step k (cu_red s). *)
-           assert (Hen : forall j, j < k -> Core.en_red s j = true).
-           { intros j Hj.
-             assert (Hj_le : j <= k). { lia. }
-             assert (Hjctl : IB.Ctrl.cu_ctl (iter IB.step j s) = CtlReduce).
-             { exact (proj1 (IH Hdone_k j Hj_le)). }
-             assert (Hjproto : IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
-             { exact (proj2 (IH Hdone_k j Hj_le)). }
-             unfold Core.en_red.
-             change (Core.cu_sig s j) with (iter IB.step j s).
-             rewrite Hjctl, Hjproto.
-             cbn. reflexivity. }
-           pose proof (Core.wiring_all_true_red s k Hen) as Hsig.
-           change (iter IB.step k s) with (Core.cu_sig s k).
-           assert (Hstay : forall j, j <= k ->
-                           Core.Ctrl.cu_ctl (iter Core.step j s) = CtlReduce).
-           { intros j Hj. exact (proj1 (IH Hdone_k j Hj)). }
-           rewrite (Core.wiring_red s k Hstay).
-           rewrite Hsig.
-           (* Reducer.step (iter Reducer.step k s0) = iter Reducer.step (S k) s0. *)
-           assert (HstepS : Reducer.step (iter Reducer.step k (IB.Ctrl.cu_red s))
-                         = iter Reducer.step (S k) (IB.Ctrl.cu_red s)).
-           { cbn.
-             rewrite (iter_comm _ Reducer.step k (IB.Ctrl.cu_red s)).
-             reflexivity. }
-           rewrite HstepS.
-           (* Hdone with j = S k: S k <= S k. *)
-           rewrite (Hdone (S k) (le_n (S k))).
-           cbn. reflexivity. }
-         (* Normalize [iter step (S k) s] to [step (iter step k s)] (plain
-            [cbn] does not iota-reduce the nested-recursive [iter]). *)
-         rewrite (iter_S _ IB.step k s).
-         rewrite (iter_comm _ IB.step k s).
-         (* step_ctl: the next phase is CtlReduce (done = false). *)
-         rewrite (step_ctl (iter IB.step k s)).
-         unfold IB.Ctrl.ctl_next_phase.
-         rewrite Hdrive.
-         cbn.
-         rewrite Hdone_false.
-         cbn.
-         split.
-         - (* cu_ctl = CtlReduce *)
-           reflexivity.
-         - (* cu_proto = PLNone: step keeps the driven state (done = false),
-              and cu_drive keeps PLNone in the CtlReduce branch. *)
-           assert (Hstep_eq : IB.step (iter IB.step k s) = IB.Ctrl.cu_drive (iter IB.step k s)).
-           { rewrite (IB.step_reduce_eval (iter IB.step k s) Hdrive).
-             cbn. rewrite Hdone_false. cbn. reflexivity. }
-           rewrite Hstep_eq.
-           unfold IB.Ctrl.cu_drive.
-           rewrite Hk, Hkproto.
-           cbn. reflexivity. }
+     (* Instance of [Util.stay_scheme] ([PLNone] phase, trajectory
+        [(tt, iter Reducer.step j (cu_red s))]). *)
+     assert (Hpart_drive : forall st, IB.Ctrl.cu_ctl st = CtlReduce ->
+       IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
+       IB.Ctrl.cu_red (IB.Ctrl.cu_drive st) = Reducer.step (IB.Ctrl.cu_red st)).
+     { intros st Hc Hp. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
+     assert (Hdrive_ctl : forall st (q' : unit), IB.Ctrl.cu_ctl st = CtlReduce ->
+       IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
+       IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlReduce).
+     { intros st q' Hc Hp. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
+     assert (Hdrive_proto : forall st n, IB.Ctrl.cu_ctl st = CtlReduce ->
+       IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
+       IB.Ctrl.cu_red st = iter Reducer.step n (IB.Ctrl.cu_red s) ->
+       IB.Ctrl.cu_proto (IB.Ctrl.cu_drive st) = IB.Ctrl.PLNone).
+     { intros st n Hc Hp Hl. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
+     assert (Hdone_false : forall st n, IB.Ctrl.cu_ctl st = CtlReduce ->
+       IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
+       IB.Ctrl.cu_red st = iter Reducer.step n (IB.Ctrl.cu_red s) ->
+       Reducer.done (iter Reducer.step (S n) (IB.Ctrl.cu_red s)) = false ->
+       IB.Ctrl.ctl_reduce_done (IB.Ctrl.cu_drive st) = false).
+     { intros st n Hc Hp Hl HwinS. unfold IB.Ctrl.ctl_reduce_done.
+       rewrite (Hpart_drive st Hc Hp). rewrite Hl.
+       rewrite <- (iter_step _ Reducer.step n (IB.Ctrl.cu_red s)). exact HwinS. }
+     assert (Hstep_false : forall st, IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlReduce ->
+       IB.Ctrl.ctl_reduce_done (IB.Ctrl.cu_drive st) = false ->
+       IB.step st = IB.Ctrl.cu_drive st).
+     { intros st Hph Hd. rewrite (IB.step_reduce_eval st Hph). rewrite Hd.
+       cbn. reflexivity. }
+     assert (Hwire : forall n, (forall j, j <= n ->
+         IB.Ctrl.cu_ctl (iter IB.step j s) = CtlReduce /\
+         IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone) ->
+       IB.Ctrl.cu_red (iter IB.step n s) = iter Reducer.step n (IB.Ctrl.cu_red s) /\
+       IB.Ctrl.cu_proto (iter IB.step n s) = IB.Ctrl.PLNone).
+     { intros n Hstay. split.
+       - assert (Hen : forall j, j < n -> Core.en_red s j = true).
+         { intros j Hj. assert (Hj_le : j <= n) by lia.
+           destruct (Hstay j Hj_le) as [Hctl_j Hproto_j]. unfold Core.en_red.
+           change (Core.cu_sig s j) with (iter IB.step j s).
+           rewrite Hctl_j, Hproto_j. cbn. reflexivity. }
+         pose proof (Core.wiring_all_true_red s n Hen) as Hsig.
+         change (iter IB.step n s) with (Core.cu_sig s n).
+         assert (Hstay_ctl : forall j, j <= n ->
+             Core.Ctrl.cu_ctl (iter Core.step j s) = CtlReduce)
+           by (intros j Hj; exact (proj1 (Hstay j Hj))).
+         rewrite (Core.wiring_red s n Hstay_ctl). rewrite Hsig. reflexivity.
+       - exact (proj2 (Hstay n (le_n n))). }
+     pose proof (stay_scheme IB.step IB.Ctrl.cu_drive IB.Ctrl.cu_ctl IB.Ctrl.cu_proto
+       (fun _ => IB.Ctrl.PLNone) (fun _ x n => (tt, iter Reducer.step n x))
+       IB.Ctrl.cu_red IB.Ctrl.ctl_reduce_done (fun p => Reducer.done (snd p))
+       s CtlReduce tt k Hctl Hproto ltac:(reflexivity) Hdone
+       Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
+     intros j Hj. exact (Hstay j Hj).
    Qed.
 
    (** [reduce_progress]: from a [well_configured] state in [CtlReduce]
@@ -891,7 +766,7 @@ Module MakeInfraStayProg
        within [Reducer.cycle_bound (cu_red s)] global cycles. The reducer's
        [progress] law bounds the [Reducer.step] trajectory at which [done]
        becomes true; [done_sticky] makes that predicate monotone, so
-       [first_true] finds the first such step [m]; the stay lemma keeps the
+       [bounded_first_witness] gives the first such step [m]; the stay lemma keeps the
        controller in [CtlReduce] for all steps < m; at step m the
        [CtlReduce -> CtlApply] transition fires. Mirrors
        [prepare_progress]. *)
@@ -919,20 +794,7 @@ Module MakeInfraStayProg
      { unfold P. cbn. exact Hdone0. }
      assert (Hpn0 : P n0 = true).
      { unfold P. exact Hn0. }
-     (* P is monotone (done_sticky). *)
-     assert (Hmono : forall k, P k = true -> P (S k) = true).
-     { intros k Hpk.
-       pose proof (Reducer.done_sticky (iter Reducer.step k (IB.Ctrl.cu_red s)) Hpk) as Hst.
-       unfold P.
-       (* Bridge Hst's form to P (S k)'s form (iter_S + iter_comm). *)
-       assert (Hiter : Reducer.done (iter Reducer.step (S k) (IB.Ctrl.cu_red s))
-                    = Reducer.done (Reducer.step (iter Reducer.step k (IB.Ctrl.cu_red s)))).
-       { rewrite (iter_S _ Reducer.step k (IB.Ctrl.cu_red s)).
-         rewrite (iter_comm _ Reducer.step k (IB.Ctrl.cu_red s)).
-         reflexivity. }
-       rewrite Hiter.
-       exact Hst. }
-     pose proof (IG.first_true P n0 Hmono H0 Hpn0) as Hfirst.
+     pose proof (bounded_first_witness P n0 Hpn0) as Hfirst.
      destruct Hfirst as [m [Hm [Hpm Hj]]].
      (* m > 0: P m = true and P 0 = false. *)
      assert (Hmneq0 : m <> 0).
@@ -1001,8 +863,7 @@ Module MakeInfraStayProg
        (* Normalize iter step m s to step (iter step (m-1) s) (m = S (m-1)). *)
        assert (HmS2 : m = S (m - 1)). { lia. }
        rewrite HmS2 at 1.
-       rewrite (iter_S _ IB.step (m - 1) s).
-       rewrite (iter_comm _ IB.step (m - 1) s).
+       rewrite (iter_step _ IB.step (m - 1) s).
        rewrite (step_ctl (iter IB.step (m - 1) s)).
        unfold IB.Ctrl.ctl_next_phase.
        rewrite Hdrive.
@@ -1031,96 +892,58 @@ Module MakeInfraStayProg
                            IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
    Proof.
      intros Hctl Hproto Hdone.
-     induction k as [| k IH]; intros j Hjle.
-     - (* k = 0: j = 0, the entry state. *)
-       assert (Hj0 : j = 0). { lia. }
-       subst j. split; auto.
-     - (* k = S k: j <= S k. *)
-       assert (Hjle' : j <= k \/ j = S k). { lia. }
-       destruct Hjle' as [Hjle' | Hjle'].
-       + (* j <= k: IH. *)
-         assert (Hdone_k : forall j0, j0 <= k -> Processor.done (iter Processor.step j0 (IB.Ctrl.cu_proc s)) = false).
-         { intros j0 Hj0.
-           assert (Hj0S : j0 <= S k). { lia. }
-           exact (Hdone j0 Hj0S). }
-         exact (IH Hdone_k j Hjle').
-       + (* j = S k: show the transition at step k does not fire. *) {
-         subst j.
-         assert (Hdone_k : forall j0, j0 <= k -> Processor.done (iter Processor.step j0 (IB.Ctrl.cu_proc s)) = false).
-         { intros j0 Hj0.
-           assert (Hj0S : j0 <= S k). { lia. }
-           exact (Hdone j0 Hj0S). }
-         assert (Hk : IB.Ctrl.cu_ctl (iter IB.step k s) = CtlApply).
-         { exact (proj1 (IH Hdone_k k (le_n k))). }
-         assert (Hkproto : IB.Ctrl.cu_proto (iter IB.step k s) = IB.Ctrl.PLNone).
-         { exact (proj2 (IH Hdone_k k (le_n k))). }
-         (* The driven state stays in CtlApply / PLNone. *)
-         assert (Hdrive : IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive (iter IB.step k s)) = CtlApply).
-         { unfold IB.Ctrl.cu_drive.
-           rewrite Hk, Hkproto.
-           cbn. reflexivity. }
-         (* The reducer's done window after one more Processor.step is false. *)
-         assert (Hdone_false : IB.Ctrl.ctl_apply_done (IB.Ctrl.cu_drive (iter IB.step k s)) = false).
-         { unfold IB.Ctrl.ctl_apply_done.
-           (* cu_drive steps the processor: cu_proc (cu_drive st) = Processor.step (cu_proc st). *)
-           assert (Hred_drive : IB.Ctrl.cu_proc (IB.Ctrl.cu_drive (iter IB.step k s))
-                              = Processor.step (IB.Ctrl.cu_proc (iter IB.step k s))).
-           { unfold IB.Ctrl.cu_drive.
-             rewrite Hk, Hkproto.
-             cbn. reflexivity. }
-           rewrite Hred_drive.
-           (* Bridge: cu_proc (iter step k s) = iter Processor.step k (cu_proc s). *)
-           assert (Hen : forall j, j < k -> Core.en_proc s j = true).
-           { intros j Hj.
-             assert (Hj_le : j <= k). { lia. }
-             assert (Hjctl : IB.Ctrl.cu_ctl (iter IB.step j s) = CtlApply).
-             { exact (proj1 (IH Hdone_k j Hj_le)). }
-             assert (Hjproto : IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
-             { exact (proj2 (IH Hdone_k j Hj_le)). }
-             unfold Core.en_proc.
-             change (Core.cu_sig s j) with (iter IB.step j s).
-             rewrite Hjctl, Hjproto.
-             cbn. reflexivity. }
-           pose proof (Core.wiring_all_true_proc s k Hen) as Hsig.
-           change (iter IB.step k s) with (Core.cu_sig s k).
-           assert (Hstay : forall j, j <= k ->
-                           Core.Ctrl.cu_ctl (iter Core.step j s) = CtlApply).
-           { intros j Hj. exact (proj1 (IH Hdone_k j Hj)). }
-           rewrite (Core.wiring_proc s k Hstay).
-           rewrite Hsig.
-           (* Processor.step (iter Processor.step k s0) = iter Processor.step (S k) s0. *)
-           assert (HstepS : Processor.step (iter Processor.step k (IB.Ctrl.cu_proc s))
-                         = iter Processor.step (S k) (IB.Ctrl.cu_proc s)).
-           { cbn.
-             rewrite (iter_comm _ Processor.step k (IB.Ctrl.cu_proc s)).
-             reflexivity. }
-           rewrite HstepS.
-           (* Hdone with j = S k: S k <= S k. *)
-           rewrite (Hdone (S k) (le_n (S k))).
-           cbn. reflexivity. }
-         (* Normalize [iter step (S k) s] to [step (iter step k s)] (plain
-            [cbn] does not iota-reduce the nested-recursive [iter]). *)
-         rewrite (iter_S _ IB.step k s).
-         rewrite (iter_comm _ IB.step k s).
-         (* step_ctl: the next phase is CtlApply (done = false). *)
-         rewrite (step_ctl (iter IB.step k s)).
-         unfold IB.Ctrl.ctl_next_phase.
-         rewrite Hdrive.
-         cbn.
-         rewrite Hdone_false.
-         cbn.
-         split.
-         - (* cu_ctl = CtlApply *)
-           reflexivity.
-         - (* cu_proto = PLNone: step keeps the driven state (done = false),
-              and cu_drive keeps PLNone in the CtlApply branch. *)
-           assert (Hstep_eq : IB.step (iter IB.step k s) = IB.Ctrl.cu_drive (iter IB.step k s)).
-           { rewrite (IB.step_apply_eval (iter IB.step k s) Hdrive).
-             cbn. rewrite Hdone_false. cbn. reflexivity. }
-           rewrite Hstep_eq.
-           unfold IB.Ctrl.cu_drive.
-           rewrite Hk, Hkproto.
-           cbn. reflexivity. }
+     (* Instance of [Util.stay_scheme] ([PLNone] phase, trajectory
+        [(tt, iter Processor.step j (cu_proc s))]). *)
+     assert (Hpart_drive : forall st, IB.Ctrl.cu_ctl st = CtlApply ->
+       IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
+       IB.Ctrl.cu_proc (IB.Ctrl.cu_drive st) = Processor.step (IB.Ctrl.cu_proc st)).
+     { intros st Hc Hp. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
+     assert (Hdrive_ctl : forall st (q' : unit), IB.Ctrl.cu_ctl st = CtlApply ->
+       IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
+       IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlApply).
+     { intros st q' Hc Hp. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
+     assert (Hdrive_proto : forall st n, IB.Ctrl.cu_ctl st = CtlApply ->
+       IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
+       IB.Ctrl.cu_proc st = iter Processor.step n (IB.Ctrl.cu_proc s) ->
+       IB.Ctrl.cu_proto (IB.Ctrl.cu_drive st) = IB.Ctrl.PLNone).
+     { intros st n Hc Hp Hl. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
+     assert (Hdone_false : forall st n, IB.Ctrl.cu_ctl st = CtlApply ->
+       IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
+       IB.Ctrl.cu_proc st = iter Processor.step n (IB.Ctrl.cu_proc s) ->
+       Processor.done (iter Processor.step (S n) (IB.Ctrl.cu_proc s)) = false ->
+       IB.Ctrl.ctl_apply_done (IB.Ctrl.cu_drive st) = false).
+     { intros st n Hc Hp Hl HwinS. unfold IB.Ctrl.ctl_apply_done.
+       rewrite (Hpart_drive st Hc Hp). rewrite Hl.
+       rewrite <- (iter_step _ Processor.step n (IB.Ctrl.cu_proc s)). exact HwinS. }
+     assert (Hstep_false : forall st, IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlApply ->
+       IB.Ctrl.ctl_apply_done (IB.Ctrl.cu_drive st) = false ->
+       IB.step st = IB.Ctrl.cu_drive st).
+     { intros st Hph Hd. rewrite (IB.step_apply_eval st Hph). rewrite Hd.
+       cbn. reflexivity. }
+     assert (Hwire : forall n, (forall j, j <= n ->
+         IB.Ctrl.cu_ctl (iter IB.step j s) = CtlApply /\
+         IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone) ->
+       IB.Ctrl.cu_proc (iter IB.step n s) = iter Processor.step n (IB.Ctrl.cu_proc s) /\
+       IB.Ctrl.cu_proto (iter IB.step n s) = IB.Ctrl.PLNone).
+     { intros n Hstay. split.
+       - assert (Hen : forall j, j < n -> Core.en_proc s j = true).
+         { intros j Hj. assert (Hj_le : j <= n) by lia.
+           destruct (Hstay j Hj_le) as [Hctl_j Hproto_j]. unfold Core.en_proc.
+           change (Core.cu_sig s j) with (iter IB.step j s).
+           rewrite Hctl_j, Hproto_j. cbn. reflexivity. }
+         pose proof (Core.wiring_all_true_proc s n Hen) as Hsig.
+         change (iter IB.step n s) with (Core.cu_sig s n).
+         assert (Hstay_ctl : forall j, j <= n ->
+             Core.Ctrl.cu_ctl (iter Core.step j s) = CtlApply)
+           by (intros j Hj; exact (proj1 (Hstay j Hj))).
+         rewrite (Core.wiring_proc s n Hstay_ctl). rewrite Hsig. reflexivity.
+       - exact (proj2 (Hstay n (le_n n))). }
+     pose proof (stay_scheme IB.step IB.Ctrl.cu_drive IB.Ctrl.cu_ctl IB.Ctrl.cu_proto
+       (fun _ => IB.Ctrl.PLNone) (fun _ x n => (tt, iter Processor.step n x))
+       IB.Ctrl.cu_proc IB.Ctrl.ctl_apply_done (fun p => Processor.done (snd p))
+       s CtlApply tt k Hctl Hproto ltac:(reflexivity) Hdone
+       Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
+     intros j Hj. exact (Hstay j Hj).
    Qed.
 
     (** [apply_to_free1]: from [CtlApply] (with the processor not done), the
@@ -1132,7 +955,7 @@ Module MakeInfraStayProg
         at step n). This is the reusable core of the CtlApply -> CtlFree1
         transition: the reducer's [progress] law bounds the [Processor.step]
         trajectory at which [done] becomes true; [done_sticky] makes that
-        predicate monotone, so [first_true] finds the first such step [m];
+        predicate monotone, so [bounded_first_witness] gives the first such step [m];
         the stay lemma keeps the controller in [CtlApply] for all steps < m;
         at step m the [CtlApply -> CtlFree1] transition fires. *)
     Lemma apply_to_free1 (s : IB.t) :
@@ -1156,20 +979,7 @@ Module MakeInfraStayProg
       { unfold P. cbn. exact Hpd. }
       assert (Hpn0 : P n0 = true).
       { unfold P. exact Hn0. }
-      (* P is monotone (done_sticky). *)
-      assert (Hmono : forall k, P k = true -> P (S k) = true).
-      { intros k Hpk.
-        pose proof (Processor.done_sticky (iter Processor.step k (IB.Ctrl.cu_proc s)) Hpk) as Hst.
-        unfold P.
-        assert (Hiter : Processor.done (iter Processor.step (S k) (IB.Ctrl.cu_proc s))
-                     = Processor.done (Processor.step (iter Processor.step k (IB.Ctrl.cu_proc s)))).
-        {
-          rewrite (iter_S _ Processor.step k (IB.Ctrl.cu_proc s)).
-          rewrite (iter_comm _ Processor.step k (IB.Ctrl.cu_proc s)).
-          reflexivity. }
-        rewrite Hiter.
-        exact Hst. }
-      pose proof (IG.first_true P n0 Hmono H0 Hpn0) as Hfirst.
+      pose proof (bounded_first_witness P n0 Hpn0) as Hfirst.
       destruct Hfirst as [m [Hm [Hpm Hj]]].
       (* m > 0: P m = true and P 0 = false. *)
       assert (Hmneq0 : m <> 0).
@@ -1251,8 +1061,7 @@ Module MakeInfraStayProg
       assert (Hmstep : iter IB.step m s = IB.step st).
       { assert (HmS : m = S (m - 1)). { lia. }
         rewrite HmS.
-        rewrite (iter_S _ IB.step (m - 1) s).
-        rewrite (iter_comm _ IB.step (m - 1) s).
+        rewrite (iter_step _ IB.step (m - 1) s).
         reflexivity. }
       exists m.
       (* 0 < m. *)
@@ -1304,66 +1113,59 @@ Module MakeInfraStayProg
       (forall j, j <= k -> IB.IA.Ctrl.cu_ctl (iter IB.IA.step j s) = CtlAlloc).
     Proof.
       intros Hctl Hproto Haux.
-      induction k as [| k' IH].
-      - (* k = 0: the controller is in CtlAlloc at step 0. *)
-        intros j Hj.
-        assert (Hj0 : j = 0). { lia. }
-        subst j.
-        assumption.
-      - (* k = S k'. *)
-        assert (Hauxk : forall j, j <= k' ->
-                        IB.IA.pa_is_allocdone (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) j)) = false).
-        { intros jj Hjj. apply Haux. lia. }
-        intros j Hj.
-        assert (Hj' : j <= k' \/ j = S k'). { lia. }
-        destruct Hj' as [Hjle | HjS].
-        + (* j <= k': use the IH. *)
-          exact (IH Hauxk j Hjle).
-        + (* j = S k': the controller is in CtlAlloc at step k' and does not
-             advance (the aux is Waiting1 at step S k'). *)
-          subst j.
-          assert (Hstayk : IB.IA.Ctrl.cu_ctl (iter IB.IA.step k' s) = CtlAlloc).
-          { exact (IH Hauxk k' (le_n k')). }
-          pose proof (Core.joint_wiring_alloc s ast k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
-            as Hbridge.
-          repeat (rewrite let_pair_eq in Hbridge).
-          cbn in Hbridge.
-          destruct Hbridge as [Hproto' Halloc'].
-          change (Core.cu_sig s k') with (iter IB.IA.step k' s) in Hproto'.
-          change (Core.cu_sig s k') with (iter IB.IA.step k' s) in Halloc'.
-          assert (Hpr : IB.IA.Ctrl.cu_proto (IB.IA.Ctrl.cu_drive (iter IB.IA.step k' s))
-                     = IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) (S k')))).
-          { unfold IB.IA.Ctrl.cu_drive.
-            cbn.
-            rewrite Hstayk.
-            rewrite Hproto'.
-            cbn.
-            rewrite Halloc'.
-            cbn.
-            repeat (rewrite let_pair_eq).
-            cbn.
-            reflexivity. }
-          assert (Hnotdone : IB.IA.Ctrl.ctl_alloc_done (IB.IA.Ctrl.cu_drive (iter IB.IA.step k' s)) = false).
-          { unfold IB.IA.Ctrl.ctl_alloc_done, IB.IA.Ctrl.alloc_aux, IB.IA.pa_is_allocdone.
-            rewrite Hpr.
-            cbn.
-            rewrite <- (IB.IA.alloc_traj_S ast (IB.IA.Ctrl.cu_alloc s) k').
-            apply Haux. lia. }
-          assert (Hph : IB.IA.Ctrl.cu_ctl (IB.IA.Ctrl.cu_drive (iter IB.IA.step k' s)) = CtlAlloc).
-          { unfold IB.IA.Ctrl.cu_drive.
-            cbn.
-            rewrite Hstayk.
-            rewrite Hproto'.
-            cbn.
-            repeat (rewrite let_pair_eq).
-            cbn.
-            reflexivity. }
-          rewrite (iter_S _ IB.IA.step k' s).
-          rewrite (iter_comm _ IB.IA.step k' s).
-          rewrite (IB.step_alloc_eval (iter IB.IA.step k' s) Hph).
-          rewrite Hnotdone.
-          cbn.
-          exact Hph.
+      (* Instance of [Util.stay_scheme] ([PLAlloc] / [alloc_traj]). *)
+      assert (Hdrive_ctl : forall st q', IB.IA.Ctrl.cu_ctl st = CtlAlloc ->
+        IB.IA.Ctrl.cu_proto st = IB.IA.Ctrl.PLAlloc q' ->
+        IB.IA.Ctrl.cu_ctl (IB.IA.Ctrl.cu_drive st) = CtlAlloc).
+      { intros st q' Hc Hp. unfold IB.IA.Ctrl.cu_drive. rewrite Hc, Hp. cbn.
+        repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      assert (Hdrive_proto : forall st n, IB.IA.Ctrl.cu_ctl st = CtlAlloc ->
+        IB.IA.Ctrl.cu_proto st = IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n)) ->
+        IB.IA.Ctrl.cu_alloc st = snd (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n) ->
+        IB.IA.Ctrl.cu_proto (IB.IA.Ctrl.cu_drive st) =
+          IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) (S n)))).
+      { intros st n Hc Hp Hl.
+        destruct (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n) as [ast_n alloc_n] eqn:E.
+        cbn in Hp, Hl.
+        rewrite (IB.IA.alloc_traj_S ast (IB.IA.Ctrl.cu_alloc s) n). rewrite E.
+        repeat (rewrite let_pair_eq).
+        unfold IB.IA.Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
+        repeat (rewrite let_pair_eq). reflexivity. }
+      assert (Hdone_false : forall st n, IB.IA.Ctrl.cu_ctl st = CtlAlloc ->
+        IB.IA.Ctrl.cu_proto st = IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n)) ->
+        IB.IA.Ctrl.cu_alloc st = snd (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n) ->
+        IB.IA.pa_is_allocdone (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) (S n))) = false ->
+        IB.IA.Ctrl.ctl_alloc_done (IB.IA.Ctrl.cu_drive st) = false).
+      { intros st n Hc Hp Hl HwinS.
+        assert (Hpr := Hdrive_proto st n Hc Hp Hl).
+        unfold IB.IA.Ctrl.ctl_alloc_done, IB.IA.Ctrl.alloc_aux. rewrite Hpr. cbn.
+        unfold IB.IA.pa_is_allocdone, IB.IA.pa_aux in HwinS. exact HwinS. }
+      assert (Hstep_false : forall st, IB.IA.Ctrl.cu_ctl (IB.IA.Ctrl.cu_drive st) = CtlAlloc ->
+        IB.IA.Ctrl.ctl_alloc_done (IB.IA.Ctrl.cu_drive st) = false ->
+        IB.IA.step st = IB.IA.Ctrl.cu_drive st).
+      { intros st Hph Hdone. rewrite (IB.step_alloc_eval st Hph). rewrite Hdone.
+        cbn. reflexivity. }
+      assert (Hwire : forall n, (forall j, j <= n ->
+          IB.IA.Ctrl.cu_ctl (iter IB.IA.step j s) = CtlAlloc /\
+          IB.IA.Ctrl.cu_proto (iter IB.IA.step j s) =
+            IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) j))) ->
+        IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s) =
+          snd (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n) /\
+        IB.IA.Ctrl.cu_proto (iter IB.IA.step n s) =
+          IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n))).
+      { intros n Hstay.
+        pose proof (Core.joint_wiring_alloc s ast n Hctl Hproto
+          (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
+        repeat (rewrite let_pair_eq in Hbridge). cbn in Hbridge.
+        destruct Hbridge as [Hproto' Halloc'].
+        change (Core.cu_sig s n) with (iter IB.IA.step n s) in Hproto', Halloc'.
+        split; [exact Halloc' | exact Hproto']. }
+      pose proof (stay_scheme IB.IA.step IB.IA.Ctrl.cu_drive IB.IA.Ctrl.cu_ctl
+        IB.IA.Ctrl.cu_proto IB.IA.Ctrl.PLAlloc IB.IA.alloc_traj IB.IA.Ctrl.cu_alloc
+        IB.IA.Ctrl.ctl_alloc_done (fun p => IB.IA.pa_is_allocdone (fst p))
+        s CtlAlloc ast k Hctl Hproto ltac:(reflexivity) Haux
+        Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
+      intros j Hj. exact (proj1 (Hstay j Hj)).
     Qed.
 
     (** [alloc2_stay_when_waiting2]: while the second alloc protocol's aux is
@@ -1376,67 +1178,9 @@ Module MakeInfraStayProg
       (forall j, j <= k -> IB.IA.pa_is_allocdone (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) j)) = false) ->
       (forall j, j <= k -> IB.IA.Ctrl.cu_ctl (iter IB.IA.step j s) = CtlAlloc).
     Proof.
-      intros Hctl Hproto Haux.
-      induction k as [| k' IH].
-      - (* k = 0: the controller is in CtlAlloc at step 0. *)
-        intros j Hj.
-        assert (Hj0 : j = 0). { lia. }
-        subst j.
-        assumption.
-      - (* k = S k'. *)
-        assert (Hauxk : forall j, j <= k' ->
-                        IB.IA.pa_is_allocdone (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) j)) = false).
-        { intros jj Hjj. apply Haux. lia. }
-        intros j Hj.
-        assert (Hj' : j <= k' \/ j = S k'). { lia. }
-        destruct Hj' as [Hjle | HjS].
-        + (* j <= k': use the IH. *)
-          exact (IH Hauxk j Hjle).
-        + (* j = S k': the controller is in CtlAlloc at step k' and does not
-             advance (the aux is not Ready at step S k'). *)
-          subst j.
-          assert (Hstayk : IB.IA.Ctrl.cu_ctl (iter IB.IA.step k' s) = CtlAlloc).
-          { exact (IH Hauxk k' (le_n k')). }
-          pose proof (Core.joint_wiring_alloc s ast k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
-            as Hbridge.
-          repeat (rewrite let_pair_eq in Hbridge).
-          cbn in Hbridge.
-          destruct Hbridge as [Hproto' Halloc'].
-          change (Core.cu_sig s k') with (iter IB.IA.step k' s) in Hproto'.
-          change (Core.cu_sig s k') with (iter IB.IA.step k' s) in Halloc'.
-          assert (Hpr : IB.IA.Ctrl.cu_proto (IB.IA.Ctrl.cu_drive (iter IB.IA.step k' s))
-                     = IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) (S k')))).
-          { unfold IB.IA.Ctrl.cu_drive.
-            cbn.
-            rewrite Hstayk.
-            rewrite Hproto'.
-            cbn.
-            rewrite Halloc'.
-            cbn.
-            repeat (rewrite let_pair_eq).
-            cbn.
-            reflexivity. }
-          assert (Hnotdone : IB.IA.Ctrl.ctl_alloc_done (IB.IA.Ctrl.cu_drive (iter IB.IA.step k' s)) = false).
-          { unfold IB.IA.Ctrl.ctl_alloc_done, IB.IA.Ctrl.alloc_aux, IB.IA.pa_is_allocdone.
-            rewrite Hpr.
-            cbn.
-            rewrite <- (IB.IA.alloc_traj_S ast (IB.IA.Ctrl.cu_alloc s) k').
-            apply Haux. lia. }
-          assert (Hph : IB.IA.Ctrl.cu_ctl (IB.IA.Ctrl.cu_drive (iter IB.IA.step k' s)) = CtlAlloc).
-          { unfold IB.IA.Ctrl.cu_drive.
-            cbn.
-            rewrite Hstayk.
-            rewrite Hproto'.
-            cbn.
-            repeat (rewrite let_pair_eq).
-            cbn.
-            reflexivity. }
-          rewrite (iter_S _ IB.IA.step k' s).
-          rewrite (iter_comm _ IB.IA.step k' s).
-          rewrite (IB.step_alloc_eval (iter IB.IA.step k' s) Hph).
-          rewrite Hnotdone.
-          cbn.
-          exact Hph.
+      (* Same statement as [alloc1_stay_when_waiting1] (the second alloc
+         phase is gated by the same [pa_is_allocdone] window): alias. *)
+      exact (alloc1_stay_when_waiting1 s ast k).
     Qed.
 
     (** [pa_aux_w0_step_to_w1]: one [PA.pstep] from the two-size entry aux

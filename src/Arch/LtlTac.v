@@ -390,8 +390,7 @@ Require Import Stdlib.micromega.Lia.
    intros HP Hpres. induction n as [|n IH].
    - rewrite Nat.add_0_r. exact HP.
    - replace (k + S n) with (S (k + n)) by lia.
-     rewrite (iter_S _ step (k + n) s).
-     rewrite (iter_comm _ step (k + n) s).
+     rewrite (iter_step _ step (k + n) s).
      apply Hpres. exact IH.
  Qed.
 

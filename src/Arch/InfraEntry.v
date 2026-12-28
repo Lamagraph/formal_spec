@@ -310,9 +310,7 @@ Module MakeInfraEntry
      (* [iter] recursion laws (top-level, matching the [get_traj] pattern). *)
      (* iter IB.step (S (n-1)) s = IB.step (iter IB.step (n-1) s). *)
      assert (Hiter : iter IB.step (S (n - 1)) s = IB.step (iter IB.step (n - 1) s)).
-     { rewrite (iter_S _ IB.step (n - 1) s).
-       rewrite (iter_comm _ IB.step (n - 1) s).
-       reflexivity. }
+     { exact (iter_step _ IB.step (n - 1) s). }
      rewrite Hiter in Halloc1.
      rewrite Hiter.
      (* Now: Halloc1 : cu_ctl (IB.step (iter IB.step (n - 1) s)) = CtlAlloc.

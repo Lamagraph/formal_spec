@@ -418,8 +418,7 @@ Open Scope nat_scope.
                   apply (Req.req_stable reqc).
                   intro Hn. rewrite Hreqc in Hn. discriminate Hn. }
                 { subst respc.
-                  change (iter f (S k) resp) with (iter f k (f resp)).
-                  now rewrite (iter_comm _ f k resp). } } }
+                  now rewrite (iter_step _ f k resp). } } }
 
       (* Get n0 from Resp.progress. *)
       set (B := Resp.cycle_bound resp (Some r)).
@@ -461,10 +460,7 @@ Open Scope nat_scope.
             exists (S n0).
             split.
             { lia. }
-            { change (iter (fun st : state => pstep st) (S n0) (req, resp, Request))
-                   with (iter (fun st : state => pstep st) n0
-                            (pstep (req, resp, Request))).
-              rewrite (iter_comm _ (fun st : state => pstep st) n0 (req, resp, Request)).
+            { rewrite (iter_step _ (fun st : state => pstep st) n0 (req, resp, Request)).
               assert (Hpn0iter : iter (fun st : state => pstep st) n0 (req, resp, Request)
                                  = (reqn0, respn0, Request)).
               { exact Hpn0req. }
@@ -478,10 +474,7 @@ Open Scope nat_scope.
             exists (S n0).
             split.
             { lia. }
-            { change (iter (fun st : state => pstep st) (S n0) (req, resp, Request))
-                   with (iter (fun st : state => pstep st) n0
-                            (pstep (req, resp, Request))).
-              rewrite (iter_comm _ (fun st : state => pstep st) n0 (req, resp, Request)).
+            { rewrite (iter_step _ (fun st : state => pstep st) n0 (req, resp, Request)).
               assert (Hpn0iter : iter (fun st : state => pstep st) n0 (req, resp, Request)
                                  = (reqn0, respn0, Wait)).
               { exact Hpn0wait. }

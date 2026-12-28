@@ -83,9 +83,7 @@ Module MakePrepare
       destruct Hone as [Halloc_one [Hred_one [Hproc_one Hstor_one]]].
       (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       rewrite Hiter_S.
       rewrite Halloc_one.
       rewrite Hred_one.
@@ -111,8 +109,7 @@ Module MakePrepare
       assert (Hlhs : iter Inf.step n s = iter Inf.step (S (n - 1)) s).
       { f_equal. symmetry. exact Hadd. }
       rewrite Hlhs.
-      rewrite (iter_S _ Inf.step (n - 1) s).
-      rewrite (iter_comm _ Inf.step (n - 1) s).
+      rewrite (iter_step _ Inf.step (n - 1) s).
       reflexivity. }
     (* cu_ctl (cu_drive sm1) = CtlPrepare. *)
     assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive sm1) = CtlPrepare).
@@ -228,16 +225,14 @@ Module MakePrepare
           exfalso.
           pose proof (Inf.step_prepare_eval (iter Inf.step k s) Hdrive_ctl) as Hsae.
           assert (Hctl_Sk : Inf.Ctrl.cu_ctl (iter Inf.step (S k) s) = CtlPrepare) by (apply Hstay1; lia).
-          rewrite (iter_S _ Inf.step k s) in Hctl_Sk.
-          rewrite (iter_comm _ Inf.step k s) in Hctl_Sk.
+          rewrite (iter_step _ Inf.step k s) in Hctl_Sk.
           rewrite Hsae in Hctl_Sk.
           rewrite Hd in Hctl_Sk.
           cbn in Hctl_Sk.
           discriminate Hctl_Sk. }
         assert (Hstep_eq : Inf.step (iter Inf.step k s) = Inf.Ctrl.cu_drive (iter Inf.step k s)).
         { rewrite (Inf.step_prepare_eval _ Hdrive_ctl). rewrite Hdone_false. cbn. reflexivity. }
-        rewrite (iter_S _ Inf.step k s).
-        rewrite (iter_comm _ Inf.step k s).
+        rewrite (iter_step _ Inf.step k s).
         rewrite Hstep_eq.
         split.
         + unfold Inf.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn. rewrite Hload_k.
@@ -252,14 +247,12 @@ Module MakePrepare
       assert (Hiter : iter Inf.step n s = Inf.step (iter Inf.step (n - 1) s)).
       { assert (HnS : n = S (n - 1)) by lia.
         rewrite HnS at 1.
-        rewrite (iter_S _ Inf.step (n - 1) s).
-        rewrite (iter_comm _ Inf.step (n - 1) s).
+        rewrite (iter_step _ Inf.step (n - 1) s).
         reflexivity. }
       assert (HiterL : iter Loader.step n (Inf.Ctrl.cu_load s) = Loader.step (iter Loader.step (n - 1) (Inf.Ctrl.cu_load s))).
       { assert (HnS : n = S (n - 1)) by lia.
         rewrite HnS at 1.
-        rewrite (iter_S _ Loader.step (n - 1) (Inf.Ctrl.cu_load s)).
-        rewrite (iter_comm _ Loader.step (n - 1) (Inf.Ctrl.cu_load s)).
+        rewrite (iter_step _ Loader.step (n - 1) (Inf.Ctrl.cu_load s)).
         reflexivity. }
       rewrite Hiter, HiterL.
       pose proof (Inf.step_prepare_eval (iter Inf.step (n - 1) s) Hdrive_ctl) as Hsae.

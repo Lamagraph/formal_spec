@@ -28,8 +28,8 @@
  * [pf_aux], [pf_is_pending2], [pf_is_freed], … — in [InfraFree], reached
  * through the [IB.IF] instance), the C9 alloc-protocol auxiliary-step lemmas
  * ([pa_aux_w0_step_to_w1], [pa_aux_checkready_allocating2_step_to_done] — in
- * [InfraStayProg]), and the C2 [first_true] helper (in [InfraGet], reached
- * through the [ISP.IG] instance). Those are re-established here by
+ * [InfraStayProg]). (The former C2 [first_true] helper is now
+ * [Util.bounded_first_witness].) Those are re-established here by
  * instantiating [MakeInfraStayProg] / [MakeInfraBridge] as the [ISP] / [IB]
  * modules, and the references are qualified accordingly (a mechanical
  * reference qualification — the proof content is unchanged).
@@ -148,7 +148,7 @@ Module MakeInfraProgress
        ([MakeInfraStayProg]) instantiated over the *same* parameters,
        re-establishing the C9 alloc-protocol auxiliary-step lemmas
        ([pa_aux_w0_step_to_w1], [pa_aux_checkready_allocating2_step_to_done])
-       and the C2 [first_true] helper (through [ISP.IG]). The C10 alloc
+       The C10 alloc
        cluster is stated over [ISP.IB.IA.*] (see the module header). *)
    Module ISP := MakeInfraStayProg clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
@@ -544,8 +544,7 @@ Module MakeInfraProgress
             rewrite Hlive_prev0.
             assert (Hiter_c : iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) c live0
                             = ISP.IB.IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0) (Some a)).
-            { rewrite Hc1m at 1. rewrite iter_S.
-              exact (iter_comm Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
+            { rewrite Hc1m at 1. exact (iter_step Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
             rewrite <- Hiter_c.
             pose proof (Alloc.stable_alloc live0 (Some a) None (c - 1) c ltac:(lia)) as Hstable.
             unfold ISP.IB.IA.Ctrl.PA.Rp.out in Ho.
@@ -570,8 +569,7 @@ Module MakeInfraProgress
             rewrite Hlive_prev0.
             assert (Hiter_c : iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) c live0
                             = ISP.IB.IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0) (Some a)).
-            { rewrite Hc1m at 1. rewrite iter_S.
-              exact (iter_comm Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
+            { rewrite Hc1m at 1. exact (iter_step Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
             rewrite <- Hiter_c.
             pose proof (Alloc.stable_alloc live0 (Some a) None (c - 1) c ltac:(lia)) as Hstable.
             unfold ISP.IB.IA.Ctrl.PA.Rp.out in Ho.
@@ -793,8 +791,7 @@ Module MakeInfraProgress
             rewrite Hlive_prev0.
             assert (Hiter_c : iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) c live0
                             = ISP.IB.IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0) (Some a)).
-            { rewrite Hc1m at 1. rewrite iter_S.
-              exact (iter_comm Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
+            { rewrite Hc1m at 1. exact (iter_step Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
             rewrite <- Hiter_c.
             pose proof (Alloc.stable_alloc live0 (Some a) None (c - 1) c ltac:(lia)) as Hstable.
             unfold ISP.IB.IA.Ctrl.PA.Rp.out in Ho.
@@ -819,8 +816,7 @@ Module MakeInfraProgress
             rewrite Hlive_prev0.
             assert (Hiter_c : iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) c live0
                             = ISP.IB.IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0) (Some a)).
-            { rewrite Hc1m at 1. rewrite iter_S.
-              exact (iter_comm Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
+            { rewrite Hc1m at 1. exact (iter_step Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
             rewrite <- Hiter_c.
             pose proof (Alloc.stable_alloc live0 (Some a) None (c - 1) c ltac:(lia)) as Hstable.
             unfold ISP.IB.IA.Ctrl.PA.Rp.out in Ho.
@@ -1003,68 +999,59 @@ Module MakeInfraProgress
      (forall j, j <= k -> IB.IF.Ctrl.cu_ctl (iter IB.IF.step j s) = CtlFree1).
    Proof.
      intros Hctl Hproto Haux.
-     induction k as [| k' IH].
-     - (* k = 0: the controller is in CtlFree1 at step 0. *)
-       intros j Hj.
-       assert (Hj0 : j = 0). { lia. }
-       subst j.
-       assumption.
-     - (* k = S k'. *)
-       assert (Hauxk : forall j, j <= k' ->
-                       IB.IF.pf_is_pending2 (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) j)) = false).
-       { intros jj Hjj. apply Haux. lia. }
-       intros j Hj.
-       assert (Hj' : j <= k' \/ j = S k'). { lia. }
-       destruct Hj' as [Hjle | HjS].
-       + (* j <= k': use the IH. *)
-         exact (IH Hauxk j Hjle).
-       + (* j = S k': the controller is in CtlFree1 at step k' and does not
-            advance (the aux is FreePending at step S k'). *)
-         subst j.
-         assert (Hstayk : IB.IF.Ctrl.cu_ctl (iter IB.IF.step k' s) = CtlFree1).
-         { exact (IH Hauxk k' (le_n k')). }
-         pose proof (Core.joint_wiring_free1 s frst k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
-           as Hbridge.
-         repeat (rewrite let_pair_eq in Hbridge).
-         cbn in Hbridge.
-         destruct Hbridge as [Hproto' Halloc'].
-         change (Core.cu_sig s k') with (iter IB.IF.step k' s) in Hproto'.
-         change (Core.cu_sig s k') with (iter IB.IF.step k' s) in Halloc'.
-         assert (Hpr : IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive (iter IB.IF.step k' s))
-                    = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S k')))).
-         { unfold IB.IF.Ctrl.cu_drive.
-           cbn.
-           rewrite Hstayk.
-           rewrite Hproto'.
-           cbn.
-           rewrite Halloc'.
-           cbn.
-           repeat (rewrite let_pair_eq).
-           cbn.
-           reflexivity. }
-         assert (Hnotdone : IB.IF.Ctrl.ctl_free1_done (IB.IF.Ctrl.cu_drive (iter IB.IF.step k' s)) = false).
-         { unfold IB.IF.Ctrl.ctl_free1_done, IB.IF.Ctrl.free_aux.
-           rewrite Hpr.
-           cbn.
-           assert (HauxS : IB.IF.pf_is_pending2 (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S k'))) = false).
-           { apply Haux. lia. }
-           unfold IB.IF.pf_is_pending2, IB.IF.pf_aux in HauxS.
-           exact HauxS. }
-         assert (Hph : IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive (iter IB.IF.step k' s)) = CtlFree1).
-         { unfold IB.IF.Ctrl.cu_drive.
-           cbn.
-           rewrite Hstayk.
-           rewrite Hproto'.
-           cbn.
-           repeat (rewrite let_pair_eq).
-           cbn.
-           reflexivity. }
-         rewrite (iter_S _ IB.IF.step k' s).
-         rewrite (iter_comm _ IB.IF.step k' s).
-         rewrite (IB.step_free1_eval (iter IB.IF.step k' s) Hph).
-         rewrite Hnotdone.
-         cbn.
-         exact Hph.
+     (* Instance of [Util.stay_scheme] ([PLFree] / [free_traj]). *)
+     assert (Hdrive_ctl : forall st q', IB.IF.Ctrl.cu_ctl st = CtlFree1 ->
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree q' ->
+       IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree1).
+     { intros st q' Hc Hp. unfold IB.IF.Ctrl.cu_drive. rewrite Hc, Hp. cbn.
+       repeat (rewrite let_pair_eq). cbn. reflexivity. }
+     assert (Hdrive_proto : forall st n, IB.IF.Ctrl.cu_ctl st = CtlFree1 ->
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
+       IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
+       IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive st) =
+         IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S n)))).
+     { intros st n Hc Hp Hl.
+       destruct (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) as [frst_n alloc_n] eqn:E.
+       cbn in Hp, Hl.
+       rewrite (IB.IF.free_traj_S frst (IB.IF.Ctrl.cu_alloc s) n). rewrite E.
+       repeat (rewrite let_pair_eq).
+       unfold IB.IF.Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
+       repeat (rewrite let_pair_eq). reflexivity. }
+     assert (Hdone_false : forall st n, IB.IF.Ctrl.cu_ctl st = CtlFree1 ->
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
+       IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
+       IB.IF.pf_is_pending2 (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S n))) = false ->
+       IB.IF.Ctrl.ctl_free1_done (IB.IF.Ctrl.cu_drive st) = false).
+     { intros st n Hc Hp Hl HwinS.
+       assert (Hpr := Hdrive_proto st n Hc Hp Hl).
+       unfold IB.IF.Ctrl.ctl_free1_done, IB.IF.Ctrl.free_aux. rewrite Hpr. cbn.
+       unfold IB.IF.pf_is_pending2, IB.IF.pf_aux in HwinS. exact HwinS. }
+     assert (Hstep_false : forall st, IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree1 ->
+       IB.IF.Ctrl.ctl_free1_done (IB.IF.Ctrl.cu_drive st) = false ->
+       IB.IF.step st = IB.IF.Ctrl.cu_drive st).
+     { intros st Hph Hd. rewrite (IB.step_free1_eval st Hph). rewrite Hd.
+       cbn. reflexivity. }
+     assert (Hwire : forall n, (forall j, j <= n ->
+         IB.IF.Ctrl.cu_ctl (iter IB.IF.step j s) = CtlFree1 /\
+         IB.IF.Ctrl.cu_proto (iter IB.IF.step j s) =
+           IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) j))) ->
+       IB.IF.Ctrl.cu_alloc (iter IB.IF.step n s) =
+         snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) /\
+       IB.IF.Ctrl.cu_proto (iter IB.IF.step n s) =
+         IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n))).
+     { intros n Hstay.
+       pose proof (Core.joint_wiring_free1 s frst n Hctl Hproto
+         (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
+       repeat (rewrite let_pair_eq in Hbridge). cbn in Hbridge.
+       destruct Hbridge as [Hproto' Halloc'].
+       change (Core.cu_sig s n) with (iter IB.IF.step n s) in Hproto', Halloc'.
+       split; [exact Halloc' | exact Hproto']. }
+     pose proof (stay_scheme IB.IF.step IB.IF.Ctrl.cu_drive IB.IF.Ctrl.cu_ctl
+       IB.IF.Ctrl.cu_proto IB.IF.Ctrl.PLFree IB.IF.free_traj IB.IF.Ctrl.cu_alloc
+       IB.IF.Ctrl.ctl_free1_done (fun p => IB.IF.pf_is_pending2 (fst p))
+       s CtlFree1 frst k Hctl Hproto ltac:(reflexivity) Haux
+       Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
+     intros j Hj. exact (proj1 (Hstay j Hj)).
    Qed.
 
    (** [free2_stay_while_not_freed]: while the second free protocol's aux has not
@@ -1078,68 +1065,59 @@ Module MakeInfraProgress
      (forall j, j <= k -> IB.IF.Ctrl.cu_ctl (iter IB.IF.step j s) = CtlFree2).
    Proof.
      intros Hctl Hproto Haux.
-     induction k as [| k' IH].
-     - (* k = 0: the controller is in CtlFree2 at step 0. *)
-       intros j Hj.
-       assert (Hj0 : j = 0). { lia. }
-       subst j.
-       assumption.
-     - (* k = S k'. *)
-       assert (Hauxk : forall j, j <= k' ->
-                       IB.IF.pf_is_freed (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) j)) = false).
-       { intros jj Hjj. apply Haux. lia. }
-       intros j Hj.
-       assert (Hj' : j <= k' \/ j = S k'). { lia. }
-       destruct Hj' as [Hjle | HjS].
-       + (* j <= k': use the IH. *)
-         exact (IH Hauxk j Hjle).
-       + (* j = S k': the controller is in CtlFree2 at step k' and does not
-            advance (the aux is not Freed at step S k'). *)
-         subst j.
-         assert (Hstayk : IB.IF.Ctrl.cu_ctl (iter IB.IF.step k' s) = CtlFree2).
-         { exact (IH Hauxk k' (le_n k')). }
-         pose proof (Core.joint_wiring_free2 s frst k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
-           as Hbridge.
-         repeat (rewrite let_pair_eq in Hbridge).
-         cbn in Hbridge.
-         destruct Hbridge as [Hproto' Halloc'].
-         change (Core.cu_sig s k') with (iter IB.IF.step k' s) in Hproto'.
-         change (Core.cu_sig s k') with (iter IB.IF.step k' s) in Halloc'.
-         assert (Hpr : IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive (iter IB.IF.step k' s))
-                    = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S k')))).
-         { unfold IB.IF.Ctrl.cu_drive.
-           cbn.
-           rewrite Hstayk.
-           rewrite Hproto'.
-           cbn.
-           rewrite Halloc'.
-           cbn.
-           repeat (rewrite let_pair_eq).
-           cbn.
-           reflexivity. }
-         assert (Hnotdone : IB.IF.Ctrl.ctl_free2_done (IB.IF.Ctrl.cu_drive (iter IB.IF.step k' s)) = false).
-         { unfold IB.IF.Ctrl.ctl_free2_done, IB.IF.Ctrl.free_aux.
-           rewrite Hpr.
-           cbn.
-           assert (HauxS : IB.IF.pf_is_freed (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S k'))) = false).
-           { apply Haux. lia. }
-           unfold IB.IF.pf_is_freed, IB.IF.pf_aux in HauxS.
-           exact HauxS. }
-         assert (Hph : IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive (iter IB.IF.step k' s)) = CtlFree2).
-         { unfold IB.IF.Ctrl.cu_drive.
-           cbn.
-           rewrite Hstayk.
-           rewrite Hproto'.
-           cbn.
-           repeat (rewrite let_pair_eq).
-           cbn.
-           reflexivity. }
-         rewrite (iter_S _ IB.IF.step k' s).
-         rewrite (iter_comm _ IB.IF.step k' s).
-         rewrite (IB.step_free2_eval (iter IB.IF.step k' s) Hph).
-         rewrite Hnotdone.
-         cbn.
-         exact Hph.
+     (* Instance of [Util.stay_scheme] ([PLFree] / [free_traj]). *)
+     assert (Hdrive_ctl : forall st q', IB.IF.Ctrl.cu_ctl st = CtlFree2 ->
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree q' ->
+       IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree2).
+     { intros st q' Hc Hp. unfold IB.IF.Ctrl.cu_drive. rewrite Hc, Hp. cbn.
+       repeat (rewrite let_pair_eq). cbn. reflexivity. }
+     assert (Hdrive_proto : forall st n, IB.IF.Ctrl.cu_ctl st = CtlFree2 ->
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
+       IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
+       IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive st) =
+         IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S n)))).
+     { intros st n Hc Hp Hl.
+       destruct (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) as [frst_n alloc_n] eqn:E.
+       cbn in Hp, Hl.
+       rewrite (IB.IF.free_traj_S frst (IB.IF.Ctrl.cu_alloc s) n). rewrite E.
+       repeat (rewrite let_pair_eq).
+       unfold IB.IF.Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
+       repeat (rewrite let_pair_eq). reflexivity. }
+     assert (Hdone_false : forall st n, IB.IF.Ctrl.cu_ctl st = CtlFree2 ->
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
+       IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
+       IB.IF.pf_is_freed (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S n))) = false ->
+       IB.IF.Ctrl.ctl_free2_done (IB.IF.Ctrl.cu_drive st) = false).
+     { intros st n Hc Hp Hl HwinS.
+       assert (Hpr := Hdrive_proto st n Hc Hp Hl).
+       unfold IB.IF.Ctrl.ctl_free2_done, IB.IF.Ctrl.free_aux. rewrite Hpr. cbn.
+       unfold IB.IF.pf_is_freed, IB.IF.pf_aux in HwinS. exact HwinS. }
+     assert (Hstep_false : forall st, IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree2 ->
+       IB.IF.Ctrl.ctl_free2_done (IB.IF.Ctrl.cu_drive st) = false ->
+       IB.IF.step st = IB.IF.Ctrl.cu_drive st).
+     { intros st Hph Hd. rewrite (IB.step_free2_eval st Hph). rewrite Hd.
+       cbn. reflexivity. }
+     assert (Hwire : forall n, (forall j, j <= n ->
+         IB.IF.Ctrl.cu_ctl (iter IB.IF.step j s) = CtlFree2 /\
+         IB.IF.Ctrl.cu_proto (iter IB.IF.step j s) =
+           IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) j))) ->
+       IB.IF.Ctrl.cu_alloc (iter IB.IF.step n s) =
+         snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) /\
+       IB.IF.Ctrl.cu_proto (iter IB.IF.step n s) =
+         IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n))).
+     { intros n Hstay.
+       pose proof (Core.joint_wiring_free2 s frst n Hctl Hproto
+         (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
+       repeat (rewrite let_pair_eq in Hbridge). cbn in Hbridge.
+       destruct Hbridge as [Hproto' Halloc'].
+       change (Core.cu_sig s n) with (iter IB.IF.step n s) in Hproto', Halloc'.
+       split; [exact Halloc' | exact Hproto']. }
+     pose proof (stay_scheme IB.IF.step IB.IF.Ctrl.cu_drive IB.IF.Ctrl.cu_ctl
+       IB.IF.Ctrl.cu_proto IB.IF.Ctrl.PLFree IB.IF.free_traj IB.IF.Ctrl.cu_alloc
+       IB.IF.Ctrl.ctl_free2_done (fun p => IB.IF.pf_is_freed (fst p))
+       s CtlFree2 frst k Hctl Hproto ltac:(reflexivity) Haux
+       Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
+     intros j Hj. exact (proj1 (Hstay j Hj)).
    Qed.
 
    (** [free1_progress]: entering [CtlFree1] with the freshly initialized free
@@ -1205,15 +1183,6 @@ Module MakeInfraProgress
        rewrite Haux.
        cbn.
        reflexivity. }
-     (* Monotonicity: the aux, once pending2, stays pending2 along free_traj. *)
-     assert (Hmono : forall k, P k = true -> P (S k) = true).
-     { intros k Hpk.
-       unfold P.
-       rewrite (IB.IF.free_traj_S frst0 (IB.IF.Ctrl.cu_alloc s) k).
-       repeat (rewrite let_pair_eq).
-       cbn.
-       apply IB.IF.pf_is_pending2_mono.
-       exact Hpk. }
      (* c > 0 (PQ 0 is Request, not Done) + expand PQ … c via PQ_S. *)
      destruct c as [| c'].
      * (* c = 0: PQ … 0 is in the Request phase, not Done. Contradiction. *)
@@ -1324,8 +1293,7 @@ Module MakeInfraProgress
            assert (HliveS : IB.IF.Ctrl.PF.Rp.step live_prev (Some (IB.IF.Ctrl.free_target s)) = iter f (S c') live0).
            { change (IB.IF.Ctrl.PF.Rp.step live_prev (Some (IB.IF.Ctrl.free_target s))) with (f live_prev).
              rewrite Hlive.
-             rewrite (iter_S _ f c' live0).
-             rewrite (iter_comm _ f c' live0).
+             rewrite (iter_step _ f c' live0).
              reflexivity. }
            rewrite HliveS.
            rewrite Hout_c.
@@ -1344,8 +1312,8 @@ Module MakeInfraProgress
            change (frst0) with (CheckReady, FreePending (IB.IF.Ctrl.free_target s), IB.IF.Ctrl.cu_alloc s).
            rewrite Htraj.
            exact Haux_loaded. }
-         (* Tail: first_true, free1_stay_when_pending, step_free1_eval, bound. *)
-         pose proof (ISP.IG.first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst_t.
+         (* Tail: bounded_first_witness, free1_stay_when_pending, step_free1_eval, bound. *)
+         pose proof (bounded_first_witness P ((S c') + 2) Hloaded) as Hfirst_t.
          destruct Hfirst_t as [m [Hm [Hpm Hj]]].
          assert (Hmneq0 : m <> 0).
          { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
@@ -1586,8 +1554,7 @@ Module MakeInfraProgress
            assert (HliveS : IB.IF.Ctrl.PF.Rp.step live_prev (Some (IB.IF.Ctrl.free_target s)) = iter f (S c') live0).
            { change (IB.IF.Ctrl.PF.Rp.step live_prev (Some (IB.IF.Ctrl.free_target s))) with (f live_prev).
              rewrite Hlive.
-             rewrite (iter_S _ f c' live0).
-             rewrite (iter_comm _ f c' live0).
+             rewrite (iter_step _ f c' live0).
              reflexivity. }
            rewrite HliveS.
            rewrite Hout_c.
@@ -1605,7 +1572,7 @@ Module MakeInfraProgress
            change (frst0) with (CheckReady, FreePending (IB.IF.Ctrl.free_target s), IB.IF.Ctrl.cu_alloc s).
            rewrite Htraj.
            exact Haux_loaded. }
-         pose proof (ISP.IG.first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst_t.
+         pose proof (bounded_first_witness P ((S c') + 2) Hloaded) as Hfirst_t.
          destruct Hfirst_t as [m [Hm [Hpm Hj]]].
          assert (Hmneq0 : m <> 0).
          { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
@@ -1841,15 +1808,6 @@ Module MakeInfraProgress
        rewrite Haux0.
        cbn.
        reflexivity. }
-     (* Monotonicity: the aux, once pending2, stays pending2 along free_traj. *)
-     assert (Hmono : forall k, P k = true -> P (S k) = true).
-     { intros k Hpk.
-       unfold P.
-       rewrite (IB.IF.free_traj_S frst0 (IB.IF.Ctrl.cu_alloc s) k).
-       repeat (rewrite let_pair_eq).
-       cbn.
-       apply IB.IF.pf_is_freed_mono.
-       exact Hpk. }
      (* c > 0 (PQ 0 is Request, not Done) + expand PQ … c via PQ_S. *)
      destruct c as [| c'].
      * (* c = 0: PQ … 0 is in the Request phase, not Done. Contradiction. *)
@@ -1960,8 +1918,7 @@ Module MakeInfraProgress
            assert (HliveS : IB.IF.Ctrl.PF.Rp.step live_prev (Some (t)) = iter f (S c') live0).
            { change (IB.IF.Ctrl.PF.Rp.step live_prev (Some (t))) with (f live_prev).
              rewrite Hlive.
-             rewrite (iter_S _ f c' live0).
-             rewrite (iter_comm _ f c' live0).
+             rewrite (iter_step _ f c' live0).
              reflexivity. }
            rewrite HliveS.
            rewrite Hout_c.
@@ -1988,8 +1945,8 @@ Module MakeInfraProgress
            change (IB.IF.Ctrl.PF.Rp.step (IB.IF.Ctrl.cu_alloc s) None) with live0 in Htraj.
            rewrite <- Htraj in Haux_loaded.
            exact Haux_loaded. }
-         (* Tail: first_true, free2_stay_when_pending, step_free2_eval, bound. *)
-         pose proof (ISP.IG.first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst_t.
+         (* Tail: bounded_first_witness, free2_stay_when_pending, step_free2_eval, bound. *)
+         pose proof (bounded_first_witness P ((S c') + 2) Hloaded) as Hfirst_t.
          destruct Hfirst_t as [m [Hm [Hpm Hj]]].
          assert (Hmneq0 : m <> 0).
          { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
@@ -2130,8 +2087,7 @@ Module MakeInfraProgress
            assert (HliveS : IB.IF.Ctrl.PF.Rp.step live_prev (Some (t)) = iter f (S c') live0).
            { change (IB.IF.Ctrl.PF.Rp.step live_prev (Some (t))) with (f live_prev).
              rewrite Hlive.
-             rewrite (iter_S _ f c' live0).
-             rewrite (iter_comm _ f c' live0).
+             rewrite (iter_step _ f c' live0).
              reflexivity. }
            rewrite HliveS.
            rewrite Hout_c.
@@ -2157,7 +2113,7 @@ Module MakeInfraProgress
            change (IB.IF.Ctrl.PF.Rp.step (IB.IF.Ctrl.cu_alloc s) None) with live0 in Htraj.
            rewrite <- Htraj in Haux_loaded.
            exact Haux_loaded. }
-         pose proof (ISP.IG.first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst_t.
+         pose proof (bounded_first_witness P ((S c') + 2) Hloaded) as Hfirst_t.
          destruct Hfirst_t as [m [Hm [Hpm Hj]]].
          assert (Hmneq0 : m <> 0).
          { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }

@@ -34,6 +34,7 @@
 (**************************************************************************)
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
+Require Import Stdlib.Logic.Classical_Prop.
 Require Import LamaGraph.Arch.ClockDomain.
 Require Import LamaGraph.Arch.Util.
 Require Import LamaGraph.Arch.Rtl.
@@ -354,3 +355,351 @@ Module MakeChannelSig (clk : ClockCfg) (p : ProtocolParams)
     exists c. split; [unfold cycle_bound; lia|]. exact Hdone.
   Qed.
 End MakeChannelSig.
+
+(**************************************************************************)
+(** ** Joint-trajectory bridge scheme (issue #98, S5) *)
+
+(** [JointTraj] bundles, for one channel, the generalized trajectory
+    [traj] (the [Core] [get_traj] / [alloc_traj] / [free_traj] /
+    [save_traj] fixpoints, which start in **any** phase) together with
+    the joint-state constructor [mk_state] and the one-step / base
+    laws relating [traj] to the channel's [PQ] (which starts in
+    [Request] at cycle 0). Both trajectories have the same one-step
+    recurrence (one [pstep] plus one [Resp.step]), so those four
+    laws are all the correspondence needs. *)
+
+Module Type JointTraj (p : ProtocolParams)
+    (Req : RequesterSig p) (Resp : ChannelResponder p).
+  (** [state] is the joint state: phase + requester state + snapshot. *)
+  Parameter state : Type.
+  (** [snap] is the snapshot type carried in the joint state. *)
+  Parameter snap : Type.
+  (** [pstep st live] advances the joint state by one cycle, given the
+      live responder state [live]. *)
+  Parameter pstep : state -> Resp.t -> state * option p.R.
+  (** [PQ] is the channel trajectory from [Request] at cycle 0. *)
+  Parameter PQ : Req.t -> snap -> Resp.t -> nat -> state * Resp.t.
+  (** [traj] is the generalized trajectory from an arbitrary entry
+      joint state. *)
+  Parameter traj : state -> Resp.t -> nat -> state * Resp.t.
+  (** [mk_state ph rq snap] is the joint state of phase [ph] with
+      requester state [rq] and snapshot [snap]. *)
+  Parameter mk_state : ChannelPhase -> Req.t -> snap -> state.
+  (** The one-step unfolding of [traj]. *)
+  Parameter Htraj_S : forall (st0 : state) (live : Resp.t) (n : nat),
+    traj st0 live (S n) =
+      let (st, live') := traj st0 live n in
+      let (st', resp_in) := pstep st live' in
+      (st', Resp.step live' resp_in).
+  (** The one-step unfolding of [PQ], in the same let-form. *)
+  Parameter HPQ_S : forall (rq : Req.t) (snap0 : snap) (live : Resp.t)
+      (n : nat),
+    PQ rq snap0 live (S n) =
+      let (st, live') := PQ rq snap0 live n in
+      let (st', resp_in) := pstep st live' in
+      (st', Resp.step live' resp_in).
+  (** [PQ] starts in [Request]. *)
+  Parameter HPQ_0 : forall (rq : Req.t) (snap0 : snap) (live : Resp.t),
+    PQ rq snap0 live 0 = (mk_state Request rq snap0, live).
+  (** [traj] starts at its entry state. *)
+  Parameter Htraj_0 : forall (st0 : state) (live : Resp.t),
+    traj st0 live 0 = (st0, live).
+End JointTraj.
+
+(** [JointTrajBridge] is the **single** proof of the joint-state vs
+    [PQ] trajectory correspondence for every channel, from a
+    [JointTraj] bundle. The [CheckReady] -> [Request] entry step
+    ([Hstep]) is a hypothesis of [traj_from_checkready], not of the
+    functor, since it depends on the entry requester state. Instances
+    ([get_traj_from_checkready], [alloc_traj_from_checkready],
+    [free_traj_from_checkready{,2}], [get_traj_from_request]) supply
+    the bundle from their [Ctrl.P*] windows and discharge it by
+    [reflexivity] (the [S] / base laws) and [Hstep] by
+    [cbn; rewrite Hreq, Hidle], keeping their statements verbatim.
+
+    The bundle takes the concrete [state] / [snap] / [pstep] / [PQ]
+    windows rather than a [ChannelBody] itself: through the [Core]
+    parameter projection, [Body.state] / [Body.Snap] do not unfold
+    (even for [fst] / [destruct]), which is why the [Infra*] lemmas
+    have always used [Ctrl.P*.PQ] / [Ctrl.P*.pstep] directly. The
+    bundle re-bundles exactly those windows; [ChannelBody] still
+    folds [PQ_step] / [pprogress] / [correct] for the [Sig] layer. *)
+
+Module JointTrajBridge
+  (p : ProtocolParams)
+  (Req : RequesterSig p) (Resp : ChannelResponder p)
+  (T : JointTraj p Req Resp).
+
+  Lemma traj_from_request (rq : Req.t) (snap : T.snap) (live : Resp.t)
+      (n : nat) :
+    T.traj (T.mk_state Request rq snap) live n = T.PQ rq snap live n.
+  Proof.
+    induction n as [| n IH].
+    - rewrite (T.Htraj_0 _ _). rewrite (T.HPQ_0 _ _ _). reflexivity.
+    - rewrite (T.Htraj_S _ _ n). rewrite (T.HPQ_S _ _ _ n). rewrite IH.
+      cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+  Qed.
+
+  Lemma traj_from_checkready (rq : Req.t) (snap : T.snap) (live : Resp.t)
+      (r : p.R)
+      (Hreq : Req.req rq = Some r) (Hidle : Resp.in_flight live = false)
+      (Hstep : T.pstep (T.mk_state CheckReady rq snap) live
+                = (T.mk_state Request (Req.step rq) snap, None))
+      (c : nat) :
+    T.traj (T.mk_state CheckReady rq snap) live (S c)
+      = T.PQ (Req.step rq) snap (Resp.step live None) c.
+  Proof.
+    induction c as [| c IH].
+    - rewrite (T.Htraj_S _ _ 0). rewrite (T.Htraj_0 _ _).
+      rewrite (T.HPQ_0 _ _ _). cbn [fst snd]. rewrite Hstep. reflexivity.
+    - rewrite (T.Htraj_S _ _ (S c)). rewrite (T.HPQ_S _ _ _ c). rewrite IH.
+      cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+  Qed.
+
+End JointTrajBridge.
+
+(**************************************************************************)
+(** ** Channel progress scheme (issue #98, S8) *)
+
+(** [ChannelHandshake] bundles, for one channel, the **raw windows** its
+    [pprogress] proof needs: the joint [state], the snapshot type [snap],
+    [phase_of], [pstep], the [PQ] trajectory, and the [handshake]
+    predicate — a state is in the handshake with requester state [rq'] and
+    snapshot [snap0] iff it is in [Request] or [Wait] carrying exactly
+    those. The step facts ([Hhandshake_req] / [_done] / [_wait]) are the
+    only channel-specific content of the [pstep] in the handshake: the
+    request is presented, a response moves to [Done], and no response
+    holds [Wait] with the stepped requester. As with [JointTraj] (S5), the
+    bundle takes the concrete windows rather than a [ChannelBody] itself,
+    so its facts are discharged by [simpl] / [rewrite] on the concrete
+    [pstep] definitions. *)
+
+Module Type ChannelHandshake (p : ProtocolParams)
+    (Req : RequesterSig p) (Resp : ChannelResponder p).
+  (** [state] is the joint state: phase + requester state + snapshot. *)
+  Parameter state : Type.
+  (** [snap] is the snapshot type carried in the joint state. *)
+  Parameter snap : Type.
+  (** [phase_of] is the phase window into the joint state. *)
+  Parameter phase_of : state -> ChannelPhase.
+  (** [pstep st live] advances the joint state by one cycle, given the
+      live responder state [live]. *)
+  Parameter pstep : state -> Resp.t -> state * option p.R.
+  (** [PQ] is the channel trajectory from [Request] at cycle 0. *)
+  Parameter PQ : Req.t -> snap -> Resp.t -> nat -> state * Resp.t.
+  (** [handshake st rq' snap0] holds iff [st] is in [Request] or [Wait]
+      carrying requester state [rq'] and snapshot [snap0]. *)
+  Parameter handshake : state -> Req.t -> snap -> Prop.
+  (** The one-step unfolding of [PQ]. *)
+  Parameter HPQ_S : forall (rq : Req.t) (snap0 : snap) (live : Resp.t)
+      (n : nat),
+    PQ rq snap0 live (S n) =
+      let (st, live') := PQ rq snap0 live n in
+      let (st', resp_in) := pstep st live' in
+      (st', Resp.step live' resp_in).
+  (** [PQ] starts in the handshake with the entry requester state. *)
+  Parameter HPQ_0 : forall (rq : Req.t) (snap0 : snap) (live : Resp.t),
+    handshake (fst (PQ rq snap0 live 0)) rq snap0 /\
+    snd (PQ rq snap0 live 0) = live.
+  (** A handshake state is never [Done]. *)
+  Parameter Hhandshake_not_done : forall (st : state) (rq' : Req.t)
+      (snap0 : snap),
+    handshake st rq' snap0 -> phase_of st <> Done.
+  (** A handshake state is in [Request] or [Wait]. *)
+  Parameter Hhandshake_phase : forall (st : state) (rq' : Req.t)
+      (snap0 : snap),
+    handshake st rq' snap0 ->
+    phase_of st = Request \/ phase_of st = Wait.
+  (** In the handshake, the request presented is the held request. *)
+  Parameter Hhandshake_req : forall (st : state) (rq' : Req.t)
+      (snap0 : snap) (live' : Resp.t) (r : p.R),
+    handshake st rq' snap0 -> Req.req rq' = Some r ->
+    snd (pstep st live') = Some r.
+  (** In the handshake, an available response moves to [Done]. *)
+  Parameter Hhandshake_done : forall (st : state) (rq' : Req.t)
+      (snap0 : snap) (live' : Resp.t) (r : p.R),
+    handshake st rq' snap0 -> Req.req rq' = Some r ->
+    Resp.out live' (Some r) <> None ->
+    phase_of (fst (pstep st live')) = Done.
+  (** In the handshake, no response holds [Wait] with the stepped
+      requester. *)
+  Parameter Hhandshake_wait : forall (st : state) (rq' : Req.t)
+      (snap0 : snap) (live' : Resp.t) (r : p.R),
+    handshake st rq' snap0 -> Req.req rq' = Some r ->
+    Resp.out live' (Some r) = None ->
+    handshake (fst (pstep st live')) (Req.step rq') snap0.
+End ChannelHandshake.
+
+(** [ChannelProgress] is the **single** proof of the channel [pprogress]
+    law (issue #98, S8), from a [ChannelHandshake] bundle and the
+    responder's [progress] law. It proves the **strong** form: the first
+    [Done] cycle [c] is within [Resp.cycle_bound] + 1, is positive, has
+    the held-request responder trajectory at [c - 1], is in the handshake
+    at [c - 1], and no earlier cycle is [Done]. The [Proto*] instances
+    ([ProtoGet] / [ProtoAlloc] / [ProtoSave] / [ProtoFree]) supply only
+    the bundle; their channel-specific [is_done_at] / [is_handshake_at]
+    forms (and the [ProtoAlloc] / [ProtoFree] first-[Done] minimality,
+    which is exactly the last conjunct) are thin conversions of this
+    lemma. The weak [ChannelBody.pprogress] form is its first four
+    conjuncts. *)
+
+Module ChannelProgress (p : ProtocolParams)
+    (Req : RequesterSig p) (Resp : ChannelResponder p)
+    (T : ChannelHandshake p Req Resp).
+
+Lemma pprogress (rq : Req.t) (snap : T.snap) (live : Resp.t) (r : p.R) :
+  Req.req rq = Some r -> Resp.in_flight live = false ->
+  exists c, c <= Resp.cycle_bound live (Some r) + 1 /\
+    T.phase_of (fst (T.PQ rq snap live c)) = Done /\ c > 0 /\
+    snd (T.PQ rq snap live (c - 1))
+      = iter (fun s' : Resp.t => Resp.step s' (Some r)) (c - 1) live /\
+    (T.phase_of (fst (T.PQ rq snap live (c - 1))) = Request \/
+     T.phase_of (fst (T.PQ rq snap live (c - 1))) = Wait) /\
+    (forall c', c' < c ->
+       T.phase_of (fst (T.PQ rq snap live c')) <> Done).
+Proof.
+  intros Hreq _Hidle.
+  set (f := fun s' : Resp.t => Resp.step s' (Some r)).
+  set (is_done := fun c : nat =>
+    T.phase_of (fst (T.PQ rq snap live c)) = Done).
+  set (in_hw := fun c : nat => exists reqc : Req.t,
+    T.handshake (fst (T.PQ rq snap live c)) reqc snap /\
+    Req.req reqc = Some r /\ snd (T.PQ rq snap live c) = iter f c live).
+  (* PREFIX: before the first Done, the trajectory is Done or in the
+     handshake with the held request on the held-request trajectory. *)
+  assert (PREFIX : forall c, (forall c', c' < c -> ~ is_done c') ->
+            is_done c \/ in_hw c).
+  { intros c Hprem. induction c as [| k IH].
+    - right.
+      destruct (T.HPQ_0 rq snap live) as [Hhs Hsnd].
+      exists rq. split; [exact Hhs|]. split; [exact Hreq|].
+      rewrite Hsnd. reflexivity.
+    - assert (Hnotdone : ~ is_done k).
+      { apply Hprem. lia. }
+      assert (HIH : is_done k \/ in_hw k).
+      { apply IH. intros c' Hc'. apply Hprem. lia. }
+      destruct HIH as [Hdone | Hinhw].
+      + exfalso. apply Hnotdone. exact Hdone.
+      + destruct Hinhw as [reqc [Hhs [Hreqc Hrespc]]].
+        destruct (Resp.out (iter f k live) (Some r)) eqn:Hout.
+        * left. unfold is_done.
+          rewrite (T.HPQ_S rq snap live k).
+          destruct (T.PQ rq snap live k) as [st resp] eqn:E.
+          cbn [fst snd] in Hhs, Hrespc.
+          destruct (T.pstep st resp) as [st' resp_in] eqn:Ep.
+          assert (Hstep : T.phase_of (fst (T.pstep st resp)) = Done).
+          { apply (T.Hhandshake_done st reqc snap resp r Hhs Hreqc).
+            rewrite Hrespc. rewrite Hout. discriminate. }
+          rewrite Ep in Hstep. cbn in Hstep |- *. exact Hstep.
+        * right. exists (Req.step reqc). split.
+          -- rewrite (T.HPQ_S rq snap live k).
+             destruct (T.PQ rq snap live k) as [st resp] eqn:E.
+             cbn [fst snd] in Hhs, Hrespc.
+             destruct (T.pstep st resp) as [st' resp_in] eqn:Ep.
+             assert (Hwait : T.handshake (fst (T.pstep st resp))
+                            (Req.step reqc) snap).
+             { apply (T.Hhandshake_wait st reqc snap resp r Hhs Hreqc).
+               rewrite Hrespc. exact Hout. }
+             rewrite Ep in Hwait. cbn in Hwait. exact Hwait.
+          -- split.
+             ++ rewrite <- Hreqc. apply (Req.req_stable reqc).
+                intro Hn. rewrite Hreqc in Hn. discriminate Hn.
+             ++ rewrite (T.HPQ_S rq snap live k).
+                destruct (T.PQ rq snap live k) as [st resp] eqn:E.
+                cbn [fst snd] in Hhs, Hrespc.
+                destruct (T.pstep st resp) as [st' resp_in] eqn:Ep.
+                assert (Hrin : snd (T.pstep st resp) = Some r).
+                { apply (T.Hhandshake_req st reqc snap resp r Hhs Hreqc). }
+                rewrite Ep in Hrin. cbn in Hrin. subst resp_in.
+                rewrite Hrespc. rewrite (iter_step _ f k live).
+                reflexivity. }
+  (* MIN: a Done below n has a first Done below n. *)
+  assert (MIN : forall n, (exists c, c < n /\ is_done c) ->
+            exists c, c < n /\ is_done c /\
+              forall c', c' < c -> ~ is_done c').
+  { intros n Hn. revert Hn. induction n as [| n IHn].
+    - intros [c [Hclt _]]. lia.
+    - intros Hn.
+      destruct (classic (is_done n)) as [Hdn | Hndn].
+      + destruct (classic (exists c, c < n /\ is_done c))
+          as [Hearlier | Hno_earlier].
+        * destruct (IHn Hearlier) as [c [Hclt [Hcdone Hcfirst]]].
+          exists c. split; [lia|]. split; [exact Hcdone|exact Hcfirst].
+        * exists n. split; [lia|]. split; [exact Hdn|].
+          intros c' Hclt Hd. apply Hno_earlier. exists c'.
+          split; assumption.
+      + assert (Hn' : exists c, c < n /\ is_done c).
+        { destruct Hn as [c [Hclt Hcdone]].
+          assert (Hcn : c <> n).
+          { intro Heq. subst c. apply Hndn. exact Hcdone. }
+          exists c. split; [lia|exact Hcdone]. }
+        destruct (IHn Hn') as [c [Hclt [Hcdone Hcfirst]]].
+        exists c. split; [lia|]. split; [exact Hcdone|exact Hcfirst]. }
+  (* The responder handles the held request within its bound. *)
+  set (B := Resp.cycle_bound live (Some r)).
+  assert (Hprog : exists n0, n0 <= B /\
+            Resp.out (iter f n0 live) (Some r) <> None).
+  { apply (Resp.progress live (Some r)). discriminate. }
+  destruct Hprog as [n0 [Hn0b Hn0out]].
+  destruct (classic (exists c, c < n0 /\ is_done c)) as [Hearly | Hnoearly].
+  - destruct (MIN n0 Hearly) as [c [Hclt [Hcdone Hcfirst]]].
+    assert (Hcpos : c > 0).
+    { destruct c as [| c'].
+      - exfalso. unfold is_done in Hcdone.
+        destruct (T.HPQ_0 rq snap live) as [Hhs _].
+        apply (T.Hhandshake_not_done _ _ _ Hhs). exact Hcdone.
+      - lia. }
+    assert (Hconn : in_hw (c - 1)).
+    { assert (HP : is_done (c - 1) \/ in_hw (c - 1)).
+      { apply PREFIX. intros c' Hlt Hd. apply (Hcfirst c'). lia. exact Hd. }
+      destruct HP as [Hd | Hinhw].
+      - exfalso. apply (Hcfirst (c - 1)). lia. exact Hd.
+      - exact Hinhw. }
+    destruct Hconn as [reqc [Hhs [Hreqc Hrespc]]].
+    exists c. split; [lia|]. split; [exact Hcdone|]. split; [exact Hcpos|].
+    split; [exact Hrespc|]. split; [apply (T.Hhandshake_phase _ _ _ Hhs)|].
+    exact Hcfirst.
+  - assert (Hnoearly' : forall c, c < n0 -> ~ is_done c).
+    { intros c Hc Hd. apply Hnoearly. exists c. split; assumption. }
+    assert (HPREFIX : is_done n0 \/ in_hw n0).
+    { apply PREFIX. exact Hnoearly'. }
+    destruct HPREFIX as [Hdone | Hinhw].
+    + assert (Hn0pos : n0 > 0).
+      { destruct n0 as [| n0'].
+        - exfalso. unfold is_done in Hdone.
+          destruct (T.HPQ_0 rq snap live) as [Hhs _].
+          apply (T.Hhandshake_not_done _ _ _ Hhs). exact Hdone.
+        - lia. }
+      assert (Hconn : in_hw (n0 - 1)).
+      { assert (HP : is_done (n0 - 1) \/ in_hw (n0 - 1)).
+        { apply PREFIX. intros c' Hlt Hd. apply (Hnoearly' c'). lia. exact Hd. }
+        destruct HP as [Hd | Hinhw].
+        - exfalso. apply (Hnoearly' (n0 - 1)). lia. exact Hd.
+        - exact Hinhw. }
+      destruct Hconn as [reqc [Hhs [Hreqc Hrespc]]].
+      exists n0. split; [lia|]. split; [exact Hdone|]. split; [exact Hn0pos|].
+      split; [exact Hrespc|]. split; [apply (T.Hhandshake_phase _ _ _ Hhs)|].
+      exact Hnoearly'.
+    + destruct Hinhw as [reqn0 [Hhs [Hreqn0 Hrespn0]]].
+      exists (S n0).
+      assert (Hsub : S n0 - 1 = n0) by lia.
+      rewrite Hsub.
+      split; [lia|]. split.
+      * unfold is_done.
+        rewrite (T.HPQ_S rq snap live n0).
+        destruct (T.PQ rq snap live n0) as [st resp] eqn:E.
+        cbn [fst snd] in Hhs, Hrespn0.
+        destruct (T.pstep st resp) as [st' resp_in] eqn:Ep.
+        assert (Hstep : T.phase_of (fst (T.pstep st resp)) = Done).
+        { apply (T.Hhandshake_done st reqn0 snap resp r Hhs Hreqn0).
+          rewrite Hrespn0. exact Hn0out. }
+        rewrite Ep in Hstep. cbn in Hstep |- *. exact Hstep.
+      * split; [lia|]. split; [exact Hrespn0|].
+        split; [apply (T.Hhandshake_phase _ _ _ Hhs)|].
+        intros c' Hlt Hd.
+        destruct (Nat.eq_dec c' n0) as [Heq | Hne].
+        -- subst c'. apply (T.Hhandshake_not_done _ _ _ Hhs). exact Hd.
+        -- apply (Hnoearly' c'); [lia|]. exact Hd.
+Qed.
+
+End ChannelProgress.

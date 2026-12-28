@@ -104,6 +104,49 @@ Open Scope bool_scope.
        re-aliased here so the local references are unchanged. *)
    Definition free_traj := Core.free_traj.
 
+   (** [FreeJoint] is the [JointTraj] bundle for the free channel
+       (issue #98, S5), over the [Ctrl.PF] windows, with the one-step /
+       base laws by [reflexivity]. Deliberately unsignatured (see
+       [GetJoint] in [InfraGet]): it is checked against [JointTraj]
+       only when [FreeJointBridge] is applied. Both bridge lemmas
+       below ([free_traj_from_checkready{,2}]) are its
+       [traj_from_checkready], at the [FreePending] and
+       [FreePending2] entry auxes respectively. *)
+   Module FreeJoint.
+     Definition state := Ctrl.PF.state.
+     Definition snap := Alloc.t.
+     Definition pstep := Ctrl.PF.pstep.
+     Definition PQ (rq : Ctrl.PF.Rq.t) (snap0 : snap) (live : Ctrl.PF.Rp.t)
+         (k : nat) : (state * Ctrl.PF.Rp.t)%type :=
+       Ctrl.PF.PQ rq snap0 live k.
+     Definition traj := free_traj.
+     Definition mk_state (ph : ChannelPhase) (rq : Ctrl.PF.Rq.t)
+         (snap0 : snap) : state :=
+       (ph, rq, snap0).
+     Lemma Htraj_S : forall (st0 : state) (live : Ctrl.PF.Rp.t) (n : nat),
+       traj st0 live (S n) =
+         let (st, live') := traj st0 live n in
+         let (st', resp_in) := pstep st live' in
+         (st', Ctrl.PF.Rp.step live' resp_in).
+     Proof. reflexivity. Qed.
+     Lemma HPQ_S : forall (rq : Ctrl.PF.Rq.t) (snap0 : snap)
+         (live : Ctrl.PF.Rp.t) (n : nat),
+       PQ rq snap0 live (S n) =
+         let (st, live') := PQ rq snap0 live n in
+         let (st', resp_in) := pstep st live' in
+         (st', Ctrl.PF.Rp.step live' resp_in).
+     Proof. reflexivity. Qed.
+     Lemma HPQ_0 : forall (rq : Ctrl.PF.Rq.t) (snap0 : snap)
+         (live : Ctrl.PF.Rp.t),
+       PQ rq snap0 live 0 = (mk_state Request rq snap0, live).
+     Proof. reflexivity. Qed.
+     Lemma Htraj_0 : forall (st0 : state) (live : Ctrl.PF.Rp.t),
+       traj st0 live 0 = (st0, live).
+     Proof. reflexivity. Qed.
+   End FreeJoint.
+   Module FreeJointBridge := JointTrajBridge p_free Ctrl.PF.Rq
+       Ctrl.PF.Rp FreeJoint.
+
    (** [pf_aux frst] is the free protocol's requester auxiliary state (the 2nd
        component of the joint state): [FreePending _] before the first ack,
        [FreePending2 _] after the first ack, [Freed] after the second ack.
@@ -202,7 +245,7 @@ Open Scope bool_scope.
        let (frst, alloc) := free_traj frst0 alloc0 n in
        let (frst', resp_in) := Ctrl.PF.pstep frst alloc in
        (frst', Ctrl.PF.Rp.step alloc resp_in).
-   Proof. reflexivity. Qed.
+   Proof. exact (FreeJoint.Htraj_S frst0 alloc0 n). Qed.
 
    (** [pf_is_pending2_backward]: the [pf_is_pending2] predicate is
        **backward-closed** along the [free_traj] trajectory: if the aux state
@@ -835,22 +878,13 @@ Open Scope bool_scope.
      Ctrl.PF.Rp.cycle_bound (snd (free_traj frst0 A0 n)) r
      <= Ctrl.PF.Rp.cycle_bound A0 r.
    Proof.
-     induction n as [| n' IH].
-     - cbn. lia.
-     - rewrite (free_traj_S frst0 A0 n').
-       repeat (rewrite let_pair_eq).
-       cbn.
-       apply Nat.le_trans with
-         (Ctrl.PF.Rp.cycle_bound (snd (free_traj frst0 A0 n')) r).
-       + unfold Ctrl.PF.Rp.cycle_bound.
-         cbn.
-         set (resp_in := snd (Ctrl.PF.pstep (fst (free_traj frst0 A0 n'))
-                                   (snd (free_traj frst0 A0 n')))).
-         change (Ctrl.PF.Rp.step (snd (free_traj frst0 A0 n')) resp_in)
-           with (Alloc.step (snd (free_traj frst0 A0 n')) None resp_in).
-         exact (Alloc.cycle_bound_step_mono
-           (snd (free_traj frst0 A0 n')) None resp_in None r).
-       + exact IH.
+     apply (traj_snd_mono free_traj Ctrl.PF.pstep Ctrl.PF.Rp.step
+               (fun l : Alloc.t => Ctrl.PF.Rp.cycle_bound l r) frst0 A0).
+     - reflexivity.
+     - intros n'. apply free_traj_S.
+     - intros l resp. unfold Ctrl.PF.Rp.cycle_bound.
+       change (Ctrl.PF.Rp.step l resp) with (Alloc.step l None resp).
+       exact (Alloc.cycle_bound_step_mono l None resp None r).
    Qed.
    Lemma PF_PQ_S (rq : Ctrl.PF.Rq.t) (alloc0 : Alloc.t) (live : Alloc.t)
        (c : nat) :
@@ -872,31 +906,21 @@ Open Scope bool_scope.
      free_traj (CheckReady, FreePending t, alloc0) live (S c)
        = Ctrl.PF.PQ (FreePending t) alloc0 (Ctrl.PF.Rp.step live None) c.
    Proof.
-     induction c as [| c' IH].
-     - (* c = 0: free_traj ... 1 = (Request, FreePending t, alloc0, Rp.step live None)
-          = PQ ... 0. The CheckReady->Request transition fires (ready = true). *)
-       cbn.
-       repeat (rewrite let_pair_eq).
-       rewrite Hidle.
-       cbn.
-       repeat (rewrite let_pair_eq).
-       cbn.
-       reflexivity.
-     - (* c = S c': expand both sides one level, rewrite the recursive call with IH. *)
-       rewrite (free_traj_S (CheckReady, FreePending t, alloc0) live (S c')).
-       rewrite (PF_PQ_S (FreePending t) alloc0 (Ctrl.PF.Rp.step live None) c').
-       rewrite IH.
-       cbn.
-       repeat (rewrite let_pair_eq).
-       cbn.
-       reflexivity.
+     change (free_traj (CheckReady, FreePending t, alloc0) live (S c)) with
+       (FreeJoint.traj (FreeJoint.mk_state CheckReady (FreePending t) alloc0)
+          live (S c)).
+     change (Ctrl.PF.PQ (FreePending t) alloc0 (Ctrl.PF.Rp.step live None) c) with
+       (FreeJoint.PQ (FreePending t) alloc0 (Ctrl.PF.Rp.step live None) c).
+     apply (FreeJointBridge.traj_from_checkready (FreePending t) alloc0 live
+              t Hreq Hidle).
+     destruct t as [b sz]. cbn. rewrite Hidle. cbn. reflexivity.
    Qed.
 
    (** [free_traj_from_checkready2]: the [free_traj] / [PF.PQ] alignment for a
        joint state whose aux is [FreePending2 t] (the **second** free phase's
-       entry aux). Clone of [free_traj_from_checkready] with [FreePending2 t];
-       the [CheckReady -> Request] transition fires whenever [req rq <> None],
-       which holds for [FreePending2 t]. *)
+       entry aux). Instance of [FreeJointBridge.traj_from_checkready] at
+       [FreePending2 t]; the [CheckReady -> Request] transition fires
+       whenever [req rq <> None], which holds for [FreePending2 t]. *)
    Lemma free_traj_from_checkready2 (t : nat * nat) (alloc0 : Alloc.t)
        (live : Alloc.t) (c : nat)
        (Hreq : Ctrl.PF.Rq.req (FreePending2 t) = Some t)
@@ -904,24 +928,14 @@ Open Scope bool_scope.
      free_traj (CheckReady, FreePending2 t, alloc0) live (S c)
        = Ctrl.PF.PQ (FreePending2 t) alloc0 (Ctrl.PF.Rp.step live None) c.
    Proof.
-     induction c as [| c' IH].
-     - (* c = 0: free_traj ... 1 = (Request, FreePending2 t, alloc0, Rp.step live None)
-          = PQ ... 0. The CheckReady->Request transition fires (ready = true). *)
-       cbn.
-       repeat (rewrite let_pair_eq).
-       rewrite Hidle.
-       cbn.
-       repeat (rewrite let_pair_eq).
-       cbn.
-       reflexivity.
-     - (* c = S c': expand both sides one level, rewrite the recursive call with IH. *)
-       rewrite (free_traj_S (CheckReady, FreePending2 t, alloc0) live (S c')).
-       rewrite (PF_PQ_S (FreePending2 t) alloc0 (Ctrl.PF.Rp.step live None) c').
-       rewrite IH.
-       cbn.
-       repeat (rewrite let_pair_eq).
-       cbn.
-       reflexivity.
+     change (free_traj (CheckReady, FreePending2 t, alloc0) live (S c)) with
+       (FreeJoint.traj (FreeJoint.mk_state CheckReady (FreePending2 t) alloc0)
+          live (S c)).
+     change (Ctrl.PF.PQ (FreePending2 t) alloc0 (Ctrl.PF.Rp.step live None) c) with
+       (FreeJoint.PQ (FreePending2 t) alloc0 (Ctrl.PF.Rp.step live None) c).
+     apply (FreeJointBridge.traj_from_checkready (FreePending2 t) alloc0 live
+              t Hreq Hidle).
+     destruct t as [b sz]. cbn. rewrite Hidle. cbn. reflexivity.
    Qed.
 
    (** [pf_pq_no_done_before_impl_initial_aux]: in the Free protocol trajectory

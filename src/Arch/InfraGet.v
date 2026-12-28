@@ -104,6 +104,50 @@ Open Scope bool_scope.
        here so the local references are unchanged. *)
    Definition get_traj := Core.get_traj.
 
+   (** [GetJoint] is the [JointTraj] bundle for the get channel
+       (issue #98, S5): [get_traj] over the [Ctrl.PG] windows, with
+       the one-step / base laws by [reflexivity]. [GetJointBridge] is
+       the resulting [JointTrajBridge] instance; the bridge lemmas
+       below are its [traj_from_request] / [traj_from_checkready]. *)
+   (* [GetJoint] is deliberately unsignatured: a module declared
+      `: JointTraj ...` would be opaque outside, and its [snap] /
+      [state] would not unfold at use sites. It is checked against
+      [JointTraj] only when [GetJointBridge] is applied. *)
+   Module GetJoint.
+     Definition state := Ctrl.PG.state.
+     Definition snap := (Stor.t * Rd.t)%type.
+     Definition pstep := Ctrl.PG.pstep.
+     Definition PQ (rq : Ctrl.PG.Rq.t) (snap0 : snap) (live : Ctrl.PG.Rp.t)
+         (k : nat) : (state * Ctrl.PG.Rp.t)%type :=
+       Ctrl.PG.PQ rq (fst snap0) (snd snap0) live k.
+     Definition traj := get_traj.
+     Definition mk_state (ph : ChannelPhase) (rq : Ctrl.PG.Rq.t)
+         (snap0 : snap) : state :=
+       (ph, rq, fst snap0, snd snap0).
+     Lemma Htraj_S : forall (st0 : state) (live : Ctrl.PG.Rp.t) (n : nat),
+       traj st0 live (S n) =
+         let (st, live') := traj st0 live n in
+         let (st', resp_in) := pstep st live' in
+         (st', Ctrl.PG.Rp.step live' resp_in).
+     Proof. reflexivity. Qed.
+     Lemma HPQ_S : forall (rq : Ctrl.PG.Rq.t) (snap0 : snap)
+         (live : Ctrl.PG.Rp.t) (n : nat),
+       PQ rq snap0 live (S n) =
+         let (st, live') := PQ rq snap0 live n in
+         let (st', resp_in) := pstep st live' in
+         (st', Ctrl.PG.Rp.step live' resp_in).
+     Proof. reflexivity. Qed.
+     Lemma HPQ_0 : forall (rq : Ctrl.PG.Rq.t) (snap0 : snap)
+         (live : Ctrl.PG.Rp.t),
+       PQ rq snap0 live 0 = (mk_state Request rq snap0, live).
+     Proof. reflexivity. Qed.
+     Lemma Htraj_0 : forall (st0 : state) (live : Ctrl.PG.Rp.t),
+       traj st0 live 0 = (st0, live).
+     Proof. reflexivity. Qed.
+   End GetJoint.
+   Module GetJointBridge := JointTrajBridge p_get Ctrl.PG.Rq Ctrl.PG.Rp
+       GetJoint.
+
    (** [step_get_eval] is the [CtlGet] branch of [Ctrl.cu_step] (the [step]
        evaluation in [CtlGet]). Restated over the local [step] so the bridge
        proof's [rewrite]s match; the proof delegates to the shared-core
@@ -135,14 +179,11 @@ Open Scope bool_scope.
      get_traj (Request, rq, stor0, rd0) live n
        = Ctrl.PG.PQ rq stor0 rd0 live n.
    Proof.
-     induction n as [| n' IH].
-     - reflexivity.
-     - cbn.
-       repeat (rewrite let_pair_eq).
-       rewrite IH.
-       repeat (rewrite let_pair_eq).
-       cbn.
-       reflexivity.
+     change (get_traj (Request, rq, stor0, rd0) live n) with
+       (GetJoint.traj (GetJoint.mk_state Request rq (stor0, rd0)) live n).
+     change (Ctrl.PG.PQ rq stor0 rd0 live n) with
+       (GetJoint.PQ rq (stor0, rd0) live n).
+     exact (GetJointBridge.traj_from_request rq (stor0, rd0) live n).
    Qed.
 
    (** [pg_aux gst] is the get protocol's requester auxiliary state (the 2nd
@@ -199,7 +240,7 @@ Open Scope bool_scope.
        let (gst, stor) := get_traj gst0 stor0 n in
        let (gst', resp_in) := Ctrl.PG.pstep gst stor in
        (gst', Ctrl.PG.Rp.step stor resp_in).
-   Proof. reflexivity. Qed.
+   Proof. exact (GetJoint.Htraj_S gst0 stor0 n). Qed.
 
    Lemma PQ_S (rq : Ctrl.PG.Rq.t) (stor0 : Stor.t) (rd0 : Rd.t) (live : Stor.t)
        (c : nat) :
@@ -221,25 +262,14 @@ Open Scope bool_scope.
      get_traj (CheckReady, NotLoaded, stor0, rd0) live (S c)
        = Ctrl.PG.PQ NotLoaded stor0 rd0 (Ctrl.PG.Rp.step live None) c.
    Proof.
-     induction c as [| c' IH].
-     - (* c = 0: get_traj ... 1 = (Request, NotLoaded, stor0, rd0, Rp.step live None)
-          = PQ ... 0. The CheckReady->Request transition fires (ready = true). *)
-       cbn.
-       repeat (rewrite let_pair_eq).
-       rewrite Hidle.
-       cbn.
-       repeat (rewrite let_pair_eq).
-       cbn.
-       reflexivity.
-     - (* c = S c': expand both sides one level (keeping the recursive call
-          intact), then rewrite the recursive call with the IH. *)
-       rewrite (get_traj_S (CheckReady, NotLoaded, stor0, rd0) live (S c')).
-       rewrite (PQ_S NotLoaded stor0 rd0 (Ctrl.PG.Rp.step live None) c').
-       rewrite IH.
-       cbn.
-       repeat (rewrite let_pair_eq).
-       cbn.
-       reflexivity.
+     change (get_traj (CheckReady, NotLoaded, stor0, rd0) live (S c)) with
+       (GetJoint.traj (GetJoint.mk_state CheckReady NotLoaded (stor0, rd0))
+          live (S c)).
+     change (Ctrl.PG.PQ NotLoaded stor0 rd0 (Ctrl.PG.Rp.step live None) c) with
+       (GetJoint.PQ NotLoaded (stor0, rd0) (Ctrl.PG.Rp.step live None) c).
+     apply (GetJointBridge.traj_from_checkready NotLoaded (stor0, rd0) live
+              tt Hreq Hidle).
+     cbn. rewrite Hidle. cbn. reflexivity.
    Qed.
 
    (** [get_stay_when_notloaded]: while the get protocol's aux state stays
@@ -255,102 +285,63 @@ Open Scope bool_scope.
      (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlGet).
    Proof.
      intros Hctl Hproto Haux.
-     induction k as [| k' IH].
-     - (* k = 0: the controller is in CtlGet at step 0. *)
-       intros j Hj.
-       assert (Hj0 : j = 0). { lia. }
-       subst j.
-       assumption.
-     - (* k = S k'. The IH (generalized over the [k]-dependent [Haux]):
-            [Hauxk -> forall j, j <= k' -> cu_ctl (iter step j s) = CtlGet],
-            where [Hauxk] is the aux-NotLoaded premise bounded by [k']. *)
-       (* Narrow [Haux] (bounded by [S k']) to [k']. *)
-       assert (Hauxk : forall j, j <= k' ->
-                       pg_is_loaded (fst (get_traj gst (Ctrl.cu_stor s) j)) = false).
-       { intros jj Hjj. apply Haux. lia. }
-       intros j Hj.
-       assert (Hj' : j <= k' \/ j = S k'). { lia. }
-       destruct Hj' as [Hjle | HjS].
-       + (* j <= k': use the IH. *)
-         exact (IH Hauxk j Hjle).
-       + (* j = S k': the controller is in CtlGet at step k' and does not
-            advance (the aux is NotLoaded at step S k'). *)
-         subst j.
-         assert (Hstayk : Ctrl.cu_ctl (iter step k' s) = CtlGet).
-         { exact (IH Hauxk k' (le_n k')). }
-         (* Core.joint_wiring_get: the composite joint state at step k' is J_{k'}. The
-            [k <= n] premise is the IH (the controller stays in [CtlGet] for
-            all k <= k'). *)
-         pose proof (Core.joint_wiring_get s gst k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
-           as Hbridge.
-         repeat (rewrite let_pair_eq in Hbridge).
-         cbn in Hbridge.
-         destruct Hbridge as [Hproto' Hstor'].
-         change (Core.cu_sig s k') with (iter step k' s) in Hproto'.
-         change (Core.cu_sig s k') with (iter step k' s) in Hstor'.
-         (* cu_proto (cu_drive (iter step k' s)) = PLGet (J_{S k'}): the
-            [CtlGet] branch of [cu_drive] applies one [PG.pstep] to the joint
-            state at step k' (= J_{k'}) with the live storage at step k'
-            (= S_{k'}), which is exactly the [get_traj] recurrence one level
-            up (= J_{S k'}). Closed by [reflexivity] (the kernel's conversion
-            iota-reduces [get_traj ... (S k')] and zeta-reduces the let-pair). *)
-         assert (Hpr : Ctrl.cu_proto (Ctrl.cu_drive (iter step k' s))
-                    = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) (S k')))).
-         { unfold Ctrl.cu_drive.
-           cbn.
-           rewrite Hstayk.
-           rewrite Hproto'.
-           cbn.
-           rewrite Hstor'.
-           cbn.
-           repeat (rewrite let_pair_eq).
-           cbn.
-           reflexivity. }
-         (* ctl_get_done (cu_drive (iter step k' s)) = false: the aux of the
-            driven joint state (J_{S k'}) is NotLoaded (Haux at S k'), so its
-            [progress] is 0 and [1 <=? 0 = false]. *)
-         assert (Hnotdone : Ctrl.ctl_get_done (Ctrl.cu_drive (iter step k' s)) = false).
-         { unfold Ctrl.ctl_get_done.
-           unfold Ctrl.get_aux.
-           rewrite Hpr.
-           cbn.
-           change ((1 <=? Ctrl.PG.Rq.progress
-                      (pg_aux (fst (get_traj gst (Ctrl.cu_stor s) (S k'))))) = false).
-           (* The aux of J_{S k'} is NotLoaded (Haux at S k'). *)
-           assert (HauxS : pg_is_loaded (fst (get_traj gst (Ctrl.cu_stor s) (S k'))) = false).
-           { apply Haux. lia. }
-           (* Unfold [pg_is_loaded] so the match is on [pg_aux ...] (the same
-              term we destruct); do NOT [cbn] (it would delta-reduce [pg_aux]
-              and break the syntactic match). *)
-           unfold pg_is_loaded in HauxS.
-           destruct (pg_aux (fst (get_traj gst (Ctrl.cu_stor s) (S k')))) as [ | lp].
-           + (* NotLoaded: progress = 0, so 1 <=? 0 = false. *)
-             cbn.
-             change ((1 <=? 0) = false).
-             reflexivity.
-           + (* Loaded lp: HauxS is true = false (discriminated). *)
-             discriminate HauxS. }
-         (* cu_drive keeps the phase CtlGet (same unfold pattern as [Hpr]). *)
-         assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k' s)) = CtlGet).
-         { unfold Ctrl.cu_drive.
-           cbn.
-           rewrite Hstayk.
-           rewrite Hproto'.
-           cbn.
-           repeat (rewrite let_pair_eq).
-           cbn.
-           reflexivity. }
-         (* Normalize [iter step (S k') s] to [step (iter step k' s)] (the
-            [iter] recursion laws; plain [cbn] does not iota-reduce this
-            nested-recursive [iter] in Rocq 9.3). *)
-         rewrite (iter_S _ step k' s).
-         rewrite (iter_comm _ step k' s).
-         (* step (iter step k' s) = cu_drive (iter step k' s) (stays in CtlGet):
-            [step_get_eval] + [Hnotdone] give [step _ = cu_drive _]. *)
-         rewrite (step_get_eval (iter step k' s) Hph).
-         rewrite Hnotdone.
-         cbn.
-         exact Hph.
+     (* Instance of [Util.stay_scheme] ([PLGet] / [get_traj]). *)
+     assert (Hdrive_ctl : forall st q', Ctrl.cu_ctl st = CtlGet ->
+       Ctrl.cu_proto st = Ctrl.PLGet q' ->
+       Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlGet).
+     { intros st q' Hc Hp. unfold Ctrl.cu_drive. rewrite Hc, Hp. cbn.
+       repeat (rewrite let_pair_eq). cbn. reflexivity. }
+     assert (Hdrive_proto : forall st n, Ctrl.cu_ctl st = CtlGet ->
+       Ctrl.cu_proto st = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) n)) ->
+       Ctrl.cu_stor st = snd (get_traj gst (Ctrl.cu_stor s) n) ->
+       Ctrl.cu_proto (Ctrl.cu_drive st) =
+         Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) (S n)))).
+     { intros st n Hc Hp Hl.
+       destruct (get_traj gst (Ctrl.cu_stor s) n) as [gst_n stor_n] eqn:E.
+       cbn in Hp, Hl.
+       rewrite (get_traj_S gst (Ctrl.cu_stor s) n). rewrite E.
+       repeat (rewrite let_pair_eq).
+       unfold Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
+       repeat (rewrite let_pair_eq). reflexivity. }
+     assert (Hdone_false : forall st n, Ctrl.cu_ctl st = CtlGet ->
+       Ctrl.cu_proto st = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) n)) ->
+       Ctrl.cu_stor st = snd (get_traj gst (Ctrl.cu_stor s) n) ->
+       pg_is_loaded (fst (get_traj gst (Ctrl.cu_stor s) (S n))) = false ->
+       Ctrl.ctl_get_done (Ctrl.cu_drive st) = false).
+     { intros st n Hc Hp Hl HwinS.
+       assert (Hpr := Hdrive_proto st n Hc Hp Hl).
+       unfold Ctrl.ctl_get_done, Ctrl.get_aux. rewrite Hpr. cbn.
+       change ((1 <=? Ctrl.PG.Rq.progress
+         (pg_aux (fst (get_traj gst (Ctrl.cu_stor s) (S n))))) = false).
+       unfold pg_is_loaded in HwinS.
+       destruct (pg_aux (fst (get_traj gst (Ctrl.cu_stor s) (S n)))) as [| lp] eqn:Eaux.
+       - cbn. reflexivity.
+       - discriminate HwinS. }
+     assert (Hstep_false : forall st, Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlGet ->
+       Ctrl.ctl_get_done (Ctrl.cu_drive st) = false ->
+       step st = Ctrl.cu_drive st).
+     { intros st Hph Hd. rewrite (step_get_eval st Hph). rewrite Hd.
+       cbn. reflexivity. }
+     assert (Hwire : forall n, (forall j, j <= n ->
+         Ctrl.cu_ctl (iter step j s) = CtlGet /\
+         Ctrl.cu_proto (iter step j s) =
+           Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) j))) ->
+       Ctrl.cu_stor (iter step n s) = snd (get_traj gst (Ctrl.cu_stor s) n) /\
+       Ctrl.cu_proto (iter step n s) =
+         Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) n))).
+     { intros n Hstay.
+       pose proof (Core.joint_wiring_get s gst n Hctl Hproto
+         (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
+       repeat (rewrite let_pair_eq in Hbridge). cbn in Hbridge.
+       destruct Hbridge as [Hproto' Hstor'].
+       change (Core.cu_sig s n) with (iter step n s) in Hproto', Hstor'.
+       split; [exact Hstor' | exact Hproto']. }
+     pose proof (stay_scheme step Ctrl.cu_drive Ctrl.cu_ctl Ctrl.cu_proto
+       Ctrl.PLGet get_traj Ctrl.cu_stor Ctrl.ctl_get_done
+       (fun p => pg_is_loaded (fst p))
+       s CtlGet gst k Hctl Hproto ltac:(reflexivity) Haux
+       Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
+     intros j Hj. exact (proj1 (Hstay j Hj)).
    Qed.
 (** [pg_notloaded_req]: if the aux state is **not** [Loaded]
         ([pg_is_loaded gst = false]), then the request it carries is the unit
@@ -523,61 +514,6 @@ Open Scope bool_scope.
           apply Hdone.
     Qed.
 
-   (** [first_true]: for a monotone boolean predicate [P] (once true, stays
-       true) that is false at 0 and true at [bound], there is a **first** step
-       [m <= bound] where [P] becomes true (false at every earlier step). This
-       is the well-ordering of [nat] applied to the upward-closed set
-       {[k | P k = true]}. *)
-   Lemma first_true (P : nat -> bool) (bound : nat)
-      (Hmono : forall k, P k = true -> P (S k) = true)
-      (H0 : P 0 = false)
-      (HB : P bound = true) :
-    exists m, m <= bound /\ P m = true /\ (forall j, j < m -> P j = false).
-   Proof.
-     (* Upward closure: P j = true and j <= k implies P k = true. *)
-     assert (Hup : forall j k, j <= k -> P j = true -> P k = true).
-     { intros j k Hjk Hpj.
-       induction Hjk as [| k' Hjk' IH].
-       - assumption.
-       - apply Hmono.
-         exact IH. }
-     (* Move [HB] into the goal so the IH carries the [P b' = true] premise. *)
-     revert HB.
-     induction bound as [| b' IHb].
-     - (* bound = 0: P 0 = true and P 0 = false. Contradiction. *)
-       intro HB.
-       exfalso.
-       rewrite HB in H0.
-       discriminate H0.
-     - (* bound = S b'. *)
-       intro HB. (* HB : P (S b') = true *)
-       destruct (P b') eqn:Hpb.
-       + (* P b' = true: the first true step is <= b' (use the IH). *)
-         pose proof (IHb eq_refl) as Him.
-         destruct Him as [m [Hm [Hpm Hj]]].
-         exists m.
-         split. { lia. }
-         split. { assumption. }
-         { intros j Hjlt.
-           exact (Hj j Hjlt). }
-       + (* P b' = false: the first true step is S b'. *)
-         exists (S b').
-         split. { lia. }
-         split. { assumption. }
-         { intros j Hjlt.
-           assert (Hjb : j <= b'). { lia. }
-           assert (Hpjfalse : P j = false).
-           { destruct (P j) eqn:Hpf.
-             + (* P j = true: contradicts Hup + Hpb. *)
-               exfalso.
-               pose proof (Hup j b' Hjb Hpf) as Hpbtrue.
-               rewrite Hpb in Hpbtrue.
-               discriminate Hpbtrue.
-             + (* P j = false. *)
-               reflexivity. }
-           assumption. }
-   Qed.
-
    (** The loader requester has a pending request ([req = Some _]) exactly when
        its aux is [NotLoaded] ([req (Loaded _) = None]). Used by the phase/aux
        invariant below. *)
@@ -699,7 +635,7 @@ Open Scope bool_scope.
        ([idle_preserves_stored]), so the snapshot's reducible pair survives to
        the post-[CheckReady] live storage and the response is [GPair]
        ([get_response_gpair]). The aux is monotone ([pg_is_loaded_mono]), so
-       [first_true] gives the first step [m] where it is [Loaded]; while it
+       [bounded_first_witness] gives the first step [m] where it is [Loaded]; while it
        stays [NotLoaded] the controller stays in [CtlGet]
        ([get_stay_when_notloaded]), and at step [m] it advances to [CtlPrepare]. *)
     Lemma get_progress (s : t) :
@@ -749,15 +685,6 @@ Open Scope bool_scope.
         rewrite Haux.
         cbn.
         reflexivity. }
-      (* Monotonicity: the aux, once Loaded, stays Loaded along get_traj. *)
-      assert (Hmono : forall k, P k = true -> P (S k) = true).
-      { intros k Hpk.
-        unfold P.
-        rewrite (get_traj_S gst (Ctrl.cu_stor s) k).
-        repeat (rewrite let_pair_eq).
-        cbn.
-        apply pg_is_loaded_mono.
-        exact Hpk. }
       (* Subtask A: c > 0 (PQ 0 is Request, not Done) + expand PQ … c via PQ_S. *)
       destruct c as [| c'].
       * (* c = 0: PQ … 0 is in the Request phase, not Done. Contradiction. *)
@@ -885,8 +812,7 @@ Open Scope bool_scope.
               assert (HliveS : Ctrl.PG.Rp.step live_prev (Some tt) = iter f (S c') live0).
               { change (Ctrl.PG.Rp.step live_prev (Some tt)) with (f live_prev).
                 rewrite Hlive.
-                rewrite (iter_S _ f c' live0).
-                rewrite (iter_comm _ f c' live0).
+                rewrite (iter_step _ f c' live0).
                 reflexivity. }
               rewrite HliveS.
               (* The response at iter f (S c') live0 is GPair a1 a2. *)
@@ -912,8 +838,8 @@ Open Scope bool_scope.
               change (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) with live0 in Htraj.
               rewrite Htraj.
               exact Haux_loaded. }
-            (* Tail: first_true, get_stay_when_notloaded, step_get_eval, bound. *)
-            pose proof (first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst.
+            (* Tail: bounded_first_witness, get_stay_when_notloaded, step_get_eval, bound. *)
+            pose proof (bounded_first_witness P ((S c') + 2) Hloaded) as Hfirst.
             destruct Hfirst as [m [Hm [Hpm Hj]]].
             (* m > 0: P m = true and P 0 = false. Needed to relate j <= m - 1
                and j < m (nat subtraction truncates at 0). *)
@@ -1066,8 +992,7 @@ Open Scope bool_scope.
               assert (HliveS : Ctrl.PG.Rp.step live_prev (Some tt) = iter f (S c') live0).
               { change (Ctrl.PG.Rp.step live_prev (Some tt)) with (f live_prev).
                 rewrite Hlive.
-                rewrite (iter_S _ f c' live0).
-                rewrite (iter_comm _ f c' live0).
+                rewrite (iter_step _ f c' live0).
                 reflexivity. }
               rewrite HliveS.
               (* The response at iter f (S c') live0 is GPair a1 a2. *)
@@ -1092,7 +1017,7 @@ Open Scope bool_scope.
               change (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) with live0 in Htraj.
               rewrite Htraj.
               exact Haux_loaded. }
-            pose proof (first_true P ((S c') + 2) Hmono H0 Hloaded) as Hfirst.
+            pose proof (bounded_first_witness P ((S c') + 2) Hloaded) as Hfirst.
             destruct Hfirst as [m [Hm [Hpm Hj]]].
             (* m > 0: P m = true and P 0 = false. Needed to relate j <= m - 1
                and j < m (nat subtraction truncates at 0). *)

@@ -498,6 +498,255 @@ Proof.
   revert a. induction m; intros a; cbn; auto.
 Qed.
 
+(** [iter_step]: the one-step law for an [iter] trajectory:
+    [iter f (S n) a = f (iter f n a)] — stepping the trajectory once
+    applies [f] to the state at [n] cycles. This is the single unfolding
+    used by trajectory proofs: it is [iter_S] followed by [iter_comm],
+    so a proof that steps a trajectory once should rewrite with
+    [iter_step] instead of the [iter_S] / [iter_comm] pair. *)
+Lemma iter_step (A : Type) (f : A -> A) (n : nat) (a : A) :
+  iter f (S n) a = f (iter f n a).
+Proof.
+  intros. exact (eq_trans (iter_S A f n a) (iter_comm A f n a)).
+Qed.
+
+(** [iter_add2]: splitting [a + b + c] iterations of [f] into [a], then
+    [b], then [c] iterations. The two-term form of the [iter_add] chain
+    used when a bound decomposes into three phase bounds. *)
+Lemma iter_add2 (A : Type) (f : A -> A) (a b c : nat) (x : A) :
+  iter f ((a + b) + c) x = iter f c (iter f b (iter f a x)).
+Proof.
+  intros. rewrite (iter_add A f (a + b) c x).
+  rewrite (iter_add A f a b x).
+  reflexivity.
+Qed.
+
+(**
+  [stay_scheme]: the ONE phase-parameterized stay lemma for the
+  controller phases (issue #98 S3). While a phase's window predicate
+  [win] stays [false] along the phase trajectory [traj] (from the
+  entry protocol state [q0] and entry live part [live s]), the
+  controller stays in phase [ph] and the protocol-local state stays
+  [mkproto (fst (traj q0 (live s) j))] at every [iter step j s],
+  [j <= k].
+
+  The phase predicate is [ctl st = ph] (with protocol [proto st]);
+  the per-phase window condition is [win (traj q0 (live s) j) = false].
+  Everything phase-specific is a hypothesis, proved once per
+  instance:
+
+  - [Hdrive_ctl]: driving a state in [ph] keeps the phase;
+  - [Hdrive_proto]: driving a state whose protocol/live parts match
+    trajectory index [n] moves the protocol to index [S n];
+  - [Hdone_false]: the phase completion predicate [done] is [false]
+    on the driven state when the window is [false] at index [S n]
+    (this is where the phase's wiring law / done unfolding lives);
+  - [Hstep_false]: [step] on a non-completing driven state is the
+    driven state itself (the [step_*_eval] law with [done = false]);
+  - [Hwire]: while the stay conclusion holds up to [n], the live
+    part and protocol of [iter step n s] match trajectory index [n]
+    (the [joint_wiring_*] law for protocol phases, the
+    [wiring_*] + [wiring_all_true_*] laws for [PLNone] phases).
+
+  Instances: [get_stay_when_notloaded] ([PLGet] / [get_traj]),
+  [prepare_stay_when_notdone] / [reduce_stay_when_notdone] /
+  [apply_stay_when_notdone] ([PLNone] phases, trajectory
+  [(tt, iter <part>.step j (part s))]), [alloc*_stay_when_waiting*]
+  ([PLAlloc] / [alloc_traj]), and [free*_stay_when_pending]
+  ([PLFree] / [free_traj]). Each instance keeps its original
+  statement verbatim and discharges the five hypotheses above.
+*)
+Lemma stay_scheme {T Phase Proto Q L : Type}
+  (step drive : T -> T) (ctl : T -> Phase) (proto : T -> Proto)
+  (mkproto : Q -> Proto) (traj : Q -> L -> nat -> Q * L) (live : T -> L)
+  (done : T -> bool) (win : Q * L -> bool)
+  (s : T) (ph : Phase) (q0 : Q) (k : nat) :
+  ctl s = ph ->
+  proto s = mkproto q0 ->
+  traj q0 (live s) 0 = (q0, live s) ->
+  (forall j, j <= k -> win (traj q0 (live s) j) = false) ->
+  (forall st q', ctl st = ph -> proto st = mkproto q' -> ctl (drive st) = ph) ->
+  (forall st n, ctl st = ph ->
+     proto st = mkproto (fst (traj q0 (live s) n)) ->
+     live st = snd (traj q0 (live s) n) ->
+     proto (drive st) = mkproto (fst (traj q0 (live s) (S n)))) ->
+  (forall st n, ctl st = ph ->
+     proto st = mkproto (fst (traj q0 (live s) n)) ->
+     live st = snd (traj q0 (live s) n) ->
+     win (traj q0 (live s) (S n)) = false ->
+     done (drive st) = false) ->
+  (forall st, ctl (drive st) = ph -> done (drive st) = false -> step st = drive st) ->
+  (forall n, (forall j, j <= n ->
+        ctl (iter step j s) = ph /\
+        proto (iter step j s) = mkproto (fst (traj q0 (live s) j))) ->
+        live (iter step n s) = snd (traj q0 (live s) n) /\
+        proto (iter step n s) = mkproto (fst (traj q0 (live s) n))) ->
+  forall j, j <= k ->
+    ctl (iter step j s) = ph /\
+    proto (iter step j s) = mkproto (fst (traj q0 (live s) j)).
+Proof.
+  intros Hctl0 Hproto0 Htraj0 Hwin Hdrive_ctl Hdrive_proto Hdone_false
+         Hstep_false Hwire.
+  induction k as [| k IH]; intros j Hj.
+  - assert (Hj0 : j = 0) by lia. subst j. cbn [iter].
+    split; [exact Hctl0|].
+    rewrite Htraj0. cbn [fst]. exact Hproto0.
+  - assert (Hwin_k : forall j, j <= k -> win (traj q0 (live s) j) = false)
+      by (intros j0 Hj0; apply Hwin; lia).
+    assert (Hj' : j <= k \/ j = S k) by lia.
+    destruct Hj' as [Hj' | Hj'].
+    + exact (IH Hwin_k j Hj').
+    + subst j.
+      destruct (IH Hwin_k k (le_n k)) as [Hctl_k Hproto_k].
+      destruct (Hwire k (fun j0 Hj0 => IH Hwin_k j0 Hj0)) as [Hlive_k _].
+      assert (Hdrive_ctl_k : ctl (drive (iter step k s)) = ph)
+        by (apply (Hdrive_ctl _ _ Hctl_k Hproto_k)).
+      assert (Hdone_k : done (drive (iter step k s)) = false)
+        by (apply (Hdone_false _ k Hctl_k Hproto_k Hlive_k);
+            apply Hwin; lia).
+      assert (Hstep_eq : step (iter step k s) = drive (iter step k s))
+        by (apply (Hstep_false _ Hdrive_ctl_k Hdone_k)).
+      rewrite (iter_step T step k s).
+      rewrite Hstep_eq.
+      split; [exact Hdrive_ctl_k|].
+      apply (Hdrive_proto _ k Hctl_k Hproto_k Hlive_k).
+Qed.
+
+(**
+  Bounded first witness (issue #98, S6) — the ONE first-witness search for
+  the [Arch] layer. [first_true_or_all_false] scans [0 .. bound] with no
+  monotonicity assumption: either [P] is [false] everywhere up to [bound],
+  or there is a least [m <= bound] with [P m = true] and [P j = false] for
+  every [j < m]. [bounded_first_witness] is the corollary the progress
+  lemmas use: a single [P bound = true] (no monotonicity, no [P 0 = false]
+  needed) yields that least witness. This replaces the former
+  [InfraGet.first_true] (monotone + [P 0] hypothesis) and
+  [InfraStayProg.first_true_or_all_false] / [first_true_dec] (the latter
+  also took a redundant [P 0 = false] premise).
+
+  Instances (all former [first_true] / [first_true_dec] call sites, now
+  calling [bounded_first_witness] with only the bound-witness hypothesis):
+  [InfraGet.get_progress] (twice, [pg_is_loaded] on [get_traj]),
+  [InfraStayProg.prepare_progress] ([Loader.out] window, and the [Rhs]
+  window via the former [first_true_dec]), [reduce_progress] and
+  [apply_to_free1] ([done] on [iter] trajectories),
+  [InfraProgress.free1_progress] / [free2_progress] ([pf_is_pending2] /
+  [pf_is_freed] on [free_traj]), and [CUReduce.reduce_progress_stay].
+*)
+Lemma first_true_or_all_false (P : nat -> bool) (bound : nat) :
+  (forall j, j <= bound -> P j = false)
+  \/ exists m, m <= bound /\ P m = true /\ (forall j, j < m -> P j = false).
+Proof.
+  induction bound as [| b IH].
+  - destruct (P 0) eqn:H0.
+    + right. exists 0. split; [lia|]. split; [exact H0|]. intros j Hj. lia.
+    + left. intros j Hj. assert (j = 0) by lia. subst j. exact H0.
+  - destruct IH as [Hall | [m [Hm [Hpm Hmin]]]].
+    + destruct (P (S b)) eqn:Hsb.
+      * right. exists (S b). split; [lia|]. split; [exact Hsb|].
+        intros j Hj. assert (j <= b) by lia. apply Hall. assumption.
+      * left. intros j Hj. destruct (Nat.eq_dec j (S b)) as [->|Hne].
+        -- exact Hsb.
+        -- assert (j <= b) by lia. apply Hall. assumption.
+    + right. exists m. split; [lia|]. split; [exact Hpm|exact Hmin].
+Qed.
+
+Lemma bounded_first_witness (P : nat -> bool) (bound : nat) :
+  P bound = true ->
+  exists m, m <= bound /\ P m = true /\ (forall j, j < m -> P j = false).
+Proof.
+  intros HB.
+  destruct (first_true_or_all_false P bound) as [Hall | Hex].
+  - exfalso. specialize (Hall bound (le_n bound)). rewrite HB in Hall. discriminate Hall.
+  - exact Hex.
+Qed.
+
+(**
+  Trajectory monotonicity schemes (issue #98, S6) — the ONE pair-trajectory
+  lifting for the joint protocol trajectories ([get_traj] / [alloc_traj] /
+  [free_traj] / [save_traj], all of the form
+  [traj q0 live0 (S n) = let (q, l) := traj q0 live0 n in
+   let (q', resp) := pstep q l in (q', rstep l resp)]). The one-step fact
+  is a hypothesis; the scheme only does the trajectory unfolding.
+
+  - [traj_fst_mono]: a predicate on the protocol state preserved by one
+    [pstep] is preserved from step [n] to step [S n]. Instances:
+    [InfraBridge.free_traj_pending2_mono], [free_traj_freed_mono] and
+    [pf_is_pending2_mono_traj] (the three [free_traj] first-component
+    monotonicity lemmas, whose former proofs re-did the [traj] destruct).
+  - [traj_snd_mono]: a [nat] value of the live part that never increases
+    under [rstep] is bounded by its entry value at every step [n].
+    Instances: [InfraFree.free_traj_cb_decreasing],
+    [InfraAlloc.alloc_traj_cb_decreasing] and
+    [CUAlloc.pf_cycle_bound_alloc_traj_mono] (all [cycle_bound] values).
+  - [leb_mono]: the threshold corollary of numeric monotonicity, used by
+    the [InfraAlloc] threshold lemmas [pa_is_waiting2_mono] /
+    [pa_is_ready_mono] over [pa_progress_mono]. The match-based
+    one-step monos ([pg_is_loaded_mono], [pa_is_allocdone_mono],
+    [pf_is_pending2_mono] / [pf_is_freed_mono], which have no numeric
+    progress lemma) are not instances and keep their case analyses.
+*)
+Lemma traj_fst_mono {Q L R : Type}
+  (traj : Q -> L -> nat -> Q * L)
+  (pstep : Q -> L -> Q * R)
+  (rstep : L -> R -> L)
+  (Pred : Q -> Prop)
+  (q0 : Q) (live0 : L) (n : nat) :
+  (forall n', traj q0 live0 (S n') =
+     let (q, l) := traj q0 live0 n' in
+     let (q', resp) := pstep q l in
+     (q', rstep l resp)) ->
+  (forall q l, Pred q -> Pred (fst (pstep q l))) ->
+  Pred (fst (traj q0 live0 n)) ->
+  Pred (fst (traj q0 live0 (S n))).
+Proof.
+  intros HtrajS Hstep Hn.
+  rewrite (HtrajS n).
+  destruct (traj q0 live0 n) as [q l] eqn:E.
+  cbn.
+  assert (Hstep' : Pred (fst (pstep q l))).
+  { apply (Hstep q l). cbn in Hn. exact Hn. }
+  destruct (pstep q l) as [q' resp] eqn:Hp.
+  cbn in Hstep'.
+  cbn.
+  exact Hstep'.
+Qed.
+
+Lemma traj_snd_mono {Q L R : Type}
+  (traj : Q -> L -> nat -> Q * L)
+  (pstep : Q -> L -> Q * R)
+  (rstep : L -> R -> L)
+  (val : L -> nat)
+  (q0 : Q) (live0 : L) :
+  traj q0 live0 0 = (q0, live0) ->
+  (forall n', traj q0 live0 (S n') =
+     let (q, l) := traj q0 live0 n' in
+     let (q', resp) := pstep q l in
+     (q', rstep l resp)) ->
+  (forall l resp, val (rstep l resp) <= val l) ->
+  forall n, val (snd (traj q0 live0 n)) <= val live0.
+Proof.
+  intros H0 HtrajS Hstep n.
+  induction n as [| n IH].
+  - rewrite H0. cbn. apply Nat.le_refl.
+  - rewrite (HtrajS n).
+    destruct (traj q0 live0 n) as [q l] eqn:E.
+    cbn.
+    apply Nat.le_trans with (val l).
+    + destruct (pstep q l) as [q' resp] eqn:Hp.
+      cbn. apply Hstep.
+    + cbn in IH. exact IH.
+Qed.
+
+Lemma leb_mono (t a b : nat) : a <= b -> (t <=? a) = true -> (t <=? b) = true.
+Proof.
+  intros Hab H.
+  apply Nat.leb_le.
+  apply Nat.le_trans with a.
+  - apply Nat.leb_le. exact H.
+  - exact Hab.
+Qed.
+
 (* [list_elemb P l] is the boolean "some element of [l] satisfies [P]". The
    elements are (start_word, k, arity) triples — the elements of [in_alloc]. *)
 Fixpoint list_elemb (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) : bool :=
@@ -729,14 +978,6 @@ Proof.
     + rewrite (IHi t).
       cbn.
       reflexivity.
-Qed.
-
-(* [firstn_nil]: any prefix of the empty list is empty. *)
-Lemma firstn_nil {A} (n : nat) : firstn n (nil : list A) = nil.
-Proof.
-  induction n; simpl.
-  - reflexivity.
-  - reflexivity.
 Qed.
 
 (* [transfer_start_le_sum]: the prefix sum is at most the total sum. *)
