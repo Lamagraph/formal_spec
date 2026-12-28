@@ -97,9 +97,10 @@ Module CoreDefs
     (ap_mem_cfg : MemCfg) (ApMem : MemView ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
-    (Loader : LoaderSig clk ctx mem_cfg Mem)
+    (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
+    (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem Dec
                      ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
@@ -116,7 +117,7 @@ Module CoreDefs
        the free size from [Ctrl.free_target]. *)
    Module Ctrl := MakeController clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     mem_cfg Mem Loader reducer_cfg Reducer Processor
+     mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
      Rhs agent_size agent_tag.
 
 
@@ -246,7 +247,7 @@ Module CoreDefs
   Definition global_cycle_bound (s : t) : nat :=
      20
      + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
-     + Loader.init_cycle_bound
+     + 2 * Loader.init_cycle_bound
      + Rhs.cycle_bound (Ctrl.cu_rhs s) None
      + alloc_worst_bound (Ctrl.cu_alloc s)
      + Reducer.init_cycle_bound
@@ -485,7 +486,7 @@ Module CoreDefs
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone /\
-          (exists (p : nat * nat) (rs : Mem.t), Ctrl.cu_load s = Loader.init p rs)
+          (exists (p : nat * nat), Ctrl.cu_load s = Loader.init p)
        | CtlAlloc =>
            Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
            Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -772,9 +773,8 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           blocks_disjoint N /\
           alloc_live_block (Ctrl.cu_alloc s) N
     | CtlPrepare =>
-        exists (p : nat * nat) (rd0 : Mem.t) (k : nat),
-          Ctrl.cu_load s = iter Loader.step k (Loader.init p rd0) /\
-          rd0 = Processor.wr_state (Ctrl.cu_proc s) /\
+        exists (p : nat * nat) (k : nat),
+          Ctrl.cu_load s = iter (Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc s)) a)) k (Loader.init p) /\
           mem_represents_wr0 (Processor.wr_state (Ctrl.cu_proc s)) N /\
           stored_sub_excl s N p /\
           is_active_pair ctx.A (sys_arity reducer_cfg.S) N (fst p) (snd p) /\
@@ -966,14 +966,15 @@ Module Type CoreSig
     (ap_mem_cfg : MemCfg) (ApMem : MemView ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
-    (Loader : LoaderSig clk ctx mem_cfg Mem)
+    (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
+    (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem Dec
                      ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
-  Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
+  Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
 
 
   (** [rep_inv_wf]: the leading [well_formed] conjunct of
@@ -1127,7 +1128,8 @@ Module Type CoreSig
   Parameter en_load_drives_loader : forall (s : t) (k : nat),
     en_load s k = true ->
     Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)) =
-      Loader.step (Ctrl.cu_load (cu_sig s k)).
+      Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc (cu_sig s k))) a)
+        (Ctrl.cu_load (cu_sig s k)).
 
   Parameter en_red_drives_reducer : forall (s : t) (k : nat),
     en_red s k = true ->
@@ -1148,7 +1150,7 @@ Module Type CoreSig
       parts' corollaries are analogous. *)
   Parameter wiring_all_true_load : forall (s : t) (n : nat),
     (forall j, j < n -> en_load s j = true) ->
-    load_sig s n = iter Loader.step n (Ctrl.cu_load s).
+    load_sig s n = iter (Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc s)) a)) n (Ctrl.cu_load s).
 
   Parameter wiring_all_true_red : forall (s : t) (n : nat),
     (forall j, j < n -> en_red s j = true) ->
@@ -1209,18 +1211,19 @@ End CoreSig.
      (ap_mem_cfg : MemCfg) (ApMem : MemView ap_mem_cfg)
      (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
      (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
-     (Loader : LoaderSig clk ctx mem_cfg Mem)
+     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
+     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-     (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+     (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem Dec
                       ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
      (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      : CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       mem_cfg Mem Loader reducer_cfg Reducer Processor
+       mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align.
-  Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
+  Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
 
 
   (**************************************************************************)
@@ -2004,7 +2007,8 @@ End CoreSig.
   Lemma en_load_drives_loader (s : t) (k : nat) :
     en_load s k = true ->
     Ctrl.cu_load (Ctrl.cu_drive (cu_sig s k)) =
-      Loader.step (Ctrl.cu_load (cu_sig s k)).
+      Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc (cu_sig s k))) a)
+        (Ctrl.cu_load (cu_sig s k)).
   Proof.
     intro Hen.
     (* [unfold en_load in Hen] exposes the joint match over [cu_sig s k].
@@ -2052,9 +2056,38 @@ End CoreSig.
       [en_load_drives_loader] fact, [wiring_load] (to replace the composite
       loader by the gated waveform), the IH, and [Util.iter_comm]. The other
       parts' corollaries are analogous. *)
+  Lemma cu_drive_cu_proc_prepare (st : t) :
+    Ctrl.cu_ctl st = CtlPrepare ->
+    Ctrl.cu_proc (Ctrl.cu_drive st) = Ctrl.cu_proc st.
+  Proof.
+    intros Hctl. unfold Ctrl.cu_drive. rewrite Hctl.
+    destruct (Ctrl.cu_proto st) eqn:Hpr; cbn [Ctrl.cu_proc]; try reflexivity.
+  Qed.
+
+  Lemma cu_proc_prepare_stay (s : t) (k : nat) :
+    (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlPrepare) ->
+    Ctrl.cu_proc (iter step k s) = Ctrl.cu_proc s.
+  Proof.
+    induction k as [| k IH].
+    - intros _. reflexivity.
+    - intros Hstay.
+      rewrite (iter_step _ step k s).
+      assert (Hctl_k : Ctrl.cu_ctl (iter step k s) = CtlPrepare)
+        by (apply Hstay; lia).
+      assert (Hproc_step : Ctrl.cu_proc (step (iter step k s))
+                           = Ctrl.cu_proc (iter step k s)).
+      { set (st := iter step k s) in *.
+        unfold step, Ctrl.cu_step. cbv zeta.
+        rewrite (cu_drive_ctl st). rewrite Hctl_k.
+        destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive st));
+          simpl; apply cu_drive_cu_proc_prepare; exact Hctl_k. }
+      rewrite Hproc_step.
+      apply IH. intros j Hj. apply Hstay. lia.
+  Qed.
+
   Lemma wiring_all_true_load (s : t) (n : nat)
       (Hen : forall j, j < n -> en_load s j = true) :
-    load_sig s n = iter Loader.step n (Ctrl.cu_load s).
+    load_sig s n = iter (Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc s)) a)) n (Ctrl.cu_load s).
   Proof.
     induction n as [| n' IH].
     - unfold load_sig. rewrite Rtl.reg_en_0. reflexivity.
@@ -2064,11 +2097,9 @@ End CoreSig.
       rewrite Hen'. cbn.
       unfold load_cand.
       assert (Hdrive : Ctrl.cu_load (Ctrl.cu_drive (cu_sig s n'))
-                     = Loader.step (Ctrl.cu_load (cu_sig s n'))).
+                     = Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc (cu_sig s n'))) a)
+                         (Ctrl.cu_load (cu_sig s n'))).
       { apply (en_load_drives_loader s n'). exact Hen'. }
-      rewrite Hdrive.
-      rewrite (Util.iter_comm _ Loader.step n' (Ctrl.cu_load s)).
-      f_equal.
       assert (Hstay : forall j, j <= n' ->
                       Ctrl.cu_ctl (iter step j s) = CtlPrepare).
       { intros j Hj.
@@ -2077,6 +2108,12 @@ End CoreSig.
         destruct (Ctrl.cu_ctl (iter step j s)) eqn:E;
           destruct (Ctrl.cu_proto (iter step j s)) eqn:P;
           simpl in Henj; try discriminate Henj; reflexivity. }
+      assert (Hproc : Ctrl.cu_proc (cu_sig s n') = Ctrl.cu_proc s).
+      { unfold cu_sig, Ltl.trace_of_step. apply cu_proc_prepare_stay. exact Hstay. }
+      rewrite Hproc in Hdrive.
+      rewrite Hdrive.
+      rewrite (Util.iter_comm _ (Loader.feed_step (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc s)) a)) n' (Ctrl.cu_load s)).
+      f_equal.
       rewrite (wiring_load s n' Hstay).
       apply IH. intros j Hj. apply Hen. lia.
   Qed.

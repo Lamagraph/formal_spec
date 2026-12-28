@@ -105,16 +105,17 @@ Module MakeInfraProgress
      (ap_mem_cfg : MemCfg) (ApMem : MemView ap_mem_cfg)
      (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
      (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
-     (Loader : LoaderSig clk ctx mem_cfg Mem)
+     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
+     (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
      (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-     (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+     (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem Dec
                       ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
      (Rhs : RhsShapeSig clk ctx)
      (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
      (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
      (Core : Core.CoreSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
        ap_mem_cfg ApMem Stor
-       mem_cfg Mem Loader reducer_cfg Reducer Processor
+       mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align).
 
    (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
@@ -151,7 +152,7 @@ Module MakeInfraProgress
        cluster is stated over [ISP.IB.IA.*] (see the module header). *)
    Module ISP := MakeInfraStayProg clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     mem_cfg Mem Loader reducer_cfg Reducer Processor
+     mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
      Rhs agent_size agent_tag align Core.
 
    (** [IB] is the BRIDGE sub-functor ([MakeInfraBridge]) instantiated over
@@ -161,7 +162,7 @@ Module MakeInfraProgress
        cluster is stated over [IB.IF.*] (see the module header). *)
    Module IB := MakeInfraBridge clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
      ap_mem_cfg ApMem Stor
-     mem_cfg Mem Loader reducer_cfg Reducer Processor
+     mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer Processor
      Rhs agent_size agent_tag align Core.
 
 

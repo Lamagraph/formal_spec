@@ -28,91 +28,49 @@
  * given addresses, in input order. (No orientation criterion is
  * stated anywhere: see the note in the role paragraph above.)
  *
- * **DECIDE-L2 — single pure operation.** The pure core is the **single pure
- * operation** [prepare : Mem.t -> (nat * nat) -> Mem.t * option (PreparedAgent
- * * PreparedAgent)] — it owns **no state of its own** (unlike the storage's
- * buffer); it **threads the reader's state** ([Mem.t]) in and out. No I/O in
- * the core (A1: pure and time-free).
+ * **DECIDE-L2 — the logical specification.** [prepare] is the logical
+ * specification of the load over a word view [c : nat -> mem_cfg.D]
+ * and the separate decode parameter [Dec]: it decodes the two words
+ * at the given addresses, in input order. It is pure and time-free.
+ * The machine below is a port-driven, clock/sig-aware realisation of
+ * this specification: [step] consumes one read response per cycle
+ * ([option mem_cfg.D]) and [req] presents the address awaiting a
+ * response. The composition feeds [step] from the (snapshot) memory
+ * contents through [feed_step] / [feed_traj]; the correspondence law
+ * [corr_prepare] relates the fed trajectory to [prepare].
  *
- * **DECIDE-L3 — the memory view is an external module.** The memory is
- * abstracted by the module type [MemorySig] ([MemContents]) and passed as
- * a **module-type parameter** [Mem] of [LoaderSig]. The view carries the
- * **read contract**: the **opaque state** [t], the **memory window**
- * [mem], the **swappable decode** function [decode], the **pure read**
- * operation [read], and the two laws ([read_correct],
- * [read_mem_stable]). The memory's **machine** (the per-cycle
- * trajectory) is a separate concern, owned by the clocked memory
- * machine ([Mem]) and by the loader machine itself.
- *
- * **DECIDE-L4 (removed, #100) — orientation by agent type.** The former
- * orientation order [le] was a parameter of the deleted
- * orientation-parameter bundle that **no law ever used**; the contract
- * pinned input order only. It has been deleted: if orientation is ever
- * required, it must be added as a new law, not reintroduced as a
- * dead parameter.
+ * **DECIDE-L3 — memory and decode are separate binders.** The
+ * clocked memory is abstracted by [Mem.MemorySig] ([Mem]) and decode
+ * by [DecodeSig] ([MemContents]); both are **module-type parameters**
+ * of [LoaderSig]. Memory stores words and never decodes; the loader
+ * never threads a memory state — it consumes read responses only.
  *
  * **DECIDE-L5 — Moore machine with a result window.** The machine is
- * **Moore** (like [ReducerSig]): the address pair and the initial reader
- * state are **baked in at [init]**; [step] takes **no per-cycle input**.
- * [PrepareRes] ([PPair] / [PFail]) distinguishes "**handled**" (a response
- * value) from "**not handled yet**" ([None] in the [out] window) — mirroring
- * the storage's [GetRes] / [SaveRes]. The [progress] law is stated in terms
- * of the [out] window.
+ * **Moore**: the address pair is **baked in at [init]**; [step] takes
+ * the read response for the address presented by [req] (or [None]
+ * when idle). [PrepareRes] ([PPair] / [PFail]) distinguishes
+ * "**handled**" (a response value) from "**not handled yet**" ([None]
+ * in the [out] window) — mirroring the storage's [GetRes] / [SaveRes].
+ * The [progress] law is stated in terms of the [out] window.
  *
- * **Layering.** [ActivePairsLoader] sits in the **[Arch] layer**, above
- * [Agent] (for [PreparedAgent] and [EncParams]) and [ComputeUnitContext]
- * (for the shared label type [A] and encoding [P]), and beside [Reducer] /
- * [Allocator] / [ActivePairsStorage]. It [Require Import]s [ClockDomain]
- * (for [ClockCfg]), [Util] (for [iter]), [Agent] (for [PreparedAgent] and
- * [EncParams]), and [ComputeUnitContext] (for the shared context). It is
- * **region-agnostic** (no [Layout], no [Memory] bundle) — it reasons about
- * bare addresses and decoded agents.
+ * **The contract.** [prepare_failure] / [prepare_correct] /
+ * [prepare_success] pin [prepare] to [Dec.decode] of the two words.
+ * The machine laws pin the request/response handshake ([req_*]),
+ * the output stability ([out_stable] / [out_sticky]), and the
+ * latency bound ([cycle_bound] / [progress] / [corr_prepare]).
  *
- * **The contract (two laws).** Every implementation of [LoaderSig] must
- * prove the two laws:
- * * [prepare_failure] — the loader fails iff a load fails.
- * * [prepare_correct] — the output is exactly the two loaded agents, in
- *   input order: [pa1] is the agent at [a1] and [pa2] the agent at [a2]
- *   (no fabrication, no loss).
- *
- * **The progress law.** The machine carries one progress law ([progress]):
- * from any state where the in-flight pair is not yet handled ([out = None]),
- * the pair is **handled** (a response produced, [out <> None]) within
- * [cycle_bound] cycles. It is **per-pair**, **uniformly bounded**, and
- * **local** (over the loader's own [state], no net/memory/global state in the
- * contract — mirrors DECIDE-R7).
- *
- * **The correspondence law (P1).** One correspondence law ([corr_prepare]):
- * from the initial state, there is a cycle within [cycle_bound] at which the
- * machine has **handled** the in-flight pair, and at that cycle the [out]
- * window equals the pure core [prepare]'s result (as a [PrepareRes]) and the
- * [rd_state] window equals [prepare]'s final reader state (**propositional
- * equality**). This is the machine↔core refinement (P1): the machine is a
- * clocked version of the pure core.
+ * **The progress law.** [progress] is stated in two held-response
+ * phases: holding response [d1] reaches an intermediate state within
+ * [cycle_bound s (Some d1)], then holding response [d2] reaches a
+ * handled state within [cycle_bound] of that intermediate state.
+ * [corr_prepare] bounds the fed trajectory from [init] by
+ * [2 * cycle_bound (init p) None].
  *
  * **The in-flight window (A10).** The [in_flight] window is the A10
  * quiescence predicate: a predicate on the state indicating "a pair is in
  * flight" (the in-flight pair has not yet been handled, i.e. [out s = None]).
- * It enables the protocol's readiness-check (the requester checks the
- * responder is not in flight before presenting a new pair) and the pipelined
- * extension. The [in_flight_consistent] law states its relation to the [out]
+ * The [in_flight_consistent] law states its relation to the [out]
  * window: [in_flight s = true <-> out s = None].
- *
- * **What is NOT the loader's job.** No address selection (which pair to load
- * is the storage's job, #50), no reduction (the oriented pair is handed to
- * the reducer, #46/#47), no memory management (the reader decodes the agents;
- * the loader never reads/writes the memory regions), and no orientation
- * policy beyond [le] (the order is the parameter, not a hardcoded choice).
- *
- * **Deferred scope (out of this module).** The **memory machine**
- * ([MemorySig] carries the read contract — [mem], [decode],
- * [read_correct], [read_mem_stable]; the clocked memory machine
- * lives in [Mem]); the **storage/reducer handshake** (the per-cycle protocol
- * that feeds the loader's [init] and consumes its [out]); and **concrete
- * implementations** (a two-phase load, a pipelined load, ...) — including the
- * **concrete machine** (the per-cycle [step] + the discharge of the
- * [progress] law). The signature's satisfiability is established when an
- * implementation is built.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -146,16 +104,16 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
 (**************************************************************************)
 (** ** The active-pairs loader interface *)
 
-(** [LoaderSig clk ctx mem_cfg Mem] is the **abstract active-pairs loader** for
-    the clock domain [clk.dom], the shared context [ctx] (the label type
-    [ctx.A], the encoding [ctx.P]), the memory configuration [mem_cfg],
-    and the memory contents view [Mem]: one interface, swappable
-    internals. An implementation provides the **pure core** — the single pure
-    operation [prepare] and proofs of the three contract laws — and the
-    **machine** (DECIDE-L5): the opaque state [state], the operations [init]
-    / [step], the windows [out] / [rd_state] / [cycle_bound], and the proof of
-    the [progress] law. The concrete load strategy is an implementation detail
-    — it is how an implementation discharges the contract, not part of it.
+(** [LoaderSig clk ctx mem_cfg MemClk Dec] is the **abstract active-pairs
+    loader** for the clock domain [clk.dom], the shared context [ctx]
+    (the label type [ctx.A], the encoding [ctx.P]), the memory
+    configuration [mem_cfg], the clocked memory [MemClk], and the
+    decode parameter [Dec]: one interface, swappable internals. An
+    implementation provides the **machine** (DECIDE-L5): the opaque
+    state [state], the operations [init] / [step], the windows
+    [req] / [out] / [fetched_pair] / [cycle_bound], and the proofs of
+    the progress / correspondence laws. [prepare] and its three
+    contract lemmas are derived here from [Dec.decode].
     * [clk : ClockCfg] is a **module-type parameter** (A4): every inhabitant
       is clock-parametrized by [clk.dom : ClockDomain]; it is the same
       [ClockDomain] threaded through the [Rtl] sequential primitives (unfold,
@@ -167,244 +125,301 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
       shared by construction with the other components.
     * [mem_cfg : MemCfg] is the **memory configuration** (the word type
       [mem_cfg.D]).
-    * [Mem : MemorySig clk ctx mem_cfg] is the **memory contents view**
-      the loader drives (DECIDE-L3): the loader threads the memory state
-      [Mem.t] through [prepare] and the machine.
-    * The **pure core is kept** (A1: [prepare] stays pure and time-free); the
-      **machine is added** (the per-cycle trajectory, A1/A2). The machine
-      state is **local** (the loading phase + in-flight data — the address
-      pair, the reader state, the loaded agents), **not** global — the loader
-      never sees the net/memory/stack.
-    * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
-      declarations (types, operations, and the law statements) are all
-      [Parameter]s — an implementing module supplies the definitions and the
-      proofs. *)
+    * [MemClk : Mem.MemorySig clk mem_cfg] is the clocked memory the
+      loader's responses come from (DECIDE-L3).
+    * [Dec : DecodeSig ctx mem_cfg] is the swappable decode from a word
+      to a prepared agent (DECIDE-L3).
+    * The declarations are [Parameter]s (or derived [Definition]s /
+      [Lemma]s): in Rocq 9 a module type's abstract declarations
+      (types, operations, and the law statements) are all [Parameter]s —
+      an implementing module supplies the definitions and the proofs. *)
 Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
-    (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg).
+    (mem_cfg : MemCfg) (MemClk : Mem.MemorySig clk mem_cfg)
+    (Dec : DecodeSig ctx mem_cfg).
 
-  (** [prepare s (a1, a2)] is the **load**: it reads the two agents
-      at addresses [a1] and [a2] through the reader (threading the reader
-      state [s] in and out) and returns them **in input order**:
-      * [(s', Some (pa1, pa2))] — success: both addresses decoded, with
-        [pa1] the agent loaded at [a1] and [pa2] the agent loaded at [a2];
-      * [(_, None)] — failure: at least one address did not decode to an
-        agent.
-      The load strategy (two-phase, pipelined, ...) is an implementation
-      detail; the contract is the two laws below. *)
-  Parameter prepare : Mem.t -> (nat * nat)
-                   -> Mem.t * option (PreparedAgent ctx.A ctx.P * PreparedAgent ctx.A ctx.P).
+  (** [prepare c (a1, a2)] is the **logical specification** of the
+      load: it decodes the words [c a1] and [c a2] through [Dec]
+      and returns them **in input order**:
+      * [Some (pa1, pa2)] — success: both words decode, with [pa1]
+        the agent decoded from [c a1] and [pa2] the agent decoded
+        from [c a2];
+      * [None] — failure: at least one word does not decode. *)
+  Definition prepare (c : nat -> mem_cfg.D) (p : nat * nat)
+      : option (PreparedAgent ctx.A ctx.P * PreparedAgent ctx.A ctx.P) :=
+    match Dec.decode (c (fst p)), Dec.decode (c (snd p)) with
+    | Some pa1, Some pa2 => Some (pa1, pa2)
+    | _, _ => None
+    end.
 
   (**************************************************************************)
-  (** ** The contract — the two laws *)
+  (** ** The contract — derived from [prepare] *)
 
-  (** **Law 1 — prepare_failure.** [prepare s (a1, a2)] fails ([None])
-      **iff** one of the two loads fails: the first load [Mem.read s a1]
-      fails, or the second load (at the state the first load left) fails.
-      The loader fabricates no failure and hides none. *)
-  Parameter prepare_failure : forall (s : Mem.t) (a1 a2 : nat),
-    snd (prepare s (a1, a2)) = None
-    <-> snd (Mem.read s a1) = None
-       \/ snd (Mem.read (fst (Mem.read s a1)) a2) = None.
+  (** **Law 1 — prepare_failure.** [prepare c (a1, a2)] fails ([None])
+      **iff** one of the two decodes fails: [Dec.decode (c a1) = None],
+      or [Dec.decode (c a2) = None]. *)
+  Lemma prepare_failure : forall (c : nat -> mem_cfg.D) (a1 a2 : nat),
+    prepare c (a1, a2) = None
+    <-> Dec.decode (c a1) = None \/ Dec.decode (c a2) = None.
+  Proof.
+    intros c a1 a2. unfold prepare. cbn.
+    destruct (Dec.decode (c a1)) eqn:E1;
+      destruct (Dec.decode (c a2)) eqn:E2; simpl; intuition congruence.
+  Qed.
 
-  (** **Law 2 — prepare_correct.** If [prepare s (a1, a2)] succeeds with
-      [(pa1, pa2)], then the output is **exactly** the two loaded agents, in
-      input order: [pa1] is the agent loaded at [a1] and [pa2] the one
-      loaded at [a2]. No fabrication, no loss. *)
-  Parameter prepare_correct : forall (s : Mem.t) (a1 a2 : nat)
+  (** **Law 2 — prepare_correct.** If [prepare c (a1, a2)] succeeds
+      with [(pa1, pa2)], then the output is **exactly** the two decoded
+      agents, in input order: [pa1] is the agent decoded from [c a1]
+      and [pa2] the one decoded from [c a2]. *)
+  Lemma prepare_correct : forall (c : nat -> mem_cfg.D) (a1 a2 : nat)
         (pa1 pa2 : PreparedAgent ctx.A ctx.P),
-    snd (prepare s (a1, a2)) = Some (pa1, pa2) ->
-      snd (Mem.read s a1) = Some pa1 /\
-        snd (Mem.read (fst (Mem.read s a1)) a2) = Some pa2.
+    prepare c (a1, a2) = Some (pa1, pa2) ->
+      Dec.decode (c a1) = Some pa1 /\
+        Dec.decode (c a2) = Some pa2.
+  Proof.
+    intros c a1 a2 pa1 pa2 H. unfold prepare in H. cbn in H.
+    destruct (Dec.decode (c a1)) eqn:E1;
+      destruct (Dec.decode (c a2)) eqn:E2; simpl in H; try discriminate H.
+    injection H as H1 H2. subst. auto.
+  Qed.
+
+  (** **Law 3 — prepare_success.** If both words decode, [prepare]
+      succeeds with exactly those two agents, in input order. *)
+  Lemma prepare_success : forall (c : nat -> mem_cfg.D) (a1 a2 : nat)
+        (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+    Dec.decode (c a1) = Some pa1 ->
+    Dec.decode (c a2) = Some pa2 ->
+    prepare c (a1, a2) = Some (pa1, pa2).
+  Proof.
+    intros c a1 a2 pa1 pa2 H1 H2. unfold prepare. cbn.
+    rewrite H1, H2. reflexivity.
+  Qed.
 
   (**************************************************************************)
   (** ** The machine — the *how* — added (DECIDE-L5) *)
 
-  (** [state] is the loader's **opaque machine state**. It is **local**: it
-      carries the loading phase + in-flight data (the address pair, the
-      reader state, the loaded agents), **not** the net/memory/stack. Its
-      layout is an implementation detail; the only windows into it are [out]
-      / [rd_state] / [cycle_bound]. (Mirrors the [ReducerSig] opaque-state
-      pattern.) *)
+  (** [state] is the loader's **opaque machine state**. It is **local**:
+      it carries the loading phase + in-flight data (the address pair,
+      the loaded agents), **not** the net/memory/stack. Its layout is
+      an implementation detail; the only windows into it are [req] /
+      [out] / [fetched_pair] / [cycle_bound]. *)
   Parameter state : Type.
 
-  (** [init (a1, a2) rs] creates the **initial state** from the address pair
-      [(a1, a2)] and the initial reader state [rs]. The pair and the reader
-      state are **baked into** the state, so [step] needs no per-cycle input
-      (Moore, DECIDE-L5). *)
-  Parameter init : (nat * nat) -> Mem.t -> state.
+  (** [init p] creates the **initial state** from the address pair
+      [p]. The pair is **baked into** the state. *)
+  Parameter init : (nat * nat) -> state.
 
-  (** [step s] advances the machine by **one cycle**: the next state after
-      [s]. It is the per-cycle transition (A2: state changes only by an
-      explicit step; there is no implicit "the step takes N cycles"). The
-      transition internally drives the reader (threads [Mem.t]) as the load
-      progresses. *)
-  Parameter step : state -> state.
+  (** [step s inp] advances the machine by **one cycle**: the next
+      state after [s] consuming the read response [inp] for the
+      address presented by [req s] ([None] when idle). *)
+  Parameter step : state -> option mem_cfg.D -> state.
 
-  (** [out s] is the **loader response** in the state [s]: [Some r] (where
-      [r] is [PPair pa1 pa2] / [PFail]) when the in-flight pair is
-      **handled**, [None] otherwise. [PrepareRes] distinguishes "**handled**"
-      (a response value) from "**not handled yet**" ([None]). (DECIDE-L5,
-      mirrors the storage's [GetRes].) *)
+  (** [req s] is the **read request** presented by the state [s]:
+      [Some a] while a response for address [a] is awaited, [None]
+      once handled (or when no request is pending). *)
+  Parameter req : state -> option nat.
+
+  (** [out s] is the **loader response** in the state [s]: [Some r]
+      (where [r] is [PPair pa1 pa2] / [PFail]) when the in-flight pair
+      is **handled**, [None] otherwise. *)
   Parameter out : state -> option (PrepareRes ctx.A ctx.P).
 
-  (** [fetched_pair s] is the address pair fetched at [init] (65-T7: retained
-      so [free_target] can free the first LHS agent at Free time). *)
+  (** [fetched_pair s] is the address pair fetched at [init] (65-T7:
+      retained so [free_target] can free the first LHS agent at Free time). *)
   Parameter fetched_pair : state -> nat * nat.
 
   (** **fetched_pair_init.** A freshly seeded loader retains its pair (65-T7). *)
-  Parameter fetched_pair_init : forall (p : nat * nat) (rs : Mem.t), fetched_pair (init p rs) = p.
+  Parameter fetched_pair_init : forall (p : nat * nat), fetched_pair (init p) = p.
 
-  (** **fetched_pair_step.** The retained pair is stable under [step] (65-T7). *)
-  Parameter fetched_pair_step : forall (s : state), fetched_pair (step s) = fetched_pair s.
+  (** **fetched_pair_step.** The retained pair is stable under [step],
+      for every input. *)
+  Parameter fetched_pair_step : forall (s : state) (inp : option mem_cfg.D),
+    fetched_pair (step s inp) = fetched_pair s.
 
-  (** [rd_state s] is the **reader state** threaded through the loader's
-      machine state [s]: the final reader state the load has reached. It is
-      the window that lets the composition read back the reader state the loader
-      threaded (the correspondence law tying it to the pure core [prepare]'s
-      final reader state is added in S5). *)
-  Parameter rd_state : state -> Mem.t.
+  (**************************************************************************)
+  (** ** The feed machinery *)
 
-  (** **init_rd_state.** A freshly seeded loader still holds the seed reader
-      state [rs] (consumer: 65-S1 [mem_represents_rd] transfer across the
-      [Get -> Prepare] seed). *)
-  Parameter init_rd_state : forall (p : nat * nat) (rs : Mem.t),
-    rd_state (init p rs) = rs.
+  (** [feed_step c ls] advances the loader by one cycle, feeding it
+      the word [c a] for the address [a] presented by [req ls]
+      ([None] when no request is pending). *)
+  Definition feed_step (c : nat -> mem_cfg.D) (ls : state) : state :=
+    step ls (match req ls with Some a => Some (c a) | None => None end).
 
-  (** [cycle_bound s] is the **uniform bound** on the number of cycles to
-      handle the in-flight pair ([out <> None]), computable from the state
-      [s]. *)
-  Parameter cycle_bound : state -> nat.
+  (** [feed_traj c k ls] is the [k]-fold [feed_step c] trajectory
+      from [ls]. *)
+  Definition feed_traj (c : nat -> mem_cfg.D) : nat -> state -> state :=
+    iter (feed_step c).
 
-  (** **init_out_none.** A freshly seeded loader has handled nothing yet
-      (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
-  Parameter init_out_none : forall (p : nat * nat) (rs : Mem.t),
-    out (init p rs) = None.
+  (**************************************************************************)
+  (** ** The cycle bound *)
 
-  (** **init_out_ppair.** The first non-[None] output on the [step]
-      trajectory from [init] is a [PPair] (consumer: 65-T3 seeded-loader
-      entry, 65-S1/S2 [Hppair] transfer). *)
-  Parameter init_out_ppair : forall (p : nat * nat) (rs : Mem.t) (k : nat)
-      (r : PrepareRes ctx.A ctx.P),
-    out (iter step k (init p rs)) = Some r ->
-    exists pa1 pa2, r = PPair ctx.A ctx.P pa1 pa2.
+  (** [cycle_bound s inp] is the **latency bound** for handling the
+      in-flight pair from state [s] when the held response is [inp]:
+      the number of cycles within which a held response completes. *)
+  Parameter cycle_bound : state -> option mem_cfg.D -> nat.
+
+  (** [cycle_bound_step_mono]: [cycle_bound] is **monotone
+      non-increasing** under one loader step (any input): stepping
+      does not increase the bound evaluated with any input. *)
+  Parameter cycle_bound_step_mono : forall (s : state)
+      (inp1 inp2 : option mem_cfg.D),
+    cycle_bound (step s inp1) inp2 <= cycle_bound s inp2.
+
+  (** [cycle_bound_some_le_none]: a held response ([Some d]) is no
+      slower than no response ([None]). *)
+  Parameter cycle_bound_some_le_none : forall (s : state) (d : mem_cfg.D),
+    cycle_bound s (Some d) <= cycle_bound s None.
 
   (** **init_cycle_bound.** Uniform cap on [cycle_bound] at seeded
-      initial states (consumer: 65-T3 [global_cycle_bound] caps, 65-S1/S2). *)
+      initial states, for every input. *)
   Parameter init_cycle_bound : nat.
 
-  Parameter cycle_bound_init : forall (p : nat * nat) (rs : Mem.t),
-    cycle_bound (init p rs) <= init_cycle_bound.
+  Parameter cycle_bound_init : forall (p : nat * nat) (inp : option mem_cfg.D),
+    cycle_bound (init p) inp <= init_cycle_bound.
+
+  (**************************************************************************)
+  (** ** The request laws *)
+
+  (** **req_init.** A freshly seeded loader requests the first address
+      of its pair. *)
+  Parameter req_init : forall (p : nat * nat), req (init p) = Some (fst p).
+
+  (** **req_consistent.** The request window is consistent with the
+      output window: unhandled ([out s = None]) iff a request is
+      pending ([req s <> None]). *)
+  Parameter req_consistent : forall (s : state),
+    out s = None <-> req s <> None.
+
+  (** **req_stable_waiting.** With no response ([inp = None]) the
+      request is stable: [req (step s None) = req s]. *)
+  Parameter req_stable_waiting : forall (s : state) (inp : option mem_cfg.D),
+    inp = None -> req (step s inp) = req s.
+
+  (** **req_none_when_done.** Once handled, no request is pending. *)
+  Lemma req_none_when_done : forall (s : state),
+    out s <> None -> req s = None.
+  Proof.
+    intros s Hout. destruct (req s) eqn:Er; [| reflexivity].
+    exfalso. apply Hout. apply (proj2 (req_consistent s)).
+    rewrite Er. discriminate.
+  Qed.
+
+  (** **init_out_none.** A freshly seeded loader has handled nothing
+      yet. *)
+  Lemma init_out_none : forall (p : nat * nat), out (init p) = None.
+  Proof.
+    intros p. apply (proj2 (req_consistent (init p))).
+    rewrite req_init. discriminate.
+  Qed.
 
   (**************************************************************************)
   (** ** The progress law (DECIDE-L5) *)
 
-  (** **progress.** From any state [s] where the in-flight pair is **not yet
-      handled** ([out s = None]), the pair is **handled** — a response is
-      produced ([out <> None], either [PPair] or [PFail]) — within
-      [cycle_bound s] cycles. It is **per-pair** (the loader's responsibility
-      is one active pair) and **uniformly bounded** (the bound is computable
-      from the state). A [Parameter] every implementation must prove (A10:
-      progress is a predicate on the state). *)
-  Parameter progress : forall (s : state),
-    out s = None -> exists n, n <= cycle_bound s /\ out (iter step n s) <> None.
+  (** **progress.** From any state [s] where the in-flight pair is
+      **not yet handled** ([out s = None]), holding response [d1]
+      reaches an intermediate state within [cycle_bound s (Some d1)],
+      and then holding response [d2] reaches a handled state within
+      [cycle_bound] of that intermediate state. It is **per-pair**
+      (the loader's responsibility is one active pair) and
+      **uniformly bounded** (the bound is computable from the state).
+      A [Parameter] every implementation must prove (A10: progress
+      is a predicate on the state). *)
+  Parameter progress : forall (s : state) (d1 d2 : mem_cfg.D),
+    out s = None ->
+    exists n1 n2,
+      n1 <= cycle_bound s (Some d1) /\
+      n2 <= cycle_bound (iter (fun s' => step s' (Some d1)) n1 s) (Some d2) /\
+      out (iter (fun s' => step s' (Some d2)) n2
+             (iter (fun s' => step s' (Some d1)) n1 s)) <> None.
 
   (**************************************************************************)
-  (** ** The [sig] waveform and the folded progress law (issue #92, S23) *)
+  (** ** The [sig] waveform and the folded progress law *)
 
-  (** [sig_state s] is the **state waveform** of the loader from start
-      state [s]: the [Rtl.sig] trajectory of the input-independent [step]
-      driven by the constant [tt] input (a named instance of [unfold],
-      A2/A3). *)
-  Definition sig_state (s : state) : Rtl.sig state :=
-    unfold s (fun st _ => step st) (sig_const tt).
+  (** [sig_state c s] is the **state waveform** of the loader from
+      start state [s], fed by the word view [c]: the [Rtl.sig]
+      trajectory of [feed_step c] driven by the constant [tt] input
+      (a named instance of [unfold], A2/A3). *)
+  Definition sig_state (c : nat -> mem_cfg.D) (s : state) : Rtl.sig state :=
+    unfold s (fun st _ => feed_step c st) (sig_const tt).
 
-  (** The waveform is the [iter] trajectory. *)
-  Lemma sig_state_iter : forall (s : state) (k : nat),
-    sig_state s k = iter step k s.
-  Proof. intros s k. unfold sig_state. apply sig_iter. Qed.
+  (** The waveform is the [feed_traj] trajectory. *)
+  Lemma sig_state_iter : forall (c : nat -> mem_cfg.D) (s : state) (k : nat),
+    sig_state c s k = iter (feed_step c) k s.
+  Proof. intros c s k. unfold sig_state. apply sig_iter. Qed.
 
-  (** **progress_sig.** The **folded** form of [progress]: from an
-      unhandled start state [s], a response is produced within
-      [cycle_bound s] on the [sig_state] waveform, stated as a [LeadsTo]
-      so the [Ltl]/[LtlTac] layer fires on it. Derived from [progress]
-      via [sig_state_iter]. *)
-  Lemma progress_sig : forall (s : state), out s = None ->
-    LeadsTo (cycle_bound s)
+  (** **progress_sig.** The **folded** form of the two-phase
+      progress law for the fed trajectory: from an unhandled start
+      state, a response is produced within [2 * cycle_bound s None]
+      on the [sig_state c] waveform, stated as a [LeadsTo] so the
+      [Ltl]/[LtlTac] layer fires on it. Each phase is bounded by
+      [cycle_bound s None] via [cycle_bound_some_le_none] and
+      [cycle_bound_step_mono] (iterated). Stated as a [Parameter]:
+      the held-response [progress] law alone does not determine the
+      fed trajectory (a step's effect may depend on the response
+      value, not only on its presence), so this feed-progress law is
+      discharged by implementations alongside [progress]. *)
+  Parameter progress_sig : forall (c : nat -> mem_cfg.D) (s : state),
+    out s = None ->
+    LeadsTo (2 * cycle_bound s None)
       (fun k => k = 0 /\ out s = None)
-      (fun k => out (sig_state s k) <> None).
-  Proof.
-    intros s Hout. unfold LeadsTo. intros k [Hk0 _]. subst k.
-    destruct (progress s Hout) as [n [Hn Hdone]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hdone.
-  Qed.
+      (fun k => out (sig_state c s k) <> None).
 
   (**************************************************************************)
   (** ** The correspondence law (P1) *)
 
-  (** **corr_prepare.** From the initial state [init (a1, a2) rs], there is a
-      cycle [k] within [cycle_bound (init (a1, a2) rs)] at which the machine has
-      **handled** the in-flight pair ([out <> None]), and at [k] the [out]
-      window equals the pure core [prepare rs (a1, a2)]'s result (as a
-      [PrepareRes]) and the [rd_state] window equals [prepare]'s final reader
-      state (**propositional equality**). *)
-  Parameter corr_prepare : forall (a1 a2 : nat) (rs : Mem.t),
-    exists k, k <= cycle_bound (init (a1, a2) rs) /\
-      match prepare rs (a1, a2) with
-      | (rs', Some (pa1, pa2)) =>
-          out (iter step k (init (a1, a2) rs)) = Some (PPair ctx.A ctx.P pa1 pa2) /\
-          rd_state (iter step k (init (a1, a2) rs)) = rs'
-      | (rs', None) =>
-          out (iter step k (init (a1, a2) rs)) = Some (PFail ctx.A ctx.P) /\
-          rd_state (iter step k (init (a1, a2) rs)) = rs'
+  (** **corr_prepare.** From the initial state [init p], there is a
+      cycle [k] within [2 * cycle_bound (init p) None] at which the
+      fed trajectory has **handled** the in-flight pair, and at [k]
+      the [out] window equals the logical specification
+      [prepare c p]'s result (as a [PrepareRes]). *)
+  Parameter corr_prepare : forall (p : nat * nat) (c : nat -> mem_cfg.D),
+    exists k, k <= 2 * cycle_bound (init p) None /\
+      match prepare c p with
+      | Some (pa1, pa2) =>
+          out (feed_traj c k (init p)) = Some (PPair ctx.A ctx.P pa1 pa2)
+      | None =>
+          out (feed_traj c k (init p)) = Some (PFail ctx.A ctx.P)
       end.
 
-  (** **corr_prepare_done.** At any iterate whose [out] is a [PPair], the
-      pure core [prepare] produced exactly that pair and that [rd_state]
-      (done-iterate analogue of [corr_prepare]; consumer: 65-S1b). *)
-  Parameter corr_prepare_done : forall (a1 a2 : nat) (rs : Mem.t) (k : nat)
-        (pa1 pa2 : PreparedAgent ctx.A ctx.P),
-    out (iter step k (init (a1, a2) rs)) = Some (PPair ctx.A ctx.P pa1 pa2) ->
-    exists rs', prepare rs (a1, a2) = (rs', Some (pa1, pa2)) /\
-      rd_state (iter step k (init (a1, a2) rs)) = rs'.
+  (** **corr_prepare_done.** At any fed iterate whose [out] is a
+      [PPair], the logical specification [prepare c p] produced
+      exactly that pair. *)
+  Parameter corr_prepare_done : forall (p : nat * nat) (c : nat -> mem_cfg.D)
+        (k : nat) (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+    out (feed_traj c k (init p)) = Some (PPair ctx.A ctx.P pa1 pa2) ->
+    prepare c p = Some (pa1, pa2).
 
   (**************************************************************************)
   (** ** The in-flight window (A10) *)
 
-  (** [in_flight s] is [true] iff a pair is **in flight** in the state [s] (the
-      in-flight pair has not yet been handled, i.e. [out s = None]). It is the
-      A10 quiescence predicate: the protocol's readiness-check consults it
-      before presenting a new pair. *)
+  (** [in_flight s] is [true] iff a pair is **in flight** in the state
+      [s] (the in-flight pair has not yet been handled, i.e. [out s = None]).
+      It is the A10 quiescence predicate: the protocol's readiness-check
+      consults it before presenting a new pair. *)
   Parameter in_flight : state -> bool.
 
-  (** **in_flight_consistent.** The [in_flight] window is **consistent** with
-      the [out] window: [in_flight s = true <-> out s = None] (a pair is in
-      flight iff not yet handled). *)
+  (** **in_flight_consistent.** The [in_flight] window is
+      **consistent** with the [out] window: [in_flight s = true <-> out s = None]
+      (a pair is in flight iff not yet handled). *)
   Parameter in_flight_consistent : forall (s : state),
     in_flight s = true <-> out s = None.
 
-  (** **out_sticky.** The [out] window is **sticky**: once a response has been
-      produced, it remains available in all subsequent states ([out s <> None
-      -> out (step s) <> None]). Equivalently (by [in_flight_consistent]), the
-      [in_flight] window, once cleared, stays cleared. This is the form the
-      Prepare-phase progress argument uses: the controller's
-      [CtlPrepare -> CtlAlloc] transition is gated on [out (Loader.step
-      (cu_load st))], so the first step at which [out] becomes populated is
-      the step at which the transition fires, and it cannot fire earlier. *)
-  Parameter out_sticky : forall (s : state),
-    out s <> None -> out (step s) <> None.
+  (** **out_stable.** The [out] window is **value-stable** once
+      handled: a produced response is the same response in all
+      subsequent states, for every input. Stronger than [out_sticky]
+      ([<> None]); required by the A7b wiring (issue #76), which
+      feeds the [RhsShape] part the LHS label pair read from [out]
+      on every [CtlPrepare] cycle — the input must not change while
+      [Rhs] runs its progress iteration. *)
+  Parameter out_stable : forall (s : state) (inp : option mem_cfg.D),
+    out s <> None -> out (step s inp) = out s.
 
-  (** **out_stable.** The [out] window is **value-stable** once handled: a
-      produced response is the same response in all subsequent states.
-      Stronger than [out_sticky] ([<> None]); required by the A7b wiring
-      (issue #76), which feeds the [RhsShape] part the LHS label pair read
-      from [out] on every [CtlPrepare] cycle — the input must not change
-      while [Rhs] runs its progress iteration. *)
-  Parameter out_stable : forall (s : state),
-    out s <> None -> out (step s) = out s.
-
-  (** **rd_state_mem_stable.** A loader step never changes the reader's
-      memory view (consumer: 65-S1/S2 stay/advance lemmas, 65-S5 packaging). *)
-  Parameter rd_state_mem_stable : forall (s : state) (b : nat),
-    Mem.mem (rd_state (step s)) b = Mem.mem (rd_state s) b.
+  (** **out_sticky.** The [out] window is **sticky**: once a response
+      has been produced, it remains available in all subsequent
+      states, for every input. Derived from [out_stable]. *)
+  Lemma out_sticky : forall (s : state) (inp : option mem_cfg.D),
+    out s <> None -> out (step s inp) <> None.
+  Proof.
+    intros s inp H. rewrite (out_stable s inp H). exact H.
+  Qed.
 
 End LoaderSig.

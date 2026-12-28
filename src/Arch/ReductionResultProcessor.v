@@ -193,6 +193,7 @@ Inductive ApplyRes := AApplied | AOom.
       proofs. *)
 Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitContext)
     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
+    (Dec : DecodeSig ctx mem_cfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
     (st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
@@ -332,7 +333,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
         (d : ApplyDesc ctx.A ctx.P) (wr' : Mem.t) (st' : st.t) (res : ApplyRes),
     apply wr0 st0 d = (wr', st', res)
     -> forall (a : nat) (pa : PreparedAgent ctx.A ctx.P),
-         In (a, pa) (ad_nodes d) -> Mem.decode (Mem.mem wr' a) = Some pa.
+         In (a, pa) (ad_nodes d) -> Dec.decode (Mem.mem wr' a) = Some pa.
 
   (** **apply_decode_rewire.** A rewire entry whose old endpoint decoded
       before [apply] still decodes after, with the same label and with the
@@ -343,9 +344,9 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
     -> forall (old new : port_ref),
          In (old, new) (ad_rewire d) ->
          forall (pa1 : PreparedAgent ctx.A ctx.P),
-           Mem.decode (Mem.mem wr0 (fst old)) = Some pa1 ->
+           Dec.decode (Mem.mem wr0 (fst old)) = Some pa1 ->
            exists (pa2 : PreparedAgent ctx.A ctx.P) (pf : port_field ctx.P),
-             Mem.decode (Mem.mem wr' (fst old)) = Some pa2 /\
+             Dec.decode (Mem.mem wr' (fst old)) = Some pa2 /\
              pa_label pa2 = pa_label pa1 /\
              nth_error (pa_ports pa2) (snd old) = Some pf /\
              aux_target pf = Some new.
@@ -523,8 +524,8 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
   Parameter step_decode_rewire_label : forall (d : ApplyDesc ctx.A ctx.P)
       (wr0 : Mem.t) (st0 : st.t) (k : nat) (old new : port_ref),
     In (old, new) (ad_rewire d) ->
-    forall pa, Mem.decode (Mem.mem (wr_state (iter step k (init d wr0 st0))) (fst old)) = Some pa ->
-    exists pa', Mem.decode (Mem.mem (wr_state (step (iter step k (init d wr0 st0)))) (fst old)) = Some pa' /\
+    forall pa, Dec.decode (Mem.mem (wr_state (iter step k (init d wr0 st0))) (fst old)) = Some pa ->
+    exists pa', Dec.decode (Mem.mem (wr_state (step (iter step k (init d wr0 st0)))) (fst old)) = Some pa' /\
                 pa_label pa' = pa_label pa.
 
 End ReductionResultProcessorSig.

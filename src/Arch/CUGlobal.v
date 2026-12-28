@@ -72,34 +72,35 @@ Module MakeCUGlobal
     (ap_mem_cfg : MemCfg) (ApMem : MemView ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
-    (Loader : LoaderSig clk ctx mem_cfg Mem)
+    (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
+    (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem Dec
                      ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs)
     (Inf : Infra.InfraSig clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-         ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+         ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
          Processor Rhs agent_size agent_tag align).
 
   Module G := CUGet.MakeGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+      ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
   Module I := CUIdle.MakeIdle clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+      ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
   Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+      ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
   Module P := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+      ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
   Module AL := CUAlloc.MakeAlloc clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+      ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
   Module RD := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
-      ap_mem_cfg ApMem Stor mem_cfg Mem Loader reducer_cfg Reducer
+      ap_mem_cfg ApMem Stor mem_cfg Mem MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
 
   (* [wc_reestablish s1 Hctl] : re-establish [well_configured s1] by unfolding

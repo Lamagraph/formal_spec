@@ -2065,9 +2065,10 @@ Module MakeController (clk : ClockCfg)
     (ap_mem_cfg : MemCfg) (ApMem : MemView ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
-    (Loader : LoaderSig clk ctx mem_cfg Mem)
+    (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
+    (Loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (Reducer : ReducerSig clk ctx reducer_cfg)
-    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem
+    (Processor : ReductionResultProcessorSig clk ctx mem_cfg Mem Dec
                  ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size).
@@ -2147,7 +2148,7 @@ Module MakeController (clk : ClockCfg)
       PLNone
       Alloc.init
       Stor.init
-      (Loader.init (0, 0) m0)
+      (Loader.init (0, 0))
       (Reducer.init pa1 pa2 nil)
       (Processor.init (mkApplyDesc nil nil) m0 Stor.init)
       Rhs.init.
@@ -2446,7 +2447,7 @@ Module MakeController (clk : ClockCfg)
       (entered from [CtlIdle]): phase [CheckReady], aux state [NotLoaded],
       snapshot = (the storage state, the reader state from the loader). *)
   Definition init_get_proto (st : cu_state) : PG.state :=
-    (CheckReady, NotLoaded, cu_stor st, Loader.rd_state (cu_load st)).
+    (CheckReady, NotLoaded, cu_stor st, Processor.wr_state (cu_proc st)).
 
   (** [init_alloc_proto st] is the initial joint state of the alloc protocol
       (entered from [CtlPrepare]): phase [CheckReady], aux state
@@ -2494,7 +2495,7 @@ Module MakeController (clk : ClockCfg)
           (cu_load st) (cu_red st) (cu_proc st) (cu_rhs st)
     | CtlPrepare, PLNone =>
         mkCuState CtlPrepare PLNone (cu_alloc st) (cu_stor st)
-          (Loader.step (cu_load st)) (cu_red st) (cu_proc st)
+          (Loader.feed_step (fun a => Mem.mem (Processor.wr_state (cu_proc st)) a) (cu_load st)) (cu_red st) (cu_proc st)
           (Rhs.step (cu_rhs st) (rhs_input st))
     | CtlAlloc, (PLAlloc ast) =>
         let (ast', resp_in) := PA.pstep ast (cu_alloc st) in
@@ -2536,7 +2537,7 @@ Module MakeController (clk : ClockCfg)
   Definition seed_load (st : cu_state) : Loader.state :=
     match cu_proto st with
     | PLGet (_, Loaded p, _, _) =>
-        Loader.init p (Processor.wr_state (cu_proc st))
+        Loader.init p
     | _ => cu_load st end.
 
   (** [cu_drive_cu_proc_get]: in [CtlGet], [cu_drive] carries [cu_proc]
@@ -2703,8 +2704,7 @@ Module MakeController (clk : ClockCfg)
   Lemma seed_load_loaded (st : cu_state) (phase : ChannelPhase) (stor : Stor.t)
       (p : nat * nat) :
     forall rd : Mem.t, cu_proto st = PLGet (phase, Loaded p, stor, rd) ->
-    seed_load st = Loader.init p
-      (Processor.wr_state (cu_proc st)).
+    seed_load st = Loader.init p.
   Proof. intros rd H. unfold seed_load. rewrite H. reflexivity. Qed.
 
   (** [seed_load_carry]: without a loaded get joint state, [seed_load]
@@ -2775,8 +2775,7 @@ Module MakeController (clk : ClockCfg)
     cu_ctl (cu_drive st) = CtlGet ->
     ctl_get_done (cu_drive st) = true ->
     cu_proto (cu_drive st) = PLGet (phase, Loaded p, stor, rd) ->
-    cu_load (cu_step st) = Loader.init p
-      (Processor.wr_state (cu_proc (cu_drive st))).
+    cu_load (cu_step st) = Loader.init p.
   Proof.
     intros rd Hph Hdone Hproto.
     unfold cu_step. cbv zeta. rewrite Hph, Hdone.
