@@ -322,7 +322,36 @@ pinned diff = S6 delta only.
 - Statement changes here are forbidden (this is pure golf; S3–S8 own
   generalization).
 
-### S13: Close-out
+### S13: Close-out [done]
+
+**Result (2026-12-28):** Quality gate green on the final tree:
+`dune build` (1m43s, exit 0, pre-existing deprecation warnings only),
+`rocqchk -R _build/default/src LamaGraph $MODS` (exit 0, 12m53s,
+"Modules were successfully checked"), `dune build @doc` (exit 0, 2s).
+Axiom audit (position-based `Print Assumptions` in `ComputeUnitImpl.v`,
+re-run after the S13 fix): exactly the S6 delta — `unit_progress` 118
+names (pinned 120 minus `Processor.done_sticky` + `Reducer.done_sticky`);
+`one_step_soundness` 130 and `inv_preservation` 125 byte-identical to
+`tasks/proof_notes/98/pinned_assumptions.txt`; only genuine axiom
+`Classical_Prop.classic`. Zero `Admitted`/`admit`/`Abort` in
+`src/Arch/`; `grep -rn REFAC-DISABLED src/` clean.
+Whole-diff review: one finding — `Util.iter_add3` (added in S7, last
+consumer removed by S4) was dead; deleted in `64bf84a`, verified via
+`rocq_compile_file` mode=check. No other findings (pinned statements
+untouched: `ComputeUnit.v`/`ComputeUnitImpl.v`/`MakeComputeUnit.v`
+unchanged; `Core` pinned definitions single-sourced byte-identically
+in `CoreDefs`; `INet` untouched). `docs/cu-signatures.md` needs no
+update: `CoreSig`'s binder list is unchanged (S10 added only the
+internal `rep_inv_wf` Parameter, which the diagram does not show).
+Sub-issue disposition: #85–#88 closed by their subtask commits (in
+`Closes` lines; GitHub closes them on the `dev → main` release merge).
+#89 left open — S8 covers `pprogress`, S11 covers snapshot responders,
+but no `progress`-transfer or `pcorrect` scheme exists (evidence
+comment on #89). #90 and #83 left open as separate LTL feature work
+(the hub diff touches no `Ltl.v`; `Wait` is pre-existing on `dev` from
+90-S1…S3). No `Closes #98` line: #98 stays open as the tracker for
+#89/#90/#83; the parent merges this branch to `dev` after verifying
+the S13 report.
 
 **Code:** Dead-code deletions only, if any.
 **Tests:** Quality gate: `dune build`, `rocqchk`, `dune build @doc`;
