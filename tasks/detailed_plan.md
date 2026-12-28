@@ -186,7 +186,7 @@ trajectories. Thread the binder-type update through `Core.v`,
 - Satisfiability of the new law set is unestablished (no instance);
   recorded debt, as in S1.
 
-### S3: `ReductionResultProcessorSig` port-driven (proof-bearing) [ ]
+### S3: `ReductionResultProcessorSig` port-driven (proof-bearing) [done] (W1 9cbd5f6, W2 0cd23d2, W3 b575b07, W4 5818b36; cap law f37e656)
 
 **Code:** `src/Arch/ReductionResultProcessor.v`: takes
 `(Mem : Mem.MemorySig clk mem_cfg)`; `step` consumes write inputs;

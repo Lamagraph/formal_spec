@@ -2533,10 +2533,9 @@ Module MakeController (clk : ClockCfg)
 
   (** [seed_load st] seeds the loader from the driven get protocol: when
       the protocol has loaded a pair [(p)], the loader is (re-)initialized
-      on that pair with the **current** processor writer state
-      ([Processor.wr_state (cu_proc st)]) — not from the frozen snapshot
-      [rd0] in the [PLGet] joint state; otherwise the loader state is
-      carried unchanged. *)
+      on that pair with the **current** memory state ([cu_mem st]) —
+      not from the frozen snapshot [rd0] in the [PLGet] joint state;
+      otherwise the loader state is carried unchanged. *)
   Definition seed_load (st : cu_state) : Loader.state :=
     match cu_proto st with
     | PLGet (_, Loaded p, _, _) =>
