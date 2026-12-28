@@ -500,6 +500,18 @@ wired aux ports of a common active annihilation pair). Tier 2's own
 inductiveness is the open core; if it stalls (3 cycles), Blocked
 protocol again. User decision: attempt Tier 1 + Tier 2.
 
+### S6b Tier 3 attempt (2026-12-28)
+
+Tier 1 + Tier 2 refuted by `probe97_C` (3b33dcb): Tier 2 requires an
+aux–aux link between far endpoints; `probe97_C` far endpoints are
+only exposed by the fired pair. Tier 3 = plain wire-exposure clause:
+for an active annihilation pair (`IA–IA`, plus the equal-tag
+`ID–ID` variant), far endpoints `x`, `y` (ID, lex-distinct) wired
+via `(x,0)–(a,i)` and `(y,0)–(b,i)` satisfy
+`l' + d_i(x) = l -> d1 = d1' /\ d2 = d2'` (no aux–aux link
+required). User decision: attempt Tier 3. If the chain-of-IA case
+appears, Blocked protocol (do not invent Tier 4).
+
 ## Design Notes (discovered during implementation)
 
 - S4 (9a6eb31): the pinned ambient `idx_decode_aux` statement is false
