@@ -111,6 +111,61 @@ the single memory instance; remove stale bridge references.
 - No `cu_state` hoisting: `Loader.state`/`Processor.state` still
   carry `Mem.t` copies.
 
+#### Proof Plan (synthesized from 4 Phase-1 analyses, 2026-12-28)
+
+- **Final statements:** `MemorySig (clk) (ctx) (cfg)` in new
+  `MemContents.v`: `Include (MemView cfg)`, `Parameter decode`,
+  `Definition read`, `read_correct`/`read_mem_stable` copied verbatim
+  from old `MemoryReaderSig`. Imports: `ClockDomain` +
+  `LamaGraph.Arch.Mem`/`Agent`/`ComputeUnitContext` (no dune wiring
+  needed — single `rocq.theory` stanza globs new files). `clk` kept
+  (pinning-only, documented as pure view). `LoaderSig` /
+  `ReductionResultProcessorSig`: `(mem_cfg : MemCfg) (Mem : MemorySig
+  clk ctx mem_cfg)`, `rd`/`wr` → `Mem`, `cfg.D` → `mem_cfg.D`;
+  window names (`rd_state`, `wr_state`, …) unchanged. `cu_init (m0 :
+  Mem.t)`; `seed_load := Loader.init p (Processor.wr_state …)`.
+  `Core.mem_represents_wr0` → `Mem.decode (Mem.mem w a)`;
+  `rep_inv_phase` **CtlPrepare** arm (not CtlGet) premise →
+  `rd0 = Processor.wr_state (Ctrl.cu_proc s)`.
+- **Corrections to the S3 spec above:** (a) `ProtoGet` takes
+  `(mem_cfg) (Mem)` and `MakeLoaderRequester` drops its dead
+  `loader_cfg` binder (both unnamed in the original spec; file does
+  not compile otherwise). (b) In `ComputeUnit.v`/`ComputeUnitImpl.v`
+  the trailing clocked pair is renamed `(hw_mem_cfg) (hw_mem)` in S3
+  (S5 deletes it); law statements stay verbatim. (c) Delete the
+  now-tautological `InfraBridge.wr_decode_to_mem` (sole caller:
+  `mem_splice_at`, becomes `exact Hdec`); keep `read_decode_rd0`
+  with proof `rewrite Hrd; exact Hdec`.
+- **Lemma decomposition (dependency order):** D1 `MemContents` →
+  D2 `LoaderSig` + D3 `ProcessorSig` (independent, rename-only) →
+  D4 `ComputeUnitProto` (`ProtoGet`/`MakeLoaderRequester`/
+  `MakeController`/`seed_load*`) → D5 `Core` → D6 `InfraBridge`
+  proof surgery (`mem_wr_decode_label`, `read_decode_rd0`,
+  `wr_decode_to_mem` deletion, `prepare_entry`, CtlApply
+  `decode_transport` rewrites at 2360/2363, get-entry witness) →
+  D7 header/instantiation sweep (`Infra*`, `CU*`, `Infra`, `InfraSig`,
+  `MakeComputeUnit`, `ComputeUnitImpl`, `ComputeUnit`) → V1 gate.
+- **Proof strategies:** all proof edits are delete-a-rewrite /
+  term-replace / `reflexivity` — no induction. `seed_load_loaded`
+  etc. keep `unfold; rewrite; reflexivity`. CtlApply site is the
+  only tactic-shape uncertainty; verify `Hdec` form via rocq-mcp
+  before deleting rewrites.
+- **Risks:** scripted rewriting only with the exact declaration
+  pattern and `… loader_cfg Rd … proc_cfg Wr Bridge …` instantiation
+  pattern; exceptions: `ComputeUnit.v` (lowercase `rd`/`wr`,
+  `mem_cfg` collision), `ProtoGet`/`MakeLoaderRequester`, local
+  `rd`/`rd0`/`wr0`/`wr'` variables (rename types only), doc comments
+  (sweep stale names; never touch `JointTrajBridge`/`AllocJointBridge`
+  prose). `Mem` binder shadows the imported `Mem` module — verified
+  safe (no functor body uses unqualified `Mem.`). `DECIDE-L4`
+  orientation prose in `ActivePairsLoader.v` must be rewritten when
+  `le` is deleted (no law ever enforced it). No parallel workers:
+  strict compile chain + shared header block; parent executes.
+- **Gate:** `dune build` green; pinned-law `Print Assumptions` diff
+  vs S1 baseline (only drops); zero-grep for
+  `MemoryBridge|LoaderParams|ProcessorParams|MemoryReaderSig|MemoryWriterSig|rd_of_wr|decode_transport|transport_wr`
+  in `src/Arch`.
+
 ### S4: Active-pairs storage on `MemView`; `MemSig` leaves the CU layer
 
 **Code:** `ActivePairsStorageSig` takes `(Mem : MemView mem_cfg)`
