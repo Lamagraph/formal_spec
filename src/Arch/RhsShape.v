@@ -77,23 +77,6 @@ Module Type RhsMap (ctx : ComputeUnitContext).
   Parameter rhs_map : ctx.A * ctx.A -> option RhsSizesInfo.
 End RhsMap.
 
-(** [RhsMapLaws ctx rm] packages the **guardrail premises** on the [rhs_map]:
-    the total is the sum of the per-agent sizes, and every size is positive.
-    These are premises on the design parameter (the composition discharges
-    them from the rule table + oracle guardrails). *)
-Module Type RhsMapLaws (ctx : ComputeUnitContext) (rm : RhsMap ctx).
-  Parameter total_is_sum_law : forall lhs,
-    match rm.rhs_map lhs with
-    | Some info => total_is_sum info
-    | None => True
-    end.
-  Parameter sizes_positive_law : forall lhs,
-    match rm.rhs_map lhs with
-    | Some info => sizes_positive info
-    | None => True
-    end.
-End RhsMapLaws.
-
 (**************************************************************************)
 (** ** The abstract signature *)
 
