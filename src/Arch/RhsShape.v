@@ -66,18 +66,6 @@ Definition sizes_positive (i : RhsSizesInfo) : Prop :=
   forall n, In n (rsi_per_agent i) -> 0 < n.
 
 (**************************************************************************)
-(** ** The LHS→sizes map (a design parameter, wrapped for module binding) *)
-
-(** [RhsMap ctx] packages the **LHS→RHS-sizes map** (a design parameter derived
-    at the composition from the rule table + oracle + tag). It is wrapped in a
-    module type so it can be passed as a module binder (function types cannot
-    appear directly in a module binder). The label type is [ctx.A] (the shared
-    compute-unit context, Option C, task #92). *)
-Module Type RhsMap (ctx : ComputeUnitContext).
-  Parameter rhs_map : ctx.A * ctx.A -> option RhsSizesInfo.
-End RhsMap.
-
-(**************************************************************************)
 (** ** The abstract signature *)
 
 (** [RhsShapeSig clk ctx] is the **abstract RHS-shape component**: a stateful

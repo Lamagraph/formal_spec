@@ -45,7 +45,6 @@ flowchart TB
         ReducerParams["ReducerParams"]
         ReducerSig["ReducerSig"]
         ProcessorSig["ReductionResultProcessorSig"]
-        RhsMap["RhsMap"]
         RhsShapeSig["RhsShapeSig"]
         RhsSizeAlignment["RhsSizeAlignment"]
         AgentSizeSig["AgentSizeSig"]
@@ -108,10 +107,8 @@ flowchart TB
     ProcessorSig --> Storage
 
     %% RHS shape / sizing
-    RhsMap --> Ctx
     RhsShapeSig --> ClockCfg
     RhsShapeSig --> Ctx
-    RhsShapeSig -. "rhs_map field, not a binder" .-> RhsMap
     AgentTag --> Ctx
     AgentTag --> AgentSizeSig
     RhsSizeAlignment --> ClockCfg
