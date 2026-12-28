@@ -422,4 +422,231 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
     intros s inp H. rewrite (out_stable s inp H). exact H.
   Qed.
 
+  (**************************************************************************)
+  (** ** The joint loader/memory drive (#103 S5) *)
+
+  (** [joint_step (ls, ms)] advances the loader [ls] and the clocked
+      memory [ms] by **one cycle**: the loader consumes the memory's
+      pre-step read response for its current request, and the memory
+      steps with [req ls] held on the read port and the write port
+      idle. The response is evaluated on the **pre-step** memory
+      state — the same state whose [req] is held — so the pair is a
+      well-defined simultaneous update. This is the joint drive the
+      composition uses in [CtlPrepare], replacing the snapshot
+      [feed_step] feed. *)
+  Definition joint_step (p : state * MemClk.t) : state * MemClk.t :=
+    match p with
+    | (ls, ms) => (step ls (MemClk.read_out ms (req ls) None),
+                   MemClk.step ms (req ls) None)
+    end.
+
+  (** [joint_traj k ls ms] is the [k]-fold [joint_step] trajectory
+      from the loader state [ls] and memory state [ms]. *)
+  Definition joint_traj (k : nat) (ls : state) (ms : MemClk.t)
+      : state * MemClk.t :=
+    iter joint_step k (ls, ms).
+
+  Lemma joint_traj_0 : forall (ls : state) (ms : MemClk.t),
+    joint_traj 0 ls ms = (ls, ms).
+  Proof. intros ls ms. reflexivity. Qed.
+
+  Lemma joint_traj_S : forall (k : nat) (ls : state) (ms : MemClk.t),
+    joint_traj (S k) ls ms = joint_step (joint_traj k ls ms).
+  Proof. intros k ls ms. unfold joint_traj. apply iter_step. Qed.
+
+  (** [read_lat_bound ms0 p] is the **memory-latency allowance** for
+      the pair [p] from memory state [ms0]: the max of
+      [MemClk.cycle_bound ms0 (Some (fst p)) None] and
+      [MemClk.cycle_bound ms0 (Some (snd p)) None] — the slower of
+      the two single read requests, with the write port idle. *)
+  Definition read_lat_bound (ms0 : MemClk.t) (p : nat * nat) : nat :=
+    Nat.max (MemClk.cycle_bound ms0 (Some (fst p)) None)
+            (MemClk.cycle_bound ms0 (Some (snd p)) None).
+
+  (** [joint_sig_state ls ms] is the **joint state waveform** from
+      loader state [ls] and memory state [ms]: the [Rtl.sig]
+      trajectory of [joint_step] driven by the constant [tt] input
+      (a named instance of [unfold], A2/A3). *)
+  Definition joint_sig_state (ls : state) (ms : MemClk.t)
+      : Rtl.sig (state * MemClk.t) :=
+    unfold (ls, ms) (fun st _ => joint_step st) (sig_const tt).
+
+  (** The waveform is the [joint_traj] trajectory. *)
+  Lemma joint_sig_state_iter : forall (ls : state) (ms : MemClk.t) (k : nat),
+    joint_sig_state ls ms k = joint_traj k ls ms.
+  Proof. intros ls ms k. unfold joint_sig_state, joint_traj. apply sig_iter. Qed.
+
+  (** **joint_mem_invariant.** The joint drive never presents a write
+      request (the write port is idle at every step), so the memory
+      contents are frozen along every [joint_traj] trajectory: no
+      write completes, by [MemClk.no_write_req_no_completion] and
+      [MemClk.no_write_no_change]. *)
+  Lemma joint_mem_invariant : forall (k : nat) (ls : state) (ms : MemClk.t)
+      (a : nat),
+    MemClk.mem (snd (joint_traj k ls ms)) a = MemClk.mem ms a.
+  Proof.
+    induction k; intros ls ms a.
+    - reflexivity.
+    - rewrite joint_traj_S.
+      destruct (joint_traj k ls ms) as [ls' ms'] eqn:Etraj.
+      unfold joint_step. simpl.
+      pose proof (MemClk.no_write_no_change ms' (req ls') None
+        (MemClk.no_write_req_no_completion ms' (req ls')) a) as Hnc.
+      rewrite Hnc.
+      pose proof (IHk ls ms a) as IH. rewrite Etraj in IH. simpl in IH.
+      exact IH.
+  Qed.
+
+  (** **joint_out_stable.** Once handled, [out] is value-stable along
+      the joint trajectory, for every memory state (each joint step
+      is a loader [step], and [out_stable] applies to any input). *)
+  Lemma joint_out_stable : forall (k : nat) (ls : state) (ms : MemClk.t),
+    out ls <> None -> out (fst (joint_traj k ls ms)) = out ls.
+  Proof.
+    induction k; intros ls ms H.
+    - reflexivity.
+    - rewrite joint_traj_S.
+      destruct (joint_traj k ls ms) as [ls' ms'] eqn:Etraj.
+      unfold joint_step. simpl.
+      pose proof (IHk ls ms H) as IH. rewrite Etraj in IH. simpl in IH.
+      assert (Hls' : out ls' <> None).
+      { intro Heq. apply H. rewrite <- IH. exact Heq. }
+      rewrite (out_stable ls' _ Hls'). exact IH.
+  Qed.
+
+  (** **joint_fetched_pair.** The retained pair is stable along the
+      joint trajectory (each joint step is a loader [step], and
+      [fetched_pair_step] applies to any input). *)
+  Lemma joint_fetched_pair : forall (k : nat) (ls : state) (ms : MemClk.t),
+    fetched_pair (fst (joint_traj k ls ms)) = fetched_pair ls.
+  Proof.
+    induction k; intros ls ms.
+    - reflexivity.
+    - rewrite joint_traj_S.
+      destruct (joint_traj k ls ms) as [ls' ms'] eqn:Etraj.
+      unfold joint_step. simpl.
+      rewrite fetched_pair_step.
+      pose proof (IHk ls ms) as IH. rewrite Etraj in IH. simpl in IH.
+      exact IH.
+  Qed.
+
+  (** **joint_write_quiescent.** The joint drive never presents a
+      write request, so write-quiescence is preserved along every
+      [joint_traj] trajectory starting from a write-quiescent memory
+      state, by [MemClk.idle_write_preserves_quiescence]. *)
+  Lemma joint_write_quiescent : forall (k : nat) (ls : state) (ms : MemClk.t),
+    MemClk.in_flight_write ms = false ->
+    MemClk.in_flight_write (snd (joint_traj k ls ms)) = false.
+  Proof.
+    induction k; intros ls ms H.
+    - exact H.
+    - rewrite joint_traj_S.
+      destruct (joint_traj k ls ms) as [ls' ms'] eqn:Etraj.
+      unfold joint_step. simpl.
+      pose proof (IHk ls ms H) as IH. rewrite Etraj in IH. simpl in IH.
+      apply (MemClk.idle_write_preserves_quiescence ms' (req ls')).
+      exact IH.
+  Qed.
+
+  (** **joint_req_none_read_quiescent.** Along a joint trajectory
+      starting from a read-quiescent memory state, once the loader
+      presents no request ([req = None]) the memory is read-quiescent:
+      the request can only become [None] on a step whose response is
+      present (otherwise [req_stable_waiting] keeps it), which clears
+      the window by [MemClk.in_flight_read_clear_on_response], and
+      subsequent idle-read steps preserve it by
+      [MemClk.idle_read_preserves_quiescence]. *)
+  Lemma joint_req_none_read_quiescent : forall (k : nat) (ls : state)
+      (ms : MemClk.t),
+    MemClk.in_flight_read ms = false ->
+    req (fst (joint_traj k ls ms)) = None ->
+    MemClk.in_flight_read (snd (joint_traj k ls ms)) = false.
+  Proof.
+    induction k; intros ls ms Hq Hreq.
+    - exact Hq.
+    - rewrite joint_traj_S in Hreq |- *.
+      destruct (joint_traj k ls ms) as [ls' ms'] eqn:Etraj.
+      simpl in Hreq |- *.
+      destruct (req ls') eqn:Er.
+      + destruct (MemClk.read_out ms' (Some n) None) eqn:Eresp.
+        * apply (MemClk.in_flight_read_clear_on_response ms' (Some n) None).
+          rewrite Eresp. discriminate.
+        * exfalso.
+          pose proof (req_stable_waiting ls' None eq_refl) as Hstable.
+          rewrite Hstable in Hreq. rewrite Er in Hreq. discriminate.
+      + assert (Hms' : MemClk.in_flight_read ms' = false).
+        { pose proof (IHk ls ms Hq) as IH. rewrite Etraj in IH. simpl in IH.
+          exact (IH Er). }
+        apply (MemClk.idle_read_preserves_quiescence ms' None Hms').
+  Qed.
+
+  (** **joint_step_read_correct.** A read response produced by the
+      joint drive for the address presented by [req ls] returns the
+      memory contents at that address in the pre-step memory state
+      (by [MemClk.read_out_correct]). *)
+  Lemma joint_step_read_correct : forall (ls : state) (ms : MemClk.t)
+      (a : nat) (d : mem_cfg.D),
+    req ls = Some a -> MemClk.read_out ms (req ls) None = Some d ->
+    d = MemClk.mem ms a.
+  Proof.
+    intros ls ms a d Hreq Hresp. rewrite Hreq in Hresp.
+    apply (MemClk.read_out_correct ms a None d Hresp).
+  Qed.
+
+  (** **progress_joint.** From any cycle [k] of the joint trajectory
+      from [init p] / [ms0], [out] is produced within
+      [S (2 * cycle_bound (fst (joint_traj k ...)) None) *
+       S (read_lat_bound ms0 p)] further cycles: each loader step is
+      allowed one memory-latency window, and the [S] factors cover
+      the strict progress step. The bound is stated from an
+      arbitrary [k] so the composition can restart the argument
+      mid-phase. A [Parameter] every implementation must prove. *)
+  Parameter progress_joint : forall (p : nat * nat) (ms0 : MemClk.t) (k : nat),
+    exists n, n <= S (2 * cycle_bound (fst (joint_traj k (init p) ms0)) None)
+                  * S (read_lat_bound ms0 p)
+              /\ out (fst (joint_traj (k + n) (init p) ms0)) <> None.
+
+  (** [joint_sig_state] over the seeded pair: the folded progress
+      law. **progress_joint_sig.** The **folded** form of
+      [progress_joint]: from the seeded joint state, a response is
+      produced within the joint bound on the [joint_sig_state]
+      waveform, stated as a [LeadsTo] so the [Ltl]/[LtlTac] layer
+      fires on it. Derived from [progress_joint] via
+      [joint_sig_state_iter]. *)
+  Lemma progress_joint_sig : forall (p : nat * nat) (ms0 : MemClk.t),
+    LeadsTo (S (2 * cycle_bound (init p) None) * S (read_lat_bound ms0 p))
+      (fun k => k = 0 /\ out (init p) = None)
+      (fun k => out (fst (joint_sig_state (init p) ms0 k)) <> None).
+  Proof.
+    intros p ms0. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    destruct (progress_joint p ms0 0) as [n [Hn Hout]].
+    simpl in Hn. simpl in Hout.
+    exists n. split; [lia|]. rewrite joint_sig_state_iter. exact Hout.
+  Qed.
+
+  (** **corr_prepare_joint.** From the initial joint state
+      [(init p, ms0)], there is a cycle [k] within
+      [S (2 * cycle_bound (init p) None) * S (read_lat_bound ms0 p)]
+      at which the joint trajectory has **handled** the in-flight
+      pair, and at [k] the [out] window equals the logical
+      specification [prepare] applied to the initial memory
+      contents [fun a => MemClk.mem ms0 a]. A [Parameter] every
+      implementation must prove. *)
+  Parameter corr_prepare_joint : forall (p : nat * nat) (ms0 : MemClk.t),
+    exists k, k <= S (2 * cycle_bound (init p) None) * S (read_lat_bound ms0 p) /\
+      match prepare (fun a => MemClk.mem ms0 a) p with
+      | Some (pa1, pa2) =>
+          out (fst (joint_traj k (init p) ms0)) = Some (PPair ctx.A ctx.P pa1 pa2)
+      | None =>
+          out (fst (joint_traj k (init p) ms0)) = Some (PFail ctx.A ctx.P)
+      end.
+
+  (** **corr_prepare_done_joint.** At any joint iterate whose [out]
+      is a [PPair], the logical specification [prepare] applied to
+      the initial memory contents produced exactly that pair. *)
+  Parameter corr_prepare_done_joint : forall (p : nat * nat) (ms0 : MemClk.t)
+        (k : nat) (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+    out (fst (joint_traj k (init p) ms0)) = Some (PPair ctx.A ctx.P pa1 pa2) ->
+    prepare (fun a => MemClk.mem ms0 a) p = Some (pa1, pa2).
+
 End LoaderSig.

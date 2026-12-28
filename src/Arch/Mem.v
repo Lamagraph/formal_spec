@@ -632,6 +632,13 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
   Parameter cycle_bound_write_le : forall (s : t) (aw : nat * cfg.D),
     cycle_bound s None (Some aw) <= cfg.write_lat.
 
+  (** [cycle_bound_read_le]: a read-only request (write port idle) is
+      bounded by the configured read latency [cfg.read_lat]. This caps
+      exactly the input shape folded by [read_lat_bound] in
+      [LoaderSig]; writes are capped by [cycle_bound_write_le]. *)
+  Parameter cycle_bound_read_le : forall (s : t) (a : nat),
+    cycle_bound s (Some a) None <= cfg.read_lat.
+
   (**************************************************************************)
   (** ** The contract — the six laws *)
 
@@ -855,6 +862,17 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
               read_out s rin win <> None ->
                 in_flight_read (step s rin win) = false).
 
+  (** **in_flight_read_clear_on_response.** A response on the read port
+      clears the read in-flight window in the next state, regardless of
+      whether the window was open in the current state: the
+      unconditional form of the clearing conjunct of
+      [in_flight_read_consistent] (which requires
+      [in_flight_read s = true]), closing the zero-latency gap in which
+      a response may appear from a quiescent state. *)
+  Parameter in_flight_read_clear_on_response : forall (s : t)
+      (rin : option nat) (win : option (nat * cfg.D)),
+    read_out s rin win <> None -> in_flight_read (step s rin win) = false.
+
   (** **in_flight_read_held.** While a read request is in flight and no word
       has been returned yet, the window stays open across the step (other port
       idle). This is the gap between [in_flight_read_consistent]'s opening and
@@ -895,6 +913,17 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
            /\ (in_flight_write s = true ->
               write_out s rin win = true ->
                 in_flight_write (step s rin win) = false).
+
+  (** **in_flight_write_clear_on_ack.** An ack on the write port clears
+      the write in-flight window in the next state, regardless of
+      whether the window was open in the current state: the
+      unconditional form of the clearing conjunct of
+      [in_flight_write_consistent] (which requires
+      [in_flight_write s = true]), closing the zero-latency gap in which
+      an ack may appear from a quiescent state. *)
+  Parameter in_flight_write_clear_on_ack : forall (s : t)
+      (rin : option nat) (win : option (nat * cfg.D)),
+    write_out s rin win = true -> in_flight_write (step s rin win) = false.
 
   (** **in_flight_write_held.** While a write request is in flight and no ack
       has been given yet, the window stays open across the step (other port

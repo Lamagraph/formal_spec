@@ -659,4 +659,34 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
     exists pa', Dec.decode (MemClk.mem (snd (joint_step (joint_traj k (init d st0) ms0))) (fst old)) = Some pa' /\
                 pa_label pa' = pa_label pa.
 
+  (** **joint_wr_req_none_write_quiescent.** Along a joint trajectory
+      starting from a write-quiescent memory state, once the
+      processor presents no write request ([wr_req = None]) the
+      memory is write-quiescent: the request can only become [None]
+      on a step whose ack is given (otherwise
+      [wr_req_stable_waiting] keeps it), which clears the window by
+      [MemClk.in_flight_write_clear_on_ack], and subsequent
+      idle-write steps preserve it by
+      [MemClk.idle_write_preserves_quiescence]. *)
+  Lemma joint_wr_req_none_write_quiescent : forall (d : ApplyDesc ctx.A ctx.P)
+      (st0 : st.t) (ms0 : MemClk.t) (k : nat),
+    MemClk.in_flight_write ms0 = false ->
+    wr_req (fst (joint_traj k (init d st0) ms0)) = None ->
+    MemClk.in_flight_write (snd (joint_traj k (init d st0) ms0)) = false.
+  Proof.
+    intros d st0 ms0 k. induction k; intros Hq Hreq.
+    - simpl. exact Hq.
+    - rewrite joint_traj_S in Hreq |- *.
+      destruct (joint_traj k (init d st0) ms0) as [s ms] eqn:Etraj.
+      simpl in Hreq |- *.
+      destruct (wr_req s) as [aw |] eqn:Er.
+      + destruct (MemClk.write_out ms None (Some aw)) eqn:Eack.
+        * apply (MemClk.in_flight_write_clear_on_ack ms None (Some aw) Eack).
+        * exfalso.
+          pose proof (wr_req_stable_waiting s) as Hstable.
+          rewrite Hstable in Hreq. rewrite Er in Hreq. discriminate.
+      + pose proof (IHk Hq) as IH. simpl in IH.
+        apply (MemClk.idle_write_preserves_quiescence ms None (IH Er)).
+  Qed.
+
 End ReductionResultProcessorSig.
