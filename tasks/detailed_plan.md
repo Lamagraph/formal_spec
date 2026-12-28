@@ -442,6 +442,51 @@ in practice and why `rule_id_id` nevertheless checks full tags.
   protocol (Design Notes + report); S1–S5 stand regardless. Do not weaken
   `rule_id_id`.
 
+#### Proof Plan (synthesized from analysis-1..4, 2026-12-28)
+
+- Final statement: `idx_reachable_good : forall M N, step_star
+  idx_agent idx_system (encode M) N -> idx_good N`, where
+  `idx_good N := idx_agent_bounds N /\ idx_active_ok N /\
+  idx_exposed_ok N`:
+  - `idx_agent_bounds`: every `ID l d1 d2` in `N` satisfies
+    `(1 <= l)%Z /\ (-1 <= d1)%Z /\ (-1 <= d2)%Z` (the inductive
+    form; `(0 <= l)` alone is not inductive — a level-0 tag with
+    delta `-1` as `hi` produces replica level `-1`). Public
+    corollary: reachable `ID` levels are `>= 0`.
+  - `idx_active_ok`: active `ID`–`ID` pair with `l = l'` has
+    `d1 = d1' /\ d2 = d2'` (full-tag equality).
+  - `idx_exposed_ok`: one-step lookahead for exposed `ID` agents at
+    aux ports of redex agents (lo/hi aux links in the distinct
+    `ID–ID` case, `IA–ID` case) — the part that makes the pairwise
+    clause inductive. Its exact form is the main risk (analysis-2/3:
+    the naive aux-main equation is refuted by a valid trace).
+- Order of work (pilot-first): (1) `Compute` counterexample hunt +
+  `rule_id_id` grid pilot; (2) base case `idx_good_encode`
+  (no `idx_in_range` needed — unconditional via
+  `occ_levels_levels_ge` + a new tag-shape induction over
+  `build_tree_aux`, since `build_tree_aux_spec` is label-blind);
+  (3) `idx_agent_bounds` preservation over all six rule families
+  (the tractable S6a part — via `idx_rules_id_id_spec` /
+  `rule_id_id_distinct_rhs_agents` and the lex-order level gap);
+  (4) `idx_exposed_ok` preservation (S6b, hard). `net_iso` transfer
+  of `idx_good` must be proved before any step case (step's
+  `net_iso` premise). Splice bookkeeping via a new
+  `raw_splice_agent_id_cases` classification (SpliceProps gives
+  only forward preservation).
+- Dependency graph: G0 splice classification + `net_iso` transfer →
+  G1 base case → G3 bounds preservation → G4 exposed preservation →
+  `idx_good_step` → `idx_reachable_good` (induction on `step_star`).
+- Single worktree worker. If `idx_exposed_ok` is non-inductive or
+  the preservation proof stalls (3 cycles, same failure pattern),
+  stop and report Blocked with the exact stuck Goal + trace
+  evidence; do not weaken `rule_id_id` or drop the active-pair
+  clause. S6a results (bounds + base) still land as a checkpoint.
+- Rejected alternatives: bare pairwise invariant (not inductive —
+  fresh `ID` port-0s wire to far ends of redex aux links);
+  `(0 <= l)` / `(0 <= l + d_i)` bounds (not inductive, analyst
+  counterexamples); `idx_in_range` hypothesis on the base case
+  (unnecessary — bounds hold for every `encode` output).
+
 ## Design Notes (discovered during implementation)
 
 - S4 (9a6eb31): the pinned ambient `idx_decode_aux` statement is false
