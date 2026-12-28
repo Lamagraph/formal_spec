@@ -332,7 +332,7 @@ subtask, and at review — live in the design-principles family:
   the shape "the word the processor emits, read back by the reader's decode,
   gives the right content": the **node** conjunct round-trips over the reader's
   whole-agent decode (`MemoryReaderSig.decode`, a `Parameter`; now
-  `MemorySig.decode`, #100), and the **rewire**
+  `DecodeSig.decode`, #103), and the **rewire**
   conjunct round-trips over a **new port-field decode `Parameter`**
   (`PfDecode.decode : D -> option (port_field P)`, added to the reader seam,
   mirroring `decode`). *Why:* the concrete bit-layout (`pack_pf_main` /

@@ -24,10 +24,10 @@ diagram to match.
   edge set is drawn for `CoreSig`; `InfraSig` is the same bundle.
   `ComputeUnitSig` deliberately does **not** take `agent_tag` or
   `align` — the packaging functor `MakeComputeUnitImpl` supplies them
-  internally. The loader and the processor share the single memory
-  contents view `MemorySig` (#100); the clocked memory machine
-  `MemSig` is parameterized by nothing in the CU layer — it lives only
-  in `Mem.v`.
+  internally. All memory is the single clocked two-port machine
+  `Mem.MemorySig` (#103): the loader (read port), the processor
+  (write port), and the active-pairs storage (internal drive) each
+  take it; `DecodeSig` is the separate swappable decode.
 
 ## Main diagram
 
@@ -40,7 +40,8 @@ flowchart TB
     end
 
     subgraph PARTS["Compute-unit parts"]
-        MemorySig["MemorySig<br/>(pure contents view, #100)"]
+        MemorySig["Mem.MemorySig<br/>(clocked two-port, Mem.v)"]
+        DecodeSig["DecodeSig<br/>(swappable decode)"]
         LoaderSig["LoaderSig"]
         ReducerParams["ReducerParams"]
         ReducerSig["ReducerSig"]
@@ -57,8 +58,6 @@ flowchart TB
         RegionCfg["RegionCfg"]
         AllocatorSig["AllocatorSig"]
         MemCfg["MemCfg"]
-        MemView["MemView<br/>(t / mem / init)"]
-        MemSig["MemSig<br/>(clocked memory, Mem.v only)"]
         Storage["ActivePairsStorageSig"]
     end
 
@@ -70,25 +69,22 @@ flowchart TB
     %% Foundations
     AllocatorSig --> ClockCfg
     AllocatorSig --> RegionCfg
-    MemView --> MemCfg
-    MemSig --> ClockCfg
-    MemSig --> MemCfg
-    MemSig -. "Include" .-> MemView
     MemorySig --> ClockCfg
-    MemorySig --> Ctx
     MemorySig --> MemCfg
-    MemorySig -. "Include" .-> MemView
+    DecodeSig --> Ctx
+    DecodeSig --> MemCfg
     Storage --> ClockCfg
     Storage --> RegionCfg
     Storage --> AllocatorSig
     Storage --> MemCfg
-    Storage --> MemView
+    Storage --> MemorySig
 
     %% Loader part
     LoaderSig --> ClockCfg
     LoaderSig --> Ctx
     LoaderSig --> MemCfg
     LoaderSig --> MemorySig
+    LoaderSig --> DecodeSig
 
     %% Reducer part
     ReducerParams --> Ctx
@@ -101,9 +97,9 @@ flowchart TB
     ProcessorSig --> Ctx
     ProcessorSig --> MemCfg
     ProcessorSig --> MemorySig
+    ProcessorSig --> DecodeSig
     ProcessorSig --> RegionCfg
     ProcessorSig --> AllocatorSig
-    ProcessorSig --> MemView
     ProcessorSig --> Storage
 
     %% RHS shape / sizing
@@ -124,9 +120,9 @@ flowchart TB
     CoreSig --> RegionCfg
     CoreSig --> AllocatorSig
     CoreSig --> MemCfg
-    CoreSig --> MemView
-    CoreSig --> Storage
     CoreSig --> MemorySig
+    CoreSig --> DecodeSig
+    CoreSig --> Storage
     CoreSig --> LoaderSig
     CoreSig --> ReducerParams
     CoreSig --> ReducerSig
@@ -143,9 +139,9 @@ flowchart TB
     ComputeUnitSig --> RegionCfg
     ComputeUnitSig --> AllocatorSig
     ComputeUnitSig --> MemCfg
-    ComputeUnitSig --> MemView
-    ComputeUnitSig --> Storage
     ComputeUnitSig --> MemorySig
+    ComputeUnitSig --> DecodeSig
+    ComputeUnitSig --> Storage
     ComputeUnitSig --> LoaderSig
     ComputeUnitSig --> ReducerParams
     ComputeUnitSig --> ReducerSig

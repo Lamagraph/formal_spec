@@ -379,7 +379,7 @@ beyond `Classical_Prop.classic`).
   `InfraStayProg`/`Infra*` → W5 `CU*`+`MakeComputeUnit`+
   `ComputeUnitImpl`. Recorded debt: 5 new Parameters, no instances.
 
-### S6: Delete old signatures, slim `MemCfg`, docs [ ]
+### S6: Delete old signatures, slim `MemCfg`, docs [done] (W1 befb83a, single pass, dune + @doc green)
 
 **Code:** Delete `MemSig`, `MemView`, pure `MemorySig` (+ `read` /
 `read_correct` / `read_mem_stable`); `MemCfg` keeps only `D`; remove
