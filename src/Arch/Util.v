@@ -992,14 +992,6 @@ Proof.
       reflexivity.
 Qed.
 
-(* [firstn_nil]: any prefix of the empty list is empty. *)
-Lemma firstn_nil {A} (n : nat) : firstn n (nil : list A) = nil.
-Proof.
-  induction n; simpl.
-  - reflexivity.
-  - reflexivity.
-Qed.
-
 (* [transfer_start_le_sum]: the prefix sum is at most the total sum. *)
 Lemma transfer_start_le_sum (l : list nat) (i : nat) :
   transfer_start l i <= list_sum l.

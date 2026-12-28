@@ -1702,6 +1702,98 @@ End CoreSig.
   (**************************************************************************)
   (** ** Joint wiring laws (issue #92 S29b) *)
 
+  (** [joint_wiring_generic]: the scheme behind the five [joint_wiring_*]
+      laws. Abstracting over the phase, the protocol constructor, the live
+      part projection, the trajectory, its one-step [pstep]/[rstep]
+      recurrence, the completion predicate, and the [cu_drive]/[step]
+      behaviour in the phase, one induction proves that while the
+      controller stays in the phase, the composite trace follows the
+      trajectory. The five instances supply only the phase-specific
+      facts ([Hdrive_ctl], [Hnext], [Hstep_false], [Htraj0],
+      [Htraj], [Hdrive_step]); their statements are unchanged. *)
+  Lemma joint_wiring_generic {J P R : Type}
+      (phase next_phase : ctl_phase)
+      (mkproto : J -> Ctrl.proto_local)
+      (proj : t -> P)
+      (traj : J -> P -> nat -> J * P)
+      (pstep : J -> P -> J * R)
+      (rstep : P -> R -> P)
+      (done : t -> bool)
+      (Hne : next_phase <> phase)
+      (Hdrive_ctl : forall (st : t) (j : J),
+          Ctrl.cu_ctl st = phase -> Ctrl.cu_proto st = mkproto j ->
+          Ctrl.cu_ctl (Ctrl.cu_drive st) = phase)
+      (Hnext : forall (st : t),
+          Ctrl.cu_ctl (Ctrl.cu_drive st) = phase ->
+          done (Ctrl.cu_drive st) = true ->
+          Ctrl.cu_ctl (step st) = next_phase)
+      (Hstep_false : forall (st : t),
+          Ctrl.cu_ctl (Ctrl.cu_drive st) = phase ->
+          done (Ctrl.cu_drive st) = false ->
+          step st = Ctrl.cu_drive st)
+      (Htraj0 : forall (j0 : J) (p0 : P), traj j0 p0 0 = (j0, p0))
+      (Htraj : forall (j0 : J) (p0 : P) (n : nat),
+          traj j0 p0 (S n) =
+            let (j, p) := traj j0 p0 n in
+            let (j', resp) := pstep j p in
+            (j', rstep p resp))
+      (Hdrive_step : forall (st : t) (j : J) (p : P),
+          Ctrl.cu_ctl st = phase ->
+          Ctrl.cu_proto st = mkproto j ->
+          proj st = p ->
+          Ctrl.cu_proto (Ctrl.cu_drive st) = mkproto (fst (pstep j p)) /\
+          proj (Ctrl.cu_drive st) = rstep p (snd (pstep j p))) :
+    forall (s : t) (j0 : J) (n : nat),
+      Ctrl.cu_ctl s = phase ->
+      Ctrl.cu_proto s = mkproto j0 ->
+      (forall k, k <= n -> Ctrl.cu_ctl (cu_sig s k) = phase) ->
+      let (j, p) := traj j0 (proj s) n in
+      Ctrl.cu_proto (cu_sig s n) = mkproto j /\
+      proj (cu_sig s n) = p.
+  Proof.
+    intros s j0 n Hctl Hproto Hstay.
+    change (cu_sig s n) with (iter step n s).
+    induction n as [| n' IH].
+    - rewrite (Htraj0 j0 (proj s)).
+      repeat (rewrite let_pair_eq).
+      split.
+      + exact Hproto.
+      + reflexivity.
+    - assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = phase).
+      { intros k Hk.
+        pose proof (Hstay k) as Hk'.
+        refine (Hk' _).
+        lia. }
+      pose proof (IH Hstay') as HIH.
+      assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = phase).
+      { exact (Hstay n' (Nat.le_succ_diag_r n')). }
+      destruct (traj j0 (proj s) n') as [j p] eqn:Etraj.
+      repeat (rewrite let_pair_eq in HIH).
+      cbn in HIH.
+      destruct HIH as [Hproto' Hproj'].
+      assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = phase).
+      { apply (Hdrive_ctl _ j); assumption. }
+      rewrite (iter_step _ step n' s).
+      destruct (done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
+      + exfalso.
+        assert (HstayS : Ctrl.cu_ctl (step (iter step n' s)) = phase).
+        { pose proof (Hstay (S n') (Nat.le_refl (S n'))) as H.
+          change (cu_sig s (S n')) with (iter step (S n') s) in H.
+          rewrite (iter_step _ step n' s) in H.
+          exact H. }
+        rewrite (Hnext _ Hph Hdone) in HstayS.
+        apply Hne. exact HstayS.
+      + rewrite (Hstep_false _ Hph Hdone).
+        pose proof (Hdrive_step _ j p Hctl' Hproto' Hproj') as [Hproto'' Hproj''].
+        rewrite (Htraj j0 (proj s) n').
+        rewrite Etraj.
+        repeat (rewrite let_pair_eq).
+        destruct (pstep j p) as [j' resp] eqn:Eps.
+        cbn in Hproto'', Hproj''.
+        cbn.
+        split; assumption.
+  Qed.
+
   (** [joint_wiring_get]: the **Get-phase joint wiring law**. While the
       controller stays in [CtlGet] (the [k <= n] premise), the composite
       machine's protocol joint state + storage after [n] [step]s (the
@@ -1721,84 +1813,24 @@ End CoreSig.
     Ctrl.cu_proto (cu_sig s n) = Ctrl.PLGet gst /\
     Ctrl.cu_stor (cu_sig s n) = stor.
   Proof.
-    intros Hctl Hproto Hstay.
-    change (cu_sig s n) with (iter step n s).
-    induction n as [| n' IH].
-    - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
-       cbn. split.
-      + exact Hproto.
-      + reflexivity.
-    - (* n = S n': step the IH state. *)
-       assert (Hle : n' <= S n'). { lia. }
-       assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = CtlGet).
-       { intros k Hk.
-         pose proof (Hstay k) as Hk'.
-         refine (Hk' _).
-         lia. }
-       pose proof (IH Hstay') as HIH.
-       repeat (rewrite let_pair_eq in HIH).
-       cbn in HIH.
-       destruct HIH as [Hproto' Hstor'].
-       assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlGet).
-       { cbn in Hstay. exact (Hstay n' Hle). }
-       (* cu_drive keeps the phase. *)
-       assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlGet).
-       { unfold Ctrl.cu_drive.
-         cbn.
-         rewrite Hctl'.
-         rewrite Hproto'.
-         cbn.
-         repeat (rewrite let_pair_eq).
-         cbn.
-         reflexivity. }
-       (* [iter step (S n') s] = [iter step n' (step s)] (the [iter] recursion
-          applies [step] to [s] FIRST) = [step (iter step n' s)] (commute) —
-          the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
-          [cbn] does not syntactically iota-reduce this nested-recursive
-          [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-       rewrite (iter_step _ step n' s).
-       (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
-          let-pairs (only singleton lets) — [let_pair_eq] does. *)
-       repeat (rewrite let_pair_eq).
-       (* Evaluate [step (iter step n' s)] via [step_get_eval] (robust: avoids
-          the fragile [step]/[cu_step] unfold + let-zeta in this goal). *)
-       rewrite (step_get_eval (iter step n' s) Hph).
-       destruct (Ctrl.ctl_get_done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
-       + (* done = true: [step] advances to [CtlPrepare], contradicting
-            [Hstay (S n')] (the controller stays in [CtlGet] for all k <= n). *)
-         exfalso.
-         assert (HleS : S n' <= S n'). { lia. }
-         pose proof (Hstay (S n') HleS) as HstayS.
-         change (cu_sig s (S n')) with (iter step (S n') s) in HstayS.
-         (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
-            n' s)] (the same state, via the [iter] recursion laws) so it
-            matches [Hprep]. *)
-         rewrite (iter_step _ step n' s) in HstayS.
-         (* [step_get_eval] + [Hdone = true]: [step (iter step n' s)] is the
-            [CtlPrepare] state, so its controller phase is [CtlPrepare]. *)
-         assert (Hprep : Ctrl.cu_ctl (step (iter step n' s)) = CtlPrepare).
-         { rewrite (step_get_eval (iter step n' s) Hph).
-           rewrite Hdone.
-           cbn.
-           reflexivity. }
-         rewrite Hprep in HstayS.
-         discriminate HstayS.
-       + (* done = false: cu_step _ = cu_drive _. *)
-         cbn.
-         unfold Ctrl.cu_drive.
-         cbn.
-         rewrite Hctl'.
-         rewrite Hproto'.
-         cbn.
-         rewrite Hstor'.
-         cbn.
-         repeat (rewrite let_pair_eq).
-         cbn.
-         split.
-         * reflexivity.
-         * unfold Ctrl.PG.Rp.step.
-           cbn.
-           reflexivity.
+    apply (joint_wiring_generic CtlGet CtlPrepare Ctrl.PLGet
+            (fun st => Ctrl.cu_stor st) get_traj Ctrl.PG.pstep
+            (fun (p : Stor.t) (resp : option unit) => Ctrl.PG.Rp.step p resp)
+            Ctrl.ctl_get_done).
+  - discriminate.
+  - intros st j Hctl Hproto.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn.
+      repeat (rewrite let_pair_eq). cbn. reflexivity.
+  - intros st Hph Hdone.
+      rewrite (step_get_eval st Hph). rewrite Hdone. cbn. reflexivity.
+  - intros st Hph Hdone.
+      rewrite (step_get_eval st Hph). rewrite Hdone. reflexivity.
+  - intros. reflexivity.
+  - intros. reflexivity.
+  - intros st j p Hctl Hproto Hproj.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn.
+      repeat (rewrite let_pair_eq). cbn. split. reflexivity.
+      unfold Ctrl.PG.Rp.step. cbn. reflexivity.
   Qed.
 
 
@@ -1821,85 +1853,24 @@ End CoreSig.
     Ctrl.cu_proto (cu_sig s n) = Ctrl.PLAlloc ast /\
     Ctrl.cu_alloc (cu_sig s n) = alloc.
   Proof.
-    intros Hctl Hproto Hstay.
-    change (cu_sig s n) with (iter step n s).
-    induction n as [| n' IH].
-    - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
-      cbn. split.
-      + exact Hproto.
-      + reflexivity.
-    - (* n = S n': step the IH state. *)
-      assert (Hle : n' <= S n'). { lia. }
-      assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = CtlAlloc).
-      { intros k Hk.
-        pose proof (Hstay k) as Hk'.
-        refine (Hk' _).
-        lia. }
-      pose proof (IH Hstay') as HIH.
-      repeat (rewrite let_pair_eq in HIH).
-      cbn in HIH.
-      destruct HIH as [Hproto' Halloc'].
-      assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlAlloc).
-      { cbn in Hstay. exact (Hstay n' Hle). }
-      (* cu_drive keeps the phase. *)
-      assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlAlloc).
-      { unfold Ctrl.cu_drive.
-        cbn.
-        rewrite Hctl'.
-        rewrite Hproto'.
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
-        reflexivity. }
-      (* [iter step (S n') s] = [iter step n' (step s)] (the [iter] recursion
-         applies [step] to [s] FIRST) = [step (iter step n' s)] (commute) —
-         the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
-         [cbn] does not syntactically iota-reduce this nested-recursive
-         [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-      rewrite (iter_step _ step n' s).
-      (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
-         let-pairs (only singleton lets) — [let_pair_eq] does. *)
-      repeat (rewrite let_pair_eq).
-      (* Evaluate [step (iter step n' s)] via [step_alloc_eval] (robust:
-         avoids the fragile [step]/[cu_step] unfold + let-zeta in this goal). *)
-      rewrite (step_alloc_eval (iter step n' s) Hph).
-      destruct (Ctrl.ctl_alloc_done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
-      + (* done = true: [step] advances to [CtlReduce], contradicting
-           [Hstay (S n')] (the controller stays in [CtlAlloc] for all
-           k <= n). *)
-        exfalso.
-        assert (HleS : S n' <= S n'). { lia. }
-        pose proof (Hstay (S n') HleS) as HstayS.
-        change (cu_sig s (S n')) with (iter step (S n') s) in HstayS.
-        (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
-           n' s)] (the same state, via the [iter] recursion laws) so it
-           matches [Hnext]. *)
-        rewrite (iter_step _ step n' s) in HstayS.
-        (* [step_alloc_eval] + [Hdone = true]: [step (iter step n' s)] is
-           the [CtlReduce] state, so its controller phase is [CtlReduce]. *)
-        assert (Hnext : Ctrl.cu_ctl (step (iter step n' s)) = CtlReduce).
-        { rewrite (step_alloc_eval (iter step n' s) Hph).
-          rewrite Hdone.
-          cbn.
-          reflexivity. }
-        rewrite Hnext in HstayS.
-        discriminate HstayS.
-      + (* done = false: cu_step _ = cu_drive _. *)
-        cbn.
-        unfold Ctrl.cu_drive.
-        cbn.
-        rewrite Hctl'.
-        rewrite Hproto'.
-        cbn.
-        rewrite Halloc'.
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
-        split.
-        * reflexivity.
-        * unfold Ctrl.PA.Rp.step.
-          cbn.
-          reflexivity.
+    apply (joint_wiring_generic CtlAlloc CtlReduce Ctrl.PLAlloc
+            (fun st => Ctrl.cu_alloc st) alloc_traj Ctrl.PA.pstep
+            (fun (p : Alloc.t) (resp : option nat) => Ctrl.PA.Rp.step p resp)
+            Ctrl.ctl_alloc_done).
+  - discriminate.
+  - intros st j Hctl Hproto.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn.
+      repeat (rewrite let_pair_eq). cbn. reflexivity.
+  - intros st Hph Hdone.
+      rewrite (step_alloc_eval st Hph). rewrite Hdone. cbn. reflexivity.
+  - intros st Hph Hdone.
+      rewrite (step_alloc_eval st Hph). rewrite Hdone. reflexivity.
+  - intros. reflexivity.
+  - intros. reflexivity.
+  - intros st j p Hctl Hproto Hproj.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn.
+      repeat (rewrite let_pair_eq). cbn. split. reflexivity.
+      unfold Ctrl.PA.Rp.step. cbn. reflexivity.
   Qed.
 
 
@@ -1922,85 +1893,24 @@ End CoreSig.
     Ctrl.cu_proto (cu_sig s n) = Ctrl.PLFree frst /\
     Ctrl.cu_alloc (cu_sig s n) = alloc.
   Proof.
-    intros Hctl Hproto Hstay.
-    change (cu_sig s n) with (iter step n s).
-    induction n as [| n' IH].
-    - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
-      cbn. split.
-      + exact Hproto.
-      + reflexivity.
-    - (* n = S n': step the IH state. *)
-      assert (Hle : n' <= S n'). { lia. }
-      assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = CtlFree1).
-      { intros k Hk.
-        pose proof (Hstay k) as Hk'.
-        refine (Hk' _).
-        lia. }
-      pose proof (IH Hstay') as HIH.
-      repeat (rewrite let_pair_eq in HIH).
-      cbn in HIH.
-      destruct HIH as [Hproto' Halloc'].
-      assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlFree1).
-      { cbn in Hstay. exact (Hstay n' Hle). }
-      (* cu_drive keeps the phase. *)
-      assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlFree1).
-      { unfold Ctrl.cu_drive.
-        cbn.
-        rewrite Hctl'.
-        rewrite Hproto'.
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
-        reflexivity. }
-      (* [iter step (S n') s] = [iter step n' (step s)] (the [iter] recursion
-         applies [step] to [s] FIRST) = [step (iter step n' s)] (commute) —
-         the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
-         [cbn] does not syntactically iota-reduce this nested-recursive
-         [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-      rewrite (iter_step _ step n' s).
-      (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
-         let-pairs (only singleton lets) — [let_pair_eq] does. *)
-      repeat (rewrite let_pair_eq).
-      (* Evaluate [step (iter step n' s)] via [step_free1_eval] (robust:
-         avoids the fragile [step]/[cu_step] unfold + let-zeta in this goal). *)
-      rewrite (step_free1_eval (iter step n' s) Hph).
-      destruct (Ctrl.ctl_free1_done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
-      + (* done = true: [step] advances to [CtlFree2], contradicting
-           [Hstay (S n')] (the controller stays in [CtlFree1] for all
-           k <= n). *)
-        exfalso.
-        assert (HleS : S n' <= S n'). { lia. }
-        pose proof (Hstay (S n') HleS) as HstayS.
-        change (cu_sig s (S n')) with (iter step (S n') s) in HstayS.
-        (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
-           n' s)] (the same state, via the [iter] recursion laws) so it
-           matches [Hnext]. *)
-        rewrite (iter_step _ step n' s) in HstayS.
-        (* [step_free1_eval] + [Hdone = true]: [step (iter step n' s)] is
-           the [CtlFree2] state, so its controller phase is [CtlFree2]. *)
-        assert (Hnext : Ctrl.cu_ctl (step (iter step n' s)) = CtlFree2).
-        { rewrite (step_free1_eval (iter step n' s) Hph).
-          rewrite Hdone.
-          cbn.
-          reflexivity. }
-        rewrite Hnext in HstayS.
-        discriminate HstayS.
-      + (* done = false: cu_step _ = cu_drive _. *)
-        cbn.
-        unfold Ctrl.cu_drive.
-        cbn.
-        rewrite Hctl'.
-        rewrite Hproto'.
-        cbn.
-        rewrite Halloc'.
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
-        split.
-        * reflexivity.
-        * unfold Ctrl.PF.Rp.step.
-          cbn.
-          reflexivity.
+    apply (joint_wiring_generic CtlFree1 CtlFree2 Ctrl.PLFree
+            (fun st => Ctrl.cu_alloc st) free_traj Ctrl.PF.pstep
+            (fun (p : Alloc.t) (resp : option (nat * nat)) => Ctrl.PF.Rp.step p resp)
+            Ctrl.ctl_free1_done).
+  - discriminate.
+  - intros st j Hctl Hproto.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn.
+      repeat (rewrite let_pair_eq). cbn. reflexivity.
+  - intros st Hph Hdone.
+      rewrite (step_free1_eval st Hph). rewrite Hdone. cbn. reflexivity.
+  - intros st Hph Hdone.
+      rewrite (step_free1_eval st Hph). rewrite Hdone. reflexivity.
+  - intros. reflexivity.
+  - intros. reflexivity.
+  - intros st j p Hctl Hproto Hproj.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn.
+      repeat (rewrite let_pair_eq). cbn. split. reflexivity.
+      unfold Ctrl.PF.Rp.step. cbn. reflexivity.
   Qed.
 
 
@@ -2023,85 +1933,24 @@ End CoreSig.
     Ctrl.cu_proto (cu_sig s n) = Ctrl.PLFree frst /\
     Ctrl.cu_alloc (cu_sig s n) = alloc.
   Proof.
-    intros Hctl Hproto Hstay.
-    change (cu_sig s n) with (iter step n s).
-    induction n as [| n' IH].
-    - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
-      cbn. split.
-      + exact Hproto.
-      + reflexivity.
-    - (* n = S n': step the IH state. *)
-      assert (Hle : n' <= S n'). { lia. }
-      assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = CtlFree2).
-      { intros k Hk.
-        pose proof (Hstay k) as Hk'.
-        refine (Hk' _).
-        lia. }
-      pose proof (IH Hstay') as HIH.
-      repeat (rewrite let_pair_eq in HIH).
-      cbn in HIH.
-      destruct HIH as [Hproto' Halloc'].
-      assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlFree2).
-      { cbn in Hstay. exact (Hstay n' Hle). }
-      (* cu_drive keeps the phase. *)
-      assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlFree2).
-      { unfold Ctrl.cu_drive.
-        cbn.
-        rewrite Hctl'.
-        rewrite Hproto'.
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
-        reflexivity. }
-      (* [iter step (S n') s] = [iter step n' (step s)] (the [iter] recursion
-         applies [step] to [s] FIRST) = [step (iter step n' s)] (commute) —
-         the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
-         [cbn] does not syntactically iota-reduce this nested-recursive
-         [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-      rewrite (iter_step _ step n' s).
-      (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
-         let-pairs (only singleton lets) — [let_pair_eq] does. *)
-      repeat (rewrite let_pair_eq).
-      (* Evaluate [step (iter step n' s)] via [step_free2_eval] (robust:
-         avoids the fragile [step]/[cu_step] unfold + let-zeta in this goal). *)
-      rewrite (step_free2_eval (iter step n' s) Hph).
-      destruct (Ctrl.ctl_free2_done (Ctrl.cu_drive (iter step n' s))) eqn:Hdone.
-      + (* done = true: [step] advances to [CtlSave], contradicting
-           [Hstay (S n')] (the controller stays in [CtlFree2] for all
-           k <= n). *)
-        exfalso.
-        assert (HleS : S n' <= S n'). { lia. }
-        pose proof (Hstay (S n') HleS) as HstayS.
-        change (cu_sig s (S n')) with (iter step (S n') s) in HstayS.
-        (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
-           n' s)] (the same state, via the [iter] recursion laws) so it
-           matches [Hnext]. *)
-        rewrite (iter_step _ step n' s) in HstayS.
-        (* [step_free2_eval] + [Hdone = true]: [step (iter step n' s)] is
-           the [CtlSave] state, so its controller phase is [CtlSave]. *)
-        assert (Hnext : Ctrl.cu_ctl (step (iter step n' s)) = CtlSave).
-        { rewrite (step_free2_eval (iter step n' s) Hph).
-          rewrite Hdone.
-          cbn.
-          reflexivity. }
-        rewrite Hnext in HstayS.
-        discriminate HstayS.
-      + (* done = false: cu_step _ = cu_drive _. *)
-        cbn.
-        unfold Ctrl.cu_drive.
-        cbn.
-        rewrite Hctl'.
-        rewrite Hproto'.
-        cbn.
-        rewrite Halloc'.
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
-        split.
-        * reflexivity.
-        * unfold Ctrl.PF.Rp.step.
-          cbn.
-          reflexivity.
+    apply (joint_wiring_generic CtlFree2 CtlSave Ctrl.PLFree
+            (fun st => Ctrl.cu_alloc st) free_traj Ctrl.PF.pstep
+            (fun (p : Alloc.t) (resp : option (nat * nat)) => Ctrl.PF.Rp.step p resp)
+            Ctrl.ctl_free2_done).
+  - discriminate.
+  - intros st j Hctl Hproto.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn.
+      repeat (rewrite let_pair_eq). cbn. reflexivity.
+  - intros st Hph Hdone.
+      rewrite (step_free2_eval st Hph). rewrite Hdone. cbn. reflexivity.
+  - intros st Hph Hdone.
+      rewrite (step_free2_eval st Hph). rewrite Hdone. reflexivity.
+  - intros. reflexivity.
+  - intros. reflexivity.
+  - intros st j p Hctl Hproto Hproj.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn.
+      repeat (rewrite let_pair_eq). cbn. split. reflexivity.
+      unfold Ctrl.PF.Rp.step. cbn. reflexivity.
   Qed.
 
 
@@ -2129,54 +1978,23 @@ End CoreSig.
     Ctrl.cu_proto (cu_sig s n) = Ctrl.PLSave sst /\
     Ctrl.cu_stor (cu_sig s n) = stor.
   Proof.
-    intros Hctl Hproto Hstay.
-    change (cu_sig s n) with (iter step n s).
-    induction n as [| n' IH].
-    - (* n = 0: iter step 0 s = s; the conclusion is the entry state. *)
-      cbn. split.
-      + exact Hproto.
-      + reflexivity.
-    - (* n = S n': contradiction — [cu_step] in [CtlSave] always advances to
-         [CtlIdle], so the controller cannot stay in [CtlSave] for a full
-         step (contradicting [Hstay (S n')]). *)
-      assert (Hle : n' <= S n'). { lia. }
-      assert (Hstay' : forall k, k <= n' -> Ctrl.cu_ctl (iter step k s) = CtlSave).
-      { intros k Hk.
-        pose proof (Hstay k) as Hk'.
-        refine (Hk' _).
-        lia. }
-      pose proof (IH Hstay') as HIH.
-      repeat (rewrite let_pair_eq in HIH).
-      cbn in HIH.
-      destruct HIH as [Hproto' Hstor'].
-      assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = CtlSave).
-      { cbn in Hstay. exact (Hstay n' Hle). }
-      (* cu_drive keeps the phase. *)
-      assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = CtlSave).
-      { unfold Ctrl.cu_drive.
-        cbn.
-        rewrite Hctl'.
-        rewrite Hproto'.
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
-        reflexivity. }
-      exfalso.
-      assert (HleS : S n' <= S n'). { lia. }
-      pose proof (Hstay (S n') HleS) as HstayS.
-      change (cu_sig s (S n')) with (iter step (S n') s) in HstayS.
-      (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
-         n' s)] (the same state, via the [iter] recursion laws) so it
-         matches [Hidle]. *)
-      rewrite (iter_step _ step n' s) in HstayS.
-      (* [step_save_eval]: [step (iter step n' s)] is the [CtlIdle] state,
-         so its controller phase is [CtlIdle]. *)
-      assert (Hidle : Ctrl.cu_ctl (step (iter step n' s)) = CtlIdle).
-      { rewrite (step_save_eval (iter step n' s) Hph).
-        cbn.
-        reflexivity. }
-      rewrite Hidle in HstayS.
-      discriminate HstayS.
+    apply (joint_wiring_generic CtlSave CtlIdle Ctrl.PLSave
+            (fun st => Ctrl.cu_stor st) save_traj Ctrl.PS.pstep
+            (fun (p : Stor.t) (resp : option (nat * nat)) => Ctrl.PS.Rp.step p resp)
+            (fun _ => true)).
+  - discriminate.
+  - intros st j Hctl Hproto.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn.
+      repeat (rewrite let_pair_eq). cbn. reflexivity.
+  - intros st Hph _.
+      rewrite (step_save_eval st Hph). cbn. reflexivity.
+  - intros st _ Hdone. discriminate Hdone.
+  - intros. reflexivity.
+  - intros. reflexivity.
+  - intros st j p Hctl Hproto Hproj.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn.
+      repeat (rewrite let_pair_eq). cbn. split. reflexivity.
+      unfold Ctrl.PS.Rp.step. cbn. reflexivity.
   Qed.
 
 
