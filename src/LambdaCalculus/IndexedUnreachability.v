@@ -45,10 +45,24 @@
  * [probe97_C] is a genuine step source:
  * [probe97_C_well_formed], [probe97_C_active_pair],
  * [probe97_C_rule]).  Tier 1 + Tier 2 as stated therefore do not
- * make [idx_active_ok] inductive; a plain wire-exposure clause
- * (constraining a wired far endpoint against the fired pair
- * without an auxiliary link between the far endpoints) would be
- * needed, and its own preservation is not established here.
+ * make [idx_active_ok] inductive.
+ *
+ * Tier 3 attempt (S6b): [idx_good''] adds the wire-exposure
+ * clauses [idx_auxaux_wire_exposure] and its equal-tag variant
+ * [idx_auxaux_wire_exposure_id], with no auxiliary link required
+ * between the far endpoints.  The [IA--IA] clause excludes
+ * [probe97_C] ([probe97_C_not_auxaux_wire_exposure]) and holds
+ * on the encodings sampled in the pilot, and
+ * [idx_good''_net_iso] is proved.  But the level-equation form
+ * of the [IA--IA] clause does not make [idx_active_ok]
+ * inductive either: [probe97_D] ([ID 6 2 0] / [ID 6 3 0] wired
+ * at port [1]) satisfies [idx_good''] ([probe97_D_good'']) yet
+ * its [IA--IA] step materializes the bad pair
+ * ([probe97_D_step_bad], [probe97_D_step_not_good'']).  A wire
+ * materializes the original levels, so the equality relevant
+ * to the new pair is [l = l'], not a shifted equation; the
+ * pinned Tier 3 shape must be revised before [idx_reachable_good]
+ * can be proved by universal preservation.
  *
  * Pilot hunt (before any proof): a [Compute] stepper firing the
  * first correctly oriented active pair (both orientations tried,
@@ -232,6 +246,59 @@ Definition idx_auxaux_wire_id_ok (N : Net idx_agent) : Prop :=
 Definition idx_good' (N : Net idx_agent) : Prop :=
   idx_good N /\ idx_auxaux_ok N /\ idx_auxaux_wire_ok N /\
   idx_auxaux_wire_id_ok N.
+
+(** Tier 3 (S6b, wire-exposure): the [IA--IA] wire-entry clause
+    without an auxiliary link between the far endpoints.  A wire
+    (annihilation) step materializes a main--main link between the
+    far endpoints [x] and [y] of the two wired auxiliary ports
+    [(a, i)] and [(b, i)] of an active [IA--IA] pair.  If [x] and [y]
+    are [ID] agents, the spliced net has an active [ID--ID] pair
+    [x]--[y]; when the level equation at the wired port [i] holds
+    ([y]'s level plus [x]'s delta at [i] is [x]'s level, the
+    replica-level equation of a distinct [ID--ID] step at [x]'s
+    port), the deltas must agree.  Unlike Tier 2, no auxiliary link
+    between [x] and [y] is required: [probe97_C] satisfies Tiers 1
+    and 2 yet its wire step materializes a bad active pair, and
+    this clause excludes [probe97_C] (see
+    [probe97_C_not_auxaux_wire_exposure]). *)
+Definition idx_auxaux_wire_exposure (N : Net idx_agent) : Prop :=
+  forall x y l d1 d2 l' d1' d2' a b i,
+    agent_label idx_agent N x = Some (ID l d1 d2) ->
+    agent_label idx_agent N y = Some (ID l' d1' d2') ->
+    idx_tag_eqb l d1 d2 l' d1' d2' = false ->
+    idx_tag_lt l d1 d2 l' d1' d2' = true ->
+    is_active_pair idx_agent idx_arity N a b ->
+    agent_label idx_agent N a = Some IA ->
+    agent_label idx_agent N b = Some IA ->
+    (1 <= i)%nat -> (i <= 2)%nat ->
+    ((has_link idx_agent N (x, 0) (a, i) /\ has_link idx_agent N (y, 0) (b, i)) \/
+     (has_link idx_agent N (x, 0) (b, i) /\ has_link idx_agent N (y, 0) (a, i))) ->
+    (l' + (match i with | 1%nat => d1 | _ => d2 end))%Z = l ->
+    d1 = d1' /\ d2 = d2'.
+
+(** The equal-tag [ID--ID] annihilation variant of Tier 3: the same
+    wire-exposure statement, with the fired pair two [ID] agents of
+    equal full tag (so [idx_tag_eqb] of the fired pair is [true]).
+    The wire joins [x] and [y] directly, so the conclusion is
+    [idx_active_ok] for the resulting pair: equal levels force
+    equal deltas, with no level equation at [i]. *)
+Definition idx_auxaux_wire_exposure_id (N : Net idx_agent) : Prop :=
+  forall x y l d1 d2 l' d1' d2' a b i la da1 da2,
+    agent_label idx_agent N x = Some (ID l d1 d2) ->
+    agent_label idx_agent N y = Some (ID l' d1' d2') ->
+    is_active_pair idx_agent idx_arity N a b ->
+    agent_label idx_agent N a = Some (ID la da1 da2) ->
+    agent_label idx_agent N b = Some (ID la da1 da2) ->
+    (1 <= i)%nat -> (i <= 2)%nat ->
+    ((has_link idx_agent N (x, 0) (a, i) /\ has_link idx_agent N (y, 0) (b, i)) \/
+     (has_link idx_agent N (x, 0) (b, i) /\ has_link idx_agent N (y, 0) (a, i))) ->
+    l = l' -> d1 = d1' /\ d2 = d2'.
+
+(** The Tier 3 strengthened invariant: [idx_good'] plus the two
+    wire-exposure clauses. *)
+Definition idx_good'' (N : Net idx_agent) : Prop :=
+  idx_good' N /\ idx_auxaux_wire_exposure N /\
+  idx_auxaux_wire_exposure_id N.
 
 (** The non-negativity corollary of [idx_agent_bounds]: reachable
     [ID] levels are at least 0. *)
@@ -3476,6 +3543,132 @@ Proof.
              Hlt Hp1 Hp2 Hq1 Hq2 Hlink' Hpair' Ha' Hb' Hi1 Hi2 Hexp' Heq_l).
 Qed.
 
+(** The equal-tag [ID--ID] Tier 3 variant at the encoding: vacuous
+    for the same reason as [idx_auxaux_wire_id_ok_encode]. *)
+Lemma idx_auxaux_wire_exposure_id_encode : forall M,
+  idx_auxaux_wire_exposure_id (encode M).
+Proof.
+  intros M x y l d1 d2 l' d1' d2' a b i la da1 da2 _ _ Hpair Ha _.
+  destruct (encode_active_pair_IA M a b Hpair) as [Hla _].
+  rewrite Ha in Hla. discriminate.
+Qed.
+
+(** [idx_good''] is preserved along [net_iso]: the Tier 3 clauses
+    pull back through [net_iso_surj], [net_iso_label_back],
+    [net_iso_has_link_pre], and [net_iso_active_pair_back]; their
+    conclusions are tag-only. *)
+Lemma idx_good''_net_iso : forall N1 N2,
+  well_formed idx_agent idx_arity N1 ->
+  net_iso idx_agent idx_arity N1 N2 ->
+  idx_good'' N1 -> idx_good'' N2.
+Proof.
+  intros N1 N2 Hwf Hiso [Hg [Ht Ht_id]].
+  unfold idx_good''. split; [| split].
+  - apply (idx_good'_net_iso N1 N2 Hwf Hiso Hg).
+  - intros x y l d1 d2 l' d1' d2' a b i Hx Hy Heq Hlt Hpair Ha Hb
+      Hi1 Hi2 Hexp Heq_l.
+    assert (Hx_agent : has_agent idx_agent N2 x).
+    { apply (label_Some_has_agent N2 x (ID l d1 d2) Hx). }
+    assert (Hy_agent : has_agent idx_agent N2 y).
+    { apply (label_Some_has_agent N2 y (ID l' d1' d2') Hy). }
+    assert (Ha_agent : has_agent idx_agent N2 a).
+    { apply (label_Some_has_agent N2 a IA Ha). }
+    assert (Hb_agent : has_agent idx_agent N2 b).
+    { apply (label_Some_has_agent N2 b IA Hb). }
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso x Hx_agent)
+      as [xx [Hxx Hmapx]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso y Hy_agent)
+      as [yy [Hyy Hmapy]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso a Ha_agent)
+      as [aa [Haa Hmapa]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso b Hb_agent)
+      as [bb [Hbb Hmapb]].
+    assert (Hx' : agent_label idx_agent N1 xx = Some (ID l d1 d2)).
+    { rewrite <- Hmapx in Hx.
+      exact (net_iso_label_back N1 N2 Hiso Hwf xx (ID l d1 d2) Hxx Hx). }
+    assert (Hy' : agent_label idx_agent N1 yy = Some (ID l' d1' d2')).
+    { rewrite <- Hmapy in Hy.
+      exact (net_iso_label_back N1 N2 Hiso Hwf yy (ID l' d1' d2') Hyy Hy). }
+    assert (Ha' : agent_label idx_agent N1 aa = Some IA).
+    { rewrite <- Hmapa in Ha.
+      exact (net_iso_label_back N1 N2 Hiso Hwf aa IA Haa Ha). }
+    assert (Hb' : agent_label idx_agent N1 bb = Some IA).
+    { rewrite <- Hmapb in Hb.
+      exact (net_iso_label_back N1 N2 Hiso Hwf bb IA Hbb Hb). }
+    destruct Hpair as [Hne [Ha2 [Hb2 Hpair_link]]].
+    assert (Hpair' : is_active_pair idx_agent idx_arity N1 aa bb).
+    { apply (net_iso_active_pair_back N1 N2 Hiso Hwf aa bb Haa Hbb).
+      rewrite Hmapa, Hmapb.
+      split; [exact Hne | split; [exact Ha2 |
+        split; [exact Hb2 | exact Hpair_link]]]. }
+    assert (Hexp' : ((has_link idx_agent N1 (xx, 0) (aa, i) /\
+                      has_link idx_agent N1 (yy, 0) (bb, i)) \/
+                     (has_link idx_agent N1 (xx, 0) (bb, i) /\
+                      has_link idx_agent N1 (yy, 0) (aa, i)))).
+    { destruct Hexp as [[H1 H2]|[H1 H2]]; [left|right]; split.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf xx aa 0 i Hxx Haa).
+        rewrite Hmapx, Hmapa. exact H1.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf yy bb 0 i Hyy Hbb).
+        rewrite Hmapy, Hmapb. exact H2.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf xx bb 0 i Hxx Hbb).
+        rewrite Hmapx, Hmapb. exact H1.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf yy aa 0 i Hyy Haa).
+        rewrite Hmapy, Hmapa. exact H2. }
+    exact (Ht xx yy l d1 d2 l' d1' d2' aa bb i Hx' Hy' Heq Hlt
+             Hpair' Ha' Hb' Hi1 Hi2 Hexp' Heq_l).
+  - intros x y l d1 d2 l' d1' d2' a b i la da1 da2 Hx Hy Hpair Ha Hb
+      Hi1 Hi2 Hexp Heq_l.
+    assert (Hx_agent : has_agent idx_agent N2 x).
+    { apply (label_Some_has_agent N2 x (ID l d1 d2) Hx). }
+    assert (Hy_agent : has_agent idx_agent N2 y).
+    { apply (label_Some_has_agent N2 y (ID l' d1' d2') Hy). }
+    assert (Ha_agent : has_agent idx_agent N2 a).
+    { apply (label_Some_has_agent N2 a (ID la da1 da2) Ha). }
+    assert (Hb_agent : has_agent idx_agent N2 b).
+    { apply (label_Some_has_agent N2 b (ID la da1 da2) Hb). }
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso x Hx_agent)
+      as [xx [Hxx Hmapx]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso y Hy_agent)
+      as [yy [Hyy Hmapy]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso a Ha_agent)
+      as [aa [Haa Hmapa]].
+    destruct (net_iso_surj idx_agent idx_arity N1 N2 Hiso b Hb_agent)
+      as [bb [Hbb Hmapb]].
+    assert (Hx' : agent_label idx_agent N1 xx = Some (ID l d1 d2)).
+    { rewrite <- Hmapx in Hx.
+      exact (net_iso_label_back N1 N2 Hiso Hwf xx (ID l d1 d2) Hxx Hx). }
+    assert (Hy' : agent_label idx_agent N1 yy = Some (ID l' d1' d2')).
+    { rewrite <- Hmapy in Hy.
+      exact (net_iso_label_back N1 N2 Hiso Hwf yy (ID l' d1' d2') Hyy Hy). }
+    assert (Ha' : agent_label idx_agent N1 aa = Some (ID la da1 da2)).
+    { rewrite <- Hmapa in Ha.
+      exact (net_iso_label_back N1 N2 Hiso Hwf aa (ID la da1 da2) Haa Ha). }
+    assert (Hb' : agent_label idx_agent N1 bb = Some (ID la da1 da2)).
+    { rewrite <- Hmapb in Hb.
+      exact (net_iso_label_back N1 N2 Hiso Hwf bb (ID la da1 da2) Hbb Hb). }
+    destruct Hpair as [Hne [Ha2 [Hb2 Hpair_link]]].
+    assert (Hpair' : is_active_pair idx_agent idx_arity N1 aa bb).
+    { apply (net_iso_active_pair_back N1 N2 Hiso Hwf aa bb Haa Hbb).
+      rewrite Hmapa, Hmapb.
+      split; [exact Hne | split; [exact Ha2 |
+        split; [exact Hb2 | exact Hpair_link]]]. }
+    assert (Hexp' : ((has_link idx_agent N1 (xx, 0) (aa, i) /\
+                      has_link idx_agent N1 (yy, 0) (bb, i)) \/
+                     (has_link idx_agent N1 (xx, 0) (bb, i) /\
+                      has_link idx_agent N1 (yy, 0) (aa, i)))).
+    { destruct Hexp as [[H1 H2]|[H1 H2]]; [left|right]; split.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf xx aa 0 i Hxx Haa).
+        rewrite Hmapx, Hmapa. exact H1.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf yy bb 0 i Hyy Hbb).
+        rewrite Hmapy, Hmapb. exact H2.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf xx bb 0 i Hxx Hbb).
+        rewrite Hmapx, Hmapb. exact H1.
+      - apply (net_iso_has_link_pre N1 N2 Hiso Hwf yy aa 0 i Hyy Haa).
+        rewrite Hmapy, Hmapa. exact H2. }
+    exact (Ht_id xx yy l d1 d2 l' d1' d2' aa bb i la da1 da2 Hx' Hy'
+             Hpair' Ha' Hb' Hi1 Hi2 Hexp' Heq_l).
+Qed.
+
 (** Bounds are preserved by [raw_splice]: kept agents inherit their
     label from [N]; fresh agents are enumerated from the RHS of the
     fired rule.  In the distinct [ID--ID] case the two replicas are
@@ -3632,6 +3825,20 @@ Definition probe97_C : Net idx_agent :=
   mkNet ((0, IA) :: (1, IA) :: (2, ID 6 0 0) :: (3, ID 6 1 0) :: nil)
         ((((0, 0), (1, 0)) :: ((0, 1), (2, 0)) :: ((1, 1), (3, 0)) :: nil)).
 
+(** [probe97_D]: [probe97_C] with the exposed deltas shifted by 2
+    ([2] is [ID 6 2 0], [3] is [ID 6 3 0]).  The wired port is [1],
+    so the pinned Tier 3 level equation is [6 + 2 = 6], which is
+    false: Tier 3 holds vacuously here (as do Tiers 1 and 2), yet
+    the [IA--IA] wire step materializes the same bad active pair
+    as for [probe97_C].  This shows the level-equation form of
+    Tier 3 does not make [idx_active_ok] inductive either: a wire
+    materializes the original levels [l] and [l'], so the
+    relevant equality for the new pair is [l = l'], not a shifted
+    equation. *)
+Definition probe97_D : Net idx_agent :=
+  mkNet ((0, IA) :: (1, IA) :: (2, ID 6 2 0) :: (3, ID 6 3 0) :: nil)
+        ((((0, 0), (1, 0)) :: ((0, 1), (2, 0)) :: ((1, 1), (3, 0)) :: nil)).
+
 Lemma probe97_N0_not_auxaux_ok : ~ idx_auxaux_ok probe97_N0.
 Proof.
   intros H. unfold idx_auxaux_ok in H.
@@ -3748,6 +3955,187 @@ Proof.
     repeat (destruct Hlink2 as [Hlink2|Hlink2]); try discriminate Hlink2.
     all: try (injection Hlink2 as Hb Ha; subst a b; simpl in Hla; discriminate).
     all: destruct Hlink2.
+Qed.
+Lemma probe97_D_good'' : idx_good'' probe97_D.
+Proof.
+  unfold idx_good'', idx_good', idx_good. split; [| split].
+  - split; [| split; [| split]].
+    + split; [| split].
+      * intros a l d1 d2 Hlab.
+        destruct a as [|[|[|[|a]]]]; simpl in Hlab; try discriminate Hlab.
+        -- injection Hlab as Hd2 Hd1 Hl. subst l d1 d2. repeat split; lia.
+        -- injection Hlab as Hd2 Hd1 Hl. subst l d1 d2. repeat split; lia.
+      * intros a b l d1 d2 l' d1' d2' Hpair Hla.
+        destruct Hpair as [_ [_ [_ Hlink]]].
+        unfold has_link in Hlink. simpl in Hlink.
+        repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+        all: try (injection Hlink as Hb Ha; subst a b; simpl in Hla; discriminate).
+        all: destruct Hlink.
+      * unfold idx_exposed_ok. split; [| split].
+        -- intros a b l d1 d2 l' d1' d2' i e l'' d1'' d2'' Hpair Hla.
+           destruct Hpair as [_ [_ [_ Hlink]]].
+           unfold has_link in Hlink. simpl in Hlink.
+           repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+           all: try (injection Hlink as Hb Ha; subst a b; simpl in Hla; discriminate).
+           all: destruct Hlink.
+        -- intros a b l d1 d2 l' d1' d2' j e l'' d1'' d2'' Hpair Hla.
+           destruct Hpair as [_ [_ [_ Hlink]]].
+           unfold has_link in Hlink. simpl in Hlink.
+           repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+           all: try (injection Hlink as Hb Ha; subst a b; simpl in Hla; discriminate).
+           all: destruct Hlink.
+        -- intros a b l d1 d2 i e l'' d1'' d2'' Hpair _ Hlb.
+           destruct Hpair as [_ [_ [_ Hlink]]].
+           unfold has_link in Hlink. simpl in Hlink.
+           repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+           all: try (injection Hlink as Hb Ha; subst a b; simpl in Hlb; discriminate).
+           all: destruct Hlink.
+    + intros a b l d1 d2 l' d1' d2' i j Hpair Hla.
+    destruct Hpair as [_ [_ [_ Hlink]]].
+    unfold has_link in Hlink. simpl in Hlink.
+    repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+    all: try (injection Hlink as Hb Ha; subst a b; simpl in Hla; discriminate).
+    all: destruct Hlink.
+    + intros x y l d1 d2 l' d1' d2' p q a b i Hx Hy Heq Hlt Hp1 Hp2 Hq1 Hq2 Hlink.
+      unfold has_link in Hlink. simpl in Hlink.
+      repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+      all: try (injection Hlink as Hq Hp; lia).
+      all: destruct Hlink.
+    + intros x y l d1 d2 l' d1' d2' p q a b i la da1 da2 Hx Hy Heq Hlt
+        Hp1 Hp2 Hq1 Hq2 Hlink Hpair Hla.
+      destruct Hpair as [_ [_ [_ Hlink2]]].
+      unfold has_link in Hlink2. simpl in Hlink2.
+      repeat (destruct Hlink2 as [Hlink2|Hlink2]); try discriminate Hlink2.
+      all: try (injection Hlink2 as Hb Ha; subst a b; simpl in Hla; discriminate).
+      all: destruct Hlink2.
+  - intros x y l d1 d2 l' d1' d2' a b i Hx Hy Heq Hlt Hpair Ha Hb Hi1 Hi2 Hexp Heq_l.
+    destruct x as [|[|[|[|x]]]]; simpl in Hx; try discriminate Hx.
+    + destruct y as [|[|[|[|y]]]]; simpl in Hy; try discriminate Hy.
+      * injection Hx as Hd2 Hd1 Hl. injection Hy as Hd2' Hd1' Hl'. subst l d1 d2 l' d1' d2'.
+        discriminate Heq.
+      * injection Hx as Hd2 Hd1 Hl. injection Hy as Hd2' Hd1' Hl'. subst l d1 d2 l' d1' d2'.
+        destruct i as [|[|i]]; try lia.
+        -- destruct Hexp as [[H1 H2]|[H1 H2]]; unfold has_link in H1; simpl in H1.
+           all: repeat (destruct H1 as [H1|H1]).
+           all: try (injection H1; lia).
+           all: try discriminate H1.
+           all: destruct H1.
+    + destruct y as [|[|[|[|y]]]]; simpl in Hy; try discriminate Hy.
+      * injection Hx as Hd2 Hd1 Hl. injection Hy as Hd2' Hd1' Hl'. subst l d1 d2 l' d1' d2'.
+        discriminate Hlt.
+      * injection Hx as Hd2 Hd1 Hl. injection Hy as Hd2' Hd1' Hl'. subst l d1 d2 l' d1' d2'.
+        discriminate Heq.
+  - intros x y l d1 d2 l' d1' d2' a b i la da1 da2 Hx Hy Hpair Hla.
+    destruct Hpair as [_ [_ [_ Hlink]]].
+    unfold has_link in Hlink. simpl in Hlink.
+    repeat (destruct Hlink as [Hlink|Hlink]); try discriminate Hlink.
+    all: try (injection Hlink as Hb Ha; subst a b; simpl in Hla; discriminate).
+    all: destruct Hlink.
+Qed.
+Lemma probe97_C_not_auxaux_wire_exposure : ~ idx_auxaux_wire_exposure probe97_C.
+Proof.
+  intros H. unfold idx_auxaux_wire_exposure in H.
+  assert (Hpair : is_active_pair idx_agent idx_arity probe97_C 0 1).
+  { unfold is_active_pair, has_link, has_agent, agent_label. simpl.
+    repeat split.
+    - lia.
+    - discriminate.
+    - discriminate.
+    - left. left. reflexivity. }
+  assert (Hlx : agent_label idx_agent probe97_C 2 = Some (ID 6%Z 0%Z 0%Z)) by reflexivity.
+  assert (Hly : agent_label idx_agent probe97_C 3 = Some (ID 6%Z 1%Z 0%Z)) by reflexivity.
+  assert (Hla : agent_label idx_agent probe97_C 0 = Some IA) by reflexivity.
+  assert (Hlb : agent_label idx_agent probe97_C 1 = Some IA) by reflexivity.
+  assert (Heq : idx_tag_eqb 6%Z 0%Z 0%Z 6%Z 1%Z 0%Z = false) by reflexivity.
+  assert (Hlt : idx_tag_lt 6%Z 0%Z 0%Z 6%Z 1%Z 0%Z = true) by reflexivity.
+  assert (Hex1 : has_link idx_agent probe97_C (2, 0) (0, 1)).
+  { unfold has_link. simpl. right. right. left. reflexivity. }
+  assert (Hex2 : has_link idx_agent probe97_C (3, 0) (1, 1)).
+  { unfold has_link. simpl. right. right. right. left. reflexivity. }
+  destruct (H 2 3 6%Z 0%Z 0%Z 6%Z 1%Z 0%Z 0 1 1 Hlx Hly Heq Hlt
+              Hpair Hla Hlb (le_n 1) (le_S 1 1 (le_n 1))
+              (or_introl (conj Hex1 Hex2)) eq_refl) as [Hd1 Hd2].
+  discriminate Hd1.
+Qed.
+Lemma probe97_D_step_bad :
+  ~ idx_active_ok (raw_splice idx_agent idx_arity probe97_D 0 1 rule_ia_ia).
+Proof.
+  intros H.
+  assert (Hpair : is_active_pair idx_agent idx_arity
+             (raw_splice idx_agent idx_arity probe97_D 0 1 rule_ia_ia) 2 3).
+  { unfold is_active_pair, has_link, has_agent, agent_label. simpl.
+    repeat split.
+    - lia.
+    - discriminate.
+    - discriminate.
+    - left. left. reflexivity. }
+  assert (Hlx : agent_label idx_agent
+             (raw_splice idx_agent idx_arity probe97_D 0 1 rule_ia_ia) 2
+             = Some (ID 6%Z 2%Z 0%Z)) by reflexivity.
+  assert (Hly : agent_label idx_agent
+             (raw_splice idx_agent idx_arity probe97_D 0 1 rule_ia_ia) 3
+             = Some (ID 6%Z 3%Z 0%Z)) by reflexivity.
+  destruct (H 2 3 6%Z 2%Z 0%Z 6%Z 3%Z 0%Z Hpair Hlx Hly eq_refl) as [Hd1 Hd2].
+  discriminate Hd1.
+Qed.
+
+Lemma probe97_D_well_formed : well_formed idx_agent idx_arity probe97_D.
+Proof.
+  constructor.
+  - repeat apply NoDup_cons.
+    + simpl. intros [H|[H|[H|[]]]]; discriminate.
+    + simpl. intros [H|[H|[]]]; discriminate.
+    + simpl. intros [H|[]]; discriminate.
+    + simpl. intros [].
+    + constructor.
+  - intros a b p q Hin. simpl in Hin.
+    destruct Hin as [Hin|[Hin|[Hin|[]]]].
+    all: injection Hin as Hq Hp Hb Ha; subst a b p q; repeat split;
+      try (unfold has_agent, agent_label; simpl; discriminate);
+      unfold agent_label, agent_label_lookup in H, H0; simpl in H, H0;
+      injection H as Heq; subst la; injection H0 as Heq0; subst lb;
+      simpl; lia.
+  - intros pr l1 l2 H1 H2 Hne [He1 He2]. simpl in H1, H2.
+    destruct H1 as [H1|[H1|[H1|[]]]]; destruct H2 as [H2|[H2|[H2|[]]]];
+      subst l1 l2.
+    all: try (exfalso; apply Hne; reflexivity).
+    all: destruct pr as [pa pp]; unfold link_end in He1, He2;
+      simpl in He1, He2; destruct He1 as [E1|E1]; destruct He2 as [E2|E2];
+      injection E1 as Ea Ep; subst pa pp; discriminate E2.
+  - intros l Hl. simpl in Hl.
+    destruct Hl as [Hl|[Hl|[Hl|[]]]]; subst l; reflexivity.
+  - intros l Hl. simpl in Hl.
+    destruct Hl as [Hl|[Hl|[Hl|[]]]]; subst l; discriminate.
+Qed.
+
+Lemma probe97_D_active_pair :
+  is_active_pair idx_agent idx_arity probe97_D 0 1.
+Proof.
+  unfold is_active_pair, has_link, has_agent, agent_label. simpl.
+  repeat split.
+  - lia.
+  - discriminate.
+  - discriminate.
+  - left. left. reflexivity.
+Qed.
+
+Lemma probe97_D_rule : idx_rules IA IA = Some rule_ia_ia /\ ru_lhs rule_ia_ia = (IA, IA).
+Proof. split; reflexivity. Qed.
+
+(** The pinned Tier 3 does not make [idx_active_ok] (hence
+    [idx_good'']) inductive: [probe97_D] satisfies [idx_good''],
+    is well-formed with active pair [0]--[1], and its [IA--IA]
+    step violates [idx_active_ok].  Any universal preservation
+    lemma of the form [idx_good'' N -> ... -> idx_good'' (raw_splice ...)]
+    is therefore false for the pinned shape; the level equation
+    [l' + d_i = l] in [idx_auxaux_wire_exposure] is not implied
+    by the new pair's equality of levels [l = l']. *)
+Lemma probe97_D_step_not_good'' :
+  ~ idx_good'' (raw_splice idx_agent idx_arity probe97_D 0 1 rule_ia_ia).
+Proof.
+  intros H. unfold idx_good'', idx_good', idx_good in H.
+  destruct H as [H _]. destruct H as [Hg _]. destruct Hg as [_ [Hact _]].
+  exact (probe97_D_step_bad Hact).
 Qed.
 Lemma probe97_C_step_bad :
   ~ idx_active_ok (raw_splice idx_agent idx_arity probe97_C 0 1 rule_ia_ia).
