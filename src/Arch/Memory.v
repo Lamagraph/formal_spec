@@ -52,7 +52,7 @@ Require Import Stdlib.Lists.List.
 Require Import Bram.
 Require Import LamaGraph.Arch.Util.
 Require Import LamaGraph.Arch.Tactics.
-Require Import Agent.
+Require Import LamaGraph.Arch.Agent.
 
 (* Re-export the agent-encoding types so that modules that [Require Import
    Memory] (e.g. [Control], [Datapath]) can use [EncParams] / [port_field]
@@ -3163,14 +3163,7 @@ Proof.
   set (f := fun (p : nat * nat * nat) => (fst (fst p), agent_words P (in_word_width L) (snd (fst p)) (snd p))).
   set (aw := agent_words P (in_word_width L) k r).
   assert (Hpr : pred (s, k, r) = true).
-  { unfold pred.
-    simpl.
-    assert (Hss : Nat.eqb s s = true). { apply (proj2 (Nat.eqb_eq s s)). reflexivity. }
-    assert (Hkk : Nat.eqb k k = true). { apply (proj2 (Nat.eqb_eq k k)). reflexivity. }
-    assert (Hrr : Nat.eqb r r = true). { apply (proj2 (Nat.eqb_eq r r)). reflexivity. }
-    rewrite Hss, Hkk, Hrr.
-    simpl.
-    reflexivity. }
+  { unfold pred. simpl. rewrite !Nat.eqb_refl. reflexivity. }
   (* Every [pred]-match is [(s, k, r)] itself. *)
   assert (Huniq : forall y, In y (in_alloc M) -> pred y = true -> y = (s, k, r)).
   { intros y Hy HyP.
@@ -3878,18 +3871,7 @@ Proof.
       assert (Hsum : ranges_sum (map f (in_alloc M)) = aw + ranges_sum (map f (list_remove pred (in_alloc M)))).
       { apply (map_list_remove_sum f pred (in_alloc M) (s, k, r)).
         { change (Nat.eqb s s && Nat.eqb k k && Nat.eqb r r = true).
-          assert (Hss : Nat.eqb s s = true).
-          { apply (proj2 (Nat.eqb_eq s s)).
-            reflexivity. }
-          assert (Hkk : Nat.eqb k k = true).
-          { apply (proj2 (Nat.eqb_eq k k)).
-            reflexivity. }
-          assert (Hrr : Nat.eqb r r = true).
-          { apply (proj2 (Nat.eqb_eq r r)).
-            reflexivity. }
-          rewrite Hss, Hkk, Hrr.
-          simpl.
-          reflexivity. }
+          rewrite !Nat.eqb_refl. reflexivity. }
         { exact HelemIn. }
         { intros y Hy HyP.
           destruct y as [[ys yk] yr].
@@ -4275,6 +4257,49 @@ Definition agent_type_residual {P : EncParams} {L : Layout} (M : Memory P L) (a 
 (* ------------------------------------------------------------------ *)
 (* Well-formedness preservation for the fixed-size allocators. *)
 
+(* [nodup_inrange_tail]: popping the head of a [NoDup], in-range free list
+   leaves a [NoDup], in-range list. Shared by [alloc_wires_pres_wf] and
+   [alloc_types_pres_wf], which differ only in the free-list accessor and
+   the depth bound. *)
+Local Lemma nodup_inrange_tail (D s : nat) (rest : list nat) :
+  NoDup (s :: rest) -> (forall x, In x (s :: rest) -> x < D) ->
+  NoDup rest /\ (forall x, In x rest -> x < D).
+Proof.
+  intros Hnd Hir. inversion Hnd; subst. split.
+  - exact H2.
+  - intros x Hx. exact (Hir x (or_intror Hx)).
+Qed.
+
+(* [nodup_inrange_cons]: consing a slot that is not already in a [NoDup],
+   in-range free list, and is itself in range, leaves a [NoDup], in-range
+   list. Shared by [dealloc_wires_pres_wf] and [dealloc_types_pres_wf]. *)
+Local Lemma nodup_inrange_cons (D s : nat) (l : list nat) :
+  ~ In s l -> NoDup l -> (forall x, In x l -> x < D) -> s < D ->
+  NoDup (s :: l) /\ (forall x, In x (s :: l) -> x < D).
+Proof.
+  intros Hnotin Hnd Hir Hlt. split.
+  - apply NoDup_cons; assumption.
+  - intros x [Hx | Hx].
+    + subst x. exact Hlt.
+    + exact (Hir x Hx).
+Qed.
+
+(* [dealloc_guard_props]: the fixed-size [dealloc_*] guard
+   [negb (inb_nat s l) && Nat.ltb s D] being [true] means [s] is not
+   already free and is in range. *)
+Local Lemma dealloc_guard_props (s : nat) (l : list nat) (D : nat) :
+  (negb (inb_nat s l) && Nat.ltb s D) = true -> ~ In s l /\ s < D.
+Proof.
+  intros Hg.
+  apply Bool.andb_true_iff in Hg. destruct Hg as [Hnotfree Hlt].
+  apply Bool.negb_true_iff in Hnotfree.
+  apply Nat.ltb_lt in Hlt.
+  split.
+  - intros Hin. apply (proj2 (inb_nat_In s l)) in Hin.
+    rewrite Hnotfree in Hin. discriminate Hin.
+  - exact Hlt.
+Qed.
+
 (** [alloc_wires_pres_wf]: allocating a wires slot preserves the
     well-formedness invariant. Popping the head of a [NoDup], in-range free
     list leaves a [NoDup], in-range list. *)
@@ -4289,18 +4314,12 @@ Proof.
   { (* [wires_free M = nil]: [alloc_wires M = None], contradicting [Halloc]. *)
     cbn in Halloc.
     inversion Halloc. }
-  { (* [wires_free M = sw :: rest]: the allocation succeeds. *)
+  { (* [wires_free M = sw :: rest]: popping the head preserves [wires_wf]. *)
     cbn in Halloc.
     injection Halloc as Hm.
     subst M'.
-    inversion Hnd.
     unfold wires_wf.
-    split.
-    { (* [NoDup rest]: the tail of a [NoDup] cons is [NoDup]. *)
-      exact H2. }
-    { (* every slot of [rest] is in range. *)
-      intros s Hins.
-      exact (Hir s (or_intror Hins)). } }
+    exact (nodup_inrange_tail (wires_depth L) sw rest Hnd Hir). }
 Qed.
 
 (** [dealloc_wires_pres_wf]: deallocating a wires slot (under the guard)
@@ -4315,35 +4334,13 @@ Proof.
   destruct Hwf as [Hnd Hir].
   unfold dealloc_wires in Hdealloc.
   destruct (negb (inb_nat s (wires_free M)) && Nat.ltb s (wires_depth L)) eqn:Hguard.
-  { (* guard = true: the deallocation succeeds. *)
+  { (* guard = true: consing the guarded slot preserves [wires_wf]. *)
     cbn in Hdealloc.
-    pose proof (f_equal (fun o => match o with Some z => z | None => M end) Hdealloc) as Hm.
-    simpl in Hm.
+    injection Hdealloc as Hm.
     subst M'.
-    pose proof (proj1 (Bool.andb_true_iff (negb (inb_nat s (wires_free M))) (Nat.ltb s (wires_depth L))) Hguard) as Hparts.
-    destruct Hparts as [Hnotfree Hlt].
-    apply (proj1 (Bool.negb_true_iff (inb_nat s (wires_free M)))) in Hnotfree.
-    apply (proj1 (Nat.ltb_lt s (wires_depth L))) in Hlt.
-    assert (Hnotin : ~ In s (wires_free M)).
-    { intros Hin.
-      apply (proj2 (inb_nat_In s (wires_free M))) in Hin.
-      rewrite Hnotfree in Hin.
-      discriminate Hin. }
+    destruct (dealloc_guard_props s (wires_free M) (wires_depth L) Hguard) as [Hnotin Hlt].
     unfold wires_wf.
-    split.
-    { (* [NoDup (s :: wires_free M)]: [s] is not already free, and the tail
-          is [NoDup]. *)
-      apply NoDup_cons.
-      { exact Hnotin. }
-      { exact Hnd. } }
-    { (* every slot of [s :: wires_free M] is in range. *)
-      intros s0 Hins.
-      destruct Hins as [Hh | Ht].
-      { (* [s0 = s]: in range by the guard. *)
-        subst s0.
-        exact Hlt. }
-      { (* [s0] in [wires_free M]: in range by the invariant. *)
-        exact (Hir s0 Ht). } } }
+    exact (nodup_inrange_cons (wires_depth L) s (wires_free M) Hnotin Hnd Hir Hlt). }
   { (* guard = false: [dealloc_wires M s = None], contradicting [Hdealloc]. *)
     cbn in Hdealloc.
     discriminate Hdealloc. }
@@ -4362,18 +4359,12 @@ Proof.
   { (* [types_free M = nil]: [alloc_types M = None], contradicting [Halloc]. *)
     cbn in Halloc.
     inversion Halloc. }
-  { (* [types_free M = sw :: rest]: the allocation succeeds. *)
+  { (* [types_free M = sw :: rest]: popping the head preserves [types_wf]. *)
     cbn in Halloc.
     injection Halloc as Hm.
     subst M'.
-    inversion Hnd.
     unfold types_wf.
-    split.
-    { (* [NoDup rest]: the tail of a [NoDup] cons is [NoDup]. *)
-      exact H2. }
-    { (* every slot of [rest] is in range. *)
-      intros s Hins.
-      exact (Hir s (or_intror Hins)). } }
+    exact (nodup_inrange_tail (types_depth L) sw rest Hnd Hir). }
 Qed.
 
 (** [dealloc_types_pres_wf]: deallocating a types slot (under the guard)
@@ -4387,35 +4378,13 @@ Proof.
   destruct Hwf as [Hnd Hir].
   unfold dealloc_types in Hdealloc.
   destruct (negb (inb_nat s (types_free M)) && Nat.ltb s (types_depth L)) eqn:Hguard.
-  { (* guard = true: the deallocation succeeds. *)
+  { (* guard = true: consing the guarded slot preserves [types_wf]. *)
     cbn in Hdealloc.
-    pose proof (f_equal (fun o => match o with Some z => z | None => M end) Hdealloc) as Hm.
-    simpl in Hm.
+    injection Hdealloc as Hm.
     subst M'.
-    pose proof (proj1 (Bool.andb_true_iff (negb (inb_nat s (types_free M))) (Nat.ltb s (types_depth L))) Hguard) as Hparts.
-    destruct Hparts as [Hnotfree Hlt].
-    apply (proj1 (Bool.negb_true_iff (inb_nat s (types_free M)))) in Hnotfree.
-    apply (proj1 (Nat.ltb_lt s (types_depth L))) in Hlt.
-    assert (Hnotin : ~ In s (types_free M)).
-    { intros Hin.
-      apply (proj2 (inb_nat_In s (types_free M))) in Hin.
-      rewrite Hnotfree in Hin.
-      discriminate Hin. }
+    destruct (dealloc_guard_props s (types_free M) (types_depth L) Hguard) as [Hnotin Hlt].
     unfold types_wf.
-    split.
-    { (* [NoDup (s :: types_free M)]: [s] is not already free, and the tail
-          is [NoDup]. *)
-      apply NoDup_cons.
-      { exact Hnotin. }
-      { exact Hnd. } }
-    { (* every slot of [s :: types_free M] is in range. *)
-      intros s0 Hins.
-      destruct Hins as [Hh | Ht].
-      { (* [s0 = s]: in range by the guard. *)
-        subst s0.
-        exact Hlt. }
-      { (* [s0] in [types_free M]: in range by the invariant. *)
-        exact (Hir s0 Ht). } } }
+    exact (nodup_inrange_cons (types_depth L) s (types_free M) Hnotin Hnd Hir Hlt). }
   { (* guard = false: [dealloc_types M s = None], contradicting [Hdealloc]. *)
     cbn in Hdealloc.
     discriminate Hdealloc. }
