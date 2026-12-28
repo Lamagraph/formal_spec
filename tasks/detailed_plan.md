@@ -118,6 +118,74 @@ trajectories. Thread the binder-type update through `Core.v`,
 (4 analysts) before any proof work.
 **Docs:** `LoaderSig` header updated (port-driven, decode separate).
 
+#### Proof Plan (synthesized from analysis-1..4, 2026-12-28)
+
+- Final statement (frozen): `Module Type LoaderSig (clk) (ctx) (mem_cfg)
+  (Mem : Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)`.
+  `prepare : (nat -> mem_cfg.D) -> (nat * nat) -> option (PreparedAgent
+  * PreparedAgent)` as a `Definition` from `Dec.decode`;
+  `prepare_failure`/`prepare_correct`/`prepare_success` derived Lemmas.
+  Machine: `init : (nat * nat) -> state`; `step : state -> option
+  mem_cfg.D -> state`; Moore `req : state -> option nat`;
+  `out`; `fetched_pair`. Feed machinery (Definitions):
+  `feed_step c ls := step ls (match req ls with Some a => Some (c a) |
+  None => None end)`, `feed_traj c := iter (feed_step c)`.
+  `cycle_bound : state -> option mem_cfg.D -> nat` (Parameter) +
+  `cycle_bound_step_mono`, `cycle_bound_some_le_none`,
+  `init_cycle_bound : nat`, `cycle_bound_init : forall p inp, ...`.
+  Req laws (Parameters): `req_init` (`req (init p) = Some (fst p)`),
+  `req_consistent` (`out s = None <-> req s <> None`),
+  `req_stable_waiting` (`inp = None -> req (step s inp) = req s`);
+  `req_none_when_done` derived. `in_flight`/`in_flight_consistent`
+  unchanged; `out_stable`/`out_sticky`/`fetched_pair_step` generalized
+  over all inputs. `sig_state` over `feed_step` (Definition) +
+  `sig_state_iter`/`progress_sig` derived Lemmas.
+  `progress` (Parameter, two held-response phases): `forall s d1 d2,
+  out s = None -> exists n1 n2, n1 <= cycle_bound s (Some d1) /\
+  n2 <= cycle_bound (iter (fun s' => step s' (Some d1)) n1 s) (Some d2)
+  /\ out (iter (fun s' => step s' (Some d2)) n2
+        (iter (fun s' => step s' (Some d1)) n1 s)) <> None`.
+  `corr_prepare` (Parameter, init): `forall p c, exists k,
+  k <= 2 * cycle_bound (init p) None /\ match prepare c p with
+  Some (pa1, pa2) => out (feed_traj c k (init p)) = Some (PPair ...)
+  | None => ... = Some (PFail ...) end`.
+  `corr_prepare_done` (Parameter): `out (feed_traj c k (init p)) =
+  Some (PPair pa1 pa2) -> prepare c p = Some (pa1, pa2)`.
+  **Dropped:** `init_out_ppair` (jointly unsatisfiable with
+  `corr_prepare`'s PFail arm — analysis-2 catch), `rd_state`,
+  `init_rd_state`, `rd_state_mem_stable`, old `progress`/`corr_*`.
+- Composition staging (no `cu_mem` in S2): `cu_drive` `CtlPrepare` arm
+  uses `feed_step (fun a => Mem.mem (Processor.wr_state (cu_proc st)) a)`
+  (pure `Mem.mem` snapshot — the feed *is* `wr_state`, so
+  `prepare_entry` stays provable); `rep_inv_phase` `CtlPrepare` arm
+  restated over `iter (feed_step ...) k (Loader.init p)`; `seed_load :=
+  Loader.init p`; `init_get_proto` filler := `Processor.wr_state
+  (cu_proc st)` (ProtoGet 4-tuple kept — `rd0` is inert). S5 swaps the
+  feed source to `Mem.read_out (cu_mem ...)`. `global_cycle_bound` uses
+  `2 * Loader.init_cycle_bound`. `Hppair` premises restated conditioned
+  on `prepare` success (from `mem_represents_wr0` + entry facts).
+- Binder threading: consumers gain `(MemClk : Mem.MemorySig clk mem_cfg)
+  (Dec : DecodeSig ctx mem_cfg)`; old pure `Mem` stays for
+  `Processor`/`ProtoGet` until S3. `ReductionResultProcessorSig` gains a
+  `Dec` binder and `Mem.decode` -> `Dec.decode` (header only in S2).
+  `ComputeUnitSig`: `loader : LoaderSig clk ctx mem_cfg MemClk Dec`.
+  Every new binder qualified `Mem.MemorySig`.
+- Lemma decomposition (order): signature + derived lemmas ->
+  `ComputeUnitProto` (`cu_init`/`init_get_proto`/`cu_drive`/`seed_load`)
+  -> `Core` (`well_configured`/`rep_inv_phase`/`load_sig`/`wiring_*`) ->
+  `InfraGet` (filler) -> `InfraBridge` (`prepare_stay`,
+  `prepare_entry` hardest) -> `InfraStayProg` (`prepare_progress`) ->
+  `Infra` re-export -> `CUGet`/`CUPrepare`/`CUGlobal`/`CUIdle` ->
+  `MakeComputeUnit` -> `ComputeUnitImpl`. Binder-only files any time
+  after `Core`. No intermediate green build (one topological pass).
+- Rejected: pulling `cu_mem` into S2 (analysis-4) — snapshot feed keeps
+  S2 honest without S5's state change; `awaiting` window (redundant
+  with `req`); coupled `joint_step` progress (needs `cu_mem`); dropping
+  ProtoGet `rd0` (churn, inert filler suffices); `prepare` over `Mem.t`
+  (type mismatch with snapshot source).
+- Satisfiability of the new law set is unestablished (no instance);
+  recorded debt, as in S1.
+
 ### S3: `ReductionResultProcessorSig` port-driven (proof-bearing) [ ]
 
 **Code:** `src/Arch/ReductionResultProcessor.v`: takes
