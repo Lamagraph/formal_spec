@@ -294,7 +294,12 @@ shapes as `Decode.v`, `ID _ _ _` transparent via `(d,0)`), and the
 round-trip theorem `decode (encode t) = t` for closed well-scoped `t`
 (`idx_in_range t 0`).
 **Tests:** The round-trip theorem; `Compute` probes `decode (encode M) = M`
-for `M` with 0/1/2/4-occurrence binders and nested binders.
+for `M` with 0/1/2/4-occurrence binders and nested binders. Mandatory
+probe: `M := App (Abs (App (App (Ref 0) (Abs (Ref 0))) (Ref 0)))`
+`(Abs (App (Ref 0) (Ref 0)))` — i.e. `\x. (x (\z. z) x) (\y. y y)` in
+lambda notation (the `l_norm` term whose unique reachable NF decoded
+to `Ref 0` under the old system in #67 S4; it must round-trip under
+the indexed system).
 **Docs:** Header: decode is recursive descent over canonical (encoded) nets
 only; no claim for arbitrary reachable nets (canonicalisation is out of scope).
 
@@ -349,3 +354,4 @@ in practice and why `rule_id_id` nevertheless checks full tags.
 
 - "Use binary tree as in 3."
 - "1. Balanced split. 2. remaining-context. 3. prove unreachability invariant."
+- "Do not forget to add \x.(x (\z.z) x) (\y. y y) as a test for round-trip."
