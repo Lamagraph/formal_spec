@@ -81,7 +81,9 @@ flowchart TB
     MemorySig --> MemCfg
     MemorySig -. "Include" .-> MemView
     Storage --> ClockCfg
+    Storage --> RegionCfg
     Storage --> AllocatorSig
+    Storage --> MemCfg
     Storage --> MemView
 
     %% Loader part
@@ -101,6 +103,7 @@ flowchart TB
     ProcessorSig --> Ctx
     ProcessorSig --> MemCfg
     ProcessorSig --> MemorySig
+    ProcessorSig --> RegionCfg
     ProcessorSig --> AllocatorSig
     ProcessorSig --> MemView
     ProcessorSig --> Storage
@@ -124,10 +127,11 @@ flowchart TB
     %% Core composition (InfraSig takes the same bundle)
     CoreSig --> ClockCfg
     CoreSig --> Ctx
+    CoreSig --> RegionCfg
     CoreSig --> AllocatorSig
+    CoreSig --> MemCfg
     CoreSig --> MemView
     CoreSig --> Storage
-    CoreSig --> MemCfg
     CoreSig --> MemorySig
     CoreSig --> LoaderSig
     CoreSig --> ReducerParams
@@ -142,10 +146,11 @@ flowchart TB
     %% External interface (no agent_tag / align)
     ComputeUnitSig --> ClockCfg
     ComputeUnitSig --> Ctx
+    ComputeUnitSig --> RegionCfg
     ComputeUnitSig --> AllocatorSig
+    ComputeUnitSig --> MemCfg
     ComputeUnitSig --> MemView
     ComputeUnitSig --> Storage
-    ComputeUnitSig --> MemCfg
     ComputeUnitSig --> MemorySig
     ComputeUnitSig --> LoaderSig
     ComputeUnitSig --> ReducerParams
