@@ -52,7 +52,15 @@ free to restate/generalize. Before S1, snapshot `Print Assumptions`
 
 ## Subtasks
 
-### S1: Inventory and baseline
+### S1: Inventory and baseline [done]
+
+**Result (2026-12-28):** `tasks/proof_notes/98/inventory.md` (371 lines,
+untracked) + `pinned_assumptions.txt`. 57 files, 51,600 lines, 892
+lemma-like entries; 80 duplicate names (most are `Infra.v` delegates /
+`MakeComputeUnit` aliases — genuine clones are functor-local + `CoreSig`
+vs `MakeCore`); 0 `Admitted`/`REFAC-DISABLED`; `INet`→`Arch` deps: none.
+Pinned laws: only genuine stdlib axiom is `Classical_Prop.classic`.
+`dune build` green, `rocqchk` green (12m7s, 101 modules).
 
 **Code:** No `.v` changes. Produce `tasks/proof_notes/98/inventory.md`
 (untracked scratch, per convention).
