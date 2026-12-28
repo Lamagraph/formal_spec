@@ -26,7 +26,14 @@ separate design task and is out of scope here.
 
 ## Subtasks
 
-### S1: Shrink `MemoryReaderSig` and `MemoryWriterSig` to pure parts
+### S1: Shrink `MemoryReaderSig` and `MemoryWriterSig` to pure parts [done]
+
+**Result (2026-12-28, `637d9a0`):** both sigs are pure views only.
+`MemoryReaderSig.read` is a `Definition`; `read_correct`/
+`read_mem_stable` proved inside the module type (statements
+byte-identical). One consumer fix in `InfraBridge.v` `prepare_entry`
+(tactic adaptation to the transparent `read`, statement unchanged).
+`dune build` green.
 
 **Code:** `src/Arch/ActivePairsLoader.v` (`MemoryReaderSig`, line 187),
 `src/Arch/ReductionResultProcessor.v` (`MemoryWriterSig`, line 149).
