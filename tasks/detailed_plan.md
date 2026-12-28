@@ -536,6 +536,19 @@ protocol again. User decision: attempt Tier 1 + Tier 2.
   invariant. `rule_id_id` is NOT weakened; the invariant is
   non-load-bearing.
 
+- S6b retry (3b33dcb, BLOCKED again): Tier 1 + Tier 2 definitions,
+  `idx_good'_encode` base case, `idx_good'_net_iso` transfer, and
+  formalized probes land — but `idx_good'_step` is refuted:
+  `probe97_C` (IA/IA active pair, aux ports wired to `ID 6 0 0` and
+  `ID 6 1 0`, no aux–aux link) satisfies `idx_good'`, yet its
+  `rule_ia_ia` wire step materializes a bad active `ID–ID` pair
+  (equal level 6, deltas 0 vs 1). Tier 2 requires an aux–aux link
+  between the far endpoints; the `probe97_C` far endpoints are only
+  exposed by the fired pair. Next candidate: a plain wire-exposure
+  clause constraining wired far endpoints against the fired pair
+  (chain-of-IA issue flagged in analysis). Invariant still
+  non-load-bearing.
+
 ### User guidance (verbatim, 2026-12-28)
 
 - "Use binary tree as in 3."
