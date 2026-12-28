@@ -124,7 +124,7 @@ level/delta meaning, and the binary-arity note; roqcdoc on `rule_id_id`
   (generic per-shape lemmas cover all families); `ID` as `idx_agent`
   pair dispatcher (sextuple dispatcher keeps `destruct` reduction clean).
 
-### S2: Binary-tree binder encoding (`IndexedEncode.v`)
+### S2: Binary-tree binder encoding (`IndexedEncode.v`) [done] (0eef71c)
 
 **Code:** New file `src/LambdaCalculus/IndexedEncode.v` (imports
 `IndexedAgents`, `Huet.Terms`, `INet.Net`, Stdlib): local duplicates
