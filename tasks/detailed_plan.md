@@ -1,7 +1,8 @@
 # Detailed plan — #97: Indexed replicator system (binary-tree binder encoding, Δ-Nets §3)
 
 Scope: new parallel modules in `src/LambdaCalculus/` — `IndexedAgents.v`,
-`IndexedEncode.v`, `IndexedDecode.v`, `IndexedUnreachability.v`. The existing
+`IndexedAgents.v`, `IndexedEncode.v`, `IndexedDecode.v`,
+`IndexedSimRed.v`, `IndexedUnreachability.v`. The existing
 (a,d,e) system (`Agents.v`, `Encode.v`, `Decode.v`) and its S1–S3 proofs are
 left intact; build stays green after every subtask. No `Admitted`/`Admit`/`Abort`.
 
@@ -16,7 +17,7 @@ invariant is non-load-bearing for correctness).
   `idx_arity (ID _ _ _) = 2` (arity preserved). `IA` = fan (Abs/App), `IE` = eraser.
   Level is `Z`, not `nat`: replica level `l_h + d_lo` can be negative for
   arbitrary tags (analysts 2/4, `Compute`-verified); non-negativity is a
-  reachable-net invariant (S2/S5), not a type. Encode produces `Z.of_nat` levels.
+  reachable-net invariant (S6), not a type. Encode produces `Z.of_nat` levels.
 - Levels: outermost term 0; `App` argument level = `App` level + 1, function
   same; `Abs` body same level. Replicator level = abstraction level + 1.
 - `occ_levels t n lvl : list nat` — occurrence levels of de Bruijn index `n`
@@ -38,7 +39,7 @@ invariant is non-load-bearing for correctness).
   - distinct → replicate. Canonical order = lexicographic tag order
     `(l, d1, d2)` (for `l ≠ l'` this is the lower/higher order of the paper;
     for `l = l'` with different deltas the tie-break is arbitrary — that case
-    is proved unreachable, see S5). RHS (lower-first coordinates):
+    is proved unreachable, see S6). RHS (lower-first coordinates):
     ids 0,1 = replicas of higher with levels `l_h + d1_lo`, `l_h + d2_lo`
     (deltas = higher's), ids 2,3 = exact copies of lower; internal links
     `(0,1)-(2,1)`, `(0,2)-(3,1)`, `(1,1)-(2,2)`, `(1,2)-(3,2)`; boundary
@@ -59,7 +60,7 @@ invariant is non-load-bearing for correctness).
   is a 9-case match returning the same rule for both argument orders.
   Distinct case: only `l_lo ≤ l_hi` holds (lexicographic, not strict level
   inequality) — no lemma may assume `l_lo < l_hi`.
-- Export for S4/S5: `idx_rules_id_id_spec` and `rule_id_id_distinct_rhs_agents`.
+- Export for S5/S6: `idx_rules_id_id_spec` and `rule_id_id_distinct_rhs_agents`.
 - No `Z.to_nat` clamping anywhere; replica level is plain `Z.add`.
 
 ## Subtasks
@@ -126,42 +127,126 @@ level/delta meaning, and the binary-arity note; roqcdoc on `rule_id_id`
 ### S2: Binary-tree binder encoding (`IndexedEncode.v`)
 
 **Code:** New file `src/LambdaCalculus/IndexedEncode.v` (imports
-`IndexedAgents`, `Huet.Terms`, `INet.Net`): `occ_levels`, `split_half`,
-`TreeRes` / `build_tree`, `EncResult` (with `enc_ctx`), `encode_aux`,
-`encode`. Delete-nothing: `prepare_Ds_rec` is not reused.
-**Tests:** `Compute` probes: `encode (Abs (App (Ref 0) (Ref 0)))` is a single
-`ID` with correct level/deltas; `encode (Abs (App (App (Ref 0) (Ref 0)) (Ref 0)))`
-is a balanced tree (3 leaves, root splits 1/2 or 2/1 per `length/2`);
-`encode` of a term with a 4-occurrence binder splits 2/2. Proofs:
-`length (occ_levels t n lvl) = use_count t n`; `build_tree` ports count /
-`NoDup` / id-range; `encode_aux` consumption invariant (entry lengths drop
-by exactly the occurrence counts of the encoded subterm; top-level remaining
-context is `nil` for closed well-scoped terms).
+`IndexedAgents`, `Huet.Terms`, `INet.Net`, Stdlib): local duplicates
+`idx_use_count` / `idx_in_range` (do NOT import `Encode.v` — its
+`EncResult`/`encode_aux`/`join`/`add_agent`/`add_link` are
+`lam_agent`-specific), `occ_levels`, `split_half`, `TreeRes` /
+`build_tree_aux` (fuelled) / `build_tree`, `EncResult` (with
+`enc_ctx`), `encode_aux`, `encode`, plus the consumption invariant.
+**Tests:** `Compute` probes: `encode (Abs (App (Ref 0) (Ref 0)))` is a
+single `ID` with correct level/deltas; `encode (Abs (App (App (Ref 0)
+(Ref 0)) (Ref 0)))` is a balanced tree (3 leaves, root splits 1/2 per
+`length/2`); `encode` of a term with a 4-occurrence binder splits 2/2.
+Proofs: `occ_levels_length`; `split_half` properties; `build_tree`
+ports count / `NoDup` / id-range / root; `encode_aux` consumption
+invariant; top-level remaining context `nil` for closed well-scoped
+terms.
 **Docs:** Header: §3 encoding, level/delta definitions, balanced-tree
-convention, remaining-context invariant.
+convention, remaining-context invariant, fuelled-tree note.
 
 **Spec:**
-- `occ_levels` as in Locked design; `split_half l = (first (length l / 2) l,
-  rest)`, both non-empty when `length l ≥ 2`, lengths differ by ≤ 1.
-- `build_tree` as in the plan discussion: `LeafRes` (no agent) vs.
-  `NodeRes net root ports k`; node id allocated first, left child then right;
-  leaf delta = `occurrence_level − (lvl+1)`, internal delta `0`; all nodes
-  level `lvl+1`.
+- `occ_levels t n lvl`: `Ref i` → `[lvl]` iff `i = n`; `Abs body` →
+  `occ_levels body (S n) lvl` (index shifts; level does not);
+  `App f a` → `occ_levels f n lvl ++ occ_levels a n (S lvl)`.
+- `split_half l = (firstn (length l / 2) l, skipn (length l / 2) l)`,
+  both non-empty when `length l ≥ 2`, lengths differ by ≤ 1, both
+  strictly shorter when `length l ≥ 2`.
+- `TreeRes := LeafRes (o : nat) | NodeRes (net : Net idx_agent)
+  (root : port_ref) (ports : list port_ref) (k : nat)`.
+  `build_tree_aux fuel occs start lvl`: `fuel = 0` or `occs = nil` →
+  degenerate (worker freezes a total default, e.g. `LeafRes 0` for
+  `fuel = 0`, `LeafRes 0` / empty handling for `nil` — never called
+  with `length occs ≥ 1` and `fuel ≥ length occs` except via
+  `build_tree`); `length occs = 1` → `LeafRes` of the sole occurrence;
+  else split, allocate node id `start` first, build left from
+  `S start`, right from left's `k`; node level `Z.of_nat (lvl + 1)`;
+  child delta = `Z.of_nat o − Z.of_nat (lvl + 1)` if child is
+  `LeafRes o`, else `0`; node ports = child ports (or
+  `(start,1)`/`(start,2)` for leaf children), in order; root
+  `(start, 0)`.
 - `encode_aux (Abs body)`: `n = length (occ_levels body 0 lvl)`;
-  `n = 0` → `IE` as today; `n = 1` → body with entry `[(k,2)]`;
-  `n ≥ 2` → tree ids `S k .. S k + (n−1) − 1`, body ids from `S k + (n−1)`,
-  entry = tree leaf ports; link `(k,1)` to body output, `(k,2)` to tree root.
-- `encode_aux (App f a)`: function at `lvl`, argument at `S lvl` with
-  remaining context; `IA` agent links `(id,0)`←func out, `(id,2)`←arg out,
-  output `(id,1)`. `encode_aux (Ref n)`: head of entry `n`, consume it.
+  `n = 0` → body with entry `nil :: ctx`, then `IA` at `k` and `IE` at
+  `enc_k rb`, links `(k,1)`←body out, `(k,2)`←`(IE,0)`, out `(k,0)`;
+  `n = 1` → body with entry `[(k,2)] :: ctx`, `IA` at `k`, out
+  `(k,0)`; `n ≥ 2` → tree `build_tree (occ_levels body 0 lvl) (S k)
+  lvl`, body entry = tree leaf ports starting at tree `k`, `IA` at
+  `k`, links `(k,1)`←body out, `(k,2)`←tree root, out `(k,0)`. In all
+  cases `enc_ctx = tl (enc_ctx rb)`.
+- `encode_aux (App f a)`: function at `lvl` with `ctx`, argument at
+  `S lvl` with the function's remaining context; `IA` links
+  `(id,0)`←func out, `(id,2)`←arg out, output `(id,1)`.
+  `encode_aux (Ref n)`: head of entry `n`, consume it.
 - `encode t := enc_net (encode_aux t nil 0 0)`.
+- Consumption: with `nth_entry ctx i := nth i ctx nil`,
+  `nth_entry (enc_ctx (encode_aux t ctx k lvl)) i =
+  skipn (idx_use_count t i) (nth_entry ctx i)` for all `i` (unconditional;
+  `skipn` is total), and `length (enc_ctx …) = length ctx`.
 
-### S3: Indexed decode and round-trip (`IndexedDecode.v`)
+#### Proof Plan (synthesized from analysis-1..4)
+
+- Final statements: `occ_levels_length`, `split_half_lengths`,
+  `split_half_nonempty`, `split_half_lt`, `build_tree_ports_length`,
+  `build_tree_nodup_ports`, `build_tree_id_range`,
+  `idx_encode_aux_consume`, `idx_encode_aux_ctx_length`,
+  `idx_encode_ctx_nil` (closed-term corollary).
+- Lemma decomposition (ordered): (1) `idx_use_count`/`idx_in_range`
+  duplicates + `occ_levels`/`occ_levels_length`/`occ_levels_levels_ge`;
+  (2) `split_half` lemmas via `Nat.div_mod_eq` + `Nat.mod_upper_bound`
+  + `length_firstn`/`length_skipn` (never `lia` on bare `/`);
+  (3) `build_tree_aux` spec by induction on `fuel` (not on the list:
+  halves are `firstn`/`skipn` results, not structural subterms),
+  statement quantified over `occs`, `start`, `lvl` with
+  `1 ≤ length occs ≤ fuel`;
+  (4) context helpers (`drop_head_at`, `nth_entry`/`skipn` facts);
+  (5) `idx_encode_aux_consume` by induction on `t`, generalizing
+  `ctx`/`k`/`lvl`, no hypotheses; `App` via `skipn_skipn` +
+  `use_count` additivity; `Abs` via `tl` shift + `S i` index;
+  (6) `ctx_adequate` (`≥` form: `use_count t i ≤ length (nth_entry
+  ctx i)`) and the argument-adequacy derivation for `App`.
+- Dependency graph: (1) → (2) → (3); (1) → (4) → (5) → (6); (3) → (5)
+  only through the `n ≥ 2` Abs case's `enc_ctx = tl …` shape.
+- Independent groups: (1), (2), (4) are mutually independent — but all
+  live in one file, so S2 is proved by a single worktree worker.
+- Rejected alternatives: importing `Encode.v` for `use_count` (lam_agent
+  coupling, name collisions); structural recursion on the list for
+  `build_tree` (guard checker rejects `firstn`/`skipn` halves — fuel
+  required); `=` adequacy (breaks on the `n = 0` dummy entry and on
+  `App` composition); `LeafRes` unit (parent cannot recover the leaf
+  delta occurrence).
+
+### S3: Well-formedness bundle (`IndexedEncode.v` continued)
+
+**Code:** Continue `src/LambdaCalculus/IndexedEncode.v` (same file, so
+no new module): generic `idx_rel_wf` (parameterised by agent type and
+arity — `Encode.v`'s `rel_wf` is `lam_agent`-specific and must not be
+imported), `idx_net_ok` record, `idx_encode_ok` record,
+`idx_encode_aux_ok` theorem, `idx_encode_wf_closed` corollary.
+**Tests:** `idx_encode_wf_closed` for closed well-scoped terms;
+`Print Assumptions` stdlib-only; no `Admitted`.
+**Docs:** Header section explaining the bundle (input `ctx` dangling
+ends vs. remaining `rem` free ports), why generic, and what S4/S5
+consume.
+
+**Spec:**
+- `idx_rel_wf (N : Net A) (Ar : A -> nat) (ctx rem : list (list port_ref))`:
+  relative well-formedness tolerating dangling ends in `ctx` and free
+  ports in `rem` (NoDup ids, link arity bounds, port injectivity,
+  canonical link order).
+- `idx_encode_aux_ok`: for `in_range t (length ctx)`, adequate `ctx`,
+  fresh ids (`k` above all ids in `ctx` ports) and distinct `ctx`
+  ports, `encode_aux t ctx k lvl` yields an `idx_net_ok` net with
+  output free, remaining context as per S2 consumption, and next
+  counter above all allocated ids. `idx_encode_wf_closed`: closed
+  well-scoped `t` → `well_formed idx_agent idx_arity (encode t)`.
+- Build-tree nets satisfy `idx_rel_wf` relative to their leaf ports.
+
+### S4: Indexed decode and round-trip (`IndexedDecode.v`)
 
 **Code:** New file `src/LambdaCalculus/IndexedDecode.v`: `classify` /
-`decode_port_fuel` / `decode_port` / `decode` for `idx_agent` (same shapes
-as `Decode.v`, `ID _ _ _` transparent via `(d,0)`), and the round-trip theorem
-`decode (encode t) = t` for closed well-scoped `t` (`in_range t 0`).
+`decode_port_fuel` / `decode_port` / `decode` for `idx_agent` (same
+shapes as `Decode.v`, `ID _ _ _` transparent via `(d,0)`), and the
+round-trip theorem `decode (encode t) = t` for closed well-scoped `t`
+(`idx_in_range t 0`).
 **Tests:** The round-trip theorem; `Compute` probes `decode (encode M) = M`
 for `M` with 0/1/2/4-occurrence binders and nested binders.
 **Docs:** Header: decode is recursive descent over canonical (encoded) nets
@@ -170,12 +255,12 @@ only; no claim for arbitrary reachable nets (canonicalisation is out of scope).
 **Spec:**
 - Fuel = `length (nt_links N)` as in `Decode.v`; `Ref 0` fallback on
   `None` / non-singleton interface (unreachable on encoded nets).
-- Prove the round-trip by induction on the encoding invariant from S2
+- Prove the round-trip by induction on the encoding invariant from S2/S3
   (consumption + tree transparency: decoding through an `ID` follows `(d,0)`
   to the sub-tree/binder, leaf ports read as `Ref` with the correct de
   Bruijn index after the remaining-context consumption lemmas).
 
-### S4: Step simulation for the indexed system (single `rule_ia_ia`)
+### S5: Step simulation for the indexed system (single `rule_ia_ia`)
 
 **Code:** New file `src/LambdaCalculus/IndexedSimRed.v`: the one-step
 decode simulation for a β-redex — `encode (App (Abs M) N)` steps by the
@@ -193,11 +278,14 @@ rules fired) and why (mirrors #67 S3).
   agent type only through `Agents.v` definitions; if adaptation is not
   mechanical, prove the single-splice lemma directly in the new file).
 
-### S5: Unreachability invariant (`IndexedUnreachability.v`)
+### S6: Unreachability invariant (`IndexedUnreachability.v`)
 
 **Code:** New file `src/LambdaCalculus/IndexedUnreachability.v`: the
-no-bad-`D–D`-active-pair invariant (see Locked design) for nets reachable
-from `encode M`, via a strengthened port-level invariant if needed.
+no-bad-`ID–ID`-active-pair invariant (equal-level active `ID–ID` pairs
+have equal full tags; reachable `ID` levels are non-negative) for nets
+reachable from `encode M`, via a strengthened port-level invariant if
+needed, consuming S1's `idx_rules_id_id_spec` /
+`rule_id_id_distinct_rhs_agents`.
 **Tests:** The invariant theorem by induction on `step_star`; `Compute`
 counterexample hunt first (statement audit): search small reachable nets
 for a same-level, different-delta active `ID–ID` pair.
@@ -206,7 +294,7 @@ in practice and why `rule_id_id` nevertheless checks full tags.
 
 **Spec:**
 - If the port-level strengthening is intractable, follow the Blocked
-  protocol (Design Notes + report); S1–S4 stand regardless. Do not weaken
+  protocol (Design Notes + report); S1–S5 stand regardless. Do not weaken
   `rule_id_id`.
 
 ## Design Notes (discovered during implementation)
