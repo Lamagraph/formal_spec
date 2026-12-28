@@ -255,101 +255,63 @@ Open Scope bool_scope.
      (forall j, j <= k -> Ctrl.cu_ctl (iter step j s) = CtlGet).
    Proof.
      intros Hctl Hproto Haux.
-     induction k as [| k' IH].
-     - (* k = 0: the controller is in CtlGet at step 0. *)
-       intros j Hj.
-       assert (Hj0 : j = 0). { lia. }
-       subst j.
-       assumption.
-     - (* k = S k'. The IH (generalized over the [k]-dependent [Haux]):
-            [Hauxk -> forall j, j <= k' -> cu_ctl (iter step j s) = CtlGet],
-            where [Hauxk] is the aux-NotLoaded premise bounded by [k']. *)
-       (* Narrow [Haux] (bounded by [S k']) to [k']. *)
-       assert (Hauxk : forall j, j <= k' ->
-                       pg_is_loaded (fst (get_traj gst (Ctrl.cu_stor s) j)) = false).
-       { intros jj Hjj. apply Haux. lia. }
-       intros j Hj.
-       assert (Hj' : j <= k' \/ j = S k'). { lia. }
-       destruct Hj' as [Hjle | HjS].
-       + (* j <= k': use the IH. *)
-         exact (IH Hauxk j Hjle).
-       + (* j = S k': the controller is in CtlGet at step k' and does not
-            advance (the aux is NotLoaded at step S k'). *)
-         subst j.
-         assert (Hstayk : Ctrl.cu_ctl (iter step k' s) = CtlGet).
-         { exact (IH Hauxk k' (le_n k')). }
-         (* Core.joint_wiring_get: the composite joint state at step k' is J_{k'}. The
-            [k <= n] premise is the IH (the controller stays in [CtlGet] for
-            all k <= k'). *)
-         pose proof (Core.joint_wiring_get s gst k' Hctl Hproto (fun kk Hkk => IH Hauxk kk Hkk))
-           as Hbridge.
-         repeat (rewrite let_pair_eq in Hbridge).
-         cbn in Hbridge.
-         destruct Hbridge as [Hproto' Hstor'].
-         change (Core.cu_sig s k') with (iter step k' s) in Hproto'.
-         change (Core.cu_sig s k') with (iter step k' s) in Hstor'.
-         (* cu_proto (cu_drive (iter step k' s)) = PLGet (J_{S k'}): the
-            [CtlGet] branch of [cu_drive] applies one [PG.pstep] to the joint
-            state at step k' (= J_{k'}) with the live storage at step k'
-            (= S_{k'}), which is exactly the [get_traj] recurrence one level
-            up (= J_{S k'}). Closed by [reflexivity] (the kernel's conversion
-            iota-reduces [get_traj ... (S k')] and zeta-reduces the let-pair). *)
-         assert (Hpr : Ctrl.cu_proto (Ctrl.cu_drive (iter step k' s))
-                    = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) (S k')))).
-         { unfold Ctrl.cu_drive.
-           cbn.
-           rewrite Hstayk.
-           rewrite Hproto'.
-           cbn.
-           rewrite Hstor'.
-           cbn.
-           repeat (rewrite let_pair_eq).
-           cbn.
-           reflexivity. }
-         (* ctl_get_done (cu_drive (iter step k' s)) = false: the aux of the
-            driven joint state (J_{S k'}) is NotLoaded (Haux at S k'), so its
-            [progress] is 0 and [1 <=? 0 = false]. *)
-         assert (Hnotdone : Ctrl.ctl_get_done (Ctrl.cu_drive (iter step k' s)) = false).
-         { unfold Ctrl.ctl_get_done.
-           unfold Ctrl.get_aux.
-           rewrite Hpr.
-           cbn.
-           change ((1 <=? Ctrl.PG.Rq.progress
-                      (pg_aux (fst (get_traj gst (Ctrl.cu_stor s) (S k'))))) = false).
-           (* The aux of J_{S k'} is NotLoaded (Haux at S k'). *)
-           assert (HauxS : pg_is_loaded (fst (get_traj gst (Ctrl.cu_stor s) (S k'))) = false).
-           { apply Haux. lia. }
-           (* Unfold [pg_is_loaded] so the match is on [pg_aux ...] (the same
-              term we destruct); do NOT [cbn] (it would delta-reduce [pg_aux]
-              and break the syntactic match). *)
-           unfold pg_is_loaded in HauxS.
-           destruct (pg_aux (fst (get_traj gst (Ctrl.cu_stor s) (S k')))) as [ | lp].
-           + (* NotLoaded: progress = 0, so 1 <=? 0 = false. *)
-             cbn.
-             change ((1 <=? 0) = false).
-             reflexivity.
-           + (* Loaded lp: HauxS is true = false (discriminated). *)
-             discriminate HauxS. }
-         (* cu_drive keeps the phase CtlGet (same unfold pattern as [Hpr]). *)
-         assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k' s)) = CtlGet).
-         { unfold Ctrl.cu_drive.
-           cbn.
-           rewrite Hstayk.
-           rewrite Hproto'.
-           cbn.
-           repeat (rewrite let_pair_eq).
-           cbn.
-           reflexivity. }
-         (* Normalize [iter step (S k') s] to [step (iter step k' s)] (the
-            [iter] recursion laws; plain [cbn] does not iota-reduce this
-            nested-recursive [iter] in Rocq 9.3). *)
-         rewrite (iter_step _ step k' s).
-         (* step (iter step k' s) = cu_drive (iter step k' s) (stays in CtlGet):
-            [step_get_eval] + [Hnotdone] give [step _ = cu_drive _]. *)
-         rewrite (step_get_eval (iter step k' s) Hph).
-         rewrite Hnotdone.
-         cbn.
-         exact Hph.
+     (* Instance of [Util.stay_scheme] ([PLGet] / [get_traj]). *)
+     assert (Hdrive_ctl : forall st q', Ctrl.cu_ctl st = CtlGet ->
+       Ctrl.cu_proto st = Ctrl.PLGet q' ->
+       Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlGet).
+     { intros st q' Hc Hp. unfold Ctrl.cu_drive. rewrite Hc, Hp. cbn.
+       repeat (rewrite let_pair_eq). cbn. reflexivity. }
+     assert (Hdrive_proto : forall st n, Ctrl.cu_ctl st = CtlGet ->
+       Ctrl.cu_proto st = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) n)) ->
+       Ctrl.cu_stor st = snd (get_traj gst (Ctrl.cu_stor s) n) ->
+       Ctrl.cu_proto (Ctrl.cu_drive st) =
+         Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) (S n)))).
+     { intros st n Hc Hp Hl.
+       destruct (get_traj gst (Ctrl.cu_stor s) n) as [gst_n stor_n] eqn:E.
+       cbn in Hp, Hl.
+       rewrite (get_traj_S gst (Ctrl.cu_stor s) n). rewrite E.
+       repeat (rewrite let_pair_eq).
+       unfold Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
+       repeat (rewrite let_pair_eq). reflexivity. }
+     assert (Hdone_false : forall st n, Ctrl.cu_ctl st = CtlGet ->
+       Ctrl.cu_proto st = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) n)) ->
+       Ctrl.cu_stor st = snd (get_traj gst (Ctrl.cu_stor s) n) ->
+       pg_is_loaded (fst (get_traj gst (Ctrl.cu_stor s) (S n))) = false ->
+       Ctrl.ctl_get_done (Ctrl.cu_drive st) = false).
+     { intros st n Hc Hp Hl HwinS.
+       assert (Hpr := Hdrive_proto st n Hc Hp Hl).
+       unfold Ctrl.ctl_get_done, Ctrl.get_aux. rewrite Hpr. cbn.
+       change ((1 <=? Ctrl.PG.Rq.progress
+         (pg_aux (fst (get_traj gst (Ctrl.cu_stor s) (S n))))) = false).
+       unfold pg_is_loaded in HwinS.
+       destruct (pg_aux (fst (get_traj gst (Ctrl.cu_stor s) (S n)))) as [| lp] eqn:Eaux.
+       - cbn. reflexivity.
+       - discriminate HwinS. }
+     assert (Hstep_false : forall st, Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlGet ->
+       Ctrl.ctl_get_done (Ctrl.cu_drive st) = false ->
+       step st = Ctrl.cu_drive st).
+     { intros st Hph Hd. rewrite (step_get_eval st Hph). rewrite Hd.
+       cbn. reflexivity. }
+     assert (Hwire : forall n, (forall j, j <= n ->
+         Ctrl.cu_ctl (iter step j s) = CtlGet /\
+         Ctrl.cu_proto (iter step j s) =
+           Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) j))) ->
+       Ctrl.cu_stor (iter step n s) = snd (get_traj gst (Ctrl.cu_stor s) n) /\
+       Ctrl.cu_proto (iter step n s) =
+         Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) n))).
+     { intros n Hstay.
+       pose proof (Core.joint_wiring_get s gst n Hctl Hproto
+         (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
+       repeat (rewrite let_pair_eq in Hbridge). cbn in Hbridge.
+       destruct Hbridge as [Hproto' Hstor'].
+       change (Core.cu_sig s n) with (iter step n s) in Hproto', Hstor'.
+       split; [exact Hstor' | exact Hproto']. }
+     pose proof (stay_scheme step Ctrl.cu_drive Ctrl.cu_ctl Ctrl.cu_proto
+       Ctrl.PLGet get_traj Ctrl.cu_stor Ctrl.ctl_get_done
+       (fun p => pg_is_loaded (fst p))
+       s CtlGet gst k Hctl Hproto ltac:(reflexivity) Haux
+       Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
+     intros j Hj. exact (proj1 (Hstay j Hj)).
    Qed.
 (** [pg_notloaded_req]: if the aux state is **not** [Loaded]
         ([pg_is_loaded gst = false]), then the request it carries is the unit

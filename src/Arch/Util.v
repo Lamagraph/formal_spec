@@ -533,6 +533,97 @@ Proof.
   reflexivity.
 Qed.
 
+(**
+  [stay_scheme]: the ONE phase-parameterized stay lemma for the
+  controller phases (issue #98 S3). While a phase's window predicate
+  [win] stays [false] along the phase trajectory [traj] (from the
+  entry protocol state [q0] and entry live part [live s]), the
+  controller stays in phase [ph] and the protocol-local state stays
+  [mkproto (fst (traj q0 (live s) j))] at every [iter step j s],
+  [j <= k].
+
+  The phase predicate is [ctl st = ph] (with protocol [proto st]);
+  the per-phase window condition is [win (traj q0 (live s) j) = false].
+  Everything phase-specific is a hypothesis, proved once per
+  instance:
+
+  - [Hdrive_ctl]: driving a state in [ph] keeps the phase;
+  - [Hdrive_proto]: driving a state whose protocol/live parts match
+    trajectory index [n] moves the protocol to index [S n];
+  - [Hdone_false]: the phase completion predicate [done] is [false]
+    on the driven state when the window is [false] at index [S n]
+    (this is where the phase's wiring law / done unfolding lives);
+  - [Hstep_false]: [step] on a non-completing driven state is the
+    driven state itself (the [step_*_eval] law with [done = false]);
+  - [Hwire]: while the stay conclusion holds up to [n], the live
+    part and protocol of [iter step n s] match trajectory index [n]
+    (the [joint_wiring_*] law for protocol phases, the
+    [wiring_*] + [wiring_all_true_*] laws for [PLNone] phases).
+
+  Instances: [get_stay_when_notloaded] ([PLGet] / [get_traj]),
+  [prepare_stay_when_notdone] / [reduce_stay_when_notdone] /
+  [apply_stay_when_notdone] ([PLNone] phases, trajectory
+  [(tt, iter <part>.step j (part s))]), [alloc*_stay_when_waiting*]
+  ([PLAlloc] / [alloc_traj]), and [free*_stay_when_pending]
+  ([PLFree] / [free_traj]). Each instance keeps its original
+  statement verbatim and discharges the five hypotheses above.
+*)
+Lemma stay_scheme {T Phase Proto Q L : Type}
+  (step drive : T -> T) (ctl : T -> Phase) (proto : T -> Proto)
+  (mkproto : Q -> Proto) (traj : Q -> L -> nat -> Q * L) (live : T -> L)
+  (done : T -> bool) (win : Q * L -> bool)
+  (s : T) (ph : Phase) (q0 : Q) (k : nat) :
+  ctl s = ph ->
+  proto s = mkproto q0 ->
+  traj q0 (live s) 0 = (q0, live s) ->
+  (forall j, j <= k -> win (traj q0 (live s) j) = false) ->
+  (forall st q', ctl st = ph -> proto st = mkproto q' -> ctl (drive st) = ph) ->
+  (forall st n, ctl st = ph ->
+     proto st = mkproto (fst (traj q0 (live s) n)) ->
+     live st = snd (traj q0 (live s) n) ->
+     proto (drive st) = mkproto (fst (traj q0 (live s) (S n)))) ->
+  (forall st n, ctl st = ph ->
+     proto st = mkproto (fst (traj q0 (live s) n)) ->
+     live st = snd (traj q0 (live s) n) ->
+     win (traj q0 (live s) (S n)) = false ->
+     done (drive st) = false) ->
+  (forall st, ctl (drive st) = ph -> done (drive st) = false -> step st = drive st) ->
+  (forall n, (forall j, j <= n ->
+        ctl (iter step j s) = ph /\
+        proto (iter step j s) = mkproto (fst (traj q0 (live s) j))) ->
+        live (iter step n s) = snd (traj q0 (live s) n) /\
+        proto (iter step n s) = mkproto (fst (traj q0 (live s) n))) ->
+  forall j, j <= k ->
+    ctl (iter step j s) = ph /\
+    proto (iter step j s) = mkproto (fst (traj q0 (live s) j)).
+Proof.
+  intros Hctl0 Hproto0 Htraj0 Hwin Hdrive_ctl Hdrive_proto Hdone_false
+         Hstep_false Hwire.
+  induction k as [| k IH]; intros j Hj.
+  - assert (Hj0 : j = 0) by lia. subst j. cbn [iter].
+    split; [exact Hctl0|].
+    rewrite Htraj0. cbn [fst]. exact Hproto0.
+  - assert (Hwin_k : forall j, j <= k -> win (traj q0 (live s) j) = false)
+      by (intros j0 Hj0; apply Hwin; lia).
+    assert (Hj' : j <= k \/ j = S k) by lia.
+    destruct Hj' as [Hj' | Hj'].
+    + exact (IH Hwin_k j Hj').
+    + subst j.
+      destruct (IH Hwin_k k (le_n k)) as [Hctl_k Hproto_k].
+      destruct (Hwire k (fun j0 Hj0 => IH Hwin_k j0 Hj0)) as [Hlive_k _].
+      assert (Hdrive_ctl_k : ctl (drive (iter step k s)) = ph)
+        by (apply (Hdrive_ctl _ _ Hctl_k Hproto_k)).
+      assert (Hdone_k : done (drive (iter step k s)) = false)
+        by (apply (Hdone_false _ k Hctl_k Hproto_k Hlive_k);
+            apply Hwin; lia).
+      assert (Hstep_eq : step (iter step k s) = drive (iter step k s))
+        by (apply (Hstep_false _ Hdrive_ctl_k Hdone_k)).
+      rewrite (iter_step T step k s).
+      rewrite Hstep_eq.
+      split; [exact Hdrive_ctl_k|].
+      apply (Hdrive_proto _ k Hctl_k Hproto_k Hlive_k).
+Qed.
+
 (* [list_elemb P l] is the boolean "some element of [l] satisfies [P]". The
    elements are (start_word, k, arity) triples — the elements of [in_alloc]. *)
 Fixpoint list_elemb (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) : bool :=
