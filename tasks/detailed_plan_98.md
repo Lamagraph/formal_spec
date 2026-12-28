@@ -157,7 +157,20 @@ pinned diff clean.
 - Do not weaken any phase bound; the global bound decomposition must
   still sum to `global_cycle_bound`.
 
-### S5: Bridge-lemma scheme (#88)
+### S5: Bridge-lemma scheme (#88) [done]
+
+**Result (2026-12-28, `0d5a286`, Closes #88):** `JointTraj` module type +
+`JointTrajBridge` functor in `ChannelSig.v`; the five joint-state vs `PQ`
+trajectory bridges (get/alloc/free) are instances via `GetJoint`/
+`AllocJoint`/`FreeJoint` bundles. Net +199 lines (scheme + bundles cost
+more than the deleted inductions). `dune build` + `rocqchk` green;
+pinned diff clean.
+
+**Process note:** the Alloc/Free instance proofs were initially iterated
+with `dune build <file>.vo` (a deviation from the rocq-mcp-only rule);
+they were re-derived interactively via `rocq_start`/`rocq_check`
+(`proof_finished: true`) before acceptance. Future subtask prompts must
+name `dune build <file>.vo` iteration as a hard violation.
 
 **Code:** `src/Arch/InfraBridge.v` (primary), `src/Arch/Infra.v`.
 **Tests:** All bridge consumers still compile; `dune build` green.
