@@ -90,9 +90,7 @@ Module MakeReduce
       unfold P.
       assert (Hiter : Reducer.done (iter Reducer.step (S k) (Inf.Ctrl.cu_red s))
                    = Reducer.done (Reducer.step (iter Reducer.step k (Inf.Ctrl.cu_red s)))).
-      { rewrite (iter_S _ Reducer.step k (Inf.Ctrl.cu_red s)).
-        rewrite (iter_comm _ Reducer.step k (Inf.Ctrl.cu_red s)).
-        reflexivity. }
+      { rewrite (iter_step _ Reducer.step k (Inf.Ctrl.cu_red s)). reflexivity. }
       rewrite Hiter.
       exact Hst. }
     pose proof (Inf.first_true P n0 Hmono H0 Hpn0) as Hfirst.
@@ -167,8 +165,7 @@ Module MakeReduce
         (* Normalize iter step m s to step (iter step (m-1) s) (m = S (m-1)). *)
         assert (HmS2 : m = S (m - 1)). { lia. }
         rewrite HmS2 at 1.
-        rewrite (iter_S _ Inf.step (m - 1) s).
-        rewrite (iter_comm _ Inf.step (m - 1) s).
+        rewrite (iter_step _ Inf.step (m - 1) s).
         rewrite (Inf.step_ctl (iter Inf.step (m - 1) s)).
         unfold Inf.Ctrl.ctl_next_phase.
         rewrite Hdrive.
@@ -200,9 +197,7 @@ Module MakeReduce
          The exit step seeds cu_proc, so no cu_proc conjunct is claimed. *)
       (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       rewrite Hiter_S. rewrite Halloc_one. exact Halloc'.
   Qed.
 
@@ -222,9 +217,7 @@ Module MakeReduce
     - (* n = S n'. *)
       (* iter step (S n') s = step (iter step n' s). *)
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       rewrite Hiter_S.
       rewrite Hiter_S in Hctln.
       (* Goal: Ctrl.cu_proto (step (iter step n' s)) = Ctrl.PLNone. *)
@@ -270,9 +263,7 @@ Module MakeReduce
     destruct n as [| n'].
     - cbn in Hctln. rewrite Hctl in Hctln. discriminate Hctln.
     - assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       rewrite Hiter_S in Hctln.
       assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlReduce).
       { apply Hstay. lia. }
@@ -483,14 +474,11 @@ Module MakeReduce
       { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
         { lia. }
         rewrite Hadd.
-        rewrite (iter_S _ Inf.step (n1 + n2 + n3 + n4) s).
-        rewrite (iter_comm _ Inf.step (n1 + n2 + n3 + n4) s).
+        rewrite (iter_step _ Inf.step (n1 + n2 + n3 + n4) s).
         reflexivity. }
       assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
       {
-        rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
-        rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
-        rewrite (iter_add _ Inf.step n1 n2 s).
+        rewrite (iter_add3 _ Inf.step n1 n2 n3 n4 s).
         change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
         change (iter Inf.step n4 s3) with s4.
         reflexivity. }
@@ -745,14 +733,11 @@ Module MakeReduce
       { assert (Hadd : n1 + n2 + n3 + n4 + 1 = S (n1 + n2 + n3 + n4)).
         { lia. }
         rewrite Hadd.
-        rewrite (iter_S _ Inf.step (n1 + n2 + n3 + n4) s).
-        rewrite (iter_comm _ Inf.step (n1 + n2 + n3 + n4) s).
+        rewrite (iter_step _ Inf.step (n1 + n2 + n3 + n4) s).
         reflexivity. }
       assert (Hiter2 : iter Inf.step (n1 + n2 + n3 + n4) s = s4).
       {
-        rewrite (iter_add _ Inf.step (n1 + n2 + n3) n4 s).
-        rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
-        rewrite (iter_add _ Inf.step n1 n2 s).
+        rewrite (iter_add3 _ Inf.step n1 n2 n3 n4 s).
         change (iter Inf.step n4 (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s)))) with (iter Inf.step n4 s3).
         change (iter Inf.step n4 s3) with s4.
         reflexivity. }

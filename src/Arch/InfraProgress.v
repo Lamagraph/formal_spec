@@ -544,8 +544,7 @@ Module MakeInfraProgress
             rewrite Hlive_prev0.
             assert (Hiter_c : iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) c live0
                             = ISP.IB.IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0) (Some a)).
-            { rewrite Hc1m at 1. rewrite iter_S.
-              exact (iter_comm Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
+            { rewrite Hc1m at 1. exact (iter_step Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
             rewrite <- Hiter_c.
             pose proof (Alloc.stable_alloc live0 (Some a) None (c - 1) c ltac:(lia)) as Hstable.
             unfold ISP.IB.IA.Ctrl.PA.Rp.out in Ho.
@@ -570,8 +569,7 @@ Module MakeInfraProgress
             rewrite Hlive_prev0.
             assert (Hiter_c : iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) c live0
                             = ISP.IB.IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0) (Some a)).
-            { rewrite Hc1m at 1. rewrite iter_S.
-              exact (iter_comm Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
+            { rewrite Hc1m at 1. exact (iter_step Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
             rewrite <- Hiter_c.
             pose proof (Alloc.stable_alloc live0 (Some a) None (c - 1) c ltac:(lia)) as Hstable.
             unfold ISP.IB.IA.Ctrl.PA.Rp.out in Ho.
@@ -793,8 +791,7 @@ Module MakeInfraProgress
             rewrite Hlive_prev0.
             assert (Hiter_c : iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) c live0
                             = ISP.IB.IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0) (Some a)).
-            { rewrite Hc1m at 1. rewrite iter_S.
-              exact (iter_comm Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
+            { rewrite Hc1m at 1. exact (iter_step Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
             rewrite <- Hiter_c.
             pose proof (Alloc.stable_alloc live0 (Some a) None (c - 1) c ltac:(lia)) as Hstable.
             unfold ISP.IB.IA.Ctrl.PA.Rp.out in Ho.
@@ -819,8 +816,7 @@ Module MakeInfraProgress
             rewrite Hlive_prev0.
             assert (Hiter_c : iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) c live0
                             = ISP.IB.IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0) (Some a)).
-            { rewrite Hc1m at 1. rewrite iter_S.
-              exact (iter_comm Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
+            { rewrite Hc1m at 1. exact (iter_step Alloc.t (fun s' : Alloc.t => ISP.IB.IA.Ctrl.PA.Rp.step s' (Some a)) (c - 1) live0). }
             rewrite <- Hiter_c.
             pose proof (Alloc.stable_alloc live0 (Some a) None (c - 1) c ltac:(lia)) as Hstable.
             unfold ISP.IB.IA.Ctrl.PA.Rp.out in Ho.
@@ -1059,8 +1055,7 @@ Module MakeInfraProgress
            repeat (rewrite let_pair_eq).
            cbn.
            reflexivity. }
-         rewrite (iter_S _ IB.IF.step k' s).
-         rewrite (iter_comm _ IB.IF.step k' s).
+         rewrite (iter_step _ IB.IF.step k' s).
          rewrite (IB.step_free1_eval (iter IB.IF.step k' s) Hph).
          rewrite Hnotdone.
          cbn.
@@ -1134,8 +1129,7 @@ Module MakeInfraProgress
            repeat (rewrite let_pair_eq).
            cbn.
            reflexivity. }
-         rewrite (iter_S _ IB.IF.step k' s).
-         rewrite (iter_comm _ IB.IF.step k' s).
+         rewrite (iter_step _ IB.IF.step k' s).
          rewrite (IB.step_free2_eval (iter IB.IF.step k' s) Hph).
          rewrite Hnotdone.
          cbn.
@@ -1324,8 +1318,7 @@ Module MakeInfraProgress
            assert (HliveS : IB.IF.Ctrl.PF.Rp.step live_prev (Some (IB.IF.Ctrl.free_target s)) = iter f (S c') live0).
            { change (IB.IF.Ctrl.PF.Rp.step live_prev (Some (IB.IF.Ctrl.free_target s))) with (f live_prev).
              rewrite Hlive.
-             rewrite (iter_S _ f c' live0).
-             rewrite (iter_comm _ f c' live0).
+             rewrite (iter_step _ f c' live0).
              reflexivity. }
            rewrite HliveS.
            rewrite Hout_c.
@@ -1586,8 +1579,7 @@ Module MakeInfraProgress
            assert (HliveS : IB.IF.Ctrl.PF.Rp.step live_prev (Some (IB.IF.Ctrl.free_target s)) = iter f (S c') live0).
            { change (IB.IF.Ctrl.PF.Rp.step live_prev (Some (IB.IF.Ctrl.free_target s))) with (f live_prev).
              rewrite Hlive.
-             rewrite (iter_S _ f c' live0).
-             rewrite (iter_comm _ f c' live0).
+             rewrite (iter_step _ f c' live0).
              reflexivity. }
            rewrite HliveS.
            rewrite Hout_c.
@@ -1960,8 +1952,7 @@ Module MakeInfraProgress
            assert (HliveS : IB.IF.Ctrl.PF.Rp.step live_prev (Some (t)) = iter f (S c') live0).
            { change (IB.IF.Ctrl.PF.Rp.step live_prev (Some (t))) with (f live_prev).
              rewrite Hlive.
-             rewrite (iter_S _ f c' live0).
-             rewrite (iter_comm _ f c' live0).
+             rewrite (iter_step _ f c' live0).
              reflexivity. }
            rewrite HliveS.
            rewrite Hout_c.
@@ -2130,8 +2121,7 @@ Module MakeInfraProgress
            assert (HliveS : IB.IF.Ctrl.PF.Rp.step live_prev (Some (t)) = iter f (S c') live0).
            { change (IB.IF.Ctrl.PF.Rp.step live_prev (Some (t))) with (f live_prev).
              rewrite Hlive.
-             rewrite (iter_S _ f c' live0).
-             rewrite (iter_comm _ f c' live0).
+             rewrite (iter_step _ f c' live0).
              reflexivity. }
            rewrite HliveS.
            rewrite Hout_c.

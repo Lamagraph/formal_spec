@@ -1462,8 +1462,7 @@ End CoreSig.
       { apply IH. intros j Hj. apply Hpf. lia. }
       rewrite Rtl.reg_en_spec.
       rewrite <- Hk.
-      rewrite (Util.iter_S _ step k s).
-      rewrite (Util.iter_comm _ step k s).
+      rewrite (iter_step _ step k s).
       rewrite (Hpf k (Nat.lt_succ_diag_r k)).
       exact (Hrel k).
   Qed.
@@ -1750,8 +1749,7 @@ End CoreSig.
           the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
           [cbn] does not syntactically iota-reduce this nested-recursive
           [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-       rewrite (iter_S _ step n' s).
-       rewrite (iter_comm _ step n' s).
+       rewrite (iter_step _ step n' s).
        (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
           let-pairs (only singleton lets) — [let_pair_eq] does. *)
        repeat (rewrite let_pair_eq).
@@ -1768,8 +1766,7 @@ End CoreSig.
          (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
             n' s)] (the same state, via the [iter] recursion laws) so it
             matches [Hprep]. *)
-         rewrite (iter_S _ step n' s) in HstayS.
-         rewrite (iter_comm _ step n' s) in HstayS.
+         rewrite (iter_step _ step n' s) in HstayS.
          (* [step_get_eval] + [Hdone = true]: [step (iter step n' s)] is the
             [CtlPrepare] state, so its controller phase is [CtlPrepare]. *)
          assert (Hprep : Ctrl.cu_ctl (step (iter step n' s)) = CtlPrepare).
@@ -1852,8 +1849,7 @@ End CoreSig.
          the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
          [cbn] does not syntactically iota-reduce this nested-recursive
          [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-      rewrite (iter_S _ step n' s).
-      rewrite (iter_comm _ step n' s).
+      rewrite (iter_step _ step n' s).
       (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
          let-pairs (only singleton lets) — [let_pair_eq] does. *)
       repeat (rewrite let_pair_eq).
@@ -1871,8 +1867,7 @@ End CoreSig.
         (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
            n' s)] (the same state, via the [iter] recursion laws) so it
            matches [Hnext]. *)
-        rewrite (iter_S _ step n' s) in HstayS.
-        rewrite (iter_comm _ step n' s) in HstayS.
+        rewrite (iter_step _ step n' s) in HstayS.
         (* [step_alloc_eval] + [Hdone = true]: [step (iter step n' s)] is
            the [CtlReduce] state, so its controller phase is [CtlReduce]. *)
         assert (Hnext : Ctrl.cu_ctl (step (iter step n' s)) = CtlReduce).
@@ -1955,8 +1950,7 @@ End CoreSig.
          the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
          [cbn] does not syntactically iota-reduce this nested-recursive
          [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-      rewrite (iter_S _ step n' s).
-      rewrite (iter_comm _ step n' s).
+      rewrite (iter_step _ step n' s).
       (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
          let-pairs (only singleton lets) — [let_pair_eq] does. *)
       repeat (rewrite let_pair_eq).
@@ -1974,8 +1968,7 @@ End CoreSig.
         (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
            n' s)] (the same state, via the [iter] recursion laws) so it
            matches [Hnext]. *)
-        rewrite (iter_S _ step n' s) in HstayS.
-        rewrite (iter_comm _ step n' s) in HstayS.
+        rewrite (iter_step _ step n' s) in HstayS.
         (* [step_free1_eval] + [Hdone = true]: [step (iter step n' s)] is
            the [CtlFree2] state, so its controller phase is [CtlFree2]. *)
         assert (Hnext : Ctrl.cu_ctl (step (iter step n' s)) = CtlFree2).
@@ -2058,8 +2051,7 @@ End CoreSig.
          the OUTER [step] redex. Rewritten with lemmas, not [cbn]: plain
          [cbn] does not syntactically iota-reduce this nested-recursive
          [iter] in Rocq 9.3, so [rewrite] would not find the subterm. *)
-      rewrite (iter_S _ step n' s).
-      rewrite (iter_comm _ step n' s).
+      rewrite (iter_step _ step n' s).
       (* Zeta-reduce the outer let-PAIR: [cbv zeta] does NOT zeta-reduce
          let-pairs (only singleton lets) — [let_pair_eq] does. *)
       repeat (rewrite let_pair_eq).
@@ -2077,8 +2069,7 @@ End CoreSig.
         (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
            n' s)] (the same state, via the [iter] recursion laws) so it
            matches [Hnext]. *)
-        rewrite (iter_S _ step n' s) in HstayS.
-        rewrite (iter_comm _ step n' s) in HstayS.
+        rewrite (iter_step _ step n' s) in HstayS.
         (* [step_free2_eval] + [Hdone = true]: [step (iter step n' s)] is
            the [CtlSave] state, so its controller phase is [CtlSave]. *)
         assert (Hnext : Ctrl.cu_ctl (step (iter step n' s)) = CtlSave).
@@ -2170,8 +2161,7 @@ End CoreSig.
       (* Normalize [HstayS]'s LHS [iter step (S n') s] to [step (iter step
          n' s)] (the same state, via the [iter] recursion laws) so it
          matches [Hidle]. *)
-      rewrite (iter_S _ step n' s) in HstayS.
-      rewrite (iter_comm _ step n' s) in HstayS.
+      rewrite (iter_step _ step n' s) in HstayS.
       (* [step_save_eval]: [step (iter step n' s)] is the [CtlIdle] state,
          so its controller phase is [CtlIdle]. *)
       assert (Hidle : Ctrl.cu_ctl (step (iter step n' s)) = CtlIdle).

@@ -496,7 +496,7 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
     sig_state s (S k) = step (sig_state s k).
   Proof.
     intros s k. rewrite !sig_state_iter.
-    rewrite (iter_S _ step k s). rewrite (iter_comm _ step k s). reflexivity.
+    rewrite (iter_step _ step k s). reflexivity.
   Qed.
 
   (** **progress_sig.** The **folded** form of [progress]: from a busy start

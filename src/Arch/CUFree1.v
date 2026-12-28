@@ -193,8 +193,7 @@ Module MakeFree1
     { assert (Hadd : n1 + n2 + 1 = S (n1 + n2)).
       { lia. }
       rewrite Hadd.
-      rewrite (iter_S _ Inf.step (n1 + n2) s).
-      rewrite (iter_comm _ Inf.step (n1 + n2) s).
+      rewrite (iter_step _ Inf.step (n1 + n2) s).
       reflexivity. }
     assert (Hbound : n1 + n2 + 1 <= Inf.Core.global_cycle_bound s).
     { unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.

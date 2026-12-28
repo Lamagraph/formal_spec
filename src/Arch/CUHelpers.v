@@ -183,8 +183,7 @@ Module MakeHelpers
         exact (IH H1 H2n k Hkn).
       + (* k = S n *)
         subst k.
-        rewrite (iter_S _ Inf.step n s).
-        rewrite (iter_comm _ Inf.step n s).
+        rewrite (iter_step _ Inf.step n s).
         (* goal: cu_ctl (step (iter step n s)) = CtlAlloc \/ CtlAlloc *)
         destruct (ctl_forward (iter Inf.step n s)) as [Hstay|Hadv].
         * (* stay: cu_ctl (step (iter step n s)) = cu_ctl (iter step n s) *)
@@ -197,8 +196,7 @@ Module MakeHelpers
               exfalso;
               apply (H2 (S n));
               [ lia
-              | rewrite (iter_S _ Inf.step n s);
-                rewrite (iter_comm _ Inf.step n s);
+              | rewrite (iter_step _ Inf.step n s);
                 rewrite Hadv;
                 rewrite Ha;
                 cbn;
@@ -207,8 +205,7 @@ Module MakeHelpers
               exfalso;
               apply (H2 (S n));
               [ lia
-              | rewrite (iter_S _ Inf.step n s);
-                rewrite (iter_comm _ Inf.step n s);
+              | rewrite (iter_step _ Inf.step n s);
                 rewrite Hadv;
                 rewrite Hb;
                 cbn;
@@ -552,9 +549,7 @@ Module MakeHelpers
       { exact (Inf.step_preserves_alloc_in_apply (iter Inf.step n' s) Hctln'). }
       (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       rewrite Hiter_S.
       rewrite Hone.
       exact Halloc'.
@@ -583,8 +578,7 @@ Module MakeHelpers
     { assert (Hlhs : iter Inf.step n s = iter Inf.step (S (n - 1)) s).
       { f_equal. symmetry. exact Hadd. }
       rewrite Hlhs.
-      rewrite (iter_S _ Inf.step (n - 1) s).
-      rewrite (iter_comm _ Inf.step (n - 1) s).
+      rewrite (iter_step _ Inf.step (n - 1) s).
       reflexivity. }
     rewrite Hsn_step.
     assert (Hctl_sm : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlFree1).

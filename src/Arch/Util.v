@@ -498,6 +498,41 @@ Proof.
   revert a. induction m; intros a; cbn; auto.
 Qed.
 
+(** [iter_step]: the one-step law for an [iter] trajectory:
+    [iter f (S n) a = f (iter f n a)] — stepping the trajectory once
+    applies [f] to the state at [n] cycles. This is the single unfolding
+    used by trajectory proofs: it is [iter_S] followed by [iter_comm],
+    so a proof that steps a trajectory once should rewrite with
+    [iter_step] instead of the [iter_S] / [iter_comm] pair. *)
+Lemma iter_step (A : Type) (f : A -> A) (n : nat) (a : A) :
+  iter f (S n) a = f (iter f n a).
+Proof.
+  intros. exact (eq_trans (iter_S A f n a) (iter_comm A f n a)).
+Qed.
+
+(** [iter_add2]: splitting [a + b + c] iterations of [f] into [a], then
+    [b], then [c] iterations. The two-term form of the [iter_add] chain
+    used when a bound decomposes into three phase bounds. *)
+Lemma iter_add2 (A : Type) (f : A -> A) (a b c : nat) (x : A) :
+  iter f ((a + b) + c) x = iter f c (iter f b (iter f a x)).
+Proof.
+  intros. rewrite (iter_add A f (a + b) c x).
+  rewrite (iter_add A f a b x).
+  reflexivity.
+Qed.
+
+(** [iter_add3]: splitting [a + b + c + d] iterations of [f] into [a],
+    then [b], then [c], then [d] iterations. The three-term form of the
+    [iter_add] chain used when a bound decomposes into four phase
+    bounds. *)
+Lemma iter_add3 (A : Type) (f : A -> A) (a b c d : nat) (x : A) :
+  iter f ((a + b + c) + d) x = iter f d (iter f c (iter f b (iter f a x))).
+Proof.
+  intros. rewrite (iter_add A f (a + b + c) d x).
+  rewrite (iter_add2 A f a b c x).
+  reflexivity.
+Qed.
+
 (* [list_elemb P l] is the boolean "some element of [l] satisfies [P]". The
    elements are (start_word, k, arity) triples — the elements of [in_alloc]. *)
 Fixpoint list_elemb (P : nat * nat * nat -> bool) (l : list (nat * nat * nat)) : bool :=

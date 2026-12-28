@@ -343,8 +343,7 @@ Open Scope bool_scope.
          (* Normalize [iter step (S k') s] to [step (iter step k' s)] (the
             [iter] recursion laws; plain [cbn] does not iota-reduce this
             nested-recursive [iter] in Rocq 9.3). *)
-         rewrite (iter_S _ step k' s).
-         rewrite (iter_comm _ step k' s).
+         rewrite (iter_step _ step k' s).
          (* step (iter step k' s) = cu_drive (iter step k' s) (stays in CtlGet):
             [step_get_eval] + [Hnotdone] give [step _ = cu_drive _]. *)
          rewrite (step_get_eval (iter step k' s) Hph).
@@ -885,8 +884,7 @@ Open Scope bool_scope.
               assert (HliveS : Ctrl.PG.Rp.step live_prev (Some tt) = iter f (S c') live0).
               { change (Ctrl.PG.Rp.step live_prev (Some tt)) with (f live_prev).
                 rewrite Hlive.
-                rewrite (iter_S _ f c' live0).
-                rewrite (iter_comm _ f c' live0).
+                rewrite (iter_step _ f c' live0).
                 reflexivity. }
               rewrite HliveS.
               (* The response at iter f (S c') live0 is GPair a1 a2. *)
@@ -1066,8 +1064,7 @@ Open Scope bool_scope.
               assert (HliveS : Ctrl.PG.Rp.step live_prev (Some tt) = iter f (S c') live0).
               { change (Ctrl.PG.Rp.step live_prev (Some tt)) with (f live_prev).
                 rewrite Hlive.
-                rewrite (iter_S _ f c' live0).
-                rewrite (iter_comm _ f c' live0).
+                rewrite (iter_step _ f c' live0).
                 reflexivity. }
               rewrite HliveS.
               (* The response at iter f (S c') live0 is GPair a1 a2. *)

@@ -239,8 +239,7 @@ Open Scope bool_scope.
          + (* j = S (S j''): held open by G5 (in-flight + response not yet
               observable at the predecessor). Bridge the nested iter to the
               single-step form G5 expects. *)
-           rewrite (iter_S _ f (S j'') A0).
-           rewrite (iter_comm _ f (S j'') A0).
+           rewrite (iter_step _ f (S j'') A0).
            apply (Alloc.in_flight_alloc_held (iter f (S j'') A0) a).
            apply IHj. lia. lia.
            apply Hnot. lia. }

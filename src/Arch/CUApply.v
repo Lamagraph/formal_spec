@@ -210,8 +210,7 @@ Module MakeApply
     { assert (Hadd : n1 + n2 + n3 + 1 = S (n1 + n2 + n3)).
       { lia. }
       rewrite Hadd.
-      rewrite (iter_S _ Inf.step (n1 + n2 + n3) s).
-      rewrite (iter_comm _ Inf.step (n1 + n2 + n3) s).
+      rewrite (iter_step _ Inf.step (n1 + n2 + n3) s).
       reflexivity. }
     assert (Hbound : n1 + n2 + n3 + 1 <= Inf.Core.global_cycle_bound s).
     { unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
@@ -275,8 +274,7 @@ Module MakeApply
     assert (Hendpoint : Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2 + n3 + 1) s) = CtlIdle).
     { rewrite Hiter.
       assert (Hiter2 : iter Inf.step (n1 + n2 + n3) s = s3).
-      { rewrite (iter_add _ Inf.step (n1 + n2) n3 s).
-        rewrite (iter_add _ Inf.step n1 n2 s).
+      { rewrite (iter_add2 _ Inf.step n1 n2 n3 s).
         change (iter Inf.step n3 (iter Inf.step n2 (iter Inf.step n1 s))) with (iter Inf.step n3 s2).
         change (iter Inf.step n3 s2) with s3.
         reflexivity. }

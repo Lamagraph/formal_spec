@@ -321,8 +321,7 @@ Module MakeCUGlobal
     assert (Hiter_pred : iter Inf.step n s1 = Inf.step (iter Inf.step (n - 1) s1)).
     { assert (Hm1 : n = S (n - 1)). { lia. }
       rewrite Hm1 at 1.
-      rewrite (iter_S _ Inf.step (n - 1) s1).
-      rewrite (iter_comm _ Inf.step (n - 1) s1).
+      rewrite (iter_step _ Inf.step (n - 1) s1).
       reflexivity. }
     pose proof (Inf.step_preserves_load_alloc_red_proc_mem_in_get (iter Inf.step (n - 1) s1) Hctl_pred) as Hone_pred.
     destruct Hone_pred as [Halloc_one [Hred_one Hproc_one]].
@@ -361,8 +360,7 @@ Module MakeCUGlobal
       assert (Hiter2 : iter Inf.step n s1 = Inf.step (iter Inf.step (n - 1) s1)).
       { assert (Hm1 : n = S (n - 1)). { lia. }
         rewrite Hm1 at 1.
-        rewrite (iter_S _ Inf.step (n - 1) s1).
-        rewrite (iter_comm _ Inf.step (n - 1) s1).
+        rewrite (iter_step _ Inf.step (n - 1) s1).
         reflexivity. }
       assert (Hctl_drive_n1 : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s1)) = CtlGet).
       { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n - 1) s1)). exact Hctl_n1. }
@@ -483,16 +481,14 @@ Module MakeCUGlobal
           exfalso.
           pose proof (Inf.step_prepare_eval (iter Inf.step k0 s1) Hdrive_ctl) as Hsae.
           assert (Hctl_Sk : Inf.Ctrl.cu_ctl (iter Inf.step (S k0) s1) = CtlPrepare) by (apply Hstay; lia).
-          rewrite (iter_S _ Inf.step k0 s1) in Hctl_Sk.
-          rewrite (iter_comm _ Inf.step k0 s1) in Hctl_Sk.
+          rewrite (iter_step _ Inf.step k0 s1) in Hctl_Sk.
           rewrite Hsae in Hctl_Sk.
           rewrite Hd in Hctl_Sk.
           cbn in Hctl_Sk.
           discriminate Hctl_Sk. }
         assert (Hstep_eq : Inf.step (iter Inf.step k0 s1) = Inf.Ctrl.cu_drive (iter Inf.step k0 s1)).
         { rewrite (Inf.step_prepare_eval _ Hdrive_ctl). rewrite Hdone_false. cbn. reflexivity. }
-        rewrite (iter_S _ Inf.step k0 s1).
-        rewrite (iter_comm _ Inf.step k0 s1).
+        rewrite (iter_step _ Inf.step k0 s1).
         rewrite Hstep_eq.
         split.
         + unfold Inf.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn. rewrite Hload_k.
@@ -507,14 +503,12 @@ Module MakeCUGlobal
       assert (Hiter : iter Inf.step n s1 = Inf.step (iter Inf.step (n - 1) s1)).
       { assert (HnS : n = S (n - 1)) by lia.
         rewrite HnS at 1.
-        rewrite (iter_S _ Inf.step (n - 1) s1).
-        rewrite (iter_comm _ Inf.step (n - 1) s1).
+        rewrite (iter_step _ Inf.step (n - 1) s1).
         reflexivity. }
       assert (HiterL : iter Loader.step n (Inf.Ctrl.cu_load s1) = Loader.step (iter Loader.step (n - 1) (Inf.Ctrl.cu_load s1))).
       { assert (HnS : n = S (n - 1)) by lia.
         rewrite HnS at 1.
-        rewrite (iter_S _ Loader.step (n - 1) (Inf.Ctrl.cu_load s1)).
-        rewrite (iter_comm _ Loader.step (n - 1) (Inf.Ctrl.cu_load s1)).
+        rewrite (iter_step _ Loader.step (n - 1) (Inf.Ctrl.cu_load s1)).
         reflexivity. }
       rewrite Hiter, HiterL.
       pose proof (Inf.step_prepare_eval (iter Inf.step (n - 1) s1) Hdrive_ctl) as Hsae.
@@ -999,8 +993,7 @@ Module MakeCUGlobal
         unfold s1, sig_state, Ltl.trace_of_step.
         assert (Hk1 : k + 1 = S k). { lia. }
         rewrite Hk1.
-        rewrite (iter_S _ Inf.step k s).
-        rewrite (iter_comm _ Inf.step k s).
+        rewrite (iter_step _ Inf.step k s).
         reflexivity.
       }
       rewrite Hbridge.
@@ -1052,10 +1045,10 @@ Module MakeCUGlobal
           repeat split.
           - lia.
           - assert (Hform : iter Inf.step (k + q') s1 = iter Inf.step q' (iter Inf.step k s1)).
-            { rewrite <- (iter_add _ Inf.step k q' s1). reflexivity. }
+            { exact (iter_add _ Inf.step k q' s1). }
             lia.
           - assert (Hform : iter Inf.step (k + q') s1 = iter Inf.step q' (iter Inf.step k s1)).
-            { rewrite <- (iter_add _ Inf.step k q' s1). reflexivity. }
+            { exact (iter_add _ Inf.step k q' s1). }
             rewrite Hform. exact Hq'alloc. }
         pose proof (H.first_of P n HexP) as Hfirst.
         destruct Hfirst as [j [Hjle [HjP Hjmin]]].

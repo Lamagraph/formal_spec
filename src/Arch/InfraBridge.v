@@ -371,9 +371,7 @@ Module MakeInfraBridge
        (* rewrite HmS also rewrote m inside m-1 on the RHS; fix it. *)
        assert (Hsub : S (m - 1) - 1 = m - 1). { lia. }
        rewrite Hsub.
-       rewrite (iter_S Alloc.t
-                  (fun s' : Alloc.t => Alloc.step s' (Some a) None) (m - 1) A0).
-       rewrite (iter_comm Alloc.t
+       rewrite (iter_step Alloc.t
                   (fun s' : Alloc.t => Alloc.step s' (Some a) None) (m - 1) A0).
        reflexivity.
      }
@@ -588,9 +586,7 @@ Module MakeInfraBridge
        (* rewrite HmS also rewrote m inside m-1 on the RHS; fix it. *)
        assert (Hsub : S (m - 1) - 1 = m - 1). { lia. }
        rewrite Hsub.
-       rewrite (iter_S Alloc.t
-                  (fun s' : Alloc.t => Alloc.step s' (Some a) None) (m - 1) A0).
-       rewrite (iter_comm Alloc.t
+       rewrite (iter_step Alloc.t
                   (fun s' : Alloc.t => Alloc.step s' (Some a) None) (m - 1) A0).
        reflexivity.
      }
@@ -1586,7 +1582,7 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
         by (apply IH; exact Hne).
       assert (Hne_d : Loader.out (iter Loader.step d s) <> None)
         by (rewrite Hd; exact Hne).
-      cbn [iter]. rewrite (iter_comm _ Loader.step d s).
+      rewrite (iter_step _ Loader.step d s).
       rewrite (Loader.out_stable _ Hne_d). exact Hd.
   Qed.
 
@@ -1796,9 +1792,7 @@ Qed.
   Lemma iter_S (f : Alloc.t -> Alloc.t) (k : nat) (s : Alloc.t) :
     iter f (S k) s = f (iter f k s).
   Proof.
-    revert s. induction k as [| k IH]; intros s.
-    - reflexivity.
-    - cbn. rewrite <- IH. reflexivity.
+    intros. exact (iter_step Alloc.t f k s).
   Qed.
 
   (** [iter_live_of_out]: once the held-request trajectory from [s]
@@ -2356,13 +2350,13 @@ Proof.
           cbn in Hx. subst a.
           apply (Processor.rewire_applied (ad_rewire d)) in Hrew.
           destruct Hrew as [old [new [Hrew_in Ha]]]. subst x.
-          cbn [iter]. rewrite (iter_comm _ Processor.step k (Processor.init d wr0 st0)).
+          rewrite (iter_step _ Processor.step k (Processor.init d wr0 st0)).
           rewrite Bridge.decode_transport in Hdec.
           destruct (Processor.step_decode_rewire_label d wr0 st0 k old new Hrew_in pa Hdec)
             as [pa' [Hdec' Hlab']].
           exists pa'. split; [rewrite Bridge.decode_transport; exact Hdec' |].
           rewrite Hlab'. exact Hlab.
-      - cbn [iter]. rewrite (iter_comm _ Processor.step k (Processor.init d wr0 st0)).
+      - rewrite (iter_step _ Processor.step k (Processor.init d wr0 st0)).
         rewrite (Processor.step_wr_state_local d wr0 st0 k a Hnin).
         exists pa. split; assumption. }
     split; [rewrite Hda; exact Halive|].
@@ -4346,12 +4340,11 @@ Qed.
       - unfold Ctrl.cu_drive. rewrite Hctl, Hproto. cbn [Ctrl.cu_proc].
         assert (HdoneS : Processor.done
                           (iter Processor.step (S k) (Processor.init d wr0 st0)) = true).
-        { cbn [iter]. rewrite (iter_comm _ Processor.step k (Processor.init d wr0 st0)).
+        { rewrite (iter_step _ Processor.step k (Processor.init d wr0 st0)).
           rewrite <- Hproc. apply (Processor.done_sticky _ Hdone). }
         pose proof (Processor.corr_apply_done d wr0 st0 (S k) HdoneS) as HcorrS.
         rewrite Happly in HcorrS. destruct HcorrS as [HwrS [_ _]].
-        cbn [iter] in HwrS.
-        rewrite (iter_comm _ Processor.step k (Processor.init d wr0 st0)) in HwrS.
+        rewrite (iter_step _ Processor.step k (Processor.init d wr0 st0)) in HwrS.
         rewrite Hproc. exact HwrS.
       - assert (Ctrl.cu_drive s = s)
           by (unfold Ctrl.cu_drive; rewrite Hctl, Hproto; reflexivity).
@@ -5857,8 +5850,7 @@ Qed.
           * left. exact Hidle.
       - assert (Hk_le : (k <= n)%nat) by lia.
         assert (Hiter : iter step (S k) s = step (iter step k s))
-          by (rewrite (LamaGraph.Arch.Util.iter_S t step k s),
-                      (LamaGraph.Arch.Util.iter_comm t step k s); reflexivity).
+          by (rewrite (LamaGraph.Arch.Util.iter_step t step k s); reflexivity).
         rewrite Hiter.
         destruct (IHk Hk_le) as [[Hpre [HpreIdle HprePhase]] |
           [Hkpos [N' [a [alpha [Hrep [Hin Hflag]]]]]]].
@@ -6226,8 +6218,7 @@ Qed.
       - cbn [iter]. left. exact Hinv.
       - assert (Hk_le : (k <= n)%nat) by lia.
         assert (Hiter : iter step (S k) s = step (iter step k s))
-          by (rewrite (LamaGraph.Arch.Util.iter_S t step k s),
-                      (LamaGraph.Arch.Util.iter_comm t step k s); reflexivity).
+          by (rewrite (LamaGraph.Arch.Util.iter_step t step k s); reflexivity).
         rewrite Hiter.
         destruct (IHk Hk_le) as [Hpre | [Hkpos [N' [a [b [r [bases [alpha [beta
           [Hrep [HN' [Hla1 [Hla2 [Hap [Hr [Hlhs [Hnd [Hdisj [Hlen Hphase]]]]]]]]]]]]]]]]]]].

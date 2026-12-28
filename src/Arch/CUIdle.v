@@ -129,8 +129,7 @@ Module MakeIdle
       {
         assert (HjS : j + 1 = S j). { lia. }
         rewrite HjS.
-        rewrite (iter_S _ Inf.step j s1).
-        rewrite (iter_comm _ Inf.step j s1).
+        rewrite (iter_step _ Inf.step j s1).
         reflexivity.
       }
       rewrite Hiter.
@@ -144,8 +143,7 @@ Module MakeIdle
       {
         assert (HjS : j + 1 = S j). { lia. }
         rewrite HjS.
-        rewrite (iter_S _ Inf.step j s1).
-        rewrite (iter_comm _ Inf.step j s1).
+        rewrite (iter_step _ Inf.step j s1).
         reflexivity.
       }
       rewrite Hiter.
@@ -379,8 +377,7 @@ Module MakeIdle
       - assert (Hstep : iter Inf.step (q + S m) s1 = Inf.step (iter Inf.step (q + m) s1)).
         { assert (HqS : q + S m = S (q + m)). { lia. }
           rewrite HqS.
-          rewrite (iter_S _ Inf.step (q + m) s1).
-          rewrite (iter_comm _ Inf.step (q + m) s1).
+          rewrite (iter_step _ Inf.step (q + m) s1).
           reflexivity. }
         rewrite Hstep.
         apply (loader_out_sticky_through_step (iter Inf.step (q + m) s1)).
@@ -412,7 +409,7 @@ Module MakeIdle
           -- replace (S n - 1) with n by lia. exact Hprep_n.
           -- intros j Hj1 Hj2 _. lia.
         * assert (Hiter_sn : iter Inf.step (S n) s = Inf.step (iter Inf.step n s)).
-          { rewrite (iter_S _ Inf.step n s). rewrite (iter_comm _ Inf.step n s). reflexivity. }
+          { rewrite (iter_step _ Inf.step n s). reflexivity. }
           assert (Hpred_alloc : Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlAlloc).
           { rewrite Hiter_sn in Halloc_sn.
             destruct (H.ctl_forward (iter Inf.step n s)) as [Hstay | Hnext].
@@ -472,10 +469,10 @@ Module MakeIdle
           repeat split.
           - lia.
           - assert (Hform : iter Inf.step (k + q') s1 = iter Inf.step q' (iter Inf.step k s1)).
-            { rewrite <- (iter_add _ Inf.step k q' s1). reflexivity. }
+            { exact (iter_add _ Inf.step k q' s1). }
             lia.
           - assert (Hform : iter Inf.step (k + q') s1 = iter Inf.step q' (iter Inf.step k s1)).
-            { rewrite <- (iter_add _ Inf.step k q' s1). reflexivity. }
+            { exact (iter_add _ Inf.step k q' s1). }
             rewrite Hform. exact Hq'alloc. }
         pose proof (H.first_of P n HexP) as Hfirst.
         destruct Hfirst as [j [Hjle [HjP Hjmin]]].

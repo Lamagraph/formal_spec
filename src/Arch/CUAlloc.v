@@ -90,8 +90,7 @@ Module MakeAlloc
     (* s1 = step (iter step (n1 - 1) s). *)
     assert (Hs1 : iter Inf.step n1 s = Inf.step (iter Inf.step (n1 - 1) s)).
     { rewrite HmS at 1.
-      rewrite (iter_S _ Inf.step (n1 - 1) s).
-      rewrite (iter_comm _ Inf.step (n1 - 1) s).
+      rewrite (iter_step _ Inf.step (n1 - 1) s).
       reflexivity. }
     rewrite Hs1.
     assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n1 - 1) s) = CtlAlloc).
@@ -142,8 +141,7 @@ Module MakeAlloc
       assert (Hlhs : iter Inf.step n s = iter Inf.step (S (n - 1)) s).
       { f_equal. symmetry. exact Hadd. }
       rewrite Hlhs.
-      rewrite (iter_S _ Inf.step (n - 1) s).
-      rewrite (iter_comm _ Inf.step (n - 1) s).
+      rewrite (iter_step _ Inf.step (n - 1) s).
       reflexivity. }
     rewrite Hs1.
     assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlAlloc).
@@ -1023,9 +1021,7 @@ Module MakeAlloc
       { rewrite <- Hctln'. exact (Inf.cu_drive_preserves_ctl (iter Inf.step n' s)). }
       pose proof (Inf.step_alloc_eval (iter Inf.step n' s) Hdrive) as Hsae.
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       rewrite Hiter_S. rewrite Hsae.
       destruct (Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive (iter Inf.step n' s))) eqn:Hd.
       + cbn. rewrite (alloc_cu_load_drive (iter Inf.step n' s) Hctln'). exact Hload'.
@@ -1049,8 +1045,7 @@ Module MakeAlloc
       - lia. }
     assert (Hs1 : iter Inf.step n s = Inf.step (iter Inf.step (n - 1) s)).
     { rewrite HmS at 1.
-      rewrite (iter_S _ Inf.step (n - 1) s).
-      rewrite (iter_comm _ Inf.step (n - 1) s).
+      rewrite (iter_step _ Inf.step (n - 1) s).
       reflexivity. }
     assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlAlloc).
     { apply Hstay. lia. }
@@ -1101,9 +1096,7 @@ Module MakeAlloc
       pose proof (Inf.step_preserves_red_proc_stor_in_alloc2 (iter Inf.step n' s) Hctln') as Hone.
       destruct Hone as [Hproc_one Hstor_one].
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       split.
       + rewrite Hiter_S. rewrite Hproc_one. exact Hproc'.
       + rewrite Hiter_S. rewrite Hstor_one. exact Hstor'.
@@ -1129,9 +1122,7 @@ Module MakeAlloc
       assert (Hnext : Inf.Ctrl.cu_ctl (iter Inf.step (S n') s) = CtlAlloc).
       { apply Hstay. lia. }
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       assert (Hdone : Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive (iter Inf.step n' s)) = false).
       { apply (alloc_step_done_false_of_stay (iter Inf.step n' s) Hctln').
         rewrite <- Hiter_S. exact Hnext. }
@@ -1161,8 +1152,7 @@ Module MakeAlloc
       assert (Hlhs : iter Inf.step n s = iter Inf.step (S (n - 1)) s).
       { f_equal. symmetry. exact Hadd. }
       rewrite Hlhs.
-      rewrite (iter_S _ Inf.step (n - 1) s).
-      rewrite (iter_comm _ Inf.step (n - 1) s).
+      rewrite (iter_step _ Inf.step (n - 1) s).
       reflexivity. }
     assert (Hprev : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlAlloc).
     { apply Hstay. lia. }
@@ -1239,9 +1229,7 @@ Module MakeAlloc
       pose proof (Inf.step_preserves_red_proc_stor_in_alloc1 (iter Inf.step n' s) Hctln') as Hone.
       destruct Hone as [Hproc_one Hstor_one].
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       split.
       + rewrite Hiter_S. rewrite Hproc_one. exact Hproc'.
       + rewrite Hiter_S. rewrite Hstor_one. exact Hstor'.
@@ -1267,9 +1255,7 @@ Module MakeAlloc
       assert (Hnext : Inf.Ctrl.cu_ctl (iter Inf.step (S n') s) = CtlAlloc).
       { apply Hstay. lia. }
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       assert (Hdone : Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive (iter Inf.step n' s)) = false).
       { apply (alloc_step_done_false_of_stay (iter Inf.step n' s) Hctln').
         rewrite <- Hiter_S. exact Hnext. }
@@ -1298,9 +1284,7 @@ Module MakeAlloc
       { apply Hstay. lia. }
       pose proof (Inf.step_preserves_rhs_in_alloc (iter Inf.step n' s) Hctln') as Hone.
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { rewrite (iter_S _ Inf.step n' s).
-        rewrite (iter_comm _ Inf.step n' s).
-        reflexivity. }
+      { exact (iter_step _ Inf.step n' s). }
       rewrite Hiter_S. rewrite Hone. exact Hrhs'.
   Qed.
 
