@@ -359,7 +359,7 @@ only; no claim for arbitrary reachable nets (canonicalisation is out of scope).
   agent-agnostic parts instead); special leaf handling (leaf ports
   climb via `(d,1)/(d,2)` → `PC_ID` → `(d,0)` like any ID port).
 
-### S5: Step simulation for the indexed system (single `rule_ia_ia`)
+### S5: Step simulation for the indexed system (single `rule_ia_ia`) [done] (81fc4d9)
 
 **Code:** New file `src/LambdaCalculus/IndexedSimRed.v`: the one-step
 decode simulation for a β-redex — `encode (App (Abs M) N)` steps by the
@@ -452,6 +452,14 @@ in practice and why `rule_id_id` nevertheless checks full tags.
   top-level call (`dctx = nil`); S5 must carry them in any ambient
   generalisation. `idx_tree_main_linked` was proved locally in
   `IndexedDecode.v` (not patched into `IndexedEncode.v`).
+
+- S5 (81fc4d9): `beta_sim_decode_idx` depends on
+  `Classical_Prop.classic` (stdlib), inherited via the generic
+  `raw_splice_wf` in the `INet` layer — the same dependency the old
+  `SimRed.v` theorems carry. Not introduced by #97; de-classicising
+  `raw_splice_wf` is a separate `INet` concern. S1–S4 remain closed
+  under the global context. The statement uses `prod`, not `/\`
+  (`step` is a `Type` inductive).
 
 ### User guidance (verbatim, 2026-12-28)
 
