@@ -240,6 +240,52 @@ consume.
   well-scoped `t` → `well_formed idx_agent idx_arity (encode t)`.
 - Build-tree nets satisfy `idx_rel_wf` relative to their leaf ports.
 
+#### Proof Plan (synthesized from analysis-1..4, 2026-12-28)
+
+- **Phase 0 (prerequisite, parent-authorized):** wrap every link site
+  in `mk_link` — all 8 `idx_add_link` arguments in `encode_aux` and
+  the pair in `tree_res_link`. `idx_encode_wf_closed` is *false* for
+  the current raw-pair encoding (verified by `Compute` in analysts
+  1/2/3); S2's proofs are link-blind, so the wrap is churn-free.
+  Verify `dune build` stays green after Phase 0 alone.
+- Final statements: `idx_rel_wf` (generic over `A`, `Ar`; single flat
+  `ctx : list port_ref`), `idx_net_ok` (11 fields as in analysis-2:
+  `nok_rel`, `nok_npu`, `nok_ids`, `nok_kle`, `nok_ctxport`,
+  `nok_ctxport'`, `nok_out_valid`, `nok_rem_free`, `nok_rem_fresh`,
+  `nok_rem_nodup`, `nok_out_notin_rem`), `idx_encode_ok` (a
+  `Definition` with hypotheses as arguments; bundles
+  `idx_encode_aux_consume` + `idx_encode_aux_ctx_length`),
+  `idx_encode_aux_ok`, `idx_encode_wf_closed`. Freshness is strict
+  (`fst pr < k`); distinctness is `NoDup (flat_ctx ctx)`; `rem` is
+  NOT a dangling-allowance argument of `idx_rel_wf`.
+- Lemma decomposition: (1) context helpers (`flat_ctx`/`concat`
+  membership, `NoDup`/`fresh` preservation under `idx_drop_head`,
+  freshness/`NoDup`/adequacy propagation for `App` argument and
+  `Abs` pushed entries — `nil`, `[(k,2)]`, tree ports);
+  (2) generic net layer: `add_agent_g`/`add_link_g`/`join_g` twins
+  with reflexivity equations, `has_agent`/`agent_label` lookups,
+  `idx_rel_wf_ports_puamo`, preservation `idx_add_agent_rel_wf`,
+  `idx_add_link_rel_wf`, `idx_join_rel_wf` (disjoint-use +
+  dangling-transfer disjunction), lifted to `idx_net_ok`;
+  (3) encoding facts: `idx_enc_out_valid` (needs `Hrange` +
+  `Hadequate` — `Ref` head non-empty), shape lemmas
+  (`idx_enc_out_Abs`/`_App`, link-membership lemmas via
+  `mk_link_ends`), `build_tree_aux_rel_wf` by fuel induction
+  (parallel to `build_tree_aux_spec`, plus child-link membership,
+  leaf/root/port freeness);
+  (4) `idx_encode_aux_ok` by induction on `t`, generalizing
+  `ctx`/`k`/`lvl`, reverting all four hypotheses; corollary
+  `idx_encode_wf_closed` via `idx_rel_wf` with empty `ctx`.
+- Dependency graph: Phase 0 → (1)/(2)/(3) independent groups →
+  (4). `idx_enc_out_valid` needs (2)'s lookup lemmas only; tree
+  bundle needs (2) preservation or direct `constructor`.
+- Single worktree worker (one file, append + Phase 0 edit).
+- Rejected alternatives: proving `well_formed` without `mk_link`
+  (false as stated); two-list `idx_rel_wf` (flat `ctx` matches
+  `Encode.v:220` and keeps `rel_wf` transferable); `Record`
+  `idx_encode_ok` (hypotheses-as-arguments `Definition` mirrors
+  `Encode.v:351` and reverts cleanly in the induction).
+
 ### S4: Indexed decode and round-trip (`IndexedDecode.v`)
 
 **Code:** New file `src/LambdaCalculus/IndexedDecode.v`: `classify` /
