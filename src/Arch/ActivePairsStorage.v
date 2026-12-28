@@ -6,9 +6,9 @@
  * and not yet reduced. It is an **abstract module type**
  * ([ActivePairsStorageSig]): **one interface, swappable internals**. The
  * storage is **backed by** an [AllocatorSig] (the active-pairs allocator) and
- * a [MemView] contents view (the active-pairs memory): it has **no state of its own** — its
+ * a clocked [Mem.MemorySig] (the active-pairs memory): it has **no state of its own** — its
  * state [t] is the **combined state** of the backing components
- * ([Alloc.t * Mem.t]), and the [stored] window is **derived** from them (the
+ * ([Alloc.t * ApMem.t]), and the [stored] window is **derived** from them (the
  * pairs decoded from the memory at the allocator's live addresses). The
  * get/save protocol is a **wrapper** over the backing components: its behavior
  * ([get_pair] / [save_pair] / the machine) is a [Parameter] constrained by the
@@ -64,11 +64,11 @@
  * and the clock/time abstractions). It is **not Stdlib-only**: it
  * [Require Import]s [ClockDomain] (for [ClockCfg]), [Util] (for [iter]),
  * [Allocator] (for [RegionCfg] / [AllocatorSig] / [range_cells] /
- * [region_full]), and [Mem] (for [MemCfg] / [MemView]) in addition to Rocq
+ * [region_full]), and [Mem] (for [MemCfg] / [MemorySig]) in addition to Rocq
  * Stdlib. This is Arch→Arch, a valid downward dependency. It is **region-agnostic** and **encoding-agnostic**
  * — the element is a bare pair of addresses [(nat * nat)], with no [EncParams],
  * no [Layout], no [Memory] bundle; the backing components' word type
- * ([mem_cfg.D]) is decoded by the swappable [decode_pair] parameter.
+ * ([ap_mem_cfg.D]) is decoded by the swappable [decode_pair] parameter.
  *
  * **Relationship to the concrete stack.** The existing **concrete**
  * active-pairs stack ([ap_push]/[ap_pop] in [LamaGraph.Arch.Control], over the
@@ -103,8 +103,8 @@
  * ([corr_get] / [corr_save]): from any state with a request presented on the
  * port (the other port idle), there is a cycle within [cycle_bound] at which
  * the machine has **handled** the request, and at that cycle the machine's
- * response equals the pure core's result and the machine's state equals the
- * pure core's result state (**propositional equality**). This is the
+ * response equals the pure core's result and the machine's state is
+ * [stor_eq]-related to the pure core's result state. This is the
  * machine↔core refinement (P1): the machine is a clocked version of the pure
  * core. The joint case (both ports active) is covered by the joint-port laws
  * (F) below.
@@ -177,12 +177,12 @@ Inductive GetRes := GPair : nat -> nat -> GetRes | GEmpty : GetRes.
 (**************************************************************************)
 (** ** The active-pairs storage interface *)
 
-(** [ActivePairsStorageSig clk alloc_cfg Alloc mem_cfg Mem] is the **abstract
+(** [ActivePairsStorageSig clk alloc_cfg Alloc ap_mem_cfg ApMem] is the **abstract
     active-pairs storage** for the clock domain [clk.dom], **backed by** the
     active-pairs allocator [Alloc] (region [alloc_cfg]) and the active-pairs
-    memory [Mem] (configuration [mem_cfg]): one interface, swappable internals.
+    memory [ApMem] (configuration [ap_mem_cfg]): one interface, swappable internals.
     The storage has **no state of its own**: its state [t] is the **combined
-    state** of the backing components ([Alloc.t * Mem.t]), and the [stored]
+    state** of the backing components ([Alloc.t * ApMem.t]), and the [stored]
     window is **derived** from them. An implementation provides the swappable
     [decode_pair], the wrapper operations [get_pair] / [save_pair], and proofs
     of the eight contract laws below. Ordering policy and the wrapper's driving
@@ -199,9 +199,9 @@ Inductive GetRes := GPair : nat -> nat -> GetRes | GEmpty : GetRes.
       allocator): it owns the allocation metadata (which addresses are live)
       and its region [alloc_cfg.rc_lo .. alloc_cfg.rc_hi] is the storage's
       capacity (DECIDE-AP3).
-    * [mem_cfg : MemCfg] / [Mem : MemView mem_cfg] are the **backing memory**
+    * [ap_mem_cfg : MemCfg] / [ApMem : Mem.MemorySig clk ap_mem_cfg] are the **backing memory**
       (the active-pairs memory, e.g. register-based): it holds the words
-      ([mem_cfg.D]) at the live addresses.
+      ([ap_mem_cfg.D]) at the live addresses.
     * The **pure core is kept** (A1: [get_pair] / [save_pair] stay pure and
       time-free); the **machine is added** (the per-cycle trajectory, A1/A2).
       The machine state is [t] (the combined state of the backing components,
@@ -215,21 +215,21 @@ Inductive GetRes := GPair : nat -> nat -> GetRes | GEmpty : GetRes.
       implementing module supplies the definitions and the proofs. *)
 Module Type ActivePairsStorageSig (clk : ClockCfg)
     (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
-    (mem_cfg : MemCfg) (Mem : MemView mem_cfg).
+    (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg).
 
   (** [t] is the storage's **state** — the **combined state** of the backing
       components: the allocator state ([Alloc.t]) paired with the memory state
-      ([Mem.t]). The storage owns **no state of its own** (D1): its state *is*
+      ([ApMem.t]). The storage owns **no state of its own** (D1): its state *is*
       the backing components' state. (DECIDE-AP2.) *)
-  Definition t : Type := Alloc.t * Mem.t.
+  Definition t : Type := Alloc.t * ApMem.t.
 
   (** [decode_pair w] is the **swappable decode** of a memory word [w] into a
       pair of addresses: [Some (a1, a2)] if [w] encodes the pair [(a1, a2)],
       [None] otherwise. The encoding is an **implementation detail** (D4) — the
-      backing memory stores words of type [mem_cfg.D], and this parameter is
+      backing memory stores words of type [ap_mem_cfg.D], and this parameter is
       how the storage recovers the pair from a word. It mirrors the reader's
       [decode] (the encoding boundary is swappable, not fixed). *)
-  Parameter decode_pair : mem_cfg.D -> option (nat * nat).
+  Parameter decode_pair : ap_mem_cfg.D -> option (nat * nat).
 
   (** [stored s] is the **list of the pairs stored** in the state [s] — a
       **multiset** (order is a policy detail, so the laws reason about it up to
@@ -242,7 +242,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       each live address contributes at most one pair. (DECIDE-AP2.) *)
   Definition stored (s : t) : list (nat * nat) :=
     flat_map (fun a =>
-      match decode_pair (Mem.mem (snd s) a) with
+      match decode_pair (ApMem.mem (snd s) a) with
       | Some p => p :: nil
       | None => nil
       end)
@@ -252,7 +252,27 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
   (** [init] is the **initial state**: the backing components in their [init]
       states ([Alloc.init] has every cell free, so no live addresses, so the
       storage is **empty** — [stored init = nil], see [init_empty]). *)
-  Definition init : t := (Alloc.init, Mem.init).
+  Definition init : t := (Alloc.init, ApMem.init).
+
+  (** [stor_eq s1 s2] is the **state equality** for the correspondence laws:
+      the allocator components agree and the memory contents agree pointwise.
+      It replaces propositional equality on [t], which is unattainable for
+      the machine: a step may advance the memory's in-flight metadata while
+      leaving [ApMem.mem] unchanged. *)
+  Definition stor_eq (s1 s2 : t) : Prop :=
+    fst s1 = fst s2 /\ forall a, ApMem.mem (snd s1) a = ApMem.mem (snd s2) a.
+
+  (** [stored_stor_eq]: [stor_eq]-related states have the same [stored] window.
+      Derived from the definition of [stored] via [stor_eq]. *)
+  Lemma stored_stor_eq : forall (s1 s2 : t),
+    stor_eq s1 s2 -> stored s1 = stored s2.
+  Proof.
+    intros [a1 m1] [a2 m2] [Hfst Hmem].
+    simpl in *. subst a1.
+    unfold stored. simpl.
+    apply flat_map_ext.
+    intro a. rewrite Hmem. reflexivity.
+  Qed.
 
   (** [get_pair s] **destructively reads** one stored pair from the state [s]:
       it returns the updated state together with the result:
@@ -303,10 +323,10 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
     snd (save_pair s a1 a2) = SaveOom <-> Alloc.region_full (fst s).
 
   (** **Law 5 — save_oom_unchanged.** A **failed** save is a **no-op**: if
-      [save_pair s a1 a2] returns [SaveOom], the stored multiset is unchanged
-      ([stored s' = stored s]). A failed save neither loses nor adds pairs. *)
+      [save_pair s a1 a2] returns [SaveOom], the state is unchanged
+      ([s' = s]). A failed save neither loses nor adds pairs. *)
   Parameter save_oom_unchanged : forall (s s' : t) (a1 a2 : nat),
-    save_pair s a1 a2 = (s', SaveOom) -> stored s' = stored s.
+    save_pair s a1 a2 = (s', SaveOom) -> s' = s.
 
   (** **Law 6 — get_some_removes.** If [get_pair s] returns a pair [(a1, a2)],
       then that pair was **stored** in [s] and is now **removed**: [stored s'
@@ -322,12 +342,11 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
   Parameter get_none_empty : forall (s : t),
     snd (get_pair s) = None <-> stored s = nil.
 
-  (** **Law 8 — get_none_unchanged.** A **failed** get leaves the storage
-      **empty**: if [get_pair s] returns [None], then [stored s' = nil] (the
-      result state is empty, as the input was). A failed get neither loses nor
-      adds pairs. *)
+  (** **Law 8 — get_none_unchanged.** A **failed** get is a **no-op**: if
+      [get_pair s] returns [None], the state is unchanged ([s' = s]). A failed
+      get neither loses nor adds pairs. *)
   Parameter get_none_unchanged : forall (s s' : t),
-    get_pair s = (s', None) -> stored s' = nil.
+    get_pair s = (s', None) -> s' = s.
 
   (**************************************************************************)
   (** ** The machine — the *how* — added (DECIDE-AP4) *)
@@ -362,6 +381,15 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       handle the in-flight request(s), computable from the state [s] and the
       port inputs. *)
   Parameter cycle_bound : t -> option unit -> option (nat * nat) -> nat.
+
+  (** [cycle_bound_step_mono] is the **monotone non-increasing** property of
+      [cycle_bound] under one storage step (Allocator form, total over both
+      port inputs): stepping (with any port inputs) does not increase the
+      [cycle_bound] (evaluated with any port inputs). By iteration,
+      [cycle_bound] is non-increasing along any driven trajectory. *)
+  Parameter cycle_bound_step_mono : forall (s : t) (gr1 : option unit)
+      (sr1 : option (nat * nat)) (gr2 : option unit) (sr2 : option (nat * nat)),
+    cycle_bound (step s gr1 sr1) gr2 sr2 <= cycle_bound s gr2 sr2.
 
   (**************************************************************************)
   (** ** The progress laws (DECIDE-AP4) *)
@@ -446,34 +474,33 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       get port (the save port idle), there is a cycle [k] within [cycle_bound s
       (Some tt) None] at which the machine has **handled** the request, and at
       [k] the response equals the pure core [get_pair s]'s result and the
-      machine's state equals [get_pair s]'s result state (**propositional
-      equality**). *)
+      machine's state is [stor_eq]-related to [get_pair s]'s result state. *)
   Parameter corr_get : forall (s : t),
     exists k, k <= cycle_bound s (Some tt) None /\
       match get_pair s with
       | (s', Some (a1, a2)) =>
           get_out (iter (fun s' => step s' (Some tt) None) k s) (Some tt) None = Some (GPair a1 a2) /\
-          iter (fun s' => step s' (Some tt) None) k s = s'
+          stor_eq (iter (fun s' => step s' (Some tt) None) k s) s'
       | (s', None) =>
           get_out (iter (fun s' => step s' (Some tt) None) k s) (Some tt) None = Some GEmpty /\
-          iter (fun s' => step s' (Some tt) None) k s = s'
+          stor_eq (iter (fun s' => step s' (Some tt) None) k s) s'
       end.
 
   (** **corr_save.** From any state [s] with a **save request** [(a1, a2)]
       presented on the save port (the get port idle), there is a cycle [k]
       within [cycle_bound s None (Some (a1, a2))] at which the machine has
       **handled** the request, and at [k] the response equals the pure core
-      [save_pair s a1 a2]'s result and the machine's state equals [save_pair s
-      a1 a2]'s result state (**propositional equality**). *)
+      [save_pair s a1 a2]'s result and the machine's state is [stor_eq]-related
+      to [save_pair s a1 a2]'s result state. *)
   Parameter corr_save : forall (s : t) (a1 a2 : nat),
     exists k, k <= cycle_bound s None (Some (a1, a2)) /\
       match save_pair s a1 a2 with
       | (s', SaveOk) =>
           save_out (iter (fun s' => step s' None (Some (a1, a2))) k s) None (Some (a1, a2)) = Some SaveOk /\
-          iter (fun s' => step s' None (Some (a1, a2))) k s = s'
+          stor_eq (iter (fun s' => step s' None (Some (a1, a2))) k s) s'
       | (s', SaveOom) =>
           save_out (iter (fun s' => step s' None (Some (a1, a2))) k s) None (Some (a1, a2)) = Some SaveOom /\
-          iter (fun s' => step s' None (Some (a1, a2))) k s = s'
+          stor_eq (iter (fun s' => step s' None (Some (a1, a2))) k s) s'
       end.
 
   (**************************************************************************)
@@ -559,17 +586,8 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
   (**************************************************************************)
   (** ** The joint-port laws (F) *)
 
-  (** **progress_joint.** From any state [s] with **both** a get request [gr]
-      and a save request [sr] presented (both ports active), **both** requests
-      are **handled** within [cycle_bound s gr sr] cycles: there is an
-      [n <= cycle_bound s gr sr] at which the get response is produced **and**
-      the save response is produced. (Derivable from [progress_get] +
-      [progress_save]; stated explicitly for the joint contract.) *)
-  Parameter progress_joint : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
-    gr <> None -> sr <> None ->
-      exists n, n <= cycle_bound s gr sr /\
-        get_out (iter (fun s' => step s' gr sr) n s) gr sr <> None /\
-        save_out (iter (fun s' => step s' gr sr) n s) gr sr <> None.
+  (** **progress_joint** is derived after [stable_get] / [stable_save] below,
+      from [progress_get] + [progress_save] + stability. *)
 
   (** **corr_joint.** From any state [s] with **both** a get request and a
       save request [(a1, a2)] presented (both ports active), there is a cycle
@@ -577,8 +595,8 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       requests are handled, and at [k] the get response equals the pure core
       [get_pair s]'s result, the save response equals the pure core
       [save_pair (fst (get_pair s)) a1 a2]'s result, and the machine's state
-      equals the pure core's result of applying **both** operations in the
-      pinned order **get-then-save** (**propositional equality**). *)
+      is [stor_eq]-related to the pure core's result of applying **both**
+      operations in the pinned order **get-then-save**. *)
   Parameter corr_joint : forall (s : t) (a1 a2 : nat),
     exists k, k <= cycle_bound s (Some tt) (Some (a1, a2)) /\
       match get_pair s with
@@ -587,14 +605,14 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
           | (s2, r_save) =>
               get_out (iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s) (Some tt) (Some (a1, a2)) = Some (GPair g1 g2) /\
               save_out (iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s) (Some tt) (Some (a1, a2)) = Some r_save /\
-              iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s = s2
+              stor_eq (iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s) s2
           end
       | (s1, None) =>
           match save_pair s1 a1 a2 with
           | (s2, r_save) =>
               get_out (iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s) (Some tt) (Some (a1, a2)) = Some GEmpty /\
               save_out (iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s) (Some tt) (Some (a1, a2)) = Some r_save /\
-              iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s = s2
+              stor_eq (iter (fun s' => step s' (Some tt) (Some (a1, a2))) k s) s2
           end
       end.
 
@@ -644,6 +662,35 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
     | Some r => save_out (iter (fun s' => step s' gr sr) m s) gr sr = Some r
     | None => True
     end.
+
+  (** **progress_joint.** From any state [s] with **both** a get request [gr]
+      and a save request [sr] presented (both ports active), **both** requests
+      are **handled** within [cycle_bound s gr sr] cycles: there is an
+      [n <= cycle_bound s gr sr] at which the get response is produced **and**
+      the save response is produced. Derived from [progress_get] +
+      [progress_save] + [stable_get] / [stable_save]: take [n] as the maximum
+      of the two handling cycles; stability carries each response forward
+      to [n]. *)
+  Lemma progress_joint : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
+    gr <> None -> sr <> None ->
+      exists n, n <= cycle_bound s gr sr /\
+        get_out (iter (fun s' => step s' gr sr) n s) gr sr <> None /\
+        save_out (iter (fun s' => step s' gr sr) n s) gr sr <> None.
+  Proof.
+    intros s gr sr Hgr Hsr.
+    destruct (progress_get s gr sr Hgr) as [n1 [Hn1 Hout1]].
+    destruct (progress_save s gr sr Hsr) as [n2 [Hn2 Hout2]].
+    exists (Nat.max n1 n2). split; [lia|].
+    assert (Hg : get_out (iter (fun s' => step s' gr sr) (Nat.max n1 n2) s) gr sr <> None).
+    { destruct (get_out (iter (fun s' => step s' gr sr) n1 s) gr sr) as [r |] eqn:Eg; [| congruence].
+      pose proof (stable_get s gr sr n1 (Nat.max n1 n2) (Nat.le_max_l n1 n2)) as Hs.
+      rewrite Eg in Hs. simpl in Hs. rewrite Hs. discriminate. }
+    assert (Hs_ : save_out (iter (fun s' => step s' gr sr) (Nat.max n1 n2) s) gr sr <> None).
+    { destruct (save_out (iter (fun s' => step s' gr sr) n2 s) gr sr) as [r |] eqn:Es; [| congruence].
+      pose proof (stable_save s gr sr n2 (Nat.max n1 n2) (Nat.le_max_r n1 n2)) as Hs.
+      rewrite Es in Hs. simpl in Hs. rewrite Hs. discriminate. }
+    split; assumption.
+  Qed.
 
   (** **get_out_removes.** A [GPair a1 a2] response at [s] (get port held,
       save port idle) has already removed the pair: the idle successor

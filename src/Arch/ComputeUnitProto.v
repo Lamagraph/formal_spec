@@ -353,8 +353,8 @@ End MakeFreeResponder.
     trajectory implication (D1). *)
 Module MakeGetResponder (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
-    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
+    (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem).
 
   Definition t := Stor.t.
   Definition step (s : t) (r : option unit) : t := Stor.step s r None.
@@ -470,8 +470,8 @@ End MakeGetResponder.
     the start of the transaction) via the trajectory implication (D1). *)
 Module MakeSaveResponder (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
-    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
+    (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem).
 
   Definition t := Stor.t.
   Definition step (s : t) (r : option (nat * nat)) : t := Stor.step s None r.
@@ -954,11 +954,11 @@ End MakeFreeRequester.
 Module ProtoGet (clk : ClockCfg)
     (ctx : ComputeUnitContext)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
-    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
+    (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem)
     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg).
   Module Rq := MakeLoaderRequester clk ctx.
-  Module Rp := MakeGetResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor.
+  Module Rp := MakeGetResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem Stor.
 
   Definition state : Type := ChannelPhase * Rq.t * Stor.t * Mem.t.
 
@@ -1503,10 +1503,10 @@ End ProtoAlloc.
     are bound to nested modules. *)
 Module ProtoSave (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
-    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
+    (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
+    (Stor : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem).
   Module Rq := MakeProcessorRequester clk.
-  Module Rp := MakeSaveResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem Stor.
+  Module Rp := MakeSaveResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem Stor.
 
   Definition state : Type := ChannelPhase * Rq.t * Stor.t.
 
@@ -2062,7 +2062,7 @@ Module MakeController (clk : ClockCfg)
     (ctx : ComputeUnitContext)
     (alloc_cfg : RegionCfg) (Alloc : AllocatorSig clk alloc_cfg)
     (ap_alloc_cfg : RegionCfg) (ApAlloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ApMem : MemView ap_mem_cfg)
+    (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
     (Stor : ActivePairsStorageSig clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem)
     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)

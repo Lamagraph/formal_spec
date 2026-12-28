@@ -111,10 +111,10 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
      * [ap_alloc] / [ap_alloc_cfg] — the **active-pairs allocator**: a second
        allocator instance (e.g. a stack allocator) distinct from the agents
        allocator [alloc].
-     * [ap_mem] / [ap_mem_cfg] — the **active-pairs memory**: a second memory
+     * [ApMem] / [ap_mem_cfg] — the **active-pairs memory**: a second memory
        instance (e.g. register-based) distinct from the agents memory [mem].
      * [storage] — the active-pairs storage, **backed by** the two active-pairs
-       components ([ap_alloc] + [ap_mem]); shared with the processor.
+       components ([ap_alloc] + [ApMem]); shared with the processor.
      * [loader] — the active-pairs loader, over the memory contents view
        [Mem].
      * [reducer] / [reducer_cfg] — the reducer (the *what*: the abstract
@@ -129,14 +129,14 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
        composition stays abstract over any [AgentSizeSig] instance).
        It is not used on the alloc side, whose per-agent sizes come from
        [RhsShapeSig] / [Ctrl.alloc_sizes] (issue #76).
-     The two active-pairs components ([ap_alloc] + [ap_mem]) are the **backing**
+     The two active-pairs components ([ap_alloc] + [ApMem]) are the **backing**
      of the active-pairs storage: the storage has **no state of its own** — its
      state is the combined state of the backing components ([ap_alloc.t *
-     ap_mem.t]), and its [stored] window is derived from them. The storage's
+     ApMem.t]), and its [stored] window is derived from them. The storage's
      capacity is the allocator's region size (the former [cap] parameter is
      removed, D3).
      Note the **shared** parameters: [storage] (and its backing [ap_alloc] /
-     [ap_mem]) is used by both the composition and the processor
+     [ApMem]) is used by both the composition and the processor
      ([ReductionResultProcessorSig] takes the same [storage] + backing
       components); [clk] is threaded through every part. The loader and the
       processor share the single memory contents view [Mem] (#100) — one
@@ -150,14 +150,14 @@ Module Type ComputeUnitSig
     (ctx : ComputeUnitContext)
     (alloc_cfg : RegionCfg) (alloc : AllocatorSig clk alloc_cfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
-    (storage : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem)
+    (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
+    (storage : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem)
     (mem_cfg : MemCfg) (Mem : MemorySig clk ctx mem_cfg)
     (MemClk : LamaGraph.Arch.Mem.MemorySig clk mem_cfg) (Dec : DecodeSig ctx mem_cfg)
     (loader : LoaderSig clk ctx mem_cfg MemClk Dec)
     (reducer_cfg : ReducerParams ctx) (reducer : ReducerSig clk ctx reducer_cfg)
     (processor : ReductionResultProcessorSig clk ctx mem_cfg MemClk Dec
-                 ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem storage)
+                 ap_alloc_cfg ap_alloc ap_mem_cfg ApMem storage)
     (Rhs : RhsShapeSig clk ctx)
     (agent_size : AgentSizeSig).
 

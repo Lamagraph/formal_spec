@@ -65,7 +65,7 @@
  * [Agent] (for [PreparedAgent] and [EncParams] / [port_field]),
  * [ComputeUnitContext] (for the shared label type [A] and encoding [P]),
  * [LamaGraph.INet.Net] (for [port_ref]), [Allocator] (for [RegionCfg] /
- * [AllocatorSig]), [Mem] (for [MemCfg] / [MemView]), and [ActivePairsStorage]
+ * [AllocatorSig]), [Mem] (for [MemCfg] / [MemorySig]), and [ActivePairsStorage]
  * (for [ActivePairsStorageSig] / [save_pair] / [SaveRes]). Dependency
  * direction stays acyclic: Arch→Arch / Arch→INet.
  *
@@ -143,12 +143,12 @@ Inductive ApplyRes := AApplied | AOom.
 (** ** The processor interface *)
 
 (** [ReductionResultProcessorSig clk ctx cfg wr ap_alloc_cfg ap_alloc
-    ap_mem_cfg ap_mem st] is the **abstract reduction-result processor** for
+    ap_mem_cfg ApMem st] is the **abstract reduction-result processor** for
     the clock domain [clk.dom], the shared compute-unit context [ctx] (the
     label type [ctx.A], the encoding [ctx.P]), the configuration [cfg] (the
     write-data [mem_cfg.D]), the writer [wr], and the active-pairs storage [st]
     (backed by the active-pairs allocator [ap_alloc] / region [ap_alloc_cfg]
-    and the active-pairs memory [ap_mem] / configuration [ap_mem_cfg]): one
+    and the active-pairs memory [ApMem] / configuration [ap_mem_cfg]): one
     interface, swappable internals. An implementation provides the **pure
     helpers** (the encoding + the boundary detector), the **pure core**
     ([apply]) and proofs of the six contract laws, and the **machine**
@@ -177,14 +177,14 @@ Inductive ApplyRes := AApplied | AOom.
       ([nat -> mem_cfg.D]); only [MemClk.mem] pointwise is pinned by
       the memory laws.
     * [ap_alloc_cfg : RegionCfg] / [ap_alloc : AllocatorSig clk ap_alloc_cfg]
-      and [ap_mem_cfg : MemCfg] / [ap_mem : MemView ap_mem_cfg] are the
+      and [ap_mem_cfg : MemCfg] / [ApMem : Mem.MemorySig clk ap_mem_cfg] are the
       **backing components** of the active-pairs storage (the active-pairs
       allocator + memory). They are declared so the reworked storage sig
       [st] can be named (the storage's state is the combined state of the
       backing components).
-    * [st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem]
+    * [st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem]
       is the **storage** the processor drives (DECIDE-P2): the processor
-      threads the storage's state [st.t] (= [ap_alloc.t * ap_mem.t]) through
+      threads the storage's state [st.t] (= [ap_alloc.t * ApMem.t]) through
       [apply] and the machine, calling [save_pair] per detected pair.
     * The **pure core is kept** (A1: [apply] stays pure and time-free); the
       **machine is added** (the per-cycle trajectory, A1/A2). The machine
@@ -199,8 +199,8 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
     (mem_cfg : MemCfg) (MemClk : Mem.MemorySig clk mem_cfg)
     (Dec : DecodeSig ctx mem_cfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
-    (ap_mem_cfg : MemCfg) (ap_mem : MemView ap_mem_cfg)
-    (st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ap_mem).
+    (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
+    (st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem).
 
   (**************************************************************************)
   (** ** Pure helpers (time-free, A1) *)
