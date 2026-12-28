@@ -199,7 +199,7 @@ diff unchanged.
 
 **Spec:** Law statements verbatim — only the parameter list shrinks.
 
-### S6: Documentation and diagram
+### S6: Documentation and diagram [done] (77d8972)
 
 **Code:** `docs/cu-signatures.md` (Mermaid diagram + prose: single
 `MemorySig`, no `MemoryBridge`/`LoaderParams`/`ProcessorParams`,
