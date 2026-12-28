@@ -173,9 +173,7 @@ End WidthFree.
     some cycle by [Hcorr] and stable thereafter by [Hstable] is the
     pure core's result at every cycle where it appears. Each adapter
     supplies its own [step] / [out] / [expected] and the two goals;
-    [MakeReadResponder] cannot use it (validity keyed on the
-    completion state), and the ack adapters need no trajectory
-    argument. *)
+    the ack adapters need no trajectory argument. *)
 
 Lemma snapshot_stable_some {T R S : Type}
   (step : T -> option R -> T) (out : T -> option R -> option S)
@@ -576,120 +574,6 @@ Module MakeSaveResponder (clk : ClockCfg)
   Qed.
 
 End MakeSaveResponder.
-
-(**************************************************************************)
-
-(** [MakeReadResponder Mem] adapts the memory's **read port** to
-    [ResponderSig (p_read cfg)]: the read port is driven, the write port is
-    held idle. Unlike the other adapters, [resp_valid] is keyed on the
-    **current** state [s]: [Mem.read_out_correct] pins a completed read's word
-    to [mem s a] at its **completion** cycle [s], so [resp_valid s (Some a) d
-    := d = Mem.mem s a] and [correct] is a direct application of
-    [Mem.read_out_correct]. [MemSig] has no [cycle_bound] window, so the
-    adapter supplies the configured read latency [cfg.read_lat] as a constant
-    bound. *)
-Module MakeReadResponder (clk : ClockCfg) (cfg : MemCfg) (Mem : MemSig clk cfg).
-
-  Definition t := Mem.t.
-  Definition step (s : t) (r : option nat) : t := Mem.step s r None.
-  Definition out (s : t) (r : option nat) : option cfg.D := Mem.read_out s r None.
-  Definition in_flight (s : t) : bool := Mem.in_flight_read s.
-  Definition cycle_bound (s : t) (r : option nat) : nat := cfg.read_lat.
-
-  Definition resp_valid (s : t) (r : option nat) (resp : cfg.D) : Prop :=
-    match r with
-    | Some a => resp = Mem.mem s a
-    | None => True
-    end.
-
-  Lemma progress (s : t) (r : option nat) :
-      r <> None -> exists n, n <= cycle_bound s r /\
-        out (iter (fun s' => step s' r) n s) r <> None.
-  Proof.
-    intro H.
-    destruct r as [a |].
-    - (* r = Some a: transfer Mem.progress_read with the write port idle. *)
-      pose proof (Mem.progress_read s a None) as Hp.
-      destruct Hp as [n [Hn Hro]].
-      exists n.
-      split.
-      + (* n <= cycle_bound s (Some a) = cfg.read_lat. *)
-        unfold cycle_bound.
-        exact Hn.
-      + (* out ... <> None: the read returns a word. *)
-        unfold out, step.
-        change (Mem.read_out (iter (fun s' : Mem.t => Mem.step s' (Some a) None) n s) (Some a) None <> None).
-        exact Hro.
-    - (* r = None: the premise is False. *)
-      exact (False_rect _ (H (eq_refl None))).
-  Qed.
-
-  Lemma correct (s : t) (r : option nat) (resp : cfg.D) :
-      out s r = Some resp -> resp_valid s r resp.
-  Proof.
-    intro Hout.
-    destruct r as [a |].
-    - (* r = Some a: resp_valid s (Some a) resp = resp = Mem.mem s a, by
-         Mem.read_out_correct (the word is the completion-cycle contents). *)
-      unfold out in Hout.
-      exact (Mem.read_out_correct s a None resp Hout).
-    - (* r = None: resp_valid s None resp = True. *)
-      exact I.
-  Qed.
-
-End MakeReadResponder.
-
-(**************************************************************************)
-
-(** [MakeWriteResponder Mem] adapts the memory's **write port** to
-    [ResponderSig (p_write cfg)]: the write port is driven, the read port is
-    held idle. The write response is an **ack** (no data), so [resp_valid] is
-    trivially [True] and [correct] is immediate. [MemSig] has no [cycle_bound]
-    window, so the adapter supplies the configured write latency
-    [cfg.write_lat] as a constant bound. *)
-Module MakeWriteResponder (clk : ClockCfg) (cfg : MemCfg) (Mem : MemSig clk cfg).
-
-  Definition t := Mem.t.
-  Definition step (s : t) (r : option (nat * cfg.D)) : t := Mem.step s None r.
-  Definition out (s : t) (r : option (nat * cfg.D)) : option unit :=
-    if Mem.write_out s None r then Some tt else None.
-  Definition in_flight (s : t) : bool := Mem.in_flight_write s.
-  Definition cycle_bound (s : t) (r : option (nat * cfg.D)) : nat := cfg.write_lat.
-
-  Definition resp_valid (s : t) (r : option (nat * cfg.D)) (resp : unit) : Prop := True.
-
-  Lemma progress (s : t) (r : option (nat * cfg.D)) :
-      r <> None -> exists n, n <= cycle_bound s r /\
-        out (iter (fun s' => step s' r) n s) r <> None.
-  Proof.
-    intro H.
-    destruct r as [[a d] |].
-    - (* r = Some (a, d): transfer Mem.progress_write with the read port idle. *)
-      pose proof (Mem.progress_write s a d None) as Hp.
-      destruct Hp as [n [Hn Hwo]].
-      exists n.
-      split.
-      + (* n <= cycle_bound s (Some (a, d)) = cfg.write_lat. *)
-        unfold cycle_bound.
-        exact Hn.
-      + (* out ... = Some tt (the ack), hence <> None. *)
-        unfold out, step.
-        change ((if Mem.write_out (iter (fun s' : Mem.t => Mem.step s' None (Some (a, d))) n s) None (Some (a, d)) then Some tt else None) <> None).
-        rewrite Hwo.
-        simpl.
-        discriminate.
-    - (* r = None: the premise is False. *)
-      exact (False_rect _ (H (eq_refl None))).
-  Qed.
-
-  Lemma correct (s : t) (r : option (nat * cfg.D)) (resp : unit) :
-      out s r = Some resp -> resp_valid s r resp.
-  Proof.
-    intros.
-    exact I.
-  Qed.
-
-End MakeWriteResponder.
 
 (**************************************************************************)
 (** ** The RequesterSig adapters *)

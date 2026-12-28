@@ -25,7 +25,7 @@ Design decisions (from planning discussion, approved by "Go"):
   statements verbatim; only the parameter list shrinks).
 - Single task, one feature branch, subtasks S1–S6.
 
-### S1: Delete dead clocked-port responders + pinned-law baseline
+### S1: Delete dead clocked-port responders + pinned-law baseline [done] (d9fe6bc690453688a14ac31f23d940f37d42d0de)
 
 **Code:** `src/Arch/ComputeUnitProto.v` — delete `MakeReadResponder`
 and `MakeWriteResponder` (lines ~591–692; verified 0 instantiations
