@@ -153,12 +153,12 @@ Module MakeInfraBridge
      Core.rep_inv_phase s N.
 
    (** [rep_inv_wf]: the leading [well_formed] conjunct of
-       [rep_inv_phase], in every arm. *)
+       [rep_inv_phase], in every arm. Delegates to the single-sourced
+       [Core.rep_inv_wf] (issue #98, S10). *)
    Lemma rep_inv_wf (s : t) (N : Net ctx.A) :
      rep_inv_phase s N -> well_formed ctx.A (sys_arity reducer_cfg.S) N.
    Proof.
-     unfold rep_inv_phase, Core.rep_inv_phase.
-     intros [H _]. exact H.
+     intros H. exact (Core.rep_inv_wf _ _ H).
    Qed.
 
    (** [get_traj] / [save_traj] are the shared-core protocol trajectories,
@@ -398,8 +398,7 @@ Module MakeInfraBridge
        intros j.
        induction j as [| j' IH].
        - cbn. exact Hidle_free.
-       - cbn.
-         rewrite (iter_comm Alloc.t
+       - rewrite (iter_step Alloc.t
                     (fun s' : Alloc.t => Alloc.step s' (Some a) None) j' A0).
          exact (Alloc.idle_free_preserves_quiescence
                   (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) j' A0)
@@ -613,8 +612,7 @@ Module MakeInfraBridge
        intros j.
        induction j as [| j' IH].
        - cbn. exact Hidle_free.
-       - cbn.
-         rewrite (iter_comm Alloc.t
+       - rewrite (iter_step Alloc.t
                     (fun s' : Alloc.t => Alloc.step s' (Some a) None) j' A0).
          exact (Alloc.idle_free_preserves_quiescence
                   (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) j' A0)
@@ -938,7 +936,7 @@ Proof.
     split; [exact Hsq|]. split; [exact Halive|]. split; [exact Hblocks|].
     split; [exact Hliveblock|]. exact Hpin.
   - assert (HloadS : Ctrl.cu_load (Ctrl.cu_drive s) = iter Loader.step (S k) (Loader.init p rd0)).
-    { rewrite HloadD, Hload. symmetry. apply iter_comm. }
+    { rewrite HloadD, Hload. symmetry. apply iter_step. }
     assert (HprocWr : Processor.wr_state (Ctrl.cu_proc (Ctrl.cu_drive s))
                       = Processor.wr_state (Ctrl.cu_proc s)) by (rewrite HprocD; reflexivity).
     assert (Hout : Loader.out (Ctrl.cu_load (Ctrl.cu_drive s)) = None \/
@@ -960,7 +958,7 @@ Proof.
       - destruct (Loader.out (Loader.step (Ctrl.cu_load s))) as [res|] eqn:Hstep_out.
         + assert (Hpp : exists (pa1 pa2 : PreparedAgent ctx.A ctx.P), res = PPair ctx.A ctx.P pa1 pa2).
           { rewrite Hload in Hstep_out.
-            rewrite <- (iter_comm _ Loader.step k (Loader.init p rd0)) in Hstep_out.
+            rewrite <- (iter_step _ Loader.step k (Loader.init p rd0)) in Hstep_out.
             exact (Loader.init_out_ppair p rd0 (S k) res Hstep_out). }
           destruct Hpp as [pa1 [pa2 Hres]].
           right. exists pa1, pa2. split.
@@ -1029,7 +1027,7 @@ Proof.
     split; [exact Hblocks|]. split; [exact Hliveblock|].
     exact Hgfinal.
   - assert (HredS : Ctrl.cu_red (Ctrl.cu_drive s) = iter Reducer.step (S k) (Reducer.init pa1 pa2 bases)).
-    { rewrite HredD, Hrediter. symmetry. apply iter_comm. }
+    { rewrite HredD, Hrediter. symmetry. apply iter_step. }
     unfold rep_inv_phase, Core.rep_inv_phase. rewrite HctlD. cbn.
     split; [exact Hwf|].
     exists pa1, pa2, bases, (S k), p.
@@ -1806,12 +1804,6 @@ Qed.
       reflexivity.
   Qed.
 
-  Lemma iter_S (f : Alloc.t -> Alloc.t) (k : nat) (s : Alloc.t) :
-    iter f (S k) s = f (iter f k s).
-  Proof.
-    intros. exact (iter_step Alloc.t f k s).
-  Qed.
-
   (** [iter_live_of_out]: once the held-request trajectory from [s]
       produces a response to [Some a] at cycle [m - 1], every cell of the
       granted range is live in the state at cycle [m]. *)
@@ -1851,7 +1843,7 @@ Qed.
         - exact Hs.
         - exfalso. discriminate Hout_k. }
       rewrite Hstab.
-      rewrite (iter_S (fun s' : Alloc.t => Alloc.step s' (Some a) None) k s).
+      rewrite (iter_step _ (fun s' : Alloc.t => Alloc.step s' (Some a) None) k s).
       rewrite Hstate.
       apply (alloc_step_preserves_live (fst (Alloc.alloc s a)) a cell); assumption.
   Qed.
@@ -1930,7 +1922,7 @@ Qed.
              rewrite Hlive_k.
              change (IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) (k - 1) A0) (Some a)) with
                (Alloc.step (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) (k - 1) A0) (Some a) None).
-             rewrite <- (iter_S (fun s' : Alloc.t => Alloc.step s' (Some a) None) (k - 1) A0).
+             rewrite <- (iter_step _ (fun s' : Alloc.t => Alloc.step s' (Some a) None) (k - 1) A0).
              replace (S (k - 1)) with k by lia.
              replace (S k - 1) with k by lia. reflexivity.
           -- (* Wait at k *)
@@ -1951,7 +1943,7 @@ Qed.
              rewrite Hlive_k.
              change (IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) (k - 1) A0) (Some a)) with
                (Alloc.step (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) (k - 1) A0) (Some a) None).
-             rewrite <- (iter_S (fun s' : Alloc.t => Alloc.step s' (Some a) None) (k - 1) A0).
+             rewrite <- (iter_step _ (fun s' : Alloc.t => Alloc.step s' (Some a) None) (k - 1) A0).
              replace (S (k - 1)) with k by lia.
              replace (S k - 1) with k by lia. reflexivity.
           -- (* Done at k contradicts no-Done *)
@@ -2086,7 +2078,7 @@ Qed.
                 rewrite Hout. rewrite Hlive_k.
                 change (IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0) (Some a))
                   with (Alloc.step (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0) (Some a) None).
-                rewrite <- (iter_S (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0).
+                rewrite <- (iter_step _ (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0).
                 exact Hstab.
              ++ exact Hresp.
           -- rewrite (IA.alloc_traj_S ast0 A0 (S k')). rewrite Hk.
@@ -2095,7 +2087,7 @@ Qed.
              rewrite Hout. rewrite Hlive_k.
              change (IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0) (Some a))
                with (Alloc.step (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0) (Some a) None).
-             rewrite <- (iter_S (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0).
+             rewrite <- (iter_step _ (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0).
              replace (S (S k') - 1) with (S k') by lia. reflexivity.
         * discriminate Hdone.
       + destruct (IA.Ctrl.PA.Rp.out live (Some a)) as [resp |] eqn:Hout; cbn [fst] in Hdone.
@@ -2123,7 +2115,7 @@ Qed.
                 rewrite Hout. rewrite Hlive_k.
                 change (IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0) (Some a))
                   with (Alloc.step (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0) (Some a) None).
-                rewrite <- (iter_S (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0).
+                rewrite <- (iter_step _ (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0).
                 exact Hstab.
              ++ exact Hresp.
           -- rewrite (IA.alloc_traj_S ast0 A0 (S k')). rewrite Hk.
@@ -2132,7 +2124,7 @@ Qed.
              rewrite Hout. rewrite Hlive_k.
              change (IA.Ctrl.PA.Rp.step (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0) (Some a))
                with (Alloc.step (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0) (Some a) None).
-             rewrite <- (iter_S (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0).
+             rewrite <- (iter_step _ (fun s' : Alloc.t => Alloc.step s' (Some a) None) k' A0).
              replace (S (S k') - 1) with (S k') by lia. reflexivity.
         * discriminate Hdone.
       + exfalso. destruct Hph_k; discriminate.
@@ -2310,7 +2302,7 @@ Proof.
     assert (HprocD : Ctrl.cu_proc (Ctrl.cu_drive s)
                        = iter Processor.step (S k) (Processor.init d wr0 st0)).
     { unfold Ctrl.cu_drive. rewrite Hctl, Hproto. cbn [Ctrl.cu_proc].
-      rewrite Hproc. symmetry. apply iter_comm. }
+      rewrite Hproc. symmetry. apply iter_step. }
     assert (Hcarry : Ctrl.cu_alloc (Ctrl.cu_drive s) = Ctrl.cu_alloc s /\
                      Ctrl.cu_stor (Ctrl.cu_drive s) = Ctrl.cu_stor s /\
                      Ctrl.cu_load (Ctrl.cu_drive s) = Ctrl.cu_load s /\
@@ -2745,7 +2737,7 @@ Lemma firstn_S_of_skipn (i : nat) (sizes : list nat) (a : nat) (rest : list nat)
                         assert (Hlive_n : live = iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) (n - j0 - 1) Aseg).
                         { rewrite Hn in Hlive_seg. cbn in Hlive_seg. exact Hlive_seg. }
                         cbn [fst snd]. rewrite Hlive_n.
-                        rewrite <- (iter_S (fun s' : Alloc.t => Alloc.step s' (Some a) None) (n - j0 - 1) Aseg).
+                        rewrite <- (iter_step _ (fun s' : Alloc.t => Alloc.step s' (Some a) None) (n - j0 - 1) Aseg).
                         replace (S n - j0 - 1) with (S (n - j0 - 1)) by lia. reflexivity.
           -- (* Wait *)
              destruct suffix as [| a rest] eqn:Hsuf.
@@ -2819,7 +2811,7 @@ Lemma firstn_S_of_skipn (i : nat) (sizes : list nat) (a : nat) (rest : list nat)
                         assert (Hlive_n : live = iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) (n - j0 - 1) Aseg).
                         { rewrite Hn in Hlive_seg. cbn in Hlive_seg. exact Hlive_seg. }
                         cbn [fst snd]. rewrite Hlive_n.
-                        rewrite <- (iter_S (fun s' : Alloc.t => Alloc.step s' (Some a) None) (n - j0 - 1) Aseg).
+                        rewrite <- (iter_step _ (fun s' : Alloc.t => Alloc.step s' (Some a) None) (n - j0 - 1) Aseg).
                         replace (S n - j0 - 1) with (S (n - j0 - 1)) by lia. reflexivity.
           -- destruct suffix as [| a rest] eqn:Hsuf.
              ++ (* suffix = nil *)
@@ -3264,7 +3256,7 @@ Qed.
       destruct (Ctrl.cu_proto s) as [| gst| ast| frst| sst].
       - exists (S k). split; [| split; [| split]].
         + rewrite Hload. cbn [Ctrl.cu_load].
-          rewrite <- (iter_comm _ Loader.step k (Loader.init p rd0)). reflexivity.
+          rewrite <- (iter_step _ Loader.step k (Loader.init p rd0)). reflexivity.
         + reflexivity. + reflexivity. + reflexivity.
       - exists k. split; [exact Hload|].
         destruct (Ctrl.PG.pstep gst (Ctrl.cu_stor s)) as [gst' resp_in]; repeat split; reflexivity.
@@ -3752,7 +3744,7 @@ Qed.
                       Ctrl.cu_red (Ctrl.cu_drive s)
                       = iter Reducer.step (S k) (Reducer.init pa1 pa2 bases)).
       { unfold Ctrl.cu_drive. rewrite Hctl. destruct (Ctrl.cu_proto s); cbn [Ctrl.cu_red].
-        - right. rewrite Hrediter. symmetry. apply iter_comm.
+        - right. rewrite Hrediter. symmetry. apply iter_step.
         - left. exact Hrediter.
         - left. exact Hrediter.
         - left. exact Hrediter.
@@ -5418,7 +5410,7 @@ Qed.
       [Core.cu_sig s]: if [s] represents [N], then at every cycle [k] the
       state [Core.cu_sig s k] (= [iter step k s]) represents some net [N'].
       Induction on [k], bridging [iter step (S k) s] to [step (iter step k s)]
-      via [iter_comm]. *)
+      via [Util.iter_step]. *)
   Lemma inv_preservation_sig (s : t) (N : Net ctx.A) :
     rep_inv s N ->
     Ltl.Always (fun k => exists (N' : Net ctx.A), rep_inv (Core.cu_sig s k) N').
@@ -5428,8 +5420,8 @@ Qed.
     - destruct IHk as [N' HN'].
       destruct (inv_preservation (iter Core.step k s) N' HN') as [N'' HN''].
       exists N''.
-      unfold Core.cu_sig, Ltl.trace_of_step. cbn [iter].
-      rewrite (iter_comm _ Core.step k s). exact HN''.
+      unfold Core.cu_sig, Ltl.trace_of_step.
+      rewrite (iter_step _ Core.step k s). exact HN''.
   Qed.
 
   (** [apply_none_no_rule]: a [CtlApply] state whose reducer result is

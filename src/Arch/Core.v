@@ -979,6 +979,13 @@ Module Type CoreSig
   Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor loader_cfg Rd Loader reducer_cfg Reducer proc_cfg Wr Bridge Processor Rhs agent_size agent_tag align).
 
 
+  (** [rep_inv_wf]: the leading [well_formed] conjunct of
+      [rep_inv_phase], in every arm. Single-sourced here (issue #98, S10)
+      so sub-functors delegate to [Core.rep_inv_wf] instead of
+      re-proving it; [MakeCore] supplies it as a [Lemma]. *)
+  Parameter rep_inv_wf : forall (s : t) (N : Net ctx.A),
+    rep_inv_phase s N -> well_formed ctx.A (sys_arity reducer_cfg.S) N.
+
   (** [wiring_stor] is the **wiring law** for the storage part: the storage
       projection of the trace equals the gated storage waveform, at every
       cycle. The other parts' wiring laws are analogous. *)
