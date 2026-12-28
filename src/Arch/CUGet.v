@@ -420,7 +420,7 @@ Module MakeGet
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hpg1 [Hpg2 [Hps [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hpa [Hpa2 [Hpf [Hdone [Hpf2 [Hpf2_2 Hproto]]]]]]]]]]]]]].
+    destruct Hwc as [Hpg1 [Hpg2 [Hps [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hpa [Hpa2 [Hpf [Hdone [Hpf2 [Hpf2_2 [Hproto [Hwr Hrd]]]]]]]]]]]]]]]].
     pose proof (Inf.get_progress s Hwc_orig Hctl Hproto Hred) as Hp.
     destruct Hp as [n Hrest].
     destruct Hrest as [Hn Hrest2].
@@ -484,7 +484,9 @@ Module MakeGet
     assert (Hwc_s1 : Inf.Core.well_configured s1).
     { wc_reestablish s1 Hctl_s1.
       all: try (wc_close s1 Hloadout_s1 Hproto_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1).
-      exists p. exact Hload_init. }
+      exists p. exact Hload_init.
+      - rewrite Hmem_s1. exact Hwr.
+      - rewrite Hmem_s1. exact Hrd. }
     (* Prepare-success existential for the fetched pair at [s1]: the
        fetched pair was stored at [s], and [cu_proc] is preserved through
        [CtlGet], so [Hprep_stored] applies at [s1]'s writer state. *)
@@ -496,13 +498,22 @@ Module MakeGet
       exists pa1, pa2.
       rewrite Hmem_s1. exact Hprep_p. }
     destruct Hprep_exist_s1 as [pa1 [pa2 Hprep_s1]].
-    pose proof (P.unit_progress_CtlPrepare_tight s1 Hwc_s1 Hctl_s1 Hrhs_total
-                  (ex_intro _ p (ex_intro _ pa1 (ex_intro _ pa2
-                     (conj Hload_init Hprep_s1))))) as Hpipe.
+    pose proof (P.unit_progress_CtlPrepare_tight s1 p Hwc_s1 Hctl_s1 Hrhs_total
+                  (ex_intro _ pa1 (ex_intro _ pa2
+                     (conj Hload_init Hprep_s1)))) as Hpipe.
     destruct Hpipe as [n2 Hrest_pipe].
     destruct Hrest_pipe as [Hn2 Hcomp].
     rewrite Halloc_s1, Hrhs_s1, Hload_init in Hn2.
     pose proof (Loader.cycle_bound_init p None) as Hcb_init.
+    assert (Hrl : Loader.read_lat_bound (Inf.Ctrl.cu_mem s1) p <= mem_cfg.read_lat).
+    { unfold Loader.read_lat_bound.
+      pose proof (MemClk.cycle_bound_read_le (Inf.Ctrl.cu_mem s1) (fst p)) as H1.
+      pose proof (MemClk.cycle_bound_read_le (Inf.Ctrl.cu_mem s1) (snd p)) as H2.
+      lia. }
+    assert (Hprod : S (2 * Loader.cycle_bound (Loader.init p) None)
+                    * S (Loader.read_lat_bound (Inf.Ctrl.cu_mem s1) p)
+                    <= S (2 * Loader.init_cycle_bound) * S (mem_cfg.read_lat)).
+    { apply Nat.mul_le_mono; lia. }
     assert (Hiter : iter Inf.step (n + n2) s = iter Inf.step n2 s1).
     {
       rewrite (iter_add _ Inf.step n n2 s).

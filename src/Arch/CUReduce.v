@@ -296,7 +296,7 @@ Module MakeReduce
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto [Hpa _]]]]]]].
+    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto [Hpa [Hinit [Hwr Hrd]]]]]]]]].
     (* First leg: [CtlReduce -> CtlApply]. *)
     pose proof (reduce_progress_stay s Hwc_orig Hctl Hproto) as Hr.
     destruct Hr as [n1 Hrest_r].
@@ -307,6 +307,13 @@ Module MakeReduce
     assert (Hproto_s1 : Inf.Ctrl.cu_proto s1 = Inf.Ctrl.PLNone).
     { exact (reduce_exit_proto_none s n1 Hctl Hproto Hstay Hctl1). }
     pose proof (reduce_alloc_proc_invariant_lt s n1 Hctl Hstay) as Halloc_s1.
+    assert (Hmem_s1 : Inf.Ctrl.cu_mem s1 = Inf.Ctrl.cu_mem s).
+    { unfold s1. apply (H.iter_mem_carry s n1).
+      intros k Hk. rewrite (Hstay k Hk). split; discriminate. }
+    assert (Hwr_s1 : MemClk.in_flight_write (Inf.Ctrl.cu_mem s1) = false).
+    { rewrite Hmem_s1. exact Hwr. }
+    assert (Hrd_s1 : MemClk.in_flight_read (Inf.Ctrl.cu_mem s1) = false).
+    { rewrite Hmem_s1. exact Hrd. }
     pose proof (reduce_exit_proc_init s n1 Hctl Hstay Hctl1) as Hinit_s1.
     destruct Hinit_s1 as [d0 [st0 Hinit_s1]].
     assert (Hproc_done_s1 : Processor.done (Inf.Ctrl.cu_proc s1) = false).
@@ -332,7 +339,19 @@ Module MakeReduce
     { exact (H.apply_alloc_invariant_lt s1 n2 Hctl_s1 Hstay2). }
     assert (Halloc_s1_eq : Inf.Ctrl.cu_alloc s1 = Inf.Ctrl.cu_alloc s). { exact Halloc_s1. }
     assert (Hwc_s2 : Inf.Core.well_configured s2).
-    { wc_reestablish s2 Hctl_s2. all: wc_close s2 Halloc_unchanged Halloc_s1_eq. }
+    { wc_reestablish s2 Hctl_s2.
+      - wc_close s2 Halloc_unchanged Halloc_s1_eq.
+      - wc_close s2 Halloc_unchanged Halloc_s1_eq.
+      - wc_close s2 Halloc_unchanged Halloc_s1_eq.
+      - wc_close s2 Halloc_unchanged Halloc_s1_eq.
+      - assert (Hq : MemClk.in_flight_write (Inf.Ctrl.cu_mem s2) = false /\
+                     MemClk.in_flight_read (Inf.Ctrl.cu_mem s2) = false).
+        { unfold s2. apply (H.apply_exit_mem_quiescent s1 d0 st0 n2 Hctl_s1 Hproto_s1 Hinit_s1' Hwr_s1 Hrd_s1 Hstay2 Hctl2). }
+        exact (proj1 Hq).
+      - assert (Hq : MemClk.in_flight_write (Inf.Ctrl.cu_mem s2) = false /\
+                     MemClk.in_flight_read (Inf.Ctrl.cu_mem s2) = false).
+        { unfold s2. apply (H.apply_exit_mem_quiescent s1 d0 st0 n2 Hctl_s1 Hproto_s1 Hinit_s1' Hwr_s1 Hrd_s1 Hstay2 Hctl2). }
+        exact (proj2 Hq). }
     (* 98-S4: the [CtlFree1 -> CtlFree2 -> CtlSave -> CtlIdle] tail is
        [H.free1_suffix]; the allocator is unchanged from [s], so its two
        [PF] bounds are dominated by [PF] at [cu_alloc s]. *)
@@ -389,7 +408,7 @@ Module MakeReduce
     - assert (Hcb_red : Reducer.cycle_bound (Inf.Ctrl.cu_red s) <= Reducer.init_cycle_bound).
       { pose proof Hwc as Hwc'. unfold Inf.Core.well_configured in Hwc'.
         rewrite Hctl in Hwc'. cbn in Hwc'.
-        destruct Hwc' as [_ [_ [_ [_ [_ [_ [_ [pa1 [pa2 [ba Hred_eq]]]]]]]]]].
+        destruct Hwc' as [_ [_ [_ [_ [_ [_ [_ [[pa1 [pa2 [ba Hred_eq]]] [_ _]]]]]]]]].
         rewrite Hred_eq. exact (Reducer.cycle_bound_init pa1 pa2 ba). }
       unfold Inf.Core.global_cycle_bound.
       assert (Hchain : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))

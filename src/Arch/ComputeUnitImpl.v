@@ -167,21 +167,34 @@ Module MakeComputeUnitImpl
         unfold rep_inv, Impl.rep_inv, Impl.Inf.Core.rep_inv,
                Impl.Inf.Core.rep_inv_phase in Hinv'.
         rewrite Hctl in Hinv'. cbn in Hinv'.
-        destruct Hinv' as [_ [p [k [Hload [Hmem [_ [Hact _]]]]]]].
+        destruct Hinv' as [_ [p [ms0 [k [Hpin [Hwr0 [Hrd0 [Hmem [_ [Hact _]]]]]]]]]].
         pose proof Hwc as Hwc'.
         unfold well_configured, Impl.well_configured,
                Impl.Inf.Core.well_configured in Hwc'.
         rewrite Hctl in Hwc'. cbn in Hwc'.
-        repeat (destruct Hwc' as [_ Hwc']).
-        destruct Hwc' as [p0 Hload_init0].
+        do 12 (destruct Hwc' as [_ Hwc']).
+        destruct Hwc' as [[p0 Hload_init0] [_ _]].
         assert (Hp_eq : p0 = p).
         { assert (Hf1 : Loader.fetched_pair (Impl.Inf.Ctrl.cu_load s) = p0).
           { rewrite Hload_init0. apply Loader.fetched_pair_init. }
           assert (Hf2 : Loader.fetched_pair (Impl.Inf.Ctrl.cu_load s) = p).
-          { rewrite Hload. apply Impl.Inf.IB.fetched_pair_iter. }
+          { assert (Hfst : Impl.Inf.Ctrl.cu_load s
+                     = fst (Loader.joint_traj k (Loader.init p) ms0)).
+            { exact (f_equal fst Hpin). }
+            rewrite Hfst. apply Impl.Inf.IB.joint_fetched_pair_iter. }
           rewrite Hf1 in Hf2. exact Hf2. }
         subst p0.
-        destruct (Impl.Inf.IB.prepare_some_of_active s N p Hmem Hact)
+        assert (Hmem_cu : Impl.Inf.Core.mem_represents
+                  (fun a => MemClk.mem (Impl.Inf.Ctrl.cu_mem s) a) N).
+        { assert (Hmem_eq : forall a,
+              MemClk.mem (Impl.Inf.Ctrl.cu_mem s) a = MemClk.mem ms0 a).
+          { intro a. assert (Hsnd : Impl.Inf.Ctrl.cu_mem s
+                        = snd (Loader.joint_traj k (Loader.init p) ms0)).
+            { exact (f_equal snd Hpin). }
+            rewrite Hsnd. apply Loader.joint_mem_invariant. }
+          intros a la Hin. destruct (Hmem a la Hin) as [pa [Hdec Hlab]].
+          exists pa. split; [rewrite Hmem_eq; exact Hdec | exact Hlab]. }
+        destruct (Impl.Inf.IB.prepare_some_of_active s N p Hmem_cu Hact)
           as [pa1 [pa2 Hprep_p]].
         exists p, pa1, pa2. split; [exact Hload_init0 | exact Hprep_p]. }
       exact (Impl.unit_progress_CtlPrepare s Hwc Hctl Rhs.rhs_map_total Hprep_load).
@@ -192,8 +205,9 @@ Module MakeComputeUnitImpl
         unfold well_configured, Impl.well_configured,
                Impl.Inf.Core.well_configured in Hwc'.
         rewrite Hctl in Hwc'. cbn in Hwc'.
-        repeat (destruct Hwc' as [_ Hwc']).
-        exact Hwc'. }
+        do 9 (destruct Hwc' as [_ Hwc']).
+        destruct Hwc' as [Hppair0 [_ _]].
+        exact Hppair0. }
       exact (Impl.unit_progress_CtlAlloc s Hwc Hctl Hppair0).
     - (* CtlReduce *)
       exact (Impl.unit_progress_CtlReduce s Hwc Hctl).

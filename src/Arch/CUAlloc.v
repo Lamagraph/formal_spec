@@ -1372,13 +1372,16 @@ Module MakeAlloc
       assert (Hn1 : n = 1). { lia. }
       subst n.
       unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
-      destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 _]]]]]]]].
+      destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [_ [_ [Hwr Hrd]]]]]]]]]]].
       pose proof (alloc1_red_proc_stor_invariant_lt s 1 Hctl Hstay) as Hrp.
       destruct Hrp as [Hproc1 _].
       pose proof (alloc_exit_red_init s 1 Hctl Hstay Hctl1 Hppair) as Hseed.
       destruct Hseed as [pa1 [pa2 [ba Hseed_eq]]].
       pose proof (alloc2_exit_alloc_eq_traj s (CheckReady, Allocating (i, nil, bases_rev), snap) 1
                     Hctl Hproto Hstay Hctl1) as Hexit.
+      assert (Hmem1 : Inf.Ctrl.cu_mem (iter Inf.step 1 s) = Inf.Ctrl.cu_mem s).
+      { apply (H.iter_mem_carry s 1). intros k Hk. assert (k = 0) by lia. subst k.
+        cbn. rewrite Hctl. split; discriminate. }
       assert (Hwc1 : Inf.Core.well_configured (iter Inf.step 1 s)).
       { unfold Inf.Core.well_configured. rewrite Hctl1. simpl. repeat split.
         - change (Inf.Core.Ctrl.cu_red (Inf.step s)) with (Inf.Ctrl.cu_red (iter Inf.step 1 s)).
@@ -1410,7 +1413,11 @@ Module MakeAlloc
           apply (alloc_traj_1_empty_quiescent i bases_rev snap (Inf.Ctrl.cu_alloc s)).
           change (Alloc.in_flight_alloc (Inf.Ctrl.cu_alloc s) = false) with
             (Inf.Ctrl.PA.Rp.in_flight (Inf.Ctrl.cu_alloc s) = false). exact Hpa.
-        - exists pa1, pa2, ba. exact Hseed_eq. }
+        - exists pa1, pa2, ba. exact Hseed_eq.
+        - change (Inf.Core.Ctrl.cu_mem (Inf.step s)) with (Inf.Ctrl.cu_mem (iter Inf.step 1 s)).
+          rewrite Hmem1. exact Hwr.
+        - change (Inf.Core.Ctrl.cu_mem (Inf.step s)) with (Inf.Ctrl.cu_mem (iter Inf.step 1 s)).
+          rewrite Hmem1. exact Hrd. }
       exists 1.
       assert (Hsplit : Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) nil = 0).
       { unfold Inf.alloc_loop_bound. cbn. lia. }
@@ -1447,13 +1454,15 @@ Module MakeAlloc
             rewrite Hready in Hnd. discriminate Hnd. }
           lia. }
         unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
-        destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 _]]]]]]]].
+        destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [_ [_ [Hwr Hrd]]]]]]]]]]].
         pose proof (alloc1_red_proc_stor_invariant_lt s n Hctl Hstay) as Hrp.
         destruct Hrp as [Hproc1 _].
         pose proof (alloc_exit_red_init s n Hctl Hstay Hctl1 Hppair) as Hseed.
         destruct Hseed as [pa1 [pa2 [ba Hseed_eq]]].
         pose proof (alloc2_exit_alloc_eq_traj s (CheckReady, Allocating (i, a :: nil, bases_rev), snap) n
                       Hctl Hproto Hstay Hctl1) as Hexit.
+        assert (Hmem1 : Inf.Ctrl.cu_mem (iter Inf.step n s) = Inf.Ctrl.cu_mem s).
+        { apply (H.iter_mem_carry s n). intros k Hk. rewrite (Hstay k Hk). split; discriminate. }
         assert (Hwc1 : Inf.Core.well_configured (iter Inf.step n s)).
         { unfold Inf.Core.well_configured. rewrite Hctl1. simpl. repeat split.
           - change (Inf.Core.Ctrl.cu_red (iter Inf.step n s)) with (Inf.Ctrl.cu_red (iter Inf.step n s)).
@@ -1491,7 +1500,9 @@ Module MakeAlloc
             + exact (alloc2_ready_at_transition s (CheckReady, Allocating (i, a :: nil, bases_rev), snap) n
                        Hctl Hproto Hstay Hctl1 Hnnz).
             + exact Hfirst.
-          - exists pa1, pa2, ba. exact Hseed_eq. }
+          - exists pa1, pa2, ba. exact Hseed_eq.
+          - rewrite Hmem1. exact Hwr.
+          - rewrite Hmem1. exact Hrd. }
         exists n.
         assert (Hsplit : Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (a :: nil)
                     = (Inf.Ctrl.PA.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some a) + 4)).
@@ -1564,7 +1575,9 @@ Module MakeAlloc
         pose proof (alloc1_red_proc_stor_invariant_le s n Hctl Hstay_le) as Hrp.
         destruct Hrp as [Hred1 [Hproc1 _]].
         unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
-        destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 _]]]]]]]].
+        destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [_ [_ [Hwr Hrd]]]]]]]]]]].
+        assert (Hmem_s1 : Inf.Ctrl.cu_mem s1 = Inf.Ctrl.cu_mem s).
+        { unfold s1. apply (H.iter_mem_carry s n). intros k Hk. rewrite (Hstay k Hk). split; discriminate. }
         assert (Hwc_s1 : Inf.Core.well_configured s1).
         { unfold Inf.Core.well_configured. rewrite Hctl_s1. simpl. repeat split.
           - change (Inf.Core.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
@@ -1603,7 +1616,9 @@ Module MakeAlloc
                 exact Hsizes1.
               * change (Inf.Core.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
                 rewrite Hend_alloc. exact Hchain_rest.
-          - exact Hppair1. }
+          - exact Hppair1.
+          - rewrite Hmem_s1. exact Hwr.
+          - rewrite Hmem_s1. exact Hrd. }
         assert (Hchain1 : Inf.alloc_chain_ok (Inf.Ctrl.cu_alloc s1) (a2 :: rem2)).
         { change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
           rewrite Hend_alloc. exact Hchain_rest. }

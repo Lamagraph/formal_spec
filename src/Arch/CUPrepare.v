@@ -59,24 +59,129 @@ Module MakePrepare
      simpl;
      repeat split.
 
-  Lemma prepare_drive_mem (s : Inf.t) :
+  Lemma prepare_proto_stay (s : Inf.t) (k : nat) :
     Inf.Ctrl.cu_ctl s = CtlPrepare ->
-    Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_mem s.
+    Inf.Ctrl.cu_proto s = Inf.Ctrl.PLNone ->
+    (forall j, j <= k -> Inf.Ctrl.cu_ctl (iter Inf.step j s) = CtlPrepare) ->
+    Inf.Ctrl.cu_proto (iter Inf.step k s) = Inf.Ctrl.PLNone.
   Proof.
-    intros Hctl. unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s) as [| | | |]; rewrite Hctl; cbn; reflexivity.
+    intros Hctl Hproto Hstay.
+    induction k as [| k IH].
+    - cbn. exact Hproto.
+    - assert (Hproto_k : Inf.Ctrl.cu_proto (iter Inf.step k s) = Inf.Ctrl.PLNone).
+      { apply IH. intros j Hj. apply Hstay. lia. }
+      assert (Hctl_k : Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlPrepare).
+      { apply Hstay. lia. }
+      assert (Hctl_S : Inf.Ctrl.cu_ctl (iter Inf.step (S k) s) = CtlPrepare).
+      { apply Hstay. lia. }
+      rewrite (iter_step _ Inf.step k s) in Hctl_S |- *.
+      assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step k s)) = CtlPrepare).
+      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step k s)). exact Hctl_k. }
+      rewrite (Inf.step_prepare_eval (iter Inf.step k s) Hph) in Hctl_S |- *.
+      destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive (iter Inf.step k s))) eqn:Ed.
+      + exfalso. cbn in Hctl_S. discriminate Hctl_S.
+      + unfold Inf.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn. reflexivity.
   Qed.
 
-  Lemma prepare_step_mem (s : Inf.t) :
+  Lemma prepare_iter_pair (s : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlPrepare ->
-    Inf.Ctrl.cu_mem (Inf.step s) = Inf.Ctrl.cu_mem s.
+    Inf.Ctrl.cu_proto s = Inf.Ctrl.PLNone ->
+    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlPrepare) ->
+    (Inf.Ctrl.cu_load (iter Inf.step n s), Inf.Ctrl.cu_mem (iter Inf.step n s))
+      = Loader.joint_traj n (Inf.Ctrl.cu_load s) (Inf.Ctrl.cu_mem s).
   Proof.
-    intros Hctl.
-    assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = CtlPrepare).
-    { rewrite (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-    pose proof (Inf.step_prepare_eval s Hctl_drive) as Hsae.
-    rewrite Hsae.
-    destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive s)); cbn;
-      rewrite (prepare_drive_mem s Hctl); reflexivity.
+    intros Hctl Hproto Hstay.
+    induction n as [| n IH].
+    - cbn. reflexivity.
+    - assert (Hpair_n : (Inf.Ctrl.cu_load (iter Inf.step n s), Inf.Ctrl.cu_mem (iter Inf.step n s))
+          = Loader.joint_traj n (Inf.Ctrl.cu_load s) (Inf.Ctrl.cu_mem s)).
+      { apply IH. intros k Hk. apply Hstay. lia. }
+      assert (Hctl_n : Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlPrepare).
+      { apply Hstay. lia. }
+      assert (Hproto_n : Inf.Ctrl.cu_proto (iter Inf.step n s) = Inf.Ctrl.PLNone).
+      { apply (prepare_proto_stay s n Hctl Hproto).
+        intros j Hj. apply Hstay. lia. }
+      rewrite (iter_step _ Inf.step n s).
+      assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step n s)) = CtlPrepare).
+      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step n s)). exact Hctl_n. }
+      rewrite (Inf.step_prepare_eval (iter Inf.step n s) Hph).
+      rewrite Loader.joint_traj_S.
+      assert (Hdrive : (Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive (iter Inf.step n s)),
+                          Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive (iter Inf.step n s)))
+          = Loader.joint_step (Inf.Ctrl.cu_load (iter Inf.step n s),
+                                 Inf.Ctrl.cu_mem (iter Inf.step n s))).
+      { unfold Inf.Ctrl.cu_drive. rewrite Hctl_n, Hproto_n. cbn. reflexivity. }
+      destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive (iter Inf.step n s))) eqn:Ed;
+        cbn [Inf.Ctrl.cu_load Inf.Ctrl.cu_mem].
+      all: rewrite Hdrive.
+      all: rewrite Hpair_n.
+      all: reflexivity.
+  Qed.
+
+  Lemma prepare_exit_mem_quiescent (s : Inf.t) (p : nat * nat) (n : nat) :
+    Inf.Ctrl.cu_ctl s = CtlPrepare ->
+    Inf.Ctrl.cu_proto s = Inf.Ctrl.PLNone ->
+    Inf.Ctrl.cu_load s = Loader.init p ->
+    MemClk.in_flight_write (Inf.Ctrl.cu_mem s) = false ->
+    MemClk.in_flight_read (Inf.Ctrl.cu_mem s) = false ->
+    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlPrepare) ->
+    Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlAlloc ->
+    MemClk.in_flight_write (Inf.Ctrl.cu_mem (iter Inf.step n s)) = false /\
+    MemClk.in_flight_read (Inf.Ctrl.cu_mem (iter Inf.step n s)) = false.
+  Proof.
+    intros Hctl Hproto Hload_init Hwr Hrd Hstay Hend.
+    assert (Hpair : (Inf.Ctrl.cu_load (iter Inf.step n s), Inf.Ctrl.cu_mem (iter Inf.step n s))
+        = Loader.joint_traj n (Inf.Ctrl.cu_load s) (Inf.Ctrl.cu_mem s)).
+    { apply (prepare_iter_pair s n Hctl Hproto Hstay). }
+    rewrite Hload_init in Hpair.
+    assert (Hmem_traj : Inf.Ctrl.cu_mem (iter Inf.step n s)
+        = snd (Loader.joint_traj n (Loader.init p) (Inf.Ctrl.cu_mem s))).
+    { exact (f_equal snd Hpair). }
+    assert (Hn0 : n <> 0).
+    { intro Hn0. subst n. cbn in Hend. rewrite Hctl in Hend. discriminate Hend. }
+    assert (Hlast : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlPrepare).
+    { apply Hstay. lia. }
+    assert (Hproto_last : Inf.Ctrl.cu_proto (iter Inf.step (n - 1) s) = Inf.Ctrl.PLNone).
+    { apply (prepare_proto_stay s (n - 1) Hctl Hproto).
+      intros j Hj. apply Hstay. lia. }
+    assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)) = CtlPrepare).
+    { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n - 1) s)). exact Hlast. }
+    assert (Hstep_n : iter Inf.step n s = Inf.step (iter Inf.step (n - 1) s)).
+    { assert (Hadd : n = S (n - 1)). { lia. }
+      rewrite Hadd at 1. rewrite (iter_step _ Inf.step (n - 1) s). reflexivity. }
+    rewrite Hstep_n in Hend.
+    rewrite (Inf.step_prepare_eval (iter Inf.step (n - 1) s) Hph) in Hend.
+    destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))) eqn:Ed.
+    - assert (Hout_some : Loader.out (Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))) <> None).
+      { intro Hnone. unfold Inf.Ctrl.ctl_prepare_done in Ed. rewrite Hnone in Ed. discriminate Ed. }
+      assert (Hpair_last : (Inf.Ctrl.cu_load (iter Inf.step (n - 1) s),
+                            Inf.Ctrl.cu_mem (iter Inf.step (n - 1) s))
+          = Loader.joint_traj (n - 1) (Inf.Ctrl.cu_load s) (Inf.Ctrl.cu_mem s)).
+      { apply (prepare_iter_pair s (n - 1) Hctl Hproto).
+        intros k Hk. apply Hstay. lia. }
+      rewrite Hload_init in Hpair_last.
+      assert (Hdrive_pair : (Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)),
+                             Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)))
+          = Loader.joint_step (Inf.Ctrl.cu_load (iter Inf.step (n - 1) s),
+                                 Inf.Ctrl.cu_mem (iter Inf.step (n - 1) s))).
+      { unfold Inf.Ctrl.cu_drive. rewrite Hlast, Hproto_last. cbn. reflexivity. }
+      assert (Hreq : Loader.req (fst (Loader.joint_traj n (Loader.init p)
+                                    (Inf.Ctrl.cu_mem s))) = None).
+      { apply (Loader.req_none_when_done (fst (Loader.joint_traj n
+          (Loader.init p) (Inf.Ctrl.cu_mem s)))).
+        assert (Hfst : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))
+                = fst (Loader.joint_traj n (Loader.init p) (Inf.Ctrl.cu_mem s))).
+        { assert (Hn_eq : n = S (n - 1)). { lia. }
+          rewrite Hn_eq at 2. rewrite Loader.joint_traj_S.
+          rewrite <- Hpair_last.
+          exact (f_equal fst Hdrive_pair). }
+        rewrite <- Hfst. exact Hout_some. }
+      split.
+      + rewrite Hmem_traj.
+        apply (Loader.joint_write_quiescent n (Loader.init p) (Inf.Ctrl.cu_mem s) Hwr).
+      + rewrite Hmem_traj.
+        apply (Loader.joint_req_none_read_quiescent n (Loader.init p) (Inf.Ctrl.cu_mem s) Hrd Hreq).
+    - exfalso. cbn in Hend. rewrite Hph in Hend. discriminate Hend.
   Qed.
 
   Lemma prepare_red_proc_stor_alloc_invariant_lt (s : Inf.t) (n : nat) :
@@ -85,8 +190,7 @@ Module MakePrepare
     Inf.Ctrl.cu_alloc (iter Inf.step n s) = Inf.Ctrl.cu_alloc s /\
     Inf.Ctrl.cu_red (iter Inf.step n s) = Inf.Ctrl.cu_red s /\
     Inf.Ctrl.cu_proc (iter Inf.step n s) = Inf.Ctrl.cu_proc s /\
-    Inf.Ctrl.cu_stor (iter Inf.step n s) = Inf.Ctrl.cu_stor s /\
-    Inf.Ctrl.cu_mem (iter Inf.step n s) = Inf.Ctrl.cu_mem s.
+    Inf.Ctrl.cu_stor (iter Inf.step n s) = Inf.Ctrl.cu_stor s.
   Proof.
     intros Hctl Hstay.
     induction n as [| n' IH].
@@ -97,12 +201,11 @@ Module MakePrepare
       { intros k Hk.
         apply Hstay. lia. }
       pose proof (IH Hstay') as Hrp'.
-      destruct Hrp' as [Halloc' [Hred' [Hproc' [Hstor' Hmem']]]].
+      destruct Hrp' as [Halloc' [Hred' [Hproc' Hstor']]].
       assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlPrepare).
       { apply Hstay. lia. }
       pose proof (Inf.step_preserves_alloc_red_proc_stor_in_prepare (iter Inf.step n' s) Hctln') as Hone.
       destruct Hone as [Halloc_one [Hred_one [Hproc_one Hstor_one]]].
-      pose proof (prepare_step_mem (iter Inf.step n' s) Hctln') as Hmem_one.
       (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
       { exact (iter_step _ Inf.step n' s). }
@@ -111,7 +214,6 @@ Module MakePrepare
       rewrite Hred_one.
       rewrite Hproc_one.
       rewrite Hstor_one.
-      rewrite Hmem_one.
       repeat (split || assumption).
   Qed.
 
@@ -183,21 +285,22 @@ Module MakePrepare
     reflexivity.
   Qed.
 
-  Lemma unit_progress_CtlPrepare_tight (s : Inf.t) :
+  Lemma unit_progress_CtlPrepare_tight (s : Inf.t) (p : nat * nat) :
     Inf.Core.well_configured s ->
     Inf.Ctrl.cu_ctl s = CtlPrepare ->
     (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
-    (exists (p : nat * nat) (pa1 pa2 : PreparedAgent ctx.A ctx.P),
+    (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
        Inf.Ctrl.cu_load s = Loader.init p /\
        Loader.prepare (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a) p
          = Some (pa1, pa2)) ->
-    exists n, n <= (2 * Loader.cycle_bound (Inf.Ctrl.cu_load s) None
-                   + Rhs.cycle_bound (Inf.Ctrl.cu_rhs s) None
-                   + Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
-                   + Reducer.init_cycle_bound
-                   + S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)
-                   + 2 * Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))
-                   + 8) /\
+    exists n, n <= (S (2 * Loader.cycle_bound (Inf.Ctrl.cu_load s) None)
+                    * S (Loader.read_lat_bound (Inf.Ctrl.cu_mem s) p)
+                    + Rhs.cycle_bound (Inf.Ctrl.cu_rhs s) None
+                    + Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
+                    + Reducer.init_cycle_bound
+                    + S (Processor.init_cycle_bound) * S (mem_cfg.write_lat)
+                    + 2 * Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))
+                    + 8) /\
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
     intros Hwc Hctl Hrhs_total Hprep_exist.
@@ -216,8 +319,10 @@ Module MakePrepare
     destruct Hrest as [Hdone Hrest].
     destruct Hrest as [Hpf2 Hrest].
     destruct Hrest as [Hpf2_2 [Hproto Hseed_load]].
-    destruct Hseed_load as [p Hload_init].
-    pose proof (Inf.prepare_progress s Hwc_orig Hctl Hproto Hrhs_total Hprep_exist) as Hp.
+    destruct Hseed_load as [[p0 Hload_init] [Hwr Hrd]].
+    assert (Hload_p : Inf.Ctrl.cu_load s = Loader.init p).
+    { destruct Hprep_exist as [qa1 [qa2 [Hlp _]]]. exact Hlp. }
+    pose proof (Inf.prepare_progress s p Hwc_orig Hctl Hproto Hrhs_total Hprep_exist) as Hp.
     destruct Hp as [n Hrest_p].
     destruct Hrest_p as [Hn [Hctl1a Hstay1]].
     set (s1 := iter Inf.step n s).
@@ -231,98 +336,24 @@ Module MakePrepare
     destruct Hentry as [l [Hl [info Hinfo]]].
     pose proof (prepare_exit_proto s n Hnpos Hctl_pred Hctl1a) as Hproto_s1.
     pose proof (prepare_red_proc_stor_alloc_invariant_lt s n Hctl Hstay1) as Hrp.
-    destruct Hrp as [Halloc_s1 [Hred_s1 [Hproc_s1 [Hstor_s1 Hmem_s1]]]].
-    (* The loader follows its [feed_traj] trajectory while staying in
-       [CtlPrepare] (the feed snapshot is [cu_proc s]'s writer state,
-       preserved through the phase), and the protocol stays [PLNone]. *)
-    assert (Htraj : forall k, k < n ->
-        Inf.Ctrl.cu_load (iter Inf.step k s) =
-          Loader.feed_traj
-            (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a)
-            k (Inf.Ctrl.cu_load s) /\
-        Inf.Ctrl.cu_proto (iter Inf.step k s) = Inf.Ctrl.PLNone).
-    { induction k as [| k IH]; intros Hk.
-      - cbn. split; [reflexivity | exact Hproto].
-      - assert (Hk_lt : k < n) by lia.
-        destruct (IH Hk_lt) as [Hload_k Hproto_k].
-        assert (Hctl_k : Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlPrepare) by (apply Hstay1; lia).
-        assert (Hmem_k : Inf.Ctrl.cu_mem (iter Inf.step k s) = Inf.Ctrl.cu_mem s).
-        { destruct (prepare_red_proc_stor_alloc_invariant_lt s k Hctl) as [_ [_ [_ [_ Hmk]]]].
-          - intros j Hj. apply Hstay1. lia.
-          - exact Hmk. }
-        assert (Hdrive_ctl : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step k s)) = CtlPrepare).
-        { unfold Inf.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn. reflexivity. }
-        assert (Hdone_false : Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive (iter Inf.step k s)) = false).
-        { destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive (iter Inf.step k s))) eqn:Hd; [| reflexivity].
-          exfalso.
-          pose proof (Inf.step_prepare_eval (iter Inf.step k s) Hdrive_ctl) as Hsae.
-          assert (Hctl_Sk : Inf.Ctrl.cu_ctl (iter Inf.step (S k) s) = CtlPrepare) by (apply Hstay1; lia).
-          rewrite (iter_step _ Inf.step k s) in Hctl_Sk.
-          rewrite Hsae in Hctl_Sk.
-          rewrite Hd in Hctl_Sk.
-          cbn in Hctl_Sk.
-          discriminate Hctl_Sk. }
-        assert (Hstep_eq : Inf.step (iter Inf.step k s) = Inf.Ctrl.cu_drive (iter Inf.step k s)).
-        { rewrite (Inf.step_prepare_eval _ Hdrive_ctl). rewrite Hdone_false. cbn. reflexivity. }
-        rewrite (iter_step _ Inf.step k s).
-        rewrite Hstep_eq.
-        split.
-        + unfold Inf.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn. rewrite Hmem_k, Hload_k.
-          unfold Loader.feed_traj.
-          symmetry. apply (iter_comm _ (Loader.feed_step
-            (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a))
-            k (Inf.Ctrl.cu_load s)).
-        + unfold Inf.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn. reflexivity. }
-    (* The trajectory also holds at the [CtlAlloc] entry: both branches of
-       [step_prepare_eval] carry the driven loader state. *)
-    assert (Hload_n : Inf.Ctrl.cu_load (iter Inf.step n s) =
-          Loader.feed_traj
-            (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a)
-            n (Inf.Ctrl.cu_load s)).
-    { destruct (Htraj (n - 1) ltac:(lia)) as [Hload_m1 Hproto_m1].
-      assert (Hmem_m1 : Inf.Ctrl.cu_mem (iter Inf.step (n - 1) s) = Inf.Ctrl.cu_mem s).
-      { destruct (prepare_red_proc_stor_alloc_invariant_lt s (n - 1) Hctl) as [_ [_ [_ [_ Hmm]]]].
-        - intros j Hj. apply Hstay1. lia.
-        - exact Hmm. }
-      assert (Hdrive_ctl : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)) = CtlPrepare).
-      { unfold Inf.Ctrl.cu_drive. rewrite Hctl_pred, Hproto_m1. cbn. reflexivity. }
-      assert (Hiter : iter Inf.step n s = Inf.step (iter Inf.step (n - 1) s)).
-      { assert (HnS : n = S (n - 1)) by lia.
-        rewrite HnS at 1.
-        rewrite (iter_step _ Inf.step (n - 1) s).
-        reflexivity. }
-      assert (HiterL : Loader.feed_traj
-            (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a)
-            n (Inf.Ctrl.cu_load s) =
-          Loader.feed_step
-            (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a)
-            (Loader.feed_traj
-               (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a)
-               (n - 1) (Inf.Ctrl.cu_load s))).
-      { assert (HnS : n = S (n - 1)) by lia.
-        rewrite HnS at 1.
-        unfold Loader.feed_traj. rewrite (iter_step _ (Loader.feed_step
-          (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a)) (n - 1) (Inf.Ctrl.cu_load s)).
-        reflexivity. }
-      rewrite Hiter, HiterL.
-      pose proof (Inf.step_prepare_eval (iter Inf.step (n - 1) s) Hdrive_ctl) as Hsae.
-      destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))) eqn:Hd.
-      - rewrite Hsae. cbn.
-        unfold Inf.Ctrl.cu_drive. rewrite Hctl_pred, Hproto_m1, Hmem_m1. cbn. rewrite Hload_m1. reflexivity.
-      - rewrite Hsae. cbn.
-        unfold Inf.Ctrl.cu_drive. rewrite Hctl_pred, Hproto_m1, Hmem_m1. cbn. rewrite Hload_m1. reflexivity. }
-    (* The [CtlAlloc] entry loader output is a [PPair]: transport the
-       [alloc_entry_outs] fact along the feed trajectory. A [PFail]
-       output would contradict [Hppair] at [j = n]. *)
+    destruct Hrp as [Halloc_s1 [Hred_s1 [Hproc_s1 Hstor_s1]]].
+    assert (Hpair_n : (Inf.Ctrl.cu_load (iter Inf.step n s), Inf.Ctrl.cu_mem (iter Inf.step n s))
+        = Loader.joint_traj n (Inf.Ctrl.cu_load s) (Inf.Ctrl.cu_mem s)).
+    { apply (prepare_iter_pair s n Hctl Hproto Hstay1). }
+    rewrite Hload_p in Hpair_n.
+    assert (Hload_n : Inf.Ctrl.cu_load (iter Inf.step n s)
+        = fst (Loader.joint_traj n (Loader.init p) (Inf.Ctrl.cu_mem s))).
+    { exact (f_equal fst Hpair_n). }
     assert (Hppair_s1 : exists pa1 pa2, Loader.out (Inf.Ctrl.cu_load s1) = Some (PPair ctx.A ctx.P pa1 pa2)).
-    { destruct Hprep_exist as [p' [qa1 [qa2 [Hinit' Hps]]]].
+    { destruct Hprep_exist as [qa1 [qa2 [Hinit' Hps]]].
       change (Inf.Ctrl.cu_load s1) with (Inf.Ctrl.cu_load (iter Inf.step n s)).
-      rewrite Hload_n, Hinit' in Hl |- *.
-      destruct (Inf.IB.feed_traj_out_shape
-                  (fun a => MemClk.mem (Inf.Ctrl.cu_mem s) a)
-                  p' n qa1 qa2 Hps) as [Hnone | [pa1 [pa2 Hpp]]].
+      rewrite Hload_n in Hl |- *.
+      destruct (Inf.IB.joint_traj_out_shape p (Inf.Ctrl.cu_mem s) n qa1 qa2 Hps) as [Hnone | [pa1 [pa2 Hpp]]].
       - rewrite Hl in Hnone. discriminate Hnone.
       - exists pa1, pa2. exact Hpp. }
+    assert (Hq_s1 : MemClk.in_flight_write (Inf.Ctrl.cu_mem (iter Inf.step n s)) = false /\
+                    MemClk.in_flight_read (Inf.Ctrl.cu_mem (iter Inf.step n s)) = false).
+    { apply (prepare_exit_mem_quiescent s p n Hctl Hproto Hload_p Hwr Hrd Hstay1 Hctl1a). }
     assert (Hwc_s1 : Inf.Core.well_configured s1).
     { unfold Inf.Core.well_configured.
       rewrite Hctl_s1.
@@ -361,7 +392,11 @@ Module MakePrepare
           specialize (Hchain lhs).
           rewrite Hlhs in Hchain.
           exact Hchain.
-      - exact Hppair_s1. }
+      - exact Hppair_s1.
+      - change (Inf.Ctrl.cu_mem s1) with (Inf.Ctrl.cu_mem (iter Inf.step n s)).
+        exact (proj1 Hq_s1).
+      - change (Inf.Ctrl.cu_mem s1) with (Inf.Ctrl.cu_mem (iter Inf.step n s)).
+        exact (proj2 Hq_s1). }
     pose proof (A.unit_progress_CtlAlloc_tight s1 Hwc_s1 Hctl_s1 Hproto_s1 Hppair_s1) as Hpipe.
     destruct Hpipe as [n2 Hrest_pipe].
     destruct Hrest_pipe as [Hn2 Hcomp].
@@ -416,12 +451,23 @@ Module MakePrepare
       destruct Hrest as [Hdone Hrest].
       destruct Hrest as [Hpf2 Hrest].
       destruct Hrest as [Hpf2_2 [Hproto Hseed_load]].
-      destruct Hseed_load as [p Hload_init].
+      destruct Hseed_load as [[p0 Hload_init] [_ _]].
       rewrite Hload_init.
-      exact (Loader.cycle_bound_init p None). }
-    destruct (unit_progress_CtlPrepare_tight s Hwc_orig Hctl Hrhs_total Hprep_exist) as [n [Hn Hcomp]].
+      exact (Loader.cycle_bound_init p0 None). }
+    destruct Hprep_exist as [p [pa1 [pa2 [Hload_init Hprep_some]]]].
+    destruct (unit_progress_CtlPrepare_tight s p Hwc_orig Hctl Hrhs_total
+                (ex_intro _ pa1 (ex_intro _ pa2 (conj Hload_init Hprep_some)))) as [n [Hn Hcomp]].
     exists n. split.
-    - unfold Inf.Core.global_cycle_bound.
+    - assert (Hrl : Loader.read_lat_bound (Inf.Ctrl.cu_mem s) p <= mem_cfg.read_lat).
+      { unfold Loader.read_lat_bound.
+        pose proof (MemClk.cycle_bound_read_le (Inf.Ctrl.cu_mem s) (fst p)) as H1.
+        pose proof (MemClk.cycle_bound_read_le (Inf.Ctrl.cu_mem s) (snd p)) as H2.
+        lia. }
+      assert (Hprod : S (2 * Loader.cycle_bound (Inf.Ctrl.cu_load s) None)
+                      * S (Loader.read_lat_bound (Inf.Ctrl.cu_mem s) p)
+                      <= S (2 * Loader.init_cycle_bound) * S (mem_cfg.read_lat)).
+      { apply Nat.mul_le_mono; lia. }
+      unfold Inf.Core.global_cycle_bound.
       change (Inf.Core.alloc_worst_bound (Inf.Core.Ctrl.cu_alloc s))
         with (Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)).
       change (Inf.Core.Ctrl.PF.Rp.cycle_bound

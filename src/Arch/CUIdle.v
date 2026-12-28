@@ -275,15 +275,14 @@ Module MakeIdle
     - exfalso. apply Hne. reflexivity.
     - (* CtlPrepare: the loader is stepped (PLNone) or carried (others). *)
       destruct (Inf.Ctrl.cu_proto st) eqn:Hproto.
-      + (* PLNone: cu_load (cu_drive st) = feed_step (snapshot) (cu_load st). *)
+      + (* PLNone: cu_load (cu_drive st) is the joint_step loader component. *)
         assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) =
-          Loader.feed_step (fun a => MemClk.mem (Inf.Ctrl.cu_mem st) a)
-                           (Inf.Ctrl.cu_load st)).
+          Loader.step (Inf.Ctrl.cu_load st)
+            (MemClk.read_out (Inf.Ctrl.cu_mem st) (Loader.req (Inf.Ctrl.cu_load st)) None)).
         { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
           rewrite Hproto. cbn.
           repeat (rewrite let_pair_eq). cbn. reflexivity. }
         rewrite Heq.
-        unfold Loader.feed_step.
         exact (Loader.out_sticky _ _ Hout).
       + (* PLGet: cu_load carried. *)
         assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
@@ -546,8 +545,15 @@ Module MakeIdle
     (* The extra CtlGet conjunct: in_flight (step stor) = false. *)
     pose proof (Inf.get_entry_pg_quiescent s Hwc_orig Hctl Hctl_s1) as Hpgq.
     (* Inf.Core.well_configured s1 (CtlGet case, 15 conjuncts). *)
+    assert (Hwr : MemClk.in_flight_write (Inf.Ctrl.cu_mem s) = false).
+    { exact (proj1 (proj2 Hproto_none)). }
+    assert (Hrd : MemClk.in_flight_read (Inf.Ctrl.cu_mem s) = false).
+    { exact (proj2 (proj2 Hproto_none)). }
     assert (Hwc_s1 : Inf.Core.well_configured s1).
-    { wc_reestablish s1 Hctl_s1. all: wc_close s1 Hstor_s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1 Hinit_eq. }
+    { wc_reestablish s1 Hctl_s1.
+      all: try (wc_close s1 Hstor_s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1 Hinit_eq).
+      - rewrite Hmem_s1. exact Hwr.
+      - rewrite Hmem_s1. exact Hrd. }
     (* Inf.Core.has_reducible_pair s1: the storage is preserved, and
        ctl_has_reducible_pair is a function of the storage alone. *)
     assert (Hred_s1' : Inf.Core.has_reducible_pair s1).
