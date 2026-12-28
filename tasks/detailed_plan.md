@@ -423,7 +423,7 @@ are stale and it is not a valid fresh encoding.
   `encode_aux` fragments, not spliced nets); dropping `HM`/`HN`
   (needed for `well_formed` in `step_intro`).
 
-### S6: Unreachability invariant (`IndexedUnreachability.v`) [blocked] (S6a done: 7a17475)
+### S6: Unreachability invariant (`IndexedUnreachability.v`) [deferred] (S6a done: 7a17475; Tier 1+2: 3b33dcb; Tier 3: ade512b; idx_good''' : 17714a0; follow-up #102)
 
 **Code:** New file `src/LambdaCalculus/IndexedUnreachability.v`: the
 no-bad-`ID–ID`-active-pair invariant (equal-level active `ID–ID` pairs
@@ -574,6 +574,14 @@ and finish #97 with S6a.
   clause constraining wired far endpoints against the fired pair
   (chain-of-IA issue flagged in analysis). Invariant still
   non-load-bearing.
+
+- S6b deferred to #102 (17714a0): `idx_good'''` unshifted eq clause
+  (`l = l' -> deltas equal` for exposed far ends) — `net_iso` transfer
+  and `probe97_C`/`probe97_D` refutation proofs land, but the encode
+  base case (`idx_good'''_encode`) is blocked on a structural lemma
+  needing freshness/id-disjointness, and preservation was not
+  attempted. Four approach analyses (approach-1..4) rule out
+  provenance/shadow/simulation as standalone devices.
 
 ### User guidance (verbatim, 2026-12-28)
 
