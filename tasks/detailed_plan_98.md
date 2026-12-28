@@ -245,7 +245,13 @@ deleted. Net −625 lines; `dune build` green; pinned diff = S6 delta only.
 - Keep any channel-specific refinement (e.g. `ProtoAlloc` first-`Done`
   minimality) as a separate lemma on top of the scheme.
 
-### S9: `Memory.v` hotspot
+### S9: `Memory.v` hotspot [done]
+
+**Result (2026-12-28, `c39973f`):** qualified ambiguous `Agent` import;
+`nodup_inrange_tail`/`nodup_inrange_cons`/`dealloc_guard_props` scheme
+for the 4 alloc/dealloc `*_pres_wf` lemmas; `Nat.eqb_refl` batching.
+Net −31 lines; no check-time regression (file was never slow).
+Pinned diff = S6 delta only.
 
 **Code:** `src/Arch/Memory.v` (6,197 lines).
 **Tests:** `rocq_compile_file` timing before/after; `dune build` green.
