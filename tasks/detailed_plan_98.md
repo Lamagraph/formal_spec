@@ -264,7 +264,13 @@ Pinned diff = S6 delta only.
 - Keep only changes that improve check time or clarity without
   regressing the other axis (golf rules).
 
-### S10: `InfraBridge.v` hotspot
+### S10: `InfraBridge.v` hotspot [done]
+
+**Result (2026-12-28, `78a97e4`):** `rep_inv_wf` single-sourced via a new
+`CoreSig` Parameter (additive; `InfraBridge` delegates to `Core.rep_inv_wf`);
+local `iter_S` deleted, sites migrated to `Util.iter_step`. Net −1 line —
+honest small cleanup: the remaining mass is heterogeneous `rep_inv_phase`
+entry proofs with no genuine scheme instance. Pinned diff = S6 delta only.
 
 **Code:** `src/Arch/InfraBridge.v` (6,366 lines).
 **Tests:** `dune build` green; pinned diff clean.
