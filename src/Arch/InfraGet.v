@@ -160,6 +160,7 @@ Open Scope bool_scope.
             (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
             (Ctrl.seed_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
             (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+            (Ctrl.cu_mem (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
      intro Hph.
@@ -661,7 +662,7 @@ Open Scope bool_scope.
       { cbn. reflexivity. }
       (* pprogress: the protocol reaches Done within the bound. *)
       pose proof (Ctrl.PG.pprogress NotLoaded (Ctrl.cu_stor s)
-                 (Processor.wr_state (Ctrl.cu_proc s))
+                 (Mem.init)
                  (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) tt Hreq Hidle2) as Hprog.
       destruct Hprog as [c [Hcb [Hdone [Hcpos [Hconn Hph_c']]]]].
       set (P := fun j : nat => pg_is_loaded (fst (get_traj gst (Ctrl.cu_stor s) j))).
@@ -678,7 +679,7 @@ Open Scope bool_scope.
         assert (Haux : pg_aux gst = NotLoaded).
         { unfold pg_aux.
           change (snd (fst (fst gst)) = NotLoaded).
-          change (gst) with (CheckReady, NotLoaded, Ctrl.cu_stor s, Processor.wr_state (Ctrl.cu_proc s)).
+          change (gst) with (CheckReady, NotLoaded, Ctrl.cu_stor s, Mem.init).
           cbn.
           reflexivity. }
         unfold pg_is_loaded.
@@ -701,12 +702,12 @@ Open Scope bool_scope.
            (allowed: the goal does not depend on c'). This extracts the
            transition-to-Done fact (Hout_prev) in the surviving branches. *)
         pose proof (PQ_S NotLoaded (Ctrl.cu_stor s)
-                  (Processor.wr_state (Ctrl.cu_proc s)) live0 c') as Hexp.
+                  (Mem.init) live0 c') as Hexp.
         unfold Ctrl.PG.is_done_at in Hdone.
         rewrite Hexp in Hdone.
         repeat (rewrite let_pair_eq in Hdone).
         destruct (Ctrl.PG.PQ NotLoaded (Ctrl.cu_stor s)
-                  (Processor.wr_state (Ctrl.cu_proc s)) live0 c')
+                  (Mem.init) live0 c')
           as [state_c' live_prev] eqn:Hdestr.
         destruct state_c' as [[[ph rq_c] _stor] _rd].
         (* Hlive: the live storage at step c' is the held-request iter
@@ -717,7 +718,7 @@ Open Scope bool_scope.
           rewrite Hsub' in Hconn.
           change (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) with live0 in Hconn.
           assert (Hsnd : snd (Ctrl.PG.PQ NotLoaded (Ctrl.cu_stor s)
-                                (Processor.wr_state (Ctrl.cu_proc s)) live0 c') = live_prev).
+                                (Mem.init) live0 c') = live_prev).
           { rewrite Hdestr. simpl. reflexivity. }
           rewrite Hsnd in Hconn.
           exact Hconn. }
@@ -785,13 +786,13 @@ Open Scope bool_scope.
                so pstep in the Done phase consumes g = GPair a1 a2 and sets
                the aux to Loaded (a1, a2). *)
             assert (Haux_loaded : pg_is_loaded (fst (Ctrl.PG.PQ NotLoaded (Ctrl.cu_stor s)
-                                            (Processor.wr_state (Ctrl.cu_proc s)) live0 ((S c') + 1))) = true).
+                                            (Mem.init) live0 ((S c') + 1))) = true).
             { (* The phase at S c' is Done (Hdone). The Done phase preserves
                the aux, so the aux at S (S c') equals the aux at S c',
                which is Loaded (set by the Request->Done pstep). *)
               unfold pg_is_loaded.
               rewrite (Nat.add_1_r (S c')).
-              pose proof (PQ_S NotLoaded (Ctrl.cu_stor s) (Processor.wr_state (Ctrl.cu_proc s)) live0 (S c')) as Hexp2.
+              pose proof (PQ_S NotLoaded (Ctrl.cu_stor s) (Mem.init) live0 (S c')) as Hexp2.
               rewrite Hexp2.
               repeat (rewrite let_pair_eq).
               (* Expand PQ (S c') one more level (Hexp) so the goal contains PQ c',
@@ -831,9 +832,9 @@ Open Scope bool_scope.
               (* rewrite does not zeta/delta-reduce the gst set-binding when
                  matching Htraj's LHS, so make the explicit tuple appear. *)
               change (gst) with (CheckReady, NotLoaded, Ctrl.cu_stor s,
-                                 Processor.wr_state (Ctrl.cu_proc s)).
+                                 Mem.init).
               pose proof (get_traj_from_checkready (Ctrl.cu_stor s)
-                       (Processor.wr_state (Ctrl.cu_proc s)) (Ctrl.cu_stor s) ((S c') + 1)
+                       (Mem.init) (Ctrl.cu_stor s) ((S c') + 1)
                        Hreq Hidle) as Htraj.
               change (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) with live0 in Htraj.
               rewrite Htraj.
@@ -918,7 +919,7 @@ Open Scope bool_scope.
           - (* rq_c = Loaded: contradicts pq_req_wait_notloaded (the phase at
                step c' is Request/Wait by Hph_c', so the aux is NotLoaded). *)
             pose proof (pq_req_wait_notloaded' (Ctrl.cu_stor s)
-                       (Processor.wr_state (Ctrl.cu_proc s)) live0 c') as Hinv.
+                       (Mem.init) live0 c') as Hinv.
             rewrite Hdestr in Hinv.
             cbn in Hinv.
             discriminate Hinv.
@@ -965,13 +966,13 @@ Open Scope bool_scope.
             change (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) with live0 in Hgp.
             rewrite Hgp in Hpin.
             assert (Haux_loaded : pg_is_loaded (fst (Ctrl.PG.PQ NotLoaded (Ctrl.cu_stor s)
-                                            (Processor.wr_state (Ctrl.cu_proc s)) live0 ((S c') + 1))) = true).
+                                            (Mem.init) live0 ((S c') + 1))) = true).
             { (* The phase at S c' is Done (Hdone). The Done phase preserves
                the aux, so the aux at S (S c') equals the aux at S c',
                which is Loaded (set by the Request->Done pstep). *)
               unfold pg_is_loaded.
               rewrite (Nat.add_1_r (S c')).
-              pose proof (PQ_S NotLoaded (Ctrl.cu_stor s) (Processor.wr_state (Ctrl.cu_proc s)) live0 (S c')) as Hexp2.
+              pose proof (PQ_S NotLoaded (Ctrl.cu_stor s) (Mem.init) live0 (S c')) as Hexp2.
               rewrite Hexp2.
               repeat (rewrite let_pair_eq).
               (* Expand PQ (S c') one more level (Hexp) so the goal contains PQ c',
@@ -1010,9 +1011,9 @@ Open Scope bool_scope.
               (* rewrite does not zeta/delta-reduce the gst set-binding when
                  matching Htraj's LHS, so make the explicit tuple appear. *)
               change (gst) with (CheckReady, NotLoaded, Ctrl.cu_stor s,
-                                 Processor.wr_state (Ctrl.cu_proc s)).
+                                 Mem.init).
               pose proof (get_traj_from_checkready (Ctrl.cu_stor s)
-                       (Processor.wr_state (Ctrl.cu_proc s)) (Ctrl.cu_stor s) ((S c') + 1)
+                       (Mem.init) (Ctrl.cu_stor s) ((S c') + 1)
                        Hreq Hidle) as Htraj.
               change (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) with live0 in Htraj.
               rewrite Htraj.
@@ -1091,7 +1092,7 @@ Open Scope bool_scope.
           - (* rq_c = Loaded: contradicts pq_req_wait_notloaded (the phase at
                step c' is Request/Wait by Hph_c', so the aux is NotLoaded). *)
             pose proof (pq_req_wait_notloaded' (Ctrl.cu_stor s)
-                       (Processor.wr_state (Ctrl.cu_proc s)) live0 c') as Hinv.
+                       (Mem.init) live0 c') as Hinv.
             rewrite Hdestr in Hinv.
             cbn in Hinv.
             discriminate Hinv.

@@ -230,6 +230,7 @@ Module MakeInfra
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.seed_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
     intro Hph.
@@ -391,6 +392,7 @@ Module MakeInfra
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.seed_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
     intro Hph.
@@ -405,6 +407,7 @@ Module MakeInfra
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
     intro Hph.
@@ -534,6 +537,7 @@ Module MakeInfra
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
     exact (IB.step_prepare_eval st).
@@ -546,6 +550,7 @@ Module MakeInfra
            (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
            (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
            (Ctrl.seed_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
     exact (IB.step_reduce_eval st).
@@ -559,7 +564,7 @@ Module MakeInfra
     (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
     (exists (p : nat * nat) (pa1 pa2 : PreparedAgent ctx.A ctx.P),
        Ctrl.cu_load s = Loader.init p /\
-       Loader.prepare (fun a => Mem.mem (Processor.wr_state (Ctrl.cu_proc s)) a) p
+       Loader.prepare (fun a => MemClk.mem (Ctrl.cu_mem s) a) p
          = Some (pa1, pa2)) ->
     exists n,
       n <= 2 * Loader.cycle_bound (Ctrl.cu_load s) None
@@ -578,18 +583,19 @@ Module MakeInfra
   Proof.
     exact (ISP.reduce_stay_when_notdone s k).
   Qed.
-  Lemma apply_to_free1 (s : t) :
+  Lemma apply_to_free1 (s : t) (d : ApplyDesc ctx.A ctx.P) (st0 : Stor.t) :
     Ctrl.cu_ctl s = CtlApply ->
     Ctrl.cu_proto s = Ctrl.PLNone ->
-    Processor.done (Ctrl.cu_proc s) = false ->
+    Ctrl.cu_proc s = Processor.init d st0 ->
     exists n, 0 < n /\
-      n <= Processor.cycle_bound (Ctrl.cu_proc s) /\
+      n <= S (Processor.cycle_bound (Processor.init d st0) true)
+            * S (Processor.write_lat_bound (Ctrl.cu_mem s) d) /\
       (forall k, k < n -> Ctrl.cu_ctl (iter step k s) = CtlApply) /\
       Ctrl.cu_ctl (iter step n s) = CtlFree1 /\
       Ctrl.cu_proto (iter step n s) =
         Ctrl.PLFree (Ctrl.init_free_proto (iter step n s)).
   Proof.
-    exact (ISP.apply_to_free1 s).
+    exact (ISP.apply_to_free1 s d st0).
   Qed.
   Lemma save_progress (s : t) :
     Ctrl.cu_ctl s = CtlSave ->

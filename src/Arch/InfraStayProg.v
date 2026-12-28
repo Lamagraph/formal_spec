@@ -264,17 +264,18 @@ Module MakeInfraStayProg
 
    (** [cu_drive_prepare_parts]: the [CtlPrepare] / [PLNone] arm of
        [cu_drive] feeds the loader one [feed_step] (with the contents
-       function of the current [cu_proc]'s [wr_state]) and carries
-       [cu_proc] unchanged. *)
+       function of the current [cu_mem]) and carries
+       [cu_proc] and [cu_mem] unchanged. *)
    Lemma cu_drive_prepare_parts (st : IB.t) :
      IB.Ctrl.cu_ctl st = CtlPrepare ->
      IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
      IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlPrepare /\
      IB.Ctrl.cu_proto (IB.Ctrl.cu_drive st) = IB.Ctrl.PLNone /\
      IB.Ctrl.cu_load (IB.Ctrl.cu_drive st) =
-       Loader.feed_step (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc st)) a)
+       Loader.feed_step (fun a => MemClk.mem (IB.Ctrl.cu_mem st) a)
          (IB.Ctrl.cu_load st) /\
-     IB.Ctrl.cu_proc (IB.Ctrl.cu_drive st) = IB.Ctrl.cu_proc st.
+     IB.Ctrl.cu_proc (IB.Ctrl.cu_drive st) = IB.Ctrl.cu_proc st /\
+     IB.Ctrl.cu_mem (IB.Ctrl.cu_drive st) = IB.Ctrl.cu_mem st.
    Proof.
      intros Hc Hp. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn.
      repeat split; reflexivity.
@@ -305,37 +306,38 @@ Module MakeInfraStayProg
      IB.Ctrl.cu_proto s = IB.Ctrl.PLNone ->
      (forall j, j <= k ->
         Loader.out (Loader.feed_traj
-                      (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+                      (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
                       j (IB.Ctrl.cu_load s)) = None) ->
      (forall j, j <= k ->
         IB.Ctrl.cu_ctl (iter IB.step j s) = CtlPrepare /\
         IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone /\
         IB.Ctrl.cu_load (iter IB.step j s) =
           Loader.feed_traj
-            (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+            (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
             j (IB.Ctrl.cu_load s) /\
-        IB.Ctrl.cu_proc (iter IB.step j s) = IB.Ctrl.cu_proc s).
+        IB.Ctrl.cu_proc (iter IB.step j s) = IB.Ctrl.cu_proc s /\
+        IB.Ctrl.cu_mem (iter IB.step j s) = IB.Ctrl.cu_mem s).
    Proof.
      intros Hctl Hproto Hout.
      unfold Loader.feed_traj in Hout |- *.
      induction k as [| k IH]; intros j Hjle.
      - assert (Hj0 : j = 0) by lia. subst j.
        split; [exact Hctl|]. split; [exact Hproto|].
-       split; [reflexivity|reflexivity].
+       split; [reflexivity|]. split; [reflexivity|reflexivity].
      - destruct (Nat.eq_dec j (S k)) as [->|Hne].
        + assert (Hout_k : forall j0, j0 <= k ->
              Loader.out (iter (Loader.feed_step
-                           (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a))
+                           (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a))
                            j0 (IB.Ctrl.cu_load s)) = None).
          { intros j0 Hj0. apply Hout. lia. }
-         destruct (IH Hout_k k (le_n k)) as [Hctl_k [Hproto_k [Hload_k Hproc_k]]].
+         destruct (IH Hout_k k (le_n k)) as [Hctl_k [Hproto_k [Hload_k [Hproc_k Hmem_k]]]].
          destruct (cu_drive_prepare_parts _ Hctl_k Hproto_k)
-           as [Hdrive_ctl [Hdrive_proto [Hload_drive Hproc_drive]]].
+           as [Hdrive_ctl [Hdrive_proto [Hload_drive [Hproc_drive Hmem_drive]]]].
          assert (Hdone_false : IB.Ctrl.ctl_prepare_done (IB.Ctrl.cu_drive (iter IB.step k s)) = false).
          { unfold IB.Ctrl.ctl_prepare_done.
-           rewrite Hload_drive, Hproc_k, Hload_k.
+           rewrite Hload_drive, Hmem_k, Hload_k.
            rewrite <- (iter_step _ (Loader.feed_step
-             (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)) k (IB.Ctrl.cu_load s)).
+             (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)) k (IB.Ctrl.cu_load s)).
            rewrite (Hout (S k) (le_n (S k))). cbn. reflexivity. }
          assert (Hstep_eq : IB.step (iter IB.step k s) = IB.Ctrl.cu_drive (iter IB.step k s)).
          { rewrite (IB.step_prepare_eval (iter IB.step k s) Hdrive_ctl).
@@ -343,11 +345,13 @@ Module MakeInfraStayProg
          rewrite (iter_step _ IB.step k s). rewrite Hstep_eq.
          split; [exact Hdrive_ctl|]. split; [exact Hdrive_proto|].
          split.
-         * rewrite Hload_drive, Hproc_k, Hload_k.
+         * rewrite Hload_drive, Hmem_k, Hload_k.
            rewrite (iter_step _ (Loader.feed_step
-             (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)) k (IB.Ctrl.cu_load s)).
+             (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)) k (IB.Ctrl.cu_load s)).
            reflexivity.
-         * rewrite Hproc_drive, Hproc_k. reflexivity.
+         * split.
+           -- rewrite Hproc_drive, Hproc_k. reflexivity.
+           -- rewrite Hmem_drive, Hmem_k. reflexivity.
        + assert (Hjlek : j <= k) by lia.
          apply (IH); [| exact Hjlek].
          intros j0 Hj0. apply Hout. lia.
@@ -365,35 +369,36 @@ Module MakeInfraStayProg
      IB.Ctrl.cu_proto s = IB.Ctrl.PLNone ->
      (forall j, j <= k ->
         Loader.out (Loader.feed_traj
-                      (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+                      (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
                       j (IB.Ctrl.cu_load s)) = None) ->
      forall j, j <= k ->
        IB.Ctrl.cu_ctl (iter IB.step j s) = CtlPrepare /\
        IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone /\
        IB.Ctrl.cu_load (iter IB.step j s) =
          Loader.feed_traj
-           (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+           (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
            j (IB.Ctrl.cu_load s) /\
        IB.Ctrl.cu_proc (iter IB.step j s) = IB.Ctrl.cu_proc s /\
        IB.Ctrl.cu_rhs (iter IB.step j s)
-         = iter (fun s' : Rhs.state => Rhs.step s' None) j (IB.Ctrl.cu_rhs s).
+         = iter (fun s' : Rhs.state => Rhs.step s' None) j (IB.Ctrl.cu_rhs s) /\
+       IB.Ctrl.cu_mem (iter IB.step j s) = IB.Ctrl.cu_mem s.
    Proof.
      intros Hctl Hproto Hout.
      unfold Loader.feed_traj in Hout |- *.
      induction k as [| k IH]; intros j Hjle.
      - assert (Hj0 : j = 0) by lia. subst j.
        split; [exact Hctl|]. split; [exact Hproto|]. split; [reflexivity|].
-       split; [reflexivity|reflexivity].
+       split; [reflexivity|]. split; [reflexivity|reflexivity].
      - destruct (Nat.eq_dec j (S k)) as [->|Hne].
        + assert (Hout_k : forall j0, j0 <= k ->
              Loader.out (iter (Loader.feed_step
-                           (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a))
+                           (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a))
                            j0 (IB.Ctrl.cu_load s)) = None).
          { intros j0 Hj0. apply Hout. lia. }
          destruct (IH Hout_k k (le_n k))
-           as [Hctl_k [Hproto_k [Hload_k [Hproc_k Hrhs_k]]]].
+           as [Hctl_k [Hproto_k [Hload_k [Hproc_k [Hrhs_k Hmem_k]]]]].
          destruct (cu_drive_prepare_parts _ Hctl_k Hproto_k)
-           as [Hdrive_ctl [Hdrive_proto [Hload_drive Hproc_drive]]].
+           as [Hdrive_ctl [Hdrive_proto [Hload_drive [Hproc_drive Hmem_drive]]]].
          assert (Hdone_false : IB.Ctrl.ctl_prepare_done (IB.Ctrl.cu_drive (iter IB.step k s)) = false).
          { unfold IB.Ctrl.ctl_prepare_done.
            assert (Hrhs_drive : Rhs.out (IB.Ctrl.cu_rhs (IB.Ctrl.cu_drive (iter IB.step k s))) = None).
@@ -411,17 +416,19 @@ Module MakeInfraStayProg
          rewrite (iter_step _ IB.step k s). rewrite Hstep_eq.
          split; [exact Hdrive_ctl|]. split; [exact Hdrive_proto|].
          split.
-         * rewrite Hload_drive, Hproc_k, Hload_k.
+         * rewrite Hload_drive, Hmem_k, Hload_k.
            rewrite (iter_step _ (Loader.feed_step
-             (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)) k (IB.Ctrl.cu_load s)).
+             (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)) k (IB.Ctrl.cu_load s)).
            reflexivity.
          * split.
            -- rewrite Hproc_drive, Hproc_k. reflexivity.
-           -- unfold IB.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn.
-              unfold IB.Ctrl.rhs_input. rewrite Hload_k, (Hout_k k (le_n k)).
-              rewrite Hrhs_k.
-              rewrite (iter_comm _ (fun s' : Rhs.state => Rhs.step s' None) k (IB.Ctrl.cu_rhs s)).
-              reflexivity.
+           -- split.
+              ++ unfold IB.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn.
+                 unfold IB.Ctrl.rhs_input. rewrite Hload_k, (Hout_k k (le_n k)).
+                 rewrite Hrhs_k.
+                 rewrite (iter_comm _ (fun s' : Rhs.state => Rhs.step s' None) k (IB.Ctrl.cu_rhs s)).
+                 reflexivity.
+              ++ rewrite Hmem_drive, Hmem_k. reflexivity.
        + assert (Hjlek : j <= k) by lia.
          apply (IH); [| exact Hjlek].
          intros j0 Hj0. apply Hout. lia.
@@ -446,47 +453,48 @@ Module MakeInfraStayProg
        IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone /\
        IB.Ctrl.cu_load (iter IB.step j s) =
          Loader.feed_traj
-           (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+           (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
            j (IB.Ctrl.cu_load s) /\
        Loader.out (IB.Ctrl.cu_load (iter IB.step j s)) = Some (PPair ctx.A ctx.P pa1 pa2) /\
        IB.Ctrl.cu_proc (iter IB.step j s) = IB.Ctrl.cu_proc s /\
        IB.Ctrl.cu_rhs (iter IB.step j s)
-         = iter (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) j (IB.Ctrl.cu_rhs s).
+         = iter (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) j (IB.Ctrl.cu_rhs s) /\
+       IB.Ctrl.cu_mem (iter IB.step j s) = IB.Ctrl.cu_mem s.
    Proof.
      intros Hctl Hproto Hout0 Hrhs_none.
      unfold Loader.feed_traj in |- *.
      induction k as [| k IH]; intros j Hjle.
      - assert (Hj0 : j = 0) by lia. subst j.
        split; [exact Hctl|]. split; [exact Hproto|]. split; [reflexivity|].
-       split; [exact Hout0|]. split; [reflexivity|reflexivity].
+       split; [exact Hout0|]. split; [reflexivity|]. split; [reflexivity|reflexivity].
      - destruct (Nat.eq_dec j (S k)) as [->|Hne].
        + assert (Hrhs_none_k : forall j0, j0 <= k ->
              Rhs.out (iter (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) j0 (IB.Ctrl.cu_rhs s)) = None).
          { intros j0 Hj0. apply Hrhs_none. lia. }
          destruct (IH Hrhs_none_k k (le_n k))
-           as [Hctl_k [Hproto_k [Hload_k [Hout_k [Hproc_k Hrhs_k]]]]].
+           as [Hctl_k [Hproto_k [Hload_k [Hout_k [Hproc_k [Hrhs_k Hmem_k]]]]]].
          destruct (cu_drive_prepare_parts _ Hctl_k Hproto_k)
-           as [Hdrive_ctl [Hdrive_proto [Hload_drive Hproc_drive]]].
+           as [Hdrive_ctl [Hdrive_proto [Hload_drive [Hproc_drive Hmem_drive]]]].
          assert (Hout_S : Loader.out (iter (Loader.feed_step
-             (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a))
+             (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a))
              (S k) (IB.Ctrl.cu_load s)) = Some (PPair ctx.A ctx.P pa1 pa2)).
          { rewrite (iter_step _ (Loader.feed_step
-             (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)) k (IB.Ctrl.cu_load s)).
+             (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)) k (IB.Ctrl.cu_load s)).
            assert (Hiter_out : Loader.out (iter (Loader.feed_step
-             (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)) k (IB.Ctrl.cu_load s))
+             (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)) k (IB.Ctrl.cu_load s))
              = Some (PPair ctx.A ctx.P pa1 pa2)).
            { rewrite <- Hload_k. exact Hout_k. }
            assert (Hne : Loader.out (iter (Loader.feed_step
-             (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)) k (IB.Ctrl.cu_load s)) <> None).
+             (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)) k (IB.Ctrl.cu_load s)) <> None).
            { rewrite Hiter_out. discriminate. }
            rewrite (feed_step_out_stable _ _ Hne). exact Hiter_out. }
          assert (Hdone_false : IB.Ctrl.ctl_prepare_done (IB.Ctrl.cu_drive (iter IB.step k s)) = false).
          { unfold IB.Ctrl.ctl_prepare_done.
            assert (Hld : Loader.out (IB.Ctrl.cu_load (IB.Ctrl.cu_drive (iter IB.step k s)))
                          = Some (PPair ctx.A ctx.P pa1 pa2)).
-           { rewrite Hload_drive, Hproc_k, Hload_k.
+           { rewrite Hload_drive, Hmem_k, Hload_k.
              rewrite <- (iter_step _ (Loader.feed_step
-               (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)) k (IB.Ctrl.cu_load s)).
+               (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)) k (IB.Ctrl.cu_load s)).
              exact Hout_S. }
            rewrite Hld.
            assert (Hrhs_drive : Rhs.out (IB.Ctrl.cu_rhs (IB.Ctrl.cu_drive (iter IB.step k s))) = None).
@@ -504,22 +512,24 @@ Module MakeInfraStayProg
          rewrite (iter_step _ IB.step k s). rewrite Hstep_eq.
          split; [exact Hdrive_ctl|]. split; [exact Hdrive_proto|].
          split.
-         * rewrite Hload_drive, Hproc_k, Hload_k.
+         * rewrite Hload_drive, Hmem_k, Hload_k.
            rewrite (iter_step _ (Loader.feed_step
-             (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)) k (IB.Ctrl.cu_load s)).
+             (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)) k (IB.Ctrl.cu_load s)).
            reflexivity.
          * split.
-           -- rewrite Hload_drive, Hproc_k, Hload_k.
+           -- rewrite Hload_drive, Hmem_k, Hload_k.
               rewrite <- (iter_step _ (Loader.feed_step
-                (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)) k (IB.Ctrl.cu_load s)).
+                (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)) k (IB.Ctrl.cu_load s)).
               exact Hout_S.
            -- split.
               ++ rewrite Hproc_drive, Hproc_k. reflexivity.
-              ++ unfold IB.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn.
-                 unfold IB.Ctrl.rhs_input. rewrite Hout_k. cbn.
-                 rewrite Hrhs_k.
-                 rewrite (iter_comm _ (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) k (IB.Ctrl.cu_rhs s)).
-                 reflexivity.
+              ++ split.
+                 ** unfold IB.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn.
+                    unfold IB.Ctrl.rhs_input. rewrite Hout_k. cbn.
+                    rewrite Hrhs_k.
+                    rewrite (iter_comm _ (fun s' : Rhs.state => Rhs.step s' (Some (pa_label pa1, pa_label pa2))) k (IB.Ctrl.cu_rhs s)).
+                    reflexivity.
+                 ** rewrite Hmem_drive, Hmem_k. reflexivity.
        + assert (Hjlek : j <= k) by lia.
          apply (IH); [| exact Hjlek].
          intros j0 Hj0. apply Hrhs_none. lia.
@@ -544,7 +554,7 @@ Module MakeInfraStayProg
      (forall lhs, exists info, Rhs.rhs_map lhs = Some info) ->
      (exists (p : nat * nat) (pa1 pa2 : PreparedAgent ctx.A ctx.P),
         IB.Ctrl.cu_load s = Loader.init p /\
-        Loader.prepare (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a) p
+        Loader.prepare (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a) p
           = Some (pa1, pa2)) ->
      exists n,
        n <= 2 * Loader.cycle_bound (IB.Ctrl.cu_load s) None
@@ -563,16 +573,16 @@ Module MakeInfraStayProg
      (* Stage 1: progress_sig — out becomes non-None within 2 * CB_L on
         the fed trajectory. *)
      pose proof (Loader.progress_sig
-                   (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+                   (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
                    (IB.Ctrl.cu_load s) Hload0) as Hpsig.
      destruct (Hpsig 0 (conj eq_refl Hload0)) as [jb [[_ Hjle] Hjout]].
      rewrite Loader.sig_state_iter in Hjout.
      assert (Hjout_feed : Loader.out (Loader.feed_traj
-         (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+         (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
          jb (IB.Ctrl.cu_load s)) <> None) by exact Hjout.
      set (P := fun j : nat =>
        match Loader.out (Loader.feed_traj
-         (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+         (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
          j (IB.Ctrl.cu_load s)) with
        | None => false
        | Some _ => true
@@ -582,7 +592,7 @@ Module MakeInfraStayProg
      assert (Hpj : P jb = true).
      { unfold P.
        destruct (Loader.out (Loader.feed_traj
-         (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+         (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
          jb (IB.Ctrl.cu_load s))) eqn:Hout_j.
        - cbn. reflexivity.
        - exfalso. apply Hjout_feed. reflexivity. }
@@ -593,28 +603,28 @@ Module MakeInfraStayProg
      assert (Hmpos : 0 < m). { lia. }
      assert (Hout_false : forall j, j <= m - 1 ->
             Loader.out (Loader.feed_traj
-              (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+              (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
               j (IB.Ctrl.cu_load s)) = None).
      { intros j Hjle2.
        assert (Hjlt : j < m). { lia. }
        pose proof (Hjfirst j Hjlt) as HjP.
        unfold P in HjP.
        destruct (Loader.out (Loader.feed_traj
-         (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+         (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
          j (IB.Ctrl.cu_load s))) eqn:Hout_j;
        [ cbn in HjP; discriminate HjP | reflexivity ]. }
      (* Facts at m - 1, then one more (still-undone) step to m. *)
      pose proof (prepare_rhs_none_traj s (m - 1) Hctl Hproto Hout_false) as Htraj.
      destruct (Htraj (m - 1) (le_n (m - 1)))
-       as [Hctl_m1 [Hproto_m1 [Hload_m1 [Hproc_m1 Hrhs_m1]]]].
+       as [Hctl_m1 [Hproto_m1 [Hload_m1 [Hproc_m1 [Hrhs_m1 Hmem_m1]]]]].
      assert (Hout_m1 : Loader.out (Loader.feed_traj
-         (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+         (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
          (m - 1) (IB.Ctrl.cu_load s)) = None).
      { apply Hout_false. lia. }
      assert (Hrhs_m1_none : Rhs.out (IB.Ctrl.cu_rhs (iter IB.step (m - 1) s)) = None).
      { rewrite Hrhs_m1. apply rhs_out_none_iter_none. exact Hrhs0. }
      destruct (cu_drive_prepare_parts _ Hctl_m1 Hproto_m1)
-       as [Hdrive_m1 [Hproto_drive_m1 [Hload_drive_m1 Hproc_drive_m1]]].
+       as [Hdrive_m1 [Hproto_drive_m1 [Hload_drive_m1 [Hproc_drive_m1 Hmem_drive_m1]]]].
      assert (Hdone_m1 : IB.Ctrl.ctl_prepare_done (IB.Ctrl.cu_drive (iter IB.step (m - 1) s)) = false).
      { unfold IB.Ctrl.ctl_prepare_done.
        assert (Hrhs_drive : Rhs.out (IB.Ctrl.cu_rhs (IB.Ctrl.cu_drive (iter IB.step (m - 1) s))) = None).
@@ -634,13 +644,13 @@ Module MakeInfraStayProg
      { rewrite HmS at 1. rewrite (iter_step _ IB.step (m - 1) s). rewrite Hstep_m1. exact Hproto_drive_m1. }
      assert (Hload_m : IB.Ctrl.cu_load (iter IB.step m s) =
               Loader.feed_traj
-                (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+                (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
                 m (IB.Ctrl.cu_load s)).
      { rewrite HmS at 1 2. rewrite (iter_step _ IB.step (m - 1) s). rewrite Hstep_m1.
-       rewrite Hload_drive_m1, Hproc_m1, Hload_m1.
+       rewrite Hload_drive_m1, Hmem_m1, Hload_m1.
        unfold Loader.feed_traj.
        rewrite (iter_step _ (Loader.feed_step
-         (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)) (m - 1) (IB.Ctrl.cu_load s)).
+         (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)) (m - 1) (IB.Ctrl.cu_load s)).
        reflexivity. }
      assert (Hproc_m : IB.Ctrl.cu_proc (iter IB.step m s) = IB.Ctrl.cu_proc s).
      { rewrite HmS at 1. rewrite (iter_step _ IB.step (m - 1) s). rewrite Hstep_m1.
@@ -656,13 +666,13 @@ Module MakeInfraStayProg
      (* The loader's first handled output is a PPair: [prepare] succeeds
         for the seeded pair, so [feed_traj_out_shape] rules out [PFail]. *)
      assert (Hload_m_some2 : Loader.out (Loader.feed_traj
-         (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+         (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
          m (IB.Ctrl.cu_load s)) <> None).
      { unfold P in Hpm. intro Hnone. rewrite Hnone in Hpm. cbn in Hpm.
        discriminate Hpm. }
      rewrite Hload_init in Hload_m_some2.
      pose proof (IB.feed_traj_out_shape
-                   (fun a => Mem.mem (Processor.wr_state (IB.Ctrl.cu_proc s)) a)
+                   (fun a => MemClk.mem (IB.Ctrl.cu_mem s) a)
                    p m pa1_0 pa2_0 Hprep_some) as Hshape.
      destruct Hshape as [Hnone | [pa1 [pa2 Hpp]]].
      - exfalso. apply Hload_m_some2. exact Hnone.
@@ -707,9 +717,9 @@ Module MakeInfraStayProg
            rewrite Hj0S at 1.
            rewrite (iter_step _ IB.step (j0 - 1) (iter IB.step m s)).
            destruct (Hstay2 (j0 - 1) (le_n (j0 - 1)))
-             as [Hctl_t [Hproto_t [Hload_t [Hout_t [Hproc_t Hrhs_t]]]]].
+             as [Hctl_t [Hproto_t [Hload_t [Hout_t [Hproc_t [Hrhs_t Hmem_t]]]]]].
            destruct (cu_drive_prepare_parts _ Hctl_t Hproto_t)
-             as [Hdrive_t [_ [Hload_drive_t Hproc_drive_t]]].
+             as [Hdrive_t [_ [Hload_drive_t [Hproc_drive_t Hmem_drive_t]]]].
            assert (Hdone_t : IB.Ctrl.ctl_prepare_done (IB.Ctrl.cu_drive (iter IB.step (j0 - 1) (iter IB.step m s))) = true).
            { unfold IB.Ctrl.ctl_prepare_done.
              assert (Hld : Loader.out (IB.Ctrl.cu_load (IB.Ctrl.cu_drive (iter IB.step (j0 - 1) (iter IB.step m s))))
@@ -931,56 +941,66 @@ Module MakeInfraStayProg
 
 
    (** [apply_stay_when_notdone]: while the processor's [done] window stays
-       [false] along the [Processor.step] trajectory (for all steps [j <= k]),
-       the controller stays in [CtlApply] (for all composite steps
-       [j <= k]). The [CtlApply -> CtlFree1] transition at composite step
-       [j+1] is gated on [done (Processor.step (cu_proc (iter step j s)))], which
-       the [Core] part-waveform wiring laws pin to
-       [done (iter Processor.step (S j) (cu_proc s))];
-       so the transition cannot fire while [done] is [false]. The
-       protocol-local state is [PLNone] throughout (the [CtlApply] branch of
-       [cu_drive] keeps it [PLNone]). Mirrors [reduce_stay_when_notdone]. *)
+        [false] along the joint processor/memory trajectory (for all steps
+        [j <= k]), the controller stays in [CtlApply] (for all composite
+        steps [j <= k]). The [CtlApply -> CtlFree1] transition at composite
+        step [j+1] is gated on [done] of the joint-stepped processor state,
+        which the [Core] part-waveform wiring laws pin to
+        [done (fst (joint_traj (S j) (cu_proc s) (cu_mem s)))];
+        so the transition cannot fire while [done] is [false]. The
+        protocol-local state is [PLNone] throughout (the [CtlApply] branch of
+        [cu_drive] keeps it [PLNone]). Mirrors [reduce_stay_when_notdone]. *)
    Lemma apply_stay_when_notdone (s : IB.t) (k : nat) :
      IB.Ctrl.cu_ctl s = CtlApply ->
      IB.Ctrl.cu_proto s = IB.Ctrl.PLNone ->
-     (forall j, j <= k -> Processor.done (iter Processor.step j (IB.Ctrl.cu_proc s)) = false) ->
+     (forall j, j <= k -> Processor.done (fst (Processor.joint_traj j (IB.Ctrl.cu_proc s) (IB.Ctrl.cu_mem s))) = false) ->
      (forall j, j <= k -> IB.Ctrl.cu_ctl (iter IB.step j s) = CtlApply /\
                            IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
    Proof.
      intros Hctl Hproto Hdone.
-     (* Instance of [Util.stay_scheme] ([PLNone] phase, trajectory
-        [(tt, iter Processor.step j (cu_proc s))]). *)
-     assert (Hpart_drive : forall st, IB.Ctrl.cu_ctl st = CtlApply ->
+     (* Instance of [Util.stay_scheme] ([PLNone] phase, joint trajectory
+        [(tt, joint_traj j (cu_proc s) (cu_mem s))]). *)
+     assert (Hpair_drive : forall st, IB.Ctrl.cu_ctl st = CtlApply ->
        IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
-       IB.Ctrl.cu_proc (IB.Ctrl.cu_drive st) = Processor.step (IB.Ctrl.cu_proc st)).
-     { intros st Hc Hp. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
+       (IB.Ctrl.cu_proc (IB.Ctrl.cu_drive st), IB.Ctrl.cu_mem (IB.Ctrl.cu_drive st))
+         = Processor.joint_step (IB.Ctrl.cu_proc st, IB.Ctrl.cu_mem st)).
+     { intros st Hc Hp. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn.
+       reflexivity. }
      assert (Hdrive_ctl : forall st (q' : unit), IB.Ctrl.cu_ctl st = CtlApply ->
        IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
        IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlApply).
      { intros st q' Hc Hp. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
      assert (Hdrive_proto : forall st n, IB.Ctrl.cu_ctl st = CtlApply ->
        IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
-       IB.Ctrl.cu_proc st = iter Processor.step n (IB.Ctrl.cu_proc s) ->
+       (IB.Ctrl.cu_proc st, IB.Ctrl.cu_mem st)
+         = Processor.joint_traj n (IB.Ctrl.cu_proc s) (IB.Ctrl.cu_mem s) ->
        IB.Ctrl.cu_proto (IB.Ctrl.cu_drive st) = IB.Ctrl.PLNone).
      { intros st n Hc Hp Hl. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
      assert (Hdone_false : forall st n, IB.Ctrl.cu_ctl st = CtlApply ->
        IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
-       IB.Ctrl.cu_proc st = iter Processor.step n (IB.Ctrl.cu_proc s) ->
-       Processor.done (iter Processor.step (S n) (IB.Ctrl.cu_proc s)) = false ->
+       (IB.Ctrl.cu_proc st, IB.Ctrl.cu_mem st)
+         = Processor.joint_traj n (IB.Ctrl.cu_proc s) (IB.Ctrl.cu_mem s) ->
+       Processor.done (fst (Processor.joint_traj (S n) (IB.Ctrl.cu_proc s) (IB.Ctrl.cu_mem s))) = false ->
        IB.Ctrl.ctl_apply_done (IB.Ctrl.cu_drive st) = false).
      { intros st n Hc Hp Hl HwinS. unfold IB.Ctrl.ctl_apply_done.
-       rewrite (Hpart_drive st Hc Hp). rewrite Hl.
-       rewrite <- (iter_step _ Processor.step n (IB.Ctrl.cu_proc s)). exact HwinS. }
+       pose proof (f_equal fst (Hpair_drive st Hc Hp)) as Hproc_drive.
+       assert (Hproc_drive2 : IB.Ctrl.cu_proc (IB.Ctrl.cu_drive st)
+         = fst (Processor.joint_step (IB.Ctrl.cu_proc st, IB.Ctrl.cu_mem st)))
+         by exact Hproc_drive.
+       rewrite Hproc_drive2, Hl.
+       rewrite <- (Processor.joint_traj_S n (IB.Ctrl.cu_proc s) (IB.Ctrl.cu_mem s)).
+       exact HwinS. }
      assert (Hstep_false : forall st, IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlApply ->
        IB.Ctrl.ctl_apply_done (IB.Ctrl.cu_drive st) = false ->
        IB.step st = IB.Ctrl.cu_drive st).
      { intros st Hph Hd. rewrite (IB.step_apply_eval st Hph). rewrite Hd.
        cbn. reflexivity. }
      assert (Hwire : forall n, (forall j, j <= n ->
-         IB.Ctrl.cu_ctl (iter IB.step j s) = CtlApply /\
-         IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone) ->
-       IB.Ctrl.cu_proc (iter IB.step n s) = iter Processor.step n (IB.Ctrl.cu_proc s) /\
-       IB.Ctrl.cu_proto (iter IB.step n s) = IB.Ctrl.PLNone).
+           IB.Ctrl.cu_ctl (iter IB.step j s) = CtlApply /\
+           IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone) ->
+         (IB.Ctrl.cu_proc (iter IB.step n s), IB.Ctrl.cu_mem (iter IB.step n s))
+           = Processor.joint_traj n (IB.Ctrl.cu_proc s) (IB.Ctrl.cu_mem s) /\
+         IB.Ctrl.cu_proto (iter IB.step n s) = IB.Ctrl.PLNone).
      { intros n Hstay. split.
        - assert (Hen : forall j, j < n -> Core.en_proc s j = true).
          { intros j Hj. assert (Hj_le : j <= n) by lia.
@@ -995,73 +1015,77 @@ Module MakeInfraStayProg
          rewrite (Core.wiring_proc s n Hstay_ctl). rewrite Hsig. reflexivity.
        - exact (proj2 (Hstay n (le_n n))). }
      pose proof (stay_scheme IB.step IB.Ctrl.cu_drive IB.Ctrl.cu_ctl IB.Ctrl.cu_proto
-       (fun _ => IB.Ctrl.PLNone) (fun _ x n => (tt, iter Processor.step n x))
-       IB.Ctrl.cu_proc IB.Ctrl.ctl_apply_done (fun p => Processor.done (snd p))
+       (fun _ => IB.Ctrl.PLNone) (fun _ x n => (tt, Processor.joint_traj n (fst x) (snd x)))
+       (fun st => (IB.Ctrl.cu_proc st, IB.Ctrl.cu_mem st))
+       IB.Ctrl.ctl_apply_done (fun p => Processor.done (fst (snd p)))
        s CtlApply tt k Hctl Hproto ltac:(reflexivity) Hdone
        Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
      intros j Hj. exact (Hstay j Hj).
    Qed.
 
-    (** [apply_to_free1]: from [CtlApply] (with the processor not done), the
-        machine reaches [CtlFree1] at some step n > 0, within
-        [Processor.cycle_bound (cu_proc s)] cycles. Provides the **bound**
-        (n <= cycle_bound), the **stay property** (controller in [CtlApply]
-        for all k < n), the **controller transition** (to [CtlFree1] at step
-        n), and the **proto transition** (to [PLFree (init_free_proto ...)]
-        at step n). This is the reusable core of the CtlApply -> CtlFree1
-        transition: the reducer's [progress] law bounds the [Processor.step]
-        trajectory at which [done] becomes true; [done_sticky] makes that
-        predicate monotone, so [bounded_first_witness] gives the first such step [m];
-        the stay lemma keeps the controller in [CtlApply] for all steps < m;
-        at step m the [CtlApply -> CtlFree1] transition fires. *)
-    Lemma apply_to_free1 (s : IB.t) :
+
+    (** [apply_to_free1]: from [CtlApply] at the seeded processor state
+        [init d st0], the machine reaches [CtlFree1] at some step n > 0,
+        within the joint bound
+        [S (cycle_bound (init d st0) true) * S (write_lat_bound (cu_mem s) d)].
+        Provides the **bound**, the **stay property** (controller in
+        [CtlApply] for all k < n), the **controller transition** (to
+        [CtlFree1] at step n), and the **proto transition** (to
+        [PLFree (init_free_proto ...)] at step n). This is the reusable
+        core of the CtlApply -> CtlFree1 transition: the joint
+        [progress_joint] law bounds the [joint_traj] at which [done]
+        becomes true, so [bounded_first_witness] gives the first such
+        step [m]; the stay lemma keeps the controller in [CtlApply] for
+        all steps < m; at step m the [CtlApply -> CtlFree1] transition
+        fires. *)
+    Lemma apply_to_free1 (s : IB.t) (d : ApplyDesc ctx.A ctx.P) (st0 : Stor.t) :
       IB.Ctrl.cu_ctl s = CtlApply ->
       IB.Ctrl.cu_proto s = IB.Ctrl.PLNone ->
-      Processor.done (IB.Ctrl.cu_proc s) = false ->
+      IB.Ctrl.cu_proc s = Processor.init d st0 ->
       exists n, 0 < n /\
-        n <= Processor.cycle_bound (IB.Ctrl.cu_proc s) /\
+        n <= S (Processor.cycle_bound (Processor.init d st0) true)
+              * S (Processor.write_lat_bound (IB.Ctrl.cu_mem s) d) /\
         (forall k, k < n -> IB.Ctrl.cu_ctl (iter IB.step k s) = CtlApply) /\
         IB.Ctrl.cu_ctl (iter IB.step n s) = CtlFree1 /\
         IB.Ctrl.cu_proto (iter IB.step n s) =
           IB.Ctrl.PLFree (IB.Ctrl.init_free_proto (iter IB.step n s)).
     Proof.
-      intros Hctl Hproto Hpd.
-      (* Processor.progress: done becomes true within CB_P cycles. *)
-      pose proof (Processor.progress (IB.Ctrl.cu_proc s) Hpd) as Hprog.
-      destruct Hprog as [n0 [Hn0le Hn0]].
-      (* P j = the processor's done window at processor step j. *)
-      set (P := fun j : nat => Processor.done (iter Processor.step j (IB.Ctrl.cu_proc s))).
+      intros Hctl Hproto Hproc_init.
+      (* Joint progress: done becomes true within the joint bound. *)
+      destruct (Processor.progress_joint d st0 (IB.Ctrl.cu_mem s) 0)
+        as [n0 [Hn0le Hn0]].
+      simpl in Hn0le. simpl in Hn0.
+      set (P := fun j : nat =>
+        Processor.done (fst (Processor.joint_traj j (Processor.init d st0)
+                              (IB.Ctrl.cu_mem s)))).
       assert (H0 : P 0 = false).
-      { unfold P. cbn. exact Hpd. }
+      { unfold P. simpl. apply Processor.init_done_false. }
       assert (Hpn0 : P n0 = true).
       { unfold P. exact Hn0. }
       pose proof (bounded_first_witness P n0 Hpn0) as Hfirst.
       destruct Hfirst as [m [Hm [Hpm Hj]]].
-      (* m > 0: P m = true and P 0 = false. *)
       assert (Hmneq0 : m <> 0).
       { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
       assert (Hmpos : 0 < m). { lia. }
       (* Stay: controller in CtlApply for all steps <= m - 1. *)
-      assert (Hdone_false : forall j, j <= m - 1 -> Processor.done (iter Processor.step j (IB.Ctrl.cu_proc s)) = false).
+      assert (Hdone_false : forall j, j <= m - 1 ->
+              Processor.done (fst (Processor.joint_traj j (IB.Ctrl.cu_proc s)
+                                    (IB.Ctrl.cu_mem s))) = false).
       { intros j Hjle.
         assert (Hjlt : j < m). { lia. }
         pose proof (Hj j Hjlt) as HjP.
         unfold P in HjP.
-        exact HjP. }
+        rewrite Hproc_init. exact HjP. }
       pose proof (apply_stay_when_notdone s (m - 1) Hctl Hproto Hdone_false) as Hstay.
-      (* Stay property: forall k, k < m -> cu_ctl (iter step k s) = CtlApply. *)
       assert (Hstay_lt : forall k, k < m -> IB.Ctrl.cu_ctl (iter IB.step k s) = CtlApply).
       { intros k Hk.
         assert (Hkle : k <= m - 1). { lia. }
         pose proof (Hstay k Hkle) as Hsk.
         exact (proj1 Hsk). }
-      (* At step m - 1: the controller is CtlApply and proto is PLNone. *)
       assert (Hm1le : m - 1 <= m - 1). { lia. }
       pose proof (Hstay (m - 1) Hm1le) as Hstay_m1.
       destruct Hstay_m1 as [Hctl_m1 Hproto_m1].
-      (* st = the state just before the transition. *)
       set (st := iter IB.step (m - 1) s).
-      (* cu_drive st is still in CtlApply. *)
       assert (Hdrive : IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlApply).
       { change (IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st))
         with (IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive (iter IB.step (m - 1) s))).
@@ -1071,48 +1095,52 @@ Module MakeInfraStayProg
       (* The processor is done at the driven state. *)
       assert (Hdone_true : IB.Ctrl.ctl_apply_done (IB.Ctrl.cu_drive st) = true).
       { unfold IB.Ctrl.ctl_apply_done.
-        assert (Hred_drive : IB.Ctrl.cu_proc (IB.Ctrl.cu_drive st)
-                           = Processor.step (IB.Ctrl.cu_proc st)).
+        assert (Hpair_drive : (IB.Ctrl.cu_proc (IB.Ctrl.cu_drive st),
+                                IB.Ctrl.cu_mem (IB.Ctrl.cu_drive st))
+                            = Processor.joint_step (IB.Ctrl.cu_proc st, IB.Ctrl.cu_mem st)).
         { change (IB.Ctrl.cu_proc (IB.Ctrl.cu_drive st))
           with (IB.Ctrl.cu_proc (IB.Ctrl.cu_drive (iter IB.step (m - 1) s))).
-          change (Processor.step (IB.Ctrl.cu_proc st))
-          with (Processor.step (IB.Ctrl.cu_proc (iter IB.step (m - 1) s))).
+          change (IB.Ctrl.cu_mem (IB.Ctrl.cu_drive st))
+          with (IB.Ctrl.cu_mem (IB.Ctrl.cu_drive (iter IB.step (m - 1) s))).
+          change (IB.Ctrl.cu_proc st)
+          with (IB.Ctrl.cu_proc (iter IB.step (m - 1) s)).
+          change (IB.Ctrl.cu_mem st)
+          with (IB.Ctrl.cu_mem (iter IB.step (m - 1) s)).
           unfold IB.Ctrl.cu_drive.
           rewrite Hctl_m1, Hproto_m1.
           cbn. reflexivity. }
-        rewrite Hred_drive.
-        assert (Hen : forall j, j < m - 1 -> Core.en_proc s j = true).
-        { intros j Hj_lt.
-          assert (Hj_le : j <= m - 1). { lia. }
-          assert (Hjctl : IB.Ctrl.cu_ctl (iter IB.step j s) = CtlApply).
-          { exact (proj1 (Hstay j Hj_le)). }
-          assert (Hjproto : IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
-          { exact (proj2 (Hstay j Hj_le)). }
-          unfold Core.en_proc.
-          change (Core.cu_sig s j) with (iter IB.step j s).
-          rewrite Hjctl, Hjproto.
-          cbn. reflexivity. }
-        pose proof (Core.wiring_all_true_proc s (m - 1) Hen) as Hsig.
-        change (Processor.done (Processor.step (IB.Ctrl.cu_proc st)))
-        with (Processor.done (Processor.step (IB.Ctrl.cu_proc (Core.cu_sig s (m - 1))))).
-        assert (Hstay_w : forall j, j <= m - 1 ->
-                          Core.Ctrl.cu_ctl (iter Core.step j s) = CtlApply).
-        { intros j Hjle. exact (proj1 (Hstay j Hjle)). }
-        rewrite (Core.wiring_proc s (m - 1) Hstay_w).
-        rewrite Hsig.
-        assert (HstepS : Processor.step (iter Processor.step (m - 1) (IB.Ctrl.cu_proc s))
-                      = iter Processor.step m (IB.Ctrl.cu_proc s)).
-        { assert (HmS : m = S (m - 1)). { lia. }
-          assert (Hrhs : iter Processor.step m (IB.Ctrl.cu_proc s)
-                       = iter Processor.step (S (m - 1)) (IB.Ctrl.cu_proc s)).
-          { rewrite HmS at 1. reflexivity. }
-          rewrite Hrhs.
-          cbn.
-          rewrite (iter_comm _ Processor.step (m - 1) (IB.Ctrl.cu_proc s)).
-          reflexivity. }
-        rewrite HstepS.
-        unfold P in Hpm.
-        exact Hpm. }
+        assert (Hproc_drive : IB.Ctrl.cu_proc (IB.Ctrl.cu_drive st)
+                            = fst (Processor.joint_step (IB.Ctrl.cu_proc st, IB.Ctrl.cu_mem st)))
+          by exact (f_equal fst Hpair_drive).
+        rewrite Hproc_drive.
+        assert (Hpair_st : (IB.Ctrl.cu_proc st, IB.Ctrl.cu_mem st)
+                         = Processor.joint_traj (m - 1) (Processor.init d st0)
+                             (IB.Ctrl.cu_mem s)).
+        { assert (Hen : forall j, j < m - 1 -> Core.en_proc s j = true).
+          { intros j Hj_lt.
+            assert (Hj_le : j <= m - 1). { lia. }
+            assert (Hjctl : IB.Ctrl.cu_ctl (iter IB.step j s) = CtlApply).
+            { exact (proj1 (Hstay j Hj_le)). }
+            assert (Hjproto : IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
+            { exact (proj2 (Hstay j Hj_le)). }
+            unfold Core.en_proc.
+            change (Core.cu_sig s j) with (iter IB.step j s).
+            rewrite Hjctl, Hjproto.
+            cbn. reflexivity. }
+          pose proof (Core.wiring_all_true_proc s (m - 1) Hen) as Hsig.
+          change (IB.Ctrl.cu_proc st, IB.Ctrl.cu_mem st)
+            with (IB.Ctrl.cu_proc (Core.cu_sig s (m - 1)),
+                  IB.Ctrl.cu_mem (Core.cu_sig s (m - 1))).
+          assert (Hstay_w : forall j, j <= m - 1 ->
+                            Core.Ctrl.cu_ctl (iter Core.step j s) = CtlApply).
+          { intros j Hjle. exact (proj1 (Hstay j Hjle)). }
+          rewrite (Core.wiring_proc s (m - 1) Hstay_w). rewrite Hsig.
+          rewrite Hproc_init. reflexivity. }
+        rewrite Hpair_st.
+        rewrite <- (Processor.joint_traj_S (m - 1) (Processor.init d st0)
+                      (IB.Ctrl.cu_mem s)).
+        assert (HmS : m = S (m - 1)). { lia. }
+        unfold P in Hpm. rewrite HmS in Hpm. exact Hpm. }
       (* iter step m s = step st (m = S (m-1), by iter_S + iter_comm). *)
       assert (Hmstep : iter IB.step m s = IB.step st).
       { assert (HmS : m = S (m - 1)). { lia. }
@@ -1120,18 +1148,14 @@ Module MakeInfraStayProg
         rewrite (iter_step _ IB.step (m - 1) s).
         reflexivity. }
       exists m.
-      (* 0 < m. *)
       constructor.
       exact Hmpos.
-      (* m <= Processor.cycle_bound (cu_proc s). *)
       constructor.
       apply Nat.le_trans with n0.
       exact Hm.
       exact Hn0le.
-      (* Stay property. *)
       constructor.
       exact Hstay_lt.
-      (* cu_ctl (iter step m s) = CtlFree1. *)
       constructor.
       rewrite Hmstep.
       rewrite (step_ctl st).
@@ -1141,18 +1165,15 @@ Module MakeInfraStayProg
       rewrite Hdone_true.
       cbn.
       reflexivity.
-      (* cu_proto (iter step m s) = PLFree (init_free_proto (iter step m s)). *)
       rewrite Hmstep.
       rewrite (IB.step_apply_eval st Hdrive).
       rewrite Hdone_true.
       cbn.
-      (* LHS = PLFree (init_free_proto (cu_drive st)).
-         RHS = PLFree (init_free_proto (step st)).
-         Unfold step st to mkCuState ... and reduce. *)
       unfold IB.step, Core.step.
       cbn.
       reflexivity.
     Qed.
+
 
     (** [alloc1_stay_when_waiting1]: while the alloc protocol's aux state is
         not [AllocDone] (i.e. [pa_is_allocdone = false]) along the
