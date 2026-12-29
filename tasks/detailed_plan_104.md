@@ -14,7 +14,7 @@
 
 ## Subtasks
 
-### S1: Remove `rc_cell_bits`; add `ChannelWidth.size_pos` [ ]
+### S1: Remove `rc_cell_bits`; add `ChannelWidth.size_pos` [x]
 
 **Code:** `src/Arch/Allocator.v`: delete `RegionCfg.rc_cell_bits` (parameter,
 doc, example) — `RegionCfg` survives on `rc_lo`/`rc_hi`.
@@ -24,7 +24,7 @@ doc, example) — `RegionCfg` survives on `rc_lo`/`rc_hi`.
 **Tests:** `dune build` green; grep confirms no `rc_cell_bits` references.
 **Docs:** `RegionCfg`/`ChannelWidth` headers updated.
 
-### S2: `init_cycle_bound` unification + consumption in `global_cycle_bound` (proof-bearing) [ ]
+### S2: `init_cycle_bound` unification + consumption in `global_cycle_bound` (proof-bearing) [x]
 
 #### Proof Plan (synthesized from Phase 1 analyses 1–4, 2026-12-29)
 
