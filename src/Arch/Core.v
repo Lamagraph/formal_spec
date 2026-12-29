@@ -18,7 +18,9 @@
  * **Layering.** [Core] is a leaf in the compute-unit dependency graph: it
  * depends on the part Sigs and [ComputeUnitProto] (the [MakeController]
  * functor), on the [LamaGraph.INet] modules, and on the temporal layer
- * ([Rtl], [Ltl]) — never on a per-phase module. It lives in the [LamaGraph.Arch]
+ * ([Rtl], [Ltl]), and directly on [LamaGraph.Basics], [ClockDomain],
+ * [Util], [Agent], [MemContents], [Protocol], [ChannelSig], and
+ * [ComputeUnit] — never on a per-phase module. It lives in the [LamaGraph.Arch]
  * theory (flat, not a sub-theory) to avoid a dune dependency cycle with
  * [MakeComputeUnit].
  *

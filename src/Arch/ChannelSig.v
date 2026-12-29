@@ -32,7 +32,8 @@
     in the connector as instances. *)
 
 (** **Layering.** [ChannelSig] sits in the **[Arch] layer**, above
-    [ClockDomain], [Rtl], [Ltl], [Protocol], and the role Sigs. *)
+    [ClockDomain], [Util], [Rtl], [Ltl], [LtlTac], [Protocol], and the
+    role Sigs. *)
 
 (**************************************************************************)
 Require Import Stdlib.Arith.PeanoNat.

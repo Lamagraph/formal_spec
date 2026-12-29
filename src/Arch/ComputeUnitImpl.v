@@ -47,10 +47,9 @@
  * this file shows that the [ComputeUnitSig] declaration below type-checks.
  * Nothing imports this file, so instantiating the functor is not exercised
  * by the build — only the declaration is checked, not a use of it. The
- * extra binders [mem_cfg] / [mem] are required by [ComputeUnitSig] but
- * unused by the composition (the unit reads/writes memory only through the
- * [Rd] / [Wr] seams); [Bridge], [agent_tag] and [align] are required by
- * [MakeComputeUnit] but not by the signature.
+ * extra binders [agent_tag] and [align] are required by
+ * [MakeComputeUnit] but not by [ComputeUnitSig]; [mem_cfg] and [MemClk]
+ * are signature parameters passed through to the composition.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.

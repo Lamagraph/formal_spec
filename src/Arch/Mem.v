@@ -102,7 +102,7 @@
  * [Allocator] / [Reducer] / [ActivePairsStorage]. It [Require
  * Import]s [ClockDomain] (for [ClockCfg]), [Util] (for [iter]), and the
  * temporal layer ([Rtl], [Ltl], [LtlTac]) in
- * addition to Rocq Stdlib ([PeanoNat], [Lists]) — this is
+ * addition to Rocq Stdlib ([PeanoNat], [Lia], [Lists]) — this is
  * Arch→Arch, a valid downward dependency. It is **region-agnostic**
  * and **encoding-agnostic**: it reasons about bare virtual addresses
  * and words of the generic type [cfg.D], not about any concrete RTL
