@@ -363,11 +363,11 @@ Open Scope bool_scope.
       (* rq = AllocDone (n, b): done-count n, held by step/consume. Destruct the phase. *)
       destruct ph as [ | | | ].
       (* CheckReady / Request / Wait: count held. *)
-      cbn; repeat (rewrite let_pair_eq); cbn; lia.
-      cbn; repeat (rewrite let_pair_eq); cbn; lia.
-      cbn; repeat (rewrite let_pair_eq); cbn; lia.
+      cbn [Ctrl.PA.pstep pa_aux Ctrl.PA.Rq.step Ctrl.PA.Rq.progress]; cbn; lia.
+      cbn [Ctrl.PA.pstep pa_aux Ctrl.PA.Rq.step Ctrl.PA.Rq.progress]; cbn; lia.
+      cbn [Ctrl.PA.pstep pa_aux Ctrl.PA.Rq.step Ctrl.PA.Rq.progress]; cbn; lia.
       (* Done: count held. *)
-      cbn; repeat (rewrite let_pair_eq); cbn.
+      cbn [Ctrl.PA.pstep pa_aux Ctrl.PA.Rq.step Ctrl.PA.Rq.progress]; cbn.
       destruct (Ctrl.PA.Rp.out live None) as [resp |]; cbn; lia.
     Qed.
 
