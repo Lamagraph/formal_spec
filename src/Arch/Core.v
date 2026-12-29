@@ -2164,6 +2164,25 @@ End CoreSig.
   (**************************************************************************)
   (** ** The all-true corollaries *)
 
+  (* [en_drives en]: the shared body of the [en_*_drives_*] trio.
+     Unfolding [en] in the enable hypothesis pins the phase and protocol
+     to the driving arm, so destructing both and discarding the
+     contradictory arms leaves only the driving arm, where [cu_drive]
+     computes. The phase/protocol hypotheses are bound through
+     [match goal with] patterns: bare names do not elaborate inside an
+     [Ltac] definition. *)
+  Ltac en_drives en :=
+    intro Hen;
+    match goal with
+    | Hen : en ?s ?k = true |- _ =>
+        unfold en in Hen;
+        destruct (Ctrl.cu_ctl (cu_sig s k)) eqn:Hph;
+        destruct (Ctrl.cu_proto (cu_sig s k)) eqn:Hpr;
+        match goal with | Hen : _, Hph : _, Hpr : _ |- _ =>
+          cbn in Hen; try discriminate Hen;
+          unfold Ctrl.cu_drive; rewrite Hph, Hpr; cbn; reflexivity end
+    end.
+
   (** [en_load_drives_loader]: the [CtlPrepare]/[PLNone] arm of [Ctrl.cu_drive]
       steps the loader and memory jointly, so when the loader is enabled at
       cycle [k] the driven loader/memory pair is one [Loader.joint_step]
@@ -2176,12 +2195,7 @@ End CoreSig.
      Ctrl.cu_mem (Ctrl.cu_drive (cu_sig s k))) =
       Loader.joint_step (Ctrl.cu_load (cu_sig s k), Ctrl.cu_mem (cu_sig s k)).
   Proof.
-    intro Hen.
-    unfold en_load in Hen.
-    destruct (Ctrl.cu_ctl (cu_sig s k)) eqn:Hph;
-      destruct (Ctrl.cu_proto (cu_sig s k)) eqn:Hpr;
-      cbn in Hen; try discriminate Hen;
-      unfold Ctrl.cu_drive; rewrite Hph, Hpr; cbn; reflexivity.
+    en_drives en_load.
   Qed.
 
 
@@ -2190,12 +2204,7 @@ End CoreSig.
     Ctrl.cu_red (Ctrl.cu_drive (cu_sig s k)) =
       Reducer.step (Ctrl.cu_red (cu_sig s k)).
   Proof.
-    intro Hen.
-    unfold en_red in Hen.
-    destruct (Ctrl.cu_ctl (cu_sig s k)) eqn:Hph;
-      destruct (Ctrl.cu_proto (cu_sig s k)) eqn:Hpr;
-      cbn in Hen; try discriminate Hen;
-      unfold Ctrl.cu_drive; rewrite Hph, Hpr; cbn; reflexivity.
+    en_drives en_red.
   Qed.
 
 
@@ -2205,12 +2214,7 @@ End CoreSig.
      Ctrl.cu_mem (Ctrl.cu_drive (cu_sig s k))) =
       Processor.joint_step (Ctrl.cu_proc (cu_sig s k), Ctrl.cu_mem (cu_sig s k)).
   Proof.
-    intro Hen.
-    unfold en_proc in Hen.
-    destruct (Ctrl.cu_ctl (cu_sig s k)) eqn:Hph;
-      destruct (Ctrl.cu_proto (cu_sig s k)) eqn:Hpr;
-      cbn in Hen; try discriminate Hen;
-      unfold Ctrl.cu_drive; rewrite Hph, Hpr; cbn; reflexivity.
+    en_drives en_proc.
   Qed.
 
 
