@@ -977,8 +977,10 @@ Module ProtoGet (clk : ClockCfg)
       operations: [pstep] is the core's match on the concrete
       request / response types, so downstream proofs destruct
       its body directly; [PQ] is the same recurrence as a local
-      fixpoint over that [pstep]. The eight [ChannelHandshake]
-      laws below are the core's, transported by conversion. *)
+      fixpoint over that [pstep]. The five [Hhandshake_*]
+      [ChannelHandshake] laws below are the core's, transported
+      by conversion; [HPQ_S], [HPQ_0], and the [Body] [PQ_step]
+      are local unfoldings. *)
   Definition state : Type := ChannelPhase * Rq.t * Stor.t.
 
   Definition phase_of (st : state) : ChannelPhase :=
@@ -1060,8 +1062,9 @@ Module ProtoGet (clk : ClockCfg)
     | _ => False end.
 
   (** [GetHandshake] is the [ChannelHandshake] bundle for the get
-      channel: the concrete windows above, with the eight laws from
-      the generic core. [GetProgress] is the resulting
+      channel: the concrete windows above, with the five
+      [Hhandshake_*] laws from the generic core and local
+      [HPQ_S] / [HPQ_0] unfoldings. [GetProgress] is the resulting
       [ChannelProgress] instance; the [pprogress] below is a thin
       conversion of it. *)
   Module GetHandshake.
@@ -1243,8 +1246,10 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
       operations: [pstep] is the core's match on the concrete
       request / response types, so downstream proofs destruct
       its body directly; [PQ] is the same recurrence as a local
-      fixpoint over that [pstep]. The eight [ChannelHandshake]
-      laws below are the core's, transported by conversion. *)
+      fixpoint over that [pstep]. The five [Hhandshake_*]
+      [ChannelHandshake] laws below are the core's, transported
+      by conversion; [HPQ_S], [HPQ_0], and the [Body] [PQ_step]
+      are local unfoldings. *)
   Definition state : Type := ChannelPhase * Rq.t * Alloc.t.
 
   Definition phase_of (st : state) : ChannelPhase :=
@@ -1326,8 +1331,9 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
   Qed.
 
   (** [AllocHandshake] is the [ChannelHandshake] bundle for the p_alloc
-      channel: the concrete windows above, with the eight laws from
-      the generic core. *)
+      channel: the concrete windows above, with the five
+      [Hhandshake_*] laws from the generic core and local
+      [HPQ_S] / [HPQ_0] unfoldings. *)
   Module AllocHandshake.
     Definition state := state.
     Definition snap := Alloc.t.
@@ -1515,8 +1521,10 @@ Module ProtoSave (clk : ClockCfg)
       operations: [pstep] is the core's match on the concrete
       request / response types, so downstream proofs destruct
       its body directly; [PQ] is the same recurrence as a local
-      fixpoint over that [pstep]. The eight [ChannelHandshake]
-      laws below are the core's, transported by conversion. *)
+      fixpoint over that [pstep]. The five [Hhandshake_*]
+      [ChannelHandshake] laws below are the core's, transported
+      by conversion; [HPQ_S], [HPQ_0], and the [Body] [PQ_step]
+      are local unfoldings. *)
   Definition state : Type := ChannelPhase * Rq.t * Stor.t.
 
   Definition phase_of (st : state) : ChannelPhase :=
@@ -1581,8 +1589,9 @@ Module ProtoSave (clk : ClockCfg)
   Qed.
 
   (** [SaveHandshake] is the [ChannelHandshake] bundle for the p_save
-      channel: the concrete windows above, with the eight laws from
-      the generic core. *)
+      channel: the concrete windows above, with the five
+      [Hhandshake_*] laws from the generic core and local
+      [HPQ_S] / [HPQ_0] unfoldings. *)
   Module SaveHandshake.
     Definition state := state.
     Definition snap := Stor.t.
@@ -1741,8 +1750,10 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
       operations: [pstep] is the core's match on the concrete
       request / response types, so downstream proofs destruct
       its body directly; [PQ] is the same recurrence as a local
-      fixpoint over that [pstep]. The eight [ChannelHandshake]
-      laws below are the core's, transported by conversion. *)
+      fixpoint over that [pstep]. The five [Hhandshake_*]
+      [ChannelHandshake] laws below are the core's, transported
+      by conversion; [HPQ_S], [HPQ_0], and the [Body] [PQ_step]
+      are local unfoldings. *)
   Definition state : Type := ChannelPhase * Rq.t * Alloc.t.
 
   Definition phase_of (st : state) : ChannelPhase :=
@@ -1823,8 +1834,9 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
   Qed.
 
   (** [FreeHandshake] is the [ChannelHandshake] bundle for the p_free
-      channel: the concrete windows above, with the eight laws from
-      the generic core. *)
+      channel: the concrete windows above, with the five
+      [Hhandshake_*] laws from the generic core and local
+      [HPQ_S] / [HPQ_0] unfoldings. *)
   Module FreeHandshake.
     Definition state := state.
     Definition snap := Alloc.t.

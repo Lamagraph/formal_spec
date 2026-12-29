@@ -38,7 +38,7 @@
  * ([cu_drive_preserves_ctl_IB] / [cu_drive_preserves_ctl_IG]) delegate
  * to the shared [Core.cu_drive_preserves_ctl]: [IB] / [IG] are
  * instantiated over the same [Core], so their projections are the
- * shared core's. *
+ * shared core's.
  * **No duplication.** [Infra] re-exports these lemmas by delegating to
  * this functor's instantiation, so there is a single proof of each.
  *)

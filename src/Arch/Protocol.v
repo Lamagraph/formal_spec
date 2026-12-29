@@ -122,4 +122,3 @@
    Parameter req_stable : forall (s : t),
      req s <> None -> req (step s) = req s.
  End RequesterSig.
-

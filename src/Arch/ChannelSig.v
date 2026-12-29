@@ -674,7 +674,7 @@ End ChannelHandshake.
     [ProtoSave] / [ProtoFree], proved **once** here. The four
     [Proto*] machines were byte-identical modulo channel names, so
     the machine is a term-level core ([handshake_pstep] /
-    [handshake_PQ] / [handshake_pred] and their eight laws),
+    [handshake_PQ] / [handshake_pred] and their five laws),
     polymorphic over the requester / responder state and
     request / response types and over the role operations. The
     [Proto*] functors apply the core to their **concrete**
@@ -764,39 +764,6 @@ Definition handshake_pred {RQ RT : Type}
     (st : ChannelPhase * RQ * RT) (rq' : RQ) (snap0 : RT) : Prop :=
   st = (Request, rq', snap0) \/ st = (Wait, rq', snap0).
 
-Lemma handshake_HPQ_S {RQ RT R SP : Type}
-    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
-    (rq_consume : RQ -> SP -> RQ)
-    (resp_out : RT -> option R -> option SP)
-    (resp_in_flight : RT -> bool)
-    (resp_step : RT -> option R -> RT)
-    (rq : RQ) (snap0 : RT) (live : RT) (n : nat) :
-  handshake_PQ rq_step rq_req rq_consume resp_out resp_in_flight
-      resp_step rq snap0 live (S n) =
-    let (st, live') :=
-      handshake_PQ rq_step rq_req rq_consume resp_out
-        resp_in_flight resp_step rq snap0 live n in
-    let (st', resp_in) :=
-      handshake_pstep rq_step rq_req rq_consume resp_out
-        resp_in_flight st live' in
-    (st', resp_step live' resp_in).
-Proof. reflexivity. Qed.
-
-Lemma handshake_HPQ_0 {RQ RT R SP : Type}
-    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
-    (rq_consume : RQ -> SP -> RQ)
-    (resp_out : RT -> option R -> option SP)
-    (resp_in_flight : RT -> bool)
-    (resp_step : RT -> option R -> RT)
-    (rq : RQ) (snap0 : RT) (live : RT) :
-  handshake_pred (fst (handshake_PQ rq_step rq_req rq_consume resp_out
-    resp_in_flight resp_step rq snap0 live 0)) rq snap0 /\
-  snd (handshake_PQ rq_step rq_req rq_consume resp_out
-    resp_in_flight resp_step rq snap0 live 0) = live.
-Proof.
-  split; [left; reflexivity|reflexivity].
-Qed.
-
 Lemma handshake_Hhandshake_not_done {RQ RT R SP : Type}
     (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
     (rq_consume : RQ -> SP -> RQ)
@@ -875,41 +842,6 @@ Proof.
   intros [H|H] Hreq Hout; subst st; simpl;
     rewrite Hreq, Hout; simpl; unfold handshake_pred;
     right; reflexivity.
-Qed.
-
-(** **PQ_step.** The [ChannelBody]-form one-step unfolding of
-    [handshake_PQ]. *)
-Lemma handshake_PQ_step {RQ RT R SP : Type}
-    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
-    (rq_consume : RQ -> SP -> RQ)
-    (resp_out : RT -> option R -> option SP)
-    (resp_in_flight : RT -> bool)
-    (resp_step : RT -> option R -> RT)
-    (rq : RQ) (snap : RT) (live : RT) (k : nat) :
-  handshake_PQ rq_step rq_req rq_consume resp_out resp_in_flight
-      resp_step rq snap live (S k)
-    = (fst (handshake_pstep rq_step rq_req rq_consume resp_out
-              resp_in_flight
-              (fst (handshake_PQ rq_step rq_req rq_consume resp_out
-                      resp_in_flight resp_step rq snap live k))
-              (snd (handshake_PQ rq_step rq_req rq_consume resp_out
-                      resp_in_flight resp_step rq snap live k))),
-       resp_step (snd (handshake_PQ rq_step rq_req rq_consume resp_out
-                      resp_in_flight resp_step rq snap live k))
-         (snd (handshake_pstep rq_step rq_req rq_consume resp_out
-                 resp_in_flight
-                 (fst (handshake_PQ rq_step rq_req rq_consume resp_out
-                         resp_in_flight resp_step rq snap live k))
-                 (snd (handshake_PQ rq_step rq_req rq_consume resp_out
-                         resp_in_flight resp_step rq snap live k))))).
-Proof.
-  destruct (handshake_PQ rq_step rq_req rq_consume resp_out
-              resp_in_flight resp_step rq snap live k)
-    as [st resp] eqn:E.
-  simpl. rewrite E.
-  remember (handshake_pstep rq_step rq_req rq_consume resp_out
-              resp_in_flight st resp) as pr eqn:Ep.
-  destruct pr. reflexivity.
 Qed.
 
 (** [ChannelProgress] is the **single** proof of the channel [pprogress]
