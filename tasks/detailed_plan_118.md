@@ -9,7 +9,7 @@ Pinned laws (`ComputeUnitSig`, `MakeComputeUnit.unit_progress` /
 replacement via `rocq_start` / `rocq_check` before applying it, then
 confirms with `git diff` that only proof bodies changed.
 
-## S1: destruct collapse + corr_*_res (CUGlobal, CUIdle, ComputeUnitProto)
+## S1: destruct collapse + corr_*_res (CUGlobal, CUIdle, ComputeUnitProto) [done] (d862d33)
 
 Files (exclusively): `src/Arch/CUGlobal.v`, `CUIdle.v`, `ComputeUnitProto.v`.
 
