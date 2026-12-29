@@ -1,20 +1,25 @@
 (**
  * Bram — the BRAM on the Rtl primitives: the core memory abstraction.
  *
- * This is the **first RTL-like (concrete) module** of the specification. It
+ * This is a **concrete (RTL-like) module** of the specification. It
  * models a BRAM (block RAM) — the storage element of the co-processor — as a
  * cycle-accurate and cycle-precise model: every definition below is indexed by
  * a cycle counter, and the cycle-accuracy and cycle-precision of the model are
- * *proved* in the later subtasks that build on it, not assumed. The per-cycle
- * input is a *list* of port operations (list order = priority), so the
- * single-port, dual-port, and multi-domain configurations are all stated on
- * the same list-based core (design decision (e)).
+ * *proved* by the storage theorems below ([storage_single_port],
+ * [storage_dual_port], [storage_domain], [domain_crossing], [preservation]),
+ * not assumed. The per-cycle input is a *list* of port operations (list order
+ * = priority), so the single-port, dual-port, and multi-domain configurations
+ * are all stated on the same list-based core (design decision (e)).
  *
- * This module sits in the [Arch] layer of the {@ docs/design.md} layout: it
- * depends on the top-level [LamaGraph] theory and Stdlib, and **never on
- * [INet]** (the dependency direction is acyclic and points downward). It is
- * the first concrete building block for the [Arch/Memory.v] (net/agent
- * storage) reserved in {@ docs/design.md}.
+ * This module sits in the [Arch] layer: it depends only on Stdlib,
+ * [ClockDomain], and [Rtl], and **never on [INet]** (the dependency direction
+ * is acyclic and points downward). It is a standalone core memory
+ * abstraction: the per-cycle input is a *list* of [PortOp D] values, with
+ * list order as the priority (later entries override earlier ones), so one
+ * list-based core covers single-port, dual-port, and multi-domain use. Each
+ * clock domain is a strictly-increasing embedding [cd_ticks] of its local
+ * cycles into one shared global timeline, and actors placed on that timeline
+ * are interleaved explicitly by [ops_at] at each global step.
  *
  * **Design decisions** (recorded here because the rendered code is the
  * specification):
@@ -335,7 +340,7 @@ Definition read_data (D : Type) (m0 : mem D) (ops : nat -> list (PortOp D)) (p :
     the per-cycle input is a list of port operations [ops k] (list order =
     priority, the rule [apply_ops] implements), and a single port is the
     one-element list [op k :: nil] — with the dual-port and clock-domain
-    results in the later subtasks lifting it.
+    results in the following sections lifting it.
 
     The proof is built from three lemmas, in increasing strength:
     * [step_mem_no_write_N] — one step that does not write [N] leaves [N]
