@@ -7,7 +7,7 @@ Opportunistic: skip any item that does not verify cleanly. `dune
 build` + `dune build @doc` green per subtask; `rocqchk` at end.
 Last commit carries `Closes #125`.
 
-## S1: Core Ltacs — en_*_drives_* trio + hrel pair-form
+## S1: Core Ltacs - en_*_drives_* trio + hrel pair-form [done] (5372770)
 
 File: `src/Arch/Core.v` only.
 
