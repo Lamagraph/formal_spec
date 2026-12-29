@@ -42,7 +42,7 @@ behind a green build, one channel at a time if needed. Also collapse the
 `Module … : ChannelWidth` quartet (128/136/144/152, trivial `unfold …;
 lia`) into the functor if it parameterises cleanly.
 
-## S3: CoreSig promotion of cu_drive_preserves_ctl / step_ctl (~40 lines)
+## S3: CoreSig promotion of cu_drive_preserves_ctl / step_ctl (~40 lines) [done] (eb2de60)
 
 Files: `src/Arch/Core.v`, `InfraCore.v`, `InfraStepPres.v`,
 `InfraStayProg.v`.
