@@ -2,19 +2,20 @@
 (** * ChannelSig — the channel interface *)
 
 (** A **channel** is the request/response handshake between a requester
-    ([RequesterSig]) and a responder ([ResponderSig]) over a shared
-    [ProtocolParams] [p], in the **generalized** shape used by the
-    [ProtoGet] / [ProtoAlloc] / [ProtoSave] / [ProtoFree] functors: a joint
-    [state] (protocol phase + requester auxiliary state + a per-transaction
-    snapshot), a [pstep] taking the **live** responder state as a separate
-    argument, and the per-cycle trajectory [PQ] into [state * Resp.t].
-    This file is the **interface only**: [ChannelSig] is an abstract
-    signature over that shape; [MakeChannelSig] is the single generic wrapper that turns a [ChannelBody] (the raw shape) into a
-    [ChannelSig] (the shape + the folded [sig_state] / [progress_sig] laws).
-    No generic construction on [MakeProtocol]'s shape is attempted —
-    [MakeProtocol] is never instantiated, and the controller uses the
-    generalized shape, so a [MakeChannel] on that shape would be dead code
-    or a machine redefinition. *)
+    ([RequesterSig], from [Protocol]) and a responder ([ChannelResponder],
+    below) over a shared [ProtocolParams] [p], in the **generalized**
+    shape used by the [ProtoGet] / [ProtoAlloc] / [ProtoSave] /
+    [ProtoFree] functors: a joint [state] (protocol phase + requester
+    auxiliary state + a per-transaction snapshot), a [pstep] taking the
+    **live** responder state as a separate argument, and the per-cycle
+    trajectory [PQ] into [state * Resp.t]. This file is the **interface
+    only**: [ChannelSig] is an abstract signature over that shape;
+    [MakeChannelSig] is the single generic wrapper that turns a
+    [ChannelBody] (the raw shape) into a [ChannelSig] (the shape + the
+    folded [sig_state] / [progress_sig] laws). There is no generic
+    protocol construction: the controller uses the generalized shape,
+    with each [Proto*] functor re-deriving its own [pprogress] /
+    [pcorrect]. *)
 
 (** **Channel width (communication cost).** Every channel carries a
     [ChannelWidth] bundle — a **compute-unit signature-level parameter**:
@@ -128,12 +129,13 @@ End TransferCyclesPos.
 (** ** The channel responder role *)
 
 (** [ChannelResponder (p)] is the responder role for a channel: the
-    [ResponderSig] port minus the validity contract. The concrete
+    single-port [step] / [out] / [in_flight] / [cycle_bound] port, the
+    [progress] law, and the [sig_state] waveform trio. The concrete
     responders ([MakeAllocResponder], [MakeGetResponder], …) carry a
-    **snapshot-aware** [resp_valid] (four arguments, base + state), so they
-    do not inhabit [ResponderSig]; the channel layer only needs the port
-    and the [progress] law from the responder, and takes the snapshot-aware
-    validity from the [ChannelBody] instead. *)
+    **snapshot-aware** [resp_valid] (four arguments, base + state), so
+    validity is not part of this role: the channel layer only needs the
+    port and the [progress] law from the responder, and takes the
+    snapshot-aware validity from the [ChannelBody] instead. *)
 Module Type ChannelResponder (p : ProtocolParams).
   (** [t] is the responder's opaque state. *)
   Parameter t : Type.

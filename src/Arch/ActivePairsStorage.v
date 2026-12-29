@@ -669,7 +669,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       [n], it is [Some r] at cycle [m]. Combined with [corr_get] (which pins
       the response to the pure core [get_pair s]'s result at the **handling**
       cycle), this ensures the response is correct at **every** cycle where it
-      appears, not just the handling cycle. Needed by the [ResponderSig]
+      appears, not just the handling cycle. Needed by the responder
       adapter's [correct] obligation. *)
   Parameter stable_get : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
     forall (n m : nat), n <= m ->
@@ -701,7 +701,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       the response to the pure core [save_pair s a1 a2]'s result at the
       **handling** cycle), this ensures the response is correct at **every**
       cycle where it appears, not just the handling cycle. Needed by the
-      [ResponderSig] adapter's [correct] obligation. *)
+      responder adapter's [correct] obligation. *)
   Parameter stable_save : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
     forall (n m : nat), n <= m ->
     match save_out (iter (fun s' => step s' gr sr) n s) gr sr with

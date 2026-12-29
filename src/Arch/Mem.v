@@ -584,7 +584,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       [read_out_correct] (which pins the response to the memory contents at
       the **completion** cycle), this ensures the response is correct at
       **every** cycle where it appears, not just the completion cycle. Needed
-      by the [ResponderSig] adapter's [correct] obligation. *)
+      by the responder adapter's [correct] obligation. *)
   Parameter stable_read : forall (s : t) (rin : option nat) (win : option (nat * cfg.D)),
     forall (n m : nat), n <= m ->
     match read_out (iter (fun s' => step s' rin win) n s) rin win with
@@ -600,7 +600,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       an un-acked write may or may not be acked later.) Combined with
       [write_out_correct] (which pins the ack at the **completion** cycle),
       this ensures the ack is correct at **every** cycle where it is given,
-      not just the completion cycle. Needed by the [ResponderSig] adapter's
+      not just the completion cycle. Needed by the responder adapter's
       [correct] obligation. *)
   Parameter stable_write : forall (s : t) (rin : option nat) (win : option (nat * cfg.D)),
     forall (n m : nat), n <= m ->

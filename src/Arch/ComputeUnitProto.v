@@ -1,7 +1,7 @@
 (**
  * ComputeUnitProto — the protocol + controller layer of the compute unit.
  *
- * This module holds the **role adapters** ([ResponderSig] / [RequesterSig]
+ * This module holds the **role adapters** ([ChannelResponder] / [RequesterSig]
  * adapters), the **protocol instantiations** ([ProtoGet] / [ProtoAlloc] /
  * [ProtoSave] / [ProtoFree]), and the **controller FSM** ([MakeController])
  * that [MakeComputeUnit] composes. It was split out of [MakeComputeUnit.v]
@@ -55,8 +55,8 @@ Open Scope bool_scope.
     [Protocol.ProtocolParams] annotation so that [p_alloc.R] / [p_alloc.S]
     **reduce** to their concrete types ([nat] / [AllocRes]): the role adapters
     use the concrete types (e.g. [option nat] for the request), and the
-    structural check at the [MakeProtocol] call site bridges them to
-    [option p_alloc.R] only when the latter is reducible. (With the annotation,
+    structural check at the [ChannelResponder] / [RequesterSig] instantiation
+    bridges them to [option p_alloc.R] only when the latter is reducible. (With the annotation,
     [p_alloc.R] would be the opaque [Parameter] of [ProtocolParams], and
     [option nat] would not be convertible to [option p_alloc.R].) *)
 Module p_alloc.
@@ -228,10 +228,10 @@ Proof.
 Qed.
 
 (**************************************************************************)
-(** ** The ResponderSig adapters *)
+(** ** The responder adapters *)
 
 (** [MakeAllocResponder Alloc] adapts the allocator's **alloc port** to
-    [ResponderSig p_alloc]: the alloc port is driven, the free port is held
+    [ChannelResponder p_alloc]: the alloc port is driven, the free port is held
     idle. [resp_valid] / [correct] take a snapshot argument [s0] (the
     allocator state at the start of the transaction). *)
 Module MakeAllocResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorSig clk cfg).
@@ -311,7 +311,7 @@ End MakeAllocResponder.
 (**************************************************************************)
 
 (** [MakeFreeResponder Alloc] adapts the allocator's **free port** to
-    [ResponderSig p_free]: the free port is driven, the alloc port is held
+    [ChannelResponder p_free]: the free port is driven, the alloc port is held
     idle. The free response is an **ack** (no data), so [resp_valid] is
     trivially [True] and [correct] is immediate. [resp_valid] / [correct] take
     a snapshot argument [s0] for uniformity with the other adapters (unused
@@ -373,7 +373,7 @@ End MakeFreeResponder.
 (**************************************************************************)
 
 (** [MakeGetResponder Stor] adapts the storage's **get port** to
-    [ResponderSig p_get]: the get port is driven, the save port is held idle.
+    [ChannelResponder p_get]: the get port is driven, the save port is held idle.
     The response is the pair from the pure core [get_pair s0] (or [GEmpty] if
     the storage is empty at [s0]), so [resp_valid] is keyed on the snapshot
     argument [s0] (the storage state at the start of the transaction) via the
@@ -485,7 +485,7 @@ End MakeGetResponder.
 (**************************************************************************)
 
 (** [MakeSaveResponder Stor] adapts the storage's **save port** to
-    [ResponderSig p_save]: the save port is driven, the get port is held idle.
+    [ChannelResponder p_save]: the save port is driven, the get port is held idle.
     The response is the [SaveRes] from the pure core [save_pair s0 a1 a2], so
     [resp_valid] is keyed on the snapshot argument [s0] (the storage state at
     the start of the transaction) via the trajectory implication. *)
@@ -596,7 +596,7 @@ End MakeSaveResponder.
 
 (** The [RequesterSig] adapters are the **requester** half of the peer-to-peer
     protocol — one per part that *drives* a protocol channel. Unlike the
-    [ResponderSig] adapters (which adapt a 2-port part's driven port), a
+    responder adapters (which adapt a 2-port part's driven port), a
     requester is a **Moore machine**: its [step] takes no per-cycle
     input (the incoming datum is baked in at [init]), it exposes a [req] window
     (the request to present when ready), and it folds the response in via
@@ -959,7 +959,7 @@ End MakeFreeRequester.
       joint state: [PQ : Rq.t * Stor.t * Stor.t * nat -> state *
       Stor.t].
     * [pprogress] / [pcorrect] are **re-derived** for the generalized functor
-      (they do not come from [MakeProtocol]).
+      (via [ChannelProgress], not from any generic protocol construction).
     Defined as a module **body** (not a [:=] alias) with nested [Rq] / [Rp]
     modules: Rocq does not permit a **parenthesized** functor application in a
     module alias ([:=] body), so the requester / responder functor applications
@@ -1228,7 +1228,7 @@ End ProtoGet.
       the joint state: [PQ : Rq.t * Alloc.t * Alloc.t * nat -> state *
       Alloc.t].
     * [pprogress] / [pcorrect] are **re-derived** for the generalized functor
-      (they do not come from [MakeProtocol]).
+      (via [ChannelProgress], not from any generic protocol construction).
     Defined as a module **body** (not a [:=] alias) with nested [Rq] / [Rp]
     modules: Rocq does not permit a **parenthesized** functor application in a
     module alias ([:=] body), so the requester / responder functor applications
@@ -1498,7 +1498,7 @@ End ProtoAlloc.
     * The coupled trajectory [PQ] threads the live storage state alongside the
       joint state: [PQ : Rq.t * Stor.t * Stor.t * nat -> state * Stor.t].
     * [pprogress] / [pcorrect] are **re-derived** for the generalized functor
-      (they do not come from [MakeProtocol]).
+      (via [ChannelProgress], not from any generic protocol construction).
     Defined as a module **body** (not a [:=] alias) with nested [Rq] / [Rp]
     modules: Rocq does not permit a **parenthesized** functor application in a
     module alias ([:=] body), so the requester / responder functor applications
@@ -1726,7 +1726,7 @@ End ProtoSave.
       the joint state: [PQ : Rq.t * Alloc.t * Alloc.t * nat -> state *
       Alloc.t].
     * [pprogress] / [pcorrect] are **re-derived** for the generalized functor
-      (they do not come from [MakeProtocol]).
+      (via [ChannelProgress], not from any generic protocol construction).
     Defined as a module **body** (not a [:=] alias) with nested [Rq] / [Rp]
     modules: Rocq does not permit a **parenthesized** functor application in a
     module alias ([:=] body), so the requester / responder functor applications

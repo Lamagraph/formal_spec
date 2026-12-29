@@ -37,7 +37,7 @@
  *
  * **The composition (out of this module).** The [MakeComputeUnit] functor
  * instantiates the protocols (adapting the 2-port modules to
- * [ResponderSig]), defines the controller/scheduler, and **discharges the
+ * [ChannelResponder]), defines the controller/scheduler, and **discharges the
  * core-three laws from the part contracts** (the guardrail); it is packaged
  * as a [ComputeUnitSig] implementation by [MakeComputeUnitImpl] in
  * [ComputeUnitImpl.v]. The **termination / empty-stack-on-success /
