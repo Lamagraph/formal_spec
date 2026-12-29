@@ -45,7 +45,7 @@ parameterisation in-context via rocq-mcp before applying. If it cannot
 be parameterised cleanly, STOP and report Blocked with evidence; the
 twin files are correct as-is.
 
-## S3: wc_reestablish parameterization (layering-blocked)
+## S3: wc_reestablish parameterization (layering-blocked) [done] (89bd95e)
 
 Files: `src/Arch/Tactics.v`, `CUApply.v`, `CUGet.v`, `CUGlobal.v`,
 `CUIdle.v`, `CUReduce.v`, `MakeComputeUnit.v`.
