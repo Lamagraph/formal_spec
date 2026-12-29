@@ -391,6 +391,49 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       (sr1 : option (nat * nat)) (gr2 : option unit) (sr2 : option (nat * nat)),
     cycle_bound (step s gr1 sr1) gr2 sr2 <= cycle_bound s gr2 sr2.
 
+  (** [init_cycle_bound] is the **global cap** on [cycle_bound] at
+      the initial state: every reachable state is bounded by it via
+      [cycle_bound_step_mono] (see [cycle_bound_reachable_le]). It is
+      a [Parameter] every implementation must supply, justified by
+      [cycle_bound_init]. *)
+  Parameter init_cycle_bound : nat.
+
+  (** [cycle_bound_init] bounds [cycle_bound] at the initial state
+      [init] — the [Definition] [(Alloc.init, ApMem.init)] — by
+      [init_cycle_bound], **total over both port inputs**: the cap
+      holds for arbitrary [gr] and [sr], whichever requests are
+      presented in the first cycle. *)
+  Parameter cycle_bound_init : forall (gr : option unit)
+      (sr : option (nat * nat)),
+    cycle_bound init gr sr <= init_cycle_bound.
+
+  (** [reachable s] holds when [s] is obtained from [init] by
+      iterating [step] with arbitrary port inputs per cycle: the
+      initial state is reachable, and a step from a reachable state
+      (with any port inputs) is reachable. This is the trajectory
+      predicate on which the global cap [cycle_bound_reachable_le]
+      is stated. *)
+  Inductive reachable : t -> Prop :=
+  | reachable_init : reachable init
+  | reachable_step : forall (s : t) (gr : option unit)
+        (sr : option (nat * nat)),
+      reachable s -> reachable (step s gr sr).
+
+  (** [cycle_bound_reachable_le]: from any **reachable** state, the
+      [cycle_bound] is at most the global cap [init_cycle_bound],
+      for arbitrary port inputs. Derived by induction on the
+      [reachable] derivation: the base case is [cycle_bound_init],
+      and the step case is transitivity through
+      [cycle_bound_step_mono]. *)
+  Lemma cycle_bound_reachable_le : forall (s : t),
+    reachable s -> forall (gr : option unit) (sr : option (nat * nat)),
+      cycle_bound s gr sr <= init_cycle_bound.
+  Proof.
+    intros s Hr. induction Hr as [| s gr1 sr1 Hr IH]; intros gr sr.
+    - exact (cycle_bound_init gr sr).
+    - exact (Nat.le_trans _ _ _ (cycle_bound_step_mono s gr1 sr1 gr sr) (IH gr sr)).
+  Qed.
+
   (**************************************************************************)
   (** ** The progress laws (DECIDE-AP4) *)
 
