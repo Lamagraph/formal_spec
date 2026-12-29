@@ -31,7 +31,7 @@ wrong. Verify the header claims against the file (functor name
 Gate: `dune build` + `dune build @doc` green in the worktree; comment-only
 strip check.
 
-## S2: Provenance, stale counts, Layering accuracy, dead imports
+## S2: Provenance, stale counts, Layering accuracy, dead imports [done] (506fe2d)
 
 Comment/import-only. Files (exclusively):
 
