@@ -745,6 +745,99 @@ Definition handshake_pred {RQ RT : Type}
     (st : ChannelPhase * RQ * RT) (rq' : RQ) (snap0 : RT) : Prop :=
   st = (Request, rq', snap0) \/ st = (Wait, rq', snap0).
 
+(** [handshake_PQ] is the trajectory of the handshake machine from
+    [Request] at cycle 0: each step applies [handshake_pstep] to the
+    joint state and [resp_step] to the live responder state. The
+    [Proto*] channels alias their [PQ] to this fixpoint (with their
+    concrete operations), so the one-step and initial-cycle facts
+    below transport by [exact]. *)
+Fixpoint handshake_PQ {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT)
+    (rq : RQ) (snap0 : RT) (live : RT) (c : nat) :
+    (ChannelPhase * RQ * RT) * RT :=
+  match c with
+  | 0 => ((Request, rq, snap0), live)
+  | S c' =>
+      let (st_prev, resp_prev) :=
+        handshake_PQ rq_step rq_req rq_consume resp_out resp_in_flight
+          resp_step rq snap0 live c' in
+      let (st, resp_in) :=
+        handshake_pstep rq_step rq_req rq_consume resp_out
+          resp_in_flight st_prev resp_prev in
+      (st, resp_step resp_prev resp_in)
+  end.
+
+Lemma handshake_HPQ_S {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT) :
+  forall (rq : RQ) (snap0 : RT) (live : RT) (n : nat),
+    handshake_PQ rq_step rq_req rq_consume resp_out resp_in_flight
+      resp_step rq snap0 live (S n) =
+      let (st, live') :=
+        handshake_PQ rq_step rq_req rq_consume resp_out resp_in_flight
+          resp_step rq snap0 live n in
+      let (st', resp_in) :=
+        handshake_pstep rq_step rq_req rq_consume resp_out
+          resp_in_flight st live' in
+      (st', resp_step live' resp_in).
+Proof. reflexivity. Qed.
+
+Lemma handshake_HPQ_0 {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT) :
+  forall (rq : RQ) (snap0 : RT) (live : RT),
+    handshake_pred (fst (handshake_PQ rq_step rq_req rq_consume resp_out
+      resp_in_flight resp_step rq snap0 live 0)) rq snap0 /\
+    snd (handshake_PQ rq_step rq_req rq_consume resp_out resp_in_flight
+      resp_step rq snap0 live 0) = live.
+Proof.
+  intros rq snap0 live. split; [left; reflexivity | reflexivity].
+Qed.
+
+Lemma handshake_PQ_step {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT) :
+  forall (rq : RQ) (snap0 : RT) (live : RT) (k : nat),
+    handshake_PQ rq_step rq_req rq_consume resp_out resp_in_flight
+      resp_step rq snap0 live (S k) =
+      (fst (handshake_pstep rq_step rq_req rq_consume resp_out
+              resp_in_flight
+              (fst (handshake_PQ rq_step rq_req rq_consume resp_out
+                      resp_in_flight resp_step rq snap0 live k))
+              (snd (handshake_PQ rq_step rq_req rq_consume resp_out
+                      resp_in_flight resp_step rq snap0 live k))),
+       resp_step
+         (snd (handshake_PQ rq_step rq_req rq_consume resp_out
+                 resp_in_flight resp_step rq snap0 live k))
+         (snd (handshake_pstep rq_step rq_req rq_consume resp_out
+                 resp_in_flight
+                 (fst (handshake_PQ rq_step rq_req rq_consume resp_out
+                         resp_in_flight resp_step rq snap0 live k))
+                 (snd (handshake_PQ rq_step rq_req rq_consume resp_out
+                         resp_in_flight resp_step rq snap0 live k))))).
+Proof.
+  intros rq snap0 live k. simpl.
+  destruct (handshake_PQ rq_step rq_req rq_consume resp_out resp_in_flight
+              resp_step rq snap0 live k) as [st resp] eqn:E.
+  cbn [fst snd].
+  destruct (handshake_pstep rq_step rq_req rq_consume resp_out
+              resp_in_flight st resp) as [st' rin].
+  reflexivity.
+Qed.
+
 Lemma handshake_Hhandshake_not_done {RQ RT R SP : Type}
     (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
     (rq_consume : RQ -> SP -> RQ)

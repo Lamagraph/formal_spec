@@ -973,65 +973,28 @@ Module ProtoGet (clk : ClockCfg)
   Module Rp := MakeGetResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem Stor.
 
   (** The handshake machine is the generic core (see [ChannelSig]),
-      written out with this channel's concrete [Rq] / [Rp]
-      operations: [pstep] is the core's match on the concrete
-      request / response types, so downstream proofs destruct
-      its body directly; [PQ] is the same recurrence as a local
-      fixpoint over that [pstep]. The five [Hhandshake_*]
-      [ChannelHandshake] laws below are the core's, transported
-      by conversion; [HPQ_S], [HPQ_0], and the [Body] [PQ_step]
-      are local unfoldings. *)
+      aliased to this channel's concrete [Rq] / [Rp] operations:
+      [phase_of], [pstep], and [PQ] are the core's
+      [handshake_phase_of] / [handshake_pstep] / [handshake_PQ],
+      so downstream proofs reduce through the alias by conversion
+      ([unfold] / [cbn] / [simpl] reach the core's match); [PQ] is
+      the core's fixpoint, not a local one. The five
+      [Hhandshake_*] [ChannelHandshake] laws below are the core's,
+      transported by conversion; [HPQ_S], [HPQ_0], and the [Body]
+      [PQ_step] are the generic core's laws, transported by [exact]. *)
   Definition state : Type := ChannelPhase * Rq.t * Stor.t.
 
   Definition phase_of (st : state) : ChannelPhase :=
-    match st with (ph, _, _) => ph end.
+    handshake_phase_of st.
 
   Definition pstep (st : state) (live_stor : Stor.t) : state * option p_get.R :=
-    match st with
-    | (CheckReady, rq, snap0) =>
-        let rq' := Rq.step rq in
-        let ready := andb (match Rq.req rq with
-                           | None => false
-                           | Some _ => true end)
-                      (negb (Rp.in_flight live_stor)) in
-        let phase' := if ready then Request else CheckReady in
-        ((phase', rq', snap0), None)
-    | (Request, rq, snap0) =>
-        let rq' := Rq.step rq in
-        let resp_in := Rq.req rq in
-        let out := Rp.out live_stor resp_in in
-        let phase' := match out with
-                      | None => Wait
-                      | Some _ => Done end in
-        ((phase', rq', snap0), resp_in)
-    | (Wait, rq, snap0) =>
-        let rq' := Rq.step rq in
-        let resp_in := Rq.req rq in
-        let out := Rp.out live_stor resp_in in
-        let phase' := match out with
-                      | None => Wait
-                      | Some _ => Done end in
-        ((phase', rq', snap0), resp_in)
-    | (Done, rq, snap0) =>
-        let resp_in := Rq.req rq in
-        match Rp.out live_stor resp_in with
-        | Some s =>
-            let rq' := Rq.consume rq s in
-            ((CheckReady, rq', snap0), None)
-        | None =>
-            ((CheckReady, rq, snap0), None)
-        end
-    end.
+    handshake_pstep Rq.step Rq.req Rq.consume Rp.out Rp.in_flight
+      st live_stor.
 
-  Fixpoint PQ (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
+  Definition PQ (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
       (c : nat) : state * Stor.t :=
-    match c with
-    | 0 => ((Request, rq, stor0), live_stor)
-    | S c' =>
-        let (st_prev, resp_prev) := PQ rq stor0 live_stor c' in
-        let (st, resp_in) := pstep st_prev resp_prev in
-        (st, Rp.step resp_prev resp_in)
-    end.
+    handshake_PQ Rq.step Rq.req Rq.consume Rp.out Rp.in_flight Rp.step
+      rq stor0 live_stor c.
 
   Lemma pcorrect (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
       (r : p_get.R) (s : p_get.S) (n : nat)
@@ -1063,8 +1026,8 @@ Module ProtoGet (clk : ClockCfg)
 
   (** [GetHandshake] is the [ChannelHandshake] bundle for the get
       channel: the concrete windows above, with the five
-      [Hhandshake_*] laws from the generic core and local
-      [HPQ_S] / [HPQ_0] unfoldings. [GetProgress] is the resulting
+      [Hhandshake_*] laws and [HPQ_S] / [HPQ_0] from the generic
+      core. [GetProgress] is the resulting
       [ChannelProgress] instance; the [pprogress] below is a thin
       conversion of it. *)
   Module GetHandshake.
@@ -1080,13 +1043,18 @@ Module ProtoGet (clk : ClockCfg)
         let (st, live') := PQ rq snap0 live n in
         let (st', resp_in) := pstep st live' in
         (st', Rp.step live' resp_in).
-    Proof. reflexivity. Qed.
+    Proof.
+      intros rq snap0 live n.
+      exact (handshake_HPQ_S Rq.step Rq.req Rq.consume Rp.out Rp.in_flight
+              Rp.step rq snap0 live n).
+    Qed.
     Lemma HPQ_0 : forall (rq : Rq.t) (snap0 : snap) (live : Rp.t),
       handshake (fst (PQ rq snap0 live 0)) rq snap0 /\
       snd (PQ rq snap0 live 0) = live.
     Proof.
       intros rq snap0 live.
-      split; [left; reflexivity|reflexivity].
+      exact (handshake_HPQ_0 Rq.step Rq.req Rq.consume Rp.out Rp.in_flight
+              Rp.step rq snap0 live).
     Qed.
     Lemma Hhandshake_not_done : forall (st : state) (rq' : Rq.t)
         (snap0 : snap),
@@ -1178,9 +1146,8 @@ Module ProtoGet (clk : ClockCfg)
              (snd (pstep (fst (PQ rq snap live k)) (snd (PQ rq snap live k))))).
     Proof.
       intros rq snap live k.
-      unfold PQ, pstep. simpl.
-      destruct (ProtoGet.PQ rq snap live k) as [st resp] eqn:E.
-      cbn [fst snd]. destruct (ProtoGet.pstep st resp) as [st' rin]. reflexivity.
+      exact (handshake_PQ_step Rq.step Rq.req Rq.consume Rp.out Rp.in_flight
+              Rp.step rq snap live k).
     Qed.
     Lemma pprogress : forall (rq : Rq.t) (snap : Snap) (live : Rp.t)
         (r : p_get.R),
@@ -1516,65 +1483,28 @@ Module ProtoSave (clk : ClockCfg)
   Module Rp := MakeSaveResponder clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem Stor.
 
   (** The handshake machine is the generic core (see [ChannelSig]),
-      written out with this channel's concrete [Rq] / [Rp]
-      operations: [pstep] is the core's match on the concrete
-      request / response types, so downstream proofs destruct
-      its body directly; [PQ] is the same recurrence as a local
-      fixpoint over that [pstep]. The five [Hhandshake_*]
-      [ChannelHandshake] laws below are the core's, transported
-      by conversion; [HPQ_S], [HPQ_0], and the [Body] [PQ_step]
-      are local unfoldings. *)
+      aliased to this channel's concrete [Rq] / [Rp] operations:
+      [phase_of], [pstep], and [PQ] are the core's
+      [handshake_phase_of] / [handshake_pstep] / [handshake_PQ],
+      so downstream proofs reduce through the alias by conversion
+      ([unfold] / [cbn] / [simpl] reach the core's match); [PQ] is
+      the core's fixpoint, not a local one. The five
+      [Hhandshake_*] [ChannelHandshake] laws below are the core's,
+      transported by conversion; [HPQ_S], [HPQ_0], and the [Body]
+      [PQ_step] are the generic core's laws, transported by [exact]. *)
   Definition state : Type := ChannelPhase * Rq.t * Stor.t.
 
   Definition phase_of (st : state) : ChannelPhase :=
-    match st with (ph, _, _) => ph end.
+    handshake_phase_of st.
 
   Definition pstep (st : state) (live_stor : Stor.t) : state * option p_save.R :=
-    match st with
-    | (CheckReady, rq, snap0) =>
-        let rq' := Rq.step rq in
-        let ready := andb (match Rq.req rq with
-                           | None => false
-                           | Some _ => true end)
-                      (negb (Rp.in_flight live_stor)) in
-        let phase' := if ready then Request else CheckReady in
-        ((phase', rq', snap0), None)
-    | (Request, rq, snap0) =>
-        let rq' := Rq.step rq in
-        let resp_in := Rq.req rq in
-        let out := Rp.out live_stor resp_in in
-        let phase' := match out with
-                      | None => Wait
-                      | Some _ => Done end in
-        ((phase', rq', snap0), resp_in)
-    | (Wait, rq, snap0) =>
-        let rq' := Rq.step rq in
-        let resp_in := Rq.req rq in
-        let out := Rp.out live_stor resp_in in
-        let phase' := match out with
-                      | None => Wait
-                      | Some _ => Done end in
-        ((phase', rq', snap0), resp_in)
-    | (Done, rq, snap0) =>
-        let resp_in := Rq.req rq in
-        match Rp.out live_stor resp_in with
-        | Some s =>
-            let rq' := Rq.consume rq s in
-            ((CheckReady, rq', snap0), None)
-        | None =>
-            ((CheckReady, rq, snap0), None)
-        end
-    end.
+    handshake_pstep Rq.step Rq.req Rq.consume Rp.out Rp.in_flight
+      st live_stor.
 
-  Fixpoint PQ (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
+  Definition PQ (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
       (c : nat) : state * Stor.t :=
-    match c with
-    | 0 => ((Request, rq, stor0), live_stor)
-    | S c' =>
-        let (st_prev, resp_prev) := PQ rq stor0 live_stor c' in
-        let (st, resp_in) := pstep st_prev resp_prev in
-        (st, Rp.step resp_prev resp_in)
-    end.
+    handshake_PQ Rq.step Rq.req Rq.consume Rp.out Rp.in_flight Rp.step
+      rq stor0 live_stor c.
 
   Lemma pcorrect (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
       (r : p_save.R) (s : p_save.S) (n : nat)
@@ -1589,8 +1519,8 @@ Module ProtoSave (clk : ClockCfg)
 
   (** [SaveHandshake] is the [ChannelHandshake] bundle for the p_save
       channel: the concrete windows above, with the five
-      [Hhandshake_*] laws from the generic core and local
-      [HPQ_S] / [HPQ_0] unfoldings. *)
+      [Hhandshake_*] laws and [HPQ_S] / [HPQ_0] from the generic
+      core. *)
   Module SaveHandshake.
     Definition state := state.
     Definition snap := Stor.t.
@@ -1604,13 +1534,18 @@ Module ProtoSave (clk : ClockCfg)
         let (st, live') := PQ rq snap0 live n in
         let (st', resp_in) := pstep st live' in
         (st', Rp.step live' resp_in).
-    Proof. reflexivity. Qed.
+    Proof.
+      intros rq snap0 live n.
+      exact (handshake_HPQ_S Rq.step Rq.req Rq.consume Rp.out Rp.in_flight
+              Rp.step rq snap0 live n).
+    Qed.
     Lemma HPQ_0 : forall (rq : Rq.t) (snap0 : snap) (live : Rp.t),
       handshake (fst (PQ rq snap0 live 0)) rq snap0 /\
       snd (PQ rq snap0 live 0) = live.
     Proof.
       intros rq snap0 live.
-      split; [left; reflexivity|reflexivity].
+      exact (handshake_HPQ_0 Rq.step Rq.req Rq.consume Rp.out Rp.in_flight
+              Rp.step rq snap0 live).
     Qed.
     Lemma Hhandshake_not_done : forall (st : state) (rq' : Rq.t)
         (snap0 : snap),
@@ -1679,9 +1614,8 @@ Module ProtoSave (clk : ClockCfg)
              (snd (pstep (fst (PQ rq snap live k)) (snd (PQ rq snap live k))))).
     Proof.
       intros rq snap live k.
-      unfold PQ, pstep. simpl.
-      destruct (ProtoSave.PQ rq snap live k) as [st resp] eqn:E.
-      cbn [fst snd]. destruct (ProtoSave.pstep st resp) as [st' rin]. reflexivity.
+      exact (handshake_PQ_step Rq.step Rq.req Rq.consume Rp.out Rp.in_flight
+              Rp.step rq snap live k).
     Qed.
     Lemma pprogress : forall (rq : Rq.t) (snap : Snap) (live : Rp.t)
         (r : p_save.R),
