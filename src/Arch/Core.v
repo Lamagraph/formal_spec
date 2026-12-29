@@ -229,12 +229,14 @@ Module CoreDefs
       [alloc_loop_bound]: at most [Rhs.max_agents] agents, each bounded by
       the placeholder alloc bound at [a] (via
       [Alloc.cycle_bound_alloc_uniform]) plus the +4 protocol overhead.
-      [global_cycle_bound] uses this form (not [alloc_loop_bound] at
-      [alloc_sizes s]) because before [CtlPrepare] emits the sizes
-      [alloc_sizes s] is [nil], while the loop that runs in [CtlAlloc]
-      allocates an [rhs_map] image, whose length is bounded by
-      [Rhs.max_agents] (issue #76, A7b). The [CtlAlloc]-entry lemmas use the
-      exact [alloc_loop_bound] and bound it by this worst case. *)
+      It is retained for the tight [alloc_loop_bound] lemmas: the
+      [CtlAlloc]-entry lemmas use the exact [alloc_loop_bound] and bound
+      it by this worst case. [global_cycle_bound] does not use it
+      directly; its alloc-loop term is the capped form
+      [Rhs.max_agents * (Alloc.init_cycle_bound + 4)], and
+      [alloc_worst_bound] is capped by that [Alloc.init_cycle_bound]
+      term via [cycle_bound_reachable_le] for reachable allocator
+      states. *)
   Definition alloc_worst_bound (a : Alloc.t) : nat :=
     Rhs.max_agents * (Ctrl.PA.Rp.cycle_bound a (Some 0) + 4).
 
@@ -1081,6 +1083,12 @@ Module Type CoreSig
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
   Include (CoreDefs clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align).
 
+  (** [parts_reachable_step]: [parts_reachable] is preserved by one
+      [step]. Exported through [CoreSig] (supplied by [MakeCore]) so
+      consumers such as [CUHelpers.parts_reachable_iter] iterate it
+      instead of re-proving the single-step fact. *)
+  Parameter parts_reachable_step : forall (st : t),
+    parts_reachable st -> parts_reachable (step st).
 
   (** [rep_inv_wf]: the leading [well_formed] conjunct of
       [rep_inv_phase], in every arm. Single-sourced here (issue #98, S10)

@@ -101,7 +101,10 @@ End ChannelWidth.
 (** A positive payload costs at least one cycle (for a positive width):
     [transfer_cycles_covers] bounds the payload by
     [transfer_cycles * width], so a zero cycle count would force a
-    zero payload, contradicting [size_pos]. *)
+    zero payload, contradicting [size_pos]. Consumed by
+    [cycle_bound_gt_resp] (in [ChannelSig] / [MakeChannelSig]), which
+    uses the positivity to show the cost-aware [cycle_bound] strictly
+    exceeds the responder's bound. *)
 Module TransferCyclesPos (p : ProtocolParams) (cfg : ChannelWidth p).
 
   Lemma transfer_cycles_pos (r : p.R) :
@@ -171,6 +174,71 @@ Module Type ChannelResponder (p : ProtocolParams).
     exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
   Qed.
 End ChannelResponder.
+
+(**************************************************************************)
+(** ** The generic responder waveform layer *)
+
+(** [ResponderShape] bundles the inputs of the responder waveform
+    layer: a state type [t], request / response types [R] / [S], a
+    [step], an [out], a [cycle_bound] and the unfolded [progress]
+    law. Rocq functors take module (type) binders only, never term
+    binders such as [Type], so these term-level inputs are bundled
+    in this module type and the functor below takes a single
+    [ResponderShape] argument. *)
+Module Type ResponderShape.
+  Parameter t : Type.
+  Parameter R : Type.
+  Parameter S : Type.
+  Parameter step : t -> option R -> t.
+  Parameter out : t -> option R -> option S.
+  Parameter cycle_bound : t -> option R -> nat.
+  Parameter progress : forall (s : t) (r : option R), r <> None ->
+    exists n, n <= cycle_bound s r /\
+      out (iter (fun s' => step s' r) n s) r <> None.
+End ResponderShape.
+
+(** [ResponderSigState] is the **single** generic home of the responder
+    [sig_state] / [sig_state_iter] / [progress_sig] trio: given a
+    [ResponderShape] [P], it derives the held-input state waveform
+    and its folded [LeadsTo] form. The concrete responders
+    ([MakeAllocResponder], [MakeFreeResponder], [MakeGetResponder],
+    [MakeSaveResponder]) supply a local, **unannotated** [Params]
+    aliasing their own [t] / [step] / [out] / [cycle_bound] /
+    [progress] (annotating it with [ResponderShape] would seal its
+    definitions and break the [ChannelResponder] signature match on
+    [sig_state]) and [Include] an instantiation of this functor
+    instead of restating the trio. This is the role-only waveform
+    layer: it carries no validity contract and no snapshot awareness. *)
+Module ResponderSigState (P : ResponderShape).
+
+  (** [sig_state r s] is the **state waveform** of the responder from start
+      state [s] with the request [r] **held**: the [Rtl.sig] trajectory of
+      the input-specialized step driven by the constant [tt] input (a named
+      instance of [unfold], A2/A3). *)
+  Definition sig_state (r : option P.R) (s : P.t) : Rtl.sig P.t :=
+    unfold s (fun st _ => P.step st r) (sig_const tt).
+
+  (** The waveform is the held-input [iter] trajectory. *)
+  Lemma sig_state_iter : forall (r : option P.R) (s : P.t) (k : nat),
+    sig_state r s k = iter (fun s' => P.step s' r) k s.
+  Proof. intros r s k. unfold sig_state. apply sig_iter. Qed.
+
+  (** **progress_sig.** The **folded** form of [progress]: from cycle 0
+      with the request [r] presented, a response appears within
+      [P.cycle_bound s r] on the [sig_state] waveform — stated as a
+      [LeadsTo] so the [Ltl]/[LtlTac] layer fires on it. Derived from the
+      unfolded [progress] via [sig_state_iter] — no new guardrail is
+      imposed on implementations. *)
+  Lemma progress_sig : forall (s : P.t) (r : option P.R), r <> None ->
+    LeadsTo (P.cycle_bound s r)
+      (fun k => k = 0 /\ r <> None)
+      (fun k => P.out (sig_state r s k) r <> None).
+  Proof.
+    intros s r Hr. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    destruct (P.progress s r Hr) as [n [Hn Hout]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+  Qed.
+End ResponderSigState.
 
 (**************************************************************************)
 (** ** The channel body (the generalized shape) *)
@@ -293,6 +361,18 @@ Module Type ChannelSig (clk : ClockCfg) (p : ProtocolParams)
     Resp.cycle_bound live (Some r) + 1
     + transfer_cycles cfg.width (cfg.size r).
 
+  Module TCP := TransferCyclesPos p cfg.
+  (** The cost-aware [cycle_bound] strictly exceeds the responder's
+      bound: the presentation cycle and the (positive) transfer cost
+      add at least one cycle. *)
+  Lemma cycle_bound_gt_resp : forall (live : Resp.t) (r : p.R),
+    Resp.cycle_bound live (Some r) < cycle_bound live r.
+  Proof.
+    intros live r. unfold cycle_bound.
+    pose proof (TCP.transfer_cycles_pos r) as Hpos.
+    lia.
+  Qed.
+
   (** The waveform starts at the [PQ] base state. *)
   Lemma sig_state_0 : forall (rq : Req.t) (snap : Snap) (live : Resp.t),
     sig_state rq snap live 0 = fst (PQ rq snap live 0).
@@ -371,6 +451,18 @@ Module MakeChannelSig (clk : ClockCfg) (p : ProtocolParams)
   Definition cycle_bound (live : Resp.t) (r : p.R) : nat :=
     Resp.cycle_bound live (Some r) + 1
     + transfer_cycles cfg.width (cfg.size r).
+
+  Module TCP := TransferCyclesPos p cfg.
+  (** The cost-aware [cycle_bound] strictly exceeds the responder's
+      bound: the presentation cycle and the (positive) transfer cost
+      add at least one cycle. *)
+  Lemma cycle_bound_gt_resp : forall (live : Resp.t) (r : p.R),
+    Resp.cycle_bound live (Some r) < cycle_bound live r.
+  Proof.
+    intros live r. unfold cycle_bound.
+    pose proof (TCP.transfer_cycles_pos r) as Hpos.
+    lia.
+  Qed.
 
   (** The waveform starts at the [PQ] base state. *)
   Lemma sig_state_0 : forall (rq : Req.t) (snap : Snap) (live : Resp.t),

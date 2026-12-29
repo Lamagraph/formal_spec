@@ -100,6 +100,14 @@ quiescent non-`init` state with large `cycle_bound` satisfies all laws).
 (held `Some lhs`), `ChannelResponder` (held `r`), and `ChannelBody`
 (PQ-based, alongside `pprogress`). `ReducerSig` already has both;
 `LoaderSig` keeps feed + joint variants.
+**Review correction (104-review):** the `ChannelBody` item was
+pre-satisfied via `ChannelSig` / `MakeChannelSig` (PQ-based
+`sig_state` / `progress_sig` already present, no code change). The
+actual S3 work was `RhsShapeSig`, `ChannelResponder`, and the four
+`Make*Responder` adapters; the four adapters' duplicated
+`sig_state` trios were then consolidated into the single generic
+`ResponderSigState` functor (via `ResponderShape`) per review
+Finding 1.
 **Tests:** `dune build` green (additive derived lemmas only).
 **Docs:** headers updated.
 

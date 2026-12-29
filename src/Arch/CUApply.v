@@ -101,8 +101,8 @@ Module MakeApply
         exact (proj2 Hq). }
     (* 98-S4: the [CtlFree1 -> CtlFree2 -> CtlSave -> CtlIdle] tail is
        [H.free1_suffix]; the first-leg bound plus the tight tail bound
-       discharge against [global_cycle_bound] by
-       [H.proc_plus_free1_tight_le_global]. *)
+       discharge against [global_cycle_bound] inline below (via the
+       product-form bound [Hprod] and the [Alloc] caps). *)
     pose proof (H.free1_suffix s1 Hwc_s1 Hctl_s1) as [n2 [Hn2_pos [Hn2 Hend_s1]]].
     assert (Hcb_init : Processor.cycle_bound (Inf.Ctrl.cu_proc s) true <= Processor.init_cycle_bound).
     { rewrite Hproc_init. exact (Processor.cycle_bound_init d st0). }

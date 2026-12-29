@@ -389,6 +389,33 @@ subtask, and at review — live in the design-principles family:
   behind one clock/sig-aware port-driven interface is the guardrail shape
   component developers build against; pure-view seams duplicated the
   clocked contract and hid latency from the composition.
+- **Latency as an exhibited signature property (task #104).** Each
+  component signature exhibits latency itself — a `cycle_bound` function,
+  a `progress` law, and uniform `init_cycle_bound` caps as instance
+  `Parameter`s with cap laws — rather than taking design parameters for
+  it. The template depends on how the part is entered. **Persistent
+  parts** (the allocator, the active-pairs storage, and the RHS shape)
+  use a total `cycle_bound_step_mono` (monotone over all port inputs)
+  plus an init cap, lifted to every reachable state by
+  `cycle_bound_reachable_le`; `well_configured` therefore carries the
+  `parts_reachable` conjunct, and `Core.global_cycle_bound` is built
+  from the caps. **Seeded parts** (loader, reducer, processor) instead
+  use init pinning: their entry states are re-seeded to `init` form
+  (`Loader.init` / `Reducer.init` / `Processor.init`), so their caps
+  apply at entry without a reachability premise. **Memory** is the
+  two-port analogue: `Mem.MemorySig` uses `read_cap` / `write_cap`
+  with the folded `progress_read_sig` / `progress_write_sig` laws.
+  **ChannelResponder** is the role-only waveform layer: it carries
+  only the port, the `progress` law and the derived
+  `sig_state` / `progress_sig` trio (single-sourced in
+  `ResponderSigState`), with no validity contract — snapshot-aware
+  validity stays in `ChannelBody`. Configuration modules do not
+  merely carry geometry: they carry the bounds and positivity facts
+  the composition discharges against (e.g. `ChannelWidth.size_pos`,
+  `Mem` caps), so a signature change that drops a bound is a design
+  change, not a parameter tidy-up. *Why:* a bound the composition can
+  discharge from the signature is a guardrail; a bound hidden in an
+  implementation is not.
 
 ## Open questions
 

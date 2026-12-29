@@ -267,33 +267,16 @@ Module MakeAllocResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorS
       exact (False_rect _ (H (eq_refl None))).
   Qed.
 
-  (** [sig_state r s] is the **state waveform** of the responder from start
-      state [s] with the request [r] **held**: the [Rtl.sig] trajectory of
-      the input-specialized step driven by the constant [tt] input (a named
-      instance of [unfold], A2/A3). *)
-  Definition sig_state (r : option nat) (s : t) : Rtl.sig t :=
-    unfold s (fun st _ => step st r) (sig_const tt).
-
-  (** The waveform is the held-input [iter] trajectory. *)
-  Lemma sig_state_iter : forall (r : option nat) (s : t) (k : nat),
-    sig_state r s k = iter (fun s' => step s' r) k s.
-  Proof. intros r s k. unfold sig_state. apply sig_iter. Qed.
-
-  (** **progress_sig.** The **folded** form of [progress]: from cycle 0
-      with the request [r] presented, a response appears within
-      [cycle_bound s r] on the [sig_state] waveform — stated as a
-      [LeadsTo] so the [Ltl]/[LtlTac] layer fires on it. Derived from the
-      unfolded [progress] via [sig_state_iter] — no new guardrail is
-      imposed on implementations. *)
-  Lemma progress_sig : forall (s : t) (r : option nat), r <> None ->
-    Ltl.LeadsTo (cycle_bound s r)
-      (fun k => k = 0 /\ r <> None)
-      (fun k => out (sig_state r s k) r <> None).
-  Proof.
-    intros s r Hr. unfold Ltl.LeadsTo. intros k [Hk0 _]. subst k.
-    destruct (progress s r Hr) as [n [Hn Hout]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
-  Qed.
+  Module Params.
+    Definition t := t.
+    Definition R := nat.
+    Definition S := AllocRes.
+    Definition step := step.
+    Definition out := out.
+    Definition cycle_bound := cycle_bound.
+    Definition progress := progress.
+  End Params.
+  Include (ResponderSigState Params).
 
   (** [alloc_out_correct_on_traj]: on the held-request trajectory from [s0],
       the alloc response, once it appears, equals the pure core's result
@@ -369,33 +352,16 @@ Module MakeFreeResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorSi
       exact (False_rect _ (H (eq_refl None))).
   Qed.
 
-  (** [sig_state r s] is the **state waveform** of the responder from start
-      state [s] with the request [r] **held**: the [Rtl.sig] trajectory of
-      the input-specialized step driven by the constant [tt] input (a named
-      instance of [unfold], A2/A3). *)
-  Definition sig_state (r : option (nat * nat)) (s : t) : Rtl.sig t :=
-    unfold s (fun st _ => step st r) (sig_const tt).
-
-  (** The waveform is the held-input [iter] trajectory. *)
-  Lemma sig_state_iter : forall (r : option (nat * nat)) (s : t) (k : nat),
-    sig_state r s k = iter (fun s' => step s' r) k s.
-  Proof. intros r s k. unfold sig_state. apply sig_iter. Qed.
-
-  (** **progress_sig.** The **folded** form of [progress]: from cycle 0
-      with the request [r] presented, a response appears within
-      [cycle_bound s r] on the [sig_state] waveform — stated as a
-      [LeadsTo] so the [Ltl]/[LtlTac] layer fires on it. Derived from the
-      unfolded [progress] via [sig_state_iter] — no new guardrail is
-      imposed on implementations. *)
-  Lemma progress_sig : forall (s : t) (r : option (nat * nat)), r <> None ->
-    Ltl.LeadsTo (cycle_bound s r)
-      (fun k => k = 0 /\ r <> None)
-      (fun k => out (sig_state r s k) r <> None).
-  Proof.
-    intros s r Hr. unfold Ltl.LeadsTo. intros k [Hk0 _]. subst k.
-    destruct (progress s r Hr) as [n [Hn Hout]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
-  Qed.
+  Module Params.
+    Definition t := t.
+    Definition R := (nat * nat)%type.
+    Definition S := unit.
+    Definition step := step.
+    Definition out := out.
+    Definition cycle_bound := cycle_bound.
+    Definition progress := progress.
+  End Params.
+  Include (ResponderSigState Params).
 
   Lemma correct (s0 : t) (s : t) (r : option (nat * nat)) (resp : unit) :
       out s r = Some resp -> resp_valid s0 s r resp.
@@ -454,33 +420,16 @@ Module MakeGetResponder (clk : ClockCfg)
       exact (False_rect _ (H (eq_refl None))).
   Qed.
 
-  (** [sig_state r s] is the **state waveform** of the responder from start
-      state [s] with the request [r] **held**: the [Rtl.sig] trajectory of
-      the input-specialized step driven by the constant [tt] input (a named
-      instance of [unfold], A2/A3). *)
-  Definition sig_state (r : option unit) (s : t) : Rtl.sig t :=
-    unfold s (fun st _ => step st r) (sig_const tt).
-
-  (** The waveform is the held-input [iter] trajectory. *)
-  Lemma sig_state_iter : forall (r : option unit) (s : t) (k : nat),
-    sig_state r s k = iter (fun s' => step s' r) k s.
-  Proof. intros r s k. unfold sig_state. apply sig_iter. Qed.
-
-  (** **progress_sig.** The **folded** form of [progress]: from cycle 0
-      with the request [r] presented, a response appears within
-      [cycle_bound s r] on the [sig_state] waveform — stated as a
-      [LeadsTo] so the [Ltl]/[LtlTac] layer fires on it. Derived from the
-      unfolded [progress] via [sig_state_iter] — no new guardrail is
-      imposed on implementations. *)
-  Lemma progress_sig : forall (s : t) (r : option unit), r <> None ->
-    Ltl.LeadsTo (cycle_bound s r)
-      (fun k => k = 0 /\ r <> None)
-      (fun k => out (sig_state r s k) r <> None).
-  Proof.
-    intros s r Hr. unfold Ltl.LeadsTo. intros k [Hk0 _]. subst k.
-    destruct (progress s r Hr) as [n [Hn Hout]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
-  Qed.
+  Module Params.
+    Definition t := t.
+    Definition R := unit.
+    Definition S := GetRes.
+    Definition step := step.
+    Definition out := out.
+    Definition cycle_bound := cycle_bound.
+    Definition progress := progress.
+  End Params.
+  Include (ResponderSigState Params).
 
   (** [corr_get_res s]: there is a cycle [k] within the bound at which the get
       response equals [Some (get_res_of s)] (the pure core's result). Extracted
@@ -594,33 +543,16 @@ Module MakeSaveResponder (clk : ClockCfg)
       exact (False_rect _ (H (eq_refl None))).
   Qed.
 
-  (** [sig_state r s] is the **state waveform** of the responder from start
-      state [s] with the request [r] **held**: the [Rtl.sig] trajectory of
-      the input-specialized step driven by the constant [tt] input (a named
-      instance of [unfold], A2/A3). *)
-  Definition sig_state (r : option (nat * nat)) (s : t) : Rtl.sig t :=
-    unfold s (fun st _ => step st r) (sig_const tt).
-
-  (** The waveform is the held-input [iter] trajectory. *)
-  Lemma sig_state_iter : forall (r : option (nat * nat)) (s : t) (k : nat),
-    sig_state r s k = iter (fun s' => step s' r) k s.
-  Proof. intros r s k. unfold sig_state. apply sig_iter. Qed.
-
-  (** **progress_sig.** The **folded** form of [progress]: from cycle 0
-      with the request [r] presented, a response appears within
-      [cycle_bound s r] on the [sig_state] waveform — stated as a
-      [LeadsTo] so the [Ltl]/[LtlTac] layer fires on it. Derived from the
-      unfolded [progress] via [sig_state_iter] — no new guardrail is
-      imposed on implementations. *)
-  Lemma progress_sig : forall (s : t) (r : option (nat * nat)), r <> None ->
-    Ltl.LeadsTo (cycle_bound s r)
-      (fun k => k = 0 /\ r <> None)
-      (fun k => out (sig_state r s k) r <> None).
-  Proof.
-    intros s r Hr. unfold Ltl.LeadsTo. intros k [Hk0 _]. subst k.
-    destruct (progress s r Hr) as [n [Hn Hout]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
-  Qed.
+  Module Params.
+    Definition t := t.
+    Definition R := (nat * nat)%type.
+    Definition S := SaveRes.
+    Definition step := step.
+    Definition out := out.
+    Definition cycle_bound := cycle_bound.
+    Definition progress := progress.
+  End Params.
+  Include (ResponderSigState Params).
 
   (** [corr_save_res s a1 a2]: there is a cycle [k] within the bound at which
       the save response equals [Some (save_res_of s a1 a2)] (the pure core's

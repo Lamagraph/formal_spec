@@ -868,34 +868,6 @@ Module MakeHelpers
     lia.
   Qed.
 
-  (** The [CtlApply] first leg ([Processor.cycle_bound] at the start) plus a
-      [free1_suffix] tight bound at an entry with the same allocator, against
-      [global_cycle_bound]: the processor bound is capped by
-      [Processor.init_cycle_bound] (the seeded processor at a [CtlApply]
-      entry) and the two free bounds by the two [Alloc.init_cycle_bound]
-      summands (via [Alloc.reachable], from [parts_reachable]). *)
-  Lemma proc_plus_free1_tight_le_global (s e : Inf.t) :
-    Inf.Ctrl.cu_alloc e = Inf.Ctrl.cu_alloc s ->
-    Alloc.reachable (Inf.Ctrl.cu_alloc s) ->
-    Processor.cycle_bound (Inf.Ctrl.cu_proc s) true <= Processor.init_cycle_bound ->
-    Processor.cycle_bound (Inf.Ctrl.cu_proc s) true
-    + (Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc e) None) (Some (0, 0))
-       + Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc e) (Some (0, 0)) + 7)
-    <= Inf.Core.global_cycle_bound s.
-  Proof.
-    intros Heq Hreach Hproc.
-    assert (Hreach_e : Alloc.reachable (Inf.Ctrl.cu_alloc e)).
-    { rewrite Heq. exact Hreach. }
-    pose proof (pf_cycle_bound_step_le_chain (Inf.Ctrl.cu_alloc e) Hreach_e) as Hstep.
-    assert (Hunstep : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc e) (Some (0, 0))
-                      <= Alloc.init_cycle_bound).
-    { unfold Inf.Ctrl.PF.Rp.cycle_bound.
-      exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc e) Hreach_e
-               None (Some (0, 0))). }
-    unfold Inf.Core.global_cycle_bound.
-    lia.
-  Qed.
-
   Lemma free2_suffix (s : Inf.t) :
     Inf.Core.well_configured s ->
     Inf.Ctrl.cu_ctl s = CtlFree2 ->
@@ -1183,10 +1155,9 @@ Module MakeHelpers
   Qed.
 
   (** [parts_reachable_iter]: [parts_reachable] (the [well_configured]
-      reachability conjunct) is preserved by [Inf.step] iteration.  The
-      single-step fact is the [MakeCore]-internal [parts_reachable_step],
-      which is not exported through [CoreSig]; this local copy proves it
-      from [cu_step] / [cu_drive] directly, as in [MakeCore]. *)
+      reachability conjunct) is preserved by [Inf.step] iteration,
+      by induction using the [CoreSig]-exported
+      [Inf.Core.parts_reachable_step]. *)
   Lemma parts_reachable_iter (s : Inf.t) (n : nat) :
     Inf.Core.parts_reachable s ->
     Inf.Core.parts_reachable (iter Inf.step n s).
@@ -1194,46 +1165,7 @@ Module MakeHelpers
     intros H. induction n as [| n IH].
     - cbn. exact H.
     - rewrite (iter_step _ Inf.step n s).
-      assert (Hpr_step : forall st : Inf.t,
-                 Inf.Core.parts_reachable st ->
-                 Inf.Core.parts_reachable (Inf.step st)).
-      { intros st Hst.
-        assert (Halloc : Inf.Ctrl.cu_alloc (Inf.step st)
-                         = Inf.Ctrl.cu_alloc (Inf.Ctrl.cu_drive st)).
-        { unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
-          destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)) eqn:Hph;
-            repeat (match goal with
-                    | |- context [if ?c then _ else _] => destruct c
-                    end);
-            simpl; reflexivity. }
-        assert (Hstor : Inf.Ctrl.cu_stor (Inf.step st)
-                        = Inf.Ctrl.cu_stor (Inf.Ctrl.cu_drive st)).
-        { unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
-          destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)) eqn:Hph;
-            repeat (match goal with
-                    | |- context [if ?c then _ else _] => destruct c
-                    end);
-            simpl; reflexivity. }
-        assert (Hrhs : Inf.Ctrl.cu_rhs (Inf.step st)
-                       = Inf.Ctrl.cu_rhs (Inf.Ctrl.cu_drive st)).
-        { unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
-          destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)) eqn:Hph;
-            repeat (match goal with
-                    | |- context [if ?c then _ else _] => destruct c
-                    end);
-            simpl; reflexivity. }
-        unfold Inf.Core.parts_reachable in Hst |- *.
-        destruct Hst as [Ha [Hs Hr]].
-        rewrite Halloc, Hstor, Hrhs.
-        destruct (Inf.Ctrl.cu_ctl st) eqn:Hph;
-          destruct (Inf.Ctrl.cu_proto st) eqn:Hpr;
-          unfold Inf.Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
-          repeat (rewrite let_pair_eq); simpl;
-          repeat split; try assumption;
-          try (apply Alloc.reachable_step; assumption);
-          try (apply Stor.reachable_step; assumption);
-          try (apply Rhs.reachable_step; assumption). }
-      exact (Hpr_step _ IH).
+      exact (Inf.Core.parts_reachable_step _ IH).
   Qed.
 
   Lemma free1_suffix (s : Inf.t) :
