@@ -89,7 +89,7 @@ replaced by rationale.
 **Tests:** as S1.
 **Docs:** as S1 (ledger decisions: #12 BRAM/clock, #65, #66, #103, #104).
 
-### S3: Comment refactor — composition
+### S3: Comment refactor — composition [done] (aeb0116)
 
 **Code:** `src/Arch/Core.v`, `Infra.v`, `InfraCore.v`, `InfraEntry.v`,
 `InfraGet.v`, `InfraSave.v`, `InfraFree.v`, `InfraAlloc.v`,
