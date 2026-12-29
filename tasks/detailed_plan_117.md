@@ -13,7 +13,7 @@ Copy `/tmp/opencode/arch-review-20261229/{design,comments,duplication,
 simplification,synthesis}.md` into `tasks/proof_notes/arch-review-20261229/`
 and commit. (Parent, direct commit on the feature branch.)
 
-## S1: CU* module headers (comment-only)
+## S1: CU* module headers (comment-only) [done] (fbcc7bc)
 
 Files (exclusively): `src/Arch/CUAlloc.v`, `CUApply.v`, `CUFree1.v`,
 `CUFree2.v`, `CUGet.v`, `CUHelpers.v`, `CUIdle.v`, `CUPrepare.v`,
