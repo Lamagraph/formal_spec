@@ -67,14 +67,38 @@ src/
 │   ├── Agents.v        #   the (a, d, e) agents + 6 interaction rules, a System of the INet model
 │   └── LambdaCalculus.v  #   layer entry point / documentation anchor
 ├── Arch/               # the co-processor architecture (concrete)
-│   ├── ClockDomain.v   #   clock-domain time abstraction (several domains, explicit interleaving)
 │   ├── Rtl.v           #   generic RTL primitives: waveforms, the one unfolding, registers, FSMs, clock-domain placement
-│   ├── Channel.v       #   the channel abstraction: direction, data width, connectors, tx/rx FSMs, transfer protocol
+│   ├── ClockDomain.v   #   clock-domain time abstraction (several domains, explicit interleaving)
+│   ├── Util.v          #   shared helpers
+│   ├── Protocol.v      #   request/response protocol types
+│   ├── ChannelSig.v    #   channel interface signature (one-way request/response handshake)
+│   ├── Ltl.v           #   linear temporal logic (LeadsTo and friends)
+│   ├── LtlTac.v        #   LTL proof automation
+│   ├── Ctl.v           #   CTL (frozen, self-contained layer)
+│   ├── CtlTac.v        #   CTL proof automation
+│   ├── CtlStar.v       #   CTL* (frozen, self-contained layer)
+│   ├── CtlStarTac.v    #   CTL* proof automation
+│   ├── Tactics.v       #   shared proof tactics
+│   ├── Agent.v         #   agent encoding types and the prepared-agent type
+│   ├── AgentSizeSig.v  #   agent-size signature
+│   ├── Mem.v           #   clocked two-port memory signature (MemorySig)
+│   ├── MemContents.v   #   memory layout and decode (separate from the memory machine)
 │   ├── Bram.v          #   BRAM on the Rtl primitives: list-based port unification, storage, domain-crossing correctness
-│   ├── Memory.v        #   net/agent storage (built on Bram)
-│   ├── Control.v       #   control state and transitions
-│   └── Datapath.v      #   the reducer (rule application)
-└── Correctness.v       # Arch execution ≡ INet rewriting (the main theorem)
+│   ├── Allocator.v     #   allocator part signature
+│   ├── RhsShape.v      #   right-hand-side shape signature
+│   ├── Reducer.v       #   reducer part signature (rule application)
+│   ├── ActivePairsStorage.v  #   active-pairs storage part signature
+│   ├── ActivePairsLoader.v   #   active-pairs loader part signature
+│   ├── ReductionResultProcessor.v  #   reduction-result processor part signature
+│   ├── ComputeUnitContext.v  #   shared context for the compute-unit parts
+│   ├── ComputeUnitProto.v    #   compute-unit controller protocol and step definition
+│   ├── Core.v          #   compute-unit core invariants and the global cycle bound
+│   ├── ComputeUnit.v   #   compute-unit signature (ComputeUnitSig)
+│   ├── MakeComputeUnit.v     #   composition of the parts into a compute unit
+│   ├── ComputeUnitImpl.v     #   implementation instance of ComputeUnitSig
+│   ├── Infra.v         #   infrastructure entry point
+│   ├── Infra*.v        #   infrastructure lemmas for the composition (core, entry, get, save, free, alloc, bridge, progress, stay, step preservation)
+│   └── CU*.v           #   per-phase composition lemmas (alloc, apply, free, get, global, helpers, idle, prepare, reduce, save)
 ```
 
 Rules of thumb:
@@ -216,10 +240,13 @@ subtask, and at review — live in the design-principles family:
 
 ## Open questions
 
-- Memory model granularity (per-agent cells vs. packed representation).
-- Whether scheduling is specified deterministically or up to a fairness
+Both former architecture questions are resolved in the code:
+
+- **Memory model granularity:** packed — agents are encoded as packed port
+  fields (`Agent.v`, `pack_pf_main`/`pack_pf_aux`), not per-agent cells.
+- **Scheduling:** deterministic — the controller step is a function
+  (`cu_step` in `ComputeUnitProto.v`), not specified up to a fairness
   condition.
 
 The agent/rule encoding question is resolved by task #9 (see "INet encoding"
-above). The remaining questions concern the architecture layer and are to be
-resolved in the first architecture task, not assumed here.
+above).

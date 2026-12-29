@@ -28,12 +28,10 @@
  *
  * **Layering.** [Agent] sits in [Arch], above [LamaGraph.INet.Net] (for
  * [port_ref]) and Stdlib. It is the **shared home** of both the
- * agent-encoding types and the prepared-agent type: [LamaGraph.Arch.Memory]
- * (the memory layout) depends on [Agent] for the encoding types, and the
- * reducer / active-pairs loader / reduction-result processor depend on
- * [Agent] for the prepared-agent type (and the encoding types). The
- * dependency direction is acyclic (Arch → INet; Arch → Arch), with [Agent]
- * below [Memory].
+ * agent-encoding types and the prepared-agent type: the reducer /
+ * active-pairs loader / reduction-result processor depend on [Agent]
+ * for the prepared-agent type (and the encoding types). The dependency
+ * direction is acyclic (Arch → INet).
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -48,12 +46,9 @@ Open Scope list_scope.
 
 (** This section defines the **agent-encoding types** — the bit-width
     parameters ([EncParams]), the port field ([port_field]), and the
-    pack/unpack functions. They live here so that every consumer (the memory
-    layout, the prepared agent, the reducer, the active-pairs loader, the
-    reduction-result processor) has a **single source of truth**. The
-    agent-*size* definitions that build on them ([agent_bits],
-    [agent_words], [agent_payload], [agent_pf]) and the pack/unpack
-    round-trip lemmas remain in [LamaGraph.Arch.Memory]. *)
+    pack/unpack functions. They live here so that every consumer (the
+    prepared agent, the reducer, the active-pairs loader, the
+    reduction-result processor) has a **single source of truth**. *)
 
 (** [EncParams] carries the three bit-width parameters of the agent encoding
     that are uniform over all agent types: [ep_n] (type width [n]), [ep_p]
@@ -61,8 +56,7 @@ Open Scope list_scope.
     port-field widths are derived from these: [ep_b_main P = 1 + n] (main
     port) and [ep_b_aux P = 1 + n + l + p] (aux ports). The **payload**
     width [k] is deliberately **not** a field: it depends on the agent type,
-    so it is supplied by the caller as an argument to the size and reader
-    functions ([agent_bits], [agent_words], [agent_payload], [agent_pf]). *)
+    so it is supplied by the caller as an argument. *)
 Record EncParams := mkEncParams {
   ep_n : nat;
   ep_p : nat;

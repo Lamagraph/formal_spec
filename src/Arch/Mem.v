@@ -103,8 +103,8 @@
  * addition to Rocq Stdlib ([PeanoNat], [Lists]) — this is
  * Arch→Arch, a valid downward dependency. It is **region-agnostic**
  * and **encoding-agnostic**: it reasons about bare virtual addresses
- * and words of the generic type [cfg.D], not about the concrete
- * [Memory] RTL layout.
+ * and words of the generic type [cfg.D], not about any concrete RTL
+ * layout.
  *
  * **What is NOT the memory's job.**
  * * **No address validity.** All addresses are valid; the
