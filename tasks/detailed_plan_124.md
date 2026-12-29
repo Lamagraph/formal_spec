@@ -77,3 +77,5 @@ changes; S1 aliasing (if landed) reduces through the extra layer at
 every site; no `Admitted`/`Admit`/`Abort`. Quality gate: `dune
 build`, `dune build @doc`, `rocqchk`. Merge fast-forward to `dev`;
 do not push unless asked.
+
+S1b (PA/PF retry): BLOCKED — PA needs >=10 downstream repairs + dozens of `cbn [PA.pstep]` delta-list sites in InfraBridge.v (delta-list cbn does not unfold through the alias; repair = add handshake_pstep to delta lists + PQ-destruct-copy fixes). Reverted cleanly. PG+PS partial stands.
