@@ -1298,4 +1298,53 @@ Module MakeHelpers
       rewrite Hiter. exact Hctl2.
   Qed.
 
+  (** [unit_progress_free_suffix]: generic free-tail progress. Given a
+      phase [phase] whose [suffix] lemma reaches [CtlIdle] in [n] steps
+      bounded by [tight_bound s], and a [tight] lemma capping
+      [tight_bound] at [global_cycle_bound] when the entry allocator is
+      [reachable] (extracted from [well_configured]'s trailing
+      [parts_reachable] by peeling the phase arm's conjunctions
+      depth-independently), the first idle return is a completed
+      reduction within the global bound. Instantiated by
+      [unit_progress_CtlFree1] / [unit_progress_CtlFree2] with
+      [free1_suffix] / [free2_suffix] and
+      [free1_tight_le_global] / [free2_tight_le_global]. *)
+  Lemma unit_progress_free_suffix
+      (phase : ctl_phase) (tight_bound : Inf.t -> nat)
+      (suffix : forall s : Inf.t,
+                Inf.Core.well_configured s ->
+                Inf.Ctrl.cu_ctl s = phase ->
+                exists n, 0 < n /\ n <= tight_bound s /\
+                          Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlIdle)
+      (tight : forall s e : Inf.t,
+               Inf.Ctrl.cu_alloc e = Inf.Ctrl.cu_alloc s ->
+               Alloc.reachable (Inf.Ctrl.cu_alloc s) ->
+               tight_bound e <= Inf.Core.global_cycle_bound s)
+      (s : Inf.t) :
+    Inf.Core.well_configured s ->
+    Inf.Ctrl.cu_ctl s = phase ->
+    phase <> CtlIdle ->
+    exists n, n <= Inf.Core.global_cycle_bound s /\
+              Inf.Core.completed_reduction s (iter Inf.step n s).
+  Proof.
+    intros Hwc Hctl Hphase.
+    destruct phase; try (exfalso; apply Hphase; reflexivity).
+    all: pose proof (suffix s Hwc Hctl) as [n [Hn_pos [Hn Hend]]].
+    all: pose proof Hwc as Hwc'.
+    all: unfold Inf.Core.well_configured in Hwc'.
+    all: rewrite Hctl in Hwc'.
+    all: cbn in Hwc'.
+    all: repeat match goal with
+    | Hwc' : _ /\ _ |- _ => destruct Hwc' as [_ Hwc']
+    end.
+    all: destruct Hwc' as [Ha [_ _]].
+    all: assert (Hn_global : n <= Inf.Core.global_cycle_bound s)
+         by (eapply Nat.le_trans; [exact Hn | exact (tight s s eq_refl Ha)]).
+    all: assert (Hnonidle : Inf.Ctrl.cu_ctl s <> CtlIdle)
+         by (rewrite Hctl; exact Hphase).
+    all: destruct (first_idle_completed s n Hnonidle Hn_pos Hend) as [m [Hmle Hcomp]].
+    all: (exists m; split;
+          [eapply Nat.le_trans; [exact Hmle | exact Hn_global] | exact Hcomp]).
+  Qed.
+
 End MakeHelpers.

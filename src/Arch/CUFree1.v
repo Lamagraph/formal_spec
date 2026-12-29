@@ -71,25 +71,9 @@ Module MakeFree1
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
     intros Hwc Hctl.
-    (* The [CtlFree1 -> CtlFree2 -> CtlSave -> CtlIdle] tail is
-       [H.free1_suffix]; its tight bound is discharged against
-       [global_cycle_bound] by [H.free1_tight_le_global]. *)
-    pose proof (H.free1_suffix s Hwc Hctl) as [n [Hn_pos [Hn Hend]]].
-    (* Extract Alloc.reachable from Hwc's trailing parts_reachable. *)
-    pose proof Hwc as Hwc'.
-    unfold Inf.Core.well_configured in Hwc'.
-    rewrite Hctl in Hwc'.
-    cbn in Hwc'.
-    destruct Hwc' as [_ [_ [_ [_ [_ [_ Hwc']]]]]].
-    destruct Hwc' as [Ha [_ _]].
-    assert (Hn_global : n <= Inf.Core.global_cycle_bound s).
-    { eapply Nat.le_trans; [exact Hn | exact (H.free1_tight_le_global s s eq_refl Ha)]. }
-    assert (Hnonidle : Inf.Ctrl.cu_ctl s <> CtlIdle).
-    { rewrite Hctl. discriminate. }
-    destruct (H.first_idle_completed s n Hnonidle Hn_pos Hend) as [m [Hmle Hcomp]].
-    exists m. split.
-    - eapply Nat.le_trans; [exact Hmle | exact Hn_global].
-    - exact Hcomp.
+    refine (H.unit_progress_free_suffix CtlFree1 _ H.free1_suffix
+              H.free1_tight_le_global s Hwc Hctl _).
+    discriminate.
   Qed.
 
 End MakeFree1.
