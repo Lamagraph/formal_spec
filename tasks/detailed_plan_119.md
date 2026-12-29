@@ -73,7 +73,7 @@ four lemmas (the `CoreSig` pattern) and keep single proofs in
 `MakeChannelSig`. Keep `ChannelResponder`'s copy only if type proofs
 prove load-bearing for responders.
 
-## S5: small clusters (re-export, stay, cycle_bound, dead tactics)
+## S5: small clusters (re-export, stay, cycle_bound, dead tactics) [done] (a0481cc)
 
 Files: `src/Arch/Infra.v`, `InfraBridge.v`, `CUHelpers.v`, `CUPrepare.v`,
 `Allocator.v`, `ActivePairsStorage.v`, `RhsShape.v`, `Util.v`,
