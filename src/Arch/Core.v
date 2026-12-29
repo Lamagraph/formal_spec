@@ -64,6 +64,7 @@ Require Import LamaGraph.INet.SpliceProps.
 Require Import ComputeUnitProto.
 Require Import Rtl.
 Require Import Ltl.
+Require Import LamaGraph.Arch.Tactics.
 Open Scope nat_scope.
 Open Scope bool_scope.
 
@@ -1413,36 +1414,21 @@ End CoreSig.
   Lemma cu_step_stor (st : t) :
     Ctrl.cu_stor (step st) = Ctrl.cu_stor (Ctrl.cu_drive st).
   Proof.
-    unfold step, Ctrl.cu_step.
-    destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
-      repeat (match goal with
-             | |- context [if ?c then _ else _] => destruct c
-             end);
-      simpl; reflexivity.
+    cu_step_carry step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
   Lemma cu_step_alloc (st : t) :
     Ctrl.cu_alloc (step st) = Ctrl.cu_alloc (Ctrl.cu_drive st).
   Proof.
-    unfold step, Ctrl.cu_step.
-    destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
-      repeat (match goal with
-             | |- context [if ?c then _ else _] => destruct c
-             end);
-      simpl; reflexivity.
+    cu_step_carry step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
   Lemma cu_step_rhs (st : t) :
     Ctrl.cu_rhs (step st) = Ctrl.cu_rhs (Ctrl.cu_drive st).
   Proof.
-    unfold step, Ctrl.cu_step.
-    destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
-      repeat (match goal with
-             | |- context [if ?c then _ else _] => destruct c
-             end);
-      simpl; reflexivity.
+    cu_step_carry step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
@@ -1467,15 +1453,7 @@ End CoreSig.
     Ctrl.ctl_get_done (Ctrl.cu_drive st) = false ->
     Ctrl.cu_load (step st) = Ctrl.cu_load (Ctrl.cu_drive st).
   Proof.
-    intro Hdone.
-    unfold step, Ctrl.cu_step. cbv zeta.
-    destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
-      destruct (Ctrl.ctl_get_done (Ctrl.cu_drive st)) eqn:Hd;
-      try discriminate Hdone;
-      repeat (match goal with
-             | |- context [if ?c then _ else _] => destruct c
-             end);
-      simpl; reflexivity.
+    cu_step_carry step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
@@ -1484,9 +1462,7 @@ End CoreSig.
     Ctrl.ctl_get_done (Ctrl.cu_drive st) = true ->
     Ctrl.cu_load (step st) = Ctrl.seed_load (Ctrl.cu_drive st).
   Proof.
-    intros Hph Hdone.
-    unfold step. unfold Ctrl.cu_step. cbv zeta.
-    rewrite Hph. rewrite Hdone. cbn. reflexivity.
+    cu_step_eval step step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
@@ -1494,15 +1470,7 @@ End CoreSig.
     Ctrl.ctl_alloc_done (Ctrl.cu_drive st) = false ->
     Ctrl.cu_red (step st) = Ctrl.cu_red (Ctrl.cu_drive st).
   Proof.
-    intro Hdone.
-    unfold step, Ctrl.cu_step. cbv zeta.
-    destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
-      destruct (Ctrl.ctl_alloc_done (Ctrl.cu_drive st)) eqn:Hd;
-      try discriminate Hdone;
-      repeat (match goal with
-             | |- context [if ?c then _ else _] => destruct c
-             end);
-      simpl; reflexivity.
+    cu_step_carry step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
@@ -1511,9 +1479,7 @@ End CoreSig.
     Ctrl.ctl_alloc_done (Ctrl.cu_drive st) = true ->
     Ctrl.cu_red (step st) = Ctrl.seed_red (Ctrl.cu_drive st).
   Proof.
-    intros Hph Hdone.
-    unfold step. unfold Ctrl.cu_step. cbv zeta.
-    rewrite Hph. rewrite Hdone. cbn. reflexivity.
+    cu_step_eval step step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
@@ -1521,15 +1487,7 @@ End CoreSig.
     Ctrl.ctl_reduce_done (Ctrl.cu_drive st) = false ->
     Ctrl.cu_proc (step st) = Ctrl.cu_proc (Ctrl.cu_drive st).
   Proof.
-    intro Hdone.
-    unfold step, Ctrl.cu_step. cbv zeta.
-    destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
-      destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive st)) eqn:Hd;
-      try discriminate Hdone;
-      repeat (match goal with
-             | |- context [if ?c then _ else _] => destruct c
-             end);
-      simpl; reflexivity.
+    cu_step_carry step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
@@ -1538,9 +1496,7 @@ End CoreSig.
     Ctrl.ctl_reduce_done (Ctrl.cu_drive st) = true ->
     Ctrl.cu_proc (step st) = Ctrl.seed_proc (Ctrl.cu_drive st).
   Proof.
-    intros Hph Hdone.
-    unfold step. unfold Ctrl.cu_step. cbv zeta.
-    rewrite Hph. rewrite Hdone. cbn. reflexivity.
+    cu_step_eval step step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
@@ -1563,9 +1519,7 @@ End CoreSig.
                | CtlSave, (Ctrl.PLSave _) => true
                | _, _ => false end)
             then Ctrl.cu_stor (Ctrl.cu_drive st) else Ctrl.cu_stor st).
-    destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
-      simpl; unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
-      repeat (rewrite let_pair_eq); simpl; reflexivity.
+    hrel_carry Ctrl.cu_ctl Ctrl.cu_proto Ctrl.cu_drive.
   Qed.
 
 
@@ -1582,9 +1536,7 @@ End CoreSig.
                | CtlFree2, (Ctrl.PLFree _) => true
                | _, _ => false end)
             then Ctrl.cu_alloc (Ctrl.cu_drive st) else Ctrl.cu_alloc st).
-    destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
-      simpl; unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
-      repeat (rewrite let_pair_eq); simpl; reflexivity.
+    hrel_carry Ctrl.cu_ctl Ctrl.cu_proto Ctrl.cu_drive.
   Qed.
 
 
@@ -1624,9 +1576,7 @@ End CoreSig.
                | CtlReduce, Ctrl.PLNone => true
                | _, _ => false end)
             then Ctrl.cu_red (Ctrl.cu_drive st) else Ctrl.cu_red st).
-    destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
-      simpl; unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
-      repeat (rewrite let_pair_eq); simpl; reflexivity.
+    hrel_carry Ctrl.cu_ctl Ctrl.cu_proto Ctrl.cu_drive.
   Qed.
 
 
@@ -1830,13 +1780,7 @@ End CoreSig.
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
-    intro Hph.
-    unfold step.
-    unfold Ctrl.cu_step.
-    cbv zeta.
-    rewrite Hph.
-    cbn.
-    reflexivity.
+    cu_step_eval step step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
@@ -1856,13 +1800,7 @@ End CoreSig.
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
-    intro Hph.
-    unfold step.
-    unfold Ctrl.cu_step.
-    cbv zeta.
-    rewrite Hph.
-    cbn.
-    reflexivity.
+    cu_step_eval step step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
@@ -1881,13 +1819,7 @@ End CoreSig.
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
-    intro Hph.
-    unfold step.
-    unfold Ctrl.cu_step.
-    cbv zeta.
-    rewrite Hph.
-    cbn.
-    reflexivity.
+    cu_step_eval step step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
@@ -1907,13 +1839,7 @@ End CoreSig.
            (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st))
       else Ctrl.cu_drive st.
   Proof.
-    intro Hph.
-    unfold step.
-    unfold Ctrl.cu_step.
-    cbv zeta.
-    rewrite Hph.
-    cbn.
-    reflexivity.
+    cu_step_eval step step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 
@@ -1931,13 +1857,7 @@ End CoreSig.
         (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
         (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st)) (Ctrl.cu_mem (Ctrl.cu_drive st)).
   Proof.
-    intro Hph.
-    unfold step.
-    unfold Ctrl.cu_step.
-    cbv zeta.
-    rewrite Hph.
-    cbn.
-    reflexivity.
+    cu_step_eval step step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
   Qed.
 
 

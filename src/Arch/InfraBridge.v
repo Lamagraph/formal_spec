@@ -91,6 +91,7 @@ Require Import LamaGraph.INet.SpliceLookup.
 Require Import LamaGraph.Arch.ComputeUnitProto.
 Require Import Core.
 Require Import LamaGraph.Arch.Ltl.
+Require Import LamaGraph.Arch.Tactics.
 Require Import InfraFree.
 Require Import InfraAlloc.
 Require Import InfraSave.
@@ -188,13 +189,7 @@ Module MakeInfraBridge
             (Ctrl.cu_mem (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
-     intro Hph.
-     unfold step, Core.step.
-     unfold Ctrl.cu_step.
-     cbv zeta.
-     rewrite Hph.
-     cbn.
-     reflexivity.
+     cu_step_eval step Core.step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
    Qed.
 
    (** [step_get_eval] is the [CtlGet] branch of [Ctrl.cu_step], delegating
@@ -794,13 +789,7 @@ Module MakeInfraBridge
             (Ctrl.cu_mem (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
-     intro Hph.
-     unfold step, Core.step.
-     unfold Ctrl.cu_step.
-     cbv zeta.
-     rewrite Hph.
-     cbn.
-     reflexivity.
+     cu_step_eval step Core.step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
    Qed.
 
    (** [step_reduce_eval]: the [step] evaluation in the [CtlReduce] phase.
@@ -819,13 +808,7 @@ Module MakeInfraBridge
             (Ctrl.cu_mem (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
-     intro Hph.
-     unfold step, Core.step.
-     unfold Ctrl.cu_step.
-     cbv zeta.
-     rewrite Hph.
-     cbn.
-     reflexivity.
+     cu_step_eval step Core.step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
    Qed.
 
    (** [step_apply_eval]: the [step] evaluation in the [CtlApply] phase.
@@ -844,13 +827,7 @@ Module MakeInfraBridge
             (Ctrl.cu_mem (Ctrl.cu_drive st))
        else Ctrl.cu_drive st.
    Proof.
-     intro Hph.
-     unfold step, Core.step.
-     unfold Ctrl.cu_step.
-     cbv zeta.
-     rewrite Hph.
-     cbn.
-     reflexivity.
+     cu_step_eval step Core.step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
    Qed.
 
 

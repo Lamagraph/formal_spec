@@ -23,6 +23,9 @@
  *                            fallback. Drive it over all conjuncts with
  *                            [all: wc_close s1 p1 … pN] after [wc_reestablish]
  *                            (see the focus-semantics note below).
+ * - [cu_step_eval] / [cu_step_carry] / [hrel_carry] (Ltac1, at the end of
+ *   this file) — the [cu_step] phase-evaluation and projection-carry
+ *   bookkeeping for the [Core] / [InfraBridge] step lemmas.
  *
  * [pq_unfold] (the fifth candidate) is not shipped: targeting a single
  * [S k] occurrence of a [PQ] trajectory requires [Std.change] with a
@@ -67,6 +70,7 @@
  *)
 Require Import Ltac2.Ltac2.
 From Stdlib Require Import Arith.
+Require Import LamaGraph.Basics.
 Require Import LamaGraph.Arch.Util.
 
 (* ------------------------------------------------------------------ *)
@@ -251,3 +255,55 @@ Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4)
    usable from the *same* file in which it is defined (a parser-registration
    quirk), but is fully available to modules that [Require Import] this one —
    which is exactly how the hot modules consume these tactics. *)
+
+(* ------------------------------------------------------------------ *)
+(* cu_step_eval / cu_step_carry / hrel_carry : the [cu_step] evaluation *)
+(* and projection-carry bookkeeping for the compute-unit step lemmas   *)
+(* ([Core] / [InfraBridge]). The constants ([step], [Ctrl.cu_step],    *)
+(* [Ctrl.cu_ctl], [Ctrl.cu_drive], [Ctrl.cu_proto]) are only in scope  *)
+(* at the call sites, so they are passed as [constr] arguments and     *)
+(* the phase / done hypotheses are bound through [match goal with]     *)
+(* patterns — bare names do not elaborate inside an [Ltac] definition. *)
+(* [cu_step_eval stp mid cs ctl drive] unfolds [stp] (then, if needed, *)
+(* the intermediate [mid] — [Core.step] in [InfraBridge], [stp] itself *)
+(* in [Core], where the second unfold is a caught no-op), then [cs]. *)
+(* ------------------------------------------------------------------ *)
+Ltac cu_step_eval stp mid cs ctl drive :=
+  intro Hph;
+  try (intro Hdone);
+  unfold stp;
+  try (unfold mid);
+  unfold cs;
+  cbv zeta;
+  match goal with | H : ctl (drive ?st) = ?ph |- _ => rewrite H end;
+  try (match goal with | H : ?d (drive ?st) = true |- _ => rewrite H end);
+  cbn; reflexivity.
+
+Ltac cu_step_carry stp cs ctl drive :=
+  try intro Hdone;
+  match goal with
+  | |- ?proj (stp ?st) = ?proj (drive ?st) =>
+      unfold stp; unfold cs; cbv zeta;
+      destruct (ctl (drive st)) eqn:Hph;
+      try (match goal with
+           | Hdone : ?d (drive ?st') = false |- _ =>
+               destruct (d (drive st')) eqn:Hd; try discriminate Hdone
+           end);
+      repeat (match goal with | |- context [if ?c then _ else _] => destruct c end);
+      simpl; reflexivity
+  | _ => fail 1 "cu_step_carry: goal is not a projection-carry equality"
+  end.
+
+Ltac hrel_carry ctl proto drive :=
+  match goal with
+  | |- ?proj (drive ?st) = _ =>
+      destruct (ctl st) eqn:Hph;
+      destruct (proto st) eqn:Hpr;
+      simpl; unfold drive;
+      match goal with
+      | Hph : _ = _, Hpr : _ = _ |- _ =>
+          rewrite Hph, Hpr; simpl; repeat (rewrite let_pair_eq); simpl; reflexivity
+      | _ => fail 1 "hrel_carry: phase/protocol hypotheses not found"
+      end
+  | _ => fail 1 "hrel_carry: goal is not a cu_drive projection equality"
+  end.
