@@ -62,7 +62,7 @@ Comment/import-only. Files (exclusively):
 Gate: `dune build` + `dune build @doc` green; strip check passes except
 the two import edits above.
 
-## S3: Misc comment fixes, ComputeUnitImpl header, decision-code home
+## S3: Misc comment fixes, ComputeUnitImpl header, decision-code home [done] (d9e8252)
 
 Comment-only. Files (exclusively):
 
