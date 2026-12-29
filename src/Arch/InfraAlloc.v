@@ -458,6 +458,11 @@ Open Scope bool_scope.
       | AllocDone _ => True
       end.
 
+    (* [unlet]: expand [let]-bound pairs in the goal ([let_pair_eq] is the
+       [Basics] lemma; this local [Ltac] only abbreviates its [repeat]
+       application, file-local to [MakeInfraAlloc]). *)
+    Ltac unlet := repeat (rewrite let_pair_eq).
+
     (** [pa_aux_size_one_step]: the size-1 invariant of the alloc-protocol aux
         is preserved through one [pstep]. [Rq.step] is the identity (CheckReady /
         Request / Wait, except the [Allocating (n, nil, bases_rev)] finalize); [Rq.consume]
@@ -471,44 +476,25 @@ Open Scope bool_scope.
       intro Hsz.
       destruct ast as [[ph aux] alloc0].
       destruct aux as [[[n sizes] bases_rev] | [n b]].
-      (* aux = Allocating (n, sizes, bases_rev). Destruct the phase. *)
-      destruct ph as [ | | | ].
-      (* CheckReady: rq' = step rq (identity except the nil finalize). *)
-      cbn; repeat (rewrite let_pair_eq); cbn.
-      destruct sizes as [sz |].
-      cbn; trivial.
-      cbn in Hsz; cbn; exact Hsz.
-      (* Request: rq' = step rq. *)
-      cbn; repeat (rewrite let_pair_eq); cbn.
-      destruct sizes as [sz |].
-      cbn; trivial.
-      cbn in Hsz; cbn; exact Hsz.
-      (* Wait: rq' = step rq. *)
-      cbn; repeat (rewrite let_pair_eq); cbn.
-      destruct sizes as [sz |].
-      cbn; trivial.
-      cbn in Hsz; cbn; exact Hsz.
-      (* Done: rq' = consume rq (ack) or rq. *)
-      cbn; repeat (rewrite let_pair_eq); cbn.
-      destruct sizes as [size |].
-      (* sizes = nil: finalize to AllocDone (vacuous). *)
-      destruct (Ctrl.PA.Rp.out alloc None) as [resp |]; cbn; trivial.
-      (* sizes = n0 :: _: consume drops the head on AOk, holds on AOom/None. *)
-      destruct (Ctrl.PA.Rp.out alloc (Some n0)) as [resp |].
-      destruct resp as [b |].
-      (* AOk: new sizes = suffix of a list of 1s. *)
-      cbn in Hsz; cbn. intros x Hin. exact (Hsz x (or_intror Hin)).
-      (* AOom: unchanged. *)
-      cbn in Hsz; cbn; exact Hsz.
-      (* None: unchanged. *)
-      cbn in Hsz; cbn; exact Hsz.
+      (* aux = Allocating (n, sizes, bases_rev). CheckReady / Request / Wait:
+         [step] is the identity (except the nil finalize, handled by the
+         [sizes] destruct); Done: [consume] drops the head size on [AOk]
+         (a suffix of a list of 1s is a list of 1s) and holds on [AOom]/[None]. *)
+      destruct ph as [ | | | ];
+        [ cbn; unlet; cbn; destruct sizes as [sz |]; [ cbn; trivial | cbn in Hsz; cbn; exact Hsz ]
+        | cbn; unlet; cbn; destruct sizes as [sz |]; [ cbn; trivial | cbn in Hsz; cbn; exact Hsz ]
+        | cbn; unlet; cbn; destruct sizes as [sz |]; [ cbn; trivial | cbn in Hsz; cbn; exact Hsz ]
+        | cbn; unlet; cbn; destruct sizes as [size |];
+          [ destruct (Ctrl.PA.Rp.out alloc None) as [resp |]; cbn; trivial
+          | destruct (Ctrl.PA.Rp.out alloc (Some n0)) as [resp |];
+            [ destruct resp as [b |];
+              [ cbn in Hsz; cbn; intros x Hin; exact (Hsz x (or_intror Hin))
+              | cbn in Hsz; cbn; exact Hsz ]
+            | cbn in Hsz; cbn; exact Hsz ] ] ].
       (* aux = AllocDone (n, b): step/consume hold it (vacuous). *)
-      destruct ph as [ | | | ].
-      cbn; trivial.
-      cbn; trivial.
-      cbn; trivial.
-      cbn; repeat (rewrite let_pair_eq); cbn.
-      destruct (Ctrl.PA.Rp.out alloc None) as [resp |]; cbn; trivial.
+      destruct ph as [ | | | ];
+        [ cbn; trivial | cbn; trivial | cbn; trivial
+        | cbn; unlet; cbn; destruct (Ctrl.PA.Rp.out alloc None) as [resp |]; cbn; trivial ].
     Qed.
 
     (** [pa_aux_always_one]: if the initial aux is [Allocating (0, 1 :: 1 :: nil, nil)] (the
@@ -570,52 +556,26 @@ Open Scope bool_scope.
       intro Hinv.
       destruct ast as [[ph aux] alloc0].
       destruct aux as [[[n szs] bases_rev] | [n b]].
-      (* aux = Allocating (n, szs, bases_rev). Destruct the phase. *)
-      destruct ph as [ | | | ].
-      (* CheckReady: rq' = step rq (identity, or finalizes nil to AllocDone (n, b)). *)
-      cbn in Hinv.
-      cbn; repeat (rewrite let_pair_eq); cbn; destruct szs as [sz |]; [cbn in *; lia | cbn in *; lia].
-      (* Request: rq' = step rq. *)
-      cbn in Hinv.
-      cbn; repeat (rewrite let_pair_eq); cbn; destruct szs as [sz |]; [cbn in *; lia | cbn in *; lia].
-      (* Wait: rq' = step rq. *)
-      cbn in Hinv.
-      cbn; repeat (rewrite let_pair_eq); cbn; destruct szs as [sz |]; [cbn in *; lia | cbn in *; lia].
-      (* Done: rq' = consume rq (ack) or rq. *)
-      cbn in Hinv.
-      cbn; repeat (rewrite let_pair_eq); cbn.
-      destruct szs as [sz |].
-      (* szs = nil: req = None. *)
-      destruct (Ctrl.PA.Rp.out alloc None) as [resp |].
-      (* Some s: consume finalizes to AllocDone (n, b) (n = 2). *)
-      cbn in *; lia.
-      (* None: rq held (Allocating (n, nil, bases_rev), n = 2). *)
-      cbn in *; lia.
-      (* szs = n0 :: _: req = Some n0. *)
-      destruct (Ctrl.PA.Rp.out alloc (Some n0)) as [resp |].
-      (* Some s: consume. *)
-      destruct resp as [b |].
-      (* AOk: new sizes = suffix, n raised. *)
-      cbn in *; lia.
-      (* AOom: unchanged. *)
-      cbn in *; lia.
-      (* None: rq held. *)
-      cbn in *; lia.
-      (* aux = AllocDone (n, b). Destruct the phase. *)
-      destruct ph as [ | | | ].
-      (* CheckReady / Request / Wait: step is identity on AllocDone. *)
-      cbn in Hinv.
-      cbn; repeat (rewrite let_pair_eq); cbn; lia.
-      cbn in Hinv.
-      cbn; repeat (rewrite let_pair_eq); cbn; lia.
-      cbn in Hinv.
-      cbn; repeat (rewrite let_pair_eq); cbn; lia.
-      (* Done: consume is identity on AllocDone. *)
-      cbn in Hinv.
-      cbn; repeat (rewrite let_pair_eq); cbn.
-      destruct (Ctrl.PA.Rp.out alloc None) as [resp |].
-      cbn in *; lia.
-      cbn in *; lia.
+      (* aux = Allocating (n, szs, bases_rev). CheckReady / Request / Wait:
+         [step] holds the list (or finalizes [nil] to [AllocDone (n, b)],
+         forcing [n = 2]); Done: [consume] drops the head size on [AOk]
+         (raising [n], so [length szs' + S n = length szs + n]) and holds
+         on [AOom]/[None]. *)
+      destruct ph as [ | | | ];
+        [ cbn in Hinv; cbn; unlet; cbn; destruct szs as [sz |]; [ cbn in *; lia | cbn in *; lia ]
+        | cbn in Hinv; cbn; unlet; cbn; destruct szs as [sz |]; [ cbn in *; lia | cbn in *; lia ]
+        | cbn in Hinv; cbn; unlet; cbn; destruct szs as [sz |]; [ cbn in *; lia | cbn in *; lia ]
+        | cbn in Hinv; cbn; unlet; cbn; destruct szs as [sz |];
+          [ destruct (Ctrl.PA.Rp.out alloc None) as [resp |]; cbn in *; lia
+          | destruct (Ctrl.PA.Rp.out alloc (Some n0)) as [resp |];
+            [ destruct resp as [b |]; cbn in *; lia | cbn in *; lia ] ] ].
+      (* aux = AllocDone (n, b): step and consume are the identity. *)
+      destruct ph as [ | | | ];
+        [ cbn in Hinv; cbn; unlet; cbn; lia
+        | cbn in Hinv; cbn; unlet; cbn; lia
+        | cbn in Hinv; cbn; unlet; cbn; lia
+        | cbn in Hinv; cbn; unlet; cbn;
+          destruct (Ctrl.PA.Rp.out alloc None) as [resp |]; cbn in *; lia ].
     Qed.
 
     (** [pa_aux_len_progress]: if the initial aux is [Allocating (0, 1 :: 1 :: nil, nil)]
