@@ -422,11 +422,14 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     forall (ar : option nat) (fr : option (nat * nat)),
       cycle_bound s ar fr <= init_cycle_bound.
   Proof.
-    intros s Hr. induction Hr; intros ar2 fr2.
-    - apply cycle_bound_init.
-    - eapply Nat.le_trans.
-      + apply cycle_bound_step_mono.
-      + apply IHHr.
+    intros s Hr ar fr.
+    exact (reachable_le
+      (fun P Hinit Hstep s0 Hr0 =>
+         reachable_ind P Hinit
+           (fun s1 ar1 fr1 Hr1 IH1 => Hstep s1 (ar1, fr1) Hr1 IH1) s0 Hr0)
+      (fun inp => cycle_bound_init (fst inp) (snd inp))
+      (fun s0 inp1 inp2 => cycle_bound_step_mono s0 (fst inp1) (snd inp1) (fst inp2) (snd inp2))
+      s Hr (ar, fr)).
   Qed.
 
   (** [cycle_bound_free_uniform] is the **free-request uniformity** of

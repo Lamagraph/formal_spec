@@ -170,9 +170,12 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
   Lemma cycle_bound_reachable_le : forall (s : state),
     reachable s -> cycle_bound s None <= init_cycle_bound.
   Proof.
-    intros s H. induction H as [| s inp _ IH].
-    - exact cycle_bound_init.
-    - exact (Nat.le_trans _ _ _ (cycle_bound_step_mono s inp None) IH).
+    intros s Hr.
+    exact (reachable_le
+      (fun P Hinit Hstep s0 Hr0 => reachable_ind P Hinit Hstep s0 Hr0)
+      (fun _ => cycle_bound_init)
+      (fun s0 inp _ => cycle_bound_step_mono s0 inp None)
+      s Hr (None : option (ctx.A * ctx.A))).
   Qed.
   (** Guardrail: the total size is the sum of the per-agent sizes (when the
       output is populated). *)

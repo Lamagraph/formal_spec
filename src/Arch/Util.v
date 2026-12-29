@@ -1075,3 +1075,34 @@ Proof.
   rewrite map_app, list_sum_app.
   reflexivity.
 Qed.
+
+(**************************************************************************)
+(** ** Reachable-state bound *)
+
+(* [reachable_le]: the generic reachable-state cap. Given an abstract
+   [state] with [init], [step] (over [step_inp] inputs) and [bound] (over
+   [bound_inp] inputs), a [reachable] predicate with its induction
+   principle [reachable_ind], and the two [cycle_bound] laws — the cap at
+   [init] ([bound_init]) and monotonicity under one step
+   ([bound_step_mono]) — every reachable state is capped at [cap] for all
+   bound inputs. A plain lemma over [step] alone cannot do this: the
+   induction must run over the specific [reachable] derivation, so the
+   induction principle is taken as a hypothesis. Callers package their
+   two-input [step]/[bound] as products (or, for an input-free bound,
+   ignore the bound input) and supply [reachable_ind] by induction on
+   their own [reachable] inductive. *)
+Lemma reachable_le {state : Type} {init : state} {step_inp bound_inp : Type}
+    {step : state -> step_inp -> state} {bound : state -> bound_inp -> nat}
+    {cap : nat} {reachable : state -> Prop}
+    (reachable_ind : forall P : state -> Prop, P init ->
+       (forall s a, reachable s -> P s -> P (step s a)) ->
+       forall s, reachable s -> P s)
+    (bound_init : forall b, bound init b <= cap)
+    (bound_step_mono : forall s a b, bound (step s a) b <= bound s b)
+    : forall s, reachable s -> forall b, bound s b <= cap.
+Proof.
+  intros s Hr.
+  refine (reachable_ind (fun s => forall b, bound s b <= cap) _ _ s Hr).
+  - intros b. apply bound_init.
+  - intros s' a _ IH b. eapply Nat.le_trans; [apply (bound_step_mono s' a b) | apply IH].
+Qed.

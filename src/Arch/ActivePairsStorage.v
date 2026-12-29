@@ -431,9 +431,14 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
     reachable s -> forall (gr : option unit) (sr : option (nat * nat)),
       cycle_bound s gr sr <= init_cycle_bound.
   Proof.
-    intros s Hr. induction Hr as [| s gr1 sr1 Hr IH]; intros gr sr.
-    - exact (cycle_bound_init gr sr).
-    - exact (Nat.le_trans _ _ _ (cycle_bound_step_mono s gr1 sr1 gr sr) (IH gr sr)).
+    intros s Hr gr sr.
+    exact (reachable_le
+      (fun P Hinit Hstep s0 Hr0 =>
+         reachable_ind P Hinit
+           (fun s1 gr1 sr1 Hr1 IH1 => Hstep s1 (gr1, sr1) Hr1 IH1) s0 Hr0)
+      (fun inp => cycle_bound_init (fst inp) (snd inp))
+      (fun s0 inp1 inp2 => cycle_bound_step_mono s0 (fst inp1) (snd inp1) (fst inp2) (snd inp2))
+      s Hr (gr, sr)).
   Qed.
 
   (**************************************************************************)
