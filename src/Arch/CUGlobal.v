@@ -189,9 +189,8 @@ Module MakeCUGlobal
       overhead; their total equals [Inf.Core.global_cycle_bound s] exactly. *)
   Lemma link_idle_get    (s : Inf.t) : Ltl.LeadsTo 1 (fun k => k = 0 /\ Inf.Core.well_configured s /\ Inf.Core.has_reducible_pair s /\ Inf.Ctrl.cu_ctl s = CtlIdle) (at_Get s).
   Proof.
-    unfold Ltl.LeadsTo.
-    intros k Hat.
-    destruct Hat as [Hk0 Hrest].
+    ltl_leadsto.
+    destruct Hphi as [Hk0 Hrest].
     destruct Hrest as [Hwc Hrest2].
     destruct Hrest2 as [Hred Hctl].
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
@@ -294,10 +293,9 @@ Module MakeCUGlobal
            = Some (pa1, pa2)) :
     Ltl.LeadsTo (gcb_PG s + 5) (at_Get s) (at_Prepare s).
   Proof.
-    unfold Ltl.LeadsTo.
-    intros k Hat.
-    unfold at_Get in Hat.
-    destruct Hat as [Hwc Hrest].
+    ltl_leadsto.
+    unfold at_Get in Hphi.
+    destruct Hphi as [Hwc Hrest].
     destruct Hrest as [Hctl Hrest2].
     destruct Hrest2 as [Hred Hrest3].
     destruct Hrest3 as [Hstor_eq Hrest4].
@@ -462,10 +460,9 @@ Module MakeCUGlobal
       (Hrhs_total : forall lhs, exists info, Rhs.rhs_map lhs = Some info) :
     Ltl.LeadsTo (gcb_Loader s + gcb_Rhs s) (at_Prepare s) (at_Alloc s).
   Proof.
-    unfold Ltl.LeadsTo.
-    intros k Hat.
-    unfold at_Prepare in Hat.
-    destruct Hat as [Hwc Hrest].
+    ltl_leadsto.
+    unfold at_Prepare in Hphi.
+    destruct Hphi as [Hwc Hrest].
     destruct Hrest as [Hctl Hrest2].
     destruct Hrest2 as [Halloc_eq Hrest3].
     destruct Hrest3 as [Hrhs_eq Hprep_exist].
@@ -589,7 +586,7 @@ Module MakeCUGlobal
       lia. }
     exists (k + n).
     split.
-    - split. lia. lia.
+    - split; [lia|]. unfold gcb_Loader in Hn'. lia.
     - unfold at_Alloc.
       split.
       + rewrite <- Hiter. exact Hwc_s2.
@@ -603,10 +600,9 @@ Module MakeCUGlobal
   Qed.
   Lemma link_alloc_reduce (s : Inf.t) : Ltl.LeadsTo (gcb_PA s + 1) (at_Alloc s) (at_Reduce s).
   Proof.
-    unfold Ltl.LeadsTo.
-    intros k Hat.
-    unfold at_Alloc in Hat.
-    destruct Hat as [Hwc Hrest].
+    ltl_leadsto.
+    unfold at_Alloc in Hphi.
+    destruct Hphi as [Hwc Hrest].
     destruct Hrest as [Hctl Hrest2].
     destruct Hrest2 as [Halloc_eq Hppair_raw].
     set (s1 := sig_state s k).
@@ -710,10 +706,9 @@ Module MakeCUGlobal
   Qed.
   Lemma link_reduce_apply (s : Inf.t) : Ltl.LeadsTo (gcb_Reducer s) (at_Reduce s) (at_Apply s).
   Proof.
-    unfold Ltl.LeadsTo.
-    intros k Hat.
-    unfold at_Reduce in Hat.
-    destruct Hat as [Hwc Hrest].
+    ltl_leadsto.
+    unfold at_Reduce in Hphi.
+    destruct Hphi as [Hwc Hrest].
     destruct Hrest as [Hctl Hcb_eq].
     set (s1 := sig_state s k).
     assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
@@ -787,10 +782,9 @@ Module MakeCUGlobal
   Qed.
   Lemma link_apply_free1 (s : Inf.t) : Ltl.LeadsTo (gcb_Processor s) (at_Apply s) (at_Free1 s).
   Proof.
-    unfold Ltl.LeadsTo.
-    intros k Hat.
-    unfold at_Apply in Hat.
-    destruct Hat as [Hwc Hrest].
+    ltl_leadsto.
+    unfold at_Apply in Hphi.
+    destruct Hphi as [Hwc Hrest].
     destruct Hrest as [Hctl Hcb_eq].
     set (s1 := sig_state s k).
     assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
@@ -846,7 +840,7 @@ Module MakeCUGlobal
       reflexivity. }
     exists (k + n).
     split.
-    - split. lia. lia.
+    - split; [lia|]. unfold gcb_Processor in Hn'. lia.
     - unfold at_Free1.
       split.
       + rewrite <- Hiter. exact Hwc_s2.
@@ -858,10 +852,9 @@ Module MakeCUGlobal
   Qed.
   Lemma link_free1_free2 (s : Inf.t) : Ltl.LeadsTo (gcb_PF s + 3) (at_Free1 s) (at_Free2 s).
   Proof.
-    unfold Ltl.LeadsTo.
-    intros k Hat.
-    unfold at_Free1 in Hat.
-    destruct Hat as [Hwc Hrest].
+    ltl_leadsto.
+    unfold at_Free1 in Hphi.
+    destruct Hphi as [Hwc Hrest].
     destruct Hrest as [Hctl Halloc_eq].
     set (s1 := sig_state s k).
     assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
@@ -1009,10 +1002,9 @@ Module MakeCUGlobal
   Qed.
   Lemma link_free2_save  (s : Inf.t) : Ltl.LeadsTo (gcb_PF s + 3) (at_Free2 s) (at_Save s).
   Proof.
-    unfold Ltl.LeadsTo.
-    intros k Hat.
-    unfold at_Free2 in Hat.
-    destruct Hat as [Hwc Hrest].
+    ltl_leadsto.
+    unfold at_Free2 in Hphi.
+    destruct Hphi as [Hwc Hrest].
     destruct Hrest as [Hctl Hcb_eq].
     set (s1 := sig_state s k).
     assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
@@ -1051,10 +1043,9 @@ Module MakeCUGlobal
   Qed.
   Lemma link_save_idle   (s : Inf.t) : Ltl.LeadsTo 1 (at_Save s) (at_Idle s).
   Proof.
-    unfold Ltl.LeadsTo.
-    intros k Hat.
-    unfold at_Save in Hat.
-    assert (Hctl : Inf.Ctrl.cu_ctl (sig_state s k) = CtlSave). { exact Hat. }
+    ltl_leadsto.
+    unfold at_Save in Hphi.
+    assert (Hctl : Inf.Ctrl.cu_ctl (sig_state s k) = CtlSave). { exact Hphi. }
     set (s1 := sig_state s k).
     pose proof (Inf.save_progress s1 Hctl) as Hsave.
     exists (k + 1).
@@ -1150,9 +1141,8 @@ Module MakeCUGlobal
       (fun k => k = 0 /\ Inf.Core.well_configured s /\ Inf.Core.has_reducible_pair s /\ Inf.Ctrl.cu_ctl s = CtlIdle)
       (fun k => Inf.Core.completed_reduction s (sig_state s k)).
   Proof.
-    unfold Ltl.LeadsTo.
-    intros k Hat.
-    destruct Hat as [Hk0 [Hwc [Hred Hctl]]].
+    ltl_leadsto.
+    destruct Hphi as [Hk0 [Hwc [Hred Hctl]]].
     subst k.
     assert (Hentry : (fun k0 => k0 = 0 /\ Inf.Core.well_configured s /\ Inf.Core.has_reducible_pair s /\ Inf.Ctrl.cu_ctl s = CtlIdle) 0).
     { split. reflexivity. split. exact Hwc. split. exact Hred. exact Hctl. }
@@ -1232,7 +1222,7 @@ Module MakeCUGlobal
       exact (Hout_term (eq_sym Hout_same)). }
     exists (1 + n).
     split.
-    - split; lia.
+    - split; [lia|]. unfold Inf.Core.global_cycle_bound, gcb_PG, gcb_Loader, gcb_Rhs, gcb_PA, gcb_Reducer, gcb_Processor, gcb_PF in Hbound. lia.
     - rewrite (sig_state_iter s (1 + n)).
       exact (H.completed_reduction_cons s n Hstep_nonidle Hcomp_n Hneq).
   Qed.
