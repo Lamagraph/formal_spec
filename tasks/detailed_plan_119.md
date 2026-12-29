@@ -58,7 +58,7 @@ use it), and make the `InfraStepPres`/`InfraStayProg` copies 1-line
 `exact (Core.…)` applications. Do NOT delete the copies without the
 promotion.
 
-## S4: ChannelSig type vs MakeChannelSig (~35–45 lines)
+## S4: ChannelSig type vs MakeChannelSig (~35–45 lines) [done] (286359d)
 
 Files: `src/Arch/ChannelSig.v` (and consumers only if forced).
 
