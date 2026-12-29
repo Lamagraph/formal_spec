@@ -19,8 +19,9 @@
 
 (** **Channel width (communication cost).** Every channel carries a
     [ChannelWidth] bundle — a **compute-unit signature-level parameter**:
-    [width] (bits moved per cycle), [width_pos], and [size] (the payload of
-    a request, in bits). Each future instance supplies its **own** [width];
+    [width] (bits moved per cycle), [width_pos], [size] (the payload of
+    a request, in bits), and [size_pos] (every request carries at least
+    one payload bit). Each future instance supplies its **own** [width];
     the channel's [cycle_bound] adds the transfer cost
     [transfer_cycles width (size r)] = ceil([size r] / [width]) cycles to
     the responder's bound, so communication cost is *estimated from the
@@ -82,9 +83,10 @@ Qed.
 
 (** [ChannelWidth (p)] is the **compute-unit signature-level parameter
     bundle** of a channel: its [width] (bits per cycle), the proof that the
-    width is positive, and [size], the payload of a request of type [p.R]
-    in bits. Each channel instance supplies its own bundle; nothing in the
-    generic layer fixes a width. *)
+    width is positive, [size], the payload of a request of type [p.R]
+    in bits, and [size_pos], the proof that every request carries at least
+    one payload bit. Each channel instance supplies its own bundle; nothing in
+    the generic layer fixes a width. *)
 Module Type ChannelWidth (p : ProtocolParams).
   (** [width] is the channel's width in bits per cycle. *)
   Parameter width : nat.
@@ -92,7 +94,28 @@ Module Type ChannelWidth (p : ProtocolParams).
   Parameter width_pos : 0 < width.
   (** [size r] is the payload of the request [r], in bits. *)
   Parameter size : p.R -> nat.
+  (** Every request carries at least one payload bit. *)
+  Parameter size_pos : forall (r : p.R), 0 < size r.
 End ChannelWidth.
+
+(** A positive payload costs at least one cycle (for a positive width):
+    [transfer_cycles_covers] bounds the payload by
+    [transfer_cycles * width], so a zero cycle count would force a
+    zero payload, contradicting [size_pos]. *)
+Module TransferCyclesPos (p : ProtocolParams) (cfg : ChannelWidth p).
+
+  Lemma transfer_cycles_pos (r : p.R) :
+    0 < transfer_cycles cfg.width (cfg.size r).
+  Proof.
+    destruct (Nat.eq_dec (transfer_cycles cfg.width (cfg.size r)) 0)
+      as [Hz|Hnz]; [|lia].
+    exfalso.
+    pose proof (transfer_cycles_covers cfg.width (cfg.size r) cfg.width_pos)
+      as Hcov.
+    rewrite Hz in Hcov. simpl in Hcov.
+    pose proof (cfg.size_pos r). lia.
+  Qed.
+End TransferCyclesPos.
 
 (**************************************************************************)
 (** ** The channel responder role *)

@@ -119,13 +119,15 @@ End p_write.
     defaults** (tunable per instance; they affect only the estimated
     [cycle_bound], never correctness). Payload [size] is the minimal
     bit-encoding length: [Nat.log2 n + 1] bits for a [nat], summed over a
-    pair, 0 for [unit]. *)
+    pair, 1 for [unit] (the [size_pos] floor: every request carries at
+    least one payload bit). *)
 
-(** Get channel: [unit] request (no payload), 64 bits/cycle. *)
+(** Get channel: [unit] request, 64 bits/cycle. *)
 Module WidthGet : ChannelWidth p_get.
   Definition width := 64.
   Lemma width_pos : 0 < width. Proof. unfold width. lia. Qed.
-  Definition size (_ : p_get.R) := 0.
+  Definition size (_ : p_get.R) := 1.
+  Lemma size_pos (r : p_get.R) : 0 < size r. Proof. unfold size. lia. Qed.
 End WidthGet.
 
 (** Alloc channel: [nat] size request, 32 bits/cycle. *)
@@ -133,6 +135,7 @@ Module WidthAlloc : ChannelWidth p_alloc.
   Definition width := 32.
   Lemma width_pos : 0 < width. Proof. unfold width. lia. Qed.
   Definition size (n : p_alloc.R) := Nat.log2 n + 1.
+  Lemma size_pos (r : p_alloc.R) : 0 < size r. Proof. unfold size. lia. Qed.
 End WidthAlloc.
 
 (** Save channel: [(nat * nat)] pair request, 32 bits/cycle. *)
@@ -140,6 +143,7 @@ Module WidthSave : ChannelWidth p_save.
   Definition width := 32.
   Lemma width_pos : 0 < width. Proof. unfold width. lia. Qed.
   Definition size (pr : p_save.R) := Nat.log2 (fst pr) + 1 + (Nat.log2 (snd pr) + 1).
+  Lemma size_pos (r : p_save.R) : 0 < size r. Proof. unfold size. lia. Qed.
 End WidthSave.
 
 (** Free channel: [(nat * nat)] (base, size) request, 64 bits/cycle. *)
@@ -147,6 +151,7 @@ Module WidthFree : ChannelWidth p_free.
   Definition width := 64.
   Lemma width_pos : 0 < width. Proof. unfold width. lia. Qed.
   Definition size (pr : p_free.R) := Nat.log2 (fst pr) + 1 + (Nat.log2 (snd pr) + 1).
+  Lemma size_pos (r : p_free.R) : 0 < size r. Proof. unfold size. lia. Qed.
 End WidthFree.
 
 (**************************************************************************)

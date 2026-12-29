@@ -142,17 +142,15 @@ Open Scope nat_scope.
 (** ** Region configuration and allocation result *)
 
 (** [RegionCfg] is the configuration of one block-allocated **region**: the
-    virtual address range it spans — the cells [i] with [rc_lo <= i < rc_hi]
-    — plus the layout parameter [rc_cell_bits] (the number of bits per
-    cell).
+    virtual address range it spans — the cells [i] with [rc_lo <= i < rc_hi].
     * The region is a *parameter* of the allocator interface (DECIDE-15),
       not a separate module: one [AllocatorSig] serves every block-allocated
       region.
     * It is a **module type** (rather than a record) because [AllocatorSig]
       is parameterized by it, and Rocq module-type parameters must be module
-      types. A concrete region configuration is a module providing the three
+      types. A concrete region configuration is a module providing the two
       parameters, e.g. [Module MyCfg : RegionCfg. Definition rc_lo := 0.
-      Definition rc_hi := 1024. Definition rc_cell_bits := 32. End MyCfg.]. *)
+      Definition rc_hi := 1024. End MyCfg.]. *)
 Module Type RegionCfg.
   (** The lowest cell index of the region (inclusive). *)
   Parameter rc_lo : nat.
@@ -160,9 +158,6 @@ Module Type RegionCfg.
   (** The highest cell index of the region (exclusive): the region is the
       cells [i] with [rc_lo <= i < rc_hi]. *)
   Parameter rc_hi : nat.
-
-  (** The layout parameter: the number of bits per cell. *)
-  Parameter rc_cell_bits : nat.
 End RegionCfg.
 
 (** [AllocRes] is the result of an allocation request:
