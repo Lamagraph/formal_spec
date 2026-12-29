@@ -8,7 +8,7 @@ subtask explicitly introduces a generic lemma / `CoreSig` `Parameter` /
 1-line applications / re-exports unless the subtask retargets call sites.
 `dune build` + `dune build @doc` green per subtask; `rocqchk` at the end.
 
-## S1: InfraStepPres alloc1/alloc2 dedup (~120 lines)
+## S1: InfraStepPres alloc1/alloc2 dedup (~120 lines) [done] (d438698)
 
 Files: `src/Arch/InfraStepPres.v`, `CUAlloc.v`.
 
