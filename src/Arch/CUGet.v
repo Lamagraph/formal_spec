@@ -420,7 +420,7 @@ Module MakeGet
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hpg1 [Hpg2 [Hps [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hpa [Hpa2 [Hpf [Hdone [Hpf2 [Hpf2_2 [Hproto [Hwr Hrd]]]]]]]]]]]]]]]].
+    destruct Hwc as [Hpg1 [Hpg2 [Hps [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hpa [Hpa2 [Hpf [Hdone [Hpf2 [Hpf2_2 [Hproto [Hwr [Hrd Hparts]]]]]]]]]]]]]]]]].
     pose proof (Inf.get_progress s Hwc_orig Hctl Hproto Hred) as Hp.
     destruct Hp as [n Hrest].
     destruct Hrest as [Hn Hrest2].
@@ -481,6 +481,9 @@ Module MakeGet
     { exact Hload_init0. }
     assert (Hloadout_s1 : Loader.out (Inf.Ctrl.cu_load s1) = None).
     { rewrite Hload_init. apply Loader.init_out_none. }
+    assert (Hparts_s1 : Inf.Core.parts_reachable s1).
+    { exact (H.parts_reachable_iter s n Hparts). }
+    destruct Hparts_s1 as [Hreach_alloc [Hreach_stor Hreach_rhs]].
     assert (Hwc_s1 : Inf.Core.well_configured s1).
     { wc_reestablish s1 Hctl_s1.
       all: try (wc_close s1 Hloadout_s1 Hproto_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1).
@@ -526,16 +529,25 @@ Module MakeGet
       exact (H.completed_reduction_idle s1 (iter Inf.step n2 s1) Hcomp). }
     destruct (H.first_idle_completed s (n + n2) Hnonidle ltac:(lia) HIdle) as [m [Hmle Hmcomp]].
     exists m. split.
-    - unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
-      cbn.
-      change (Inf.Core.alloc_worst_bound (Inf.Core.Ctrl.cu_alloc s))
-        with (Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)).
-      change (Inf.Core.Ctrl.PF.Rp.cycle_bound
-                (Inf.Core.alloc_chain (Inf.Core.Ctrl.cu_alloc s) (Inf.Core.Ctrl.alloc_sizes s)) (Some (0, 0)))
-        with (Inf.Ctrl.PF.Rp.cycle_bound
-                (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0))).
-      pose proof (Inf.pf_cycle_bound_alloc_chain_mono (Inf.Ctrl.cu_alloc s)
-                    (Inf.Ctrl.alloc_sizes s)) as Hmono.
+    - assert (Hpg_cap : Inf.Ctrl.PG.Rp.cycle_bound
+          (Inf.Ctrl.PG.Rp.step (Inf.Ctrl.cu_stor s) None) (Some tt)
+          <= Stor.init_cycle_bound).
+      { unfold Inf.Ctrl.PG.Rp.cycle_bound, Inf.Ctrl.PG.Rp.step.
+        apply Nat.le_trans with (Stor.cycle_bound (Inf.Ctrl.cu_stor s) (Some tt) None).
+        - exact (Stor.cycle_bound_step_mono _ None None (Some tt) None).
+        - exact (Stor.cycle_bound_reachable_le _ (proj1 (proj2 Hparts)) (Some tt) None). }
+      assert (Hrhs_cap : Rhs.cycle_bound (Inf.Ctrl.cu_rhs s) None <= Rhs.init_cycle_bound).
+      { exact (Rhs.cycle_bound_reachable_le _ (proj2 (proj2 Hparts))). }
+      assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))
+                        <= Alloc.init_cycle_bound).
+      { unfold Inf.Ctrl.PF.Rp.cycle_bound.
+        exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) (proj1 Hparts) None (Some (0, 0))). }
+      assert (Hworst_cap : Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
+                        <= Rhs.max_agents * (Alloc.init_cycle_bound + 4)).
+      { unfold Inf.alloc_worst_bound, Inf.IC.Core.alloc_worst_bound, Inf.IC.Core.Ctrl.PA.Rp.cycle_bound.
+        pose proof (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) (proj1 Hparts) (Some 0) None) as Hcap.
+        apply Nat.mul_le_mono; lia. }
+      unfold Inf.Core.global_cycle_bound.
       lia.
     - exact Hmcomp.
   Qed.
