@@ -5,17 +5,17 @@
  * adapters), the **protocol instantiations** ([ProtoGet] / [ProtoAlloc] /
  * [ProtoSave] / [ProtoFree]), and the **controller FSM** ([MakeController])
  * that [MakeComputeUnit] composes. It was split out of [MakeComputeUnit.v]
- * (task #71) so that the composition functor + its guardrail lemmas live in a
+ * so that the composition functor + its guardrail lemmas live in a
  * smaller file; the dependency is one-way ([MakeComputeUnit] requires this
  * module, never the reverse). See [MakeComputeUnit.v] for the composition
  * functor and the guardrail proofs.
  *
- * **The wiring map (issue #92, S29d).** [ComputeUnitProto] is the **protocol
+ * **The wiring map.** [ComputeUnitProto] is the **protocol
  * layer** of the connector (the single composition point with [Core], the
  * datapath layer). The "The wiring map" section (before [MakeController])
  * presents the protocol-layer wiring top-to-bottom: the controller FSM, the
  * four protocol handshake FSMs ([PG] / [PA] / [PS] / [PF]), and the four
- * [ChannelSig] instances (S32).
+ * [ChannelSig] instances.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -114,7 +114,7 @@ Module p_write (cfg : MemCfg).
 End p_write.
 
 (**************************************************************************)
-(** ** Channel width bundles (issue #92, S32) *)
+(** ** Channel width bundles *)
 
 (** One [ChannelWidth] bundle per channel — the compute-unit
     signature-level cost parameters. The widths are **initial cost-model
@@ -157,23 +157,22 @@ Module WidthFree : ChannelWidth p_free.
 End WidthFree.
 
 (**************************************************************************)
-(** ** Per-transaction values (D1 / D2) *)
+(** ** Per-transaction values *)
 
 (** The per-transaction values (the part-state snapshots at transaction start,
     and the non-part-state inputs the requester's [req] needs) are **not**
     packaged in modules: they are carried in the **joint state** of the
     [Proto*] functors (the part-state snapshots) and in the **requester's
-    auxiliary state** (the [req] inputs). This is the D1 / D2 resolution:
-    Rocq module functors cannot take term parameters, so the per-transaction
-    values (which change every transaction and are only available at runtime)
-    are carried in the state, not in packaging modules. The [Proto*] functors
-    are therefore **generalized** (D1): the per-transaction values live in the
-    joint state, and [pstep] takes the **live** responder state as a separate
-    argument (D2). See the [ProtoGet] / [ProtoAlloc] / [ProtoSave] /
+    auxiliary state** (the [req] inputs). The reason: Rocq module functors
+    cannot take term parameters, so the per-transaction values (which change
+    every transaction and are only available at runtime) are carried in the
+    state, not in packaging modules. The [Proto*] functors are therefore
+    **generalized**: the per-transaction values live in the joint state, and
+    [pstep] takes the **live** responder state as a separate argument. See the [ProtoGet] / [ProtoAlloc] / [ProtoSave] /
     [ProtoFree] modules for the concrete joint-state shapes. *)
 
 (**************************************************************************)
-(** ** Snapshot responder correctness (issue #98, S11) *)
+(** ** Snapshot responder correctness *)
 
 (** [snapshot_out_correct] is the single proof of the trajectory
     argument shared by the snapshot responders ([MakeAllocResponder],
@@ -235,7 +234,7 @@ Qed.
 (** [MakeAllocResponder Alloc] adapts the allocator's **alloc port** to
     [ResponderSig p_alloc]: the alloc port is driven, the free port is held
     idle. [resp_valid] / [correct] take a snapshot argument [s0] (the
-    allocator state at the start of the transaction) (D1). *)
+    allocator state at the start of the transaction). *)
 Module MakeAllocResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorSig clk cfg).
 
   Definition t := Alloc.t.
@@ -280,7 +279,7 @@ Module MakeAllocResponder (clk : ClockCfg) (cfg : RegionCfg) (Alloc : AllocatorS
 
   (** [alloc_out_correct_on_traj]: on the held-request trajectory from [s0],
       the alloc response, once it appears, equals the pure core's result
-      (D1). The [Hcorr] goal is [Alloc.corr_alloc] minus its
+     . The [Hcorr] goal is [Alloc.corr_alloc] minus its
       state-equality conjunct; the [Hstable] goal is [Alloc.stable_alloc]. *)
   Lemma alloc_out_correct_on_traj (s0 : t) (n : nat) (m : nat) (resp : AllocRes) :
     out (iter (fun s' => step s' (Some n)) m s0) (Some n) = Some resp ->
@@ -379,7 +378,7 @@ End MakeFreeResponder.
     The response is the pair from the pure core [get_pair s0] (or [GEmpty] if
     the storage is empty at [s0]), so [resp_valid] is keyed on the snapshot
     argument [s0] (the storage state at the start of the transaction) via the
-    trajectory implication (D1). *)
+    trajectory implication. *)
 Module MakeGetResponder (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
@@ -471,7 +470,7 @@ Module MakeGetResponder (clk : ClockCfg)
 
   (** [get_out_correct_on_traj]: on the held-request trajectory from the
       snapshot [s0], the get response, once it appears, equals
-      [get_res_of s0] (D1). The [Hcorr] goal is [corr_get_res] minus
+      [get_res_of s0]. The [Hcorr] goal is [corr_get_res] minus
       its bound conjunct; the [Hstable] goal is [Stor.stable_get]. *)
   Lemma get_out_correct_on_traj (s0 : t) (m : nat) (resp : GetRes) :
     out (iter (fun s' => step s' (Some tt)) m s0) (Some tt) = Some resp ->
@@ -507,7 +506,7 @@ End MakeGetResponder.
     [ResponderSig p_save]: the save port is driven, the get port is held idle.
     The response is the [SaveRes] from the pure core [save_pair s0 a1 a2], so
     [resp_valid] is keyed on the snapshot argument [s0] (the storage state at
-    the start of the transaction) via the trajectory implication (D1). *)
+    the start of the transaction) via the trajectory implication. *)
 Module MakeSaveResponder (clk : ClockCfg)
     (ap_alloc_cfg : RegionCfg) (ap_alloc : AllocatorSig clk ap_alloc_cfg)
     (ap_mem_cfg : MemCfg) (ApMem : Mem.MemorySig clk ap_mem_cfg)
@@ -595,7 +594,7 @@ Module MakeSaveResponder (clk : ClockCfg)
 
   (** [save_out_correct_on_traj]: on the held-request trajectory from the
       snapshot [s0], the save response, once it appears, equals
-      [save_res_of s0 a1 a2] (D1). The [Hcorr] goal is
+      [save_res_of s0 a1 a2]. The [Hcorr] goal is
       [corr_save_res] minus its bound conjunct; the [Hstable] goal is
       [Stor.stable_save]. *)
   Lemma save_out_correct_on_traj (s0 : t) (m : nat) (a1 a2 : nat) (resp : SaveRes) :
@@ -633,7 +632,7 @@ End MakeSaveResponder.
 (** The [RequesterSig] adapters are the **requester** half of the peer-to-peer
     protocol — one per part that *drives* a protocol channel. Unlike the
     [ResponderSig] adapters (which adapt a 2-port part's driven port), a
-    requester is a **Moore machine** (DECIDE-L5): its [step] takes no per-cycle
+    requester is a **Moore machine**: its [step] takes no per-cycle
     input (the incoming datum is baked in at [init]), it exposes a [req] window
     (the request to present when ready), and it folds the response in via
     [consume]. Each adapter carries a small **auxiliary state** that tracks the
@@ -653,8 +652,7 @@ End MakeSaveResponder.
 
 (** The four requester auxiliary-state inductives are defined at the **top
     level** (not inside the [Make*Requester] modules) so that their
-    **constructors** are accessible to the composite machine ([MakeController],
-    S4). The [Make*Requester] modules are filtered by [RequesterSig], whose
+    **constructors** are accessible to the composite machine ([MakeController]). The [Make*Requester] modules are filtered by [RequesterSig], whose
     [t] is an opaque [Parameter]; an inductive defined *inside* such a module
     is not exported through the filtered path, so its constructors cannot be
     named from outside. Defining the inductives here and aliasing each module's
@@ -668,7 +666,7 @@ End MakeSaveResponder.
     protocol) or [Loaded (a1, a2)] (after, carrying the loaded pair). *)
 Inductive loader_rq_aux := NotLoaded | Loaded of nat * nat.
 
-(** The **reducer** requester's auxiliary state (issue #76, generalized from
+(** The **reducer** requester's auxiliary state (generalized from
     the two-alloc [Waiting1]/[Waiting2]/[Ready] to a variable count):
     [Allocating (n, sizes, bases_rev)] — [n] is the number of agents allocated
     so far (the progress counter), [sizes] the list of per-agent sizes still to
@@ -678,8 +676,7 @@ Inductive loader_rq_aux := NotLoaded | Loaded of nat * nat.
     in allocation order ([rev] of [bases_rev] at finalization). The request
     pops the head of [sizes]; on [AOk] the count is incremented and the size
     list shortened; when [sizes] is empty the state is [AllocDone], carrying
-    the granted bases. [CtlReduce] seeds [Reducer.init] with the bases list
-    (65-T9). *)
+    the granted bases. [CtlReduce] seeds [Reducer.init] with the bases list *)
 Inductive reducer_rq_aux :=
   Allocating of nat * list nat * list nat | AllocDone of nat * list nat.
 
@@ -710,7 +707,7 @@ Module MakeLoaderRequester (clk : ClockCfg) (ctx : ComputeUnitContext).
       (after, carrying the loaded pair). The loader's machine state is carried
       externally (by the controller / composite machine), not here. [t] is the
       top-level [loader_rq_aux] inductive (defined outside the module so its
-      constructors are accessible to the composite machine, S4). *)
+      constructors are accessible to the composite machine). *)
   Definition t := loader_rq_aux.
 
   Definition step (s : t) : t := s.
@@ -735,7 +732,7 @@ Module MakeLoaderRequester (clk : ClockCfg) (ctx : ComputeUnitContext).
     end.
 
   (** [progress_loaded]: a [progress] of at least 1 means the requester
-      has loaded a pair (consumer: 65-T3 [ctl_get_done_loaded], [seed_load]). *)
+      has loaded a pair (consumers: [ctl_get_done_loaded], [seed_load]). *)
   Lemma progress_loaded (a : t) :
     1 <=? progress a = true -> exists p, a = Loaded p.
   Proof. destruct a; simpl; discriminate || eauto. Qed.
@@ -756,8 +753,8 @@ End MakeLoaderRequester.
 
 (** [MakeReducerRequester] adapts the **reducer** to
     [RequesterSig p_alloc]: the reducer is the requester of the **alloc**
-    protocol. The auxiliary state tracks the variable-count allocation loop
-    (issue #76, A7b, 65-T9): [Allocating (n, sizes, bases_rev)] carries the
+    protocol. The auxiliary state tracks the variable-count allocation loop:
+    [Allocating (n, sizes, bases_rev)] carries the
     number [n] of agents allocated so far, the per-agent sizes [sizes] still
     to allocate (one per RHS agent, in order), and the granted bases
     [bases_rev] accumulated in reverse; [AllocDone (n, bases)] carries the
@@ -768,7 +765,7 @@ End MakeLoaderRequester.
     exposed through the [allocated_bases] window. *)
 Module MakeReducerRequester (clk : ClockCfg).
 
-  (** The auxiliary state (issue #76, generalized from the two-alloc
+  (** The auxiliary state (generalized from the two-alloc
       [Waiting1]/[Waiting2]/[Ready] to a variable count): [Allocating (n,
       sizes, bases_rev)] — [n] is the number of agents allocated so far (the
       progress counter), [sizes] the list of per-agent sizes still to
@@ -779,7 +776,7 @@ Module MakeReducerRequester (clk : ClockCfg).
       reducer's machine state is carried externally (by the controller /
       composite machine), not here. [t] is the top-level [reducer_rq_aux]
       inductive (defined outside the module so its constructors are
-      accessible to the composite machine, S4). *)
+      accessible to the composite machine). *)
   Definition t := reducer_rq_aux.
 
   (** [step] is the Moore per-cycle advance. It is the identity except that it
@@ -879,7 +876,7 @@ End MakeReducerRequester.
     externally** (by the controller / composite machine), not by the adapter:
     the processor is already running (its state is opaque), so the adapter only
     tracks whether the save is done. The boundary pair [(a1, a2)] is carried in
-    the auxiliary state (D1 / D2: the per-transaction input the [req] needs is
+    the auxiliary state ( the per-transaction input the [req] needs is
     in the aux state, not a packaging module). *)
 Module MakeProcessorRequester (clk : ClockCfg).
 
@@ -887,7 +884,7 @@ Module MakeProcessorRequester (clk : ClockCfg).
       carrying the boundary pair) or [Saved] (after). The processor's state is
       carried externally, not here. [t] is the top-level [processor_rq_aux]
       inductive (defined outside the module so its constructors are accessible
-      to the composite machine, S4). *)
+      to the composite machine). *)
   Definition t := processor_rq_aux.
 
   Definition step (s : t) : t := s.
@@ -924,7 +921,7 @@ End MakeProcessorRequester.
     (base, size)] (after the first ack, before Free2), [Freed] (after the
     second ack). The [req] returns [Some (base, size)] while pending and
     [None] when freed. The [base] / [size] are carried in the auxiliary state
-    (D1 / D2: the per-transaction inputs the [req] needs are in the aux state,
+    ( the per-transaction inputs the [req] needs are in the aux state,
     not a packaging module). *)
 Module MakeFreeRequester (clk : ClockCfg).
 
@@ -932,7 +929,7 @@ Module MakeFreeRequester (clk : ClockCfg).
       [FreePending2 (base, size)] (after the first ack, before Free2), [Freed]
       (after the second ack). [t] is the top-level [free_rq_aux] inductive
       (defined outside the module so its constructors are accessible to the
-      composite machine, S4). *)
+      composite machine). *)
   Definition t := free_rq_aux.
 
   Definition step (s : t) : t := s.
@@ -968,18 +965,18 @@ End MakeFreeRequester.
 
 (** The [Proto*] modules are the **concrete protocol instantiations**. All four
     ([ProtoGet] / [ProtoAlloc] / [ProtoSave] / [ProtoFree]) are **generalized**
-    (D1): the per-transaction values (the part-state snapshots at transaction
+   : the per-transaction values (the part-state snapshots at transaction
     start, and the non-part-state inputs the requester's [req] needs) live in
     the **joint state** (the part-state snapshots) and in the **requester's
     auxiliary state** (the [req] inputs), and [pstep] takes the **live**
-    responder state as a separate argument (D2); each [pprogress] / [pcorrect]
+    responder state as a separate argument; each [pprogress] / [pcorrect]
     is re-derived for the generalized functor. Each [Proto*] module is a
     functor over its parts; the composite machine (a later subtask)
     instantiates them. *)
 
 (**************************************************************************)
 
-(** [ProtoGet] is the **get** protocol, **generalized** (D1): the loader
+(** [ProtoGet] is the **get** protocol, **generalized**: the loader
     (requester) drives the storage's get port (responder). The loader requests
     a pair; the storage responds with a pair or [GEmpty]; the loader consumes
     the pair.
@@ -1091,7 +1088,7 @@ Module ProtoGet (clk : ClockCfg)
     | _ => False end.
 
   (** [GetHandshake] is the [ChannelHandshake] bundle for the get
-      channel (issue #98, S8): the handshake is [Request] / [Wait] with
+      channel: the handshake is [Request] / [Wait] with
       the entry snapshot pair, and the step facts are by [simpl] on
       [pstep]. [GetProgress] is the resulting [ChannelProgress]
       instance; the [pprogress] below is a thin conversion of it. *)
@@ -1196,7 +1193,7 @@ Module ProtoGet (clk : ClockCfg)
   Qed.
 
 
-  (** ** The [ChannelBody] / [ChannelSig] view (issue #92, S32). *)
+  (** ** The [ChannelBody] / [ChannelSig] view. *)
   Module Body : ChannelBody p_get WidthGet Rq Rp.
     Definition Snap : Type := Stor.t.
     Definition state := state.
@@ -1253,7 +1250,7 @@ End ProtoGet.
 
 (**************************************************************************)
 
-(** [ProtoAlloc] is the **alloc** protocol, **generalized** (D1): the reducer
+(** [ProtoAlloc] is the **alloc** protocol, **generalized**: the reducer
     (requester) drives the allocator's alloc port (responder). The reducer
     requests one block per RHS agent (in order); the allocator responds with
     [AOk base] or [AOom]; the first base is retained by the requester and
@@ -1364,7 +1361,7 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
   Qed.
 
   (** [AllocHandshake] is the [ChannelHandshake] bundle for the
-      p_alloc channel (issue #98, S8): the handshake is [Request] /
+      p_alloc channel: the handshake is [Request] /
       [Wait] with the entry snapshot, and the step facts are by [simpl]
       on [pstep]. [AllocProgress] is the resulting [ChannelProgress]
       instance; the [pprogress] below is a thin conversion of it (its
@@ -1471,7 +1468,7 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
   Qed.
 
 
-  (** ** The [ChannelBody] / [ChannelSig] view (issue #92, S32). *)
+  (** ** The [ChannelBody] / [ChannelSig] view. *)
   Module Body : ChannelBody p_alloc WidthAlloc Rq Rp.
     Definition Snap : Type := Alloc.t.
     Definition state := state.
@@ -1528,7 +1525,7 @@ End ProtoAlloc.
 
 (**************************************************************************)
 
-(** [ProtoSave] is the **save** protocol, **generalized** (D1): the processor
+(** [ProtoSave] is the **save** protocol, **generalized**: the processor
     (requester) drives the storage's save port (responder). The processor saves
     the boundary pair [(a1, a2)]; the storage responds with an ack ([SaveRes]).
     The processor's state is carried externally (by the composite machine).
@@ -1622,7 +1619,7 @@ Module ProtoSave (clk : ClockCfg)
   Qed.
 
   (** [SaveHandshake] is the [ChannelHandshake] bundle for the save
-      channel (issue #98, S8): the handshake is [Request] / [Wait] with
+      channel: the handshake is [Request] / [Wait] with
       the entry snapshot, and the step facts are by [simpl] on [pstep].
       [SaveProgress] is the resulting [ChannelProgress] instance; the
       [pprogress] below is its first four conjuncts. *)
@@ -1705,7 +1702,7 @@ Module ProtoSave (clk : ClockCfg)
   Qed.
 
 
-  (** ** The [ChannelBody] / [ChannelSig] view (issue #92, S32). *)
+  (** ** The [ChannelBody] / [ChannelSig] view. *)
   Module Body : ChannelBody p_save WidthSave Rq Rp.
     Definition Snap : Type := Stor.t.
     Definition state := state.
@@ -1756,7 +1753,7 @@ End ProtoSave.
 
 (**************************************************************************)
 
-(** [ProtoFree] is the **free** protocol, **generalized** (D1): the free
+(** [ProtoFree] is the **free** protocol, **generalized**: the free
     requester (a small auxiliary-state machine, NOT a part) drives the
     allocator's free port (responder). The requester presents [Some (base,
     size)] on the free port **twice** (once for Free1, once for Free2); the
@@ -1867,7 +1864,7 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
   Qed.
 
   (** [FreeHandshake] is the [ChannelHandshake] bundle for the
-      p_free channel (issue #98, S8): the handshake is [Request] /
+      p_free channel: the handshake is [Request] /
       [Wait] with the entry snapshot, and the step facts are by [simpl]
       on [pstep]. [FreeProgress] is the resulting [ChannelProgress]
       instance; the [pprogress] below is a thin conversion of it (its
@@ -1974,7 +1971,7 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
   Qed.
 
 
-  (** ** The [ChannelBody] / [ChannelSig] view (issue #92, S32). *)
+  (** ** The [ChannelBody] / [ChannelSig] view. *)
   Module Body : ChannelBody p_free WidthFree Rq Rp.
     Definition Snap : Type := Alloc.t.
     Definition state := state.
@@ -2030,7 +2027,7 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
 End ProtoFree.
 
 (**************************************************************************)
-(** ** The wiring map (issue #92, S29d) *)
+(** ** The wiring map *)
 
 (** [ComputeUnitProto] is the **protocol layer** of the connector — the single
     composition point together with [Core] (the datapath layer). This section
@@ -2039,12 +2036,12 @@ End ProtoFree.
     part data-flow edges) is presented symmetrically in [Core].
 
     **Top — the controller FSM ([MakeController]).** The controller is the
-    central sequencer (DECIDE-16): it owns the phase ([cu_ctl]) and the
+    central sequencer: it owns the phase ([cu_ctl]) and the
     protocol-local state ([cu_proto]), ticks the **active** part every cycle
     ([cu_drive]) until the transaction completes, then advances the phase
     ([cu_step]). The transaction sequence is [get → prepare → alloc×2 → reduce
     → apply → free×2 → save]. The controller and the four protocol handshake
-    FSMs **stay in this module** (issue #92 decision 2): they are the
+    FSMs **stay in this module**: they are the
     composition point, not a per-phase concern.
 
     **Middle — the four protocol handshake FSMs.** The controller instantiates
@@ -2052,17 +2049,17 @@ End ProtoFree.
     [ProtoAlloc]), [PS] (save, [ProtoSave]), [PF] (free, [ProtoFree]). Each is
     a **requester/responder handshake**: the requester's auxiliary state drives
     the responder part via the protocol's [pstep] (which takes the joint state
-    **and** the live responder state, per D2). The controller's [cu_drive]
+    **and** the live responder state). The controller's [cu_drive]
     applies the active protocol's [pstep] and steps the responder part with the
     resulting port input (the other port held idle).
 
-    **The four [ChannelSig] instances (S32).** Each protocol carries a
+    **The four [ChannelSig] instances.** Each protocol carries a
     [ChannelSig] instance — [ProtoGet.Sig] / [ProtoAlloc.Sig] / [ProtoSave.Sig]
     / [ProtoFree.Sig] — that packages the protocol's [ChannelBody] (the joint
     [PQ] trajectory + the [pprogress] law) under the channel abstraction
     (direction, data width, [width_pos]). These are the **folded** view of the
     protocol handshakes: each [progress_sig] is the LTL form consumed by the
-    global law (S30).
+    global law.
 
     **Bottom — the datapath layer ([Core]).** The controller drives the
     datapath parts (storage, allocator, loader, reducer, processor) through the
@@ -2072,26 +2069,26 @@ End ProtoFree.
 *)
 
 (**************************************************************************)
-(** ** The controller FSM (S5) *)
+(** ** The controller FSM *)
 
-(** The **controller** is a fixed combinator (DECIDE-16) that sequences the
+(** The **controller** is a fixed combinator that sequences the
     transactions of one reduction: [get → prepare → alloc×2 → reduce → apply →
     free×2 → save]. The controller ticks the **active part** every cycle until
-    its transaction completes (P5: no intra-transaction interleaving), so the
+    its transaction completes (no intra-transaction interleaving), so the
     part's [cycle_bound] is the global bound for that transaction. This section
     establishes the **structure** of the controller: the phase inductive
     ([ctl_phase]), the composite state ([cu_state]), the next-phase function
     ([ctl_next_phase]), and the per-cycle step ([cu_step]). The exact
-    completion predicates and the step's part-driving are **placeholders**
-    refined in the follow-up task (the composite machine). *)
+    completion predicates and the step's part-driving are defined in the
+    sections below. *)
 
 (**************************************************************************)
 
 (** [ctl_phase] is the controller's finite-state machine phase. The
-    transaction sequence (DECIDE-16) is:
+    transaction sequence is:
     [CtlIdle → CtlGet → CtlPrepare → CtlAlloc → CtlReduce →
      CtlApply → CtlFree1 → CtlFree2 → CtlSave → CtlIdle]. The [CtlAlloc]
-    phase (issue #76) is a **variable-count loop**: the alloc protocol runs
+    phase is a **variable-count loop**: the alloc protocol runs
     once per RHS agent (the protocol's [Done] phase auto-resets to
     [CheckReady]), and the phase is exited when the requester's auxiliary
     state reaches [AllocDone]. The [CtlFree1]/[CtlFree2] phases remain a fixed
@@ -2124,14 +2121,14 @@ Module MakeController (clk : ClockCfg)
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size).
 
   (**************************************************************************)
-  (** ** The protocol instantiations (D1 / D2) *)
+  (** ** The protocol instantiations *)
 
   (** The four [Proto*] functors are instantiated over the controller's parts:
       [PG] (get), [PA] (alloc), [PS] (save), [PF] (free). Each carries the
       protocol's **joint state** (the protocol phase + the requester's auxiliary
       state + the per-transaction snapshot) and its [pstep] (which takes the
-      joint state **and** the live responder state, per D2). The composite
-      machine (S4) drives the active part via these [pstep]s. *)
+      joint state **and** the live responder state). The composite
+      machine drives the active part via these [pstep]s. *)
   Module PG := ProtoGet clk ctx ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor.
   Module PA := ProtoAlloc clk alloc_cfg Alloc.
   Module PS := ProtoSave clk ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor.
@@ -2147,7 +2144,7 @@ Module MakeController (clk : ClockCfg)
       ([proto_consistent]) ties [cu_ctl] to [cu_proto]: the active protocol's
       joint state is present exactly when the controller is in that protocol's
       phase. The **live** part states ([cu_alloc], [cu_stor], ...) are carried
-      **once each** in [cu_state] (D2); the joint state carries only the
+      **once each** in [cu_state]; the joint state carries only the
       protocol phase + the requester's auxiliary state + the per-transaction
       snapshot (a frozen copy, not the live part state). *)
   Inductive proto_local :=
@@ -2167,7 +2164,7 @@ Module MakeController (clk : ClockCfg)
       the two active-pairs components (the active-pairs allocator + memory); the
       storage has no state of its own, so the two component states are **folded
       into** [cu_stor] (not carried separately). The protocol-local state
-      [cu_proto] carries the active protocol's joint state (D1 / D2); the live
+      [cu_proto] carries the active protocol's joint state; the live
       part states are carried **once each** (not duplicated across protocols). *)
   Record cu_state := mkCuState {
     cu_ctl   : ctl_phase;
@@ -2190,8 +2187,7 @@ Module MakeController (clk : ClockCfg)
       **per-transaction** components: their [init] requires per-transaction
       values (the address pair + reader state, the prepared agents + base, the
       delta + writer state) that are not available at machine startup, so they
-      are **threaded as parameters** (the real initialization is worked out in
-      S6). *)
+      are **threaded as parameters** (the real initialization is defined below). *)
   Definition cu_init (m0 : MemClk.t)
       (pa1 pa2 : PreparedAgent ctx.A ctx.P) : cu_state :=
     mkCuState
@@ -2214,9 +2210,9 @@ Module MakeController (clk : ClockCfg)
         * [cu_ctl] in {CtlAlloc, CtlAlloc} → [cu_proto = PLAlloc _]
         * [cu_ctl] in {CtlFree1, CtlFree2} → [cu_proto = PLFree _]
         * [cu_ctl = CtlSave] → [cu_proto = PLSave _]
-      This is the load-bearing property S4 / S5 rely on: S4 proves it is
+      This is the load-bearing property the controller proofs rely on: it is
       **preserved** by [cu_step] (the real drive). It is stated here as a
-      [Prop] (not proved in S3). *)
+      [Prop]; the preservation is proved in [InfraCore]. *)
   Definition proto_consistent (st : cu_state) : Prop :=
     match cu_ctl st, cu_proto st with
     | CtlIdle,    PLNone    => True
@@ -2295,7 +2291,7 @@ Module MakeController (clk : ClockCfg)
 
   (** [ctl_prepare_done st] is [true] when the loader's [out] window is
       populated **and** the [Rhs] part has emitted the RHS sizes (the
-      [CtlPrepare → CtlAlloc] transition condition, issue #76, A7b). *)
+      [CtlPrepare → CtlAlloc] transition condition). *)
   Definition ctl_prepare_done (st : cu_state) : bool :=
     match Loader.out (cu_load st) with
     | None => false
@@ -2308,7 +2304,7 @@ Module MakeController (clk : ClockCfg)
 
   (** [ctl_alloc_done st] is [true] when the [alloc] protocol has allocated
       every RHS agent: the alloc protocol's requester auxiliary state is
-      [AllocDone] (the [CtlAlloc → CtlReduce] transition condition, issue #76).
+      [AllocDone] (the [CtlAlloc → CtlReduce] transition condition).
       While the state is [Allocating _] the protocol keeps looping (its [Done]
       phase auto-resets to [CheckReady] for the next agent). *)
   Definition ctl_alloc_done (st : cu_state) : bool :=
@@ -2363,23 +2359,22 @@ Module MakeController (clk : ClockCfg)
     end.
 
   (**************************************************************************)
-  (** ** Per-transaction input derivations (S4) *)
+  (** ** Per-transaction input derivations *)
 
   (** The per-transaction inputs (the non-part-state values the protocol's
       auxiliary state carries) are derived at runtime from the **previous
-      phase's result** (not from a fixed packaging module — D1 / D2). The
+      phase's result** (not from a fixed packaging module). The
       derivations are simple (they read the relevant part's output window and
       fall back to a default when the window is empty); the exact derivations
-      are a design choice (the task allows freedom in the derivations, as long
-      as they come from the previous phase's result). The part-state snapshots
+      are a design choice (any derivation from the previous phase's result is
+      acceptable). The part-state snapshots
       (the frozen copies in the joint state) are the live part states at
       transaction start ([cu_stor] / [cu_alloc]). *)
 
   (** [rhs_input st] is the [Rhs] part's input this cycle: the LHS label
       pair [(pa_label pa1, pa_label pa2)] when the loader has handled the
       pair successfully ([PPair]), else [None] (no input — the loader has
-      not handled the pair yet, or handled it as a failure). Defined here
-      (issue #76, A7b); consumed by [cu_drive]'s [CtlPrepare] arm. *)
+      not handled the pair yet, or handled it as a failure). Defined here; consumed by [cu_drive]'s [CtlPrepare] arm. *)
   Definition rhs_input (st : cu_state) : option (ctx.A * ctx.A) :=
     match Loader.out (cu_load st) with
     | Some (PPair _ _ pa1 pa2) => Some (pa_label pa1, pa_label pa2)
@@ -2390,7 +2385,7 @@ Module MakeController (clk : ClockCfg)
       derived from the [Rhs] part's [out] window (the previous phase's
       result, [CtlPrepare]): the [rsi_per_agent] list of the emitted
       [RhsSizesInfo], or [nil] when [Rhs] has not emitted yet. [init_alloc_proto]
-      reads this list (one size per RHS agent, issue #76, A7b). *)
+      reads this list (one size per RHS agent). *)
   Definition alloc_sizes (st : cu_state) : list nat :=
     match Rhs.out (cu_rhs st) with
     | Some info => rsi_per_agent info
@@ -2398,7 +2393,7 @@ Module MakeController (clk : ClockCfg)
     end.
 
   (** [free_target st] is the [(base, size)] for the free protocol, derived
-      from the loader's fetched pair (65-T7): if the loader has produced a
+      from the loader's fetched pair: if the loader has produced a
       [PPair], the base is the first **LHS** agent [a1] of the fetched pair
       (retained via [Loader.fetched_pair]) and the size is the
       **agent-size oracle**'s size of that agent,
@@ -2408,7 +2403,7 @@ Module MakeController (clk : ClockCfg)
       block reusable without stale decode; the second LHS agent leaks,
       as before. The oracle's [size_bounded] guardrail bounds the freed
       size by [agent_size.size_bound] (see [free_target_size_bounded]).
-      Guard (65-T8): free only when [Reducer.result (cu_red st)] is
+      Guard: free only when [Reducer.result (cu_red st)] is
       [Some _]; when it is [None] (no rule fired) the LHS pair is still
       live, so free nothing: [(0, 0)]. *)
   Definition free_target (st : cu_state) : nat * nat :=
@@ -2460,7 +2455,7 @@ Module MakeController (clk : ClockCfg)
       [Processor.new_boundary_pairs (result_to_apply_desc rr)] for that
       result; when the delta has no boundary pairs (or there is no result),
       the pair is [(0, 0)] — the one junk pair tolerated by the [CtlIdle]
-      storage clause (see 65-S1). *)
+      storage clause of [rep_inv_phase]). *)
   Definition save_pair (st : cu_state) : nat * nat :=
     match Reducer.result (cu_red st) with
     | Some rr => match Processor.new_boundary_pairs (result_to_apply_desc rr) with
@@ -2483,7 +2478,7 @@ Module MakeController (clk : ClockCfg)
   Qed.
 
   (**************************************************************************)
-  (** ** Protocol joint-state initialization (S4) *)
+  (** ** Protocol joint-state initialization *)
 
   (** When the controller enters a protocol phase, the protocol's joint state
       is initialized: the protocol phase is [CheckReady], the requester's
@@ -2502,7 +2497,7 @@ Module MakeController (clk : ClockCfg)
 
   (** [init_alloc_proto st] is the initial joint state of the alloc protocol
       (entered from [CtlPrepare]): phase [CheckReady], aux state
-      [Allocating (0, alloc_sizes st, nil)] (issue #76, A7b: one size per RHS
+      [Allocating (0, alloc_sizes st, nil)] (one size per RHS
       agent, from the [Rhs] part's [out] window; no base allocated yet),
       snapshot = the allocator state. *)
   Definition init_alloc_proto (st : cu_state) : PA.state :=
@@ -2521,7 +2516,7 @@ Module MakeController (clk : ClockCfg)
     (CheckReady, NotSaved (save_pair st), cu_stor st).
 
   (**************************************************************************)
-  (** ** The drive step (S4) *)
+  (** ** The drive step *)
 
   (** [cu_drive st] drives the **active** part for one cycle: for a protocol
       phase ([CtlGet] / [CtlAlloc] / [CtlAlloc] / [CtlFree1] / [CtlFree2] /
@@ -2581,7 +2576,7 @@ Module MakeController (clk : ClockCfg)
     | _, _ => st
     end.
 
-  (** ** Dependent-part seeding (65-T3) *)
+  (** ** Dependent-part seeding *)
 
   (** [seed_load st] seeds the loader from the driven get protocol: when
       the protocol has loaded a pair [(p)], the loader is (re-)initialized
@@ -2643,7 +2638,7 @@ Module MakeController (clk : ClockCfg)
     | None => Processor.init (mkApplyDesc nil nil) (cu_stor st) end.
 
   (**************************************************************************)
-  (** ** The composite step (S4) *)
+  (** ** The composite step *)
 
   (** [cu_step st] is the composite machine's per-cycle transition: it first
       drives the active part ([cu_drive st]), then advances the controller
@@ -2657,7 +2652,7 @@ Module MakeController (clk : ClockCfg)
       joint state is carried unchanged. If the phase does not advance (the
       completion condition is not met), the driven state is returned unchanged.
       On a phase advance, the dependent part is seeded from the previous
-      phase's result (65-T3): [CtlGet → CtlPrepare] seeds the loader via
+      phase's result: [CtlGet → CtlPrepare] seeds the loader via
       [seed_load] (fetched pair + reader state), [CtlAlloc → CtlReduce]
       seeds the reducer via [seed_red] (loaded pair + first allocation
       base), and [CtlReduce → CtlApply] seeds the processor via [seed_proc]
@@ -2721,7 +2716,7 @@ Module MakeController (clk : ClockCfg)
     end.
 
   (**************************************************************************)
-  (** ** Seed extraction and [cu_step] initialization lemmas (65-T3) *)
+  (** ** Seed extraction and [cu_step] initialization lemmas *)
 
   (** [ctl_get_done_loaded]: a done get protocol has loaded a pair in
       its joint state. *)

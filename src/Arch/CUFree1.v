@@ -66,7 +66,7 @@ Module MakeFree1
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
     intros Hwc Hctl.
-    (* 98-S4: the [CtlFree1 -> CtlFree2 -> CtlSave -> CtlIdle] tail is
+    (* The [CtlFree1 -> CtlFree2 -> CtlSave -> CtlIdle] tail is
        [H.free1_suffix]; its tight bound is discharged against
        [global_cycle_bound] by [H.free1_tight_le_global]. *)
     pose proof (H.free1_suffix s Hwc Hctl) as [n [Hn_pos [Hn Hend]]].

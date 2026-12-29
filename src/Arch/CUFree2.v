@@ -68,7 +68,7 @@ Module MakeFree2
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
     intros Hwc Hctl.
-    (* 98-S4: the [CtlFree2 -> CtlSave -> CtlIdle] tail is [H.free2_suffix]. *)
+    (* The [CtlFree2 -> CtlSave -> CtlIdle] tail is [H.free2_suffix]. *)
     pose proof (H.free2_suffix s Hwc Hctl) as [n [Hn_pos [Hn Hend]]].
     (* Extract Alloc.reachable from Hwc's trailing parts_reachable. *)
     pose proof Hwc as Hwc'.

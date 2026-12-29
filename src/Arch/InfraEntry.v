@@ -1,8 +1,7 @@
 (**
- * InfraEntry — the ENTRY/QUIESCENCE sub-functor of the Organization phase
- * (issue #92).
+ * InfraEntry — the ENTRY/QUIESCENCE sub-functor.
  *
- * Extracted from [Infra] (which is rewritten as a thin composition in S18):
+ * Extracted from [Infra], now a thin composition over the sub-functors:
  * concern **C11 (entry/quiescence)** — the [well_configured] carry-through
  * helpers: the definitional bridges (responder [in_flight] = part
  * [in_flight]), the storage idle-step quiescence, and the per-phase
@@ -18,7 +17,7 @@
  * below. It is a self-contained functor over the part Sigs (the same
  * parameters as [MakeInfra]) and depends on [Core] and, for the
  * cross-concern references, on [InfraBridge] — a node in the
- * Organization-phase dependency graph.
+ * sub-functor dependency graph.
  *
  * **Cross-concern dependencies.** The C11 lemmas reference the C7
  * step-evaluation lemma ([step_prepare_eval] — in [InfraBridge]) and the
@@ -43,9 +42,8 @@
  *   over [IB.IA.t], and the C4 [pa_aux] / [alloc_traj] references are
  *   qualified with [IB.IA.*] to match its hypotheses).
  *
- * **Temporary duplication.** This subtask is *additive*: the C11 content
- * still lives in [Infra] until S18 deletes it. The two copies are in
- * distinct modules (no name collision) and the build stays green throughout.
+ * **No duplication.** [Infra] re-exports these lemmas by delegating to
+ * this functor's instantiation, so there is a single proof of each.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -101,7 +99,7 @@ Module MakeInfraEntry
 
 
 
-   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
+   (** [Core] is the **shared** core: the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
@@ -291,8 +289,8 @@ Module MakeInfraEntry
    (** [alloc_entry_outs]: at the **CtlAlloc entry** (the step that
        transitions from [CtlPrepare] to [CtlAlloc]), both the loader's [out]
        window and the [Rhs] part's [out] are populated. The transition fires
-       exactly when [ctl_prepare_done] is [true] (issue #76, A7b: loader
-       [out = Some _] **and** [Rhs.out = Some _]), and the entry carries the
+       exactly when [ctl_prepare_done] is [true] — that is, loader
+       [out = Some _] **and** [Rhs.out = Some _] — and the entry carries the
        driven loader / [Rhs] states. **Mechanical re-statement** over the
        [IB] sub-functor's projections (it calls [IB.step_prepare_eval], which
        is stated over [IB.t]); the proof content is unchanged. *)

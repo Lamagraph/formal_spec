@@ -1,11 +1,10 @@
 (**
- * Infra — the thin composition of the Organization phase (issue #92).
+ * Infra — the thin composition over the per-concern sub-functors.
  *
  * This module is the **single composition point** of the shared compute-unit
  * infrastructure: the functor [MakeInfra] instantiates the ten per-concern
- * sub-functors (one concern per file, S10–S17) and re-exports their lemmas, so
- * [MakeComputeUnit]'s [Inf.<name>] references are **unchanged** (the critical
- * gate of the Organization phase).
+ * sub-functors (one concern per file) and re-exports their lemmas, so
+ * [MakeComputeUnit]'s [Inf.<name>] references are **unchanged**.
  *
  * **The sub-functors (one concern per file).** Each is a self-contained functor
  * over the same part Sigs (the same parameters as [MakeInfra]) that
@@ -94,7 +93,7 @@ Module MakeInfra
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
 
   (**************************************************************************)
-  (** ** The sub-functor instantiations (one concern per file, S10–S17) *)
+  (** ** The sub-functor instantiations (one concern per file) *)
 
   Module IC := MakeInfraCore clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc
     ap_mem_cfg ApMem Stor
@@ -140,7 +139,7 @@ Module MakeInfra
   (**************************************************************************)
   (** ** The local aliases (re-established from [MakeInfraCore]) *)
 
-  (** [Core] is the shared core (issue #71): the controller FSM alias
+  (** [Core] is the shared core: the controller FSM alias
       ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
       the per-cycle transition ([step]), the status window ([status]), the
       auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
@@ -869,10 +868,10 @@ End MakeInfra.
 (** ** [InfraSig]: the signature of [MakeInfra] *)
 
 (** The signature of the [MakeInfra] instantiation, so the per-phase
-    [CU*] sub-functors (issue #92, S20) can take a single shared [Inf]
+    [CU*] sub-functors can take a single shared [Inf]
     instance as a parameter instead of re-instantiating [MakeInfra] (which
     would give each phase a distinct, non-convertible [Inf.step] / [Inf.Ctrl]
-    instance under bound functor parameters — the S18 trap). The [CU*]
+    instance under bound functor parameters). The [CU*]
     functors take [(Inf : InfraSig ...)] and state their lemmas over the
     passed-in [Inf]; [MakeComputeUnit] instantiates [MakeInfra] once and
     passes the same instance to every [CU*] functor. *)

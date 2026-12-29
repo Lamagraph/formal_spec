@@ -1,7 +1,7 @@
 (**
- * InfraFree — the FREE-concern sub-functor of the Organization phase (issue #92).
+ * InfraFree — the FREE-concern sub-functor.
  *
- * Extracted from [Infra] (which is rewritten as a thin composition in S18):
+ * Extracted from [Infra], now a thin composition over the sub-functors:
  * concern **C3 (FREE)** — the free-protocol trajectory ([free_traj]) and its
  * laws ([free_traj_S], [PF_PQ_S]), the [pf_*] auxiliary predicates and their
  * monotonicity lemmas, and the free-phase inflight / phase / pstep lemmas.
@@ -12,11 +12,10 @@
  * unchanged): the aliases are definitionally equal to [Infra]'s (same
  * [MakeCore] functor, same parameters). It is a self-contained functor over
  * the part Sigs (the same parameters as [MakeInfra]) and depends only on
- * [Core] — a node in the Organization-phase dependency graph.
+ * [Core] — a node in the sub-functor dependency graph.
  *
- * **Temporary duplication.** This subtask is *additive*: the C3 content
- * still lives in [Infra] until S18 deletes it. The two copies are in distinct
- * modules (no name collision) and the build stays green throughout.
+ * **No duplication.** [Infra] re-exports these lemmas by delegating to
+ * this functor's instantiation, so there is a single proof of each.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -69,7 +68,7 @@ Open Scope bool_scope.
        mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align).
 
-   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
+   (** [Core] is the **shared** core: the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
@@ -100,12 +99,12 @@ Open Scope bool_scope.
 
    (** [free_traj] is the **free-protocol trajectory** (the joint state +
        live allocator after [n] [PF.pstep] + [PF.Rp.step] iterations). It is
-       the shared-core definition ([Core.free_traj], issue #92 S29b),
+       the shared-core definition ([Core.free_traj]),
        re-aliased here so the local references are unchanged. *)
    Definition free_traj := Core.free_traj.
 
    (** [FreeJoint] is the [JointTraj] bundle for the free channel
-       (issue #98, S5), over the [Ctrl.PF] windows, with the one-step /
+       over the [Ctrl.PF] windows, with the one-step /
        base laws by [reflexivity]. Deliberately unsignatured (see
        [GetJoint] in [InfraGet]): it is checked against [JointTraj]
        only when [FreeJointBridge] is applied. Both bridge lemmas

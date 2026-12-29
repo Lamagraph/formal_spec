@@ -785,7 +785,7 @@ Module MakeHelpers
                FT Haux_n2').
   Qed.
 
-  (** ** Free-suffix schemes (98-S4). *)
+  (** ** Free-suffix schemes. *)
   (* The [CtlFree1 -> CtlFree2 -> CtlSave -> CtlIdle] tail was re-proved,
      with the same trajectory / quiescence / [well_configured] carry-through,
      inside [unit_progress_CtlFree1], [unit_progress_CtlApply] and

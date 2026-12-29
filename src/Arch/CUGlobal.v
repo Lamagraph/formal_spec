@@ -1,5 +1,5 @@
 (**
- * CUGlobal — the folded [LeadsTo] form of [unit_progress] (issue #92, S30).
+ * CUGlobal — the folded [LeadsTo] form of [unit_progress].
  *
  * This module builds the **global bounded-liveness law** of the compute unit
  * as a **folded [Ltl.LeadsTo]** over the composite trace, assembled as an
@@ -111,7 +111,8 @@ Module MakeCUGlobal
       conjunction into its conjunct goals. It leaves the conjuncts OPEN; the
       caller closes them with [all: wc_close s1 pres] (from [Tactics]) using
       the preservation facts [pres] asserted/posed beforehand. Mirrors the
-      local notation in the [CU*] modules (dedup, #92 S7). *)
+      local notation in the [CU*] modules, kept here as the single
+      shared definition. *)
   Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
     unfold Inf.Core.well_configured;
     first [ rewrite Hctl | unfold s1; rewrite Hctl ];
@@ -155,7 +156,7 @@ Module MakeCUGlobal
       [init_cycle_bound] cap, since [well_configured]'s [parts_reachable]
       conjunct makes the allocator, storage and RHS parts [reachable] (so
       [cycle_bound_reachable_le] caps them at entry), and [cu_step] seeds the
-      other parts at phase entry (65-T3). The [Loader] bound is the joint
+      other parts at phase entry. The [Loader] bound is the joint
       memory-latency product cap, the alloc bound is one [Alloc] cap per
       [Rhs] agent plus the +4 protocol overhead, and the [Processor] bound
       is scaled by the memory write cap. The [s] binder is retained for

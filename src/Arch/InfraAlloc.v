@@ -1,15 +1,14 @@
 (**
- * InfraAlloc — the ALLOC/PA-concern sub-functor of the Organization phase
- * (issue #92).
+ * InfraAlloc — the ALLOC/PA-concern sub-functor.
  *
- * Extracted from [Infra] (which is rewritten as a thin composition in S18):
+ * Extracted from [Infra], now a thin composition over the sub-functors:
  * concern **C4 (ALLOC/PA)** — the alloc-protocol trajectory ([alloc_traj]) and
  * its laws ([alloc_traj_S], [PA_PQ_S]), the [pa_*] auxiliary predicates and
  * their monotonicity / progress / reachability lemmas, the alloc-phase
  * inflight / phase / pstep lemmas, and the alloc-trajectory shape lemma
  * ([traj_alloc_shape]).
  *
- * **[traj_alloc_shape] moved here from [InfraSave] (S15).** The shape lemma is
+ * **[traj_alloc_shape] moved here from [InfraSave].** The shape lemma is
  * a C4 (alloc) lemma — it references the C4 alloc-protocol trajectory and its
  * laws ([alloc_traj], [pa_aux], [alloc_traj_from_checkready],
  * [pa_pq_no_done_before_impl_initial_aux], [PA_PQ_S]) — so it belongs in this
@@ -19,8 +18,8 @@
  * C6 bridge [alloc1_endpoint_alloc_state] (in [InfraBridge]), which references
  * it via its own [IA] module alias.
  *
- * **Two interleaved fragments reunited.** In [Infra], the C4 content was
- * interleaved: the [alloc_traj] Fixpoint sat immediately before the FREE block
+ * **Two interleaved fragments reunited.** In the original monolithic
+ * [Infra], the C4 content was interleaved: the [alloc_traj] Fixpoint sat immediately before the FREE block
  * (C3), and the [pa_*] block was split into two sub-blocks (separated by the
  * SAVE + eval content, C5). This module reunites both fragments in one file
  * (the [alloc_traj] trajectory first, then the [pa_*] block), preserving their
@@ -32,7 +31,7 @@
  * unchanged): the aliases are definitionally equal to [Infra]'s (same
  * [MakeCore] functor, same parameters). It is a self-contained functor over
  * the part Sigs (the same parameters as [MakeInfra]) and depends only on
- * [Core] — a node in the Organization-phase dependency graph.
+ * [Core] — a node in the sub-functor dependency graph.
  *
  * **No [InfraCore] dependency.** Unlike some sibling sub-functors, the C4
  * lemmas do not use the shared iteration helpers ([iter_S] / [iter_comm] /
@@ -40,9 +39,8 @@
  * [cu_drive_preserves_consistent] / [proto_consistent_preserved]), so no
  * [InfraCore] instantiation ([IC] module) is needed.
  *
- * **Temporary duplication.** This subtask is *additive*: the C4 content
- * still lives in [Infra] until S18 deletes it. The two copies are in distinct
- * modules (no name collision) and the build stays green throughout.
+ * **No duplication.** [Infra] re-exports these lemmas by delegating to
+ * this functor's instantiation, so there is a single proof of each.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -96,7 +94,7 @@ Open Scope bool_scope.
        mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align).
 
-   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
+   (** [Core] is the **shared** core: the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
@@ -143,7 +141,7 @@ Open Scope bool_scope.
        **unchanged** by a pure-core [alloc]: [cycle_bound_step_mono] iterated
        along [corr_alloc]'s handling trajectory gives [<=], and
        [cycle_bound_alloc_free_mono] gives [>=]. Hence [alloc_chain] never
-       changes it either (issue #76, A7b). *)
+       changes it either. *)
    Lemma pf_cycle_bound_alloc_iter_le (s : Alloc.t) (n k : nat) :
      Ctrl.PF.Rp.cycle_bound
        (iter (fun s' : Alloc.t => Alloc.step s' (Some n) None) k s) (Some (0, 0))
@@ -255,12 +253,12 @@ Open Scope bool_scope.
 
    (** [alloc_traj] is the **alloc-protocol trajectory** (the joint state +
        live allocator after [n] [PA.pstep] + [PA.Rp.step] iterations). It is
-       the shared-core definition ([Core.alloc_traj], issue #92 S29b),
+       the shared-core definition ([Core.alloc_traj]),
        re-aliased here so the local references are unchanged. *)
    Definition alloc_traj := Core.alloc_traj.
 
    (** [AllocJoint] is the [JointTraj] bundle for the alloc channel
-       (issue #98, S5), over the [Ctrl.PA] windows, with the one-step /
+       over the [Ctrl.PA] windows, with the one-step /
        base laws by [reflexivity]. Deliberately unsignatured (see
        [GetJoint] in [InfraGet]): it is checked against [JointTraj]
        only when [AllocJointBridge] is applied. The bridge lemma
@@ -312,7 +310,7 @@ Open Scope bool_scope.
         CtlReduce] completion window. These are the windows the
         Alloc1/Alloc2-phase progress arguments reason about. *)
     Definition pa_aux (ast : Ctrl.PA.state) : Ctrl.PA.Rq.t := snd (fst ast).
-    (** Issue #76: the alloc requester's progress is the **done-count** [n]
+    (** The alloc requester's progress is the **done-count** [n]
         (number of agents allocated so far). [pa_is_waiting2] (progress >= 1)
         means "at least one agent allocated"; [pa_is_ready] (progress >= 2)
         means "at least two". [pa_is_allocdone] is the **exit window**: the aux
@@ -402,7 +400,7 @@ Open Scope bool_scope.
     (** [pa_is_allocdone_mono]: the aux state, once [AllocDone], stays [AllocDone]
         through one protocol step ([Rq.step] and [Rq.consume] both preserve
         [AllocDone]). This makes [pa_is_allocdone] monotone along [alloc_traj]
-        (the [CtlAlloc -> CtlReduce] exit window, issue #76). *)
+        (the [CtlAlloc -> CtlReduce] exit window). *)
     Lemma pa_is_allocdone_mono (ast : Ctrl.PA.state) (live : Alloc.t) :
       pa_is_allocdone ast = true ->
       pa_is_allocdone (fst (Ctrl.PA.pstep ast live)) = true.
@@ -449,7 +447,7 @@ Open Scope bool_scope.
     Proof. reflexivity. Qed.
 
     (** [pa_aux_sizes_one ast]: every per-agent size carried in the alloc-protocol
-        aux is 1 (the size-1 oracle, issue #70). Vacuously true when the aux
+        aux is 1 (the size-1 oracle). Vacuously true when the aux
         carries no pending sizes ([Allocating (n, nil, bases_rev)] / [AllocDone (n, b)]). *)
     Definition pa_aux_sizes_one (ast : Ctrl.PA.state) : Prop :=
       match pa_aux ast with

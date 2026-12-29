@@ -1343,7 +1343,7 @@ Module MakeAlloc
       [CtlReduce] entry within [alloc_loop_bound (cu_alloc s) rem] steps,
       staying in [CtlAlloc], preserving [cu_proc], seeding [cu_red] on the
       loaded pair at the [CtlReduce] entry, and with the free
-      [cycle_bound] at the entry bounded by the one at [s] (issue #76, A7b). *)
+      [cycle_bound] at the entry bounded by the one at [s]. *)
   Lemma alloc_loop_to_reduce (rem : list nat) :
     forall (s : Inf.t) (i : nat) (prefix : list nat) (snap : Alloc.t) (bases_rev : list nat),
       Inf.Core.well_configured s ->

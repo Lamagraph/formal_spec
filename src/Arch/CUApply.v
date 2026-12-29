@@ -99,7 +99,7 @@ Module MakeApply
                      MemClk.in_flight_read (Inf.Ctrl.cu_mem s1) = false).
         { unfold s1. apply (H.apply_exit_mem_quiescent s d st0 n1 Hctl Hproto Hproc_init Hwr Hrd Hstay Hctl1). }
         exact (proj2 Hq). }
-    (* 98-S4: the [CtlFree1 -> CtlFree2 -> CtlSave -> CtlIdle] tail is
+    (* The [CtlFree1 -> CtlFree2 -> CtlSave -> CtlIdle] tail is
        [H.free1_suffix]; the first-leg bound plus the tight tail bound
        discharge against [global_cycle_bound] inline below (via the
        product-form bound [Hprod] and the [Alloc] caps). *)

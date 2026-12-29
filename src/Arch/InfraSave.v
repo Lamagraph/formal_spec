@@ -1,8 +1,7 @@
 (**
- * InfraSave — the SAVE + eval-concern sub-functor of the Organization phase
- * (issue #92).
+ * InfraSave — the SAVE + eval-concern sub-functor.
  *
- * Extracted from [Infra] (which is rewritten as a thin composition in S18):
+ * Extracted from [Infra], now a thin composition over the sub-functors:
  * concern **C5 (SAVE + eval)** — the save-protocol trajectory ([save_traj]),
  * the per-phase [step_*_eval] lemmas (the [CtlAlloc] / [CtlFree1] / [CtlFree2]
  * / [CtlSave] branches of [Ctrl.cu_step], isolated so the bridge proofs can
@@ -15,7 +14,7 @@
  * unchanged): the aliases are definitionally equal to [Infra]'s (same
  * [MakeCore] functor, same parameters). It is a self-contained functor over
  * the part Sigs (the same parameters as [MakeInfra]) and depends only on
- * [Core] — a node in the Organization-phase dependency graph.
+ * [Core] — a node in the sub-functor dependency graph.
  *
  * **[traj_alloc_shape] moved to [InfraAlloc] (C4 home).** The alloc-trajectory
  * shape lemma ([traj_alloc_shape]) is a C4 (alloc) lemma, not a C5 lemma: it
@@ -35,9 +34,8 @@
  * [assert] blocks (self-contained, re-proven in place), not references to the
  * [InfraCore] lemmas. So no [InfraCore] instantiation ([IC] module) is needed.
  *
- * **Temporary duplication.** This subtask is *additive*: the C5 content
- * still lives in [Infra] until S18 deletes it. The two copies are in distinct
- * modules (no name collision) and the build stays green throughout.
+ * **No duplication.** [Infra] re-exports these lemmas by delegating to
+ * this functor's instantiation, so there is a single proof of each.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -90,7 +88,7 @@ Open Scope bool_scope.
        mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align).
 
-   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
+   (** [Core] is the **shared** core: the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
@@ -118,14 +116,14 @@ Open Scope bool_scope.
 
    (** [save_traj] is the **save-protocol trajectory** (the joint state +
        live storage after [n] [PS.pstep] + [PS.Rp.step] iterations). It is
-       the shared-core definition ([Core.save_traj], issue #92 S29b),
+       the shared-core definition ([Core.save_traj]),
        re-aliased here so the local references are unchanged. *)
    Definition save_traj := Core.save_traj.
 
     (** [step_alloc_eval] is the [CtlAlloc] branch of [Ctrl.cu_step] (the
         [step] evaluation in [CtlAlloc]), restated over the local [step] so
         [rewrite]s match. The proof delegates to the shared-core definition
-        ([Core.step_alloc_eval], issue #92 S29b). *)
+        ([Core.step_alloc_eval]). *)
     Lemma step_alloc_eval (st : t) :
       Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlAlloc ->
       step st =
@@ -145,7 +143,7 @@ Open Scope bool_scope.
    (** [step_free1_eval] is the [CtlFree1] branch of [Ctrl.cu_step] (the
        [step] evaluation in [CtlFree1]), restated over the local [step] so
        [rewrite]s match. The proof delegates to the shared-core definition
-       ([Core.step_free1_eval], issue #92 S29b). *)
+       ([Core.step_free1_eval]). *)
    Lemma step_free1_eval (st : t) :
      Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlFree1 ->
      step st =
@@ -165,7 +163,7 @@ Open Scope bool_scope.
    (** [step_free2_eval] is the [CtlFree2] branch of [Ctrl.cu_step] (the
        [step] evaluation in [CtlFree2]), restated over the local [step] so
        [rewrite]s match. The proof delegates to the shared-core definition
-       ([Core.step_free2_eval], issue #92 S29b). *)
+       ([Core.step_free2_eval]). *)
    Lemma step_free2_eval (st : t) :
      Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlFree2 ->
      step st =
@@ -186,7 +184,7 @@ Open Scope bool_scope.
    (** [step_save_eval] is the [CtlSave] branch of [Ctrl.cu_step] (the [step]
        evaluation in [CtlSave], which is unconditional), restated over the
        local [step] so [rewrite]s match. The proof delegates to the
-       shared-core definition ([Core.step_save_eval], issue #92 S29b). *)
+       shared-core definition ([Core.step_save_eval]). *)
    Lemma step_save_eval (st : t) :
      Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlSave ->
      step st =

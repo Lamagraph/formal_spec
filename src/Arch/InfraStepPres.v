@@ -1,11 +1,10 @@
 (**
- * InfraStepPres — the STEP-PRESERVATION sub-functor of the Organization
- * phase (issue #92).
+ * InfraStepPres — the STEP-PRESERVATION sub-functor.
  *
- * Extracted from [Infra] (which is rewritten as a thin composition in S18):
+ * Extracted from [Infra], now a thin composition over the sub-functors:
  * concern **C12 (step-preservation)** — the [cu_drive_preserves_ctl] lemma
  * and the [step_preserves_*] lemmas (the per-phase "step preserves the
- * undriven parts" laws, moved from [MakeComputeUnit] in R1).
+ * undriven parts" laws, moved from [MakeComputeUnit]).
  *
  * **Why a separate module.** [MakeInfraStepPres] re-establishes the
  * *identical* local aliases from its *own* [Core.MakeCore] instantiation, so
@@ -14,7 +13,7 @@
  * references below. It is a self-contained functor over the part Sigs (the
  * same parameters as [MakeInfra]) and depends on [Core] and, for the
  * cross-concern references, on [InfraBridge] / [InfraGet] — nodes in the
- * Organization-phase dependency graph.
+ * sub-functor dependency graph.
  *
  * **Cross-concern dependencies.** The C12 lemmas reference the C7
  * step-evaluation lemma ([step_prepare_eval] — in [InfraBridge]) and the C2
@@ -40,9 +39,8 @@
  * [cu_drive_preserves_ctl_IG]) so the qualified lemmas can call it — a
  * mechanical re-proof (the proof content is unchanged).
  *
- * **Temporary duplication.** This subtask is *additive*: the C12 content
- * still lives in [Infra] until S18 deletes it. The two copies are in
- * distinct modules (no name collision) and the build stays green throughout.
+ * **No duplication.** [Infra] re-exports these lemmas by delegating to
+ * this functor's instantiation, so there is a single proof of each.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -98,7 +96,7 @@ Module MakeInfraStepPres
 
 
 
-   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
+   (** [Core] is the **shared** core: the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
@@ -529,7 +527,7 @@ Module MakeInfraStepPres
   Qed.
 
   (** [step_preserves_rhs_in_alloc]: one [CtlAlloc] step leaves [cu_rhs]
-      unchanged (the drive arm carries it through; issue #76, A7b). *)
+      unchanged (the drive arm carries it through). *)
   Lemma step_preserves_rhs_in_alloc (s : t) :
     Ctrl.cu_ctl s = CtlAlloc ->
     Ctrl.cu_rhs (step s) = Ctrl.cu_rhs s.
@@ -765,7 +763,7 @@ Module MakeInfraStepPres
   Qed.
 
   (** [step_preserves_rhs_in_get]: one [CtlGet] step leaves [cu_rhs]
-      unchanged (the get drive arm carries it through; issue #76, A7b). *)
+      unchanged (the get drive arm carries it through). *)
   Lemma step_preserves_rhs_in_get (s : IG.t) :
     IG.Ctrl.cu_ctl s = CtlGet ->
     IG.Ctrl.cu_rhs (IG.step s) = IG.Ctrl.cu_rhs s.

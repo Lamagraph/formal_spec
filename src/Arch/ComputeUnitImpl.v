@@ -1,5 +1,5 @@
 (**
- * ComputeUnitImpl — the [ComputeUnitSig] packaging functor (65-S5).
+ * ComputeUnitImpl — the [ComputeUnitSig] packaging functor.
  *
  * This module packages [MakeComputeUnit] ([MakeComputeUnit.v]) as an
  * implementation of the abstract [ComputeUnitSig] ([ComputeUnit.v]).
@@ -42,7 +42,7 @@
  * is exactly [cu_ctl s = CtlIdle], the premise of
  * [Impl.one_step_soundness].
  *
- * **Acceptance test.** Instantiating this functor is the #65
+ * **Acceptance test.** Instantiating this functor is the
  * acceptance test: the [ComputeUnitSig] module type forces every law
  * to be supplied with its exact signature, so a green build of this
  * file is the packaging proof. The extra binders [mem_cfg] / [mem]

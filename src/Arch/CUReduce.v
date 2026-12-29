@@ -352,7 +352,7 @@ Module MakeReduce
                      MemClk.in_flight_read (Inf.Ctrl.cu_mem s2) = false).
         { unfold s2. apply (H.apply_exit_mem_quiescent s1 d0 st0 n2 Hctl_s1 Hproto_s1 Hinit_s1' Hwr_s1 Hrd_s1 Hstay2 Hctl2). }
         exact (proj2 Hq). }
-    (* 98-S4: the [CtlFree1 -> CtlFree2 -> CtlSave -> CtlIdle] tail is
+    (* The [CtlFree1 -> CtlFree2 -> CtlSave -> CtlIdle] tail is
        [H.free1_suffix]; the allocator is unchanged from [s], so its two
        [PF] bounds are dominated by [PF] at [cu_alloc s]. *)
     pose proof (H.free1_suffix s2 Hwc_s2 Hctl_s2) as [n3 [Hn3_pos [Hn3 Hend_s2]]].
@@ -398,7 +398,7 @@ Module MakeReduce
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
     intros Hwc Hctl.
-    (* 98-S4: [unit_progress_CtlReduce] is [reduce_suffix_tight] plus the
+    (* [unit_progress_CtlReduce] is [reduce_suffix_tight] plus the
        [tight <= global_cycle_bound] discharge (the reducer bound is capped
        by [Reducer.init_cycle_bound] via the [Reducer.init] pinning in
        [well_configured], and the [PF] bound at [cu_alloc s] is capped by

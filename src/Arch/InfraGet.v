@@ -1,7 +1,7 @@
 (**
- * InfraGet — the GET-concern sub-functor of the Organization phase (issue #92).
+ * InfraGet — the GET-concern sub-functor.
  *
- * Extracted from [Infra] (which is rewritten as a thin composition in S18):
+ * Extracted from [Infra], now a thin composition over the sub-functors:
  * concern **C2 (GET)** — the get-protocol trajectory ([get_traj]) and its laws
  * ([get_traj_S], [PQ_S]), the Get-phase bridge ([Core.joint_wiring_get]), the get-phase
  * progress lemma ([get_progress]), and the [pg_*] / [pq_*] helpers.
@@ -12,11 +12,10 @@
  * unchanged): the aliases are definitionally equal to [Infra]'s (same
  * [MakeCore] functor, same parameters). It is a self-contained functor over
  * the part Sigs (the same parameters as [MakeInfra]) and depends only on
- * [Core] — a node in the Organization-phase dependency graph.
+ * [Core] — a node in the sub-functor dependency graph.
  *
- * **Temporary duplication.** This subtask is *additive*: the C2 content
- * still lives in [Infra] until S18 deletes it. The two copies are in distinct
- * modules (no name collision) and the build stays green throughout.
+ * **No duplication.** [Infra] re-exports these lemmas by delegating to
+ * this functor's instantiation, so there is a single proof of each.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -69,7 +68,7 @@ Open Scope bool_scope.
        mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align).
 
-   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
+   (** [Core] is the **shared** core: the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
@@ -100,12 +99,12 @@ Open Scope bool_scope.
 
    (** [get_traj] is the **get-protocol trajectory** (the joint state + live
        storage after [n] [PG.pstep] + [PG.Rp.step] iterations). It is the
-       shared-core definition ([Core.get_traj], issue #92 S29b), re-aliased
+       shared-core definition ([Core.get_traj]), re-aliased
        here so the local references are unchanged. *)
    Definition get_traj := Core.get_traj.
 
    (** [GetJoint] is the [JointTraj] bundle for the get channel
-       (issue #98, S5): [get_traj] over the [Ctrl.PG] windows, with
+       [get_traj] over the [Ctrl.PG] windows, with
        the one-step / base laws by [reflexivity]. [GetJointBridge] is
        the resulting [JointTrajBridge] instance; the bridge lemmas
        below are its [traj_from_request] / [traj_from_checkready]. *)
@@ -151,7 +150,7 @@ Open Scope bool_scope.
    (** [step_get_eval] is the [CtlGet] branch of [Ctrl.cu_step] (the [step]
        evaluation in [CtlGet]). Restated over the local [step] so the bridge
        proof's [rewrite]s match; the proof delegates to the shared-core
-       definition ([Core.step_get_eval], issue #92 S29b). *)
+       definition ([Core.step_get_eval]). *)
    Lemma step_get_eval (st : t) :
      Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlGet ->
      step st =

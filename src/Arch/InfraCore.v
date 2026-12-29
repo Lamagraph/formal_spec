@@ -1,8 +1,9 @@
 (**
- * InfraCore — the leaf sub-functor of the Organization phase (issue #92).
+ * InfraCore — the leaf sub-functor of the decomposition into
+ * per-concern sub-functors.
  *
- * Extracted from [Infra] (which is rewritten as a thin composition in S18):
- * the shared core instantiation ([Core] / [Ctrl] / the nine local aliases)
+ * Extracted from [Infra], which is now a thin composition over the
+ * sub-functors: the shared core instantiation ([Core] / [Ctrl] / the nine local aliases)
  * plus the two concerns that sit at the leaves of the per-phase dependency
  * graph and that every other sub-functor builds on:
  *
@@ -18,14 +19,14 @@
  * unchanged): the aliases are definitionally equal to [Infra]'s (same
  * [MakeCore] functor, same parameters). It is a self-contained functor over
  * the part Sigs (the same parameters as [MakeInfra]) and depends only on
- * [Core] — a leaf in the Organization-phase dependency graph.
+ * [Core] — a leaf in the sub-functor dependency graph.
  *
  * The generic iteration helpers ([iter_S], [iter_comm], [iter_add]) live in
  * [Util], next to [iter] itself.
  *
- * **Temporary duplication.** This subtask is *additive*: the C1 / C8 content
- * still lives in [Infra] until S18 deletes it. The two copies are in distinct
- * modules (no name collision) and the build stays green throughout.
+ * **No duplication.** [Infra] does not re-prove these lemmas: it
+ * re-exports them by delegating to this functor's instantiation, so
+ * there is a single proof of each.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -73,7 +74,7 @@ Module MakeInfraCore
     (agent_size : AgentSizeSig) (agent_tag : AgentTag ctx agent_size)
     (align : RhsSizeAlignment clk ctx reducer_cfg agent_size agent_tag Rhs).
 
-  (** [Core] is the shared core (issue #71): the controller FSM alias
+  (** [Core] is the shared core: the controller FSM alias
       ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
       the per-cycle transition ([step]), the status window ([status]), the
       auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
@@ -105,7 +106,7 @@ Module MakeInfraCore
 
   (** [step_ctl]: one [step] advances the controller phase to
       [Ctrl.ctl_next_phase] (the per-cycle transition drives the controller
-      FSM, S5). A basic sanity check that the composite machine's [step] is
+      FSM). A basic sanity check that the composite machine's [step] is
       wired to the controller. *)
   Lemma step_ctl (s : t) :
     Ctrl.cu_ctl (step s) = Ctrl.ctl_next_phase (Ctrl.cu_drive s).
@@ -171,11 +172,11 @@ Module MakeInfraCore
   Qed.
 
   (** [proto_consistent_preserved]: the consistency invariant
-      [Ctrl.proto_consistent] is preserved by [step] (the real drive, S4).
+      [Ctrl.proto_consistent] is preserved by [step] (the real drive).
       From a consistent state [s], the next state [step s] is also consistent:
       the active protocol's joint state is present exactly when the controller
-      is in that protocol's phase. This is the load-bearing property S5 / S6
-      rely on.
+      is in that protocol's phase. This is the load-bearing property the
+      controller and composite-machine proofs rely on.
       **Proof strategy.** Follow the [step_ctl] pattern: case analysis on
       [cu_ctl (cu_drive s)] (the driven phase) and the per-phase completion
       predicate. The "done" branches advance to the next phase with a freshly

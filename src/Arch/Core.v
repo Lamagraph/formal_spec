@@ -2,7 +2,7 @@
  * Core — the shared core of the composite compute unit.
  *
  * This module is the **shared core** extracted from the [MakeComputeUnit]
- * monolith (issue #71): the controller FSM alias ([Ctrl]), the opaque
+ * monolith: the controller FSM alias ([Ctrl]), the opaque
  * composite state ([t]), the initial state ([init]), the per-cycle transition
  * ([step]), the status window ([status]), the auxiliary predicates
  * ([has_reducible_pair], [completed_reduction]), the global bound
@@ -21,7 +21,7 @@
  * theory (flat, not a sub-theory) to avoid a dune dependency cycle with
  * [MakeComputeUnit].
  *
- * **The wiring map (issue #92, S29d).** [Core] is the **datapath layer** of
+ * **The wiring map.** [Core] is the **datapath layer** of
  * the connector (the single composition point with [ComputeUnitProto], the
  * protocol layer). The "The wiring map" section (between [CoreSig] and
  * [MakeCore]) presents the datapath wiring top-to-bottom: the [reg_en]
@@ -66,7 +66,7 @@ Open Scope bool_scope.
 
 
 (** [CoreDefs] is the **single source** of the shared core's
-    definition bodies (issue #98, S2): the controller alias ([Ctrl]), the
+    definition bodies: the controller alias ([Ctrl]), the
     composite state ([t]), [init], [step], [status], [has_reducible_pair],
     [completed_reduction], the allocation helpers, [global_cycle_bound],
     the representation invariant ([rep_inv_phase] / [rep_inv]),
@@ -81,7 +81,7 @@ Open Scope bool_scope.
     (functor application) — the [Definition]s it brings in become part
     of the signature, and a [Module] [Include]ing the same functor
     satisfies them by convertibility. The two copies that existed
-    before S2 were byte-identical (modulo comments) except for
+    before were byte-identical (modulo comments) except for
     [Ctrl]'s form: [CoreSig] wrapped [MakeController] in
     [Module Ctrl. Include ... End Ctrl.] while [MakeCore] used the
     alias [Module Ctrl := MakeController ...]; the alias form is used
@@ -109,7 +109,7 @@ Module CoreDefs
   Include align.
 
 
-   (** [Ctrl] is the controller FSM (S5) over the six parts: it provides the
+   (** [Ctrl] is the controller FSM over the six parts: it provides the
        composite state [cu_state], the initial-state factory [cu_init], the
        per-cycle step [cu_step], the controller phase projection [cu_ctl], and
        the reducible-pair predicate [ctl_has_reducible_pair]. The alloc sizes
@@ -134,22 +134,21 @@ Module CoreDefs
        state [MemClk.t], the writer state [MemClk.t], the prepared agents) are
        **opaque** (from the seam / part Sigs) and cannot be constructed in the
        functor, so [init] is an abstract declaration. The concrete
-       initialization is [Ctrl.cu_init rs0 wr0 pa1 pa2]; it is made concrete in
-       the follow-up task (the [ComputeUnitSig] implementation, which threads
-       the per-transaction values as packaging modules). *)
+       initialization is [Ctrl.cu_init rs0 wr0 pa1 pa2]; it is made concrete by the [ComputeUnitSig] implementation, which threads
+       the per-transaction values as packaging modules. *)
    Parameter init : t.
 
 
    (** [step s] advances the unit by **one cycle**: the next state after [s].
        It is the scheduler-driven per-cycle transition (the [MakeController]
-       step, S5). *)
+       step). *)
    Definition step (s : t) : t := Ctrl.cu_step s.
 
 
    (** [status s] is the **status window**: derived from the controller phase.
        [CtlIdle] → [CuIdle]; any active phase → [CuReducing]. (The terminal
-       statuses [CuSucceeded] / [CuOom] / [CuNoRule] are deferred — the
-       concrete status refinement is worked out in the follow-up task.) *)
+       statuses [CuSucceeded] / [CuOom] / [CuNoRule] are not yet produced —
+       the concrete status refinement (terminal statuses, result / error codes). *)
    Definition status (s : t) : cu_status :=
      match Ctrl.cu_ctl s with
      | CtlIdle => CuIdle
@@ -158,7 +157,7 @@ Module CoreDefs
 
 
    (** [has_reducible_pair s] holds iff the **storage** in [s] contains a
-       reducible pair (the [MakeController] predicate, S5). *)
+       reducible pair (the [MakeController] predicate). *)
    Definition has_reducible_pair (s : t) : Prop :=
      Ctrl.ctl_has_reducible_pair s = true.
 
@@ -221,7 +220,7 @@ Module CoreDefs
       [sizes] of the [PA] responder bound at the initial state [a] plus the
       +4 protocol overhead. Later agents' entry states are reached by
       [Alloc.step]s, so [cycle_bound_step_mono] iteration bounds each
-      agent's bound by the bound at [a] (issue #76, A7b). *)
+      agent's bound by the bound at [a]. *)
   Definition alloc_loop_bound (a : Alloc.t) (sizes : list nat) : nat :=
     list_sum (map (fun n => Ctrl.PA.Rp.cycle_bound a (Some n) + 4) sizes).
 
@@ -253,16 +252,15 @@ Module CoreDefs
      + Alloc.init_cycle_bound.
 
 
-   (** [rep_inv s N] is the **representation invariant** (D3): the composite
+   (** [rep_inv s N] is the **representation invariant**: the composite
        state [s] represents the abstract net [N]. Formally, the net [N] is
        well-formed under the system's arity ([sys_arity (reducer_cfg.S)]).
-       The full D3 formalization (the memory contents represent a well-formed
+       The full formalization (the memory contents represent a well-formed
        net under the encoding, the allocator state is consistent with the live
        agents of [N], and the storage holds exactly the active pairs of [N]) is
        refined as the composition matures; for now, the well-formedness
-       condition is the load-bearing part (the guardrail proofs in the
-       follow-up task rely on it). *)
-  (** Helpers for [rep_inv_phase] (65-S1). [canon_pair] orders a pair
+        condition is the load-bearing part (the guardrail proofs rely on it). *)
+  (** Helpers for [rep_inv_phase]. [canon_pair] orders a pair
       canonically (min, max), matching [active_pairs_list]'s [a < b]
       orientation. [stored_sub] is the no-fabrication inclusion: every
       stored pair, canonicalized, is an active pair of [N].
@@ -270,7 +268,7 @@ Module CoreDefs
       currently being handled has been removed from storage, so its
       canonical form must not occur among the canonicalized stored
       pairs. [mem_represents] is the label-only writer-memory
-      representation (65-S1b): every agent of [N] decodes, via the
+      representation: every agent of [N] decodes, via the
       bridge transport of the writer word, to a prepared agent with
       the net's label. [alloc_quiescent] / [stor_quiescent] are the
       per-part idle windows. [pending_splice_static_wr] pins the
@@ -295,7 +293,7 @@ Module CoreDefs
 
 
 
-  (** Forward-only memory representation (65-S1b): every agent of
+  (** Forward-only memory representation: every agent of
       [N] decodes, via the [Dec] decode parameter, to a prepared agent
       with the net's label. *)
   Definition mem_represents (c : nat -> mem_cfg.D) (N : Net ctx.A) : Prop :=
@@ -306,7 +304,7 @@ Module CoreDefs
 
   (** [alloc_live a N]: every agent address of [N] is live in allocator
       state [a] (not free). The address-based companion of
-      [mem_represents] in [rep_inv_phase] (65-S1b): the current
+      [mem_represents] in [rep_inv_phase]: the current
       net's agents occupy allocator cells, so a future allocation
       cannot hand one of their addresses to a new agent. *)
   Definition alloc_live (a : Alloc.t) (N : Net ctx.A) : Prop :=
@@ -315,13 +313,12 @@ Module CoreDefs
 
 
   (** [agent_block_size la] is the allocator block size of an agent with
-      label [la]: the oracle size of the agent's tag (65-S1b commit 3). *)
+      label [la]: the oracle size of the agent's tag. *)
   Definition agent_block_size (la : ctx.A) : nat := agent_size.size (agent_tag.tag la).
 
 
   (** [blocks_disjoint N]: distinct agents of [N] occupy disjoint
-      allocator blocks [[x, x + agent_block_size lx)] (65-S1b commit 3:
-      the 65-T8 size-by-tag alignment, carried in every
+      allocator blocks [[x, x + agent_block_size lx)]: the size-by-tag alignment, carried in every
       [rep_inv_phase] arm). *)
   Definition blocks_disjoint (N : Net ctx.A) : Prop :=
     forall (x y : nat) (lx ly : ctx.A), In (x, lx) (nt_agents N) -> In (y, ly) (nt_agents N) ->
@@ -329,7 +326,7 @@ Module CoreDefs
 
 
   (** [alloc_live_block a N]: every cell of every agent block of [N] is
-      live in allocator state [a] (65-S1b commit 3). *)
+      live in allocator state [a]. *)
   Definition alloc_live_block (a : Alloc.t) (N : Net ctx.A) : Prop :=
     forall (x : nat) (lx : ctx.A), In (x, lx) (nt_agents N) ->
     forall i, i < agent_block_size lx -> Alloc.is_free a (x + i) = false.
@@ -337,7 +334,7 @@ Module CoreDefs
 
   (** [grant_facts_final a N r bases]: the distilled per-base facts
       about the *final* allocator state [a] for the granted bases of
-      rule [r] (65-T9b): every granted base is not a net address, its
+      rule [r]: every granted base is not a net address, its
       whole block is live, its block is disjoint from every survivor
       block, and distinct granted blocks are pairwise disjoint. This
       is what [apply_entry] discharges its address facts from, in
@@ -365,7 +362,7 @@ Module CoreDefs
        b1 + agent_block_size la1 <= b2 \/ b2 + agent_block_size la2 <= b1).
 
 
-  (** [pending_splice_wr] (65-S1b): the prepared agents' labels are
+  (** [pending_splice_wr]: the prepared agents' labels are
       the net labels of the active pair. No history is carried — the
       current net [N] is the source of truth. *)
   Definition pending_splice_wr (pa1 pa2 : PreparedAgent ctx.A ctx.P)
@@ -399,7 +396,7 @@ Module CoreDefs
 
 
    (**************************************************************************)
-   (** ** The well-configured predicate (S5) *)
+   (** ** The well-configured predicate *)
 
    (** [parts_reachable s] holds when the allocator, storage and RHS parts
        of [s] are each [reachable] from their initial states. Every arm of
@@ -444,11 +441,11 @@ Module CoreDefs
        It is the **entry** condition — it need not be preserved by a single
        [step] (stepping changes the phase and the parts' states); the
        [unit_progress] proof tracks progress with per-phase helpers instead.
-       It is a **guardrail**: the composition (#57) discharges [unit_progress]
+       It is a **guardrail**: the composition discharges [unit_progress]
        from [well_configured] + the part contracts, so it transfers to any
        conforming part. The [CtlPrepare] / [CtlReduce] / [CtlApply] arms pin
        the seeded part to init form ([Loader.init] / [Reducer.init] /
-       [Processor.init]): this reflects the [cu_step] seeding (65-T3), so
+       [Processor.init]): this reflects the [cu_step] seeding, so
        entry progress bounds via the [init_cycle_bound] caps apply at entry. *)
     Definition well_configured (s : t) : Prop :=
       let chainok :=
@@ -514,7 +511,7 @@ Module CoreDefs
 Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
 Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
 (* The active protocol is the alloc protocol, in one of the
-   entry shapes of the per-agent loop (issue #76, A7b): the
+   entry shapes of the per-agent loop: the
    **first** entry (freshly initialized protocol, sizes from
    [alloc_sizes]) or a **later** entry ([Allocating (i, rem, bases_rev)]
    in [CheckReady], where [rem] is the unconsumed suffix of
@@ -582,7 +579,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       end.
 
   (**************************************************************************)
-  (** ** The [reg_en]-gated part waveforms (issue #92 S29a) *)
+  (** ** The [reg_en]-gated part waveforms *)
 
   (** [cu_sig s] is the **trace** of the unit's [step] starting from [s]: at
       cycle [k] it is the state reached from [s] after [k] cycles. *)
@@ -672,7 +669,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
 
 
   (**************************************************************************)
-  (** ** Joint protocol trajectories (issue #92 S29b) *)
+  (** ** Joint protocol trajectories *)
 
   (** [get_traj gst0 stor0 n] is the **get-protocol trajectory**: the joint
       state + live storage after [n] iterations of one [PG.pstep] + one
@@ -762,12 +759,12 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
 
   (**************************************************************************)
   (** [rep_inv_phase s N] is the phase-aware representation invariant
-      (65-S1, address-based form of 65-S1b commit 3): [s] represents [N]
+      (address-based form): [s] represents [N]
       in the controller phase [Ctrl.cu_ctl s]. The leading [well_formed]
       conjunct holds in every arm. The memory clause is forward-only and
       stated against the current net [N] via the processor's writer state
       ([mem_represents]), with no history. Every arm carries
-      [alloc_live] and the 65-T8 block facts [blocks_disjoint N] and
+      [alloc_live] and the block facts [blocks_disjoint N] and
       [alloc_live_block (Ctrl.cu_alloc s) N]. [N] is the pre-splice net
       up to [CtlReduce] and the post-splice net from [CtlFree1] onward:
       the [CtlApply] arm is stated against the pre-splice net [N] (its
@@ -979,7 +976,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
     end.
 
 
-  (** [rep_inv] is the representation invariant (65-S2): the phase-aware
+  (** [rep_inv] is the representation invariant: the phase-aware
       invariant [rep_inv_phase] of the current controller phase. Defined
       after [rep_inv_phase] since it aliases it. *)
   Definition rep_inv (s : t) (N : Net ctx.A) : Prop := rep_inv_phase s N.
@@ -1050,13 +1047,13 @@ End CoreDefs.
     [well_configured]).
 
     The definition bodies are **not restated here**: they come from
-    [Include]ing the single-source [CoreDefs] functor (issue #98, S2),
+    [Include]ing the single-source [CoreDefs] functor,
     so [Core.t] / [Core.step] / [Core.well_configured] / ... stay
     reducible for the sub-functors while the bodies are written once.
     Only the 21 law statements are declared, as [Parameter]s; the
     [MakeCore] implementation supplies them as [Lemma]s.
 
-    **Why a module type (issue #92 S18).** The Organization-phase
+    **Why a module type.** The per-concern
     sub-functors ([MakeInfraGet] / [MakeInfraFree] / ...) must share a
     **single** [Core.MakeCore] instance, or their [Ctrl] / [t] / [step]
     projections are distinct, non-convertible module instances and the
@@ -1091,7 +1088,7 @@ Module Type CoreSig
     parts_reachable st -> parts_reachable (step st).
 
   (** [rep_inv_wf]: the leading [well_formed] conjunct of
-      [rep_inv_phase], in every arm. Single-sourced here (issue #98, S10)
+      [rep_inv_phase], in every arm. Single-sourced here
       so sub-functors delegate to [Core.rep_inv_wf] instead of
       re-proving it; [MakeCore] supplies it as a [Lemma]. *)
   Parameter rep_inv_wf : forall (s : t) (N : Net ctx.A),
@@ -1119,7 +1116,7 @@ Module Type CoreSig
     (Ctrl.cu_proc (cu_sig s k), Ctrl.cu_mem (cu_sig s k)) = proc_sig s k.
 
 
-  (** ** Per-phase [step] evaluation laws (issue #92 S29b) *)
+  (** ** Per-phase [step] evaluation laws *)
 
   (** [step_get_eval] / [step_alloc_eval] / [step_free1_eval] /
       [step_free2_eval] / [step_save_eval]: the per-phase [step] evaluation
@@ -1180,7 +1177,7 @@ Module Type CoreSig
 
 
   (**************************************************************************)
-  (** ** Joint wiring laws (issue #92 S29b) *)
+  (** ** Joint wiring laws *)
 
   (** [joint_wiring_get] / [joint_wiring_alloc] / [joint_wiring_free1] /
       [joint_wiring_free2] / [joint_wiring_save]: the **joint wiring
@@ -1232,7 +1229,7 @@ Module Type CoreSig
 
 
   (**************************************************************************)
-  (** ** The all-true corollaries (issue #92 S29c) *)
+  (** ** The all-true corollaries *)
 
   (** [en_load_drives_loader]: when the loader is enabled at cycle [k]
       ([en_load s k = true], i.e. the composite is in [CtlPrepare]/[PLNone] at
@@ -1277,7 +1274,7 @@ Module Type CoreSig
 End CoreSig.
 
 (**************************************************************************)
-(** ** The wiring map (issue #92, S29d) *)
+(** ** The wiring map *)
 
 (** [Core] is the **datapath layer** of the connector — the single composition
     point together with [ComputeUnitProto] (the protocol layer). This section
@@ -1314,7 +1311,7 @@ End CoreSig.
     throughout [0, n]). The [wiring_all_true_*] corollaries give the ungated
     case (the part is enabled at every cycle [j < n]). These laws are the
     datapath-layer counterpart of the protocol-layer [progress_sig] laws
-    (consumed by the global law, S30).
+    (consumed by the global law).
 *)
 
 
@@ -1760,7 +1757,7 @@ End CoreSig.
   Qed.
 
 
-  (** ** Per-phase [step] evaluation laws (issue #92 S29b) *)
+  (** ** Per-phase [step] evaluation laws *)
 
   (** [step_get_eval]: in [CtlGet], [step st] (= [Ctrl.cu_step st]) is the
       [CtlPrepare] state if the get is done, else the driven state. This is
@@ -1889,7 +1886,7 @@ End CoreSig.
 
 
   (**************************************************************************)
-  (** ** Joint wiring laws (issue #92 S29b) *)
+  (** ** Joint wiring laws *)
 
   (** [joint_wiring_generic]: the scheme behind the five [joint_wiring_*]
       laws. Abstracting over the phase, the protocol constructor, the live
@@ -2188,7 +2185,7 @@ End CoreSig.
 
 
   (**************************************************************************)
-  (** ** The all-true corollaries (issue #92 S29c) *)
+  (** ** The all-true corollaries *)
 
   (** [en_load_drives_loader]: the [CtlPrepare]/[PLNone] arm of [Ctrl.cu_drive]
       steps the loader and memory jointly, so when the loader is enabled at

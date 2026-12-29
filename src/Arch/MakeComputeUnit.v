@@ -9,13 +9,13 @@
  * (the four protocols [ProtoGet] / [ProtoAlloc] / [ProtoSave] / [ProtoFree],
  * the controller FSM, the composite state [cu_state], and the per-cycle
  * drivers [cu_drive] / [cu_step]) lives in [MakeController]
- * ([ComputeUnitProto.v:2844]).
+ * ([ComputeUnitProto]).
  *
  * **The composition map (top to bottom).** The single composition point, in
  * four steps:
  *   1. **Instantiate the shared core.** [Inf] is the [MakeInfra] functor
  *      ([Infra.v]) over the part Sigs; it instantiates [MakeCore] ([Core.v]),
- *      which instantiates [MakeController] ([ComputeUnitProto.v:2844]), which
+ *      which instantiates [MakeController] ([ComputeUnitProto]), which
  *      instantiates the four protocols.
  *   2. **Re-export the core interface.** The local aliases expose the core's
  *      opaque state [t], the initial state [init], the status window
@@ -32,11 +32,10 @@
  *   4. **Assemble [unit_progress].** The final law dispatches on the
  *      controller phase to the nine per-phase lemmas.
  *
- * **Organization (issue #92).** This file is being reorganized into a single,
- * readable composition point: the per-phase concerns are being split into
- * one-concern-per-file sub-functors (S10–S20), so this file becomes a thin
- * composition and the composition map above stays the single source of truth
- * for the wiring.
+ * **Layout.** The per-phase concerns live in one-concern-per-file
+ * sub-functors ([CUGet], [CUPrepare], [CUAlloc], ...), instantiated below;
+ * this file is the thin composition over them, and the composition map
+ * above is the single source of truth for the wiring.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -85,12 +84,12 @@ Open Scope bool_scope.
 
 
  (**************************************************************************)
- (** ** The composite machine (S6) *)
+ (** ** The composite machine *)
 
  (** [MakeComputeUnit] is the **composition functor**: it takes the six part
      modules (inhabiting their Sigs) + the two seams + the two active-pairs
      components (the active-pairs allocator + memory) and constructs the
-     composite machine. It reuses [MakeController] (S5) for the controller FSM
+     composite machine. It reuses [MakeController] for the controller FSM
      and the composite state, and exposes the composite machine's interface:
      the opaque state [t], the initial state [init], the per-cycle transition
      [step], the status window [status], and the auxiliary predicates
@@ -102,16 +101,15 @@ Open Scope bool_scope.
      with the [Hrhs_total]/[Hppair] part-contract premises,
      [one_step_soundness] with the [cu_ctl = CtlIdle] premise,
      [inv_preservation] in [Inf.IB]). The [ComputeUnitSig] packaging
-     functor [MakeComputeUnitImpl] ([ComputeUnitImpl.v], 65-S5)
+     functor [MakeComputeUnitImpl] ([ComputeUnitImpl.v])
      instantiates this functor and discharges every [ComputeUnitSig]
      [Parameter] from those internal forms, bridging the premise gaps
      from the part contracts. This functor defines only the composite
      machine (the laws' subject matter), so the laws are not re-declared
      here in signature form.
-     **Status.** [init] remains a [Parameter] (deferred to the follow-up
-     task); [completed_reduction], [global_cycle_bound], and [rep_inv] are
-     concrete definitions (the phase-aware representation invariant, S2).
-     See their individual comments. *)
+     **Status.** [init] is [Inf.init]; [completed_reduction],
+     [global_cycle_bound], and [rep_inv] are concrete definitions (the
+     phase-aware representation invariant). See their individual comments. *)
  Module MakeComputeUnit
      (clk : ClockCfg)
      (ctx : ComputeUnitContext)
@@ -144,7 +142,7 @@ Open Scope bool_scope.
 
    (** Local aliases for the core type/predicate names. The generic iteration
        helpers [iter_S] / [iter_comm] / [iter_add] are the [Util] lemmas,
-       used directly by the proofs (no local re-asserts — dedup, #92 S7/S19). **)
+       used directly by the proofs (no local re-asserts). **)
    Definition t := Inf.t.
    Definition init : t := Inf.init.
    Definition status (s : t) : cu_status := Inf.Core.status s.
@@ -218,7 +216,7 @@ Open Scope bool_scope.
        drops the focus after a sub-tactic closes a goal, so no single compound
        tactic can both split and close all conjuncts (see the note on
        [wc_close] in [Tactics]). Factors the mechanical [well_configured]
-       re-establishment boilerplate (task #78). *)
+       re-establishment boilerplate. *)
    Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
      unfold well_configured, Inf.Core.well_configured;
      first [ rewrite Hctl | unfold s1; rewrite Hctl ];
@@ -333,7 +331,7 @@ Open Scope bool_scope.
   (** [alloc2_exit_proto_none]: at the CtlAlloc -> CtlReduce transition, the
       controller sets [cu_proto := PLNone]. Captures the ~30-line sub-proof
       repeated in the CtlReduce-entry [well_configured] re-establishments
-      (task #78). *)
+      . *)
 
   (** [alloc_traj_ready_quiescent]: the **first** time the [alloc_traj]
       trajectory becomes [pa_is_allocdone] (i.e. every RHS agent has been
@@ -675,7 +673,7 @@ Open Scope bool_scope.
   Qed.
 
   (**************************************************************************)
-  (** ** [unit_progress_sig] (the folded [LeadsTo] form, S30) *)
+  (** ** [unit_progress_sig] (the folded [LeadsTo] form) *)
 
   (** [unit_progress_sig] is the **folded [LeadsTo] form** of [unit_progress]:
       the [Ltl.LeadsTo] re-expression over the composite trace [sig_state],

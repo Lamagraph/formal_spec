@@ -1,8 +1,8 @@
 (**
- * InfraBridge — the endpoint / step-evaluation / invariant sub-functor of the
- * Organization phase (issue #92).
+ * InfraBridge — the endpoint / step-evaluation / invariant sub-functor.
  *
- * Extracted from [Infra] (rewritten as a thin composition in S18). It holds
+ * Extracted from [Infra] (now a thin composition over the sub-functors).
+ * It holds
  * the lemmas that are **not** part of the per-phase progress core:
  * - the **C6 endpoint lemmas** ([alloc1_endpoint_alloc_state],
  *   [alloc2_entry_oom_guard]) — the alloc-protocol entry/exit endpoint facts;
@@ -11,16 +11,16 @@
  *   [IF]) — the [cu_step] branch for each protocol phase;
  * - the **C7 invariant + direct-drive step-evaluation** — the
  *   representation-invariant preservation lemma ([inv_preservation]) and its
- *   [Ltl.Always] corollary over the composite trace ([inv_preservation_sig],
- *   S29d), plus the Prepare / Reduce / Apply phase step-evaluation lemmas
+ *   [Ltl.Always] corollary over the composite trace
+ *   ([inv_preservation_sig]), plus the Prepare / Reduce / Apply phase step-evaluation lemmas
  *   ([step_prepare_eval], [step_reduce_eval], [step_apply_eval]).
  *
- * **The bridges are gone (S29b / S29c).** The per-phase *bridge* lemmas that
+ * **The bridges are gone.** The per-phase *bridge* lemmas that
  * once lived here are no longer in this module: the five channel bridges were
  * restated as the connector **joint wiring laws** ([Core.joint_wiring_get] /
- * [_alloc] / [_free1] / [_free2] / [_save]) in S29b, and the three
+ * [_alloc] / [_free1] / [_free2] / [_save]), and the three
  * direct-drive bridges ([prepare_bridge] / [reduce_bridge] / [apply_bridge])
- * were deleted in S29c (subsumed by the [Core.wiring_*] laws + the
+ * were deleted (subsumed by the [Core.wiring_*] laws + the
  * [Core.wiring_all_true_*] corollaries). Only the endpoint lemmas, the
  * step-evaluation lemmas, and the invariant lemmas remain.
  *
@@ -31,7 +31,7 @@
  * [MakeCore] functor, same parameters). It is a self-contained functor over
  * the part Sigs (the same parameters as [MakeInfra]) and depends on [Core]
  * and, for the cross-concern references below, on [InfraFree] /
- * [InfraAlloc] / [InfraSave] — nodes in the Organization-phase dependency
+ * [InfraAlloc] / [InfraSave] — nodes in the sub-functor dependency
  * graph.
  *
  * **Cross-concern dependencies.** The C6 endpoint lemmas and the C5
@@ -119,7 +119,7 @@ Module MakeInfraBridge
        mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align).
 
-   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
+   (** [Core] is the **shared** core: the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
@@ -145,16 +145,16 @@ Module MakeInfraBridge
    Definition well_configured (s : t) : Prop := Core.well_configured s.
 
    (**************************************************************************)
-   (** ** Phase-aware representation invariant infrastructure (65-S1) *)
+   (** ** Phase-aware representation invariant infrastructure *)
 
-   (** [rep_inv_phase] is the phase-aware representation invariant (65-S1),
+   (** [rep_inv_phase] is the phase-aware representation invariant,
        re-aliased from the shared core (pattern of the aliases above). *)
    Definition rep_inv_phase (s : t) (N : Net ctx.A) : Prop :=
      Core.rep_inv_phase s N.
 
    (** [rep_inv_wf]: the leading [well_formed] conjunct of
        [rep_inv_phase], in every arm. Delegates to the single-sourced
-       [Core.rep_inv_wf] (issue #98, S10). *)
+       [Core.rep_inv_wf]. *)
    Lemma rep_inv_wf (s : t) (N : Net ctx.A) :
      rep_inv_phase s N -> well_formed ctx.A (sys_arity reducer_cfg.S) N.
    Proof.
@@ -734,8 +734,8 @@ Module MakeInfraBridge
    (** [step_free1_eval] is the [CtlFree1] branch of [Ctrl.cu_step] (the
        [step] evaluation in [CtlFree1]), restated over the [IF] sub-functor's
        projections (the [IF.t] spelling is not convertible to the local [t] —
-       non-convertible module projections, issue #92 S18). The proof delegates
-       to the shared-core definition ([Core.step_free1_eval], issue #92 S29b). *)
+       non-convertible module projections). The proof delegates
+       to the shared-core definition ([Core.step_free1_eval]). *)
    Lemma step_free1_eval (st : IF.t) :
      IF.Ctrl.cu_ctl (IF.Ctrl.cu_drive st) = CtlFree1 ->
      IF.step st =
@@ -755,8 +755,8 @@ Module MakeInfraBridge
    (** [step_free2_eval] is the [CtlFree2] branch of [Ctrl.cu_step] (the
        [step] evaluation in [CtlFree2]), restated over the [IF] sub-functor's
        projections (the [IF.t] spelling is not convertible to the local [t] —
-       non-convertible module projections, issue #92 S18). The proof delegates
-       to the shared-core definition ([Core.step_free2_eval], issue #92 S29b). *)
+       non-convertible module projections). The proof delegates
+       to the shared-core definition ([Core.step_free2_eval]). *)
    Lemma step_free2_eval (st : IF.t) :
      IF.Ctrl.cu_ctl (IF.Ctrl.cu_drive st) = CtlFree2 ->
      IF.step st =
@@ -775,7 +775,7 @@ Module MakeInfraBridge
    Qed.
 
    (**************************************************************************)
-   (** ** The representation invariant (S7) *)
+   (** ** The representation invariant *)
 
 
    (** [step_prepare_eval]: the [step] evaluation in the [CtlPrepare] phase.
@@ -1777,7 +1777,7 @@ Qed.
   Qed.
 
 
-  (** **65-T9a alloc_terminal support lemmas.** *)
+  (** ** alloc_terminal support lemmas. *)
 
   (** [alloc_step_preserves_live]: one held alloc step preserves
       liveness of a cell at or above [rc_lo]: if the cell is live, the
@@ -1815,8 +1815,8 @@ Qed.
   Qed.
 
   (** [alloc_traj_S_is_free]: the shared one-step case of
-      [alloc_traj_live_preserved] / [alloc_traj_is_free_false_stable]
-      (issue #98, S5). One [alloc_traj] step is a held alloc step or an
+      [alloc_traj_live_preserved] / [alloc_traj_is_free_false_stable].
+      One [alloc_traj] step is a held alloc step or an
       idle step; given any one-step preservation lemma [Hstep] for
       held steps, liveness at cycle [n] carries to cycle [S n]. *)
   Lemma alloc_traj_S_is_free (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t)
@@ -2259,7 +2259,7 @@ Qed.
 
   (** [alloc_traj_is_free_false_stable]: liveness of a cell along an
       [alloc_traj] is preserved from any earlier cycle [h] to any
-      later cycle [n], unconditionally (65-T9b). Each step is a held
+      later cycle [n], unconditionally. Each step is a held
       alloc step or an idle step. *)
   Lemma alloc_traj_is_free_false_stable (ast0 : Ctrl.PA.state) (alloc0 : Alloc.t) :
     forall (h n : nat) (i : nat), h <= n ->
@@ -2599,8 +2599,8 @@ Lemma firstn_S_of_skipn (i : nat) (sizes : list nat) (a : nat) (rest : list nat)
       (forall cell, fst p <= cell -> cell < fst p + snd p -> alloc_cfg.rc_lo <= cell ->
          exists j, j <= n /\ Alloc.is_free (snd (IA.alloc_traj ast0 alloc0 j)) cell = true).
 
-  (** [grant_pairwise g]: distinct grants' ranges are disjoint
-      (65-T9b). This is not derivable from [grant_facts] alone: it
+  (** [grant_pairwise g]: distinct grants' ranges are disjoint.
+      This is not derivable from [grant_facts] alone: it
       needs the ordering between grants (an earlier grant's live
       witness precedes a later grant's pre-free witness), which
       [alloc_traj_grants_inv] carries via [seg_info]. *)
@@ -2609,7 +2609,7 @@ Lemma firstn_S_of_skipn (i : nat) (sizes : list nat) (a : nat) (rest : list nat)
       fst p1 + snd p1 <= fst p2 \/ fst p2 + snd p2 <= fst p1.
 
   (** [grant_rc_lo g]: every granted base lies at or above [rc_lo]
-      (65-T9b), from [Alloc.alloc_rc_lo]. *)
+      from [Alloc.alloc_rc_lo]. *)
   Definition grant_rc_lo (g : list (nat * nat)) : Prop :=
     forall p, In p g -> alloc_cfg.rc_lo <= fst p.
 
@@ -5182,8 +5182,8 @@ Proof.
 Qed.
 
   (** [free_traj_S_is_free_outside]: the cell-level core of
-      [free_traj_S_alloc_live] / [free_traj_S_alloc_live_block] (issue
-      #98, S5). One [free_traj] step preserves liveness of every cell
+      [free_traj_S_alloc_live] / [free_traj_S_alloc_live_block].
+      One [free_traj] step preserves liveness of every cell
       outside the freed block [tg]: the step is either idle on the
       free port or frees exactly [tg], and
       [Alloc.is_free_step_inflight] at [k = 0] leaves cells outside

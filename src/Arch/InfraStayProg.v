@@ -1,8 +1,7 @@
 (**
- * InfraStayProg — the STAYS + SMALL-PROGRESS sub-functor of the Organization
- * phase (issue #92).
+ * InfraStayProg — the STAYS + SMALL-PROGRESS sub-functor.
  *
- * Extracted from [Infra] (which is rewritten as a thin composition in S18):
+ * Extracted from [Infra], now a thin composition over the sub-functors:
  * concern **C9 (stays + small progress)** — the per-phase stay lemmas
  * ([prepare_stay_when_notdone], [reduce_stay_when_notdone],
  * [apply_stay_when_notdone], [alloc1_stay_when_waiting1],
@@ -19,7 +18,7 @@
  * below. It is a self-contained functor over the part Sigs (the same
  * parameters as [MakeInfra]) and depends on [Core] and, for the
  * cross-concern references, on [InfraBridge] / [InfraGet] — nodes in the
- * Organization-phase dependency graph.
+ * sub-functor dependency graph.
  *
  * **Cross-concern dependencies.** The C9 lemmas reference the C5/C7
  * step-evaluation lemmas ([step_prepare_eval] / [step_reduce_eval] /
@@ -54,12 +53,10 @@
  * The C1 [step_ctl] is **re-proven locally** over [IB.t] (the [InfraCore]
  * copy is over [InfraCore]'s local [t], not convertible to [IB.t]); the
  * proof content is unchanged. [iter_comm] / [iter_S] are polymorphic (no
- * [t]) and move verbatim. **S18's thin composition must wire these
- * [InfraStayProg] ← [InfraBridge] / [InfraGet] edges.**
+ * [t]) and move verbatim.
  *
- * **Temporary duplication.** This subtask is *additive*: the C9 content
- * still lives in [Infra] until S18 deletes it. The two copies are in distinct
- * modules (no name collision) and the build stays green throughout.
+ * **No duplication.** [Infra] re-exports these lemmas by delegating to
+ * this functor's instantiation, so there is a single proof of each.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -114,7 +111,7 @@ Module MakeInfraStayProg
        mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align).
 
-   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
+   (** [Core] is the **shared** core: the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
@@ -154,7 +151,7 @@ Module MakeInfraStayProg
 
    (** [step_ctl]: one [step] advances the controller phase to
        [Ctrl.ctl_next_phase] (the per-cycle transition drives the controller
-       FSM, S5). A basic sanity check that the composite machine's [step] is
+       FSM). A basic sanity check that the composite machine's [step] is
        wired to the controller. **Mechanical re-proof** of the C1 lemma over
        the [IB] sub-functor's projections: the prepare / reduce / apply C9
        lemmas below are stated over [IB.*] (they call [IB.step_*_eval] and
@@ -1314,8 +1311,7 @@ Module MakeInfraStayProg
         exhausted), one [pstep] finalizes the aux to [AllocDone (2, rev bases_rev)]:
         the [CheckReady -> Request] transition applies [Rq.step], and
         [step (Allocating (n, nil, bases_rev)) = AllocDone (n, rev bases_rev)]. This is the
-        [CtlAlloc -> CtlReduce] exit step for the second alloc protocol
-        (issue #76). *)
+        [CtlAlloc -> CtlReduce] exit step for the second alloc protocol. *)
     Lemma pa_aux_checkready_allocating2_step_to_done (ast : IB.IA.Ctrl.PA.state) (live : Alloc.t)
         (bases_rev : list nat) :
       fst (fst ast) = CheckReady ->

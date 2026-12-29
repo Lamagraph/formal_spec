@@ -1,8 +1,7 @@
 (**
- * InfraProgress — the BIG-PROGRESS sub-functor of the Organization phase
- * (issue #92).
+ * InfraProgress — the BIG-PROGRESS sub-functor.
  *
- * Extracted from [Infra] (which is rewritten as a thin composition in S18):
+ * Extracted from [Infra], now a thin composition over the sub-functors:
  * concern **C10 (big progress)** — the per-phase progress lemmas
  * ([alloc_one_progress], [alloc_last_progress], [alloc_empty_progress],
  * [free1_progress], [free2_progress]) and the free-phase stay lemmas
@@ -15,7 +14,7 @@
  * references below. It is a self-contained functor over the part Sigs (the
  * same parameters as [MakeInfra]) and depends on [Core] and, for the
  * cross-concern references, on [InfraStayProg] / [InfraBridge] — nodes in
- * the Organization-phase dependency graph.
+ * the sub-functor dependency graph.
  *
  * **Cross-concern dependencies.** The C10 lemmas reference the C5/C7
  * step-evaluation lemmas ([step_alloc_eval] / [step_free1_eval] /
@@ -53,17 +52,14 @@
  *   [Core.joint_wiring_free1] / [Core.joint_wiring_free2] / [IB.step_free1_eval] /
  *   [IB.step_free2_eval], which are stated over [IB.IF.t]).
  * The three C3 free-protocol lemmas ([pf_phase_checkready_after_done],
- * [pf_fp_step_neq_freed], [pf_aux_fp_to_fp2_impl_done]) — still living in
- * [Infra] (their C3 home [InfraFree] does not hold them) — are **re-proven
- * locally** over [IB.IF.Ctrl.PF.state] (the [Infra] copies are over
+ * [pf_fp_step_neq_freed], [pf_aux_fp_to_fp2_impl_done]) — not held by
+ * their C3 home [InfraFree] — are **re-proven locally** over
+ * [IB.IF.Ctrl.PF.state] (the [Infra] copies are over
  * [Infra]'s local [Ctrl.PF.state], not convertible to
- * [IB.IF.Ctrl.PF.state]); the proof content is unchanged. **S18's thin
- * composition must wire these [InfraProgress] ← [InfraStayProg] /
- * [InfraBridge] edges.**
+ * [IB.IF.Ctrl.PF.state]); the proof content is unchanged.
  *
- * **Temporary duplication.** This subtask is *additive*: the C10 content
- * still lives in [Infra] until S18 deletes it. The two copies are in
- * distinct modules (no name collision) and the build stays green throughout.
+ * **No duplication.** [Infra] re-exports these lemmas by delegating to
+ * this functor's instantiation, so there is a single proof of each.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -118,7 +114,7 @@ Module MakeInfraProgress
        mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor
        Rhs agent_size agent_tag align).
 
-   (** [Core] is the **shared** core (issue #92 S18): the controller FSM alias
+   (** [Core] is the **shared** core: the controller FSM alias
        ([Ctrl]), the opaque composite state ([t]), the initial state ([init]),
        the per-cycle transition ([step]), the status window ([status]), the
        auxiliary predicates ([has_reducible_pair], [completed_reduction]), the
@@ -278,7 +274,7 @@ Module MakeInfraProgress
         steps, staying in [CtlAlloc]. The aux stays at the entry value for
         every earlier cycle. The entry snapshot [snap] is the protocol's
         frozen allocator state (the original entry state's [cu_alloc]); the
-        live allocator is [cu_alloc s]. Issue #76, A7b: the variable-length
+        live allocator is [cu_alloc s]. This is the variable-length
         generalization of the former [alloc1_progress]. *)
     (** [pq_live_iter_before_done]: before the first [Done] cycle of a
         [PA.PQ] trajectory whose aux stays [rq] and whose request is
