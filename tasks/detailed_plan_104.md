@@ -92,7 +92,7 @@ quiescent non-`init` state with large `cycle_bound` satisfies all laws).
 (`tasks/proof_notes/104/S2/analysis-{1,2,3,4}.md`).
 **Docs:** signature headers updated.
 
-### S3: `sig_state` / `progress_sig` alignment [ ]
+### S3: `sig_state` / `progress_sig` alignment [x]
 
 **Code:** add `sig_state` (Definition over held-input `iter`) +
 `sig_state_iter` + derived `progress_sig` (`LeadsTo`, bound
@@ -111,7 +111,7 @@ Finding 1.
 **Tests:** `dune build` green (additive derived lemmas only).
 **Docs:** headers updated.
 
-### S4: Docs [ ]
+### S4: Docs [x]
 
 **Code:** `docs/cu-signatures.md` only if binders changed (expected:
 none); `docs/design.md` gains the canonical latency-template decision.
