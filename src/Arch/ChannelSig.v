@@ -677,6 +677,251 @@ Module Type ChannelHandshake (p : ProtocolParams)
     handshake (fst (pstep st live')) (Req.step rq') snap0.
 End ChannelHandshake.
 
+(**************************************************************************)
+(** ** The generic handshake machine *)
+
+(** The handshake machine shared by [ProtoGet] / [ProtoAlloc] /
+    [ProtoSave] / [ProtoFree], proved **once** here. The four
+    [Proto*] machines were byte-identical modulo channel names, so
+    the machine is a term-level core ([handshake_pstep] /
+    [handshake_PQ] / [handshake_pred] and their eight laws),
+    polymorphic over the requester / responder state and
+    request / response types and over the role operations. The
+    [Proto*] functors apply the core to their **concrete**
+    requester / responder operations, so type inference picks the
+    concrete request type ([unit] / [nat] / [nat * nat]) rather
+    than a channel parameter's [p.R] projection: downstream proofs
+    destruct / rewrite on the concrete [match] on [option] in
+    [pstep] (e.g. the [CheckReady] readiness test), and that
+    syntactic matching distinguishes [option unit] from
+    [option p_get.R] even though they are convertible. A pure
+    module functor over [RequesterSig] / [ChannelResponder] would
+    seal the roles through those signatures and reintroduce the
+    [p.R] projection in every [Proto*] [pstep], breaking those
+    proofs without changing any statement. The [Proto*] bundles
+    use the core directly with concrete windows. *)
+
+Definition handshake_pstep {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (st : ChannelPhase * RQ * RT) (live : RT) :
+    (ChannelPhase * RQ * RT) * option R :=
+  match st with
+  | (CheckReady, rq, snap0) =>
+      let rq' := rq_step rq in
+      let ready := andb (match rq_req rq with
+                         | None => false
+                         | Some _ => true end)
+                    (negb (resp_in_flight live)) in
+      let phase' := if ready then Request else CheckReady in
+      ((phase', rq', snap0), None)
+  | (Request, rq, snap0) =>
+      let rq' := rq_step rq in
+      let resp_in := rq_req rq in
+      let out := resp_out live resp_in in
+      let phase' := match out with
+                    | None => Wait
+                    | Some _ => Done end in
+      ((phase', rq', snap0), resp_in)
+  | (Wait, rq, snap0) =>
+      let rq' := rq_step rq in
+      let resp_in := rq_req rq in
+      let out := resp_out live resp_in in
+      let phase' := match out with
+                    | None => Wait
+                    | Some _ => Done end in
+      ((phase', rq', snap0), resp_in)
+  | (Done, rq, snap0) =>
+      let resp_in := rq_req rq in
+      match resp_out live resp_in with
+      | Some s =>
+          let rq' := rq_consume rq s in
+          ((CheckReady, rq', snap0), None)
+      | None =>
+          ((CheckReady, rq, snap0), None)
+      end
+  end.
+
+Definition handshake_phase_of {RQ RT : Type}
+    (st : ChannelPhase * RQ * RT) : ChannelPhase :=
+  match st with (ph, _, _) => ph end.
+
+Fixpoint handshake_PQ {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT)
+    (rq : RQ) (snap0 : RT) (live : RT) (c : nat) :
+    (ChannelPhase * RQ * RT) * RT :=
+  match c with
+  | 0 => ((Request, rq, snap0), live)
+  | S c' =>
+      let (st_prev, resp_prev) :=
+        handshake_PQ rq_step rq_req rq_consume resp_out
+          resp_in_flight resp_step rq snap0 live c' in
+      let (st, resp_in) :=
+        handshake_pstep rq_step rq_req rq_consume resp_out
+          resp_in_flight st_prev resp_prev in
+      (st, resp_step resp_prev resp_in)
+  end.
+
+(** [handshake_pred st rq' snap0] holds iff [st] is in [Request] or
+    [Wait] carrying requester state [rq'] and snapshot [snap0]. *)
+Definition handshake_pred {RQ RT : Type}
+    (st : ChannelPhase * RQ * RT) (rq' : RQ) (snap0 : RT) : Prop :=
+  st = (Request, rq', snap0) \/ st = (Wait, rq', snap0).
+
+Lemma handshake_HPQ_S {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT)
+    (rq : RQ) (snap0 : RT) (live : RT) (n : nat) :
+  handshake_PQ rq_step rq_req rq_consume resp_out resp_in_flight
+      resp_step rq snap0 live (S n) =
+    let (st, live') :=
+      handshake_PQ rq_step rq_req rq_consume resp_out
+        resp_in_flight resp_step rq snap0 live n in
+    let (st', resp_in) :=
+      handshake_pstep rq_step rq_req rq_consume resp_out
+        resp_in_flight st live' in
+    (st', resp_step live' resp_in).
+Proof. reflexivity. Qed.
+
+Lemma handshake_HPQ_0 {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT)
+    (rq : RQ) (snap0 : RT) (live : RT) :
+  handshake_pred (fst (handshake_PQ rq_step rq_req rq_consume resp_out
+    resp_in_flight resp_step rq snap0 live 0)) rq snap0 /\
+  snd (handshake_PQ rq_step rq_req rq_consume resp_out
+    resp_in_flight resp_step rq snap0 live 0) = live.
+Proof.
+  split; [left; reflexivity|reflexivity].
+Qed.
+
+Lemma handshake_Hhandshake_not_done {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT)
+    (st : ChannelPhase * RQ * RT) (rq' : RQ) (snap0 : RT) :
+  handshake_pred st rq' snap0 ->
+  handshake_phase_of st <> Done.
+Proof.
+  intros H Hdone. destruct H as [H|H]; subst st;
+    simpl in Hdone; discriminate Hdone.
+Qed.
+
+Lemma handshake_Hhandshake_phase {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT)
+    (st : ChannelPhase * RQ * RT) (rq' : RQ) (snap0 : RT) :
+  handshake_pred st rq' snap0 ->
+  handshake_phase_of st = Request \/ handshake_phase_of st = Wait.
+Proof. intros [H|H]; subst st; simpl; auto. Qed.
+
+Lemma handshake_Hhandshake_req {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT)
+    (st : ChannelPhase * RQ * RT) (rq' : RQ) (snap0 : RT)
+    (live' : RT) (r : R) :
+  handshake_pred st rq' snap0 -> rq_req rq' = Some r ->
+  snd (handshake_pstep rq_step rq_req rq_consume resp_out
+    resp_in_flight st live') = Some r.
+Proof.
+  intros [H|H] Hreq; subst st; simpl;
+    rewrite Hreq; reflexivity.
+Qed.
+
+Lemma handshake_Hhandshake_done {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT)
+    (st : ChannelPhase * RQ * RT) (rq' : RQ) (snap0 : RT)
+    (live' : RT) (r : R) :
+  handshake_pred st rq' snap0 -> rq_req rq' = Some r ->
+  resp_out live' (Some r) <> None ->
+  handshake_phase_of (fst (handshake_pstep rq_step rq_req rq_consume
+    resp_out resp_in_flight st live')) = Done.
+Proof.
+  intros [H|H] Hreq Hout; subst st; simpl;
+    rewrite Hreq.
+  - destruct (resp_out live' (Some r)) eqn:E; [reflexivity|].
+    exfalso. apply Hout. reflexivity.
+  - destruct (resp_out live' (Some r)) eqn:E; [reflexivity|].
+    exfalso. apply Hout. reflexivity.
+Qed.
+
+Lemma handshake_Hhandshake_wait {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT)
+    (st : ChannelPhase * RQ * RT) (rq' : RQ) (snap0 : RT)
+    (live' : RT) (r : R) :
+  handshake_pred st rq' snap0 -> rq_req rq' = Some r ->
+  resp_out live' (Some r) = None ->
+  handshake_pred (fst (handshake_pstep rq_step rq_req rq_consume
+    resp_out resp_in_flight st live')) (rq_step rq') snap0.
+Proof.
+  intros [H|H] Hreq Hout; subst st; simpl;
+    rewrite Hreq, Hout; simpl; unfold handshake_pred;
+    right; reflexivity.
+Qed.
+
+(** **PQ_step.** The [ChannelBody]-form one-step unfolding of
+    [handshake_PQ]. *)
+Lemma handshake_PQ_step {RQ RT R SP : Type}
+    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
+    (rq_consume : RQ -> SP -> RQ)
+    (resp_out : RT -> option R -> option SP)
+    (resp_in_flight : RT -> bool)
+    (resp_step : RT -> option R -> RT)
+    (rq : RQ) (snap : RT) (live : RT) (k : nat) :
+  handshake_PQ rq_step rq_req rq_consume resp_out resp_in_flight
+      resp_step rq snap live (S k)
+    = (fst (handshake_pstep rq_step rq_req rq_consume resp_out
+              resp_in_flight
+              (fst (handshake_PQ rq_step rq_req rq_consume resp_out
+                      resp_in_flight resp_step rq snap live k))
+              (snd (handshake_PQ rq_step rq_req rq_consume resp_out
+                      resp_in_flight resp_step rq snap live k))),
+       resp_step (snd (handshake_PQ rq_step rq_req rq_consume resp_out
+                      resp_in_flight resp_step rq snap live k))
+         (snd (handshake_pstep rq_step rq_req rq_consume resp_out
+                 resp_in_flight
+                 (fst (handshake_PQ rq_step rq_req rq_consume resp_out
+                         resp_in_flight resp_step rq snap live k))
+                 (snd (handshake_PQ rq_step rq_req rq_consume resp_out
+                         resp_in_flight resp_step rq snap live k))))).
+Proof.
+  destruct (handshake_PQ rq_step rq_req rq_consume resp_out
+              resp_in_flight resp_step rq snap live k)
+    as [st resp] eqn:E.
+  simpl. rewrite E.
+  remember (handshake_pstep rq_step rq_req rq_consume resp_out
+              resp_in_flight st resp) as pr eqn:Ep.
+  destruct pr. reflexivity.
+Qed.
+
 (** [ChannelProgress] is the **single** proof of the channel [pprogress]
     law, from a [ChannelHandshake] bundle and the
     responder's [progress] law. It proves the **strong** form: the first
