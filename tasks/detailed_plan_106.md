@@ -104,7 +104,8 @@ replaced by rationale.
 ### S4: Legacy disposition
 
 **Code:** delete `src/Arch/Channel.v`, `src/Arch/Memory.v`,
-`src/Arch/Control.v`. `src/Arch/Bram.v`: comments only (de-reference
+`src/Arch/Control.v`, and the unbuilt leftover
+`src/Arch/Datapath.v.disabled`. `src/Arch/Bram.v`: comments only (de-reference
 `docs/design.md`, restate BRAM/clock-domain rationale inline from the
 ledger; preserve the file and all statements).
 **Tests:** `dune build` + `dune build @doc` green (no importers to break);
@@ -136,6 +137,39 @@ commit; #107 (diagram generator) already filed.
 
 ## Design Notes (discovered during implementation)
 
-### Decision audit (S0 — to be filled by parent synthesis)
+### Decision audit (S0 — synthesized 2026-12-29 from three read-only workers)
 
-(Pending S0 workers.)
+Audit reports: `tasks/proof_notes/106/S0/audit-design.md` (28 bullets:
+21 applied, 2 superseded, 2 stale, 3 unapplied), `audit-datapath.md`
+(68 verdicts: 26 applied, 27 superseded, 4 stale, 11 unapplied),
+`audit-refactor-notes.md` (133 decisions: 70 applied, 41 superseded,
+8 stale, 14 unapplied).
+
+**Headline:** the two-layer gap was closed by *decomposition* (clocked
+`Mem.MemorySig` + part Sigs + per-cycle `cu_drive`/`cu_step` +
+`cu_sig`/`unit_progress_sig`), not by the Option B monolithic
+`MachineState`. `reduce_step`/`step_cycles`/`Schedule.v` are gone;
+`Channel.v`/`Bram.v` are still uninstantiated by the live CU. Both
+`docs/design.md` open questions are answered in code (packed memory;
+deterministic scheduling). The layout tree is stale (58 Arch modules
+vs 8 drawn).
+
+**Unapplied-but-intended — filed as follow-on issues (deduped):**
+
+| # | Item | Evidence |
+|---|---|---|
+| F1 | Concrete inhabitants for all six part Sigs (`AllocatorSig`, `ReducerSig`, `ActivePairsStorageSig`, `LoaderSig`, `Mem.MemorySig`, `ReductionResultProcessorSig`) — satisfiability of the guardrails is unestablished | `Mem.v:172-186` "No instance exists yet (recorded debt)"; no `Module … : <Sig>` anywhere |
+| F2 | B5 terminal-status properties: `CuSucceeded`/`CuOom`/`CuNoRule` + status stability + no-in-flight-at-success + step-boundary quiescence + termination / empty-stack-on-success / no-spurious-OOM | `Core.v:149-153`, `ComputeUnit.v:44-46` deferrals |
+| F3 | OOM mid-step policy: pre-check availability (credit-based) vs rollback | `ComputeUnitProto.v:811` reacts to `AOom` per phase; no pre-check anywhere |
+| F4 | `PfDecode` / `encode_faithful` rewire conjunct (guardrails over swappable decodes; node half `DecodeSig.decode` is in) | `grep PfDecode\|encode_faithful src/` → zero hits |
+| F5 | Normalizable ⇒ SN conjecture (INet/λ scope) | `design.md:197-200` "Recorded as a conjecture"; no proof, no task |
+| F6 | CDC synchronizer (conditional on multi-domain machines) | `explicit-datapath-machine.md:143`; live CU is single-domain |
+| F7 | `Bram` hygiene: consolidate `storage_tdp` (`Bram.v:861`) / `storage_domain` (`:1283`) duplication | `refactor-notes/03` G-5, low priority |
+
+**Discharged / moot (no follow-on):** half-duplex direction control —
+moot once `Channel.v` is deleted in S4 (Protocol is one-way); the
+B3.5 scheduling record and §7 descoping record are discharged by this
+audit + ledger (and noted on hubs #13/#21); `AgentSizeSig` instance —
+subsumed by F1. Also flagged, not unapplied: `Core.mem_represents`
+still monolithic (`Core.v:301`); `Datapath.v.disabled` (143 KB,
+unbuilt) is deleted in S4.
