@@ -37,7 +37,7 @@
   with explicit bound arithmetic and a first-`Idle` truncation.
   `CUGlobal` already imports `LtlTac` (`:62`) but fires no `ltl_*` tactic.
 
-### S1: `CUGlobal` link lemmas via `ltl_leadsto`
+### S1: `CUGlobal` link lemmas via `ltl_leadsto` [done] (c8785e8)
 
 **Code:** `src/Arch/CUGlobal.v` — replace the `unfold Ltl.LeadsTo. intros k Hat.`
 header of all nine `link_*` proofs and of `unit_progress_sig` with
@@ -63,7 +63,7 @@ on") becomes true for the link/unit_progress_sig headers.
   current `destruct Hat`; the link-chain body is untouched unless the
   `LeadsTo_trans` attempt pays.
 
-### S2: Stay/progress family assessment (design note, no tactic forcing)
+### S2: Stay/progress family assessment (design note, no tactic forcing) [done] (assessment only, no .v change)
 
 **Code:** no `.v` changes expected. Verify by `rocq_start` inspection that
 `reduce`/`apply`/`alloc1`/`alloc2` stay lemmas are `stay_scheme`
@@ -88,7 +88,7 @@ lemmas are content proofs over the stay family. Sync the plan mirror.
   shows ≥25% proof-line reduction on `prepare_stay_when_notdone` with no
   statement change; record the verdict either way.
 
-### S3: Docs + quality gate
+### S3: Docs + quality gate [done] (e6b2b07; review fixes 2d6dbbd + follow-up)
 
 **Code:** no `.v` changes except rocqdoc-comment corrections if a header
 claim is still inaccurate after S1.
@@ -103,6 +103,26 @@ needs no update.
   `Closes #105`; merge feature branch to `dev`; do not push.
 
 ## Design Notes (discovered during implementation)
+
+### Stay family is scheme-factored, not LTL-shaped (S2 verdict)
+
+Verified against live sources: `reduce_stay_when_notdone` (`:757`),
+`apply_stay_when_notdone` (`:942`), and `alloc1_stay_when_waiting1`
+(`:1175`) are instances of `Util.stay_scheme` (`Util.v:559`); `alloc2`
+is an alias of `alloc1`. The induction skeleton is already factored
+out — their proofs are one-step `cu_drive` asserts. Only
+`prepare_stay_when_notdone` (`:290`) is hand-rolled; after
+`induction k; intros j Hjle`, its step goal still requires the full
+one-step content (`cu_drive_prepare_parts`, `joint_traj_S`,
+`step_prepare_eval`, re-feeding the `k`-dependent `Hout` hypothesis
+into the IH) — a bounded-induction `LtlTac` tactic would save only the
+~3-line `induction`/`Nat.eq_dec` header of a ~60-line proof (well
+under the 25% adoption threshold). Bounded progress lemmas
+(`reduce_progress` etc.) are content proofs over the stay family +
+`bounded_first_witness`, not folded `BEven`/`BUntil` goals. Verdict:
+`Util.stay_scheme` is the stay abstraction; `LtlTac` fits
+`LeadsTo`-shaped goals (the #104/#105 progress and link laws), not
+scheme instantiations. No `LtlTac` extension, no statement changes.
 
 ### CTL / CTL* preservation
 
