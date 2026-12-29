@@ -70,8 +70,15 @@ Module MakeFree2
     intros Hwc Hctl.
     (* 98-S4: the [CtlFree2 -> CtlSave -> CtlIdle] tail is [H.free2_suffix]. *)
     pose proof (H.free2_suffix s Hwc Hctl) as [n [Hn_pos [Hn Hend]]].
+    (* Extract Alloc.reachable from Hwc's trailing parts_reachable. *)
+    pose proof Hwc as Hwc'.
+    unfold Inf.Core.well_configured in Hwc'.
+    rewrite Hctl in Hwc'.
+    cbn in Hwc'.
+    destruct Hwc' as [_ [_ [_ [_ [_ Hwc']]]]].
+    destruct Hwc' as [Ha [_ _]].
     assert (Hn_global : n <= Inf.Core.global_cycle_bound s).
-    { eapply Nat.le_trans; [exact Hn | exact (H.free2_tight_le_global s s eq_refl)]. }
+    { eapply Nat.le_trans; [exact Hn | exact (H.free2_tight_le_global s s eq_refl Ha)]. }
     assert (Hnonidle : Inf.Ctrl.cu_ctl s <> CtlIdle).
     { rewrite Hctl. discriminate. }
     destruct (H.first_idle_completed s n Hnonidle Hn_pos Hend) as [m [Hmle Hcomp]].

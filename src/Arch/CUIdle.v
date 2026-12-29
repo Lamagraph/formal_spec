@@ -525,6 +525,8 @@ Module MakeIdle
     destruct Hwc_rest as [Hdone Hwc_rest].
     destruct Hwc_rest as [Hpf Hwc_rest].
     destruct Hwc_rest as [Hpf2 Hproto_none].
+    destruct Hproto_none as [_ Hwc_rest].
+    destruct Hwc_rest as [Hwr0 [Hrd0 Hparts]].
     set (s1 := Inf.step s).
     pose proof (step_idle_to_get s Hctl Hred) as Htrans.
     repeat (rewrite let_pair_eq in Htrans).
@@ -546,9 +548,12 @@ Module MakeIdle
     pose proof (Inf.get_entry_pg_quiescent s Hwc_orig Hctl Hctl_s1) as Hpgq.
     (* Inf.Core.well_configured s1 (CtlGet case, 15 conjuncts). *)
     assert (Hwr : MemClk.in_flight_write (Inf.Ctrl.cu_mem s) = false).
-    { exact (proj1 (proj2 Hproto_none)). }
+    { exact Hwr0. }
     assert (Hrd : MemClk.in_flight_read (Inf.Ctrl.cu_mem s) = false).
-    { exact (proj2 (proj2 Hproto_none)). }
+    { exact Hrd0. }
+    assert (Hparts_s1 : Inf.Core.parts_reachable s1).
+    { exact (H.parts_reachable_iter s 1 Hparts). }
+    destruct Hparts_s1 as [Hreach_alloc [Hreach_stor Hreach_rhs]].
     assert (Hwc_s1 : Inf.Core.well_configured s1).
     { wc_reestablish s1 Hctl_s1.
       all: try (wc_close s1 Hstor_s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1 Hinit_eq).
@@ -584,17 +589,9 @@ Module MakeIdle
     pose proof (G.unit_progress_CtlGet s1 Hwc_s1 Hred_s1' Hctl_s1 Hrhs_total Hprep_stored_s1) as Hpipe.
     destruct Hpipe as [n Hrest].
     destruct Hrest as [Hn Hcomp].
-    (* Inf.Core.global_cycle_bound s1 = Inf.Core.global_cycle_bound s (the 5 bound-relevant parts
-       are preserved by the CtlIdle -> CtlGet step). *)
+    (* [global_cycle_bound] is constant, so it is the same at [s1] and [s]. *)
     assert (Hgcb : Inf.Core.global_cycle_bound s1 = Inf.Core.global_cycle_bound s).
-    {
-      unfold Inf.Core.global_cycle_bound, Inf.Core.global_cycle_bound.
-      cbn.
-      unfold s1.
-      unfold Inf.Core.Ctrl.alloc_sizes, Inf.Ctrl.alloc_sizes.
-      rewrite Hstor_s1, Halloc_s1, Hrhs_s1.
-      reflexivity.
-    }
+    { unfold Inf.Core.global_cycle_bound. reflexivity. }
     (* Truncate the downstream completed reduction to its first [CtlIdle]
        return, then prepend the [CtlIdle -> CtlGet] step. *)
     assert (Hidle_endpoint : Inf.Ctrl.cu_ctl (iter Inf.step n s1) = CtlIdle).
