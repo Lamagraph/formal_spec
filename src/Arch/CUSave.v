@@ -63,11 +63,6 @@ Module MakeSave
 
 
 
-   Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
-     unfold Inf.Core.well_configured;
-     first [ rewrite Hctl | unfold s1; rewrite Hctl ];
-     simpl;
-     repeat split.
 
 
 

@@ -67,11 +67,6 @@ Module MakeAlloc
    Module R := CUReduce.MakeReduce clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
 
 
-   Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
-     unfold Inf.Core.well_configured;
-     first [ rewrite Hctl | unfold s1; rewrite Hctl ];
-     simpl;
-     repeat split.
 
   Lemma alloc2_exit_alloc_eq_traj (s : Inf.t) (ast0 : Inf.Ctrl.PA.state) (n1 : nat) :
     Inf.Ctrl.cu_ctl s = CtlAlloc ->
