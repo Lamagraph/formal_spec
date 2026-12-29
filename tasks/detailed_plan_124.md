@@ -7,7 +7,7 @@ laws untouched. Each candidate must be verified via rocq-mcp before
 applying. `dune build` + `dune build @doc` green per subtask;
 `rocqchk` at end. Last commit carries `Closes #124`.
 
-## S1: ComputeUnitProto pstep/PQ aliasing to the handshake_* core (~100, high risk)
+## S1: ComputeUnitProto pstep/PQ aliasing to the handshake_* core (~100, high risk) [PARTIAL: PG+PS done (2542354); PA/PF blocked - downstream syntactic dependence]
 
 File: `src/Arch/ComputeUnitProto.v`, `src/Arch/ChannelSig.v` (only).
 
