@@ -156,6 +156,11 @@ Open Scope bool_scope.
    Definition pf_is_pending2 (frst : Ctrl.PF.state) : bool :=
      1 <=? Ctrl.PF.Rq.progress (pf_aux frst).
 
+   (* [unlet]: expand [let]-bound pairs in the goal ([let_pair_eq] is the
+      [Basics] lemma; this local [Ltac] only abbreviates its [repeat]
+      application, file-local to [MakeInfraFree]). *)
+   Ltac unlet := repeat (rewrite let_pair_eq).
+
    (** [pf_is_pending2_mono]: the aux state, once past [FreePending]
        (progress >= 1), stays past [FreePending] through one protocol step.
        [Rq.step] is the identity; [Rq.consume] advances [FreePending2 -> Freed]
@@ -172,32 +177,26 @@ Open Scope bool_scope.
      destruct rq as [b_sz | b_sz2 | ].
      - (* rq = FreePending _: progress 0, so Hpend : 1 <=? 0 = false. *)
        cbn in Hpend. discriminate Hpend.
-     - (* rq = FreePending2 _: progress 1. The aux stays >= 1 after one pstep. *)
-       destruct ph as [ | | | ].
-       + (* CheckReady: rq' = step (FreePending2 _) = FreePending2 _. *)
-         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-       + (* Request: rq' = step (FreePending2 _) = FreePending2 _. *)
-         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-       + (* Wait: rq' = step (FreePending2 _) = FreePending2 _. *)
-         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-       + (* Done: rq' = consume (FreePending2 _) _ = Freed (progress 2) or
-            FreePending2 (progress 1); both >= 1. The request reduces to
-            Some (fst b_sz2, snd b_sz2) (req destructs the pair). *)
-         cbn. repeat (rewrite let_pair_eq). cbn.
-         destruct (Ctrl.PF.Rp.out live (Some (fst b_sz2, snd b_sz2))) as [resp |].
-         * (* Some: aux = Freed, progress 2. *)
-           cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-         * (* None: aux = FreePending2, progress 1. *)
-           cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-     - (* rq = Freed: progress 2. Stays Freed. *)
-       destruct ph as [ | | | ].
-       + cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-       + cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-       + cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-       + cbn. repeat (rewrite let_pair_eq). cbn.
-         destruct (Ctrl.PF.Rp.out live None) as [resp |].
-         * cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-         * cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+     - (* rq = FreePending2 _: progress 1. The aux stays >= 1 after one pstep.
+          CheckReady / Request / Wait: [step] is the identity; Done: [consume]
+          gives [Freed] (progress 2) or [FreePending2] (progress 1), both >= 1,
+          and the request reduces to [Some (fst b_sz2, snd b_sz2)]. *)
+       destruct ph as [ | | | ];
+         [ cbn; unlet; cbn; reflexivity
+         | cbn; unlet; cbn; reflexivity
+         | cbn; unlet; cbn; reflexivity
+         | cbn; unlet; cbn;
+           destruct (Ctrl.PF.Rp.out live (Some (fst b_sz2, snd b_sz2))) as [resp |];
+           [ cbn; unlet; cbn; reflexivity | cbn; unlet; cbn; reflexivity ] ].
+     - (* rq = Freed: progress 2. Stays Freed. CheckReady / Request / Wait:
+          [step] is the identity; Done: [consume] holds [Freed]. *)
+       destruct ph as [ | | | ];
+         [ cbn; unlet; cbn; reflexivity
+         | cbn; unlet; cbn; reflexivity
+         | cbn; unlet; cbn; reflexivity
+         | cbn; unlet; cbn;
+           destruct (Ctrl.PF.Rp.out live None) as [resp |];
+           [ cbn; unlet; cbn; reflexivity | cbn; unlet; cbn; reflexivity ] ].
    Qed.
 
 
@@ -222,19 +221,16 @@ Open Scope bool_scope.
        cbn in Hfreed. discriminate Hfreed.
      - (* rq = FreePending2 _: progress 1, so Hfreed : 2 <=? 1 = false. *)
        cbn in Hfreed. discriminate Hfreed.
-     - (* rq = Freed: progress 2. Stays Freed through one pstep. *)
-       destruct ph as [ | | | ].
-       + (* CheckReady: rq' = step Freed = Freed. *)
-         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-       + (* Request: rq' = step Freed = Freed. *)
-         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-       + (* Wait: rq' = step Freed = Freed. *)
-         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-       + (* Done: rq' = consume Freed _ = Freed (or Freed if no ack). *)
-         cbn. repeat (rewrite let_pair_eq). cbn.
-         destruct (Ctrl.PF.Rp.out live None) as [resp |].
-         * cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-         * cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+     - (* rq = Freed: progress 2. Stays Freed through one pstep.
+          CheckReady / Request / Wait: [step] is the identity; Done:
+          [consume] is the identity on [Freed]. *)
+       destruct ph as [ | | | ];
+         [ cbn; unlet; cbn; reflexivity
+         | cbn; unlet; cbn; reflexivity
+         | cbn; unlet; cbn; reflexivity
+         | cbn; unlet; cbn;
+           destruct (Ctrl.PF.Rp.out live None) as [resp |];
+           [ cbn; unlet; cbn; reflexivity | cbn; unlet; cbn; reflexivity ] ].
    Qed.
 
     (** One-level expansions of the [free_traj] / [PF.PQ] fixpoints (keep the
