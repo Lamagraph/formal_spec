@@ -101,7 +101,7 @@ replaced by rationale.
 **Tests:** as S1.
 **Docs:** as S1 (ledger decisions: #92 shared label type, #103, #104/#105).
 
-### S4: Legacy disposition
+### S4: Legacy disposition [done] (af5d6a2)
 
 **Code:** delete `src/Arch/Channel.v`, `src/Arch/Memory.v`,
 `src/Arch/Control.v`, and the unbuilt leftover
