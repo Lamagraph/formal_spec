@@ -81,7 +81,7 @@ replaced by rationale.
   rationale inline; drop pure provenance. Do not touch `Ctl*` semantics
   or any statement.
 
-### S2: Comment refactor — parts
+### S2: Comment refactor — parts [done] (6973092)
 
 **Code:** `src/Arch/Allocator.v`, `Mem.v`, `MemContents.v`, `RhsShape.v`,
 `Reducer.v`, `ActivePairsStorage.v`, `ActivePairsLoader.v`,
