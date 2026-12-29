@@ -9,7 +9,7 @@ Last commit carries `Closes #125`.
 
 ## S1: Core Ltacs - en_*_drives_* trio + hrel pair-form [done] (5372770)
 
-File: `src/Arch/Core.v` only.
+File: `src/Arch/Core.v`, plus `src/Arch/Tactics.v` (hrel_carry_stay).
 
 1. `en_load_drives_loader` (:2172), `en_red_drives_reducer` (:2187),
    `en_proc_drives_processor` (:2201): 9-line proofs, identical except
@@ -33,7 +33,8 @@ Files: `src/Arch/InfraGet.v`, `InfraStayProg.v`, `InfraProgress.v`,
 `InfraBridge.v`, `InfraEntry.v`, `Tactics.v` (only as needed for new
 Ltacs).
 
-1. Seven `Util.stay_scheme` instantiations (`InfraGet.v:281`,
+1. Six `Util.stay_scheme` instantiations (plan originally said seven;
+   `InfraStayProg.v:255` is a manual induction, not an instance) (`InfraGet.v:281`,
    `InfraStayProg.v:255,722,907,1140`, `InfraProgress.v:991,1057`).
    Add an Ltac for the fully mechanical `Hdrive_ctl` and
    `Hstep_false` discharge asserts (identical modulo names); do NOT
