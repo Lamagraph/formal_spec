@@ -172,7 +172,7 @@ Tactic Notation "pair_proj_eq" ident(h) ident(hf) ident(hs) :=
 (* [wc_close] closes a SINGLE goal. It must be driven over every open *)
 (* conjunct by the [all:] selector at the proof-script level:         *)
 (*                                                                    *)
-(*     wc_reestablish s1 Hctl.  all: wc_close s1 p1 … pN.           *)
+(*     wc_reestablish s1 Hctl WC.  all: wc_close s1 p1 … pN.        *)
 (*                                                                    *)
 (* No compound tactical ([repeat], [do], [;], or a [Ltac] definition)*)
 (* can close multiple goals in Rocq 9.3: once a sub-tactic closes the*)
