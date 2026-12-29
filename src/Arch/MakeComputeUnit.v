@@ -184,7 +184,6 @@ Open Scope bool_scope.
    Definition alloc2_exit_proto_none := Alloc.alloc2_exit_proto_none.
    Definition alloc_traj_ready_quiescent := Alloc.alloc_traj_ready_quiescent.
    Definition alloc2_red_proc_stor_invariant_lt := Alloc.alloc2_red_proc_stor_invariant_lt.
-       Definition alloc1_red_proc_stor_invariant_lt := Alloc.alloc1_red_proc_stor_invariant_lt.
    Definition unit_progress_CtlAlloc_suffix := Alloc.unit_progress_CtlAlloc_suffix.
    Definition unit_progress_CtlAlloc_tight := Alloc.unit_progress_CtlAlloc_tight.
    Definition unit_progress_CtlAlloc := Alloc.unit_progress_CtlAlloc.
@@ -367,12 +366,14 @@ Open Scope bool_scope.
       alloc-prefix bound with the reduce-suffix bound. *)
 
 
-  (** [alloc2_red_proc_stor_invariant_lt]: [cu_red], [cu_proc] and [cu_stor]
+  (** [alloc2_red_proc_stor_invariant_lt]: [cu_proc] and [cu_stor]
       are preserved by [iter step n] when the controller is [CtlAlloc] for all
       k < n (strict). This is the variant needed when the phase transitions at
       step n (e.g. CtlAlloc -> CtlReduce): the step taken *from* a CtlAlloc
       state carries these parts unchanged, even though the resulting state is
-      already in the next phase. Mirrors [reduce_alloc_proc_invariant_lt]. *)
+      already in the next phase. The [alloc2_red_proc_stor_invariant_le]
+      variant additionally preserves [cu_red] when the stay condition also
+      covers the endpoint (k <= n). Mirrors [reduce_alloc_proc_invariant_lt]. *)
 
   (** [alloc2_ready_at_transition]: if the machine transitions from [CtlAlloc]
       to [CtlReduce] at step [n] (staying in [CtlAlloc] for all k < n), then the
@@ -390,20 +391,10 @@ Open Scope bool_scope.
       suffix completes the reduction. *)
 
 
-  (** [alloc1_red_proc_stor_invariant_lt]: [cu_red], [cu_proc] and [cu_stor]
-      are preserved by [iter step n] when the controller is [CtlAlloc] at the
-      start and for every step [k < n]. The endpoint phase at step [n] is
-      irrelevant to the preservation: each step taken from a [CtlAlloc] state
-      carries these parts unchanged, so the invariant holds up to and including
-      step [n]. Mirrors [alloc2_red_proc_stor_invariant_lt] (two premises, no
-      endpoint). *)
-
-
-
   (** [prepare_red_proc_stor_alloc_invariant_lt]: while the controller stays in
       [CtlPrepare] for [k < n] steps, the undriven part-states (allocator,
       reducer, processor, storage) are preserved after [n] [step]s. Mirrors
-      [alloc1_red_proc_stor_invariant_lt] (which additionally preserves
+      [alloc2_red_proc_stor_invariant_lt] (which additionally preserves
       [cu_alloc], since the prepare phase does not drive the allocator). *)
 
   (** [prepare_exit_proto]: at the [CtlAlloc] entry reached from [CtlPrepare]

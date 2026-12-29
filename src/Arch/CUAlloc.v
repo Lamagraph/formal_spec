@@ -1214,66 +1214,6 @@ Module MakeAlloc
       discriminate Hctl1.
   Qed.
 
-  Lemma alloc1_red_proc_stor_invariant_lt (s : Inf.t) (n : nat) :
-    Inf.Ctrl.cu_ctl s = CtlAlloc ->
-    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc) ->
-    Inf.Ctrl.cu_proc (iter Inf.step n s) = Inf.Ctrl.cu_proc s /\
-    Inf.Ctrl.cu_stor (iter Inf.step n s) = Inf.Ctrl.cu_stor s.
-  Proof.
-    intros Hctl Hstay.
-    induction n as [| n' IH].
-    - cbn. split; reflexivity.
-    - (* n = S n'. *)
-      assert (Hstay' : forall k, k < n' ->
-        Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc).
-      { intros k Hk.
-        apply Hstay. lia. }
-      pose proof (IH Hstay') as Hrp'.
-      destruct Hrp' as [Hproc' Hstor'].
-      assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlAlloc).
-      { apply Hstay. lia. }
-      pose proof (Inf.step_preserves_red_proc_stor_in_alloc2 (iter Inf.step n' s) Hctln') as Hone.
-      destruct Hone as [Hproc_one Hstor_one].
-      assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { exact (iter_step _ Inf.step n' s). }
-      split.
-      + rewrite Hiter_S. rewrite Hproc_one. exact Hproc'.
-      + rewrite Hiter_S. rewrite Hstor_one. exact Hstor'.
-  Qed.
-
-  Lemma alloc1_red_proc_stor_invariant_le (s : Inf.t) (n : nat) :
-    Inf.Ctrl.cu_ctl s = CtlAlloc ->
-    (forall k, k <= n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc) ->
-    Inf.Ctrl.cu_red (iter Inf.step n s) = Inf.Ctrl.cu_red s /\
-    Inf.Ctrl.cu_proc (iter Inf.step n s) = Inf.Ctrl.cu_proc s /\
-    Inf.Ctrl.cu_stor (iter Inf.step n s) = Inf.Ctrl.cu_stor s.
-  Proof.
-    intros Hctl Hstay.
-    induction n as [| n' IH].
-    - cbn. repeat split; reflexivity.
-    - assert (Hstay' : forall k, k <= n' ->
-        Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc).
-      { intros k Hk. apply Hstay. lia. }
-      pose proof (IH Hstay') as Hrp'.
-      destruct Hrp' as [Hred' [Hproc' Hstor']].
-      assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlAlloc).
-      { apply Hstay. lia. }
-      assert (Hnext : Inf.Ctrl.cu_ctl (iter Inf.step (S n') s) = CtlAlloc).
-      { apply Hstay. lia. }
-      assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { exact (iter_step _ Inf.step n' s). }
-      assert (Hdone : Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive (iter Inf.step n' s)) = false).
-      { apply (alloc_step_done_false_of_stay (iter Inf.step n' s) Hctln').
-        rewrite <- Hiter_S. exact Hnext. }
-      pose proof (Inf.step_preserves_red_proc_stor_in_alloc2_stay (iter Inf.step n' s) Hctln' Hdone) as Hone.
-      destruct Hone as [Hred_one [Hproc_one Hstor_one]].
-      split.
-      + rewrite Hiter_S. rewrite Hred_one. exact Hred'.
-      + split.
-        * rewrite Hiter_S. rewrite Hproc_one. exact Hproc'.
-        * rewrite Hiter_S. rewrite Hstor_one. exact Hstor'.
-  Qed.
-
   Lemma alloc_rhs_preserved_lt (s : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlAlloc ->
     (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc) ->
@@ -1379,7 +1319,7 @@ Module MakeAlloc
       subst n.
       unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
       destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [_ [_ [Hwr [Hrd Hparts]]]]]]]]]]]].
-      pose proof (alloc1_red_proc_stor_invariant_lt s 1 Hctl Hstay) as Hrp.
+      pose proof (alloc2_red_proc_stor_invariant_lt s 1 Hctl Hstay) as Hrp.
       destruct Hrp as [Hproc1 _].
       pose proof (alloc_exit_red_init s 1 Hctl Hstay Hctl1 Hppair) as Hseed.
       destruct Hseed as [pa1 [pa2 [ba Hseed_eq]]].
@@ -1467,7 +1407,7 @@ Module MakeAlloc
           lia. }
         unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
         destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [_ [_ [Hwr [Hrd Hparts]]]]]]]]]]]].
-        pose proof (alloc1_red_proc_stor_invariant_lt s n Hctl Hstay) as Hrp.
+        pose proof (alloc2_red_proc_stor_invariant_lt s n Hctl Hstay) as Hrp.
         destruct Hrp as [Hproc1 _].
         pose proof (alloc_exit_red_init s n Hctl Hstay Hctl1 Hppair) as Hseed.
         destruct Hseed as [pa1 [pa2 [ba Hseed_eq]]].
@@ -1590,7 +1530,7 @@ Module MakeAlloc
         { pose proof (alloc_cu_load_invariant_lt s n Hctl Hstay) as Hload_eq.
           change (Inf.Ctrl.cu_load s1) with (Inf.Ctrl.cu_load (iter Inf.step n s)).
           rewrite Hload_eq. exact Hppair. }
-        pose proof (alloc1_red_proc_stor_invariant_le s n Hctl Hstay_le) as Hrp.
+        pose proof (alloc2_red_proc_stor_invariant_le s n Hctl Hstay_le) as Hrp.
         destruct Hrp as [Hred1 [Hproc1 _]].
         unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
         destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [_ [_ [Hwr [Hrd Hparts]]]]]]]]]]]].
