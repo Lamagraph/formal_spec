@@ -418,11 +418,14 @@ subtask, and at review — live in the design-principles family:
   implementation is not.
 - **LTL is the automation layer for folded progress laws (task #104); CTL
   and CTL\* are preserved frozen.** Every derived `progress_sig` /
-  `progress_*_sig` law is stated as a `LeadsTo` over the held-input
-  `sig_state` waveform and proved with `LtlTac.ltl_leadsto`, leaving only
-  the underlying `progress*` application and the `sig_state_iter` rewrite
-  as the residual — the tactic emits the unfold/intros skeleton that was
-  previously hand-written in every part. The CTL/CTL\* layers
+  `progress_*_sig` law in the part and channel signatures is stated as a
+  `LeadsTo` over the held-input `sig_state` waveform and proved with
+  `LtlTac.ltl_leadsto`, leaving only the underlying `progress*` /
+  `pprogress` application (and, where the witness is on the `iter`
+  trajectory, the `sig_state_iter` rewrite) as the residual — the tactic
+  emits the unfold/intros skeleton that was previously hand-written in
+  every part. The composite `CUGlobal` assembly (`link_*` /
+  `unit_progress_sig`) is still manual and is the follow-on task #105. The CTL/CTL\* layers
   (`Ctl`, `CtlTac`, `CtlStar`, `CtlStarTac`) are kept in the build, with
   no production imports, for a future design that introduces genuine
   nondeterminism; on the current deterministic `step : t -> t` model
