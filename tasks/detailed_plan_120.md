@@ -26,7 +26,7 @@ order, `Halloc_sizes` only feeding `Hast0`) was not run** — verify via
 not typecheck as stated, STOP and report Blocked with the exact
 mismatch; do not leave a partial rewrite.
 
-## S2: CUFree1/CUFree2 generic (~70 lines)
+## S2: CUFree1/CUFree2 generic (~70 lines) [done] (f469c1e)
 
 Files: `src/Arch/CUFree1.v`, `CUFree2.v`, `CUHelpers.v`.
 
