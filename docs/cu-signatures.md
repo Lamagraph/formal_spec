@@ -170,6 +170,8 @@ flowchart TB
     ChannelResponder["ChannelResponder"]
     ChannelBody["ChannelBody"]
     ChannelSig["ChannelSig"]
+    JointTraj["JointTraj"]
+    ChannelHandshake["ChannelHandshake"]
     ClockCfg["ClockCfg"]
 
     ResponderSig --> ProtocolParams
@@ -186,6 +188,12 @@ flowchart TB
     ChannelSig --> RequesterSig
     ChannelSig --> ChannelResponder
     ChannelSig -. "Include" .-> ChannelBody
+    JointTraj --> ProtocolParams
+    JointTraj --> RequesterSig
+    JointTraj --> ChannelResponder
+    ChannelHandshake --> ProtocolParams
+    ChannelHandshake --> RequesterSig
+    ChannelHandshake --> ChannelResponder
 ```
 
 ## How to view the rendered diagram
