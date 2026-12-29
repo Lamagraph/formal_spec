@@ -39,7 +39,7 @@ Files (exclusively): `src/Arch/CUGlobal.v`, `CUIdle.v`, `ComputeUnitProto.v`.
 Gate: `dune build` + `dune build @doc` green; `git diff` shows only
 proof bodies changed; no `Admitted`/`Admit`/`Abort`.
 
-## S2: targeted cbn + unified bridge + H0 assert (InfraAlloc, InfraProgress)
+## S2: targeted cbn + unified bridge + H0 assert (InfraAlloc, InfraProgress) [done] (3689dcf)
 
 Files (exclusively): `src/Arch/InfraAlloc.v`, `InfraProgress.v`.
 
