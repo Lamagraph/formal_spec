@@ -665,25 +665,7 @@ Open Scope bool_scope.
       destruct Hprog as [c [Hcb [Hdone [Hcpos [Hconn Hph_c']]]]].
       set (P := fun j : nat => pg_is_loaded (fst (get_traj gst (Ctrl.cu_stor s) j))).
       (* P 0 = false: the aux is NotLoaded at step 0 (gst's aux is NotLoaded). *)
-      assert (H0 : P 0 = false).
-      { unfold P.
-        assert (Hbase : get_traj gst (Ctrl.cu_stor s) 0 = (gst, Ctrl.cu_stor s)).
-        { reflexivity. }
-        rewrite Hbase.
-        assert (Hfst : fst (gst, Ctrl.cu_stor s) = gst).
-        { reflexivity. }
-        rewrite Hfst.
-        (* Show the aux of gst is NotLoaded. *)
-        assert (Haux : pg_aux gst = NotLoaded).
-        { unfold pg_aux.
-          change (snd (fst gst) = NotLoaded).
-          change (gst) with (CheckReady, NotLoaded, Ctrl.cu_stor s).
-          cbn.
-          reflexivity. }
-        unfold pg_is_loaded.
-        rewrite Haux.
-        cbn.
-        reflexivity. }
+      assert (H0 : P 0 = false) by (unfold P; cbn; unfold pg_is_loaded; cbn; reflexivity).
       (* Subtask A: c > 0 (PQ 0 is Request, not Done) + expand PQ … c via PQ_S. *)
       destruct c as [| c'].
       * (* c = 0: PQ … 0 is in the Request phase, not Done. Contradiction. *)
