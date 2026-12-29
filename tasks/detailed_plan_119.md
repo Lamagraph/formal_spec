@@ -23,6 +23,14 @@ pair, retarget the four `CUAlloc.v` call sites, delete the other pair.
 
 ## S2: Proto* handshake via MakeHandshake (~110 lines) [done] (13f39b9)
 
+**Deviation (review finding 2):** no `MakeHandshake` functor was delivered.
+The implementation is a term-level polymorphic core in `ChannelSig.v`
+(`handshake_pstep`/`handshake_PQ`/`handshake_pred` + eight laws proved
+once), because a functor over `RequesterSig`/`ChannelResponder` seals the
+roles behind `p.R` projections and breaks downstream `match` destructs
+(rationale in `ChannelSig.v:673-692`). Net −16 lines; the five substantive
+`Hhandshake_*` laws are single-sourced via `exact` transport.
+
 Files: `src/Arch/ChannelSig.v`, `ComputeUnitProto.v`.
 
 `ProtoGet`/`ProtoAlloc`/`ProtoSave`/`ProtoFree` re-define the same
