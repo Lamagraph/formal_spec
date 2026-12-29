@@ -111,33 +111,7 @@ Module MakeInfraCore
   Lemma step_ctl (s : t) :
     Ctrl.cu_ctl (step s) = Ctrl.ctl_next_phase (Ctrl.cu_drive s).
   Proof.
-    unfold step, Core.step, Ctrl.cu_step, Ctrl.ctl_next_phase.
-    destruct (Ctrl.cu_ctl (Ctrl.cu_drive s)) eqn:Hph.
-    - destruct (Ctrl.ctl_has_reducible_pair (Ctrl.cu_drive s)) eqn:Hh.
-      + cbn. reflexivity.
-      + exact Hph.
-    - destruct (Ctrl.ctl_get_done (Ctrl.cu_drive s)) eqn:Hh.
-      + cbn. reflexivity.
-      + exact Hph.
-    - destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive s)) eqn:Hh.
-      + cbn. reflexivity.
-      + exact Hph.
-    - destruct (Ctrl.ctl_alloc_done (Ctrl.cu_drive s)) eqn:Hh.
-      + cbn. reflexivity.
-      + exact Hph.
-    - destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive s)) eqn:Hh.
-      + cbn. reflexivity.
-      + exact Hph.
-    - destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive s)) eqn:Hh.
-      + cbn. reflexivity.
-      + exact Hph.
-    - destruct (Ctrl.ctl_free1_done (Ctrl.cu_drive s)) eqn:Hh.
-      + cbn. reflexivity.
-      + exact Hph.
-    - destruct (Ctrl.ctl_free2_done (Ctrl.cu_drive s)) eqn:Hh.
-      + cbn. reflexivity.
-      + exact Hph.
-    - cbn. reflexivity.
+    exact (Core.step_ctl s).
   Qed.
 
   (** [cu_drive_preserves_consistent]: driving one cycle ([Ctrl.cu_drive])

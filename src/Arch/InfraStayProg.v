@@ -50,10 +50,10 @@
  *   [pa_aux_checkready_allocating2_step_to_done]) is over [IB.IA.*] (it
  *   calls [Core.joint_wiring_alloc] / [IB.step_alloc_eval], which are stated over
  *   [IB.IA.t]).
- * The C1 [step_ctl] is **re-proven locally** over [IB.t] (the [InfraCore]
- * copy is over [InfraCore]'s local [t], not convertible to [IB.t]); the
- * proof content is unchanged. [iter_comm] / [iter_S] are polymorphic (no
- * [t]) and move verbatim.
+ * The [step_ctl] over [IB.t] delegates to the shared [Core.step_ctl]
+ * ([IB] is instantiated over the same [Core], so [IB.t] / [IB.step] /
+ * [IB.Ctrl] are the shared core's). [iter_comm] / [iter_S] are
+ * polymorphic (no [t]) and move verbatim.
  *
  * **No duplication.** [Infra] re-exports these lemmas by delegating to
  * this functor's instantiation, so there is a single proof of each.
@@ -150,45 +150,14 @@ Module MakeInfraStayProg
 
    (** [step_ctl]: one [step] advances the controller phase to
        [Ctrl.ctl_next_phase] (the per-cycle transition drives the controller
-       FSM). A basic sanity check that the composite machine's [step] is
-       wired to the controller. **Mechanical re-proof** of the C1 lemma over
-       the [IB] sub-functor's projections: the prepare / reduce / apply C9
-       lemmas below are stated over [IB.*] (they call [IB.step_*_eval] and
-       the [Core] part-waveform wiring laws), so they
-       need the [Ctl*] branches of [cu_step] over [IB.t] / [IB.step] /
-       [IB.Ctrl.*] — the [InfraCore] copy of this lemma is over
-       [InfraCore]'s local [t], which is not convertible to [IB.t]
-       (non-convertible module projections). The proof content is unchanged. *)
+       FSM). Delegation of the shared [Core.step_ctl] to the [IB]
+       sub-functor's projections: [IB] is instantiated over the same
+       [Core], so [IB.t] / [IB.step] / [IB.Ctrl] are [Core.t] /
+       [Core.step] / [Core.Ctrl] and the shared lemma applies directly. *)
    Lemma step_ctl (s : IB.t) :
      IB.Ctrl.cu_ctl (IB.step s) = IB.Ctrl.ctl_next_phase (IB.Ctrl.cu_drive s).
    Proof.
-     unfold IB.step, Core.step, IB.Ctrl.cu_step, IB.Ctrl.ctl_next_phase.
-     destruct (IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive s)) eqn:Hph.
-     - destruct (IB.Ctrl.ctl_has_reducible_pair (IB.Ctrl.cu_drive s)) eqn:Hh.
-       + cbn. reflexivity.
-       + exact Hph.
-     - destruct (IB.Ctrl.ctl_get_done (IB.Ctrl.cu_drive s)) eqn:Hh.
-       + cbn. reflexivity.
-       + exact Hph.
-     - destruct (IB.Ctrl.ctl_prepare_done (IB.Ctrl.cu_drive s)) eqn:Hh.
-       + cbn. reflexivity.
-       + exact Hph.
-     - destruct (IB.Ctrl.ctl_alloc_done (IB.Ctrl.cu_drive s)) eqn:Hh.
-       + cbn. reflexivity.
-       + exact Hph.
-     - destruct (IB.Ctrl.ctl_reduce_done (IB.Ctrl.cu_drive s)) eqn:Hh.
-       + cbn. reflexivity.
-       + exact Hph.
-     - destruct (IB.Ctrl.ctl_apply_done (IB.Ctrl.cu_drive s)) eqn:Hh.
-       + cbn. reflexivity.
-       + exact Hph.
-     - destruct (IB.Ctrl.ctl_free1_done (IB.Ctrl.cu_drive s)) eqn:Hh.
-       + cbn. reflexivity.
-       + exact Hph.
-     - destruct (IB.Ctrl.ctl_free2_done (IB.Ctrl.cu_drive s)) eqn:Hh.
-       + cbn. reflexivity.
-       + exact Hph.
-     - cbn. reflexivity.
+     exact (Core.step_ctl s).
    Qed.
 
    (* Per-phase progress lemmas: bound the number of global cycles for

@@ -34,11 +34,11 @@
  *   [IB.step_prepare_eval], which is stated over [IB.t]);
  * - [step_preserves_load_alloc_red_proc_mem_in_get] is over [IG.*] (it calls
  *   [IG.step_get_eval], which is stated over [IG.t]).
- * The local [cu_drive_preserves_ctl] (stated over the local [t]) is
- * **re-proven** over [IB.t] / [IG.t] ([cu_drive_preserves_ctl_IB] /
- * [cu_drive_preserves_ctl_IG]) so the qualified lemmas can call it — a
- * mechanical re-proof (the proof content is unchanged).
- *
+ * The [cu_drive_preserves_ctl] lemmas over [IB.t] / [IG.t]
+ * ([cu_drive_preserves_ctl_IB] / [cu_drive_preserves_ctl_IG]) delegate
+ * to the shared [Core.cu_drive_preserves_ctl]: [IB] / [IG] are
+ * instantiated over the same [Core], so their projections are the
+ * shared core's. *
  * **No duplication.** [Infra] re-exports these lemmas by delegating to
  * this functor's instantiation, so there is a single proof of each.
  *)
@@ -149,9 +149,7 @@ Module MakeInfraStepPres
   Lemma cu_drive_preserves_ctl (st : t) :
     Ctrl.cu_ctl (Ctrl.cu_drive st) = Ctrl.cu_ctl st.
   Proof.
-    destruct st as [p pr al sto lo rd prc mem].
-    unfold Ctrl.cu_drive.
-    destruct p; destruct pr; cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+    exact (Core.cu_drive_preserves_ctl st).
   Qed.
 
   Lemma step_preserves_alloc_in_apply (s : t) :
@@ -432,28 +430,28 @@ Module MakeInfraStepPres
   Qed.
 
 
-  (** [cu_drive_preserves_ctl_IB]: **mechanical re-proof** of the local
-      [cu_drive_preserves_ctl] over the [IB] sub-functor's projections (the
-      C12 lemma [step_preserves_alloc_red_proc_stor_in_prepare] is stated over
-      [IB.*] and calls this lemma). The proof content is unchanged. *)
+  (** [cu_drive_preserves_ctl_IB]: delegation of the shared
+      [Core.cu_drive_preserves_ctl] to the [IB] sub-functor's
+      projections (the C12 lemma [step_preserves_alloc_red_proc_stor_in_prepare]
+      is stated over [IB.*] and calls this lemma). [IB] is instantiated
+      over the same [Core], so [IB.t] / [IB.Ctrl] are [Core.t] /
+      [Core.Ctrl] and the shared lemma applies directly. *)
   Lemma cu_drive_preserves_ctl_IB (st : IB.t) :
     IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = IB.Ctrl.cu_ctl st.
   Proof.
-    destruct st as [p pr al sto lo rd prc mem].
-    unfold IB.Ctrl.cu_drive.
-    destruct p; destruct pr; cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+    exact (Core.cu_drive_preserves_ctl st).
   Qed.
 
-  (** [cu_drive_preserves_ctl_IG]: **mechanical re-proof** of the local
-      [cu_drive_preserves_ctl] over the [IG] sub-functor's projections (the
-      C12 lemma [step_preserves_load_alloc_red_proc_mem_in_get] is stated over
-      [IG.*] and calls this lemma). The proof content is unchanged. *)
+  (** [cu_drive_preserves_ctl_IG]: delegation of the shared
+      [Core.cu_drive_preserves_ctl] to the [IG] sub-functor's
+      projections (the C12 lemma [step_preserves_load_alloc_red_proc_mem_in_get]
+      is stated over [IG.*] and calls this lemma). [IG] is instantiated
+      over the same [Core], so [IG.t] / [IG.Ctrl] are [Core.t] /
+      [Core.Ctrl] and the shared lemma applies directly. *)
   Lemma cu_drive_preserves_ctl_IG (st : IG.t) :
     IG.Ctrl.cu_ctl (IG.Ctrl.cu_drive st) = IG.Ctrl.cu_ctl st.
   Proof.
-    destruct st as [p pr al sto lo rd prc mem].
-    unfold IG.Ctrl.cu_drive.
-    destruct p; destruct pr; cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+    exact (Core.cu_drive_preserves_ctl st).
   Qed.
 
   Lemma step_preserves_alloc_red_proc_stor_in_prepare (s : IB.t) :

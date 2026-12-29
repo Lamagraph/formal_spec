@@ -1097,6 +1097,21 @@ Module Type CoreSig
   Parameter rep_inv_wf : forall (s : t) (N : Net ctx.A),
     rep_inv_phase s N -> well_formed ctx.A (sys_arity reducer_cfg.S) N.
 
+  (** [cu_drive_preserves_ctl]: driving one cycle ([Ctrl.cu_drive]) does
+      not change the controller phase. Single-sourced here so
+      sub-functors delegate to [Core.cu_drive_preserves_ctl] instead of
+      re-proving it; [MakeCore] supplies it as a [Lemma]. *)
+  Parameter cu_drive_preserves_ctl : forall (st : t),
+    Ctrl.cu_ctl (Ctrl.cu_drive st) = Ctrl.cu_ctl st.
+
+  (** [step_ctl]: one [step] advances the controller phase to
+      [Ctrl.ctl_next_phase] (the per-cycle transition drives the
+      controller FSM). Single-sourced here so sub-functors delegate to
+      [Core.step_ctl] instead of re-proving it; [MakeCore] supplies it
+      as a [Lemma]. *)
+  Parameter step_ctl : forall (s : t),
+    Ctrl.cu_ctl (step s) = Ctrl.ctl_next_phase (Ctrl.cu_drive s).
+
   (** [wiring_stor] is the **wiring law** for the storage part: the storage
       projection of the trace equals the gated storage waveform, at every
       cycle. The other parts' wiring laws are analogous. *)
@@ -1351,6 +1366,44 @@ End CoreSig.
     unfold Ctrl.cu_drive.
     destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
       repeat (rewrite let_pair_eq); simpl; rewrite <- Hph; reflexivity.
+  Qed.
+
+  Lemma cu_drive_preserves_ctl (st : t) :
+    Ctrl.cu_ctl (Ctrl.cu_drive st) = Ctrl.cu_ctl st.
+  Proof.
+    exact (cu_drive_ctl st).
+  Qed.
+
+  Lemma step_ctl (s : t) :
+    Ctrl.cu_ctl (step s) = Ctrl.ctl_next_phase (Ctrl.cu_drive s).
+  Proof.
+    unfold step, Ctrl.cu_step, Ctrl.ctl_next_phase.
+    destruct (Ctrl.cu_ctl (Ctrl.cu_drive s)) eqn:Hph.
+    - destruct (Ctrl.ctl_has_reducible_pair (Ctrl.cu_drive s)) eqn:Hh.
+      + cbn. reflexivity.
+      + exact Hph.
+    - destruct (Ctrl.ctl_get_done (Ctrl.cu_drive s)) eqn:Hh.
+      + cbn. reflexivity.
+      + exact Hph.
+    - destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive s)) eqn:Hh.
+      + cbn. reflexivity.
+      + exact Hph.
+    - destruct (Ctrl.ctl_alloc_done (Ctrl.cu_drive s)) eqn:Hh.
+      + cbn. reflexivity.
+      + exact Hph.
+    - destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive s)) eqn:Hh.
+      + cbn. reflexivity.
+      + exact Hph.
+    - destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive s)) eqn:Hh.
+      + cbn. reflexivity.
+      + exact Hph.
+    - destruct (Ctrl.ctl_free1_done (Ctrl.cu_drive s)) eqn:Hh.
+      + cbn. reflexivity.
+      + exact Hph.
+    - destruct (Ctrl.ctl_free2_done (Ctrl.cu_drive s)) eqn:Hh.
+      + cbn. reflexivity.
+      + exact Hph.
+    - cbn. reflexivity.
   Qed.
 
 
