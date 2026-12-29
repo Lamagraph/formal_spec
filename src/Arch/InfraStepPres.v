@@ -527,62 +527,20 @@ Module MakeInfraStepPres
     intro Hctl.
     assert (Hctl_drive : IG.Ctrl.cu_ctl (IG.Ctrl.cu_drive s) = CtlGet).
     { rewrite (cu_drive_preserves_ctl_IG s). exact Hctl. }
+    assert (Hal : IG.Ctrl.cu_alloc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_alloc s).
+    { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
+      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
+    assert (Hrd : IG.Ctrl.cu_red (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_red s).
+    { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
+      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
+    assert (Hpc : IG.Ctrl.cu_proc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_proc s).
+    { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
+      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
     pose proof (IG.step_get_eval s Hctl_drive) as Hsge.
     rewrite Hsge.
     destruct (IG.Ctrl.ctl_get_done (IG.Ctrl.cu_drive s)) eqn:Hdone.
-    - repeat (rewrite let_pair_eq).
-      cbn.
-      repeat split.
-      + assert (Hal : IG.Ctrl.cu_alloc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_alloc s).
-        { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hal.
-      + assert (Hrd : IG.Ctrl.cu_red (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_red s).
-        { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hrd.
-      + assert (Hpc : IG.Ctrl.cu_proc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_proc s).
-        { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hpc.
-    - cbn.
-      repeat split.
-      + assert (Hal : IG.Ctrl.cu_alloc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_alloc s).
-        { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hal.
-      + assert (Hrd : IG.Ctrl.cu_red (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_red s).
-        { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hrd.
-      + assert (Hpc : IG.Ctrl.cu_proc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_proc s).
-        { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hpc.
+    - repeat (rewrite let_pair_eq). cbn. repeat split; assumption.
+    - cbn. repeat split; assumption.
   Qed.
 
   Lemma step_preserves_load_alloc_red_proc_mem_in_get_stay (s : IG.t) :
@@ -596,43 +554,23 @@ Module MakeInfraStepPres
     intros Hctl Hdone.
     assert (Hctl_drive : IG.Ctrl.cu_ctl (IG.Ctrl.cu_drive s) = CtlGet).
     { rewrite (cu_drive_preserves_ctl_IG s). exact Hctl. }
+    assert (Hld : IG.Ctrl.cu_load (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_load s).
+    { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
+      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
+    assert (Hal : IG.Ctrl.cu_alloc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_alloc s).
+    { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
+      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
+    assert (Hrd : IG.Ctrl.cu_red (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_red s).
+    { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
+      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
+    assert (Hpc : IG.Ctrl.cu_proc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_proc s).
+    { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
+      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
     pose proof (IG.step_get_eval s Hctl_drive) as Hsge.
     rewrite Hsge.
     rewrite Hdone.
     cbn.
-      repeat split.
-      + assert (Hld : IG.Ctrl.cu_load (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_load s).
-        { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hld.
-      + assert (Hal : IG.Ctrl.cu_alloc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_alloc s).
-        { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hal.
-      + assert (Hrd : IG.Ctrl.cu_red (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_red s).
-        { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hrd.
-      + assert (Hpc : IG.Ctrl.cu_proc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_proc s).
-        { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-          - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
-        exact Hpc.
+    repeat split; assumption.
   Qed.
 
   (** [step_preserves_rhs_in_get]: one [CtlGet] step leaves [cu_rhs]
