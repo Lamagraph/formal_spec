@@ -72,7 +72,7 @@ destruct each (sketch in issue #123 item 6). Bracket-counting care:
 12 opens / 12 closes at `:451`. Verify each via rocq-mcp; if a chain
 is not a pure conjunction peel, leave it and report.
 
-## S6: Proto* pprogress transports
+## S6: Proto* pprogress transports [done] (945cf38; net -4 lines, structure single-sourced)
 
 File: `src/Arch/ComputeUnitProto.v` only. Get (:1123-1159), Alloc
 (:1391-1430), Free (:1894-1933) + reverse-direction copies in `Body`
