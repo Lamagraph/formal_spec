@@ -135,6 +135,7 @@ Require Import ClockDomain.
 Require Import Util.
 Require Import Rtl.
 Require Import Ltl.
+Require Import LtlTac.
 
 Open Scope nat_scope.
 
@@ -523,7 +524,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       (fun k => k = 0 /\ ar <> None)
       (fun k => alloc_out (sig_state ar fr s k) ar fr <> None).
   Proof.
-    intros s ar fr Har. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    intros s ar fr Har. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
     destruct (progress_alloc s ar fr Har) as [n [Hn Hout]].
     exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
   Qed.
@@ -539,7 +540,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       (fun k => k = 0 /\ fr <> None)
       (fun k => free_out (sig_state ar fr s k) ar fr = true).
   Proof.
-    intros s ar fr Hfr. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    intros s ar fr Hfr. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
     destruct (progress_free s ar fr Hfr) as [n [Hn Hout]].
     exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
   Qed.
