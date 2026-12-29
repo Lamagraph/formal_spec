@@ -34,7 +34,8 @@
  *                            Stops at an opaque head constant such as
  *                            [parts_reachable]; do not replace it with
  *                            [repeat destruct], which unfolds that head.
- * - [cu_step_eval] / [cu_step_carry] / [hrel_carry] (Ltac1, at the end of
+ * - [cu_step_eval] / [cu_step_carry] / [hrel_carry] / [hrel_carry_stay]
+ *   (Ltac1, at the end of
  *   this file) — the [cu_step] phase-evaluation and projection-carry
  *   bookkeeping for the [Core] / [InfraBridge] step lemmas.
  *
@@ -356,4 +357,23 @@ Ltac hrel_carry ctl proto drive :=
       | _ => fail 1 "hrel_carry: phase/protocol hypotheses not found"
       end
   | _ => fail 1 "hrel_carry: goal is not a cu_drive projection equality"
+  end.
+
+(* [hrel_carry_stay]: the pair-form analogue of [hrel_carry], for the
+   [hrel_load_prepare] / [hrel_proc_apply] laws. The goal there is a
+   pair of projections of [drive st] (not a single projection), and it
+   is only valid under a phase-stay hypothesis, so the phase is not
+   destructed: the stay hypothesis (already introduced, in the
+   [ctl st = phase] form left by [set ... in *]) is matched, rewritten
+   into the goal, and only [proto st] is destructed. As with
+   [hrel_carry], the hypotheses are bound through [match goal with]
+   patterns — bare names do not elaborate inside an [Ltac] definition. *)
+Ltac hrel_carry_stay ctl proto drive :=
+  match goal with
+  | Hph : ctl ?st = ?ph |- _ =>
+      rewrite Hph;
+      destruct (proto st) eqn:Hpr;
+      match goal with | Hph : _, Hpr : _ |- _ =>
+        simpl; unfold drive; rewrite Hph, Hpr; simpl;
+        repeat (rewrite let_pair_eq); simpl; reflexivity end
   end.

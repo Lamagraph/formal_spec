@@ -1559,10 +1559,7 @@ End CoreSig.
                | CtlPrepare, Ctrl.PLNone => true
                | _, _ => false end)
             then (Ctrl.cu_load (Ctrl.cu_drive st), Ctrl.cu_mem (Ctrl.cu_drive st)) else (Ctrl.cu_load st, Ctrl.cu_mem st)).
-    rewrite Hprep.
-    destruct (Ctrl.cu_proto st) eqn:Hpr;
-      simpl; unfold Ctrl.cu_drive; rewrite Hprep, Hpr; simpl;
-      repeat (rewrite let_pair_eq); simpl; reflexivity.
+    hrel_carry_stay Ctrl.cu_ctl Ctrl.cu_proto Ctrl.cu_drive.
   Qed.
 
 
@@ -1599,10 +1596,7 @@ End CoreSig.
                | CtlApply, Ctrl.PLNone => true
                | _, _ => false end)
             then (Ctrl.cu_proc (Ctrl.cu_drive st), Ctrl.cu_mem (Ctrl.cu_drive st)) else (Ctrl.cu_proc st, Ctrl.cu_mem st)).
-    rewrite Happ.
-    destruct (Ctrl.cu_proto st) eqn:Hpr;
-      simpl; unfold Ctrl.cu_drive; rewrite Happ, Hpr; simpl;
-      repeat (rewrite let_pair_eq); simpl; reflexivity.
+    hrel_carry_stay Ctrl.cu_ctl Ctrl.cu_proto Ctrl.cu_drive.
   Qed.
 
 
