@@ -47,7 +47,7 @@
   `ResponderSigState` functor (one trio, four `Include`s) means migrating
   `:232` covers all four responders at once.
 
-### S1: POC — `Allocator.progress_alloc_sig` / `progress_free_sig` via `ltl_leadsto`
+### S1: POC — `Allocator.progress_alloc_sig` / `progress_free_sig` via `ltl_leadsto` [done] (899dbc0)
 
 **Code:** `src/Arch/Allocator.v` — add `Require Import LtlTac.` next to the
 existing `Rtl`/`Ltl` imports; replace the proof bodies of
