@@ -523,21 +523,7 @@ Module MakeIdle
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hpg1 Hwc_rest].
-    destruct Hwc_rest as [Hloadout Hwc_rest].
-    destruct Hwc_rest as [Hbusy Hwc_rest].
-    destruct Hwc_rest as [Hproc Hwc_rest].
-    destruct Hwc_rest as [Hsz1 Hwc_rest].
-    destruct Hwc_rest as [Hsz2 Hwc_rest].
-    destruct Hwc_rest as [Hps Hwc_rest].
-    destruct Hwc_rest as [Hpa Hwc_rest].
-    destruct Hwc_rest as [Hpa2 Hwc_rest].
-    destruct Hwc_rest as [Hfree Hwc_rest].
-    destruct Hwc_rest as [Hdone Hwc_rest].
-    destruct Hwc_rest as [Hpf Hwc_rest].
-    destruct Hwc_rest as [Hpf2 Hproto_none].
-    destruct Hproto_none as [_ Hwc_rest].
-    destruct Hwc_rest as [Hwr0 [Hrd0 Hparts]].
+    destruct Hwc as [Hpg1 [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hps [Hpa [Hpa2 [Hfree [Hdone [Hpf [Hpf2 [_ [Hwr0 [Hrd0 Hparts]]]]]]]]]]]]]]]].
     set (s1 := Inf.step s).
     pose proof (step_idle_to_get s Hctl Hred) as Htrans.
     repeat (rewrite let_pair_eq in Htrans).

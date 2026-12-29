@@ -447,24 +447,7 @@ Module MakeGetResponder (clk : ClockCfg)
          and reduce. *)
       destruct (Stor.get_pair s) as [s' res] eqn:Hgp.
       destruct res as [[a1 a2] |].
-      + (* get_pair s = (s', Some (a1, a2)): both matches pick GPair. *)
-        unfold get_res_of.
-        set (GP := Stor.get_pair s) in *.
-        rewrite Hgp in *.
-        simpl.
-        destruct Hmatch as [Hout_k _].
-        unfold out, step.
-        change (Stor.get_out (iter (fun s' : Stor.t => Stor.step s' (Some tt) None) k s) (Some tt) None = Some (GPair a1 a2)).
-        exact Hout_k.
-      + (* get_pair s = (s', None): both matches pick GEmpty. *)
-        unfold get_res_of.
-        set (GP := Stor.get_pair s) in *.
-        rewrite Hgp in *.
-        simpl.
-        destruct Hmatch as [Hout_k _].
-        unfold out, step.
-        change (Stor.get_out (iter (fun s' : Stor.t => Stor.step s' (Some tt) None) k s) (Some tt) None = Some GEmpty).
-        exact Hout_k.
+      all: (destruct Hmatch as [Hout_k _]; unfold get_res_of, out, step; rewrite Hgp; simpl; exact Hout_k).
   Qed.
 
   (** [get_out_correct_on_traj]: on the held-request trajectory from the
@@ -571,24 +554,7 @@ Module MakeSaveResponder (clk : ClockCfg)
          align the two. *)
       destruct (Stor.save_pair s a1 a2) as [s' res] eqn:Hgp.
       destruct res.
-      + (* save_pair s a1 a2 = (s', SaveOk). *)
-        unfold save_res_of.
-        set (GP := Stor.save_pair s a1 a2) in *.
-        rewrite Hgp in *.
-        simpl.
-        destruct Hmatch as [Hout_k _].
-        unfold out, step.
-        change (Stor.save_out (iter (fun s' : Stor.t => Stor.step s' None (Some (a1, a2))) k s) None (Some (a1, a2)) = Some SaveOk).
-        exact Hout_k.
-      + (* save_pair s a1 a2 = (s', SaveOom). *)
-        unfold save_res_of.
-        set (GP := Stor.save_pair s a1 a2) in *.
-        rewrite Hgp in *.
-        simpl.
-        destruct Hmatch as [Hout_k _].
-        unfold out, step.
-        change (Stor.save_out (iter (fun s' : Stor.t => Stor.step s' None (Some (a1, a2))) k s) None (Some (a1, a2)) = Some SaveOom).
-        exact Hout_k.
+      all: (destruct Hmatch as [Hout_k _]; unfold save_res_of, out, step; rewrite Hgp; simpl; exact Hout_k).
   Qed.
 
   (** [save_out_correct_on_traj]: on the held-request trajectory from the
