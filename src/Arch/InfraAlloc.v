@@ -341,11 +341,14 @@ Open Scope bool_scope.
       (* rq = Allocating (n, sizes, bases_rev): done-count n. Destruct the phase. *)
       destruct ph as [ | | | ].
       (* CheckReady: rq' = step rq, count held. *)
-      cbn; repeat (rewrite let_pair_eq); cbn; destruct sizes as [sz |]; cbn; lia.
+      cbn [Ctrl.PA.pstep pa_aux Ctrl.PA.Rq.step Ctrl.PA.Rq.progress];
+      destruct sizes as [|]; cbn; lia.
       (* Request: rq' = step rq, count held. *)
-      cbn; repeat (rewrite let_pair_eq); cbn; destruct sizes as [sz |]; cbn; lia.
+      cbn [Ctrl.PA.pstep pa_aux Ctrl.PA.Rq.step Ctrl.PA.Rq.progress];
+      destruct sizes as [|]; cbn; lia.
       (* Wait: rq' = step rq, count held. *)
-      cbn; repeat (rewrite let_pair_eq); cbn; destruct sizes as [sz |]; cbn; lia.
+      cbn [Ctrl.PA.pstep pa_aux Ctrl.PA.Rq.step Ctrl.PA.Rq.progress];
+      destruct sizes as [|]; cbn; lia.
       (* Done: rq' = consume rq (ack) or rq; count held or raised. *)
       cbn; repeat (rewrite let_pair_eq); cbn.
       destruct sizes as [sz |].
@@ -1210,12 +1213,16 @@ Open Scope bool_scope.
          apply (Alloc.idle_preserves_alloc_state A0).
          * exact Hqa.
          * exact Hqf. }
+       assert (Hbridge_all : forall m, alloc_traj (ph, aux, snap) A0 (S m)
+                  = Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 m)
+         by (intros m; rewrite Hph0, Haux0;
+             transitivity (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap
+                             (Ctrl.PA.Rp.step A0 None) m);
+             [apply (alloc_traj_from_checkready (Allocating (i, a :: rest, bases_rev)) a snap A0 m Hreq Hidle)
+              | f_equal; exact Hstep_idle]).
        assert (Hbridge : alloc_traj (ph, aux, snap) A0 (S n')
-                  = Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 n').
-       { rewrite Hph0. rewrite Haux0.
-         transitivity (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap (Ctrl.PA.Rp.step A0 None) n').
-         - apply (alloc_traj_from_checkready (Allocating (i, a :: rest, bases_rev)) a snap A0 n' Hreq Hidle).
-         - f_equal. exact Hstep_idle. }
+                  = Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 n')
+         by exact (Hbridge_all n').
        assert (Hauxn_pq : exists b, pa_aux (fst (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 n')) = Allocating (S i, rest, b :: bases_rev)).
        { rewrite Hbridge in Hauxn. exact Hauxn. }
        assert (Hphn_pq : fst (fst (fst (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 n'))) = CheckReady).
@@ -1226,11 +1233,8 @@ Open Scope bool_scope.
          assert (Hk'S : S k' < S n'). { lia. }
          specialize (Haux_pre (S k') Hk'S).
          assert (Hbr_k' : alloc_traj (ph, aux, snap) A0 (S k')
-                    = Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 k').
-         { rewrite Hph0. rewrite Haux0.
-           transitivity (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap (Ctrl.PA.Rp.step A0 None) k').
-           - apply (alloc_traj_from_checkready (Allocating (i, a :: rest, bases_rev)) a snap A0 k' Hreq Hidle).
-           - f_equal. exact Hstep_idle. }
+                    = Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 k')
+           by exact (Hbridge_all k').
          rewrite Hbr_k' in Haux_pre.
          cbn in Haux_pre.
          exact Haux_pre. }
