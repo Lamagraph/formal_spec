@@ -183,28 +183,23 @@ Module CoreDefs
    (** [global_cycle_bound s] is the **global bound** on the number of global
        cycles for one completed reduction from [s]: the **sum** of the
        per-transaction part bounds (get + prepare + alloc1 + alloc2 + reduce +
-       apply + free1 + free2) plus a fixed phase-transition overhead. Each
-       protocol phase contributes its responder's [cycle_bound] (the +1 for
-       the [CheckReady → Request] handshaking is folded into the fixed
-       overhead); each direct-drive phase contributes its part's
-       [cycle_bound]; the overhead covers the [CtlIdle] dispatch and the
-       [CtlSave → CtlIdle] close-out.
-
-       The get / prepare / reduce / apply / save bounds are evaluated at
-       [s]'s part states (the entry states for those phases, by the
-       carry-through the [unit_progress] proof uses). The alloc and free
-       bounds are evaluated at **pure-core proxy states**, because the
-       allocator is driven between the two phases of each protocol (so the
-       responder's [cycle_bound] at the second phase's entry state is not the
-       same as at the bases_rev). The proxies are:
-       * [A0 = cu_alloc s] — the alloc1 entry state.
-       * [A1 = fst (Alloc.alloc A0 1)] — the pure-core result after alloc1.
-       * [A2 = fst (Alloc.alloc A1 1)] — the pure-core result after alloc2.
-       The alloc2 bound uses [A1] and the free1 / free2 bounds use [A2]; the
-       [cycle_bound_step_mono] / [cycle_bound_free_mono] /
-       [cycle_bound_free_uniform] laws of [AllocatorSig] ensure each proxy
-       upper-bounds the actual phase-entry [cycle_bound]. It replaces the
-       placeholder constant; the [unit_progress] law discharges it. *)
+       apply + free1 + free2) plus a fixed phase-transition overhead ([20]).
+       Each part contributes its uniform [init_cycle_bound] cap instead of a
+       state-dependent [cycle_bound]: the get / save bounds use
+       [Stor.init_cycle_bound], the prepare bound uses
+       [Loader.init_cycle_bound] scaled by the memory read cap, the RHS bound
+       uses [Rhs.init_cycle_bound], the alloc loop uses
+       [Rhs.max_agents * (Alloc.init_cycle_bound + 4)] (one term per
+       RHS agent, plus the +4 protocol overhead), the two free bounds
+       use [Alloc.init_cycle_bound], the reduce bound uses
+       [Reducer.init_cycle_bound], and the apply bound uses
+       [Processor.init_cycle_bound] scaled by the memory write cap. These
+       caps apply because [well_configured] requires the allocator, storage
+       and RHS parts to be [reachable] (see [parts_reachable]) and the
+       other parts are entered in init form, so the
+       [cycle_bound_reachable_le] / init caps discharge each part bound.
+       The [s] binder is retained for uniformity with the other entry
+       conditions; the value is a constant. *)
    (** [alloc_chain a sizes] is the allocator state after allocating every
       size in [sizes] in order (pure-core [Alloc.alloc] steps). *)
   Fixpoint alloc_chain (a : Alloc.t) (sizes : list nat) : Alloc.t :=
@@ -246,14 +241,14 @@ Module CoreDefs
 
   Definition global_cycle_bound (s : t) : nat :=
      20
-     + Ctrl.PG.Rp.cycle_bound (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) (Some tt)
+     + Stor.init_cycle_bound
      + S (2 * Loader.init_cycle_bound) * S (MemClk.read_cap)
-     + Rhs.cycle_bound (Ctrl.cu_rhs s) None
-     + alloc_worst_bound (Ctrl.cu_alloc s)
+     + Rhs.init_cycle_bound
+     + Rhs.max_agents * (Alloc.init_cycle_bound + 4)
      + Reducer.init_cycle_bound
      + S (Processor.init_cycle_bound) * S (MemClk.write_cap)
-     + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0))
-     + Ctrl.PF.Rp.cycle_bound (alloc_chain (Ctrl.cu_alloc s) (Ctrl.alloc_sizes s)) (Some (0, 0)).
+     + Alloc.init_cycle_bound
+     + Alloc.init_cycle_bound.
 
 
    (** [rep_inv s N] is the **representation invariant** (D3): the composite
@@ -404,6 +399,16 @@ Module CoreDefs
    (**************************************************************************)
    (** ** The well-configured predicate (S5) *)
 
+   (** [parts_reachable s] holds when the allocator, storage and RHS parts
+       of [s] are each [reachable] from their initial states. Every arm of
+       [well_configured] requires it, so the uniform [init_cycle_bound]
+       caps of those parts (via [cycle_bound_reachable_le]) apply at the
+       phase entry, independently of the part state. It is preserved by a
+       single [step] (see [parts_reachable_step]). *)
+   Definition parts_reachable (s : t) : Prop :=
+     Alloc.reachable (Ctrl.cu_alloc s) /\ Stor.reachable (Ctrl.cu_stor s) /\
+     Rhs.reachable (Ctrl.cu_rhs s).
+
    (** [well_configured s] is the **phase-aware entry condition** for a
        transaction. For a state [s] in controller phase [P], it asserts the
        part preconditions that the [progress] law of [P] **and of every later
@@ -430,6 +435,10 @@ Module CoreDefs
          pure core ([snd (Alloc.alloc …) <> AOom]), so the alloc protocols do
          not retry on [AOom]; asserted while the corresponding allocation has
          not yet been performed.
+       * **reachability** — [parts_reachable s]: the allocator, storage and
+         RHS parts are [reachable] from their initial states, so their uniform
+         [init_cycle_bound] caps (via [cycle_bound_reachable_le]) discharge
+         the corresponding terms of [global_cycle_bound] at entry.
        It is the **entry** condition — it need not be preserved by a single
        [step] (stepping changes the phase and the parts' states); the
        [unit_progress] proof tracks progress with per-phase helpers instead.
@@ -460,7 +469,7 @@ Module CoreDefs
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLNone /\
           MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
-          MemClk.in_flight_read (Ctrl.cu_mem s) = false
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false /\ parts_reachable s
       | CtlGet =>
           Ctrl.PG.Rp.in_flight (Ctrl.cu_stor s) = false /\
           Ctrl.PG.Rp.in_flight (Ctrl.PG.Rp.step (Ctrl.cu_stor s) None) = false /\
@@ -477,7 +486,7 @@ Module CoreDefs
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLGet (Ctrl.init_get_proto s) /\
           MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
-          MemClk.in_flight_read (Ctrl.cu_mem s) = false
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false /\ parts_reachable s
       | CtlPrepare =>
           Loader.out (Ctrl.cu_load s) = None /\
           Reducer.busy (Ctrl.cu_red s) = true /\
@@ -492,7 +501,7 @@ Module CoreDefs
           Ctrl.cu_proto s = Ctrl.PLNone /\
           (exists (p : nat * nat), Ctrl.cu_load s = Loader.init p) /\
           MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
-          MemClk.in_flight_read (Ctrl.cu_mem s) = false
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false /\ parts_reachable s
        | CtlAlloc =>
            Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
            Ctrl.PA.Rp.in_flight (Ctrl.PA.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -524,7 +533,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
   /\ (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P),
         Loader.out (Ctrl.cu_load s) = Some (PPair ctx.A ctx.P pa1 pa2)) /\
         MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
-        MemClk.in_flight_read (Ctrl.cu_mem s) = false
+        MemClk.in_flight_read (Ctrl.cu_mem s) = false /\ parts_reachable s
       | CtlReduce =>
           Reducer.busy (Ctrl.cu_red s) = true /\
           Reducer.done (Ctrl.cu_red s) = false /\
@@ -536,7 +545,7 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           (exists (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat),
              Ctrl.cu_red s = Reducer.init pa1 pa2 bases) /\
           MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
-          MemClk.in_flight_read (Ctrl.cu_mem s) = false
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false /\ parts_reachable s
       | CtlApply =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Processor.done (Ctrl.cu_proc s) = false /\
@@ -546,14 +555,14 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           (exists (d : ApplyDesc ctx.A ctx.P) (st0 : Stor.t),
              Ctrl.cu_proc s = Processor.init d st0) /\
           MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
-          MemClk.in_flight_read (Ctrl.cu_mem s) = false
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false /\ parts_reachable s
       | CtlFree1 =>
           Ctrl.PA.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
           Ctrl.cu_proto s = Ctrl.PLFree (Ctrl.init_free_proto s) /\
           MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
-          MemClk.in_flight_read (Ctrl.cu_mem s) = false
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false /\ parts_reachable s
       | CtlFree2 =>
           Ctrl.PF.Rp.in_flight (Ctrl.cu_alloc s) = false /\
           Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
@@ -562,12 +571,12 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
             snd (fst frst0) = FreePending2 p /\
             fst (fst frst0) = CheckReady) /\
           MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
-          MemClk.in_flight_read (Ctrl.cu_mem s) = false
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false /\ parts_reachable s
       | CtlSave =>
           Ctrl.PS.Rp.in_flight (Ctrl.cu_stor s) = false /\
           Ctrl.PS.Rp.in_flight (Ctrl.PS.Rp.step (Ctrl.cu_stor s) None) = false /\
           MemClk.in_flight_write (Ctrl.cu_mem s) = false /\
-          MemClk.in_flight_read (Ctrl.cu_mem s) = false
+          MemClk.in_flight_read (Ctrl.cu_mem s) = false /\ parts_reachable s
       end.
 
   (**************************************************************************)
@@ -1361,6 +1370,35 @@ End CoreSig.
              | |- context [if ?c then _ else _] => destruct c
              end);
       simpl; reflexivity.
+  Qed.
+
+
+  Lemma cu_step_rhs (st : t) :
+    Ctrl.cu_rhs (step st) = Ctrl.cu_rhs (Ctrl.cu_drive st).
+  Proof.
+    unfold step, Ctrl.cu_step.
+    destruct (Ctrl.cu_ctl (Ctrl.cu_drive st)) eqn:Hph;
+      repeat (match goal with
+             | |- context [if ?c then _ else _] => destruct c
+             end);
+      simpl; reflexivity.
+  Qed.
+
+
+  Lemma parts_reachable_step (st : t) :
+    parts_reachable st -> parts_reachable (step st).
+  Proof.
+    intros H.
+    unfold parts_reachable in H. destruct H as [Ha [Hs Hr]].
+    unfold parts_reachable.
+    rewrite cu_step_alloc, cu_step_stor, cu_step_rhs.
+    destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
+      unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
+      repeat (rewrite let_pair_eq); simpl;
+      repeat split; try assumption;
+      try (apply Alloc.reachable_step; assumption);
+      try (apply Stor.reachable_step; assumption);
+      try (apply Rhs.reachable_step; assumption).
   Qed.
 
 
