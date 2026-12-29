@@ -1051,60 +1051,15 @@ Module MakeCUGlobal
       weakening is a reflexive [lia] since the link bounds sum to
       [Inf.Core.global_cycle_bound s] exactly). *)
   (** [terminal_loader_populated]: from a [CtlGet] state, any later [CtlIdle]
-      state has a populated loader output. Mirrors
-      [CUIdle.reduction_terminal_loader_populated] but takes only the two
-      [cu_ctl] facts (its proof uses only the [CtlIdle] component of
-      [completed_reduction]). Used by [unit_progress_sig] for the
-      [s <> sig_state s j] close. *)
+      state has a populated loader output. Same statement as
+      [CUIdle.reduction_terminal_loader_populated] -- both take exactly the
+      two [cu_ctl] facts -- delegated to via the [I] instantiation. Used by
+      [unit_progress_sig] for the [s <> sig_state s j] close. *)
   Lemma terminal_loader_populated (s1 : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s1 = CtlGet ->
     Inf.Ctrl.cu_ctl (iter Inf.step n s1) = CtlIdle ->
     Loader.out (Inf.Ctrl.cu_load (iter Inf.step n s1)) <> None.
-  Proof.
-    intros Hctl Hidle.
-    pose proof (I.reaches_alloc1 s1 n Hctl Hidle) as Hra.
-    destruct Hra as [q1 [Hq1pos [Hq1le [Hq1alloc _]]]].
-    assert (Hne_alloc : Inf.Ctrl.cu_ctl s1 <> CtlAlloc).
-    { intro Heq. rewrite Hctl in Heq. discriminate Heq. }
-    destruct (I.last_alloc_entry s1 n Hne_alloc (ex_intro _ q1 (conj Hq1pos (conj Hq1le Hq1alloc))))
-      as [q [Hqpos [Hqle [Hqalloc [Hqpred Hqmax]]]]].
-    pose proof (Inf.alloc_entry_outs s1 q Hqpos Hqpred Hqalloc) as [l [Houtq _]].
-    apply (I.loader_out_sticky_iter s1 q n Hqle).
-    - intros k Hk1 Hk2 Hget.
-      destruct (Nat.eq_dec k q) as [Heq | Hne_k].
-      + subst k. rewrite Hqalloc in Hget. discriminate Hget.
-      + assert (Hkq : q < k) by lia.
-        assert (Hidle_k : Inf.Ctrl.cu_ctl (iter Inf.step (n - k) (iter Inf.step k s1)) = CtlIdle).
-        { rewrite <- (iter_add _ Inf.step k (n - k) s1). replace (k + (n - k)) with n by lia. exact Hidle. }
-        pose proof (I.reaches_alloc1 (iter Inf.step k s1) (n - k) Hget Hidle_k) as Hra2.
-        destruct Hra2 as [q' [Hq'pos [Hq'le [Hq'alloc _]]]].
-        set (P := fun j => k < j /\ j <= n /\ Inf.Ctrl.cu_ctl (iter Inf.step j s1) = CtlAlloc).
-        assert (HexP : exists j, j <= n /\ P j).
-        { exists (k + q'). split; [lia |].
-          repeat split.
-          - lia.
-          - assert (Hform : iter Inf.step (k + q') s1 = iter Inf.step q' (iter Inf.step k s1)).
-            { exact (iter_add _ Inf.step k q' s1). }
-            lia.
-          - assert (Hform : iter Inf.step (k + q') s1 = iter Inf.step q' (iter Inf.step k s1)).
-            { exact (iter_add _ Inf.step k q' s1). }
-            rewrite Hform. exact Hq'alloc. }
-        pose proof (H.first_of P n HexP) as Hfirst.
-        destruct Hfirst as [j [Hjle [HjP Hjmin]]].
-        destruct HjP as [Hkj [Hjn Hjalloc]].
-        assert (Hpred_alloc : Inf.Ctrl.cu_ctl (iter Inf.step (j - 1) s1) = CtlAlloc).
-        { apply (Hqmax j); [lia | lia | exact Hjalloc]. }
-        destruct (Nat.eq_dec (j - 1) k) as [Heq1 | Hne1].
-        * subst. rewrite Hpred_alloc in Hget. discriminate Hget.
-        * exfalso.
-          assert (HnotP : ~ P (j - 1)).
-          { apply (Hjmin (j - 1)). lia. }
-          apply HnotP. repeat split.
-          -- lia.
-          -- lia.
-          -- exact Hpred_alloc.
-    - intro Heq. rewrite Houtq in Heq. discriminate Heq.
-  Qed.
+  Proof. intros Hctl Hidle. exact (I.reduction_terminal_loader_populated s1 n Hctl Hidle). Qed.
 
   Lemma unit_progress_sig (s : Inf.t)
       (Hrhs_total : forall lhs, exists info, Rhs.rhs_map lhs = Some info)
