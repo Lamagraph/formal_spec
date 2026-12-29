@@ -17,6 +17,8 @@
  * This module depends **only on Stdlib** — it never depends on [Bram] or
  * [INet] (the dependency direction is acyclic and points downward).
  *
+ * **Layering.** [ClockDomain] is the bottom of the [Arch] layer.
+ *
  * **Design decision** (recorded here because the rendered code is the
  * specification): a domain's *frequency* is the **density** of its tick
  * function [cd_ticks] (how often it ticks relative to the global timeline),

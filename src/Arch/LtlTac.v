@@ -32,7 +32,9 @@
  *    [ltl_simpl] → the residual cascade ([assumption] / [lia] / the unfolded
  *    skeletons / [eauto with ltl_db]).
  *
- * **Design decisions.**
+ * **Design decisions.** Decision numbers are global, not per-file: the
+ * absence of a number here (notably D1, D5, and D8) is a gap in the global
+ * numbering, not an omission — do not renumber.
  *  * **D2 — Skeleton/residual separation.** Each skeleton tactic recognizes a
  *    temporal goal shape (post-normalization), emits the mechanical skeleton
  *    (induction / intros), and leaves first-order residuals. A tactic that
@@ -42,7 +44,8 @@
  *    [Ltl] laws. Consumers register their own lemmas (the hint database is
  *    a contract they can extend). [ltl_auto]'s cascade uses
  *    [eauto with ltl_db].
- *  * **D4 — Cascade order.** The [eauto] branches do NOT rewrite via
+ *  * **D4 — [eauto] does not rewrite via equality hints.** The [eauto]
+ *    branches do NOT rewrite via
  *    [Resolve] equality hints — the trace-step residual needs an explicit
  *    step-law rewrite (D6).
  *  * **D6 — Step-residual closing.** [ltl_always] is argument-free (pure

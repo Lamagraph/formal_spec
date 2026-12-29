@@ -40,7 +40,6 @@ Require Import MemContents.
 Require Import LamaGraph.Arch.Protocol.
 Require Import LamaGraph.Arch.ChannelSig.
 Require Import LamaGraph.Arch.Rtl.
-Require LamaGraph.Arch.Ltl.
 Require Import LamaGraph.Arch.ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.

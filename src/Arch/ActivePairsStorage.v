@@ -49,7 +49,8 @@
  * property of the backing allocator, not of the storage.
  *
  * **Two-port Mealy machine.** The machine is a **Mealy**
- * transition (A1: pure [state, input -> next-state, output]) over the
+ * transition (the A1 pure, time-free form [(state, input) ->
+ * (next-state, output)], as defined in [Rtl]) over the
  * combined backing state [t]; there is **no separate machine state**. The two request ports are the
  * per-cycle **inputs**: the **get port** (input [option unit], output
  * [option GetRes]) and the **save port** (input [option (nat * nat)],
@@ -353,8 +354,9 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
 
   (** The machine's **state is [t]** (no separate machine state —
       [t] is the combined backing state). The two request ports are
-      the per-cycle **inputs**; the transition is **Mealy** (A1: a
-      pure [state, input -> next-state, output]). The get-port input is
+      the per-cycle **inputs**; the transition is **Mealy** (the
+      A1 pure, time-free form [(state, input) -> (next-state,
+      output)], as defined in [Rtl]). The get-port input is
       [option unit] (a get request; [None] = no request this cycle); the
       save-port input is [option (nat * nat)] (a pair to save; [None] = no
       request this cycle). The two ports are **independent** and may be

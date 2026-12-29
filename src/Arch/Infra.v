@@ -24,7 +24,9 @@
  *
  * **The re-export aliases.** The local aliases ([t] / [init] / [step] / …) are
  * re-established from [MakeInfraCore]'s instantiation ([IC]); the moved lemmas
- * are re-exported one-per-lemma as [Definition <name> := <sub-functor>.<name>.].
+ * are re-exported one-per-lemma as [Lemma <name> : <type>. Proof. exact
+ * (<sub-functor>.<name> …). Qed.] (e.g. [pf_cycle_bound_alloc_chain_mono]
+ * below), not as [Definition] aliases.
  *
  * **Why this works (definitional equality).** Inside a functor body (bound
  * parameters) the cross-path projections are *not* convertible

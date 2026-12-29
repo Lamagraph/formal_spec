@@ -1,70 +1,70 @@
 (**
-  Ltac2 references:
-  - API: https://rocq-prover.org/doc/V9.0.0/corelib/Ltac2.Ltac2.html
-  - Tutorial (programming + proof-state manipulation):
-    https://github.com/yiyunliu/ltac2-tutorial
-
-  Shared lemmas and custom tactics for the Arch layer.
-
-  Home for the recurring *mechanical* proof facts and the Ltac2 custom
-  tactics that remove boilerplate in the hot modules (e.g.
-  [ComputeUnitProto]). Stdlib + [LamaGraph.Arch.Util]
-  only; layering-correct (required BY the hot modules, never the reverse).
-
-  The four shipped tactics (usable in proofs via their notations):
-  - [reduce_def c]         — unfold the constant [c] in the conclusion and simplify.
-  - [decide_eqb a b H]     — assert [H : Nat.eqb a b = true] (for convertible [a b]).
-  - [pair_proj_eq h Hf Hs] — from [h : (a, b) = (c, d)], add [Hf : a = c] and
-                             [Hs : b = d] as fresh hypotheses.
-  - [wc_close s1 p1 … pN]  — close ONE open conjunct: [assumption], then the
-                             preservation facts applied one at a time in any
-                             order (chained rewrites handled; [assumption]
-                             re-checked at every step), with an [unfold s1]
-                             fallback. Drive it over all conjuncts with
-                             [all: wc_close s1 p1 … pN] after [wc_reestablish]
-                             (see the focus-semantics note below).
-
-  [pq_unfold] (the fifth candidate) is not shipped: targeting a single
-  [S k] occurrence of a [PQ] trajectory requires [Std.change] with a
-  [pattern], which is an opaque primitive type not constructible from a
-  [constr] in the raw Ltac2 API, so the tactic is not shipped.
-
-  Cross-module design (the key subtlety, discovered while building these):
-  Ltac2 tactics are NOT visible from a proof that runs in the default
-  (Ltac1) proof mode, and [Ltac2 Notation]s do not export out of a module.
-  Switching a whole hot module to [Set Default Proof Mode "Ltac2"] breaks
-  existing Ltac1 proofs (e.g. [unfold] on a local [set] binding). So each
-  tactic is split in two:
-  - a **non-[Local] [Ltac2]** implementation ([*_impl]) holding the real
-    logic; and
-  - a thin **Ltac1 [Tactic Notation]** bridge (the exported, user-facing
-    name) that invokes the [*_impl] through the [ltac2:(…)] quotation,
-    converting the captured arguments with [Ltac1.to_constr] /
-    [Ltac1.to_ident]. The [Tactic Notation] exports across modules (via the
-    [ltac.notations] import category) and runs in the caller's Ltac1 proof
-    mode, so hot modules can use the tactics with no proof-mode change.
-
-  Implementation notes (Ltac2 pitfalls discovered while building these):
-  - A tactic body with a parameter list may be an application; a body with
-    NO parameter list must be a "syntactical value". Never wrap the body in
-    [fun () => …] — that stores an uninvoked thunk (the "should have type
-    unit but has type unit -> unit" warning) and the tactic silently does
-    nothing.
-  - Sum-type constructors are space-separated: [Std.AssertValue hf proof],
-    not [Std.AssertValue (hf, proof)].
-  - [Std.pose] does not type-check its argument, so a term built with
-    [Constr.Unsafe.make] keeps unresolved evars; [Std.assert] does type-check
-    and resolves them. [pair_proj_eq] therefore delegates the [f_equal]
-    decomposition to Ltac1 via the [ltac1:(…)] quotation (which performs full
-    type inference) and then [Std.rename]s the fixed intermediate names to
-    the caller-chosen ones.
-  - In a [Tactic Notation] the entry type precedes the hole: [constr(c)],
-    [ident(h)] — NOT [c(constr)].
-  - The [ltac2:(x1 … xn |- tac)] quotation binds [x1 … xn] as
-    [Ltac2.Ltac1.t] values and yields an Ltac1 function of arity [n]; apply
-    it to the captured arguments. Convert with [Ltac1.to_constr] /
-    [Ltac1.to_ident] (wrapped in [Option.get]) to feed the [*_impl].
-***)
+ * Tactics — shared lemmas and custom tactics for the [Arch] layer.
+ *
+ * Ltac2 references:
+ * - API: https://rocq-prover.org/doc/V9.0.0/corelib/Ltac2.Ltac2.html
+ * - Tutorial (programming + proof-state manipulation):
+ *   https://github.com/yiyunliu/ltac2-tutorial
+ *
+ * Home for the recurring *mechanical* proof facts and the Ltac2 custom
+ * tactics that remove boilerplate in the hot modules (e.g.
+ * [ComputeUnitProto]). Stdlib + [LamaGraph.Arch.Util]
+ * only; layering-correct (required BY the hot modules, never the reverse).
+ *
+ * The four shipped tactics (usable in proofs via their notations):
+ * - [reduce_def c]         — unfold the constant [c] in the conclusion and simplify.
+ * - [decide_eqb a b H]     — assert [H : Nat.eqb a b = true] (for convertible [a b]).
+ * - [pair_proj_eq h Hf Hs] — from [h : (a, b) = (c, d)], add [Hf : a = c] and
+ *                            [Hs : b = d] as fresh hypotheses.
+ * - [wc_close s1 p1 … pN]  — close ONE open conjunct: [assumption], then the
+ *                            preservation facts applied one at a time in any
+ *                            order (chained rewrites handled; [assumption]
+ *                            re-checked at every step), with an [unfold s1]
+ *                            fallback. Drive it over all conjuncts with
+ *                            [all: wc_close s1 p1 … pN] after [wc_reestablish]
+ *                            (see the focus-semantics note below).
+ *
+ * [pq_unfold] (the fifth candidate) is not shipped: targeting a single
+ * [S k] occurrence of a [PQ] trajectory requires [Std.change] with a
+ * [pattern], which is an opaque primitive type not constructible from a
+ * [constr] in the raw Ltac2 API, so the tactic is not shipped.
+ *
+ * Cross-module design (the key subtlety, discovered while building these):
+ * Ltac2 tactics are NOT visible from a proof that runs in the default
+ * (Ltac1) proof mode, and [Ltac2 Notation]s do not export out of a module.
+ * Switching a whole hot module to [Set Default Proof Mode "Ltac2"] breaks
+ * existing Ltac1 proofs (e.g. [unfold] on a local [set] binding). So each
+ * tactic is split in two:
+ * - a **non-[Local] [Ltac2]** implementation ([*_impl]) holding the real
+ *   logic; and
+ * - a thin **Ltac1 [Tactic Notation]** bridge (the exported, user-facing
+ *   name) that invokes the [*_impl] through the [ltac2:(…)] quotation,
+ *   converting the captured arguments with [Ltac1.to_constr] /
+ *   [Ltac1.to_ident]. The [Tactic Notation] exports across modules (via the
+ *   [ltac.notations] import category) and runs in the caller's Ltac1 proof
+ *   mode, so hot modules can use the tactics with no proof-mode change.
+ *
+ * Implementation notes (Ltac2 pitfalls discovered while building these):
+ * - A tactic body with a parameter list may be an application; a body with
+ *   NO parameter list must be a "syntactical value". Never wrap the body in
+ *   [fun () => …] — that stores an uninvoked thunk (the "should have type
+ *   unit but has type unit -> unit" warning) and the tactic silently does
+ *   nothing.
+ * - Sum-type constructors are space-separated: [Std.AssertValue hf proof],
+ *   not [Std.AssertValue (hf, proof)].
+ * - [Std.pose] does not type-check its argument, so a term built with
+ *   [Constr.Unsafe.make] keeps unresolved evars; [Std.assert] does type-check
+ *   and resolves them. [pair_proj_eq] therefore delegates the [f_equal]
+ *   decomposition to Ltac1 via the [ltac1:(…)] quotation (which performs full
+ *   type inference) and then [Std.rename]s the fixed intermediate names to
+ *   the caller-chosen ones.
+ * - In a [Tactic Notation] the entry type precedes the hole: [constr(c)],
+ *   [ident(h)] — NOT [c(constr)].
+ * - The [ltac2:(x1 … xn |- tac)] quotation binds [x1 … xn] as
+ *   [Ltac2.Ltac1.t] values and yields an Ltac1 function of arity [n]; apply
+ *   it to the captured arguments. Convert with [Ltac1.to_constr] /
+ *   [Ltac1.to_ident] (wrapped in [Option.get]) to feed the [*_impl].
+ *)
 Require Import Ltac2.Ltac2.
 From Stdlib Require Import Arith.
 Require Import LamaGraph.Arch.Util.
@@ -172,9 +172,9 @@ Tactic Notation "pair_proj_eq" ident(h) ident(hf) ident(hs) :=
 (* boundaries). [all:] is a toplevel selector, so it cannot appear   *)
 (* inside a [Tactic Notation] body — hence the two-line form.        *)
 (*                                                                    *)
-(* Why separate [constr] facts (not a [constr_list] or a Coq list):  *)
+(* Why separate [constr] facts (not a [constr_list] or a Rocq list):  *)
 (* a [constr_list] element cannot be used in [rewrite]/[exact] in    *)
-(* Rocq 9.3 ("Must evaluate to a closed term"); a proper Coq list    *)
+(* Rocq 9.3 ("Must evaluate to a closed term"); a proper Rocq list    *)
 (* requires homogeneous types, but the facts are heterogeneous       *)
 (* equalities. Separate [constr] arguments (overloaded notations)    *)
 (* sidestep both.                                                    *)

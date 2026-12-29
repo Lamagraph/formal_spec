@@ -85,8 +85,7 @@
  * **Range base aligned with the allocator.** The agent range is a base
  * ([bases] : [list nat]), one granted base per RHS agent, in allocation order, aligned with the allocator's [AOk base]. Count:
  * [n_agents] (agent range), computed from the rule's RHS. (The wire range base
- * [bw] is gone — P10: the wires are unified with the rewiring, so there is no
- * separate wire range.)
+ * [bw] is gone — P10, so there is no separate wire range.)
  *
  * **Layering.** [Reducer] sits in [Arch]. It depends on
  * [LamaGraph.INet.Net], [LamaGraph.INet.Agent], [LamaGraph.Arch.Agent],
@@ -185,13 +184,10 @@ Definition inb_port_ref (e : port_ref) (l : list port_ref) : bool :=
       agent range;
     * [rr_rewire] — the interface rewiring: pairs of (old [port_ref], new
       [port_ref]) redirecting the surviving agents' connections, **plus** the
-      RHS wire connections (pairs of new [port_ref], new [port_ref]) — the
-      wires are **unified with the rewiring** (P10: a RHS wire is a direct
-      port-to-port connection in the interface, not an independent addressed
-      entity).
+      RHS wire connections (pairs of new [port_ref], new [port_ref]) (P10).
     **No [freed] field**: the reducer reports success/error only;
     the out-of-reducer machinery decides free/keep. **No separate wires field**
-    (P10): the wires are unified with the rewiring. *)
+    (P10). *)
 Record ReductionResult (A : Type) (P : EncParams) := mkReductionResult {
   rr_nodes  : list (nat * PreparedAgent A P);
   rr_rewire : list (port_ref * port_ref)
@@ -264,8 +260,8 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
       agents (the active pair) and the list of pre-allocated agent
       bases ([bases], one per RHS agent, in allocation order) — and returns
       the result. [None] on no-rule (or an
-      insufficient range). (The wire range base [bw] is gone — P10: the wires
-      are unified with the rewiring, so there is no separate wire range.) *)
+      insufficient range). (The wire range base [bw] is gone — P10, so there is
+      no separate wire range.) *)
   Parameter reduce : PreparedAgent ctx.A ctx.P -> PreparedAgent ctx.A ctx.P
                -> list nat
                -> option (ReductionResult ctx.A ctx.P).
@@ -407,8 +403,8 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
   (** [init pa1 pa2 bases] creates the **initial state** from the active pair
       ([pa1], [pa2]) and the list of pre-allocated agent bases ([bases]). The pair
       and the bases are **baked into** the state, so [step] needs no
-      per-cycle input. (The wire range base [bw] is gone — P10: the wires are
-      unified with the rewiring, so there is no separate wire range.) *)
+      per-cycle input. (The wire range base [bw] is gone — P10, so there is no
+      separate wire range.) *)
   Parameter init : PreparedAgent ctx.A ctx.P -> PreparedAgent ctx.A ctx.P
                -> list nat -> state.
 

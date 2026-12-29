@@ -20,7 +20,7 @@
  * contract.
  *
  * Negative behavior (a tactic fails on a non-matching shape) is verified
- * interactively during development, not committed as a test (Coq has no
+ * interactively during development, not committed as a test (Rocq has no
  * "assert this tactic fails" idiom).
  *)
 

@@ -31,6 +31,9 @@
     connector instantiates channels from them. The four protocol FSMs stay
     in the connector as instances. *)
 
+(** **Layering.** [ChannelSig] sits in the **[Arch] layer**, above
+    [ClockDomain], [Rtl], [Ltl], [Protocol], and the role Sigs. *)
+
 (**************************************************************************)
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.

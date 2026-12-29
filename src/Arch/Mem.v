@@ -17,8 +17,9 @@
  * **The machine — the *how* — is a two-port clocked machine over [t].** The machine's state is [t] — the memory contents plus
  * any in-flight request metadata the implementation **owns** — so there
  * is **no separate machine state** beyond the initial contents [init].
- * The two request ports are the per-cycle **inputs** (Mealy, A1: a
- * pure [state, input -> next-state, output]). The **response
+ * The two request ports are the per-cycle **inputs** (Mealy: the A1
+ * pure, time-free form [(state, input) -> (next-state, output)], as
+ * defined in [Rtl]). The **response
  * asymmetry** (a read **returns a word**, a write requires **no
  * response value**, only an ack) is carried by the two output windows
  * ([read_out] / [write_out]).

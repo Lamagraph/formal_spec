@@ -45,7 +45,9 @@
  * typical goal is discharged by a level-1 tactic ([ctlstar_a]) followed by a
  * level-2 tactic ([ctlstar_g] / [ctlstar_pbalways] / [ctlstar_eexists]).
  *
- * **Design decisions.**
+ * **Design decisions.** Decision numbers are global, not per-file: the
+ * absence of a number here (notably D1, D5, and D8) is a gap in the global
+ * numbering, not an omission — do not renumber.
  *  * **D2 — Skeleton/residual separation.** Each skeleton tactic recognizes a
  *    temporal goal shape (post-normalization), emits the mechanical skeleton
  *    (intros), and leaves first-order residuals. A tactic that does not

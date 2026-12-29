@@ -21,6 +21,9 @@
  * cycles into one shared global timeline, and actors placed on that timeline
  * are interleaved explicitly by [ops_at] at each global step.
  *
+ * **Layering.** [Bram] sits in the [Arch] layer, above [ClockDomain] and
+ * [Rtl] only.
+ *
  * **Design decisions** (recorded here because the rendered code is the
  * specification):
  * * **(a) Memory representation.** Memory contents are a *total* function
@@ -315,7 +318,7 @@ Definition mem_at (D : Type) (m0 : mem D) (ops : nat -> list (PortOp D)) : sig (
     value. Concretely, at cycle [S k] the value is [Some (mem_at D m0 ops k
     (po_raddr op))] for the [p]-th op [op] of [ops k] (else [None]).
 
-    **Uniform-sample reset (DECIDE-11):** the reset value at cycle [0] is the
+    **Uniform-sample reset:** the reset value at cycle [0] is the
     *uniform sample* [sample 0] — the contents of the port's **actual read
     address** at the initial memory [m0], i.e. [Some (m0 (po_raddr op))] for
     the [p]-th op [op] of [ops 0] (else [None]). This makes the reset
@@ -329,7 +332,7 @@ Definition read_data (D : Type) (m0 : mem D) (ops : nat -> list (PortOp D)) (p :
                   | Some op => Some (mem_at D m0 ops k (po_raddr op))
                   | None => None
                   end in
-  reg_init (sample 0) sample.                               (* reset = uniform sample at cycle 0 (DECIDE-11); latency = explicit register, A9 *)
+  reg_init (sample 0) sample.                               (* reset = uniform sample at cycle 0; latency = explicit register, A9 *)
 
 (**************************************************************************)
 (** ** The single-port storage property *)

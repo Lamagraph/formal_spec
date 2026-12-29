@@ -73,6 +73,13 @@
  * flight" (the in-flight pair has not yet been handled, i.e. [out s = None]).
  * The [in_flight_consistent] law states its relation to the [out]
  * window: [in_flight s = true <-> out s = None].
+ *
+ * **Layering.** [ActivePairsLoader] sits in the **[Arch] layer**, above
+ * [Mem] / [MemContents] and the temporal layer. It [Require Import]s
+ * [ClockDomain] (for [ClockCfg]), [Util] (for [iter]), [Rtl], [Ltl],
+ * [LtlTac], [LamaGraph.Arch.Agent], [LamaGraph.Arch.ComputeUnitContext],
+ * [LamaGraph.Arch.Mem], and [MemContents] in addition to Rocq Stdlib
+ * ([PeanoNat], [Lia]) — this is Arch→Arch, a valid downward dependency.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.

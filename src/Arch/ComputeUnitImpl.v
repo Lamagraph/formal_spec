@@ -42,13 +42,14 @@
  * is exactly [cu_ctl s = CtlIdle], the premise of
  * [Impl.one_step_soundness].
  *
- * **Acceptance test.** Instantiating this functor is the
- * acceptance test: the [ComputeUnitSig] module type forces every law
- * to be supplied with its exact signature, so a green build of this
- * file is the packaging proof. The extra binders [mem_cfg] / [mem]
- * are required by [ComputeUnitSig] but unused by the composition
- * (the unit reads/writes memory only through the [Rd] / [Wr] seams);
- * [Bridge], [agent_tag] and [align] are required by
+ * **Acceptance test (limited).** The [ComputeUnitSig] module type forces
+ * every law to be supplied with its exact signature, so a green build of
+ * this file shows that the [ComputeUnitSig] declaration below type-checks.
+ * Nothing imports this file, so instantiating the functor is not exercised
+ * by the build — only the declaration is checked, not a use of it. The
+ * extra binders [mem_cfg] / [mem] are required by [ComputeUnitSig] but
+ * unused by the composition (the unit reads/writes memory only through the
+ * [Rd] / [Wr] seams); [Bridge], [agent_tag] and [align] are required by
  * [MakeComputeUnit] but not by the signature.
  *)
 

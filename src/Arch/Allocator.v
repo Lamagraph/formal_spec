@@ -15,7 +15,8 @@
  * the reducer's clocked machine). The machine's state
  * is [t] — the allocation metadata the allocator **already owns**, so there is **no separate machine state** and no
  * [init]-into-state. The two request ports are the per-cycle **inputs**
- * (Mealy, A1: a pure [state, input -> next-state, output]): the **alloc
+ * (Mealy: the A1 pure, time-free form [(state, input) -> (next-state,
+ * output)], as defined in [Rtl]): the **alloc
  * port** (input [option nat] = a requested size, [None] = no request; output
  * [option AllocRes] = a response) and the **free port** (input
  * [option (nat * nat)] = a [(base, size)], [None] = no request; output
@@ -33,8 +34,8 @@
  * reducer's local refinement). Because the
  * state is [t] (not a state carrying the in-flight request), the laws are
  * predicates on ([t], ports), not pure state predicates as in the reducer —
- * the direct consequence of "no machine state" + "two-port", exactly what A1
- * (Mealy) prescribes. The laws assume the **held-request handshake**: the
+ * the direct consequence of "no machine state" + "two-port", exactly what
+ * A1's pure, time-free Mealy form prescribes. The laws assume the **held-request handshake**: the
  * request is held on the port across the [n] cycles; the implementation
  * guarantees it is handled (and not double-processed) within the bound.
  *
@@ -48,7 +49,7 @@
  * pure core. The joint case (both ports active) is covered by the joint-port
  * laws below.
  *
- * **The joint-port laws.** The joint case (both ports active in the same
+ * **The joint-port laws (F).** The joint case (both ports active in the same
  * cycle) is **specified** (not forbidden): [progress_joint] states that both
  * requests are handled within the same [cycle_bound s ar fr] the per-port laws
  * use, and [corr_joint] states that at the handling point both responses match
@@ -347,7 +348,8 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
   (** The machine's **state is [t]** (no separate machine state —
       the allocator already owns [t] as its state). The two request ports
       are the per-cycle **inputs**; the transition is **Mealy**
-      (A1: a pure [state, input -> next-state, output]). The alloc-port input
+      (the A1 pure, time-free form [(state, input) -> (next-state,
+      output)], as defined in [Rtl]). The alloc-port input
       is [option nat] (a requested size; [None] = no request this cycle); the
       free-port input is [option (nat * nat)] (a [(base, size)]; [None] = no
       request this cycle). *)

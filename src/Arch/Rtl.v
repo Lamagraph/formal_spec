@@ -38,6 +38,30 @@
  *   connection, per A7). Every primitive must earn its place when the machine
  *   is built.
  *
+ * **Decision codes.** The [A…] codes used across the [Arch] layer are
+ * defined here, canonically:
+ * * **A1 — Combinational logic is pure and time-free.** Next-state and
+ *   datapath logic is a pure function [(state, input) -> (next-state,
+ *   output)] with no reference to cycles or time; time enters *only*
+ *   through the sequential lifting. (A Mealy transition is A1's function
+ *   shape, not a separate definition.)
+ * * **A2 — Sequential logic is explicit register unfolding over a clock.**
+ *   State changes only by the one sequential primitive ([unfold] and its
+ *   named instances); there is no implicit "the step takes [N] cycles".
+ * * **A3 — A machine is a pure core lifted by a thin, generic unfolding.**
+ *   The core computes; a reusable lifting ([fsm_at] / [mealy_at] /
+ *   [moore_at]) unfolds it over the timeline.
+ * * **A4 — Clock domains are first-class parameters, never globals.**
+ * * **A5 — A clock domain is a precise embedding** (strictly increasing,
+ *   local cycle -> global tick), with frequency as tick density and phase
+ *   as offset.
+ * * **A6 — Clock-domain crossing is explicit and isolated**, through a
+ *   named synchronizing construct, never by direct signal sharing.
+ * * **A7 — A component is a function from input waveforms to output
+ *   waveforms**; the machine is their composition.
+ * * **A8 — Interfaces are waveforms, not scalars**: component boundaries
+ *   carry values over time.
+ *
  * **Delivered.** This module provides the **waveform algebra**, the
  * **sequential core** ([unfold] + the registers [reg_init]/[reg_en]), the
  * **FSM primitives** ([Fsm]/[fsm_at], [Mealy]/[mealy_at], [Moore]/[moore_at]),

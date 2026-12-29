@@ -1,14 +1,14 @@
 (**
-  Self-tests for the [LamaGraph.Arch.Tactics] custom tactics.
-
-  Kept in a *separate* module from [Tactics] because a [Tactic Notation]
-  whose body invokes an [ltac2:(…)] quotation is not usable from the same
-  file in which it is defined (a parser-registration quirk), but is fully
-  available to modules that [Require Import] [Tactics] — which is exactly how
-  the hot modules (e.g. [ComputeUnitProto]) consume these
-  tactics. Each lemma below exercises one tactic so the build verifies it
-  works end-to-end.
-***)
+ * TacticsSelfTest — self-tests for the [LamaGraph.Arch.Tactics] custom tactics.
+ *
+ * Kept in a *separate* module from [Tactics] because a [Tactic Notation]
+ * whose body invokes an [ltac2:(…)] quotation is not usable from the same
+ * file in which it is defined (a parser-registration quirk), but is fully
+ * available to modules that [Require Import] [Tactics] — which is exactly how
+ * the hot modules (e.g. [ComputeUnitProto]) consume these
+ * tactics. Each lemma below exercises one tactic so the build verifies it
+ * works end-to-end.
+ *)
 Require Import LamaGraph.Arch.Tactics.
 Require Import LamaGraph.Arch.Util.
 
