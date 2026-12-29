@@ -6,7 +6,7 @@ statement changes.** Pinned laws untouched. Each replacement must be
 re-verified via rocq-mcp before applying (tree moved since review).
 `dune build` + `dune build @doc` green per subtask; `rocqchk` at end.
 
-## S1: CUHelpers.ctl_forward 84 → ~13 lines
+## S1: CUHelpers.ctl_forward 84 → ~13 lines [done] (f5b7379)
 
 File: `src/Arch/CUHelpers.v` only. Replace the 9 phase branches × 2
 done-branches (17 repetitions of a 3-line `assert (Hs …) … rewrite Hs.
