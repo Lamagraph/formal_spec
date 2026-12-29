@@ -36,7 +36,7 @@
  *
  * **Local refinement.** The reducer's refinement is *local*: the
  * delta ([ReductionResult]) is aligned with the rule's RHS + interface,
- * captured by the **six laws**. The reducer is **local**
+ * captured by the **six numbered laws plus three sub-laws (1b, 2b, 2c)**. The reducer is **local**
  * — in = active pair + range base, out = the delta; it **never sees** the
  * net/memory/stack (no global state). The global [raw_splice]-based
  * [soundness] law is **out of the reducer's contract** — it is a property of
@@ -80,7 +80,9 @@
  * connection in the interface, not an independent addressed entity). **No
  * [freed] field**: the reducer reports success/error only; the
  * out-of-reducer machinery decides free/keep. **No separate wires field**
- * (P10): the wires are unified with the rewiring.
+ * (P10): P10 is the wire-unification principle — the wires are unified
+ * with the rewiring; a RHS wire is a direct port-to-port connection in the
+ * interface, not a separate field or range.
  *
  * **Range base aligned with the allocator.** The agent range is a base
  * ([bases] : [list nat]), one granted base per RHS agent, in allocation order, aligned with the allocator's [AOk base]. Count:
@@ -95,9 +97,10 @@
  * correct dependency direction (Arch → INet; Arch → Arch). Unlike the
  * allocator, it is **not** Stdlib-only.
  *
- * **The contract (six laws + the [progress] law + the [corr_reduce]
+ * **The contract (six numbered laws plus three sub-laws (1b, 2b, 2c) +
+ * the [progress] law + the [corr_reduce]
  * correspondence law).** Every implementation of [ReducerSig] must prove the
- * six laws (the local refinement), the [progress] law, and the
+ * six numbered laws plus three sub-laws (1b, 2b, 2c) (the local refinement), the [progress] law, and the
  * [corr_reduce] correspondence law:
  * * [reduce_rule] — [reduce ... = Some res] implies a rule exists for the two
  *   labels.
@@ -228,7 +231,8 @@ End ReducerParams.
     and the encoding [ctx.P]), and the configuration [cfg] (the interaction
     system [cfg.S] over [ctx.A]): one interface,
     swappable internals. An implementation provides the **pure core** — the
-    single pure operation [reduce] and proofs of the six contract laws (the
+    single pure operation [reduce] and proofs of the six numbered laws plus
+    three sub-laws (1b, 2b, 2c) (the
     local refinement) — and the **machine**: the
     opaque state [state], the operations [init] / [step], the windows [busy] /
     [done] / [result] / [cycle_bound], and the proof of the [progress] law.
@@ -267,7 +271,7 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
                -> option (ReductionResult ctx.A ctx.P).
 
   (**************************************************************************)
-  (** ** The contract — the six laws *)
+  (** ** The contract — six numbered laws plus three sub-laws (1b, 2b, 2c) *)
 
   (** **Law 1 — reduce_rule.** If [reduce pa1 pa2 bases] succeeds, then a rule
       exists for the two labels: there is an [r] with
@@ -554,7 +558,8 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
      to [N] yields a net isomorphic to
      [LamaGraph.INet.Rewrite.raw_splice ctx.A (sys_arity cfg.S) N a1 a2 r] —
      is a property of the *composition* (reducer + global state update), **not**
-     of the reducer. The refinement is **local** (the six laws above), so the
+     of the reducer. The refinement is **local** (the six numbered laws plus
+     three sub-laws (1b, 2b, 2c) above), so the
      [view]/[apply] glue point it gated is **resolved**: no glue is needed.
      The law is stated where the composition is built. *)
 

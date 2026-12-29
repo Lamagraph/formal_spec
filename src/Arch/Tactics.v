@@ -8,10 +8,10 @@
  *
  * Home for the recurring *mechanical* proof facts and the Ltac2 custom
  * tactics that remove boilerplate in the hot modules (e.g.
- * [ComputeUnitProto]). Stdlib + [LamaGraph.Arch.Util]
- * only; layering-correct (required BY the hot modules, never the reverse).
+ * [ComputeUnitProto]). Stdlib + [LamaGraph.Basics] +
+ * [LamaGraph.Arch.Util] only; layering-correct (required BY the hot modules, never the reverse).
  *
- * The four shipped tactics (usable in proofs via their notations):
+ * The shipped tactics (usable in proofs via their notations):
  * - [reduce_def c]         — unfold the constant [c] in the conclusion and simplify.
  * - [decide_eqb a b H]     — assert [H : Nat.eqb a b = true] (for convertible [a b]).
  * - [pair_proj_eq h Hf Hs] — from [h : (a, b) = (c, d)], add [Hf : a = c] and
@@ -32,7 +32,7 @@
  *   this file) — the [cu_step] phase-evaluation and projection-carry
  *   bookkeeping for the [Core] / [InfraBridge] step lemmas.
  *
- * [pq_unfold] (the fifth candidate) is not shipped: targeting a single
+ * [pq_unfold] is not shipped: targeting a single
  * [S k] occurrence of a [PQ] trajectory requires [Std.change] with a
  * [pattern], which is an opaque primitive type not constructible from a
  * [constr] in the raw Ltac2 API, so the tactic is not shipped.

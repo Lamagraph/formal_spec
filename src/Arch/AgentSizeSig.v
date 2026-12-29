@@ -42,9 +42,9 @@ Open Scope nat_scope.
 (** ** The abstract signature *)
 
 (** [AgentSizeSig] is the **abstract agent-size oracle**: a pure tag→size
-    mapping with a uniform bound. The declarations (the tag, the size
-    function, the bound) are [Parameter]s and the guardrails are [Axiom]s —
-    an implementing module supplies the definitions and the proofs. *)
+    mapping with a uniform bound. All the declarations (the tag, the size
+    function, the bound, and the guardrails) are [Parameter]s — an
+    implementing module supplies the definitions and the proofs. *)
 Module Type AgentSizeSig.
   (** The type tag of an agent. The tag alone determines the agent's size. *)
   Parameter agent_type : Type.
@@ -53,8 +53,8 @@ Module Type AgentSizeSig.
   (** A uniform bound on all agent sizes (feeds the global cycle bound). *)
   Parameter size_bound : nat.
   (** Guardrails: *)
-  Axiom size_positive : forall (t : agent_type), 0 < size t.
-  Axiom size_bounded  : forall (t : agent_type), size t <= size_bound.
+  Parameter size_positive : forall (t : agent_type), 0 < size t.
+  Parameter size_bounded  : forall (t : agent_type), size t <= size_bound.
 End AgentSizeSig.
 
 (**************************************************************************)

@@ -15,12 +15,13 @@
  * without duplication, so each phase file is small enough to be owned
  * end-to-end by a proof worker.
  *
- * **Layering.** [Core] is a leaf in the compute-unit dependency graph: it
+ * **Layering.** [Core] is the shared-core foundation (hub) of the
+ * compute-unit dependency graph — imported by 23 files — not a leaf: it
  * depends on the part Sigs and [ComputeUnitProto] (the [MakeController]
  * functor), on the [LamaGraph.INet] modules, and on the temporal layer
  * ([Rtl], [Ltl]), and directly on [LamaGraph.Basics], [ClockDomain],
- * [Util], [Agent], [MemContents], [Protocol], [ChannelSig], and
- * [ComputeUnit] — never on a per-phase module. It lives in the [LamaGraph.Arch]
+ * [Util], [Agent], [MemContents], [Protocol], [ChannelSig], [Tactics],
+ * and [ComputeUnit] — never on a per-phase module. It lives in the [LamaGraph.Arch]
  * theory (flat, not a sub-theory) to avoid a dune dependency cycle with
  * [MakeComputeUnit].
  *
@@ -1061,7 +1062,7 @@ End CoreDefs.
     sub-functors ([MakeInfraGet] / [MakeInfraFree] / ...) must share a
     **single** [Core.MakeCore] instance, or their [Ctrl] / [t] / [step]
     projections are distinct, non-convertible module instances and the
-    re-export [rewrite]s in [MakeComputeUnit] cannot match. Coq forbids
+    re-export [rewrite]s in [MakeComputeUnit] cannot match. Rocq forbids
     using a functor application as a module type, so [CoreSig] is the
     explicit interface the sub-functors take as a [Core] parameter; [Infra]
     instantiates [MakeCore] once and passes that instance to every

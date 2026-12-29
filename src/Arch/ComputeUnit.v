@@ -5,8 +5,9 @@
  * **whole unit composed from the part signatures**, with the unit-level
  * ("basic") properties as **guardrails** for module developers. It is a single
  * module type — [ComputeUnitSig] — parameterized by the part signatures
- * (allocator, storage, loader, reducer, processor) + the clocked memory
- * machine [Mem.MemorySig] and the swappable decode [DecodeSig] + the two
+ * (allocator, storage, loader, reducer, processor, [RhsShapeSig],
+ * [AgentSizeSig]) + the clocked memory machine [Mem.MemorySig] (the
+ * [MemClk] binder) and the swappable decode [DecodeSig] + the two
  * active-pairs components (the active-pairs allocator + memory), all
  * clock-pinned via [ClockCfg]. It declares the composite machine (the opaque state [t], the
  * scheduler-driven [step], the status window [status]), the auxiliary
@@ -26,8 +27,10 @@
  * part.
  *
  * **Layering.** [ComputeUnit] sits in the **[Arch] layer**, above the part Sigs
- * it is parameterized by. It [Require Import]s the six part Sigs + the two
- * seams + [LamaGraph.INet.Net] / [LamaGraph.INet.Step] (for [Net A] /
+ * it is parameterized by. It [Require Import]s the part Sigs (including
+ * [RhsShape] / [RhsShapeSig] and [AgentSizeSig]) + the two
+ * seams + [ClockDomain] + [MemContents] + [LamaGraph.INet.Net] /
+ * [LamaGraph.INet.Step] (for [Net A] /
  * [Step.step A S] in the one-step soundness law) + [Util] (for [iter]) +
  * Rocq Stdlib. **Arch→INet is a valid downward dependency** (the dependency
  * direction is acyclic and points downward: [Basics] ← [INet] ← [Arch]); the
@@ -97,7 +100,8 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
 
  (** [ComputeUnitSig] is the **computation-unit signature** — the interface of
      the whole unit composed from the part signatures. It is parameterized by
-     the **six part signatures** + the **two seams** + the **two active-pairs
+     the **part signatures** (including [RhsShapeSig] and [AgentSizeSig])
+     + the **two seams** + the **two active-pairs
      components** (the active-pairs allocator + memory), all clock-pinned via
      [ClockCfg] (20 module-type parameters; the config module types are declared
      as separate parameters because Rocq module-type parameters must be module
@@ -116,10 +120,10 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
      * [storage] — the active-pairs storage, **backed by** the two active-pairs
        components ([ap_alloc] + [ApMem]); shared with the processor.
      * [loader] — the active-pairs loader, over the memory contents view
-       [Mem].
+       [MemClk].
      * [reducer] / [reducer_cfg] — the reducer (the *what*: the abstract
        splice).
-     * [processor] — the reduction-result processor, over the same [Mem].
+     * [processor] — the reduction-result processor, over the same [MemClk].
      * [agent_size] — the **agent-size oracle**: the pure tag→size
        mapping the composition threads through to the controller, where
        [Ctrl.free_target] derives the freed block's size as
@@ -139,7 +143,7 @@ Inductive cu_status : Set := CuIdle | CuReducing | CuSucceeded | CuOom | CuNoRul
      [ApMem]) is used by both the composition and the processor
      ([ReductionResultProcessorSig] takes the same [storage] + backing
       components); [clk] is threaded through every part. The loader and the
-      processor share the single memory contents view [Mem] — one
+      processor share the single memory contents view [MemClk] — one
       [mem_cfg.D] word type, enforced by the signature.
      * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
        declarations (types, operations, and the law statements) are all

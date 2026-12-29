@@ -43,7 +43,8 @@
  * linear-time layer). It depends on **no** [Arch] component — it is a generic
  * branching-time layer over any transition relation, reusable by any
  * transition system in the [Arch] layer. The proof automation over the law set
- * is [CtlTac].
+ * is [CtlTac]. Production code must not import [Ctl]; the CTL layers are
+ * frozen to tactic and self-test use only.
  *
  * **Notation.** The [ctl_scope] (delimiter [ctls]) provides the standard CTL
  * glyphs: [AX φ], [EX φ], [AG φ], [EG φ], [AF φ], [EF φ], [A φ U ψ],

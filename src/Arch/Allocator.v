@@ -49,8 +49,9 @@
  * pure core. The joint case (both ports active) is covered by the joint-port
  * laws below.
  *
- * **The joint-port laws (F).** The joint case (both ports active in the same
- * cycle) is **specified** (not forbidden): [progress_joint] states that both
+ * **The joint-port laws (F).** (F) is the shorthand for the joint-port
+ * case: both ports active in the same cycle. The joint case (both ports
+ * active in the same cycle) is **specified** (not forbidden): [progress_joint] states that both
  * requests are handled within the same [cycle_bound s ar fr] the per-port laws
  * use, and [corr_joint] states that at the handling point both responses match
  * the pure core and the state equals the pure core's result of applying both
@@ -70,8 +71,9 @@
  * it. The whole-module quiescence is the **disjunction** of the
  * per-port predicates.
  *
- * **Layering.** [Allocator] sits at the **bottom** of the [Arch] layer, at
- * the same level as [Util]. It is **not Stdlib-only**:
+ * **Layering.** [Allocator] sits **above** [Util] and [ClockDomain] in the
+ * [Arch] layer, at the same level as [Mem], [Reducer], and
+ * [ActivePairsStorage]. It is **not Stdlib-only**:
  * it [Require Import]s [ClockDomain] (for [ClockCfg]), [Util] (for
  * [iter]), and the temporal layer ([Rtl], [Ltl], [LtlTac]) in addition to Rocq Stdlib ([PeanoNat], [Lia], [Lists]) — this is
  * Arch→Arch, a valid downward dependency. It is **region-agnostic**:
@@ -769,7 +771,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       free_out s None (Some t) = false.
 
   (**************************************************************************)
-  (** ** The joint-port laws (F) *)
+  (** ** The joint-port laws *)
 
   (** **progress_joint.** From any state [s] with **both** an allocation
       request [ar] and a free request [fr] presented (both ports active),

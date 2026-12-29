@@ -7,8 +7,8 @@
  * [Bram] — instantiate instead of re-deriving their own time machinery.
  *
  * This module is the **bottom** of the [Arch] layer, below [Bram] and the
- * other components, and depends **only on [ClockDomain]** (and the Rocq
- * core) — never on [Bram], [INet], or any other [Arch] module (the
+ * other components, and depends **only on [ClockDomain] and [Util]** (and
+ * the Rocq core) — never on [Bram], [INet], or any other [Arch] module (the
  * dependency direction is acyclic and points downward). Keeping [Rtl] at
  * the bottom lets those modules be restructured on top of it without
  * introducing a cycle. The waveform algebra, sequential core,
@@ -61,6 +61,20 @@
  *   waveforms**; the machine is their composition.
  * * **A8 — Interfaces are waveforms, not scalars**: component boundaries
  *   carry values over time.
+ * * **A9 — All state, including latency, is explicit in the machine
+ *   state.** In-flight values are explicit state fields (registers), not an
+ *   implicit "the result appears later".
+ * * **A10 — Quiescence, progress, and termination are predicates on the
+ *   state.** They must be definable over the machine state.
+ * * **A11 — Cycle-accuracy is a proved property of a trajectory, not an
+ *   assumed count.** A per-cycle trajectory realizes the computation and its
+ *   length matches the protocol-derived count.
+ * * **A12 — Memory semantics are stated and proved.** Read latency,
+ *   read-during-write behavior, and the conflict-resolution rule are stated
+ *   and proved; conflicts are resolved by a documented rule or excluded.
+ * * **A13 — Protocols are specified as signal waveforms and proved
+ *   correct.** A protocol is specified by the per-cycle waveforms it drives
+ *   and the value the receiver reconstructs, with correctness proved.
  *
  * **Delivered.** This module provides the **waveform algebra**, the
  * **sequential core** ([unfold] + the registers [reg_init]/[reg_en]), the

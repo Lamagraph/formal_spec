@@ -1,5 +1,6 @@
-(**************************************************************************)
-(** * ChannelSig — the channel interface *)
+(**
+ * ChannelSig — the channel interface
+ *)
 
 (** A **channel** is the request/response handshake between a requester
     ([RequesterSig], from [Protocol]) and a responder ([ChannelResponder],

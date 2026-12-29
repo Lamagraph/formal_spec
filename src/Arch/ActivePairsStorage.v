@@ -108,9 +108,9 @@
  * [stor_eq]-related to the pure core's result state. This is the
  * machine↔core refinement (P1): the machine is a clocked version of the pure
  * core. The joint case (both ports active) is covered by the joint-port laws
- * (F) below.
+ * below.
  *
- * **The joint-port laws (F).** The joint case (both ports active in the same
+ * **The joint-port laws.** The joint case (both ports active in the same
  * cycle) is **specified** (not forbidden): [progress_joint] states that both
  * requests are handled within the same [cycle_bound s gr sr] the per-port laws
  * use, and [corr_joint] states that at the handling point both responses match
@@ -630,7 +630,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
        stored (step s None None) = stored s.
 
   (**************************************************************************)
-  (** ** The joint-port laws (F) *)
+  (** ** The joint-port laws *)
 
   (** **progress_joint** is derived after [stable_get] / [stable_save] below,
       from [progress_get] + [progress_save] + stability. *)

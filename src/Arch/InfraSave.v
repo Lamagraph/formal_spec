@@ -206,7 +206,7 @@ Open Scope bool_scope.
        **Why it holds.** The window opens on the first [Some 1] step
        ([in_flight_alloc_consistent], 2nd conjunct: quiescent + request =>
        in-flight) and stays open while the response is not yet observable
-       ([in_flight_alloc_held], G5). Since [m-1] is the first observable
+       ([in_flight_alloc_held]). Since [m-1] is the first observable
        cycle (the response is observable at [iter f (m-1) A0] but not at any
        earlier [iter f j A0]) and [m-1 >= 1] (the [2 <= m] premise: the
        response is not observable at the quiescent entry [A0]), the window is
@@ -224,7 +224,7 @@ Open Scope bool_scope.
      intros Hq Hmpos Hobs Hnotobs.
      (* The window is open at every cycle [1..r] whenever the response is not
         observable at any cycle [< r] (it opens at cycle 1 and is held open by
-        G5 until the response appears; at [r] itself it is still open). *)
+        [in_flight_alloc_held] until the response appears; at [r] itself it is still open). *)
      assert (Hopen : forall r,
               (forall j, j < r -> Alloc.alloc_out (iter f j A0) (Some a) None = None) ->
               forall j, 1 <= j -> j <= r -> Alloc.in_flight_alloc (iter f j A0) = true).
@@ -238,9 +238,9 @@ Open Scope bool_scope.
          + (* j = 1: the window opens on the first Some-1 step (2nd conjunct). *)
            refine (proj1 (proj2 (Alloc.in_flight_alloc_consistent) A0 (Some a) None) Hq _).
            cbn. intros. discriminate.
-         + (* j = S (S j''): held open by G5 (in-flight + response not yet
+         + (* j = S (S j''): held open by [in_flight_alloc_held] (in-flight + response not yet
               observable at the predecessor). Bridge the nested iter to the
-              single-step form G5 expects. *)
+              single-step form [in_flight_alloc_held] expects. *)
            rewrite (iter_step _ f (S j'') A0).
            apply (Alloc.in_flight_alloc_held (iter f (S j'') A0) a).
            apply IHj. lia. lia.

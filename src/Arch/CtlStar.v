@@ -54,7 +54,8 @@
  * [Ltl]. It depends on [Ctl] (for [path] + the CTL operators, for the
  * embedding laws) and [Ltl] (for [Next]/[Until]/[BUntil]), plus
  * [Stdlib.Arith.PeanoNat] + [Stdlib.micromega.Lia]. The proof automation over
- * the law set is [CtlStarTac].
+ * the law set is [CtlStarTac]. Production code must not import [CtlStar] or
+ * [Ctl]; the CTL layers are frozen to tactic and self-test use only.
  *
  * **Notation.** The [ctlstar_scope] (delimiter [ctlstars]) provides the
  * path-quantifier notations ['A' ψ] and ['E' ψ] (which bind the state); the
