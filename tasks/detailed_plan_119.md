@@ -21,7 +21,7 @@ identical statement; the alloc2 pair handles the `PLAlloc` let-pair with
 `set`/`change`/`destruct Hpair` vs direct `cbn` in alloc1), keep one
 pair, retarget the four `CUAlloc.v` call sites, delete the other pair.
 
-## S2: Proto* handshake via MakeHandshake (~110 lines)
+## S2: Proto* handshake via MakeHandshake (~110 lines) [done] (13f39b9)
 
 Files: `src/Arch/ChannelSig.v`, `ComputeUnitProto.v`.
 
