@@ -611,6 +611,11 @@ Module MakeHelpers
     lia.
   Qed.
 
+  (* [unlet]: expand [let]-bound pairs in the goal ([let_pair_eq] is the
+     [Basics] lemma; this local [Ltac] only abbreviates its [repeat]
+     application, file-local to [MakeHelpers]). *)
+  Ltac unlet := repeat (rewrite let_pair_eq).
+
   Lemma pstep_req_held_freepending (frst : Inf.Ctrl.PF.state) (alloc : Alloc.t)
       (FT : nat * nat) :
     Inf.pf_aux frst = FreePending FT ->
@@ -621,33 +626,16 @@ Module MakeHelpers
     cbn in Haux.
     subst aux.
     destruct FT as [b0 sz0].
-    destruct ph.
-    - (* CheckReady: aux_next = Rq.step (FreePending (b0, sz0)) = FreePending (b0, sz0). *)
-      cbn.
-      repeat (rewrite let_pair_eq).
-      cbn.
-      reflexivity.
-    - (* Request: aux_next = Rq.step (FreePending (b0, sz0)) = FreePending (b0, sz0). *)
-      cbn.
-      repeat (rewrite let_pair_eq).
-      cbn.
-      reflexivity.
-    - (* Wait: aux_next = Rq.step (FreePending (b0, sz0)) = FreePending (b0, sz0). *)
-      cbn.
-      repeat (rewrite let_pair_eq).
-      cbn.
-      reflexivity.
-    - (* Done: aux_next = Rq.consume (FreePending (b0, sz0)) s (if ack) or FreePending (b0, sz0). *)
-      cbn.
-      repeat (rewrite let_pair_eq).
-      cbn.
-      destruct (Inf.Ctrl.PF.Rp.out alloc (Some (b0, sz0))) as [s |].
-      + (* ack: aux_next = FreePending2 (b0, sz0). *)
-        cbn.
-        reflexivity.
-      + (* no ack: aux_next = FreePending (b0, sz0). *)
-        cbn.
-        reflexivity.
+    (* CheckReady / Request / Wait: aux_next = [step] (FreePending (b0, sz0))
+       = FreePending (b0, sz0). Done: aux_next = [consume] (FreePending (b0, sz0))
+       (ack) = FreePending2 (b0, sz0), or FreePending (b0, sz0) (no ack). *)
+    destruct ph as [ | | | ];
+      [ cbn; unlet; cbn; reflexivity
+      | cbn; unlet; cbn; reflexivity
+      | cbn; unlet; cbn; reflexivity
+      | cbn; unlet; cbn;
+        destruct (Inf.Ctrl.PF.Rp.out alloc (Some (b0, sz0))) as [s |];
+        [ cbn; reflexivity | cbn; reflexivity ] ].
   Qed.
 
   Lemma req_held_along_free_traj (s1 : Inf.t) (n2 : nat)
