@@ -234,9 +234,7 @@ Module ResponderSigState (P : ResponderShape).
       (fun k => k = 0 /\ r <> None)
       (fun k => P.out (sig_state r s k) r <> None).
   Proof.
-    intros s r Hr. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
-    destruct (P.progress s r Hr) as [n [Hn Hout]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+    intros s r Hr. ltl_progress (P.progress s r Hr) sig_state_iter.
   Qed.
 End ResponderSigState.
 

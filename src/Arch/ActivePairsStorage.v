@@ -496,9 +496,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       (fun k => k = 0 /\ gr <> None)
       (fun k => get_out (sig_state gr sr s k) gr sr <> None).
   Proof.
-    intros s gr sr Hgr. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
-    destruct (progress_get s gr sr Hgr) as [n [Hn Hout]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+    intros s gr sr Hgr. ltl_progress (progress_get s gr sr Hgr) sig_state_iter.
   Qed.
 
   (** **progress_save_sig.** The **folded** form of [progress_save]:
@@ -512,9 +510,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       (fun k => k = 0 /\ sr <> None)
       (fun k => save_out (sig_state gr sr s k) gr sr <> None).
   Proof.
-    intros s gr sr Hsr. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
-    destruct (progress_save s gr sr Hsr) as [n [Hn Hout]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+    intros s gr sr Hsr. ltl_progress (progress_save s gr sr Hsr) sig_state_iter.
   Qed.
 
   (**************************************************************************)

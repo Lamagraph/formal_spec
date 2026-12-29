@@ -572,10 +572,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       (fun k => k = 0 /\ done (init d st0) = false)
       (fun k => done (fst (sig_state (init d st0) ms0 k)) = true).
   Proof.
-    intros d st0 ms0. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
-    destruct (progress_joint d st0 ms0 0) as [n [Hn Hdone]].
-    simpl in Hn. simpl in Hdone.
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hdone.
+    intros d st0 ms0. ltl_progress (progress_joint d st0 ms0 0) sig_state_iter.
   Qed.
 
   (**************************************************************************)

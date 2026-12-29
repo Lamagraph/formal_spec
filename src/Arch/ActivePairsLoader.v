@@ -614,10 +614,7 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       (fun k => k = 0 /\ out (init p) = None)
       (fun k => out (fst (joint_sig_state (init p) ms0 k)) <> None).
   Proof.
-    intros p ms0. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
-    destruct (progress_joint p ms0 0) as [n [Hn Hout]].
-    simpl in Hn. simpl in Hout.
-    exists n. split; [lia|]. rewrite joint_sig_state_iter. exact Hout.
+    intros p ms0. ltl_progress (progress_joint p ms0 0) joint_sig_state_iter.
   Qed.
 
   (** **corr_prepare_joint.** From the initial joint state

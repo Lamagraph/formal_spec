@@ -25,6 +25,10 @@
  *    a disjunction the caller branches on ([left] / [right]).
  *  * [ltl_leadsto] — recognize a [LeadsTo] goal (post-[ltl_simpl]), emit the
  *    [intros k Hphi; cbn] skeleton, leave the [exists j, …] residual.
+ *  * [ltl_progress] — the folded-[progress_sig] folding: [ltl_leadsto] at
+ *    cycle 0, then destruct a caller-supplied unfolded progress law and
+ *    fold its witness back through a caller-supplied [sig_state_iter]-style
+ *    equation.
  *  * [ltl_beven_try] / [ltl_buntil_try] — the [ltl_beven] / [ltl_buntil]
  *    bodies WITHOUT the [idtac] no-op fallback: they **fail** (not no-op) on
  *    no-progress, so the [ltl_auto] cascade cannot shadow the [eauto] branches.
@@ -299,6 +303,38 @@ Require Import Stdlib.micromega.Lia.
    | |- forall k, ?body1 -> exists j, k <= j <= k + ?n /\ ?body2 =>
        intros k Hphi; cbn
    | _ => fail 1 "ltl_leadsto: goal is not of the form 'forall k, φ k -> exists j, k <= j <= k + n /\ ψ j'"
+   end.
+
+  (** [ltl_progress prog law] — fold an unfolded progress law into the
+      [LeadsTo] form. [prog] is a term of the form [exists n, n <= ?bound /\
+      ?P (?traj n)] (the unfolded [progress] / [progress_joint] law,
+      instantiated by the caller); [law] is the waveform equation
+      [?wave ?args k = ?traj k] ([sig_state_iter] / [joint_sig_state_iter])
+      relating the goal's waveform to [?traj]. Skeleton: [ltl_leadsto], then
+      the trigger at cycle 0 ([Hphi : k = 0] directly, or a conjunction
+      whose first component is [k = 0]) is destructed; [prog] is destructed,
+      the joint-form [0 + n] / [trajectory 0] redexes in its components are
+      simplified (a no-op for the plain [iter] form), and the witness is
+      supplied with the bound by [lia] (using the cycle-0 hypothesis in
+      context) and the output by rewriting [law] and [exact]-ing the progress
+      output. The caller still supplies [prog] and [law] — the *content*
+      (which law, which waveform) stays at the call site; only the
+      bookkeeping is shared. Fails when [prog]'s shape does not match.
+      (All hypothesis references go through [match goal with] pattern
+      binders: bare names do not elaborate inside an [Ltac] definition.) *)
+ Ltac ltl_progress prog law :=
+   ltl_leadsto;
+   match goal with
+   | Hphi : _ /\ _ |- _ => destruct Hphi as [Hk0 _]
+   | _ => idtac
+   end;
+   destruct prog as [n [Hn Hout]];
+   match goal with
+   | Hn : ?n <= ?bound, Hout : _ |- exists j, _ <= j <= _ + ?bound /\ _ =>
+       simpl in Hn; simpl in Hout;
+       exists n; split; [lia|];
+       rewrite law; exact Hout
+   | _ => fail 1 "ltl_progress: destructed progress law does not match the LeadsTo goal"
    end.
 
   (** [ltl_beven_try] — the [ltl_beven] body WITHOUT the [idtac] no-op

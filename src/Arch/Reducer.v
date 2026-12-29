@@ -510,9 +510,7 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
       (fun k => k = 0 /\ busy s = true)
       (fun k => done (sig_state s k) = true).
   Proof.
-    intros s Hbusy. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
-    destruct (progress s Hbusy) as [n [Hn Hdone]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hdone.
+    intros s Hbusy. ltl_progress (progress s Hbusy) sig_state_iter.
   Qed.
 
   (** [done_sticky]: once [done] is [true], it stays [true] under [step]

@@ -389,9 +389,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       (fun k => k = 0)
       (fun k => read_out (sig_state (Some a) win s k) (Some a) win <> None).
   Proof.
-    intros s a win. ltl_leadsto. subst k.
-    destruct (progress_read s a win) as [n [Hn Hout]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+    intros s a win. ltl_progress (progress_read s a win) sig_state_iter.
   Qed.
 
   (** **progress_write_sig.** The **folded** form of [progress_write]:
@@ -403,9 +401,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       (fun k => k = 0)
       (fun k => write_out (sig_state rin (Some (a, d)) s k) rin (Some (a, d)) = true).
   Proof.
-    intros s a d rin. ltl_leadsto. subst k.
-    destruct (progress_write s a d rin) as [n [Hn Hout]].
-    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+    intros s a d rin. ltl_progress (progress_write s a d rin) sig_state_iter.
   Qed.
 
   (**************************************************************************)
