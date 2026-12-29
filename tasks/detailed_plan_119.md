@@ -123,7 +123,7 @@ Files: `src/Arch/LtlTac.v`, `Tactics.v`, `Core.v`, `InfraBridge.v`,
    covers the trios) (~25–30). Verify each Ltac use via rocq-mcp before
    applying.
 
-## S7: dead protocol layer deletion (decision B7)
+## S7: dead protocol layer deletion (decision B7) [done] (e4e3d20)
 
 Files: `src/Arch/Protocol.v`, `ChannelSig.v`, `ComputeUnitProto.v`
 (consumers only if forced).
