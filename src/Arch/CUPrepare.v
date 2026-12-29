@@ -446,17 +446,7 @@ Module MakePrepare
     { unfold Inf.Core.well_configured in Hwc_orig.
       rewrite Hctl in Hwc_orig.
       cbn in Hwc_orig.
-      destruct Hwc_orig as [Hloadout Hrest].
-      destruct Hrest as [Hbusy Hrest].
-      destruct Hrest as [Hproc Hrest].
-      destruct Hrest as [Hchain Hrest].
-      destruct Hrest as [Hrhs_none Hrest].
-      destruct Hrest as [Hpa Hrest].
-      destruct Hrest as [Hpa2 Hrest].
-      destruct Hrest as [Hpf Hrest].
-      destruct Hrest as [Hdone Hrest].
-      destruct Hrest as [Hpf2 Hrest].
-      destruct Hrest as [Hpf2_2 [Hproto Hseed_load]].
+      destruct Hwc_orig as [Hloadout [Hbusy [Hproc [Hchain [Hrhs_none [Hpa [Hpa2 [Hpf [Hdone [Hpf2 [Hpf2_2 [Hproto Hseed_load]]]]]]]]]]]].
       destruct Hseed_load as [[p0 Hload_init] [_ [_ _]]].
       rewrite Hload_init.
       exact (Loader.cycle_bound_init p0 None). }

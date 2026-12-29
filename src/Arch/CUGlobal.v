@@ -448,7 +448,7 @@ Module MakeCUGlobal
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hloadout Hrest1]. destruct Hrest1 as [Hbusy Hrest2]. destruct Hrest2 as [Hproc Hrest3]. destruct Hrest3 as [Hchain Hrest4]. destruct Hrest4 as [Hrhs_none Hrest5]. destruct Hrest5 as [Hpa Hrest6]. destruct Hrest6 as [Hpa2 Hrest7]. destruct Hrest7 as [Hfree Hrest8]. destruct Hrest8 as [Hredone Hrest9]. destruct Hrest9 as [Hpf Hrest10]. destruct Hrest10 as [Hpf2 Hrest11]. destruct Hrest11 as [Hproto Hseed_load].
+    destruct Hwc as [Hloadout [Hbusy [Hproc [Hchain [Hrhs_none [Hpa [Hpa2 [Hfree [Hredone [Hpf [Hpf2 [Hproto Hseed_load]]]]]]]]]]]].
     destruct Hseed_load as [p0 [Hwr [Hrd Hparts]]].
     assert (Hproto_s1 : Inf.Ctrl.cu_proto s1 = Inf.Ctrl.PLNone). { exact Hproto. }
     assert (Hrhs_s1 : Inf.Ctrl.cu_rhs s1 = Inf.Ctrl.cu_rhs s). { exact Hrhs_eq. }
@@ -588,17 +588,7 @@ Module MakeCUGlobal
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hpa Hrest].
-    destruct Hrest as [Hpa2 Hrest].
-    destruct Hrest as [Hpf Hrest].
-    destruct Hrest as [Hbusy Hrest].
-    destruct Hrest as [Hproc Hrest].
-    destruct Hrest as [Hdone Hrest].
-    destruct Hrest as [Hpf2 Hrest].
-    destruct Hrest as [Hpf2_2 [Hdisj Hrest2]].
-    destruct Hrest2 as [_ Hrest3].
-    destruct Hrest3 as [_ Hrest4].
-    destruct Hrest4 as [_ Hparts].
+    destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [Hdisj [_ [_ [_ Hparts]]]]]]]]]]]].
     assert (Hgcb_PA_cap : Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
         <= Rhs.max_agents * (Alloc.init_cycle_bound + 4)).
     { assert (Hreach_s : Alloc.reachable (Inf.Ctrl.cu_alloc s)).
@@ -838,16 +828,7 @@ Module MakeCUGlobal
     cbn in Hwc.
     destruct Hwc as [Hpa_q [Hpf_q [Hpf_q2 [Hproto [Hwr [Hrd Hparts]]]]]].
     pose proof (Inf.free1_progress s1 Hwc_orig Hctl Hproto) as Hf1.
-    destruct Hf1 as [n Hrest1].
-    destruct Hrest1 as [Hn Hrest2].
-    destruct Hrest2 as [Hctl1 Hrest3].
-    destruct Hrest3 as [Hnpos Hs1_proto].
-    destruct Hs1_proto as [frst0' Hrest4].
-    destruct Hrest4 as [t Hrest5].
-    destruct Hrest5 as [Hproto1 Hrest6].
-    destruct Hrest6 as [Haux1 Hrest7].
-    destruct Hrest7 as [Hphase1 Hrest8].
-    destruct Hrest8 as [Hfrst0_eq Hfirst_pend2].
+    destruct Hf1 as [n [Hn [Hctl1 [Hnpos [frst0' [t [Hproto1 [Haux1 [Hphase1 [Hfrst0_eq Hfirst_pend2]]]]]]]]]].
     assert (Hiter : iter Inf.step n s1 = sig_state s (k + n)).
     { unfold s1, sig_state.
       change (iter Inf.step n (iter Inf.step k s) = iter Inf.step (k + n) s).
@@ -990,8 +971,7 @@ Module MakeCUGlobal
     destruct Hwc as [Hpf [Hpf2 Hexist]].
     destruct Hexist as [[frst0 [p [Hproto [Haux Hphase]]]] [Hwr [Hrd Hparts]]].
     pose proof (Inf.free2_progress s1 frst0 p Hwc_orig Hctl_s1 Hproto Haux Hphase) as Hf2.
-    destruct Hf2 as [n Hrest].
-    destruct Hrest as [Hn Hctl1].
+    destruct Hf2 as [n [Hn Hctl1]].
     assert (Hstep_mono :
       Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc s1) None) (Some (0, 0))
       <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0))).

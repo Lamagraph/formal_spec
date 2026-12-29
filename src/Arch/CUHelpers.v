@@ -1140,16 +1140,7 @@ Module MakeHelpers
     assert (Hproto : Inf.Ctrl.cu_proto s = Inf.Ctrl.PLFree (Inf.Ctrl.init_free_proto s)).
     { exact (proj1 (proj2 (proj2 (proj2 Hwc)))). }
     pose proof (Inf.free1_progress s Hwc_orig Hctl Hproto) as Hf1.
-    destruct Hf1 as [n1 Hrest1].
-    destruct Hrest1 as [Hn1 Hrest2].
-    destruct Hrest2 as [Hctl1 Hrest3].
-    destruct Hrest3 as [Hn1pos Hs1_proto].
-    destruct Hs1_proto as [frst0' Hrest4].
-    destruct Hrest4 as [t Hrest5].
-    destruct Hrest5 as [Hproto1 Hrest6].
-    destruct Hrest6 as [Haux1 Hrest7].
-    destruct Hrest7 as [Hphase1 Hrest8].
-    destruct Hrest8 as [Hfrst0_eq Hfirst_pend2].
+    destruct Hf1 as [n1 [Hn1 [Hctl1 [Hn1pos [frst0' [t [Hproto1 [Haux1 [Hphase1 [Hfrst0_eq Hfirst_pend2]]]]]]]]]].
     set (s1 := iter Inf.step n1 s).
     assert (Hctl_s1 : Inf.Ctrl.cu_ctl s1 = CtlFree2). { exact Hctl1. }
     assert (Hstay_s : forall k, k < n1 -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlFree1).
