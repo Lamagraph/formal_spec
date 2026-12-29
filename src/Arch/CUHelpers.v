@@ -967,26 +967,6 @@ Module MakeHelpers
       exact (IH Hstay').
   Qed.
 
-  Lemma step_apply_eval (st : Inf.t) :
-    Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = CtlApply ->
-    Inf.step st =
-      if Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive st)
-      then Inf.Ctrl.mkCuState CtlFree1 (Inf.Ctrl.PLFree (Inf.Ctrl.init_free_proto (Inf.Ctrl.cu_drive st)))
-           (Inf.Ctrl.cu_alloc (Inf.Ctrl.cu_drive st)) (Inf.Ctrl.cu_stor (Inf.Ctrl.cu_drive st))
-           (Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st)) (Inf.Ctrl.cu_red (Inf.Ctrl.cu_drive st))
-           (Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive st)) (Inf.Ctrl.cu_rhs (Inf.Ctrl.cu_drive st))
-           (Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive st))
-      else Inf.Ctrl.cu_drive st.
-  Proof.
-    intro Hph.
-    unfold Inf.step, Inf.Core.step.
-    unfold Inf.Ctrl.cu_step.
-    cbv zeta.
-    rewrite Hph.
-    cbn.
-    reflexivity.
-  Qed.
-
   Lemma apply_proto_stay (s : Inf.t) (k : nat) :
     Inf.Ctrl.cu_ctl s = CtlApply ->
     Inf.Ctrl.cu_proto s = Inf.Ctrl.PLNone ->
@@ -1005,7 +985,7 @@ Module MakeHelpers
       rewrite (iter_step _ Inf.step k s) in Hctl_S |- *.
       assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step k s)) = CtlApply).
       { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step k s)). exact Hctl_k. }
-      rewrite (step_apply_eval (iter Inf.step k s) Hph) in Hctl_S |- *.
+      rewrite (Inf.step_apply_eval (iter Inf.step k s) Hph) in Hctl_S |- *.
       destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive (iter Inf.step k s))) eqn:Ed.
       + exfalso. cbn in Hctl_S. discriminate Hctl_S.
       + unfold Inf.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn. reflexivity.
@@ -1032,7 +1012,7 @@ Module MakeHelpers
       rewrite (iter_step _ Inf.step n s).
       assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step n s)) = CtlApply).
       { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step n s)). exact Hctl_n. }
-      rewrite (step_apply_eval (iter Inf.step n s) Hph).
+      rewrite (Inf.step_apply_eval (iter Inf.step n s) Hph).
       rewrite Processor.joint_traj_S.
       destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive (iter Inf.step n s))) eqn:Ed;
         cbn [Inf.Ctrl.cu_proc Inf.Ctrl.cu_mem].
@@ -1082,7 +1062,7 @@ Module MakeHelpers
     { assert (Hadd : n = S (n - 1)). { lia. }
       rewrite Hadd at 1. rewrite (iter_step _ Inf.step (n - 1) s). reflexivity. }
     rewrite Hstep_n in Hend.
-    rewrite (step_apply_eval (iter Inf.step (n - 1) s) Hph) in Hend.
+    rewrite (Inf.step_apply_eval (iter Inf.step (n - 1) s) Hph) in Hend.
     destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))) eqn:Ed.
     - assert (Hdone : Processor.done (Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))) = true).
       { exact Ed. }

@@ -555,6 +555,19 @@ Module MakeInfra
   Proof.
     exact (IB.step_reduce_eval st).
   Qed.
+  Lemma step_apply_eval (st : t) :
+    Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlApply ->
+    step st =
+      if Ctrl.ctl_apply_done (Ctrl.cu_drive st)
+      then Ctrl.mkCuState CtlFree1 (Ctrl.PLFree (Ctrl.init_free_proto (Ctrl.cu_drive st)))
+           (Ctrl.cu_alloc (Ctrl.cu_drive st)) (Ctrl.cu_stor (Ctrl.cu_drive st))
+           (Ctrl.cu_load (Ctrl.cu_drive st)) (Ctrl.cu_red (Ctrl.cu_drive st))
+           (Ctrl.cu_proc (Ctrl.cu_drive st)) (Ctrl.cu_rhs (Ctrl.cu_drive st))
+           (Ctrl.cu_mem (Ctrl.cu_drive st))
+      else Ctrl.cu_drive st.
+  Proof.
+    exact (IB.step_apply_eval st).
+  Qed.
 
   (** C9 — [MakeInfraStayProg]: the stays + small progress. *)
   Lemma prepare_progress (s : t) (p : nat * nat) :
