@@ -53,7 +53,7 @@ Ltacs).
 Verify each Ltac use via rocq-mcp before applying; migrate one file
 at a time, build green after each.
 
-## S3: CtlStar conj trio + pcorrect assessment
+## S3: CtlStar conj trio + pcorrect assessment [done: conj landed; pcorrect skipped - shape would reorder responder proofs] (e64c373)
 
 Files: `src/Arch/CtlStar.v`, `src/Arch/ComputeUnitProto.v`.
 
