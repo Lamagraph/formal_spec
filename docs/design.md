@@ -427,10 +427,11 @@ subtask, and at review — live in the design-principles family:
   every part. The composite `CUGlobal` assembly (`link_*` /
   `unit_progress_sig`) was automated the same way in task #105 (its
   per-link `well_configured` peeling and bound arithmetic remain
-  content). The stay family is not LTL-shaped: the phase stay lemmas
-  are instances of `Util.stay_scheme`, which already factors the
-  induction; `LtlTac` fits `LeadsTo`-shaped goals, not scheme
-  instantiations. The CTL/CTL\* layers
+  content). Most phase stay lemmas (`reduce`/`apply`/`alloc1`; `alloc2`
+  is an alias) are instances of `Util.stay_scheme`, which already
+  factors the induction — and the remaining hand-rolled `prepare` stay
+  lemma is content-dominated; `LtlTac` fits `LeadsTo`-shaped goals, not
+  scheme instantiations. The CTL/CTL\* layers
   (`Ctl`, `CtlTac`, `CtlStar`, `CtlStarTac`) are kept in the build, with
   no production imports, for a future design that introduces genuine
   nondeterminism; on the current deterministic `step : t -> t` model

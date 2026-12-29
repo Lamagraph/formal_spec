@@ -2,8 +2,10 @@
  * CUGlobal — the folded [LeadsTo] form of [unit_progress] (issue #92, S30).
  *
  * This module builds the **global bounded-liveness law** of the compute unit
- * as a **folded [Ltl.LeadsTo]** over the composite trace, assembled by a
- * [Ltl.LeadsTo_trans] chain over nine per-phase **link** lemmas. It is the
+ * as a **folded [Ltl.LeadsTo]** over the composite trace, assembled as an
+ * explicit chain of nine per-phase **link** lemmas (each proved with
+ * [LtlTac.ltl_leadsto]; the chain itself applies the links one by one,
+ * with explicit bound arithmetic). It is the
  * LTL re-expression of the native [unit_progress] law (which stays intact in
  * [MakeComputeUnit]); the two are logically equivalent, but the folded form
  * is the one the [Ltl]/[LtlTac] layer fires on.
@@ -132,8 +134,7 @@ Module MakeCUGlobal
 
   (** [at_P s k] is the **phase predicate** for the composite trace: the state
       at cycle [k] is well-configured and in controller phase [P]. These are
-      the intermediate predicates of the [unit_progress_sig] [LeadsTo_trans]
-      chain; they CARRY [well_configured] forward because the next link's
+      the intermediate predicates of the [unit_progress_sig] link chain; they CARRY [well_configured] forward because the next link's
       local-law premises (e.g. "reducer busy") are [well_configured] conjuncts
       that cannot be derived from the phase alone. *)
   Definition at_Idle    (s : Inf.t) (k : nat) : Prop := Inf.Ctrl.cu_ctl (sig_state s k) = CtlIdle.
@@ -159,7 +160,7 @@ Module MakeCUGlobal
       [Rhs] agent plus the +4 protocol overhead, and the [Processor] bound
       is scaled by the memory write cap. The [s] binder is retained for
       uniformity; every summand is a constant. The per-link bounds of the
-      [unit_progress_sig] [LeadsTo_trans] chain are sums of these summands
+      [unit_progress_sig] link-chain bounds are sums of these summands
       plus fixed phase-transition overhead, and their total is bounded by
       [Inf.Core.global_cycle_bound s]. *)
   Definition gcb_PG        (s : Inf.t) : nat := Stor.init_cycle_bound.
@@ -171,10 +172,9 @@ Module MakeCUGlobal
   Definition gcb_PF        (s : Inf.t) : nat := Alloc.init_cycle_bound.
 
   (**************************************************************************)
-  (** ** The nine link lemmas (the [LeadsTo_trans] chain atoms) *)
+  (** ** The nine link lemmas (the link-chain atoms) *)
 
-  (** The **nine link lemmas** of the [unit_progress_sig] [LeadsTo_trans]
-      chain, one per phase transition
+  (** The **nine link lemmas** of the [unit_progress_sig] link chain, one per phase transition
       [CtlIdle -> CtlGet -> CtlPrepare -> CtlAlloc -> CtlReduce -> CtlApply ->
       CtlFree1 -> CtlFree2 -> CtlSave -> CtlIdle]. Each [link_p_q] is a
       [Ltl.LeadsTo (ni s) (at_p s) (at_q s)] over the composite trace
@@ -1065,7 +1065,7 @@ Module MakeCUGlobal
   Qed.
 
   (**************************************************************************)
-  (** ** [unit_progress_sig] (the [LeadsTo_trans] assembly) *)
+  (** ** [unit_progress_sig] (the link-chain assembly) *)
 
   (** [unit_progress_sig] is the **folded [LeadsTo] form** of [unit_progress]:
       from a well-configured state with a reducible pair, one completed
