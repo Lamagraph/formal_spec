@@ -142,6 +142,34 @@ Module Type ChannelResponder (p : ProtocolParams).
   Parameter progress : forall (s : t) (r : option p.R),
     r <> None -> exists n, n <= cycle_bound s r /\
       out (iter (fun s' => step s' r) n s) r <> None.
+
+  (** [sig_state r s] is the **state waveform** of the responder from start
+      state [s] with the request [r] **held**: the [Rtl.sig] trajectory of
+      the input-specialized step driven by the constant [tt] input (a named
+      instance of [unfold], A2/A3). *)
+  Definition sig_state (r : option p.R) (s : t) : Rtl.sig t :=
+    unfold s (fun st _ => step st r) (sig_const tt).
+
+  (** The waveform is the held-input [iter] trajectory. *)
+  Lemma sig_state_iter : forall (r : option p.R) (s : t) (k : nat),
+    sig_state r s k = iter (fun s' => step s' r) k s.
+  Proof. intros r s k. unfold sig_state. apply sig_iter. Qed.
+
+  (** **progress_sig.** The **folded** form of [progress]: from cycle 0
+      with the request [r] presented, a response appears within
+      [cycle_bound s r] on the [sig_state] waveform — stated as a
+      [LeadsTo] so the [Ltl]/[LtlTac] layer fires on it. Derived from the
+      unfolded [progress] via [sig_state_iter] — no new guardrail is
+      imposed on implementations. *)
+  Lemma progress_sig : forall (s : t) (r : option p.R), r <> None ->
+    LeadsTo (cycle_bound s r)
+      (fun k => k = 0 /\ r <> None)
+      (fun k => out (sig_state r s k) r <> None).
+  Proof.
+    intros s r Hr. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    destruct (progress s r Hr) as [n [Hn Hout]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+  Qed.
 End ChannelResponder.
 
 (**************************************************************************)

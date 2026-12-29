@@ -42,6 +42,8 @@ Require Import LamaGraph.Arch.Util.
 Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.Arch.AgentSizeSig.
 Require Import LamaGraph.Arch.Reducer.
+Require Import LamaGraph.Arch.Rtl.
+Require Import LamaGraph.Arch.Ltl.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 
@@ -186,6 +188,37 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
     | Some info => sizes_positive info
     | None => True
     end.
+
+  (** [sig_state inp s] is the **state waveform** of the machine from start
+      state [s] with the LHS input [inp] **held**: the [Rtl.sig] trajectory
+      of the input-specialized step driven by the constant [tt] input (a
+      named instance of [unfold], A2/A3). *)
+  Definition sig_state (inp : option (ctx.A * ctx.A)) (s : state) :
+      Rtl.sig state :=
+    unfold s (fun st _ => step st inp) (sig_const tt).
+
+  (** The waveform is the held-input [iter] trajectory. *)
+  Lemma sig_state_iter : forall (inp : option (ctx.A * ctx.A)) (s : state)
+      (k : nat),
+    sig_state inp s k = iter (fun s' => step s' inp) k s.
+  Proof. intros inp s k. unfold sig_state. apply sig_iter. Qed.
+
+  (** **progress_sig.** The **folded** form of [progress]: from cycle 0
+      with [lhs] presented, the output window holds the [rhs_map] image of
+      [lhs] within [cycle_bound s (Some lhs)] on the [sig_state] waveform
+      — stated as a [LeadsTo] so the [Ltl]/[LtlTac] layer fires on it.
+      Derived from the unfolded [progress] via [sig_state_iter] — no new
+      guardrail is imposed on implementations. *)
+  Lemma progress_sig : forall (s : state) (lhs : ctx.A * ctx.A),
+    (exists info, rhs_map lhs = Some info) ->
+    LeadsTo (cycle_bound s (Some lhs))
+      (fun k => k = 0 /\ (exists info, rhs_map lhs = Some info))
+      (fun k => out (sig_state (Some lhs) s k) = rhs_map lhs).
+  Proof.
+    intros s lhs Hlhs. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    destruct (progress s lhs Hlhs) as [n [Hn Hout]].
+    exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
+  Qed.
 End RhsShapeSig.
 
 (** [RhsSizeAlignment] is the **size-by-tag alignment** (65-T8): the
