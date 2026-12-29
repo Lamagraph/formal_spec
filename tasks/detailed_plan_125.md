@@ -68,7 +68,7 @@ Files: `src/Arch/CtlStar.v`, `src/Arch/ComputeUnitProto.v`.
    shape is added deliberately; otherwise skip and report (expected
    outcome: skip).
 
-## S4: cbn; repeat (rewrite let_pair_eq); cbn. batches
+## S4: cbn; repeat (rewrite let_pair_eq); cbn. batches [done: InfraFree/InfraGet/InfraAlloc/CUHelpers; CUAlloc left - no goal chains] (4d00be7)
 
 Files: as touched, one file at a time (verify each). Sites from
 review: `InfraAlloc.v:467-512` (`pa_aux_size_one_step`), `:560-619`
