@@ -967,28 +967,55 @@ Module MakeHelpers
       exact (IH Hstay').
   Qed.
 
+  (** [proto_stay_generic]: the shared [PLNone]-preservation induction for a
+      phase: while the controller stays in [phase], the [done] branch would
+      leave [phase] (so it cannot fire), and the not-[done] step is [drive],
+      which carries [PLNone] through. Instantiated by [apply_proto_stay] /
+      [prepare_proto_stay] with their phase, [done] predicate and the two
+      corollaries of their [step_*_eval] law. *)
+  Lemma proto_stay_generic (phase : ctl_phase) (done : Inf.t -> bool) :
+    (forall st, Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = phase ->
+       done (Inf.Ctrl.cu_drive st) = true ->
+       Inf.Ctrl.cu_ctl (Inf.step st) <> phase) ->
+    (forall st, Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = phase ->
+       done (Inf.Ctrl.cu_drive st) = false ->
+       Inf.step st = Inf.Ctrl.cu_drive st) ->
+    (forall st, Inf.Ctrl.cu_ctl st = phase ->
+       Inf.Ctrl.cu_proto st = Inf.Ctrl.PLNone ->
+       Inf.Ctrl.cu_proto (Inf.Ctrl.cu_drive st) = Inf.Ctrl.PLNone) ->
+    forall (s : Inf.t) (k : nat),
+      Inf.Ctrl.cu_ctl s = phase ->
+      Inf.Ctrl.cu_proto s = Inf.Ctrl.PLNone ->
+      (forall j, j <= k -> Inf.Ctrl.cu_ctl (iter Inf.step j s) = phase) ->
+      Inf.Ctrl.cu_proto (iter Inf.step k s) = Inf.Ctrl.PLNone.
+  Proof.
+    intros Hdone Hnotdone Hdrive s k Hctl Hproto Hstay.
+    induction k as [| k IH].
+    - cbn. exact Hproto.
+    - assert (Hproto_k : Inf.Ctrl.cu_proto (iter Inf.step k s) = Inf.Ctrl.PLNone).
+      { apply IH. intros j Hj. apply Hstay. lia. }
+      assert (Hctl_k : Inf.Ctrl.cu_ctl (iter Inf.step k s) = phase).
+      { apply Hstay. lia. }
+      assert (Hctl_S : Inf.Ctrl.cu_ctl (iter Inf.step (S k) s) = phase).
+      { apply Hstay. lia. }
+      rewrite (iter_step _ Inf.step k s) in Hctl_S |- *.
+      assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step k s)) = phase).
+      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step k s)). exact Hctl_k. }
+      destruct (done (Inf.Ctrl.cu_drive (iter Inf.step k s))) eqn:Ed.
+      + exfalso. apply (Hdone _ Hph Ed). exact Hctl_S.
+      + rewrite (Hnotdone _ Hph Ed). exact (Hdrive _ Hctl_k Hproto_k).
+  Qed.
+
   Lemma apply_proto_stay (s : Inf.t) (k : nat) :
     Inf.Ctrl.cu_ctl s = CtlApply ->
     Inf.Ctrl.cu_proto s = Inf.Ctrl.PLNone ->
     (forall j, j <= k -> Inf.Ctrl.cu_ctl (iter Inf.step j s) = CtlApply) ->
     Inf.Ctrl.cu_proto (iter Inf.step k s) = Inf.Ctrl.PLNone.
   Proof.
-    intros Hctl Hproto Hstay.
-    induction k as [| k IH].
-    - cbn. exact Hproto.
-    - assert (Hproto_k : Inf.Ctrl.cu_proto (iter Inf.step k s) = Inf.Ctrl.PLNone).
-      { apply IH. intros j Hj. apply Hstay. lia. }
-      assert (Hctl_k : Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlApply).
-      { apply Hstay. lia. }
-      assert (Hctl_S : Inf.Ctrl.cu_ctl (iter Inf.step (S k) s) = CtlApply).
-      { apply Hstay. lia. }
-      rewrite (iter_step _ Inf.step k s) in Hctl_S |- *.
-      assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step k s)) = CtlApply).
-      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step k s)). exact Hctl_k. }
-      rewrite (Inf.step_apply_eval (iter Inf.step k s) Hph) in Hctl_S |- *.
-      destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive (iter Inf.step k s))) eqn:Ed.
-      + exfalso. cbn in Hctl_S. discriminate Hctl_S.
-      + unfold Inf.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn. reflexivity.
+    exact (proto_stay_generic CtlApply Inf.Ctrl.ctl_apply_done
+      (fun st Hph Ed => ltac:(rewrite (Inf.step_apply_eval st Hph), Ed; cbn; discriminate))
+      (fun st Hph Ed => ltac:(rewrite (Inf.step_apply_eval st Hph), Ed; reflexivity))
+      (fun st Hctl Hproto => ltac:(unfold Inf.Ctrl.cu_drive; rewrite Hctl, Hproto; cbn; reflexivity)) s k).
   Qed.
 
   Lemma apply_iter_pair (s : Inf.t) (n : nat) :

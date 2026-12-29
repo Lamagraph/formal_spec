@@ -76,22 +76,10 @@ Module MakePrepare
     (forall j, j <= k -> Inf.Ctrl.cu_ctl (iter Inf.step j s) = CtlPrepare) ->
     Inf.Ctrl.cu_proto (iter Inf.step k s) = Inf.Ctrl.PLNone.
   Proof.
-    intros Hctl Hproto Hstay.
-    induction k as [| k IH].
-    - cbn. exact Hproto.
-    - assert (Hproto_k : Inf.Ctrl.cu_proto (iter Inf.step k s) = Inf.Ctrl.PLNone).
-      { apply IH. intros j Hj. apply Hstay. lia. }
-      assert (Hctl_k : Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlPrepare).
-      { apply Hstay. lia. }
-      assert (Hctl_S : Inf.Ctrl.cu_ctl (iter Inf.step (S k) s) = CtlPrepare).
-      { apply Hstay. lia. }
-      rewrite (iter_step _ Inf.step k s) in Hctl_S |- *.
-      assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step k s)) = CtlPrepare).
-      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step k s)). exact Hctl_k. }
-      rewrite (Inf.step_prepare_eval (iter Inf.step k s) Hph) in Hctl_S |- *.
-      destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive (iter Inf.step k s))) eqn:Ed.
-      + exfalso. cbn in Hctl_S. discriminate Hctl_S.
-      + unfold Inf.Ctrl.cu_drive. rewrite Hctl_k, Hproto_k. cbn. reflexivity.
+    exact (H.proto_stay_generic CtlPrepare Inf.Ctrl.ctl_prepare_done
+      (fun st Hph Ed => ltac:(rewrite (Inf.step_prepare_eval st Hph), Ed; cbn; discriminate))
+      (fun st Hph Ed => ltac:(rewrite (Inf.step_prepare_eval st Hph), Ed; reflexivity))
+      (fun st Hctl Hproto => ltac:(unfold Inf.Ctrl.cu_drive; rewrite Hctl, Hproto; cbn; reflexivity)) s k).
   Qed.
 
   Lemma prepare_iter_pair (s : Inf.t) (n : nat) :
