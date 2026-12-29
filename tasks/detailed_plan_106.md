@@ -64,7 +64,7 @@ follow-on task issues.
   ledger, posts it on #106, files follow-on issues, commits the plan
   update + audit reports.
 
-### S1: Comment refactor — foundations
+### S1: Comment refactor — foundations [done] (0112da0)
 
 **Code:** `src/Arch/Rtl.v`, `ClockDomain.v`, `Util.v`, `Protocol.v`,
 `ChannelSig.v`, `Ltl.v`, `LtlTac.v`, `Ctl.v`, `CtlTac.v`, `CtlStar.v`,
