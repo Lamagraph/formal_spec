@@ -201,29 +201,9 @@ Open Scope bool_scope.
    Definition loader_out_sticky_iter := Idle.loader_out_sticky_iter.
    Definition reduction_terminal_loader_populated := Idle.reduction_terminal_loader_populated.
    Definition unit_progress_CtlIdle := Idle.unit_progress_CtlIdle.
-   (* [wc_reestablish s1 Hctl] : BEGIN the re-establishment of
-       [well_configured s1] by unfolding the predicate, specializing to the
-       next phase via [Hctl] (the [cu_ctl s1 = <next phase>] fact),
-       simplifying, and splitting the conjunction into its conjunct goals.
-       [well_configured] is a MATCH on [cu_ctl s1], so the rewrite targets
-       the match scrutinee: if [Hctl] is stated with the [s1] set-binding
-       LHS it matches directly; if it is stated with the UNFOLDED LHS
-       (e.g. [cu_ctl (Inf.step s)]), the [unfold s1] fallback rewrites the
-       scrutinee first (the conjuncts then come out in unfolded form, which
-       [wc_close]'s own [unfold s1] fallback also copes with).
-       It leaves the conjuncts OPEN; the caller closes them with
-       [all: wc_close s1 pres] (from [Tactics]) using the preservation facts
-       [pres] asserted/posed beforehand. The two-line form
-       [wc_reestablish s1 Hctl. all: wc_close s1 pres.] is REQUIRED: Rocq 9.3
-       drops the focus after a sub-tactic closes a goal, so no single compound
-       tactic can both split and close all conjuncts (see the note on
-       [wc_close] in [Tactics]). Factors the mechanical [well_configured]
-       re-establishment boilerplate. *)
-   Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
-     unfold well_configured, Inf.Core.well_configured;
-     first [ rewrite Hctl | unfold s1; rewrite Hctl ];
-     simpl;
-     repeat split.
+   (* [wc_reestablish s1 Hctl WC [WC2]] (from [Tactics]): for a goal stated
+      through the local [well_configured] alias, pass it first, then
+      [Inf.Core.well_configured]. *)
 
   (** [phase_next p] is the **successor** of phase [p] in the cyclic
       controller order [CtlIdle -> CtlGet -> CtlPrepare -> CtlAlloc ->

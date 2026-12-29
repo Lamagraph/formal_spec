@@ -106,19 +106,8 @@ Module MakeCUGlobal
       ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer
       Processor Rhs agent_size agent_tag align Inf.
 
-  (* [wc_reestablish s1 Hctl] : re-establish [well_configured s1] by unfolding
-      the predicate, specializing to the next phase via [Hctl] (the
-      [cu_ctl s1 = <next phase>] fact), simplifying, and splitting the
-      conjunction into its conjunct goals. It leaves the conjuncts OPEN; the
-      caller closes them with [all: wc_close s1 pres] (from [Tactics]) using
-      the preservation facts [pres] asserted/posed beforehand. Mirrors the
-      local notation in the [CU*] modules, kept here as the single
-      shared definition. *)
-  Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
-    unfold Inf.Core.well_configured;
-    first [ rewrite Hctl | unfold s1; rewrite Hctl ];
-    simpl;
-    repeat split.
+  (* [wc_reestablish s1 Hctl WC] (from [Tactics]) re-establishes [WC s1]
+     and leaves its conjuncts open for [all: wc_close s1 pres]. *)
 
   (**************************************************************************)
   (** ** The composite trace *)
@@ -228,7 +217,7 @@ Module MakeCUGlobal
     { exact (H.parts_reachable_iter s 1 Hparts). }
     destruct Hparts_s1 as [Hreach_alloc [Hreach_stor Hreach_rhs]].
     assert (Hwc_s1 : Inf.Core.well_configured s1).
-    { wc_reestablish s1 Hctl_s1.
+    { wc_reestablish s1 Hctl_s1 Inf.Core.well_configured.
       all: try (wc_close s1 Hstor_s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1 Hinit_eq).
       - rewrite Hmem_s1. exact Hwr.
       - rewrite Hmem_s1. exact Hrd. }
@@ -406,7 +395,7 @@ Module MakeCUGlobal
         assert (Hparts_iter : Inf.Core.parts_reachable (iter Inf.step n s1)).
         { exact (H.parts_reachable_iter s1 n Hparts). }
         destruct Hparts_iter as [Hreach_alloc [Hreach_stor Hreach_rhs]].
-        wc_reestablish s2 Hctl_s2.
+        wc_reestablish s2 Hctl_s2 Inf.Core.well_configured.
         all: (unfold s2; rewrite <- Hiter;
               try assumption;
               try (rewrite Hload_init; assumption);
@@ -799,7 +788,7 @@ Module MakeCUGlobal
     { exact (H.parts_reachable_iter s1 n Hparts). }
     destruct Hparts_s2 as [Hreach_alloc [Hreach_stor Hreach_rhs]].
     assert (Hwc_s2 : Inf.Core.well_configured s2).
-    { wc_reestablish s2 Hctl_s2.
+    { wc_reestablish s2 Hctl_s2 Inf.Core.well_configured.
       all: try (wc_close s2 Halloc_unchanged).
       - change (Inf.Ctrl.cu_mem s2) with (Inf.Ctrl.cu_mem (iter Inf.step n s1)).
         exact (proj1 Hq).

@@ -23,6 +23,11 @@
  *                            fallback. Drive it over all conjuncts with
  *                            [all: wc_close s1 p1 … pN] after [wc_reestablish]
  *                            (see the focus-semantics note below).
+ * - [wc_reestablish s1 Hctl WC] — BEGIN the re-establishment of [WC s1]:
+ *                            unfold [WC] (optionally a second predicate
+ *                            [WC2] for a local alias), specialize via [Hctl],
+ *                            [simpl], [repeat split]; leaves the conjuncts
+ *                            open for [wc_close].
  * - [cu_step_eval] / [cu_step_carry] / [hrel_carry] (Ltac1, at the end of
  *   this file) — the [cu_step] phase-evaluation and projection-carry
  *   bookkeeping for the [Core] / [InfraBridge] step lemmas.
@@ -249,6 +254,33 @@ Ltac wc_close_7 s1 p1 p2 p3 p4 p5 p6 p7 :=
         | rewrite p7; wc_close_6 s1 p1 p2 p3 p4 p5 p6
         | unfold s1; first [ assumption | rewrite p1; wc_close_6 s1 p2 p3 p4 p5 p6 p7 | rewrite p2; wc_close_6 s1 p1 p3 p4 p5 p6 p7 | rewrite p3; wc_close_6 s1 p1 p2 p4 p5 p6 p7 | rewrite p4; wc_close_6 s1 p1 p2 p3 p5 p6 p7 | rewrite p5; wc_close_6 s1 p1 p2 p3 p4 p6 p7 | rewrite p6; wc_close_6 s1 p1 p2 p3 p4 p5 p7 | rewrite p7; wc_close_6 s1 p1 p2 p3 p4 p5 p6 ] ].
 Tactic Notation "wc_close" ident(s1) constr(p1) constr(p2) constr(p3) constr(p4) constr(p5) constr(p6) constr(p7) := wc_close_7 s1 p1 p2 p3 p4 p5 p6 p7.
+
+(* ------------------------------------------------------------------ *)
+(* wc_reestablish s1 Hctl WC [WC2] : BEGIN the re-establishment of    *)
+(* [WC s1] (the [well_configured] predicate), unfolding [WC] (and an  *)
+(* optional second predicate [WC2], for a local alias of the          *)
+(* predicate), specializing to the next phase via [Hctl] (the          *)
+(* [cu_ctl s1 = <next phase>] fact), simplifying, and splitting the    *)
+(* conjunction into its conjunct goals. It leaves the conjuncts OPEN;  *)
+(* the caller closes them with [all: wc_close s1 pres] (see the        *)
+(* focus-semantics note above).                                        *)
+(*                                                                    *)
+(* The predicate is a [constr] argument, not a hard-coded name: this   *)
+(* module imports only Stdlib + [LamaGraph.Arch.Util], so it cannot    *)
+(* name [Inf.Core.well_configured] (the [Inf] parameter differs per    *)
+(* functor). Callers pass e.g. [Inf.Core.well_configured]; a caller    *)
+(* whose goal is stated through a local alias (as in                  *)
+(* [MakeComputeUnit], where [well_configured] aliases                *)
+(* [Inf.Core.well_configured]) passes both, alias first.               *)
+(* ------------------------------------------------------------------ *)
+Ltac wc_reestablish_rest s1 Hctl :=
+  first [ rewrite Hctl | unfold s1; rewrite Hctl ];
+  simpl;
+  repeat split.
+Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) constr(WC) :=
+  unfold WC; wc_reestablish_rest s1 Hctl.
+Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) constr(WC1) constr(WC2) :=
+  unfold WC1, WC2; wc_reestablish_rest s1 Hctl.
 
 (* NOTE: the self-tests live in [TacticsSelfTest.v] (a separate module).
    A [Tactic Notation] whose body invokes an [ltac2:(…)] quotation is not

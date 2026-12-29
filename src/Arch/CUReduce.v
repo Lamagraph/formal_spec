@@ -62,12 +62,6 @@ Module MakeReduce
    Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
 
 
-   Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
-     unfold Inf.Core.well_configured;
-     first [ rewrite Hctl | unfold s1; rewrite Hctl ];
-     simpl;
-     repeat split.
-
   Lemma reduce_progress_stay (s : Inf.t) :
     Inf.Core.well_configured s ->
     Inf.Ctrl.cu_ctl s = CtlReduce ->
@@ -352,7 +346,7 @@ Module MakeReduce
     { exact (H.parts_reachable_iter s1 n2 (H.parts_reachable_iter s n1 Hparts)). }
     destruct Hparts_s2 as [Hreach_alloc [Hreach_stor Hreach_rhs]].
     assert (Hwc_s2 : Inf.Core.well_configured s2).
-    { wc_reestablish s2 Hctl_s2.
+    { wc_reestablish s2 Hctl_s2 Inf.Core.well_configured.
       all: try (wc_close s2 Halloc_unchanged Halloc_s1_eq).
       - assert (Hq : MemClk.in_flight_write (Inf.Ctrl.cu_mem s2) = false /\
                      MemClk.in_flight_read (Inf.Ctrl.cu_mem s2) = false).

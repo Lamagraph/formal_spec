@@ -65,12 +65,6 @@ Module MakeIdle
    Module G := CUGet.MakeGet clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
 
 
-   Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
-     unfold Inf.Core.well_configured;
-     first [ rewrite Hctl | unfold s1; rewrite Hctl ];
-     simpl;
-     repeat split.
-
   Lemma step_idle_to_get (s : Inf.t) :
     Inf.Ctrl.cu_ctl s = CtlIdle ->
     Inf.Core.has_reducible_pair s ->
@@ -552,7 +546,7 @@ Module MakeIdle
     { exact (H.parts_reachable_iter s 1 Hparts). }
     destruct Hparts_s1 as [Hreach_alloc [Hreach_stor Hreach_rhs]].
     assert (Hwc_s1 : Inf.Core.well_configured s1).
-    { wc_reestablish s1 Hctl_s1.
+    { wc_reestablish s1 Hctl_s1 Inf.Core.well_configured.
       all: try (wc_close s1 Hstor_s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1 Hinit_eq).
       - rewrite Hmem_s1. exact Hwr.
       - rewrite Hmem_s1. exact Hrd. }

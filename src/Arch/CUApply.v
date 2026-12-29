@@ -62,13 +62,6 @@ Module MakeApply
    Module H := CUHelpers.MakeHelpers clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
 
 
-   Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) :=
-     unfold Inf.Core.well_configured;
-     first [ rewrite Hctl | unfold s1; rewrite Hctl ];
-     simpl;
-     repeat split.
-
-
   Lemma unit_progress_CtlApply (s : Inf.t) :
     Inf.Core.well_configured s ->
     Inf.Ctrl.cu_ctl s = CtlApply ->
@@ -99,7 +92,7 @@ Module MakeApply
     { exact (H.parts_reachable_iter s n1 Hparts). }
     destruct Hparts_s1 as [Hreach_alloc [Hreach_stor Hreach_rhs]].
     assert (Hwc_s1 : Inf.Core.well_configured s1).
-    { wc_reestablish s1 Hctl_s1.
+    { wc_reestablish s1 Hctl_s1 Inf.Core.well_configured.
       all: try (wc_close s1 Halloc_unchanged).
       - assert (Hq : MemClk.in_flight_write (Inf.Ctrl.cu_mem s1) = false /\
                      MemClk.in_flight_read (Inf.Ctrl.cu_mem s1) = false).
