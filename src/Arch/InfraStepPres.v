@@ -646,25 +646,18 @@ Module MakeInfraStepPres
     { rewrite (cu_drive_preserves_ctl_IG s). exact Hctl. }
     pose proof (IG.step_get_eval s Hctl_drive) as Hsge.
     rewrite Hsge.
+    assert (Hrs : IG.Ctrl.cu_rhs (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_rhs s).
+    { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
+      - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+      - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+      - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+      - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
+      - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
     destruct (IG.Ctrl.ctl_get_done (IG.Ctrl.cu_drive s)) eqn:Hdone.
     - repeat (rewrite let_pair_eq).
       cbn.
-      assert (Hrs : IG.Ctrl.cu_rhs (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_rhs s).
-      { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
       exact Hrs.
     - cbn.
-      assert (Hrs : IG.Ctrl.cu_rhs (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_rhs s).
-      { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
       exact Hrs.
   Qed.
 
