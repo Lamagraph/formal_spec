@@ -40,6 +40,7 @@ Require Import LamaGraph.Arch.ClockDomain.
 Require Import LamaGraph.Arch.Util.
 Require Import LamaGraph.Arch.Rtl.
 Require Import LamaGraph.Arch.Ltl.
+Require Import LamaGraph.Arch.LtlTac.
 Require Import LamaGraph.Arch.Protocol.
 
 (**************************************************************************)
@@ -169,7 +170,7 @@ Module Type ChannelResponder (p : ProtocolParams).
       (fun k => k = 0 /\ r <> None)
       (fun k => out (sig_state r s k) r <> None).
   Proof.
-    intros s r Hr. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    intros s r Hr. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
     destruct (progress s r Hr) as [n [Hn Hout]].
     exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
   Qed.
@@ -234,7 +235,7 @@ Module ResponderSigState (P : ResponderShape).
       (fun k => k = 0 /\ r <> None)
       (fun k => P.out (sig_state r s k) r <> None).
   Proof.
-    intros s r Hr. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    intros s r Hr. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
     destruct (P.progress s r Hr) as [n [Hn Hout]].
     exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
   Qed.
@@ -401,8 +402,8 @@ Module Type ChannelSig (clk : ClockCfg) (p : ProtocolParams)
       (fun k => k = 0 /\ Req.req rq = Some r /\ Resp.in_flight live = false)
       (fun k => phase_of (sig_state rq snap live k) = Done).
   Proof.
-    intros rq snap live r Hreq Hidle. unfold LeadsTo.
-    intros k [Hk0 _]. subst k.
+    intros rq snap live r Hreq Hidle. ltl_leadsto.
+    destruct Hphi as [Hk0 _]. subst k.
     destruct (pprogress rq snap live r Hreq Hidle) as [c [Hc [Hdone _]]].
     exists c. split; [unfold cycle_bound; lia|]. exact Hdone.
   Qed.
@@ -492,8 +493,8 @@ Module MakeChannelSig (clk : ClockCfg) (p : ProtocolParams)
       (fun k => k = 0 /\ Req.req rq = Some r /\ Resp.in_flight live = false)
       (fun k => phase_of (sig_state rq snap live k) = Done).
   Proof.
-    intros rq snap live r Hreq Hidle. unfold LeadsTo.
-    intros k [Hk0 _]. subst k.
+    intros rq snap live r Hreq Hidle. ltl_leadsto.
+    destruct Hphi as [Hk0 _]. subst k.
     destruct (pprogress rq snap live r Hreq Hidle) as [c [Hc [Hdone _]]].
     exists c. split; [unfold cycle_bound; lia|]. exact Hdone.
   Qed.
