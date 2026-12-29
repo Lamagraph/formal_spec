@@ -1795,60 +1795,25 @@ Module MakeAlloc
   Proof.
     intros Hwc Hctl Hppair.
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
-    assert (Hparts : Inf.Core.parts_reachable s).
-    { assert (Hwc_parts : Inf.Core.well_configured s). { exact Hwc. }
-      unfold Inf.Core.well_configured in Hwc_parts. rewrite Hctl in Hwc_parts. cbn in Hwc_parts.
-      peel_last Hwc_parts.
-      exact Hwc_parts. }
     unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
     destruct Hwc as [_ [_ [_ [_ [_ [_ [_ [_ [Hdisj _]]]]]]]]].
     destruct Hdisj as [Hleft | Hright].
     - destruct Hleft as [Hproto Hchain].
-      unfold Inf.Ctrl.init_alloc_proto in Hproto.
-      assert (Hsizes0 : Inf.Ctrl.alloc_sizes s = nil ++ Inf.Ctrl.alloc_sizes s)
-        by (rewrite app_nil_l; reflexivity).
-      destruct (alloc_completed_from_loop s 0 nil (Inf.Ctrl.alloc_sizes s) (Inf.Ctrl.cu_alloc s) nil
-                  Hwc_orig Hctl Hproto Hsizes0 (eq_refl 0) Hchain Hppair) as [n [Hn Hcomp]].
-      exists n. split.
-      + destruct Hparts as [Hreach_alloc [Hreach_stor Hreach_rhs]].
-        assert (Hworst_cap : Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
-            <= Rhs.max_agents * (Alloc.init_cycle_bound + 4)).
-        { unfold Inf.alloc_worst_bound.
-          unfold Inf.Core.alloc_worst_bound.
-          unfold Inf.Core.Ctrl.PA.Rp.cycle_bound.
-          pose proof (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) Hreach_alloc (Some 0) None) as Hcap.
-          apply Nat.mul_le_mono; lia. }
-        pose proof (Inf.alloc_loop_bound_alloc_sizes_le_worst s) as Hworst.
-        assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)) <= Alloc.init_cycle_bound).
-        { unfold Inf.Ctrl.PF.Rp.cycle_bound.
-          exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) Hreach_alloc None (Some (0, 0))). }
-        pose proof (Inf.pf_cycle_bound_alloc_chain_eq (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) as Heq_chain.
-        unfold Inf.Core.global_cycle_bound.
-        lia.
-      + exact Hcomp.
+      apply (unit_progress_CtlAlloc_suffix s Hwc_orig Hctl Hppair).
+      exists (Inf.Ctrl.init_alloc_proto s), nil, (Inf.Ctrl.alloc_sizes s), nil.
+      repeat split.
+      + exact Hproto.
+      + exact Hchain.
     - destruct Hright as [ast0 [prefix [rem [bases_rev Hright]]]].
       destruct Hright as [Hproto_r [Haux_r [Hphase_r [Hsizes_r Hchain_r]]]].
-      destruct ast0 as [[ph rq] snap]. cbn in Haux_r, Hphase_r. subst ph rq.
-      destruct (alloc_completed_from_loop s (length prefix) prefix rem snap bases_rev
-                  Hwc_orig Hctl Hproto_r Hsizes_r (eq_refl (length prefix)) Hchain_r Hppair)
-        as [n [Hn Hcomp]].
-      exists n. split.
-      + destruct Hparts as [Hreach_alloc [Hreach_stor Hreach_rhs]].
-        assert (Hworst_cap : Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
-            <= Rhs.max_agents * (Alloc.init_cycle_bound + 4)).
-        { unfold Inf.alloc_worst_bound.
-          unfold Inf.Core.alloc_worst_bound.
-          unfold Inf.Core.Ctrl.PA.Rp.cycle_bound.
-          pose proof (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) Hreach_alloc (Some 0) None) as Hcap.
-          apply Nat.mul_le_mono; lia. }
-        pose proof (Inf.alloc_loop_bound_alloc_sizes_le_worst s) as Hworst.
-        assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)) <= Alloc.init_cycle_bound).
-        { unfold Inf.Ctrl.PF.Rp.cycle_bound.
-          exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) Hreach_alloc None (Some (0, 0))). }
-        pose proof (Inf.pf_cycle_bound_alloc_chain_eq (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) as Heq_chain.
-        unfold Inf.Core.global_cycle_bound.
-        lia.
-      + exact Hcomp.
+      apply (unit_progress_CtlAlloc_suffix s Hwc_orig Hctl Hppair).
+      exists ast0, prefix, rem, bases_rev.
+      repeat split.
+      + exact Hproto_r.
+      + exact Haux_r.
+      + exact Hphase_r.
+      + exact Hsizes_r.
+      + exact Hchain_r.
   Qed.
 
 End MakeAlloc.
