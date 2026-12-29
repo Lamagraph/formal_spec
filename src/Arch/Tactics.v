@@ -28,6 +28,12 @@
  *                            [WC2] for a local alias), specialize via [Hctl],
  *                            [simpl], [repeat split]; leaves the conjuncts
  *                            open for [wc_close].
+ * - [peel_last H] — peel the right-nested conjunctions of [H] (e.g. a
+ *                            phase-specialized [well_configured]) down to
+ *                            its last component, keeping [H] bound to it.
+ *                            Stops at an opaque head constant such as
+ *                            [parts_reachable]; do not replace it with
+ *                            [repeat destruct], which unfolds that head.
  * - [cu_step_eval] / [cu_step_carry] / [hrel_carry] (Ltac1, at the end of
  *   this file) — the [cu_step] phase-evaluation and projection-carry
  *   bookkeeping for the [Core] / [InfraBridge] step lemmas.
@@ -281,6 +287,18 @@ Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) constr(WC) :=
   unfold WC; wc_reestablish_rest s1 Hctl.
 Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) constr(WC1) constr(WC2) :=
   unfold WC1, WC2; wc_reestablish_rest s1 Hctl.
+
+(* ------------------------------------------------------------------ *)
+(* peel_last H : peel the right-nested conjunctions of H down to     *)
+(* its last component, keeping H bound to that component. The        *)
+(* [match] only fires on a hypothesis whose type is syntactically   *)
+(* a conjunction, so peeling stops at an opaque head constant       *)
+(* (e.g. [parts_reachable] after a phase-specialized               *)
+(* [well_configured]); [repeat destruct H as [_ H]] would unfold   *)
+(* that head and peel one level too far.                            *)
+(* ------------------------------------------------------------------ *)
+Ltac peel_last H := repeat match goal with
+  | H : _ /\ _ |- _ => destruct H as [_ H] end.
 
 (* NOTE: the self-tests live in [TacticsSelfTest.v] (a separate module).
    A [Tactic Notation] whose body invokes an [ltac2:(…)] quotation is not

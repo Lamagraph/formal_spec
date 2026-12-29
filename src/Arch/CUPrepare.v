@@ -440,11 +440,7 @@ Module MakePrepare
     { unfold Inf.Core.well_configured in Hwc.
       rewrite Hctl in Hwc.
       cbn in Hwc.
-      destruct Hwc as [_ Hwc]. destruct Hwc as [_ Hwc]. destruct Hwc as [_ Hwc].
-      destruct Hwc as [_ Hwc]. destruct Hwc as [_ Hwc]. destruct Hwc as [_ Hwc].
-      destruct Hwc as [_ Hwc]. destruct Hwc as [_ Hwc]. destruct Hwc as [_ Hwc].
-      destruct Hwc as [_ Hwc]. destruct Hwc as [_ Hwc]. destruct Hwc as [_ Hwc].
-      destruct Hwc as [_ Hwc]. destruct Hwc as [_ Hwc]. destruct Hwc as [_ Hwc].
+      peel_last Hwc.
       exact Hwc. }
     assert (Hcb_load : Loader.cycle_bound (Inf.Ctrl.cu_load s) None <= Loader.init_cycle_bound).
     { unfold Inf.Core.well_configured in Hwc_orig.

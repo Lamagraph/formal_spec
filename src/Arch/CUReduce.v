@@ -413,11 +413,7 @@ Module MakeReduce
     - assert (Hparts : Inf.Core.parts_reachable s).
       { pose proof Hwc as Hwc'. unfold Inf.Core.well_configured in Hwc'.
         rewrite Hctl in Hwc'. cbn in Hwc'.
-        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
-        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
-        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
-        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
-        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
+        peel_last Hwc'.
         exact Hwc'. }
       assert (Hcb_red : Reducer.cycle_bound (Inf.Ctrl.cu_red s) <= Reducer.init_cycle_bound).
       { pose proof Hwc as Hwc'. unfold Inf.Core.well_configured in Hwc'.

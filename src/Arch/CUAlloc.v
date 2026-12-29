@@ -1754,18 +1754,7 @@ Module MakeAlloc
     assert (Hparts : Inf.Core.parts_reachable s).
     { assert (Hwc_parts : Inf.Core.well_configured s). { exact Hwc. }
       unfold Inf.Core.well_configured in Hwc_parts. rewrite Hctl in Hwc_parts. cbn in Hwc_parts.
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
+      peel_last Hwc_parts.
       exact Hwc_parts. }
     destruct Hadv as [ast0 Hadv].
     destruct Hadv as [prefix Hadv].
@@ -1809,18 +1798,7 @@ Module MakeAlloc
     assert (Hparts : Inf.Core.parts_reachable s).
     { assert (Hwc_parts : Inf.Core.well_configured s). { exact Hwc. }
       unfold Inf.Core.well_configured in Hwc_parts. rewrite Hctl in Hwc_parts. cbn in Hwc_parts.
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
-      destruct Hwc_parts as [_ Hwc_parts].
+      peel_last Hwc_parts.
       exact Hwc_parts. }
     unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
     destruct Hwc as [_ [_ [_ [_ [_ [_ [_ [_ [Hdisj _]]]]]]]]].

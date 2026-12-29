@@ -1270,9 +1270,7 @@ Module MakeHelpers
     all: unfold Inf.Core.well_configured in Hwc'.
     all: rewrite Hctl in Hwc'.
     all: cbn in Hwc'.
-    all: repeat match goal with
-    | Hwc' : _ /\ _ |- _ => destruct Hwc' as [_ Hwc']
-    end.
+    all: peel_last Hwc'.
     all: destruct Hwc' as [Ha [_ _]].
     all: assert (Hn_global : n <= Inf.Core.global_cycle_bound s)
          by (eapply Nat.le_trans; [exact Hn | exact (tight s s eq_refl Ha)]).
