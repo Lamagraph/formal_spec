@@ -362,6 +362,34 @@ Module MakeInfraEntry
    (**************************************************************************)
    (** ** Alloc2-phase entry quiescence *)
 
+   (* [alloc2_entry_quiescent in_flight]: the shared proof of
+      [alloc2_entry_pa_quiescent] / [alloc2_entry_pf_quiescent]. The two
+      differ only in the [in_flight] projection ([PA.Rp.in_flight] is
+      definitionally [Alloc.in_flight_alloc], [PF.Rp.in_flight] is
+      definitionally [Alloc.in_flight_free]), passed as a [constr]
+      argument; after the [change] to that projection, the matching
+      conjunct of [alloc_result_quiescent] is picked by [match goal].
+      The crux pinning of the entry allocator to [A1] is identical. *)
+   Ltac alloc2_entry_quiescent in_flight :=
+     intros Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre;
+     match goal with
+     | Halloc_sizes : IB.IA.Ctrl.alloc_sizes ?s = ?a :: ?rest,
+       Hproto2 : IB.IA.Ctrl.cu_proto (iter IB.IA.step ?n ?s) = IB.IA.Ctrl.PLAlloc ?ast0' |- _ =>
+         assert (Halloc_eq : IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s)
+                            = fst (Alloc.alloc (IB.IA.Ctrl.cu_alloc s) a));
+         [ pose proof (IB.alloc1_endpoint_alloc_state s n ast0' a rest
+                         Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre) as Hcrux;
+           exact Hcrux
+         | ];
+         rewrite Halloc_eq;
+         change (in_flight (fst (Alloc.alloc (IB.IA.Ctrl.cu_alloc s) a)) = false);
+         pose proof (Alloc.alloc_result_quiescent (IB.IA.Ctrl.cu_alloc s) a) as [Halloc Hfree];
+         match goal with
+         | |- Alloc.in_flight_alloc _ = false => exact Halloc
+         | |- Alloc.in_flight_free _ = false => exact Hfree
+         end
+     end.
+
    (** [alloc2_entry_pa_quiescent]: at the **CtlAlloc entry** (the [k < n]
        premise pins [n] to that first [CtlAlloc] cycle), the alloc-port
        in-flight window is [false]. The crux [alloc1_endpoint_alloc_state]
@@ -390,20 +418,7 @@ Module MakeInfraEntry
         = Allocating (0, a :: rest, nil)) ->
      IB.IA.Ctrl.PA.Rp.in_flight (IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s)) = false.
    Proof.
-     intros Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre.
-     set (A0 := IB.IA.Ctrl.cu_alloc s).
-     set (A1 := fst (Alloc.alloc A0 a)).
-     (* The crux pins the CtlAlloc entry allocator to A1. *)
-     assert (Halloc_eq : IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s) = A1).
-     {
-       pose proof (IB.alloc1_endpoint_alloc_state s n ast0' a rest
-                  Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre) as Hcrux.
-       exact Hcrux.
-     }
-     rewrite Halloc_eq.
-     (* Normalize to the allocator-level statement. *)
-     change (Alloc.in_flight_alloc (fst (Alloc.alloc (IB.IA.Ctrl.cu_alloc s) a)) = false).
-     exact (proj1 (Alloc.alloc_result_quiescent (IB.IA.Ctrl.cu_alloc s) a)).
+     alloc2_entry_quiescent Alloc.in_flight_alloc.
    Qed.
 
    (** [alloc2_entry_pf_quiescent]: at the **CtlAlloc entry**, the free-port
@@ -431,20 +446,7 @@ Module MakeInfraEntry
         = Allocating (0, a :: rest, nil)) ->
      IB.IA.Ctrl.PF.Rp.in_flight (IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s)) = false.
    Proof.
-     intros Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre.
-     set (A0 := IB.IA.Ctrl.cu_alloc s).
-     set (A1 := fst (Alloc.alloc A0 a)).
-     (* The crux pins the CtlAlloc entry allocator to A1. *)
-     assert (Halloc_eq : IB.IA.Ctrl.cu_alloc (iter IB.IA.step n s) = A1).
-     {
-       pose proof (IB.alloc1_endpoint_alloc_state s n ast0' a rest
-                  Hwc Hctl Hproto Halloc_sizes Ha1ok Hrange Hentry Hctl2 Hproto2 Haux Hphase Haux_pre) as Hcrux.
-       exact Hcrux.
-     }
-     rewrite Halloc_eq.
-     (* Normalize to the allocator-level statement. *)
-     change (Alloc.in_flight_free (fst (Alloc.alloc (IB.IA.Ctrl.cu_alloc s) a)) = false).
-     exact (proj2 (Alloc.alloc_result_quiescent (IB.IA.Ctrl.cu_alloc s) a)).
+     alloc2_entry_quiescent Alloc.in_flight_free.
    Qed.
 
    (**************************************************************************)
