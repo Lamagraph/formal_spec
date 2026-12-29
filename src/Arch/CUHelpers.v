@@ -802,55 +802,69 @@ Module MakeHelpers
      reach the free tail from an earlier phase can still take the first
      idle return from their own start state.  Every caller then discharges
      [n <= global_cycle_bound] from the tight bound, using
-     [pf_cycle_bound_step_le_chain] / [pf_cycle_bound_alloc_chain_mono]
-     (the free bounds are dominated by the two [alloc_chain] terms of
-     [global_cycle_bound]); no phase bound is weakened.  [CtlFree2] and
+     [pf_cycle_bound_step_le_chain] / [Alloc.cycle_bound_reachable_le]
+     (the free bounds are capped by the two [Alloc.init_cycle_bound]
+     summands of [global_cycle_bound]); no phase bound is weakened.  [CtlFree2] and
      [CtlFree1] are direct instances; [CtlApply] and [CtlReduce] reach the
      [CtlFree1] instance after their first leg. *)
 
-  Lemma pf_cycle_bound_step_le_chain (a : Alloc.t) (sizes : list nat) :
+  (** [pf_cycle_bound_step_le_chain]: at a [reachable] allocator state, the
+      [PF] step-bound is capped by [Alloc.init_cycle_bound] (via
+      [Alloc.cycle_bound_step_mono] and [Alloc.cycle_bound_reachable_le]).
+      This is the cap form of the former [alloc_chain] chain bound, matching
+      the constant [Alloc.init_cycle_bound] summands of
+      [Inf.Core.global_cycle_bound]. *)
+  Lemma pf_cycle_bound_step_le_chain (a : Alloc.t) :
+    Alloc.reachable a ->
     Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step a None) (Some (0, 0))
-    <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Core.alloc_chain a sizes) (Some (0, 0)).
+    <= Alloc.init_cycle_bound.
   Proof.
-    apply Nat.le_trans with (Inf.Ctrl.PF.Rp.cycle_bound a (Some (0, 0))).
+    intro Ha.
+    unfold Inf.Ctrl.PF.Rp.cycle_bound, Inf.Ctrl.PF.Rp.step.
+    apply Nat.le_trans with (Alloc.cycle_bound a None (Some (0, 0))).
     - exact (Alloc.cycle_bound_step_mono a None None None (Some (0, 0))).
-    - exact (Inf.pf_cycle_bound_alloc_chain_mono a sizes).
+    - exact (Alloc.cycle_bound_reachable_le a Ha None (Some (0, 0))).
   Qed.
 
   (** The free-suffix tight bounds, discharged against [global_cycle_bound]
       when the suffix entry has the same allocator as the start state
       (the allocator is undriven in [CtlReduce] / [CtlApply], and trivially
-      equal at a [CtlFree1] / [CtlFree2] start).  Both [PF] summands are
-      dominated by the two [alloc_chain] terms of the global bound. *)
+      equal at a [CtlFree1] / [CtlFree2] start) and that allocator is
+      [reachable] (from [well_configured]'s [parts_reachable]).  Both [PF]
+      summands are capped by [Alloc.init_cycle_bound] via
+      [pf_cycle_bound_step_le_chain] / [Alloc.cycle_bound_reachable_le],
+      matching the two [Alloc.init_cycle_bound] summands of the global bound. *)
   Lemma free2_tight_le_global (s e : Inf.t) :
     Inf.Ctrl.cu_alloc e = Inf.Ctrl.cu_alloc s ->
+    Alloc.reachable (Inf.Ctrl.cu_alloc s) ->
     Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc e) None) (Some (0, 0)) + 4
     <= Inf.Core.global_cycle_bound s.
   Proof.
-    intro Heq.
+    intros Heq Hreach.
+    assert (Hreach_e : Alloc.reachable (Inf.Ctrl.cu_alloc e)).
+    { rewrite Heq. exact Hreach. }
+    pose proof (pf_cycle_bound_step_le_chain (Inf.Ctrl.cu_alloc e) Hreach_e) as Hstep.
     unfold Inf.Core.global_cycle_bound.
-    pose proof (pf_cycle_bound_step_le_chain (Inf.Ctrl.cu_alloc e)
-                  (Inf.Core.Ctrl.alloc_sizes s)) as Hchain.
-    rewrite Heq in Hchain. rewrite Heq.
     lia.
   Qed.
 
   Lemma free1_tight_le_global (s e : Inf.t) :
     Inf.Ctrl.cu_alloc e = Inf.Ctrl.cu_alloc s ->
+    Alloc.reachable (Inf.Ctrl.cu_alloc s) ->
     Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc e) None) (Some (0, 0))
     + Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc e) (Some (0, 0)) + 7
     <= Inf.Core.global_cycle_bound s.
   Proof.
-    intro Heq.
+    intros Heq Hreach.
+    assert (Hreach_e : Alloc.reachable (Inf.Ctrl.cu_alloc e)).
+    { rewrite Heq. exact Hreach. }
+    pose proof (pf_cycle_bound_step_le_chain (Inf.Ctrl.cu_alloc e) Hreach_e) as Hstep.
+    assert (Hunstep : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc e) (Some (0, 0))
+                      <= Alloc.init_cycle_bound).
+    { unfold Inf.Ctrl.PF.Rp.cycle_bound.
+      exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc e) Hreach_e
+               None (Some (0, 0))). }
     unfold Inf.Core.global_cycle_bound.
-    pose proof (pf_cycle_bound_step_le_chain (Inf.Ctrl.cu_alloc e)
-                  (Inf.Core.Ctrl.alloc_sizes s)) as Hchain1.
-    assert (Hchain2 : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc e) (Some (0, 0))
-                      <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Core.alloc_chain (Inf.Ctrl.cu_alloc e)
-                          (Inf.Core.Ctrl.alloc_sizes s)) (Some (0, 0))).
-    { exact (Inf.pf_cycle_bound_alloc_chain_mono (Inf.Ctrl.cu_alloc e)
-               (Inf.Core.Ctrl.alloc_sizes s)). }
-    rewrite Heq in Hchain1, Hchain2. rewrite Heq.
     lia.
   Qed.
 
@@ -858,25 +872,27 @@ Module MakeHelpers
       [free1_suffix] tight bound at an entry with the same allocator, against
       [global_cycle_bound]: the processor bound is capped by
       [Processor.init_cycle_bound] (the seeded processor at a [CtlApply]
-      entry) and the two free bounds by the two [alloc_chain] terms. *)
+      entry) and the two free bounds by the two [Alloc.init_cycle_bound]
+      summands (via [Alloc.reachable], from [parts_reachable]). *)
   Lemma proc_plus_free1_tight_le_global (s e : Inf.t) :
     Inf.Ctrl.cu_alloc e = Inf.Ctrl.cu_alloc s ->
+    Alloc.reachable (Inf.Ctrl.cu_alloc s) ->
     Processor.cycle_bound (Inf.Ctrl.cu_proc s) true <= Processor.init_cycle_bound ->
     Processor.cycle_bound (Inf.Ctrl.cu_proc s) true
     + (Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.PF.Rp.step (Inf.Ctrl.cu_alloc e) None) (Some (0, 0))
        + Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc e) (Some (0, 0)) + 7)
     <= Inf.Core.global_cycle_bound s.
   Proof.
-    intros Heq Hproc.
+    intros Heq Hreach Hproc.
+    assert (Hreach_e : Alloc.reachable (Inf.Ctrl.cu_alloc e)).
+    { rewrite Heq. exact Hreach. }
+    pose proof (pf_cycle_bound_step_le_chain (Inf.Ctrl.cu_alloc e) Hreach_e) as Hstep.
+    assert (Hunstep : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc e) (Some (0, 0))
+                      <= Alloc.init_cycle_bound).
+    { unfold Inf.Ctrl.PF.Rp.cycle_bound.
+      exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc e) Hreach_e
+               None (Some (0, 0))). }
     unfold Inf.Core.global_cycle_bound.
-    pose proof (pf_cycle_bound_step_le_chain (Inf.Ctrl.cu_alloc e)
-                  (Inf.Core.Ctrl.alloc_sizes s)) as Hchain1.
-    assert (Hchain2 : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc e) (Some (0, 0))
-                      <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Core.alloc_chain (Inf.Ctrl.cu_alloc e)
-                          (Inf.Core.Ctrl.alloc_sizes s)) (Some (0, 0))).
-    { exact (Inf.pf_cycle_bound_alloc_chain_mono (Inf.Ctrl.cu_alloc e)
-               (Inf.Core.Ctrl.alloc_sizes s)). }
-    rewrite Heq in Hchain1, Hchain2. rewrite Heq.
     lia.
   Qed.
 
@@ -894,7 +910,7 @@ Module MakeHelpers
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [_ [_ Hexist]].
-    destruct Hexist as [[frst0 [p [Hproto [Haux Hphase]]]] [_ _]].
+    destruct Hexist as [[frst0 [p [Hproto [Haux Hphase]]]] [_ [_ _]]].
     pose proof (Inf.free2_progress s frst0 p Hwc_orig Hctl Hproto Haux Hphase) as Hf2.
     destruct Hf2 as [n1 [Hn1 Hctl1]].
     set (s1 := iter Inf.step n1 s).
@@ -1166,6 +1182,60 @@ Module MakeHelpers
         apply Hstay. lia.
   Qed.
 
+  (** [parts_reachable_iter]: [parts_reachable] (the [well_configured]
+      reachability conjunct) is preserved by [Inf.step] iteration.  The
+      single-step fact is the [MakeCore]-internal [parts_reachable_step],
+      which is not exported through [CoreSig]; this local copy proves it
+      from [cu_step] / [cu_drive] directly, as in [MakeCore]. *)
+  Lemma parts_reachable_iter (s : Inf.t) (n : nat) :
+    Inf.Core.parts_reachable s ->
+    Inf.Core.parts_reachable (iter Inf.step n s).
+  Proof.
+    intros H. induction n as [| n IH].
+    - cbn. exact H.
+    - rewrite (iter_step _ Inf.step n s).
+      assert (Hpr_step : forall st : Inf.t,
+                 Inf.Core.parts_reachable st ->
+                 Inf.Core.parts_reachable (Inf.step st)).
+      { intros st Hst.
+        assert (Halloc : Inf.Ctrl.cu_alloc (Inf.step st)
+                         = Inf.Ctrl.cu_alloc (Inf.Ctrl.cu_drive st)).
+        { unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
+          destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)) eqn:Hph;
+            repeat (match goal with
+                    | |- context [if ?c then _ else _] => destruct c
+                    end);
+            simpl; reflexivity. }
+        assert (Hstor : Inf.Ctrl.cu_stor (Inf.step st)
+                        = Inf.Ctrl.cu_stor (Inf.Ctrl.cu_drive st)).
+        { unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
+          destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)) eqn:Hph;
+            repeat (match goal with
+                    | |- context [if ?c then _ else _] => destruct c
+                    end);
+            simpl; reflexivity. }
+        assert (Hrhs : Inf.Ctrl.cu_rhs (Inf.step st)
+                       = Inf.Ctrl.cu_rhs (Inf.Ctrl.cu_drive st)).
+        { unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
+          destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)) eqn:Hph;
+            repeat (match goal with
+                    | |- context [if ?c then _ else _] => destruct c
+                    end);
+            simpl; reflexivity. }
+        unfold Inf.Core.parts_reachable in Hst |- *.
+        destruct Hst as [Ha [Hs Hr]].
+        rewrite Halloc, Hstor, Hrhs.
+        destruct (Inf.Ctrl.cu_ctl st) eqn:Hph;
+          destruct (Inf.Ctrl.cu_proto st) eqn:Hpr;
+          unfold Inf.Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
+          repeat (rewrite let_pair_eq); simpl;
+          repeat split; try assumption;
+          try (apply Alloc.reachable_step; assumption);
+          try (apply Stor.reachable_step; assumption);
+          try (apply Rhs.reachable_step; assumption). }
+      exact (Hpr_step _ IH).
+  Qed.
+
   Lemma free1_suffix (s : Inf.t) :
     Inf.Core.well_configured s ->
     Inf.Ctrl.cu_ctl s = CtlFree1 ->
@@ -1237,7 +1307,12 @@ Module MakeHelpers
     assert (Hwr : MemClk.in_flight_write (Inf.Ctrl.cu_mem s) = false).
     { exact (proj1 (proj2 (proj2 (proj2 (proj2 Hwc))))). }
     assert (Hrd : MemClk.in_flight_read (Inf.Ctrl.cu_mem s) = false).
-    { exact (proj2 (proj2 (proj2 (proj2 (proj2 Hwc))))). }
+    { exact (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Hwc)))))). }
+    assert (Hparts_s : Inf.Core.parts_reachable s).
+    { exact (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 Hwc)))))). }
+    assert (Hparts_s1 : Inf.Core.parts_reachable s1).
+    { exact (parts_reachable_iter s n1 Hparts_s). }
+    destruct Hparts_s1 as [Ha_s1 [Hs_s1 Hr_s1]].
     assert (Hmem_s1 : Inf.Ctrl.cu_mem s1 = Inf.Ctrl.cu_mem s).
     { exact (free1_iter_mem s n1 Hctl Hstay_s). }
     assert (Hwc_s1 : Inf.Core.well_configured s1).
@@ -1257,6 +1332,9 @@ Module MakeHelpers
         exact (conj Hc1 (conj Hc2 Hc3)).
       - rewrite Hmem_s1. exact Hwr.
       - rewrite Hmem_s1. exact Hrd.
+      - exact Ha_s1.
+      - exact Hs_s1.
+      - exact Hr_s1.
     }
     pose proof (free2_suffix s1 Hwc_s1 Hctl_s1) as [n2 [Hn2pos [Hn2 Hctl2]]].
     (* The free2 entry's step-bound is dominated by the free1 entry's bound. *)
