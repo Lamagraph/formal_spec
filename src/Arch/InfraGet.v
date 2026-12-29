@@ -42,6 +42,7 @@ Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import ComputeUnitProto.
 Require Import MemContents.
+Require Import LamaGraph.Arch.Tactics.
 Require Import Core.
 
 Open Scope nat_scope.
@@ -289,8 +290,7 @@ Open Scope bool_scope.
      assert (Hdrive_ctl : forall st q', Ctrl.cu_ctl st = CtlGet ->
        Ctrl.cu_proto st = Ctrl.PLGet q' ->
        Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlGet).
-     { intros st q' Hc Hp. unfold Ctrl.cu_drive. rewrite Hc, Hp. cbn.
-       repeat (rewrite let_pair_eq). cbn. reflexivity. }
+     { stay_drive_ctl Ctrl.cu_drive. }
      assert (Hdrive_proto : forall st n, Ctrl.cu_ctl st = CtlGet ->
        Ctrl.cu_proto st = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) n)) ->
        Ctrl.cu_stor st = snd (get_traj gst (Ctrl.cu_stor s) n) ->
@@ -320,8 +320,7 @@ Open Scope bool_scope.
      assert (Hstep_false : forall st, Ctrl.cu_ctl (Ctrl.cu_drive st) = CtlGet ->
        Ctrl.ctl_get_done (Ctrl.cu_drive st) = false ->
        step st = Ctrl.cu_drive st).
-     { intros st Hph Hd. rewrite (step_get_eval st Hph). rewrite Hd.
-       cbn. reflexivity. }
+     { stay_step_false step_get_eval. }
      assert (Hwire : forall n, (forall j, j <= n ->
          Ctrl.cu_ctl (iter step j s) = CtlGet /\
          Ctrl.cu_proto (iter step j s) =

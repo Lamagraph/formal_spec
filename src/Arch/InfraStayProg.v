@@ -83,6 +83,7 @@ Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import ComputeUnitProto.
 Require Import MemContents.
+Require Import LamaGraph.Arch.Tactics.
 Require Import Core.
 Require Import InfraBridge.
 
@@ -736,7 +737,7 @@ Module MakeInfraStayProg
      assert (Hdrive_ctl : forall st (q' : unit), IB.Ctrl.cu_ctl st = CtlReduce ->
        IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
        IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlReduce).
-     { intros st q' Hc Hp. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
+     { stay_drive_ctl IB.Ctrl.cu_drive. }
      assert (Hdrive_proto : forall st n, IB.Ctrl.cu_ctl st = CtlReduce ->
        IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
        IB.Ctrl.cu_red st = iter Reducer.step n (IB.Ctrl.cu_red s) ->
@@ -753,8 +754,7 @@ Module MakeInfraStayProg
      assert (Hstep_false : forall st, IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlReduce ->
        IB.Ctrl.ctl_reduce_done (IB.Ctrl.cu_drive st) = false ->
        IB.step st = IB.Ctrl.cu_drive st).
-     { intros st Hph Hd. rewrite (IB.step_reduce_eval st Hph). rewrite Hd.
-       cbn. reflexivity. }
+     { stay_step_false IB.step_reduce_eval. }
      assert (Hwire : forall n, (forall j, j <= n ->
          IB.Ctrl.cu_ctl (iter IB.step j s) = CtlReduce /\
          IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone) ->
@@ -923,7 +923,7 @@ Module MakeInfraStayProg
      assert (Hdrive_ctl : forall st (q' : unit), IB.Ctrl.cu_ctl st = CtlApply ->
        IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
        IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlApply).
-     { intros st q' Hc Hp. unfold IB.Ctrl.cu_drive. rewrite Hc, Hp. cbn. reflexivity. }
+     { stay_drive_ctl IB.Ctrl.cu_drive. }
      assert (Hdrive_proto : forall st n, IB.Ctrl.cu_ctl st = CtlApply ->
        IB.Ctrl.cu_proto st = IB.Ctrl.PLNone ->
        (IB.Ctrl.cu_proc st, IB.Ctrl.cu_mem st)
@@ -947,8 +947,7 @@ Module MakeInfraStayProg
      assert (Hstep_false : forall st, IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive st) = CtlApply ->
        IB.Ctrl.ctl_apply_done (IB.Ctrl.cu_drive st) = false ->
        IB.step st = IB.Ctrl.cu_drive st).
-     { intros st Hph Hd. rewrite (IB.step_apply_eval st Hph). rewrite Hd.
-       cbn. reflexivity. }
+     { stay_step_false IB.step_apply_eval. }
      assert (Hwire : forall n, (forall j, j <= n ->
            IB.Ctrl.cu_ctl (iter IB.step j s) = CtlApply /\
            IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone) ->
@@ -1148,8 +1147,7 @@ Module MakeInfraStayProg
       assert (Hdrive_ctl : forall st q', IB.IA.Ctrl.cu_ctl st = CtlAlloc ->
         IB.IA.Ctrl.cu_proto st = IB.IA.Ctrl.PLAlloc q' ->
         IB.IA.Ctrl.cu_ctl (IB.IA.Ctrl.cu_drive st) = CtlAlloc).
-      { intros st q' Hc Hp. unfold IB.IA.Ctrl.cu_drive. rewrite Hc, Hp. cbn.
-        repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      { stay_drive_ctl IB.IA.Ctrl.cu_drive. }
       assert (Hdrive_proto : forall st n, IB.IA.Ctrl.cu_ctl st = CtlAlloc ->
         IB.IA.Ctrl.cu_proto st = IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n)) ->
         IB.IA.Ctrl.cu_alloc st = snd (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n) ->
@@ -1174,8 +1172,7 @@ Module MakeInfraStayProg
       assert (Hstep_false : forall st, IB.IA.Ctrl.cu_ctl (IB.IA.Ctrl.cu_drive st) = CtlAlloc ->
         IB.IA.Ctrl.ctl_alloc_done (IB.IA.Ctrl.cu_drive st) = false ->
         IB.IA.step st = IB.IA.Ctrl.cu_drive st).
-      { intros st Hph Hdone. rewrite (IB.step_alloc_eval st Hph). rewrite Hdone.
-        cbn. reflexivity. }
+      { stay_step_false IB.step_alloc_eval. }
       assert (Hwire : forall n, (forall j, j <= n ->
           IB.IA.Ctrl.cu_ctl (iter IB.IA.step j s) = CtlAlloc /\
           IB.IA.Ctrl.cu_proto (iter IB.IA.step j s) =

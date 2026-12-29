@@ -86,6 +86,7 @@ Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 Require Import ComputeUnitProto.
 Require Import MemContents.
+Require Import LamaGraph.Arch.Tactics.
 Require Import Core.
 Require Import InfraStayProg.
 Require Import InfraBridge.
@@ -999,8 +1000,7 @@ Module MakeInfraProgress
      assert (Hdrive_ctl : forall st q', IB.IF.Ctrl.cu_ctl st = CtlFree1 ->
        IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree q' ->
        IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree1).
-     { intros st q' Hc Hp. unfold IB.IF.Ctrl.cu_drive. rewrite Hc, Hp. cbn.
-       repeat (rewrite let_pair_eq). cbn. reflexivity. }
+     { stay_drive_ctl IB.IF.Ctrl.cu_drive. }
      assert (Hdrive_proto : forall st n, IB.IF.Ctrl.cu_ctl st = CtlFree1 ->
        IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
        IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
@@ -1025,8 +1025,7 @@ Module MakeInfraProgress
      assert (Hstep_false : forall st, IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree1 ->
        IB.IF.Ctrl.ctl_free1_done (IB.IF.Ctrl.cu_drive st) = false ->
        IB.IF.step st = IB.IF.Ctrl.cu_drive st).
-     { intros st Hph Hd. rewrite (IB.step_free1_eval st Hph). rewrite Hd.
-       cbn. reflexivity. }
+     { stay_step_false IB.step_free1_eval. }
      assert (Hwire : forall n, (forall j, j <= n ->
          IB.IF.Ctrl.cu_ctl (iter IB.IF.step j s) = CtlFree1 /\
          IB.IF.Ctrl.cu_proto (iter IB.IF.step j s) =
@@ -1065,8 +1064,7 @@ Module MakeInfraProgress
      assert (Hdrive_ctl : forall st q', IB.IF.Ctrl.cu_ctl st = CtlFree2 ->
        IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree q' ->
        IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree2).
-     { intros st q' Hc Hp. unfold IB.IF.Ctrl.cu_drive. rewrite Hc, Hp. cbn.
-       repeat (rewrite let_pair_eq). cbn. reflexivity. }
+     { stay_drive_ctl IB.IF.Ctrl.cu_drive. }
      assert (Hdrive_proto : forall st n, IB.IF.Ctrl.cu_ctl st = CtlFree2 ->
        IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
        IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
@@ -1091,8 +1089,7 @@ Module MakeInfraProgress
      assert (Hstep_false : forall st, IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree2 ->
        IB.IF.Ctrl.ctl_free2_done (IB.IF.Ctrl.cu_drive st) = false ->
        IB.IF.step st = IB.IF.Ctrl.cu_drive st).
-     { intros st Hph Hd. rewrite (IB.step_free2_eval st Hph). rewrite Hd.
-       cbn. reflexivity. }
+     { stay_step_false IB.step_free2_eval. }
      assert (Hwire : forall n, (forall j, j <= n ->
          IB.IF.Ctrl.cu_ctl (iter IB.IF.step j s) = CtlFree2 /\
          IB.IF.Ctrl.cu_proto (iter IB.IF.step j s) =

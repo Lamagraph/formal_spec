@@ -35,9 +35,10 @@
  *                            [parts_reachable]; do not replace it with
  *                            [repeat destruct], which unfolds that head.
  * - [cu_step_eval] / [cu_step_carry] / [hrel_carry] / [hrel_carry_stay]
- *   (Ltac1, at the end of
+ *   / [stay_drive_ctl] / [stay_step_false] (Ltac1, at the end of
  *   this file) — the [cu_step] phase-evaluation and projection-carry
- *   bookkeeping for the [Core] / [InfraBridge] step lemmas.
+ *   bookkeeping for the [Core] / [InfraBridge] step lemmas, and the
+ *   mechanical [Util.stay_scheme] instance discharges.
  *
  * [pq_unfold] is not shipped: targeting a single
  * [S k] occurrence of a [PQ] trajectory requires [Std.change] with a
@@ -377,3 +378,19 @@ Ltac hrel_carry_stay ctl proto drive :=
         simpl; unfold drive; rewrite Hph, Hpr; simpl;
         repeat (rewrite let_pair_eq); simpl; reflexivity end
   end.
+
+(* [stay_drive_ctl drive] / [stay_step_false eval]: the two fully
+   mechanical discharges of a [Util.stay_scheme] instance. The goal in
+   each case is the [Hdrive_ctl] / [Hstep_false] assert; only the
+   [cu_drive] constant (resp. the per-phase [step_*_eval] lemma) varies
+   between instances, so it is passed as a [constr] argument. The
+   [let_pair_eq] sweep is a no-op on the [PLNone] instances (no
+   [let]-pair in the driven state), so one body serves all instances. *)
+Ltac stay_drive_ctl drive :=
+  intros st q' Hc Hp;
+  unfold drive; rewrite Hc, Hp; cbn;
+  repeat (rewrite let_pair_eq); cbn; reflexivity.
+
+Ltac stay_step_false eval :=
+  intros st Hph Hd;
+  rewrite (eval st Hph); rewrite Hd; cbn; reflexivity.
