@@ -74,7 +74,7 @@ skeleton and leaves a strictly smaller residual); zero `Admitted`/`Admit`/
   (extend `LtlTac` minimally + CU-free `trace_of_step` SelfTest) as a
   separate subtask decided by the parent.
 
-### S2a: Sweep part signatures — `ActivePairsStorage`, `Mem`, `Reducer`, `RhsShape`, `ReductionResultProcessor`
+### S2a: Sweep part signatures — `ActivePairsStorage`, `Mem`, `Reducer`, `RhsShape`, `ReductionResultProcessor` [done] (d53ebba; follow-up ed1dc02 Loader.progress_joint_sig)
 
 **Code:** add `Require Import LtlTac.` (bare or qualified, matching the
 file's existing `Rtl`/`Ltl` import style) and migrate each `progress_sig` /
@@ -96,7 +96,7 @@ invokes `ltl_*`; zero `Admitted`/`Admit`/`Abort`; `dune build` green.
   still applies after `intros`; otherwise leave the proof manual and
   record the exact obstruction in the subtask report (do not force it).
 
-### S2b: Sweep `ChannelSig` — responder + channel progress laws
+### S2b: Sweep `ChannelSig` — responder + channel progress laws [done] (12fa68f)
 
 **Code:** `src/Arch/ChannelSig.v` — add `Require Import LtlTac.`; migrate
 `ChannelResponder.progress_sig` (`:167`), `ResponderSigState.progress_sig`
@@ -114,7 +114,7 @@ compile); zero `Admitted`/`Admit`/`Abort`.
   those premises introduced before the tactic fires, matching the S1
   pattern.
 
-### S3: Docs + quality gate
+### S3: Docs + quality gate [done] (a568f90; review fix d3593c9)
 
 **Code:** no `.v` changes except rocqdoc-comment corrections if a header
 claim is still inaccurate after S1–S2b.
