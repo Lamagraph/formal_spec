@@ -7,7 +7,7 @@ Three unverified candidates, each needing a dedicated, verified pass.
 untouched. `dune build` + `dune build @doc` green per subtask;
 `rocqchk` at the end.
 
-## S1: alloc1_endpoint_alloc_state as a corollary (~180 lines)
+## S1: alloc1_endpoint_alloc_state as a corollary (~180 lines) [done] (cddd1db)
 
 Files: `src/Arch/InfraBridge.v` (only).
 
