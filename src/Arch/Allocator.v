@@ -384,6 +384,46 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       (fr1 : option (nat * nat)) (ar2 : option nat) (fr2 : option (nat * nat)),
     cycle_bound (step s ar1 fr1) ar2 fr2 <= cycle_bound s ar2 fr2.
 
+  (** [init_cycle_bound] is a **uniform cap** on [cycle_bound] at the
+      initial state [init]: whatever the port inputs, the bound from
+      [init] never exceeds this constant. Together with
+      [cycle_bound_step_mono], it caps [cycle_bound] at every
+      [reachable] state (see [cycle_bound_reachable_le]). *)
+  Parameter init_cycle_bound : nat.
+
+  (** [cycle_bound_init] states the cap: for **all** port inputs
+      [ar] and [fr] (both ports, total), [cycle_bound init ar fr]
+      is at most [init_cycle_bound]. *)
+  Parameter cycle_bound_init : forall (ar : option nat)
+      (fr : option (nat * nat)),
+    cycle_bound init ar fr <= init_cycle_bound.
+
+  (** [reachable s] means [s] can be obtained from [init] by a finite
+      (possibly empty) sequence of [step]s with arbitrary port inputs:
+      [init] itself is reachable, and one [step] from a reachable state
+      is reachable. *)
+  Inductive reachable : t -> Prop :=
+  | reachable_init : reachable init
+  | reachable_step : forall (s : t) (ar : option nat)
+      (fr : option (nat * nat)),
+      reachable s -> reachable (step s ar fr).
+
+  (** [cycle_bound_reachable_le] is the **reachable-state cap**:
+      [cycle_bound] at every [reachable] state is at most
+      [init_cycle_bound] (for all port inputs). By induction on the
+      [reachable] derivation: the base case is [cycle_bound_init],
+      and each [step] preserves the cap by [cycle_bound_step_mono]. *)
+  Lemma cycle_bound_reachable_le : forall (s : t), reachable s ->
+    forall (ar : option nat) (fr : option (nat * nat)),
+      cycle_bound s ar fr <= init_cycle_bound.
+  Proof.
+    intros s Hr. induction Hr; intros ar2 fr2.
+    - apply cycle_bound_init.
+    - eapply Nat.le_trans.
+      + apply cycle_bound_step_mono.
+      + apply IHHr.
+  Qed.
+
   (** [cycle_bound_free_uniform] is the **free-request uniformity** of
       [cycle_bound]: the bound on handling a free request does not depend on
       the specific (base, size) target, only on the state. This lets the
