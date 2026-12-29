@@ -239,7 +239,7 @@ Module MakeInfraStayProg
 
    (** [rhs_cycle_bound_none_iter_le]: iterating [Rhs.step] with input
         [None] does not increase the input-free bound (by
-        [Rhs.cycle_bound_step_le]). *)
+        [Rhs.cycle_bound_step_mono]). *)
    Lemma rhs_cycle_bound_none_iter_le (s0 : Rhs.state) (k : nat) :
      Rhs.cycle_bound (iter (fun s' : Rhs.state => Rhs.step s' None) k s0) None
      <= Rhs.cycle_bound s0 None.
@@ -247,7 +247,7 @@ Module MakeInfraStayProg
      induction k as [| k IH].
      - cbn. lia.
      - rewrite (iter_step _ (fun s' : Rhs.state => Rhs.step s' None) k s0).
-       eapply Nat.le_trans. apply Rhs.cycle_bound_step_le. exact IH.
+       eapply Nat.le_trans. apply (Rhs.cycle_bound_step_mono _ None None). exact IH.
    Qed.
 
    (** [rhs_out_none_iter_none]: [Rhs] stays unpopulated along a

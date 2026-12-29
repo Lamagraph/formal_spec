@@ -147,12 +147,31 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
       bound [global_cycle_bound] uses [None]). *)
   Parameter cycle_bound_some_le_none : forall (s : state) (lhs : ctx.A * ctx.A),
     cycle_bound s (Some lhs) <= cycle_bound s None.
-  (** [cycle_bound_step_le]: stepping (with any input) does not increase the
-      input-free bound. Iterated, this bounds [cycle_bound] at a state
-      reached during [CtlPrepare] by the bound at the [CtlPrepare] entry
-      state. *)
-  Parameter cycle_bound_step_le : forall (s : state) (inp : option (ctx.A * ctx.A)),
-    cycle_bound (step s inp) None <= cycle_bound s None.
+  (** [cycle_bound_step_mono]: stepping (with any input) does not increase
+      the bound evaluated with any input. Iterated, this bounds
+      [cycle_bound] at a state reached during [CtlPrepare] by the bound at
+      the [CtlPrepare] entry state. *)
+  Parameter cycle_bound_step_mono : forall (s : state)
+      (inp1 inp2 : option (ctx.A * ctx.A)),
+    cycle_bound (step s inp1) inp2 <= cycle_bound s inp2.
+  (** **init_cycle_bound.** Uniform cap on [cycle_bound] at the initial
+      state (input-free bound). *)
+  Parameter init_cycle_bound : nat.
+  Parameter cycle_bound_init : cycle_bound init None <= init_cycle_bound.
+  (** [reachable]: the states reachable from [init] by iterated [step]. *)
+  Inductive reachable : state -> Prop :=
+  | reachable_init : reachable init
+  | reachable_step : forall (s : state) (inp : option (ctx.A * ctx.A)),
+      reachable s -> reachable (step s inp).
+  (** [cycle_bound_reachable_le]: every reachable state has input-free
+      bound at most [init_cycle_bound]. *)
+  Lemma cycle_bound_reachable_le : forall (s : state),
+    reachable s -> cycle_bound s None <= init_cycle_bound.
+  Proof.
+    intros s H. induction H as [| s inp _ IH].
+    - exact cycle_bound_init.
+    - exact (Nat.le_trans _ _ _ (cycle_bound_step_mono s inp None) IH).
+  Qed.
   (** Guardrail: the total size is the sum of the per-agent sizes (when the
       output is populated). *)
   Parameter total_is_sum_law : forall (s : state),
