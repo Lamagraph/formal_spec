@@ -95,6 +95,7 @@ Require Import ClockDomain.
 Require Import Util.
 Require Import Rtl.
 Require Import Ltl.
+Require Import LtlTac.
 Require Import LamaGraph.Arch.Agent.
 Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.INet.Net.
@@ -567,7 +568,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       (fun k => k = 0 /\ done (init d st0) = false)
       (fun k => done (fst (sig_state (init d st0) ms0 k)) = true).
   Proof.
-    intros d st0 ms0. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    intros d st0 ms0. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
     destruct (progress_joint d st0 ms0 0) as [n [Hn Hdone]].
     simpl in Hn. simpl in Hdone.
     exists n. split; [lia|]. rewrite sig_state_iter. exact Hdone.

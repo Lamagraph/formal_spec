@@ -44,6 +44,7 @@ Require Import LamaGraph.Arch.AgentSizeSig.
 Require Import LamaGraph.Arch.Reducer.
 Require Import LamaGraph.Arch.Rtl.
 Require Import LamaGraph.Arch.Ltl.
+Require Import LamaGraph.Arch.LtlTac.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.
 
@@ -215,7 +216,7 @@ Module Type RhsShapeSig (clk : ClockCfg) (ctx : ComputeUnitContext).
       (fun k => k = 0 /\ (exists info, rhs_map lhs = Some info))
       (fun k => out (sig_state (Some lhs) s k) = rhs_map lhs).
   Proof.
-    intros s lhs Hlhs. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    intros s lhs Hlhs. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
     destruct (progress s lhs Hlhs) as [n [Hn Hout]].
     exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
   Qed.

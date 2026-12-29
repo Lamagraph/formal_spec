@@ -132,6 +132,7 @@ Require Import ClockDomain.
 Require Import Util.
 Require Import Rtl.
 Require Import Ltl.
+Require Import LtlTac.
 
 Open Scope nat_scope.
 
@@ -389,7 +390,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       (fun k => k = 0)
       (fun k => read_out (sig_state (Some a) win s k) (Some a) win <> None).
   Proof.
-    intros s a win. unfold LeadsTo. intros k Hk0. subst k.
+    intros s a win. ltl_leadsto. subst k.
     destruct (progress_read s a win) as [n [Hn Hout]].
     exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
   Qed.
@@ -403,7 +404,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       (fun k => k = 0)
       (fun k => write_out (sig_state rin (Some (a, d)) s k) rin (Some (a, d)) = true).
   Proof.
-    intros s a d rin. unfold LeadsTo. intros k Hk0. subst k.
+    intros s a d rin. ltl_leadsto. subst k.
     destruct (progress_write s a d rin) as [n [Hn Hout]].
     exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.
   Qed.
