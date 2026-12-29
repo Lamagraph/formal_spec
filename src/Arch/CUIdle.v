@@ -241,28 +241,14 @@ Module MakeIdle
       unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
       cbv zeta.
       destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)) eqn:Hph; cbn.
-      - destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive st)); cbn.
-        + repeat (rewrite let_pair_eq). cbn. reflexivity.
-        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
       - exfalso. apply Hnot_drive. reflexivity.
-      - destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive st)); cbn.
-        + repeat (rewrite let_pair_eq). cbn. reflexivity.
-        + reflexivity.
-      - destruct (Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive st)); cbn.
-        + repeat (rewrite let_pair_eq). cbn. reflexivity.
-        + reflexivity.
-      - destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive st)); cbn.
-        + repeat (rewrite let_pair_eq). cbn. reflexivity.
-        + reflexivity.
-      - destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive st)); cbn.
-        + repeat (rewrite let_pair_eq). cbn. reflexivity.
-        + reflexivity.
-      - destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive st)); cbn.
-        + repeat (rewrite let_pair_eq). cbn. reflexivity.
-        + reflexivity.
-      - destruct (Inf.Ctrl.ctl_free2_done (Inf.Ctrl.cu_drive st)); cbn.
-        + repeat (rewrite let_pair_eq). cbn. reflexivity.
-        + reflexivity.
+      - destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+      - destruct (Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+      - destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+      - destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+      - destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+      - destruct (Inf.Ctrl.ctl_free2_done (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
       - repeat (rewrite let_pair_eq). cbn. reflexivity.
     }
     rewrite H1.
@@ -270,12 +256,7 @@ Module MakeIdle
     - (* CtlIdle: cu_drive is a no-op, cu_load preserved. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
       rewrite Heq. exact Hout.
     - exfalso. apply Hne. reflexivity.
     - (* CtlPrepare: the loader is stepped (PLNone) or carried (others). *)
@@ -312,62 +293,32 @@ Module MakeIdle
     - (* CtlAlloc: cu_load carried. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
       rewrite Heq. exact Hout.
     - (* CtlReduce: cu_load carried. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
       rewrite Heq. exact Hout.
     - (* CtlApply: cu_load carried. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
       rewrite Heq. exact Hout.
     - (* CtlFree1: cu_load carried. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
       rewrite Heq. exact Hout.
     - (* CtlFree2: cu_load carried. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
       rewrite Heq. exact Hout.
     - (* CtlSave: cu_load carried. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity.
-        - repeat (rewrite let_pair_eq). cbn. reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
       rewrite Heq. exact Hout.
   Qed.
 
