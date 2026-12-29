@@ -198,6 +198,11 @@ Open Scope bool_scope.
      | NotLoaded => false
      end.
 
+   (* [unlet]: expand [let]-bound pairs in the goal ([let_pair_eq] is the
+      [Basics] lemma; this local [Ltac] only abbreviates its [repeat]
+      application, file-local to [MakeInfraGet]). *)
+   Ltac unlet := repeat (rewrite let_pair_eq).
+
    (** [pg_is_loaded_mono]: the aux state, once [Loaded], stays [Loaded] through
        one protocol step. [Rq.step] is the identity on [Loaded]; [Rq.consume] on
        [Loaded] keeps it [Loaded] regardless of the response. Hence the aux is
@@ -215,23 +220,17 @@ Open Scope bool_scope.
        exfalso.
        cbn in Hloaded.
        discriminate Hloaded.
-     - (* rq = Loaded lp: the aux stays Loaded after one pstep. *)
-       destruct ph as [ | | | ].
-       + (* CheckReady: rq' = step (Loaded lp) = Loaded lp. *)
-         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-       + (* Request: rq' = step (Loaded lp) = Loaded lp. *)
-         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-       + (* Wait: rq' = step (Loaded lp) = Loaded lp. *)
-         cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-       + (* Done: rq' = consume (Loaded lp) _ = Loaded lp. The response match is
-            on [Rp.out live None] (req (Loaded lp) = None); destruct it so the
-            match reduces. *)
-         cbn. repeat (rewrite let_pair_eq). cbn.
-         destruct (Ctrl.PG.Rp.out live None) as [resp |].
-         * (* Some resp: rq' = consume (Loaded lp) resp = Loaded lp. *)
-           cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
-         * (* None: rq' = Loaded lp. *)
-           cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+     - (* rq = Loaded lp: the aux stays Loaded after one pstep.
+          CheckReady / Request / Wait: [step] is the identity on [Loaded];
+          Done: [consume] keeps it [Loaded] regardless of the response. The
+          response match is on [Rp.out live None] (req (Loaded lp) = None). *)
+       destruct ph as [ | | | ];
+         [ cbn; unlet; cbn; reflexivity
+         | cbn; unlet; cbn; reflexivity
+         | cbn; unlet; cbn; reflexivity
+         | cbn; unlet; cbn;
+           destruct (Ctrl.PG.Rp.out live None) as [resp |];
+           [ cbn; unlet; cbn; reflexivity | cbn; unlet; cbn; reflexivity ] ].
    Qed.
 
    (** One-level expansions of the [get_traj] / [PG.PQ] fixpoints (keep the
