@@ -671,26 +671,28 @@ End ChannelHandshake.
 (**************************************************************************)
 (** ** The generic handshake machine *)
 
-(** The handshake machine shared by [ProtoGet] / [ProtoAlloc] /
-    [ProtoSave] / [ProtoFree], proved **once** here. The four
-    [Proto*] machines were byte-identical modulo channel names, so
-    the machine is a term-level core ([handshake_pstep] /
-    [handshake_phase_of] / [handshake_pred] and their five laws),
-    polymorphic over the requester / responder state and
-    request / response types and over the role operations. The
-    [Proto*] functors apply the core to their **concrete**
-    requester / responder operations, so type inference picks the
-    concrete request type ([unit] / [nat] / [nat * nat]) rather
-    than a channel parameter's [p.R] projection: downstream proofs
-    destruct / rewrite on the concrete [match] on [option] in
-    [pstep] (e.g. the [CheckReady] readiness test), and that
-    syntactic matching distinguishes [option unit] from
-    [option p_get.R] even though they are convertible. A pure
-    module functor over [RequesterSig] / [ChannelResponder] would
-    seal the roles through those signatures and reintroduce the
-    [p.R] projection in every [Proto*] [pstep], breaking those
-    proofs without changing any statement. The [Proto*] bundles
-    use the core directly with concrete windows. *)
+(** The handshake machine shared by [ProtoGet] / [ProtoSave], proved
+    **once** here. The four [Proto*] machines were byte-identical modulo
+    channel names, so the machine is a term-level core
+    ([handshake_pstep] / [handshake_phase_of] / [handshake_pred] and
+    their five laws), polymorphic over the requester / responder state
+    and request / response types and over the role operations.
+    [ProtoGet] and [ProtoSave] alias their [pstep] / [PQ] /
+    [phase_of] to the core, applied to their **concrete** requester /
+    responder operations, so type inference picks the concrete request
+    type ([unit] / [nat] / [nat * nat]) rather than a channel
+    parameter's [p.R] projection: downstream proofs destruct / rewrite
+    on the concrete [match] on [option] in [pstep] (e.g. the
+    [CheckReady] readiness test), and that syntactic matching
+    distinguishes [option unit] from [option p_get.R] even though they
+    are convertible. A pure module functor over [RequesterSig] /
+    [ChannelResponder] would seal the roles through those signatures
+    and reintroduce the [p.R] projection in every [Proto*] [pstep],
+    breaking those proofs without changing any statement.
+    [ProtoAlloc] and [ProtoFree] keep local [pstep] / [PQ] /
+    [phase_of] definitions: their downstream proofs reduce on the
+    local match form via [cbn [delta]] lists, which do not unfold
+    through the alias. *)
 
 Definition handshake_pstep {RQ RT R SP : Type}
     (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
@@ -747,10 +749,11 @@ Definition handshake_pred {RQ RT : Type}
 
 (** [handshake_PQ] is the trajectory of the handshake machine from
     [Request] at cycle 0: each step applies [handshake_pstep] to the
-    joint state and [resp_step] to the live responder state. The
-    [Proto*] channels alias their [PQ] to this fixpoint (with their
-    concrete operations), so the one-step and initial-cycle facts
-    below transport by [exact]. *)
+    joint state and [resp_step] to the live responder state. Only
+    [ProtoGet] and [ProtoSave] alias their [PQ] to this fixpoint
+    (with their concrete operations), so the one-step and
+    initial-cycle facts below transport by [exact] for them;
+    [ProtoAlloc] and [ProtoFree] keep local [PQ] fixpoints. *)
 Fixpoint handshake_PQ {RQ RT R SP : Type}
     (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
     (rq_consume : RQ -> SP -> RQ)
