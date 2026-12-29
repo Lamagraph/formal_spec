@@ -83,83 +83,19 @@ Module MakeHelpers
   Proof.
     rewrite (Inf.step_ctl s).
     unfold Inf.Ctrl.ctl_next_phase.
-    destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s)) eqn:Hctl.
-    - destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive s)) eqn:Hh.
-      + right. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlIdle).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-      + left. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlIdle).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-    - destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
-      + right. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlGet).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-      + left. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlGet).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-    - destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
-      + right. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlPrepare).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-      + left. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlPrepare).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-    - destruct (Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
-      + right. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlAlloc).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-      + left. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlAlloc).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-    - destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
-      + right. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlReduce).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-      + left. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlReduce).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-    - destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
-      + right. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlApply).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-      + left. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlApply).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-    - destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
-      + right. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlFree1).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-      + left. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlFree1).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-    - destruct (Inf.Ctrl.ctl_free2_done (Inf.Ctrl.cu_drive s)) eqn:Hh.
-      + right. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlFree2).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-      + left. cbn.
-        assert (Hs : Inf.Ctrl.cu_ctl s = CtlFree2).
-        { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-        rewrite Hs. cbn. reflexivity.
-    - right. cbn.
-      assert (Hs : Inf.Ctrl.cu_ctl s = CtlSave).
-      { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-      rewrite Hs. cbn. reflexivity.
+    destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s)) eqn:Hctl;
+      [ destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive s))
+      | destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive s))
+      | destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive s))
+      | destruct (Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive s))
+      | destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive s))
+      | destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive s))
+      | destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive s))
+      | destruct (Inf.Ctrl.ctl_free2_done (Inf.Ctrl.cu_drive s))
+      | idtac ];
+    assert (Hs : Inf.Ctrl.cu_ctl s = Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s))
+      by (symmetry; exact (Inf.cu_drive_preserves_ctl s));
+    rewrite Hs, Hctl; cbn; first [left; reflexivity | right; reflexivity].
   Qed.
 
   Lemma ctl_alloc12_range (s : Inf.t) (n : nat) :
