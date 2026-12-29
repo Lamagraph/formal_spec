@@ -53,7 +53,7 @@ lines. **Not verified** — pa_aux/fst (fst …) side conditions checked
 by inspection only. Verify via rocq_start/rocq_check before
 committing; if (b) does not typecheck, do (a) only and report.
 
-## S3: CUIdle.loader_out_sticky_through_step (~40 lines, plausible-unverified)
+## S3: CUIdle.loader_out_sticky_through_step (~40 lines, plausible-unverified) [done] (f66603d)
 
 File: `src/Arch/CUIdle.v` only.
 
