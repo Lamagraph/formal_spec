@@ -27,7 +27,7 @@ File: `src/Arch/Core.v` only.
    Tactics.v if Core already imports it (check), else locally in
    Core.v. Verify both sites via rocq-mcp.
 
-## S2: stay_when_* asserts + InfraBridge phase-step + InfraEntry quiescent
+## S2: stay_when_* asserts + InfraBridge phase-step + InfraEntry quiescent [done] (6b2a356)
 
 Files: `src/Arch/InfraGet.v`, `InfraStayProg.v`, `InfraProgress.v`,
 `InfraBridge.v`, `InfraEntry.v`, `Tactics.v` (only as needed for new
