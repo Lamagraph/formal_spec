@@ -675,7 +675,7 @@ End ChannelHandshake.
     [ProtoSave] / [ProtoFree], proved **once** here. The four
     [Proto*] machines were byte-identical modulo channel names, so
     the machine is a term-level core ([handshake_pstep] /
-    [handshake_PQ] / [handshake_pred] and their five laws),
+    [handshake_phase_of] / [handshake_pred] and their five laws),
     polymorphic over the requester / responder state and
     request / response types and over the role operations. The
     [Proto*] functors apply the core to their **concrete**
@@ -738,26 +738,6 @@ Definition handshake_pstep {RQ RT R SP : Type}
 Definition handshake_phase_of {RQ RT : Type}
     (st : ChannelPhase * RQ * RT) : ChannelPhase :=
   match st with (ph, _, _) => ph end.
-
-Fixpoint handshake_PQ {RQ RT R SP : Type}
-    (rq_step : RQ -> RQ) (rq_req : RQ -> option R)
-    (rq_consume : RQ -> SP -> RQ)
-    (resp_out : RT -> option R -> option SP)
-    (resp_in_flight : RT -> bool)
-    (resp_step : RT -> option R -> RT)
-    (rq : RQ) (snap0 : RT) (live : RT) (c : nat) :
-    (ChannelPhase * RQ * RT) * RT :=
-  match c with
-  | 0 => ((Request, rq, snap0), live)
-  | S c' =>
-      let (st_prev, resp_prev) :=
-        handshake_PQ rq_step rq_req rq_consume resp_out
-          resp_in_flight resp_step rq snap0 live c' in
-      let (st, resp_in) :=
-        handshake_pstep rq_step rq_req rq_consume resp_out
-          resp_in_flight st_prev resp_prev in
-      (st, resp_step resp_prev resp_in)
-  end.
 
 (** [handshake_pred st rq' snap0] holds iff [st] is in [Request] or
     [Wait] carrying requester state [rq'] and snapshot [snap0]. *)
