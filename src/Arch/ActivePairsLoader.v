@@ -351,8 +351,7 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   (** **progress_sig.** The **folded** form of the two-phase
       progress law for the fed trajectory: from an unhandled start
       state, a response is produced within [2 * cycle_bound s None]
-      on the [sig_state c] waveform, stated as a [LeadsTo] so the
-      [Ltl]/[LtlTac] layer fires on it. Each phase is bounded by
+      on the [sig_state c] waveform, stated as a [LeadsTo]. Each phase is bounded by
       [cycle_bound s None] via [cycle_bound_some_le_none] and
       [cycle_bound_step_mono] (iterated). Stated as a [Parameter]:
       the held-response [progress] law alone does not determine the

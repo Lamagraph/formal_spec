@@ -416,6 +416,21 @@ subtask, and at review — live in the design-principles family:
   change, not a parameter tidy-up. *Why:* a bound the composition can
   discharge from the signature is a guardrail; a bound hidden in an
   implementation is not.
+- **LTL is the automation layer for folded progress laws (task #104); CTL
+  and CTL\* are preserved frozen.** Every derived `progress_sig` /
+  `progress_*_sig` law is stated as a `LeadsTo` over the held-input
+  `sig_state` waveform and proved with `LtlTac.ltl_leadsto`, leaving only
+  the underlying `progress*` application and the `sig_state_iter` rewrite
+  as the residual — the tactic emits the unfold/intros skeleton that was
+  previously hand-written in every part. The CTL/CTL\* layers
+  (`Ctl`, `CtlTac`, `CtlStar`, `CtlStarTac`) are kept in the build, with
+  no production imports, for a future design that introduces genuine
+  nondeterminism; on the current deterministic `step : t -> t` model
+  their path quantifiers collapse to the single trace and add nothing
+  over LTL. *Why:* one temporal-logic layer that actually fires keeps
+  the folded laws uniform across parts; a second, unused layer invites
+  drift, while deleting it would lose the only path-quantified
+  infrastructure if branching is ever needed.
 
 ## Open questions
 
