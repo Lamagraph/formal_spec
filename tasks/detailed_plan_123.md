@@ -45,7 +45,7 @@ with `.` separators is a syntax error). Both done branches end
 twin (:588-636) by analogy — verify separately. Re-verify both via
 rocq-mcp.
 
-## S4: peel_last Ltac + 5 files + CUHelpers
+## S4: peel_last Ltac + 5 files + CUHelpers [done] (5 sites; ComputeUnitImpl/CUReduce-2nd stop at intermediates, left) 
 
 Files: `src/Arch/Tactics.v`, `CUAlloc.v`, `CUPrepare.v`,
 `CUReduce.v`, `ComputeUnitImpl.v`, `CUHelpers.v`. Add
