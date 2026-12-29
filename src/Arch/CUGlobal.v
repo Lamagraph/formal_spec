@@ -150,23 +150,25 @@ Module MakeCUGlobal
   (** ** The bound summands (the summands of [Inf.Core.global_cycle_bound]) *)
 
   (** The [gcb_*] bounds are the **summands** of [Inf.Core.global_cycle_bound]
-      (the per-transaction part bounds). The [Loader] bound is the joint
-      memory-latency product cap; the other seeded parts ([Reducer],
-      [Processor]) use their uniform [init_cycle_bound] caps, since [cu_step]
-      seeds them at phase entry (65-T3); the other bounds are evaluated at
-      [s]'s part states. The alloc and free bounds are evaluated at the
-      **pure-core proxy states** [A0 = cu_alloc s] (see
-      [Inf.Core.global_cycle_bound]). The per-link bounds of the
+      (the per-transaction part bounds). Every summand is a uniform
+      [init_cycle_bound] cap, since [well_configured]'s [parts_reachable]
+      conjunct makes the allocator, storage and RHS parts [reachable] (so
+      [cycle_bound_reachable_le] caps them at entry), and [cu_step] seeds the
+      other parts at phase entry (65-T3). The [Loader] bound is the joint
+      memory-latency product cap, the alloc bound is one [Alloc] cap per
+      [Rhs] agent plus the +4 protocol overhead, and the [Processor] bound
+      is scaled by the memory write cap. The [s] binder is retained for
+      uniformity; every summand is a constant. The per-link bounds of the
       [unit_progress_sig] [LeadsTo_trans] chain are sums of these summands
       plus fixed phase-transition overhead, and their total is bounded by
       [Inf.Core.global_cycle_bound s]. *)
-  Definition gcb_PG        (s : Inf.t) : nat := Inf.Ctrl.PG.Rp.cycle_bound (Inf.Ctrl.PG.Rp.step (Inf.Ctrl.cu_stor s) None) (Some tt).
+  Definition gcb_PG        (s : Inf.t) : nat := Stor.init_cycle_bound.
   Definition gcb_Loader    (s : Inf.t) : nat := S (2 * Loader.init_cycle_bound) * S (MemClk.read_cap).
-  Definition gcb_Rhs       (s : Inf.t) : nat := Rhs.cycle_bound (Inf.Ctrl.cu_rhs s) None.
-  Definition gcb_PA        (s : Inf.t) : nat := Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s).
+  Definition gcb_Rhs       (s : Inf.t) : nat := Rhs.init_cycle_bound.
+  Definition gcb_PA        (s : Inf.t) : nat := Rhs.max_agents * (Alloc.init_cycle_bound + 4).
   Definition gcb_Reducer   (s : Inf.t) : nat := Reducer.init_cycle_bound.
   Definition gcb_Processor (s : Inf.t) : nat := S (Processor.init_cycle_bound) * S (MemClk.write_cap).
-  Definition gcb_PF        (s : Inf.t) : nat := Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)).
+  Definition gcb_PF        (s : Inf.t) : nat := Alloc.init_cycle_bound.
 
   (**************************************************************************)
   (** ** The nine link lemmas (the [LeadsTo_trans] chain atoms) *)
@@ -193,7 +195,7 @@ Module MakeCUGlobal
     destruct Hrest as [Hwc Hrest2].
     destruct Hrest2 as [Hred Hctl].
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
-    (* Decompose [well_configured s] (CtlIdle case, 14 conjuncts) so that
+    (* Decompose [well_configured s] (CtlIdle case, 16 conjuncts) so that
        [wc_close]'s [assumption] can reach each conjunct. *)
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
@@ -210,7 +212,9 @@ Module MakeCUGlobal
     destruct Hwc_rest as [Hfree Hwc_rest].
     destruct Hwc_rest as [Hdone Hwc_rest].
     destruct Hwc_rest as [Hpf Hwc_rest].
-    destruct Hwc_rest as [Hpf2 Hproto_none].
+    destruct Hwc_rest as [Hpf2 Hwc_rest].
+    destruct Hwc_rest as [Hproto_none Hwc_rest].
+    destruct Hwc_rest as [Hwr0 [Hrd0 Hparts]].
     set (s1 := Inf.step s).
     pose proof (I.step_idle_to_get s Hctl Hred) as Htrans.
     repeat (rewrite let_pair_eq in Htrans).
@@ -230,11 +234,14 @@ Module MakeCUGlobal
       reflexivity. }
     (* The extra CtlGet conjunct: in_flight (step stor) = false. *)
     pose proof (Inf.get_entry_pg_quiescent s Hwc_orig Hctl Hctl_s1) as Hpgq.
-    (* well_configured s1 (CtlGet case, 15 conjuncts). *)
+    (* well_configured s1 (CtlGet case, 17 conjuncts). *)
     assert (Hwr : MemClk.in_flight_write (Inf.Ctrl.cu_mem s) = false).
-    { exact (proj1 (proj2 Hproto_none)). }
+    { exact Hwr0. }
     assert (Hrd : MemClk.in_flight_read (Inf.Ctrl.cu_mem s) = false).
-    { exact (proj2 (proj2 Hproto_none)). }
+    { exact Hrd0. }
+    assert (Hparts_s1 : Inf.Core.parts_reachable s1).
+    { exact (H.parts_reachable_iter s 1 Hparts). }
+    destruct Hparts_s1 as [Hreach_alloc [Hreach_stor Hreach_rhs]].
     assert (Hwc_s1 : Inf.Core.well_configured s1).
     { wc_reestablish s1 Hctl_s1.
       all: try (wc_close s1 Hstor_s1 Hload_s1 Hred_s1 Hproc_s1 Halloc_s1 Hrhs_s1 Hinit_eq).
@@ -304,18 +311,25 @@ Module MakeCUGlobal
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hpg1 [Hpg2 [Hps [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hpa [Hpa2 [Hpf [Hdone [Hpf2 [Hpf2_2 [Hproto [Hwr Hrd]]]]]]]]]]]]]]]].
+    destruct Hwc as [Hpg1 [Hpg2 [Hps [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hpa [Hpa2 [Hpf [Hdone [Hpf2 [Hpf2_2 [Hproto [Hwr [Hrd Hparts]]]]]]]]]]]]]]]]].
     pose proof (Inf.get_progress s1 Hwc_orig Hctl_s1 Hproto Hred) as Hp.
     destruct Hp as [n Hrest].
     destruct Hrest as [Hn Hrest2].
     destruct Hrest2 as [Hstay Hctl1].
     (* The bound: n <= PG.Rp.cb (PG.Rp.step (cu_stor s1) None) (Some tt) + 5.
-       Since cu_stor s1 = cu_stor s (Hstor_eq), this is n <= gcb_PG s + 5. *)
+       The stepped PG bound is capped by [Stor.init_cycle_bound] via
+       [Stor.cycle_bound_step_mono] and [Stor.cycle_bound_reachable_le]
+       on the storage component of [Hparts]. *)
     assert (Hn' : n <= gcb_PG s + 5).
     { unfold gcb_PG.
-      unfold s1 in Hn.
-      rewrite Hstor_eq in Hn.
-      exact Hn. }
+      assert (Hstep_cap : Inf.Ctrl.PG.Rp.cycle_bound
+          (Inf.Ctrl.PG.Rp.step (Inf.Ctrl.cu_stor s1) None) (Some tt)
+          <= Stor.init_cycle_bound).
+      { unfold Inf.Ctrl.PG.Rp.cycle_bound, Inf.Ctrl.PG.Rp.step.
+        apply Nat.le_trans with (Stor.cycle_bound (Inf.Ctrl.cu_stor s1) (Some tt) None).
+        - exact (Stor.cycle_bound_step_mono _ None None (Some tt) None).
+        - exact (Stor.cycle_bound_reachable_le _ (proj1 (proj2 Hparts)) (Some tt) None). }
+      lia. }
     (* Preservation facts for s2 = iter step n s1: use the stay-premised
        [get_preserves_parts] at n - 1 (the endpoint is CtlPrepare, so the
        <= n stay form does not apply at n), then one [CtlGet] step for
@@ -405,6 +419,9 @@ Module MakeCUGlobal
       split.
       + set (s2 := sig_state s (k + n)).
         assert (Hctl_s2 : Inf.Ctrl.cu_ctl s2 = CtlPrepare). { exact Hctl_prep. }
+        assert (Hparts_iter : Inf.Core.parts_reachable (iter Inf.step n s1)).
+        { exact (H.parts_reachable_iter s1 n Hparts). }
+        destruct Hparts_iter as [Hreach_alloc [Hreach_stor Hreach_rhs]].
         wc_reestablish s2 Hctl_s2.
         all: (unfold s2; rewrite <- Hiter;
               try assumption;
@@ -460,7 +477,7 @@ Module MakeCUGlobal
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hloadout Hrest1]. destruct Hrest1 as [Hbusy Hrest2]. destruct Hrest2 as [Hproc Hrest3]. destruct Hrest3 as [Hchain Hrest4]. destruct Hrest4 as [Hrhs_none Hrest5]. destruct Hrest5 as [Hpa Hrest6]. destruct Hrest6 as [Hpa2 Hrest7]. destruct Hrest7 as [Hfree Hrest8]. destruct Hrest8 as [Hredone Hrest9]. destruct Hrest9 as [Hpf Hrest10]. destruct Hrest10 as [Hpf2 Hrest11]. destruct Hrest11 as [Hproto Hseed_load].
-    destruct Hseed_load as [p0 [Hwr Hrd]].
+    destruct Hseed_load as [p0 [Hwr [Hrd Hparts]]].
     assert (Hproto_s1 : Inf.Ctrl.cu_proto s1 = Inf.Ctrl.PLNone). { exact Hproto. }
     assert (Hrhs_s1 : Inf.Ctrl.cu_rhs s1 = Inf.Ctrl.cu_rhs s). { exact Hrhs_eq. }
     pose proof (Inf.prepare_progress s1 p Hwc_orig Hctl Hproto_s1 Hrhs_total
@@ -517,6 +534,8 @@ Module MakeCUGlobal
       change (iter Inf.step n (iter Inf.step k s) = iter Inf.step (k + n) s).
       rewrite (iter_add _ Inf.step k n s).
       reflexivity. }
+    assert (Hparts_s2 : Inf.Core.parts_reachable s2).
+    { exact (H.parts_reachable_iter s1 n Hparts). }
     assert (Hwc_s2 : Inf.Core.well_configured s2).
     { unfold Inf.Core.well_configured.
       rewrite Hctl_s2.
@@ -549,7 +568,10 @@ Module MakeCUGlobal
       - change (Inf.Ctrl.cu_mem s2) with (Inf.Ctrl.cu_mem (iter Inf.step n s1)).
         exact (proj1 (P.prepare_exit_mem_quiescent s1 p n Hctl Hproto_s1 Hload_init Hwr Hrd Hstay Hctl1)).
       - change (Inf.Ctrl.cu_mem s2) with (Inf.Ctrl.cu_mem (iter Inf.step n s1)).
-        exact (proj2 (P.prepare_exit_mem_quiescent s1 p n Hctl Hproto_s1 Hload_init Hwr Hrd Hstay Hctl1)). }
+        exact (proj2 (P.prepare_exit_mem_quiescent s1 p n Hctl Hproto_s1 Hload_init Hwr Hrd Hstay Hctl1)).
+      - exact (proj1 Hparts_s2).
+      - exact (proj1 (proj2 Hparts_s2)).
+      - exact (proj2 (proj2 Hparts_s2)). }
     assert (Hn' : n <= gcb_Loader s + gcb_Rhs s).
     { unfold gcb_Loader, gcb_Rhs.
       pose proof (Loader.cycle_bound_init p None) as Hcb_init.
@@ -562,7 +584,9 @@ Module MakeCUGlobal
                       * S (Loader.read_bound (Inf.Ctrl.cu_mem s1) p)
                       <= S (2 * Loader.init_cycle_bound) * S (MemClk.read_cap)).
       { apply Nat.mul_le_mono; [ rewrite Hload_init; lia | lia ]. }
-      rewrite Hrhs_s1 in Hn. lia. }
+      assert (Hrhs_cap : Rhs.cycle_bound (Inf.Ctrl.cu_rhs s1) None <= Rhs.init_cycle_bound).
+      { exact (Rhs.cycle_bound_reachable_le _ (proj2 (proj2 Hparts))). }
+      lia. }
     exists (k + n).
     split.
     - split. lia. lia.
@@ -600,7 +624,19 @@ Module MakeCUGlobal
     destruct Hrest as [Hproc Hrest].
     destruct Hrest as [Hdone Hrest].
     destruct Hrest as [Hpf2 Hrest].
-    destruct Hrest as [Hpf2_2 [Hdisj _]].
+    destruct Hrest as [Hpf2_2 [Hdisj Hrest2]].
+    destruct Hrest2 as [_ Hrest3].
+    destruct Hrest3 as [_ Hrest4].
+    destruct Hrest4 as [_ Hparts].
+    assert (Hgcb_PA_cap : Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
+        <= Rhs.max_agents * (Alloc.init_cycle_bound + 4)).
+    { assert (Hreach_s : Alloc.reachable (Inf.Ctrl.cu_alloc s)).
+      { rewrite <- Halloc_eq. exact (proj1 Hparts). }
+      unfold Inf.alloc_worst_bound, Inf.IC.Core.alloc_worst_bound,
+             Inf.IC.Core.Ctrl.PA.Rp.cycle_bound.
+      pose proof (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s)
+                    Hreach_s (Some 0) None) as Hcap.
+      apply Nat.mul_le_mono; lia. }
     assert (Hiter_gen : forall n, iter Inf.step n s1 = sig_state s (k + n)).
     { intros n. unfold s1, sig_state.
       change (iter Inf.step n (iter Inf.step k s) = iter Inf.step (k + n) s).
@@ -686,7 +722,7 @@ Module MakeCUGlobal
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hbusy [Hdone [Hproc [Hpf [Hpf2 [Hproto [Hpa Hseed_red]]]]]]].
-    destruct Hseed_red as [[pa1 [pa2 [ba Hred_init_raw]]] [Hwr Hrd]].
+    destruct Hseed_red as [[pa1 [pa2 [ba Hred_init_raw]]] [Hwr [Hrd Hparts]]].
     assert (Hred_init : Inf.Ctrl.cu_red s1 = Reducer.init pa1 pa2 ba). { exact Hred_init_raw. }
     pose proof (RD.reduce_progress_stay s1 Hwc_orig Hctl_s1 Hproto) as Hp.
     destruct Hp as [n Hrest].
@@ -705,6 +741,8 @@ Module MakeCUGlobal
     assert (Hmem_s2 : Inf.Ctrl.cu_mem (iter Inf.step n s1) = Inf.Ctrl.cu_mem s1).
     { apply (H.iter_mem_carry s1 n). intros k0 Hk0. split; intro Heq;
       rewrite (Hstay k0 Hk0) in Heq; discriminate. }
+    assert (Hparts_s2 : Inf.Core.parts_reachable s2).
+    { exact (H.parts_reachable_iter s1 n Hparts). }
     assert (Hwc_s2 : Inf.Core.well_configured s2).
     {
       unfold Inf.Core.well_configured.
@@ -724,7 +762,10 @@ Module MakeCUGlobal
       - change (Inf.Ctrl.cu_mem s2) with (Inf.Ctrl.cu_mem (iter Inf.step n s1)).
         rewrite Hmem_s2. exact Hwr.
       - change (Inf.Ctrl.cu_mem s2) with (Inf.Ctrl.cu_mem (iter Inf.step n s1)).
-        rewrite Hmem_s2. exact Hrd. }
+        rewrite Hmem_s2. exact Hrd.
+      - exact (proj1 Hparts_s2).
+      - exact (proj1 (proj2 Hparts_s2)).
+      - exact (proj2 (proj2 Hparts_s2)). }
     assert (Hn' : n <= gcb_Reducer s).
     { unfold gcb_Reducer.
       rewrite Hred_init in Hn.
@@ -758,7 +799,7 @@ Module MakeCUGlobal
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hpa [Hproc [Hpf [Hpf2 [Hproto Hinit_proc]]]]].
-    destruct Hinit_proc as [[d0 [st0 Hproc_init_raw]] [Hwr Hrd]].
+    destruct Hinit_proc as [[d0 [st0 Hproc_init_raw]] [Hwr [Hrd Hparts]]].
     assert (Hproc_init : Inf.Ctrl.cu_proc s1 = Processor.init d0 st0). { exact Hproc_init_raw. }
     pose proof (Inf.apply_to_free1 s1 d0 st0 Hctl Hproto Hproc_init) as Hatf.
     destruct Hatf as [n Hrest].
@@ -774,6 +815,9 @@ Module MakeCUGlobal
     assert (Hq : MemClk.in_flight_write (Inf.Ctrl.cu_mem (iter Inf.step n s1)) = false /\
                  MemClk.in_flight_read (Inf.Ctrl.cu_mem (iter Inf.step n s1)) = false).
     { apply (H.apply_exit_mem_quiescent s1 d0 st0 n Hctl_s1 Hproto Hproc_init Hwr Hrd Hstay Hctl1). }
+    assert (Hparts_s2 : Inf.Core.parts_reachable s2).
+    { exact (H.parts_reachable_iter s1 n Hparts). }
+    destruct Hparts_s2 as [Hreach_alloc [Hreach_stor Hreach_rhs]].
     assert (Hwc_s2 : Inf.Core.well_configured s2).
     { wc_reestablish s2 Hctl_s2.
       all: try (wc_close s2 Halloc_unchanged).
@@ -824,7 +868,7 @@ Module MakeCUGlobal
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hpa_q [Hpf_q [Hpf_q2 [Hproto [Hwr Hrd]]]]].
+    destruct Hwc as [Hpa_q [Hpf_q [Hpf_q2 [Hproto [Hwr [Hrd Hparts]]]]]].
     pose proof (Inf.free1_progress s1 Hwc_orig Hctl Hproto) as Hf1.
     destruct Hf1 as [n Hrest1].
     destruct Hrest1 as [Hn Hrest2].
@@ -889,6 +933,8 @@ Module MakeCUGlobal
     assert (Hctl_s2 : Inf.Ctrl.cu_ctl s2 = CtlFree2). { exact Hctl1. }
     assert (Hmem_s2 : Inf.Ctrl.cu_mem (iter Inf.step n s1) = Inf.Ctrl.cu_mem s1).
     { apply (H.free1_iter_mem s1 n Hctl Hstay_s). }
+    assert (Hparts_s2 : Inf.Core.parts_reachable s2).
+    { exact (H.parts_reachable_iter s1 n Hparts). }
     assert (Hwc_s2 : Inf.Core.well_configured s2).
     {
       unfold Inf.Core.well_configured.
@@ -914,6 +960,9 @@ Module MakeCUGlobal
         rewrite Hmem_s2. exact Hwr.
       - change (Inf.Ctrl.cu_mem s2) with (Inf.Ctrl.cu_mem (iter Inf.step n s1)).
         rewrite Hmem_s2. exact Hrd.
+      - exact (proj1 Hparts_s2).
+      - exact (proj1 (proj2 Hparts_s2)).
+      - exact (proj2 (proj2 Hparts_s2)).
     }
     (* New conjunct: PF.Rp.cb (cu_alloc s2) <= PF.Rp.cb A2 (the two-alloc-ahead
        proxy), via free-traj cb decrease + the at_Free1 carry. *)
@@ -935,11 +984,15 @@ Module MakeCUGlobal
     assert (Halloc_cb : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0))
       <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))).
     { exact Halloc_eq. }
-    assert (Hn' : n <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)) + 3).
-    { lia. }
+    assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0))
+      <= Alloc.init_cycle_bound).
+    { unfold Inf.Ctrl.PF.Rp.cycle_bound.
+      exact (Alloc.cycle_bound_reachable_le _ (proj1 Hparts) None (Some (0, 0))). }
+    assert (Hn' : n <= gcb_PF s + 3).
+    { unfold gcb_PF. lia. }
     exists (k + n).
     split.
-    - split. lia. unfold gcb_PF. cbn. lia.
+    - split. lia. lia.
     - unfold at_Free2.
       rewrite (sig_state_iter s (k + n)).
       split.
@@ -968,7 +1021,7 @@ Module MakeCUGlobal
     rewrite Hctl in Hwc.
     cbn in Hwc.
     destruct Hwc as [Hpf [Hpf2 Hexist]].
-    destruct Hexist as [[frst0 [p [Hproto [Haux Hphase]]]] [Hwr Hrd]].
+    destruct Hexist as [[frst0 [p [Hproto [Haux Hphase]]]] [Hwr [Hrd Hparts]]].
     pose proof (Inf.free2_progress s1 frst0 p Hwc_orig Hctl_s1 Hproto Haux Hphase) as Hf2.
     destruct Hf2 as [n Hrest].
     destruct Hrest as [Hn Hctl1].
@@ -979,8 +1032,12 @@ Module MakeCUGlobal
     assert (Hcb_s1 : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0))
       <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))).
     { exact Hcb_eq. }
+    assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0))
+      <= Alloc.init_cycle_bound).
+    { unfold Inf.Ctrl.PF.Rp.cycle_bound.
+      exact (Alloc.cycle_bound_reachable_le _ (proj1 Hparts) None (Some (0, 0))). }
     assert (Hn' : n <= gcb_PF s + 3).
-    { unfold gcb_PF. cbn. lia. }
+    { unfold gcb_PF. lia. }
     assert (Hiter : iter Inf.step n s1 = sig_state s (k + n)).
     { unfold s1, sig_state.
       change (iter Inf.step n (iter Inf.step k s) = iter Inf.step (k + n) s).
@@ -1121,17 +1178,7 @@ Module MakeCUGlobal
     assert (Hj9_ge1 : 1 <= j9). { lia. }
     assert (Hbound : j9 <= 0 + Inf.Core.global_cycle_bound s).
     { unfold Inf.Core.global_cycle_bound, gcb_PG, gcb_Loader, gcb_Rhs, gcb_PA, gcb_Reducer, gcb_Processor, gcb_PF.
-      cbn.
       unfold gcb_PG, gcb_Loader, gcb_Rhs, gcb_PA, gcb_Reducer, gcb_Processor, gcb_PF in Hj2, Hj3, Hj4, Hj5, Hj6, Hj7, Hj8.
-      cbn in Hj2, Hj3, Hj4, Hj5, Hj6, Hj7, Hj8.
-      pose proof (Inf.pf_cycle_bound_alloc_chain_eq (Inf.Ctrl.cu_alloc s)
-                    (Inf.Ctrl.alloc_sizes s)) as Hpfeq.
-      change (Inf.Core.alloc_worst_bound (Inf.Core.Ctrl.cu_alloc s))
-        with (Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)).
-      change (Inf.Core.Ctrl.PF.Rp.cycle_bound
-                (Inf.Core.alloc_chain (Inf.Core.Ctrl.cu_alloc s) (Inf.Core.Ctrl.alloc_sizes s)) (Some (0, 0)))
-        with (Inf.Ctrl.PF.Rp.cycle_bound
-                (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0))).
       lia. }
     (* Truncate the chain's terminal [CtlIdle] at [j9] to its first
        return from [sig_state s 1], then prepend the [CtlIdle -> CtlGet]
