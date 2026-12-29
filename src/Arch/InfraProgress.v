@@ -1776,18 +1776,7 @@ Module MakeInfraProgress
      destruct Hprog as [c [Hcb [Hdone [Hcpos [Hconn [Hph_c' Hfirst]]]]]].
      set (P := fun j : nat => IB.IF.pf_is_freed (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) j))).
      (* P 0 = false: the aux is FreePending at step 0. *)
-     assert (H0 : P 0 = false).
-     { unfold P.
-       assert (Hbase : IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) 0 = (frst0, IB.IF.Ctrl.cu_alloc s)).
-       { reflexivity. }
-       rewrite Hbase.
-       assert (Hfst : fst (frst0, IB.IF.Ctrl.cu_alloc s) = frst0).
-       { reflexivity. }
-       rewrite Hfst.
-       unfold IB.IF.pf_is_freed.
-       rewrite Haux0.
-       cbn.
-       reflexivity. }
+     assert (H0 : P 0 = false) by (unfold P; cbn; rewrite Haux0; cbn; reflexivity).
      (* c > 0 (PQ 0 is Request, not Done) + expand PQ … c via PQ_S. *)
      destruct c as [| c'].
      * (* c = 0: PQ … 0 is in the Request phase, not Done. Contradiction. *)
