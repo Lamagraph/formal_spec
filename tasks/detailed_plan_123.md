@@ -34,7 +34,7 @@ Files: `src/Arch/InfraProgress.v`, `src/Arch/InfraGet.v`,
   `cbn […]` + trailing bare `cbn.` before the existing `destruct
   (Rp.out …)` for AllocDone-Done. Clarity only, line-neutral.
 
-## S3: InfraStepPres Get carry asserts hoist (30 subproofs → 3)
+## S3: InfraStepPres Get carry asserts hoist (30 subproofs → 3) [done] (86b6959)
 
 File: `src/Arch/InfraStepPres.v` only. Hoist `Hal`/`Hrd`/`Hpc` above
 the `ctl_get_done` destruct (each: `unfold …cu_drive; destruct
