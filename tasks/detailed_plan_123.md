@@ -16,7 +16,7 @@ cbn. reflexivity` block) with the sketch in issue #123 item 1
 `CtlSave` branch `idtac`). Re-verify the whole proof closes via
 rocq-mcp, then apply.
 
-## S2: H0 one-liners + pa_progress_mono clarity
+## S2: H0 one-liners + pa_progress_mono clarity [done] (1f44214)
 
 Files: `src/Arch/InfraProgress.v`, `src/Arch/InfraGet.v`,
 `src/Arch/InfraAlloc.v` only.
