@@ -70,7 +70,7 @@ Module MakeApply
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hpa [Hproc [Hpf [Hpf2 [Hproto [Hinit [Hwr Hrd]]]]]]].
+    destruct Hwc as [Hpa [Hproc [Hpf [Hpf2 [Hproto [Hinit [Hwr [Hrd Hparts]]]]]]]].
     destruct Hinit as [d [st0 Hproc_init]].
     pose proof (Inf.apply_to_free1 s d st0 Hctl Hproto Hproc_init) as Hatf.
     destruct Hatf as [n1 Hrest_atf].
@@ -85,12 +85,12 @@ Module MakeApply
        allocator is not driven during [CtlApply]. *)
     assert (Halloc_unchanged : Inf.Ctrl.cu_alloc s1 = Inf.Ctrl.cu_alloc s).
     { exact (H.apply_alloc_invariant_lt s n1 Hctl Hstay). }
+    assert (Hparts_s1 : Inf.Core.parts_reachable s1).
+    { exact (H.parts_reachable_iter s n1 Hparts). }
+    destruct Hparts_s1 as [Hreach_alloc [Hreach_stor Hreach_rhs]].
     assert (Hwc_s1 : Inf.Core.well_configured s1).
     { wc_reestablish s1 Hctl_s1.
-      - wc_close s1 Halloc_unchanged.
-      - wc_close s1 Halloc_unchanged.
-      - wc_close s1 Halloc_unchanged.
-      - wc_close s1 Halloc_unchanged.
+      all: try (wc_close s1 Halloc_unchanged).
       - assert (Hq : MemClk.in_flight_write (Inf.Ctrl.cu_mem s1) = false /\
                      MemClk.in_flight_read (Inf.Ctrl.cu_mem s1) = false).
         { unfold s1. apply (H.apply_exit_mem_quiescent s d st0 n1 Hctl Hproto Hproc_init Hwr Hrd Hstay Hctl1). }
@@ -123,15 +123,13 @@ Module MakeApply
             + Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0)) + 7)).
       - lia.
       - unfold Inf.Core.global_cycle_bound.
-        pose proof (Inf.pf_cycle_bound_alloc_chain_mono (Inf.Ctrl.cu_alloc s1)
-                      (Inf.Core.Ctrl.alloc_sizes s)) as Hchain2.
         pose proof (H.pf_cycle_bound_step_le_chain (Inf.Ctrl.cu_alloc s1)
-                      (Inf.Core.Ctrl.alloc_sizes s)) as Hchain1.
-        rewrite Halloc_unchanged in Hchain1, Hchain2. rewrite Halloc_unchanged.
-        assert (Hchain2c : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))
-                        <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Core.alloc_chain (Inf.Ctrl.cu_alloc s)
-                            (Inf.Core.Ctrl.alloc_sizes s)) (Some (0, 0))).
-        { exact Hchain2. }
+                      Hreach_alloc) as Hstep.
+        assert (Hunstep : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0))
+                          <= Alloc.init_cycle_bound).
+        { unfold Inf.Ctrl.PF.Rp.cycle_bound.
+          exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s1) Hreach_alloc
+                   None (Some (0, 0))). }
         lia. }
     assert (Hendpoint : Inf.Ctrl.cu_ctl (iter Inf.step (n1 + n2) s) = CtlIdle).
     { assert (Hiter : iter Inf.step (n1 + n2) s = iter Inf.step n2 s1).

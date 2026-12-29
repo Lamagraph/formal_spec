@@ -296,7 +296,7 @@ Module MakeReduce
     unfold Inf.Core.well_configured in Hwc.
     rewrite Hctl in Hwc.
     cbn in Hwc.
-    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto [Hpa [Hinit [Hwr Hrd]]]]]]]]].
+    destruct Hwc as [Hbusy [Hdone0 [Hproc [Hpf [Hpf2 [Hproto [Hpa [Hinit [Hwr [Hrd Hparts]]]]]]]]]].
     (* First leg: [CtlReduce -> CtlApply]. *)
     pose proof (reduce_progress_stay s Hwc_orig Hctl Hproto) as Hr.
     destruct Hr as [n1 Hrest_r].
@@ -338,12 +338,12 @@ Module MakeReduce
     assert (Halloc_unchanged : Inf.Ctrl.cu_alloc s2 = Inf.Ctrl.cu_alloc s1).
     { exact (H.apply_alloc_invariant_lt s1 n2 Hctl_s1 Hstay2). }
     assert (Halloc_s1_eq : Inf.Ctrl.cu_alloc s1 = Inf.Ctrl.cu_alloc s). { exact Halloc_s1. }
+    assert (Hparts_s2 : Inf.Core.parts_reachable s2).
+    { exact (H.parts_reachable_iter s1 n2 (H.parts_reachable_iter s n1 Hparts)). }
+    destruct Hparts_s2 as [Hreach_alloc [Hreach_stor Hreach_rhs]].
     assert (Hwc_s2 : Inf.Core.well_configured s2).
     { wc_reestablish s2 Hctl_s2.
-      - wc_close s2 Halloc_unchanged Halloc_s1_eq.
-      - wc_close s2 Halloc_unchanged Halloc_s1_eq.
-      - wc_close s2 Halloc_unchanged Halloc_s1_eq.
-      - wc_close s2 Halloc_unchanged Halloc_s1_eq.
+      all: try (wc_close s2 Halloc_unchanged Halloc_s1_eq).
       - assert (Hq : MemClk.in_flight_write (Inf.Ctrl.cu_mem s2) = false /\
                      MemClk.in_flight_read (Inf.Ctrl.cu_mem s2) = false).
         { unfold s2. apply (H.apply_exit_mem_quiescent s1 d0 st0 n2 Hctl_s1 Hproto_s1 Hinit_s1' Hwr_s1 Hrd_s1 Hstay2 Hctl2). }
@@ -401,21 +401,35 @@ Module MakeReduce
     (* 98-S4: [unit_progress_CtlReduce] is [reduce_suffix_tight] plus the
        [tight <= global_cycle_bound] discharge (the reducer bound is capped
        by [Reducer.init_cycle_bound] via the [Reducer.init] pinning in
-       [well_configured], and the [PF] bound at [cu_alloc s] is dominated by
-       the [alloc_chain] terms of the global bound). *)
+       [well_configured], and the [PF] bound at [cu_alloc s] is capped by
+       [Alloc.init_cycle_bound] via [Alloc.cycle_bound_reachable_le] on
+       [parts_reachable]). *)
     destruct (reduce_suffix_tight s Hwc Hctl) as [n [Hn Hcomp]].
     exists n. split.
-    - assert (Hcb_red : Reducer.cycle_bound (Inf.Ctrl.cu_red s) <= Reducer.init_cycle_bound).
+    - assert (Hparts : Inf.Core.parts_reachable s).
       { pose proof Hwc as Hwc'. unfold Inf.Core.well_configured in Hwc'.
         rewrite Hctl in Hwc'. cbn in Hwc'.
-        destruct Hwc' as [_ [_ [_ [_ [_ [_ [_ [[pa1 [pa2 [ba Hred_eq]]] [_ _]]]]]]]]].
+        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
+        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
+        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
+        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
+        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
+        exact Hwc'. }
+      assert (Hcb_red : Reducer.cycle_bound (Inf.Ctrl.cu_red s) <= Reducer.init_cycle_bound).
+      { pose proof Hwc as Hwc'. unfold Inf.Core.well_configured in Hwc'.
+        rewrite Hctl in Hwc'. cbn in Hwc'.
+        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
+        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
+        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
+        destruct Hwc' as [_ Hwc'].
+        destruct Hwc' as [[pa1 [pa2 [ba Hred_eq]]] Hrest].
         rewrite Hred_eq. exact (Reducer.cycle_bound_init pa1 pa2 ba). }
       unfold Inf.Core.global_cycle_bound.
-      assert (Hchain : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))
-                       <= Inf.Ctrl.PF.Rp.cycle_bound (Inf.Core.alloc_chain (Inf.Ctrl.cu_alloc s)
-                            (Inf.Core.Ctrl.alloc_sizes s)) (Some (0, 0))).
-      { exact (Inf.pf_cycle_bound_alloc_chain_mono (Inf.Ctrl.cu_alloc s)
-                 (Inf.Core.Ctrl.alloc_sizes s)). }
+      assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))
+                         <= Alloc.init_cycle_bound).
+      { unfold Inf.Ctrl.PF.Rp.cycle_bound.
+        exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) (proj1 Hparts)
+                 None (Some (0, 0))). }
       lia.
     - exact Hcomp.
   Qed.
