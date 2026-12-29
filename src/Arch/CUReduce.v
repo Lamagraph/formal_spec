@@ -1,3 +1,13 @@
+(**
+ * CUReduce — the [CtlReduce] phase functor ([MakeReduce]).
+ *
+ * Entry: [Inf.Core.well_configured] and [Inf.Ctrl.cu_ctl s = CtlReduce].
+ * Exit: a [completed_reduction] within [Inf.Core.global_cycle_bound].
+ * Discharges [unit_progress_CtlReduce], via the local tight form
+ * [reduce_suffix_tight]. Reuses [Inf]'s [Ctrl] / [step] / [Core] and
+ * [CUHelpers] ([H]) for the Apply/Free tail.
+ *)
+
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.

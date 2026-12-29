@@ -1,3 +1,13 @@
+(**
+ * CUSave — the [CtlSave] phase functor ([MakeSave]).
+ *
+ * Entry: [Inf.Core.well_configured] and [Inf.Ctrl.cu_ctl s = CtlSave].
+ * Exit: a [completed_reduction] within [Inf.Core.global_cycle_bound].
+ * Discharges [unit_progress_CtlSave], reusing [Inf.save_progress] for
+ * the one-step move to [CtlIdle] and [CUHelpers]' [first_idle_completed]
+ * ([H]).
+ *)
+
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.

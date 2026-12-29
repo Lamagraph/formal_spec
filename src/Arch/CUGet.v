@@ -1,3 +1,14 @@
+(**
+ * CUGet — the [CtlGet] phase functor ([MakeGet]).
+ *
+ * Entry: [Inf.Core.well_configured], [Inf.Core.has_reducible_pair],
+ * [Inf.Ctrl.cu_ctl s = CtlGet], total [Rhs.rhs_map], and preparable
+ * stored pairs. Exit: a [completed_reduction] with
+ * [n + 1 <= Inf.Core.global_cycle_bound s]. Discharges [unit_progress_CtlGet],
+ * reusing [Inf.get_progress], local [get_*] exit/loader lemmas,
+ * [CUHelpers] ([H]), and [CUPrepare]'s [unit_progress_CtlPrepare_tight] ([P]).
+ *)
+
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.

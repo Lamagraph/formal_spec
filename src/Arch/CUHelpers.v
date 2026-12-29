@@ -1,3 +1,14 @@
+(**
+ * CUHelpers — shared helpers for the per-phase CU* functors.
+ *
+ * No [unit_progress_Ctl*] lemma of its own. Provides the shared
+ * [phase_next] / [phase_rank] ordering, [first_idle_completed] and
+ * [completed_reduction_*] completion lemmas, and the [free1_suffix] /
+ * [free2_suffix] free-tail schemes with their tight-to-global caps.
+ * Reuses [Inf] only ([Inf.t], [Inf.step], [Inf.Ctrl], [Inf.Core]);
+ * no other CU* functor.
+ *)
+
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.

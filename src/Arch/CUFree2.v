@@ -1,3 +1,13 @@
+(**
+ * CUFree2 — the [CtlFree2] phase functor ([MakeFree2]).
+ *
+ * Entry: [Inf.Core.well_configured] and [Inf.Ctrl.cu_ctl s = CtlFree2].
+ * Exit: a [completed_reduction] within [Inf.Core.global_cycle_bound].
+ * Discharges [unit_progress_CtlFree2]. Reuses [CUHelpers] ([H]) only:
+ * the [free2_suffix] tail, its [free2_tight_le_global] cap, and
+ * [first_idle_completed], over the [Inf] state and step.
+ *)
+
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.

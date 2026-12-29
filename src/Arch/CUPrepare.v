@@ -1,3 +1,14 @@
+(**
+ * CUPrepare — the [CtlPrepare] phase functor ([MakePrepare]).
+ *
+ * Entry: [Inf.Core.well_configured], [Inf.Ctrl.cu_ctl s = CtlPrepare],
+ * total [Rhs.rhs_map], and a loaded, preparable pair. Exit: a
+ * [completed_reduction] within [Inf.Core.global_cycle_bound].
+ * Discharges [unit_progress_CtlPrepare], via its [_tight] form.
+ * Reuses [Inf.prepare_progress], [CUAlloc]'s
+ * [unit_progress_CtlAlloc_tight] ([A]), and [CUHelpers] ([H]).
+ *)
+
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.

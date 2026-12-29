@@ -1,3 +1,14 @@
+(**
+ * CUIdle — the [CtlIdle] phase functor ([MakeIdle]).
+ *
+ * Entry: [Inf.Core.well_configured], [Inf.Ctrl.cu_ctl s = CtlIdle],
+ * [Inf.Core.has_reducible_pair], total [Rhs.rhs_map], and preparable
+ * stored pairs. Exit: a [completed_reduction] within
+ * [Inf.Core.global_cycle_bound]. Discharges [unit_progress_CtlIdle],
+ * reusing [CUGet]'s [unit_progress_CtlGet] ([G]), the phase-rank
+ * helpers from [CUHelpers] ([H]), local [step_idle_to_get] / loader-stickiness lemmas.
+ *)
+
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Lists.List.
 Require Import Stdlib.micromega.Lia.

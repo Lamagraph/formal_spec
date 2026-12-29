@@ -1,3 +1,13 @@
+(**
+ * CUApply — the [CtlApply] phase functor ([MakeApply]).
+ *
+ * Entry: [Inf.Core.well_configured] and [Inf.Ctrl.cu_ctl s = CtlApply].
+ * Exit: a [completed_reduction] within [Inf.Core.global_cycle_bound].
+ * Discharges [unit_progress_CtlApply]. Reuses [Inf.apply_to_free1] for
+ * the [CtlApply -> CtlFree1] leg and [CUHelpers] ([H]) for the free
+ * suffix ([free1_suffix]) and first-idle completion.
+ *)
+
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Bool.Bool.

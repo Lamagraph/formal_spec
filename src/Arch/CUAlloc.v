@@ -1,3 +1,14 @@
+(**
+ * CUAlloc — the [CtlAlloc] phase functor ([MakeAlloc]).
+ *
+ * Entry: [Inf.Core.well_configured] and [Inf.Ctrl.cu_ctl s = CtlAlloc],
+ * with the loaded-pair hypothesis of [unit_progress_CtlAlloc]. Exit:
+ * a [completed_reduction] within [Inf.Core.global_cycle_bound].
+ * Discharges [unit_progress_CtlAlloc], via its [_tight] and [_suffix]
+ * forms. Reuses [Inf]'s alloc trajectory and bounds, [CUHelpers] ([H]),
+ * and [CUReduce]'s [reduce_suffix_tight] ([R]).
+ *)
+
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.Lists.List.
 Import ListNotations.
