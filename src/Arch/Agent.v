@@ -5,7 +5,7 @@
  * * the **agent-encoding types** — the bit-width parameters ([EncParams]),
  *   the port field ([port_field]), and the pack/unpack functions
  *   ([pack_pf_main] / [unpack_pf_main], [pack_pf_aux] / [unpack_pf_aux]) —
- *   which used to live in [LamaGraph.Arch.Memory] and now live here so that
+ *   which live here so that
  *   every consumer (the memory layout, the prepared agent, the reducer, the
  *   active-pairs loader, the reduction-result processor) has a **single
  *   source of truth** with no memory↔agent edge; and
@@ -14,18 +14,17 @@
  *   **boundary vocabulary** derived from it ([aux_target] /
  *   [boundary_targets] / [connected_boundary]).
  *
- * Both the **reducer** ([LamaGraph.Arch.Reducer], which consumes the oriented
+ * Both the **reducer** ([LamaGraph.Arch.Reducer], which consumes the
  * pair) and the **active-pairs loader** ([LamaGraph.Arch.ActivePairsLoader],
  * which produces it) depend on this module, so the prepared-agent type has a
- * **single source of truth** with no loader→reducer edge (DECIDE-L6, task
- * #51).
+ * **single source of truth** with no loader→reducer edge.
  *
  * **The prepared agent = the full decoded agent.** [PreparedAgent] preserves
  * **all** information of the current agent encoding: the recovered label
  * (for rule lookup), the payload ([k] bits), and the port fields (main port
  * index 0 + aux ports indices [1..r]). The boundary (for the rewiring) is
  * derived from the aux port fields' connection targets [(pf_addr, pf_port)]
- * = a [port_ref] (DECIDE-R5/R6).
+ * = a [port_ref].
  *
  * **Layering.** [Agent] sits in [Arch], above [LamaGraph.INet.Net] (for
  * [port_ref]) and Stdlib. It is the **shared home** of both the
@@ -49,9 +48,8 @@ Open Scope list_scope.
 
 (** This section defines the **agent-encoding types** — the bit-width
     parameters ([EncParams]), the port field ([port_field]), and the
-    pack/unpack functions. These used to live in [LamaGraph.Arch.Memory];
-    they now live here so that every consumer (the memory layout, the
-    prepared agent, the reducer, the active-pairs loader, the
+    pack/unpack functions. They live here so that every consumer (the memory
+    layout, the prepared agent, the reducer, the active-pairs loader, the
     reduction-result processor) has a **single source of truth**. The
     agent-*size* definitions that build on them ([agent_bits],
     [agent_words], [agent_payload], [agent_pf]) and the pack/unpack
@@ -182,7 +180,7 @@ Definition pack_pf_aux (P : EncParams) (pf : port_field P) : nat :=
     * [pa_ports] — the port fields: the main port (index 0) followed by the
       aux ports (indices [1..r]).
     The **boundary** (for the rewiring) is derived from the aux port fields'
-    connection targets [(pf_addr, pf_port)] = a [port_ref] (DECIDE-R5/R6); see
+    connection targets [(pf_addr, pf_port)] = a [port_ref]; see
     [aux_target] / [boundary_targets] / [connected_boundary]. *)
 Record PreparedAgent (A : Type) (P : EncParams) := mkPreparedAgent {
   pa_label   : A;
@@ -208,7 +206,7 @@ Arguments mkPreparedAgent A {P} _ _ _.
     [Some (addr, port)] when the port is connected ([pf_flag = true]), where
     [(addr, port)] = [(pf_addr pf, pf_port pf)] is a [port_ref]; [None] when
     the port is not connected. This is the primitive that derives the splice
-    boundary from the aux port fields (DECIDE-R5/R6). *)
+    boundary from the aux port fields. *)
 Definition aux_target (P : EncParams) (pf : port_field P) : option port_ref :=
   if pf_flag pf then Some (pf_addr pf, pf_port pf) else None.
 

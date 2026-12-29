@@ -18,7 +18,7 @@
  * details** — they are how an implementation discharges the contract, not part
  * of it.
  *
- * **DECIDE-AP1 — order-agnostic bag.** The contract is stated **up to
+ * **Order-agnostic bag.** The contract is stated **up to
  * [Permutation]**: [get_pair] may return *any* stored pair, and the laws speak
  * of the **multiset** of stored pairs, not their order. Order is a **policy
  * detail**, not part of the contract. The top-level correctness is
@@ -28,7 +28,7 @@
  * can discharge (the same philosophy as the allocator's contiguous-run
  * [adequate]).
  *
- * **DECIDE-AP2 — the window is the multiset of stored pairs.** The only window
+ * **The window is the multiset of stored pairs.** The only window
  * into the state [t] is [stored : t -> list (nat * nat)] — the list of stored
  * pairs (a multiset; order is a policy detail, so the laws use [Permutation]).
  * It **subsumes the count** ([length (stored s)]) and is what makes "no loss /
@@ -39,19 +39,18 @@
  * backing components' state (the storage owns no state of its own). This
  * mirrors the allocator's [is_free] (the only window into its opaque state).
  *
- * **DECIDE-AP3 — capacity is the allocator's region size.** The storage's
+ * **Capacity is the allocator's region size.** The storage's
  * capacity is **not** a separate parameter: it is **subsumed** by the backing
  * allocator's region size ([alloc_cfg.rc_hi - alloc_cfg.rc_lo]). Each live
  * address contributes at most one pair, so the number of stored pairs is
  * bounded by the number of cells in the region. The OOM condition is the
  * allocator's **region-full** condition (no free cell in the region). This
- * removes the former [CapCfg] module-type parameter (D3): the capacity is a
+ * removes the former separate capacity parameter: the capacity is a
  * property of the backing allocator, not of the storage.
  *
- * **DECIDE-AP4 — two-port Mealy machine.** The machine is a **Mealy**
+ * **Two-port Mealy machine.** The machine is a **Mealy**
  * transition (A1: pure [state, input -> next-state, output]) over the
- * opaque state [t] — the state the storage **already owns** (P4 locality);
- * there is **no separate machine state**. The two request ports are the
+ * combined backing state [t]; there is **no separate machine state**. The two request ports are the
  * per-cycle **inputs**: the **get port** (input [option unit], output
  * [option GetRes]) and the **save port** (input [option (nat * nat)],
  * output [option SaveRes]). The two ports are **independent** and may be
@@ -64,18 +63,18 @@
  * and the clock/time abstractions). It is **not Stdlib-only**: it
  * [Require Import]s [ClockDomain] (for [ClockCfg]), [Util] (for [iter]),
  * [Allocator] (for [RegionCfg] / [AllocatorSig] / [range_cells] /
- * [region_full]), and [Mem] (for [MemCfg] / [MemorySig]) in addition to Rocq
+ * [region_full]), [Mem] (for [MemCfg] / [MemorySig]), [Rtl], [Ltl], and
+ * [LtlTac] in addition to Rocq
  * Stdlib. This is Arch→Arch, a valid downward dependency. It is **region-agnostic** and **encoding-agnostic**
  * — the element is a bare pair of addresses [(nat * nat)], with no [EncParams],
  * no [Layout], no [Memory] bundle; the backing components' word type
  * ([ap_mem_cfg.D]) is decoded by the swappable [decode_pair] parameter.
  *
- * **Relationship to the concrete stack.** The existing **concrete**
- * active-pairs stack ([ap_push]/[ap_pop] in [LamaGraph.Arch.Control], over the
- * [Memory] bundle) is a *specific implementation* of the active-pairs region.
- * This module is a **fresh abstract interface** for the same role —
- * deliberately **not** tied to the [Memory] bundle, the reserved head cell,
- * the LIFO order, or the 3-field [ap_cell] record.
+ * **Relationship to a concrete stack.** A concrete push/pop stack over a
+ * memory bundle is *one possible* implementation of the active-pairs
+ * region. This module is a **fresh abstract interface** for the same role —
+ * deliberately **not** tied to a concrete memory-bundle layout, a reserved
+ * head cell, the LIFO order, or a fixed pair-record shape.
  *
  * **The contract (eight laws).** Every implementation of
  * [ActivePairsStorageSig] must prove the eight laws:
@@ -95,7 +94,8 @@
  * presented on the port, the request is **handled** (a response produced)
  * within [cycle_bound] cycles. They are **per-request**, **uniformly
  * bounded**, and **local** (over the storage's own [t] + ports, no
- * net/memory/global state in the contract — mirrors DECIDE-R7). The
+ * net/memory/global state in the contract — the same locality as the
+ * reducer's local refinement). The
  * request is **held** on the port across the [n] cycles (the
  * held-request handshake).
  *
@@ -130,7 +130,7 @@
  * whole-module quiescence (for A10) is the **disjunction** of the per-port
  * predicates.
  *
- * **What is NOT the storage's job.** No ordering policy (DECIDE-AP1), no
+ * **What is NOT the storage's job.** No ordering policy, no
  * address validity (whether the addresses are live agents is the caller's
  * concern), no I/O (it never reads/writes the agent/wire memory regions), and
  * no reduction (holding pairs is not reducing them — that is the reducer's
@@ -139,9 +139,9 @@
  * **Deferred scope (out of this module).** Concrete implementations (a LIFO
  * stack, a FIFO queue, a bitmap-backed pool) — including the **concrete
  * two-port machine** (the per-cycle [step] + the discharge of the two
- * [progress] laws); the relation to the existing concrete stack; and the
- * capacity sizing. The signature's satisfiability is established when an
- * implementation is built.
+ * [progress] laws); the sizing of the backing allocator's region. No
+ * instance exists yet, so the signature's satisfiability is
+ * unestablished until an implementation is built.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -199,7 +199,7 @@ Inductive GetRes := GPair : nat -> nat -> GetRes | GEmpty : GetRes.
       **backing allocator** (the active-pairs allocator, e.g. a stack
       allocator): it owns the allocation metadata (which addresses are live)
       and its region [alloc_cfg.rc_lo .. alloc_cfg.rc_hi] is the storage's
-      capacity (DECIDE-AP3).
+      capacity.
     * [ap_mem_cfg : MemCfg] / [ApMem : Mem.MemorySig clk ap_mem_cfg] are the **backing memory**
       (the active-pairs memory, e.g. register-based): it holds the words
       ([ap_mem_cfg.D]) at the live addresses.
@@ -220,13 +220,13 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
 
   (** [t] is the storage's **state** — the **combined state** of the backing
       components: the allocator state ([Alloc.t]) paired with the memory state
-      ([ApMem.t]). The storage owns **no state of its own** (D1): its state *is*
-      the backing components' state. (DECIDE-AP2.) *)
+      ([ApMem.t]). The storage owns **no state of its own**: its state *is*
+      the backing components' state. *)
   Definition t : Type := Alloc.t * ApMem.t.
 
   (** [decode_pair w] is the **swappable decode** of a memory word [w] into a
       pair of addresses: [Some (a1, a2)] if [w] encodes the pair [(a1, a2)],
-      [None] otherwise. The encoding is an **implementation detail** (D4) — the
+      [None] otherwise. The encoding is an **implementation detail** — the
       backing memory stores words of type [ap_mem_cfg.D], and this parameter is
       how the storage recovers the pair from a word. It mirrors the reader's
       [decode] (the encoding boundary is swappable, not fixed). *)
@@ -240,7 +240,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       **derived** (a [Definition], not a [Parameter]): the pairs decoded from
       the backing memory at the allocator's **live** (non-free) addresses, over
       the allocator's region [range_cells alloc_cfg.rc_lo alloc_cfg.rc_hi] —
-      each live address contributes at most one pair. (DECIDE-AP2.) *)
+      each live address contributes at most one pair. *)
   Definition stored (s : t) : list (nat * nat) :=
     flat_map (fun a =>
       match decode_pair (ApMem.mem (snd s) a) with
@@ -280,7 +280,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       * [(s', Some (a1, a2))] — success: the pair [(a1, a2)] was stored in [s]
         and is now removed from [s'];
       * [(_, None)] — the storage was empty: no pair to return.
-      Which stored pair is returned is a **policy detail** (DECIDE-AP1) — the
+      Which stored pair is returned is a **policy detail** — the
       contract only requires that it was stored and is removed. *)
   Parameter get_pair : t -> t * option (nat * nat).
 
@@ -301,8 +301,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       number of stored pairs is at most the **region size**: [length (stored s)
       <= alloc_cfg.rc_hi - alloc_cfg.rc_lo]. Each live address contributes at
       most one pair, and there are at most [alloc_cfg.rc_hi - alloc_cfg.rc_lo]
-      cells in the region, so the storage never overflows the region.
-      (DECIDE-AP3: the capacity is the allocator's region size.) *)
+      cells in the region, so the storage never overflows the region. *)
   Parameter capacity : forall (s : t),
     length (stored s) <= alloc_cfg.rc_hi - alloc_cfg.rc_lo.
 
@@ -317,9 +316,9 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
   (** **Law 4 — save_oom_full.** [save_pair s a1 a2] returns [SaveOom] **iff**
       the backing allocator's region is **full** ([Alloc.region_full (fst s)] —
       no free cell in the region). This is the OOM detection: a save fails
-      exactly when there is no room in the region. (DECIDE-AP3: the OOM
+      exactly when there is no room in the region. The OOM
       condition is the allocator's region-full condition, named once in
-      [AllocatorSig.region_full].) *)
+      [AllocatorSig.region_full]. *)
   Parameter save_oom_full : forall (s : t) (a1 a2 : nat),
     snd (save_pair s a1 a2) = SaveOom <-> Alloc.region_full (fst s).
 
@@ -350,11 +349,11 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
     get_pair s = (s', None) -> s' = s.
 
   (**************************************************************************)
-  (** ** The machine — the *how* — added (DECIDE-AP4) *)
+  (** ** The machine — the *how* — added *)
 
-  (** The machine's **state is [t]** (DECIDE-AP4: no separate machine state —
-      the storage already owns [t] as its state, P4). The two request ports are
-      the per-cycle **inputs** (DECIDE-AP4); the transition is **Mealy** (A1: a
+  (** The machine's **state is [t]** (no separate machine state —
+      [t] is the combined backing state). The two request ports are
+      the per-cycle **inputs**; the transition is **Mealy** (A1: a
       pure [state, input -> next-state, output]). The get-port input is
       [option unit] (a get request; [None] = no request this cycle); the
       save-port input is [option (nat * nat)] (a pair to save; [None] = no
@@ -369,12 +368,12 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
 
   (** [get_out s gr sr] is the **get-port response** this cycle: [Some r] (where
       [r] is [GPair a1 a2] / [GEmpty]) when the in-flight get is **handled**,
-      [None] otherwise. (DECIDE-AP4: a get **requires a response**.) *)
+      [None] otherwise. (A get **requires a response**.) *)
   Parameter get_out : t -> option unit -> option (nat * nat) -> option GetRes.
 
   (** [save_out s gr sr] is the **save-port response** this cycle: [Some r]
       (where [r] is [SaveOk] / [SaveOom]) when the in-flight save is
-      **handled**, [None] otherwise. (DECIDE-AP4: a save **requires a
+      **handled**, [None] otherwise. (A save **requires a
       response**.) *)
   Parameter save_out : t -> option unit -> option (nat * nat) -> option SaveRes.
 
@@ -436,7 +435,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
   Qed.
 
   (**************************************************************************)
-  (** ** The progress laws (DECIDE-AP4) *)
+  (** ** The progress laws *)
 
   (** **progress_get.** From any state [s] with a **get request** presented on
       the get port ([gr <> None]), the request is **handled** — a response is
@@ -462,7 +461,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       save_out (iter (fun s' => step s' gr sr) n s) gr sr <> None.
 
   (**************************************************************************)
-  (** ** The [sig] waveform and the folded progress laws (issue #92, S26) *)
+  (** ** The [sig] waveform and the folded progress laws *)
 
   (** [sig_state gr sr s] is the **state waveform** of the storage from
       start state [s] with the port inputs [gr] / [sr] **held**: the
@@ -668,7 +667,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       the response to the pure core [get_pair s]'s result at the **handling**
       cycle), this ensures the response is correct at **every** cycle where it
       appears, not just the handling cycle. Needed by the [ResponderSig]
-      adapter's [correct] obligation (task #57). *)
+      adapter's [correct] obligation. *)
   Parameter stable_get : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
     forall (n m : nat), n <= m ->
     match get_out (iter (fun s' => step s' gr sr) n s) gr sr with
@@ -699,7 +698,7 @@ Module Type ActivePairsStorageSig (clk : ClockCfg)
       the response to the pure core [save_pair s a1 a2]'s result at the
       **handling** cycle), this ensures the response is correct at **every**
       cycle where it appears, not just the handling cycle. Needed by the
-      [ResponderSig] adapter's [correct] obligation (task #57). *)
+      [ResponderSig] adapter's [correct] obligation. *)
   Parameter stable_save : forall (s : t) (gr : option unit) (sr : option (nat * nat)),
     forall (n m : nat), n <= m ->
     match save_out (iter (fun s' => step s' gr sr) n s) gr sr with

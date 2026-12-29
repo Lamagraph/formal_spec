@@ -2,8 +2,9 @@
  * ActivePairsLoader — the abstract active-pairs loader interface (signature only).
  *
  * This module defines the **abstract active-pairs loader** — the interface
- * that turns a bare address pair (from the active-pairs storage) into an
- * **oriented, ready-to-reduce** pair of prepared agents (for the reducer). It
+ * that turns a bare address pair (from the active-pairs storage) into a
+ * **ready-to-reduce** pair of prepared agents, in input order (for the
+ * reducer). It
  * is an **abstract module type** ([LoaderSig]): **one interface, swappable
  * internals**. Different implementations (a two-phase load, a pipelined load,
  * a speculative load) plug in without changing the machine that consumes the
@@ -12,23 +13,22 @@
  * discharges the contract, not part of it.
  *
  * **The role: the out-of-reducer preparer.** The loader is the preparer
- * anticipated by DECIDE-R4 ([LamaGraph.Arch.Reducer]): it takes a bare address
+ * the reducer's design calls for: it takes a bare address
  * pair and loads the two agents through the clocked two-port memory
- * ([Mem.MemorySig], #103), returning them **in input order** — [pa1] is the
+ * ([Mem.MemorySig]), returning them **in input order** — [pa1] is the
  * agent at [a1] and [pa2] the agent at [a2]. Orientation by agent type
- * (DECIDE-L1/L4) was never stated as a law and has been removed
- * with the orientation-parameter bundle (#100): no contract in this file orients pairs,
+ * was never stated as a law and has been removed:
+ * no contract in this file orients pairs,
  * and the reducer absorbs symmetry. Dataflow: the active-pairs storage
- * ([LamaGraph.Arch.ActivePairsStorage], #50) hands the loader a bare
+ * ([LamaGraph.Arch.ActivePairsStorage]) hands the loader a bare
  * [(nat * nat)]; the memory machine hands it decoded agents; the loader
  * hands the reducer the loaded [(PreparedAgent * PreparedAgent)].
  *
- * **DECIDE-L1 — the loader is the preparer.** The loader discharges
- * DECIDE-R4's "out-of-reducer preparer": load the two agents at the
+ * **The loader is the preparer.** The loader loads the two agents at the
  * given addresses, in input order. (No orientation criterion is
  * stated anywhere: see the note in the role paragraph above.)
  *
- * **DECIDE-L2 — the logical specification.** [prepare] is the logical
+ * **The logical specification.** [prepare] is the logical
  * specification of the load over a word view [c : nat -> mem_cfg.D]
  * and the separate decode parameter [Dec]: it decodes the two words
  * at the given addresses, in input order. It is pure and time-free.
@@ -36,17 +36,18 @@
  * this specification: [step] consumes one read response per cycle
  * ([option mem_cfg.D]) and [req] presents the address awaiting a
  * response. The composition drives it jointly with the memory machine
- * through [joint_step] / [joint_traj] (#103); the correspondence law
+ * through [joint_step] / [joint_traj]; the correspondence law
  * [corr_prepare_joint] relates the joint trajectory to [prepare].
- * (The older contents-function feed laws are kept as recorded debt.)
+ * The contents-function [feed_traj] laws below are the older,
+ * single-machine view of the same correspondence.
  *
- * **DECIDE-L3 — memory and decode are separate binders.** The
+ * **Memory and decode are separate binders.** The
  * clocked memory is abstracted by [Mem.MemorySig] ([MemClk]) and decode
  * by [DecodeSig] ([MemContents]); both are **module-type parameters**
  * of [LoaderSig]. Memory stores words and never decodes; the loader
  * never threads a memory state — it consumes read responses only.
  *
- * **DECIDE-L5 — Moore machine with a result window.** The machine is
+ * **Moore machine with a result window.** The machine is
  * **Moore**: the address pair is **baked in at [init]**; [step] takes
  * the read response for the address presented by [req] (or [None]
  * when idle). [PrepareRes] ([PPair] / [PFail]) distinguishes
@@ -97,7 +98,7 @@ Open Scope nat_scope.
     * [PFail] — handled: a load failed (an address did not decode to an
       agent).
     It distinguishes "**handled**" (a [PrepareRes] value) from "**not handled
-    yet**" ([None] in the [out] window). (DECIDE-L5, mirrors the storage's
+    yet**" ([None] in the [out] window). (Mirrors the storage's
     [GetRes] / [SaveRes].) *)
 Inductive PrepareRes (A : Type) (P : EncParams) :=
   | PPair : PreparedAgent A P -> PreparedAgent A P -> PrepareRes A P
@@ -111,7 +112,7 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
     (the label type [ctx.A], the encoding [ctx.P]), the memory
     configuration [mem_cfg], the clocked memory [MemClk], and the
     decode parameter [Dec]: one interface, swappable internals. An
-    implementation provides the **machine** (DECIDE-L5): the opaque
+    implementation provides the **machine**: the opaque
     state [state], the operations [init] / [step], the windows
     [req] / [out] / [fetched_pair] / [cycle_bound], and the proofs of
     the progress / correspondence laws. [prepare] and its three
@@ -122,15 +123,15 @@ Inductive PrepareRes (A : Type) (P : EncParams) :=
       reg_init, fsm_at). It is unused in the signature body — it pins the
       clock domain on the interface (every inhabitant is clock-parametrized),
       mirroring [ReducerSig] / [AllocatorSig] / [ActivePairsStorageSig].
-    * [ctx : ComputeUnitContext] is the **shared compute-unit context**
-      (Option C, task #92): the label type [ctx.A] and the encoding [ctx.P]
+    * [ctx : ComputeUnitContext] is the **shared compute-unit context**:
+      the label type [ctx.A] and the encoding [ctx.P]
       shared by construction with the other components.
     * [mem_cfg : MemCfg] is the **memory configuration** (the word type
       [mem_cfg.D]).
     * [MemClk : Mem.MemorySig clk mem_cfg] is the clocked memory the
-      loader's responses come from (DECIDE-L3).
+      loader's responses come from.
     * [Dec : DecodeSig ctx mem_cfg] is the swappable decode from a word
-      to a prepared agent (DECIDE-L3).
+      to a prepared agent.
     * The declarations are [Parameter]s (or derived [Definition]s /
       [Lemma]s): in Rocq 9 a module type's abstract declarations
       (types, operations, and the law statements) are all [Parameter]s —
@@ -197,7 +198,7 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   Qed.
 
   (**************************************************************************)
-  (** ** The machine — the *how* — added (DECIDE-L5) *)
+  (** ** The machine — the *how* — added *)
 
   (** [state] is the loader's **opaque machine state**. It is **local**:
       it carries the loading phase + in-flight data (the address pair,
@@ -225,11 +226,11 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       is **handled**, [None] otherwise. *)
   Parameter out : state -> option (PrepareRes ctx.A ctx.P).
 
-  (** [fetched_pair s] is the address pair fetched at [init] (65-T7:
-      retained so [free_target] can free the first LHS agent at Free time). *)
+  (** [fetched_pair s] is the address pair fetched at [init]:
+      retained so [free_target] can free the first LHS agent at Free time. *)
   Parameter fetched_pair : state -> nat * nat.
 
-  (** **fetched_pair_init.** A freshly seeded loader retains its pair (65-T7). *)
+  (** **fetched_pair_init.** A freshly seeded loader retains its pair. *)
   Parameter fetched_pair_init : forall (p : nat * nat), fetched_pair (init p) = p.
 
   (** **fetched_pair_step.** The retained pair is stable under [step],
@@ -314,7 +315,7 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   Qed.
 
   (**************************************************************************)
-  (** ** The progress law (DECIDE-L5) *)
+  (** ** The progress law *)
 
   (** **progress.** From any state [s] where the in-flight pair is
       **not yet handled** ([out s = None]), holding response [d1]
@@ -407,7 +408,7 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   (** **out_stable.** The [out] window is **value-stable** once
       handled: a produced response is the same response in all
       subsequent states, for every input. Stronger than [out_sticky]
-      ([<> None]); required by the A7b wiring (issue #76), which
+      ([<> None]); required by the wiring that
       feeds the [RhsShape] part the LHS label pair read from [out]
       on every [CtlPrepare] cycle — the input must not change while
       [Rhs] runs its progress iteration. *)
@@ -424,7 +425,7 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
   Qed.
 
   (**************************************************************************)
-  (** ** The joint loader/memory drive (#103 S5) *)
+  (** ** The joint loader/memory drive *)
 
   (** [joint_step (ls, ms)] advances the loader [ls] and the clocked
       memory [ms] by **one cycle**: the loader consumes the memory's

@@ -10,11 +10,10 @@
  * layout are implementation details** — they are how an implementation
  * discharges the contract, not part of it.
  *
- * **The machine — the *how* — is a two-port clocked machine over [t]
- * (DECIDE-17).** The pure core is kept; the machine is added (the same
- * direction as the reducer extension, #47 / DECIDE-R8). The machine's state
- * is [t] — the allocation metadata the allocator **already owns** (P4
- * locality) — so there is **no separate machine state** and no
+ * **The machine — the *how* — is a two-port clocked machine over [t].**
+ * The pure core is kept; the machine is added (the same direction as
+ * the reducer's clocked machine). The machine's state
+ * is [t] — the allocation metadata the allocator **already owns**, so there is **no separate machine state** and no
  * [init]-into-state. The two request ports are the per-cycle **inputs**
  * (Mealy, A1: a pure [state, input -> next-state, output]): the **alloc
  * port** (input [option nat] = a requested size, [None] = no request; output
@@ -24,13 +23,14 @@
  * response**, a free requires **no response value**, only an ack) is carried
  * by the two output windows ([alloc_out] / [free_out]).
  *
- * **The local progress laws (DECIDE-18).** Two progress laws, one per port
+ * **The local progress laws.** Two progress laws, one per port
  * ([progress_alloc] / [progress_free]): from any state with a request
  * presented on the port, the request is **handled** (a response produced /
  * acked) within [cycle_bound] cycles. They are **per-request** and
  * **uniformly bounded** (the bound is computable from the state and the
  * ports), and **local** — over the allocator's own [t] + ports, **no**
- * net/memory/global state in the contract (mirrors DECIDE-R7). Because the
+ * net/memory/global state in the contract (the same locality as the
+ * reducer's local refinement). Because the
  * state is [t] (not a state carrying the in-flight request), the laws are
  * predicates on ([t], ports), not pure state predicates as in the reducer —
  * the direct consequence of "no machine state" + "two-port", exactly what A1
@@ -38,17 +38,17 @@
  * request is held on the port across the [n] cycles; the implementation
  * guarantees it is handled (and not double-processed) within the bound.
  *
- * **The correspondence laws (P1).** Two correspondence laws, one per port
+ * **The correspondence laws.** Two correspondence laws, one per port
  * ([corr_alloc] / [corr_free]): from any state with a request presented on
  * the port (the other port idle), there is a cycle within [cycle_bound] at
  * which the machine has **handled** the request, and at that cycle the
  * machine's response equals the pure core's result and the machine's state
  * equals the pure core's result state (**propositional equality**). This is
- * the machine↔core refinement (P1): the machine is a clocked version of the
+ * the machine↔core refinement: the machine is a clocked version of the
  * pure core. The joint case (both ports active) is covered by the joint-port
- * laws (F) below.
+ * laws below.
  *
- * **The joint-port laws (F).** The joint case (both ports active in the same
+ * **The joint-port laws.** The joint case (both ports active in the same
  * cycle) is **specified** (not forbidden): [progress_joint] states that both
  * requests are handled within the same [cycle_bound s ar fr] the per-port laws
  * use, and [corr_joint] states that at the handling point both responses match
@@ -56,8 +56,8 @@
  * operations in the pinned order **alloc-then-free** ([free (fst (alloc s n))
  * b m]).
  *
- * **The in-flight windows (A10).** The in-flight windows are the A10
- * quiescence predicates, **per port**: [in_flight_alloc] indicates "an
+ * **The in-flight windows.** The in-flight windows are quiescence
+ * predicates, **per port**: [in_flight_alloc] indicates "an
  * allocation request is in flight on the alloc port" and [in_flight_free]
  * indicates "a free request is in flight on the free port." They enable the
  * protocol's readiness-check (the requester checks the responder's **driven**
@@ -66,15 +66,15 @@
  * state each window's relation to the handshake: the initial state is
  * quiescent, presenting a request on the port from quiescence sets the
  * window, and handling the in-flight request (the response appearing) clears
- * it. The whole-module quiescence (for A10) is the **disjunction** of the
+ * it. The whole-module quiescence is the **disjunction** of the
  * per-port predicates.
  *
  * **Layering.** [Allocator] sits at the **bottom** of the [Arch] layer, at
- * the same level as [Util]. As of DECIDE-19 it is **no longer Stdlib-only**:
+ * the same level as [Util]. It is **not Stdlib-only**:
  * it [Require Import]s [ClockDomain] (for [ClockCfg]) and [Util] (for
  * [iter]) in addition to Rocq Stdlib ([PeanoNat], [Lists]) — this is
- * Arch→Arch, a valid downward dependency. It is **region-agnostic**
- * (DECIDE-15): the region is a *parameter* of the allocator interface
+ * Arch→Arch, a valid downward dependency. It is **region-agnostic**:
+ * the region is a *parameter* of the allocator interface
  * ([RegionCfg]), not a separate module, so one block-allocator interface
  * serves every block-allocated region (IN, wires, types).
  *
@@ -121,11 +121,13 @@
  * **Deferred scope (out of this module).** Concrete implementations
  * (bitmap first-fit for wires, best-fit pool for IN) — including the
  * **concrete two-port machine** (the per-cycle [step] + the discharge of the
- * two [progress] laws); the region instantiations (IN / wires / types); the
- * active-pairs stack (a separate, simpler LIFO abstraction, not a
- * block-allocator); and the top-level property reformulation to the
- * largest-contiguous-run framing. The signature's satisfiability is
- * established when a region-specific implementation is built.
+ * two [progress] laws); the region instantiations (IN / wires / types);
+ * the active-pairs storage (a separate component backed by its own
+ * allocator region and memory instance, not part of this signature);
+ * and the top-level property reformulation to the
+ * largest-contiguous-run framing. No instance exists yet, so the
+ * signature's satisfiability is unestablished until a region-specific
+ * implementation is built.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -144,7 +146,7 @@ Open Scope nat_scope.
 
 (** [RegionCfg] is the configuration of one block-allocated **region**: the
     virtual address range it spans — the cells [i] with [rc_lo <= i < rc_hi].
-    * The region is a *parameter* of the allocator interface (DECIDE-15),
+    * The region is a *parameter* of the allocator interface,
       not a separate module: one [AllocatorSig] serves every block-allocated
       region.
     * It is a **module type** (rather than a record) because [AllocatorSig]
@@ -185,7 +187,7 @@ Fixpoint range_cells (lo hi : nat) : list nat :=
     [clk.dom] and the region configured by [cfg]: one interface, swappable
     internals. An implementation provides an opaque state [t], the single
     window [is_free] into it, the operations [init] / [alloc] / [free], proofs
-    of the six contract laws below, and the **machine** (DECIDE-17/18): the
+    of the six contract laws below, and the **machine**: the
     per-cycle transition [step], the port windows [alloc_out] / [free_out] /
     [cycle_bound], and the proofs of the two [progress] laws. Policy,
     coalescing, and state layout are implementation details — they are how an
@@ -208,7 +210,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
 
   (** [t] is the allocator's **opaque state** — the allocation metadata
       (a bitmap, a pool, a free-list, ...). Its layout is an implementation
-      detail; the only window into it is [is_free]. (DECIDE-13: the
+      detail; the only window into it is [is_free]. The
       allocator owns its allocation metadata; the data regions themselves
       are shared and are not part of this state.) *)
   Parameter t : Type.
@@ -249,7 +251,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     snd (alloc s n) = AOk b ->
     forall i, cfg.rc_lo <= i -> i < b + n -> b <= i -> is_free s i = true.
 
-  (** **alloc_rc_lo** (65-T9b): a successful allocation returns a base
+  (** **alloc_rc_lo**: a successful allocation returns a base
       inside the region: [cfg.rc_lo <= b] and [b + n <= cfg.rc_hi].
       Without this law the per-grant facts below [rc_lo] are not
       provable; with it, granted bases are always at or above [rc_lo],
@@ -273,7 +275,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     (forall i, b <= i -> i < b + n -> is_free s i = false) ->
     forall i, b <= i -> i < b + n -> is_free (free s b n) i = true.
 
-  (** **free_makes_free** (65-S4): [free s b n] makes every cell of the
+  (** **free_makes_free**: [free s b n] makes every cell of the
       range [b <= i < b + n] **free**, unconditionally. The unconditional
       companion of [free_restores] (whose liveness premise fails when the
       range is already partly free, e.g. a second free of the same range):
@@ -282,12 +284,12 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
   Parameter free_makes_free : forall (s : t) (b n i : nat),
     b <= i -> i < b + n -> is_free (free s b n) i = true.
 
-  (** **alloc_preserves_live** (65-T7): allocation leaves already-live cells
+  (** **alloc_preserves_live**: allocation leaves already-live cells
       live (liveness bridge for [alloc_live]). *)
   Parameter alloc_preserves_live : forall (s : t) (n : nat) (i : nat),
     is_free s i = false -> is_free (fst (alloc s n)) i = false.
 
-  (** **free_preserves_outside** (65-T7): freeing a block leaves cells
+  (** **free_preserves_outside**: freeing a block leaves cells
       outside the block unchanged (liveness bridge for [alloc_live]). *)
   Parameter free_preserves_outside : forall (s : t) (b n i : nat),
     i < b \/ b + n <= i -> is_free (free s b n) i = is_free s i.
@@ -340,11 +342,11 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     snd (alloc s n) <> AOom.
 
   (**************************************************************************)
-  (** ** The machine — the *how* — added (DECIDE-17/18) *)
+  (** ** The machine — the *how* — added *)
 
-  (** The machine's **state is [t]** (DECIDE-17: no separate machine state —
-      the allocator already owns [t] as its state, P4). The two request ports
-      are the per-cycle **inputs** (DECIDE-17); the transition is **Mealy**
+  (** The machine's **state is [t]** (no separate machine state —
+      the allocator already owns [t] as its state). The two request ports
+      are the per-cycle **inputs**; the transition is **Mealy**
       (A1: a pure [state, input -> next-state, output]). The alloc-port input
       is [option nat] (a requested size; [None] = no request this cycle); the
       free-port input is [option (nat * nat)] (a [(base, size)]; [None] = no
@@ -358,12 +360,12 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
 
   (** [alloc_out s ar fr] is the **alloc-port response** this cycle: [Some r]
       (where [r] is [AOk base] / [AOom]) when the in-flight allocation is
-      **handled**, [None] otherwise. (DECIDE-17: an allocation **requires a
+      **handled**, [None] otherwise. (An allocation **requires a
       response**.) *)
   Parameter alloc_out : t -> option nat -> option (nat * nat) -> option AllocRes.
 
   (** [free_out s ar fr] is the **free-port acknowledgement** this cycle:
-      [true] when the in-flight free is **handled**. (DECIDE-17: a free
+      [true] when the in-flight free is **handled**. (A free
       requires **no response value**, only an ack.) *)
   Parameter free_out : t -> option nat -> option (nat * nat) -> bool.
 
@@ -440,8 +442,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       the alloc port: it lets the composite [global_cycle_bound] use a
       **size-independent worst-case** alloc term (the per-agent list is only
       known once [RhsShape] emits it, i.e. after [CtlPrepare]) while the
-      per-agent loop itself uses the exact [cycle_bound s (Some n)] (issue
-      #76, A7b). *)
+      per-agent loop itself uses the exact [cycle_bound s (Some n)]. *)
   Parameter cycle_bound_alloc_uniform : forall (s : t) (n : nat),
     cycle_bound s (Some n) None <= cycle_bound s (Some 0) None.
 
@@ -470,7 +471,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
     cycle_bound s None (Some t) <= cycle_bound (fst (alloc s n)) None (Some t).
 
   (**************************************************************************)
-  (** ** The progress laws (DECIDE-18) *)
+  (** ** The progress laws *)
 
   (** **progress_alloc.** From any state [s] with an **allocation request**
       presented on the alloc port ([ar <> None]), the request is **handled** —
@@ -496,7 +497,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       free_out (iter (fun s' => step s' ar fr) n s) ar fr = true.
 
   (**************************************************************************)
-  (** ** The [sig] waveform and the folded progress laws (issue #92, S25) *)
+  (** ** The [sig] waveform and the folded progress laws *)
 
   (** [sig_state ar fr s] is the **state waveform** of the allocator from
       start state [s] with the port inputs [ar] / [fr] **held**: the
@@ -567,7 +568,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       within [cycle_bound s None (Some (b, n))] at which the machine has
       **acked** the request, and at [k] the machine's state equals the pure
       core [free s b n]'s result state (**propositional equality**). (A free
-      requires no response value, only an ack — DECIDE-17.) *)
+      requires no response value, only an ack.) *)
   Parameter corr_free : forall (s : t) (b n : nat),
     exists k, k <= cycle_bound s None (Some (b, n)) /\
       free_out (iter (fun s' => step s' None (Some (b, n))) k s) None (Some (b, n)) = true /\
@@ -806,7 +807,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       [corr_alloc] (which pins the response to the pure core [alloc s n]'s
       result at the **handling** cycle), this ensures the response is correct
       at **every** cycle where it appears, not just the handling cycle.
-      Needed by the [ResponderSig] adapter's [correct] obligation (task #57). *)
+      Needed by the [ResponderSig] adapter's [correct] obligation. *)
   Parameter stable_alloc : forall (s : t) (ar : option nat) (fr : option (nat * nat)),
     forall (n m : nat), n <= m ->
     match alloc_out (iter (fun s' => step s' ar fr) n s) ar fr with
@@ -851,7 +852,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       post-handling state. Combined with [corr_free] (which pins the acked
       state to the pure-core [free s b n] at the handling cycle), this
       ensures [is_free] of a freed cell stays [true] from the post-handling
-      cycle onward. Needed by the 65-S4 no-op exclusion: the fired agent's
+      cycle onward. Needed by the no-op exclusion: the fired agent's
       cell, freed in [CtlFree1]/[CtlFree2], must still be free at the
       [CtlIdle] endpoint to contradict [alloc_live] for the original net. *)
   Parameter free_state_stable_after_handling :
@@ -872,7 +873,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       [corr_free] (which pins the ack at the **handling** cycle), this ensures
       the ack is correct at **every** cycle where it is given, not just the
       handling cycle. Needed by the [ResponderSig] adapter's [correct]
-      obligation (task #57). *)
+      obligation. *)
   Parameter stable_free : forall (s : t) (ar : option nat) (fr : option (nat * nat)),
     forall (n m : nat), n <= m ->
     match free_out (iter (fun s' => step s' ar fr) n s) ar fr with
@@ -886,7 +887,7 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
       region-backed store: a save/alloc fails exactly when the region is full.
       It is the **single source of truth** for the "region is full" predicate,
       shared by the active-pairs storage's [save_oom_full] law and the
-      reduction-result processor's [oom_only_on_save] law (DECIDE-AP3). It is a
+      reduction-result processor's [oom_only_on_save] law. It is a
       [Definition] (not a [Parameter]): it is a fixed derivation from the
       [is_free] window, so every implementation inherits it. *)
   Definition region_full (s : t) : Prop :=
@@ -895,8 +896,8 @@ Module Type AllocatorSig (clk : ClockCfg) (cfg : RegionCfg).
   (** **is_free_step_inflight.** One step from a held-request iterate
       changes [is_free] only inside the presented block(s): the alloc
       block is the pure-core [alloc s n] result block (no cell may change
-      on [AOom]), and the free block is the presented [(b, m)] (consumer:
-      65-S1/S2 stay/advance lemmas, 65-S5 packaging). *)
+      on [AOom]), and the free block is the presented [(b, m)] (consumers:
+      the stay/advance lemmas and the packaging of the controller proof). *)
   Parameter is_free_step_inflight :
     forall (s : t) (ar : option nat) (fr : option (nat * nat)) (k : nat) (i : nat),
       (match ar with

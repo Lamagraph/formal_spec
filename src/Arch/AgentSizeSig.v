@@ -1,7 +1,7 @@
 (**
  * AgentSizeSig — the abstract agent-size oracle.
  *
- * This module is the **abstract agent-size oracle** (issue #70): a pure
+ * This module is the **abstract agent-size oracle**: a pure
  * tag→size mapping that tells the rest of the architecture how many memory
  * cells an agent of a given type occupies. It is a **pure oracle** — it
  * carries **no shared storage** and no mutable state; the size is a function
@@ -27,9 +27,9 @@
  * an [AgentSizeSig] instance as a parameter) and threaded by
  * [LamaGraph.Arch.MakeComputeUnit] into the controller
  * ([LamaGraph.Arch.ComputeUnitProto]), where [Ctrl.free_target] derives the
- * freed block's size from it (issue #70, 70-S1). The alloc side does not use
+ * freed block's size from it. The alloc side does not use
  * the oracle: [init_alloc_proto] takes its per-agent sizes from
- * [RhsShapeSig] / [Ctrl.alloc_sizes] (issue #76).
+ * [RhsShapeSig] / [Ctrl.alloc_sizes].
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -61,7 +61,7 @@ End AgentSizeSig.
 (** ** The agent-tag packaging module *)
 
 (** [AgentTag ctx agent_size] packages the **tag function** that maps an
-    agent's label to its size-oracle tag (issue #70, Option 2: the oracle's
+    agent's label to its size-oracle tag: the oracle's
     tag type [agent_size.agent_type] is kept abstract, distinct from the
     net's label type). The shared context [ctx] is a **functor parameter**
     (the same pattern as [MemCfg] / [ReducerParams ctx]), so

@@ -11,9 +11,9 @@
  * implementation discharges the contract, not part of it.
  *
  * **The processor's role — the delta-applier + encoding boundary + boundary
- * detector (DECIDE-P1).** The processor is the **"apply the delta to global
- * state"** piece that [Reducer] explicitly excludes from its own contract
- * (DECIDE-R7). It sits at the end of the dataflow:
+ * detector.** The processor is the **"apply the delta to global
+ * state"** piece that [Reducer] explicitly excludes from its own contract.
+ * It sits at the end of the dataflow:
  * [ActivePairsStorage -> Loader -> Reducer -> [Processor] -> memory writes +
  * save-requests -> ActivePairsStorage]. Its single responsibility: consume the
  * reduction delta and apply it to the co-processor's global state — (a) write
@@ -22,36 +22,36 @@
  * and (c) detect the newly-created active pairs on the boundary and emit
  * save-requests to the active-pairs storage.
  *
- * **Locality (DECIDE-P1).** The processor is *local* (DECIDE-R7): it never
- * sees the net as a whole — only the delta + the two seams it drives (the
- * writer, the storage). The global [raw_splice]-based soundness stays a
+ * **Locality.** The processor is *local*: it never
+ * sees the net as a whole — only the delta + the memory machine and the
+ * active-pairs storage it drives. The global [raw_splice]-based soundness stays a
  * **composition-layer** law, not the processor's.
  *
- * **The memory view (DECIDE-P2).** The processor writes through the
- * clocked two-port memory machine ([Mem.MemorySig], #103): the machine
+ * **The memory view.** The processor writes through the
+ * clocked two-port memory machine ([Mem.MemorySig]): the machine
  * consumes pre-step write acknowledgements and drives the write port
  * jointly with the memory through [joint_step] / [joint_traj]; the pure
  * core [apply] is stated over a contents function, and the machine laws
  * ([corr_apply_done], [step_wr_state_local], and the decode laws) pin
  * the resulting contents. Decode is the separate swappable [DecodeSig].
- * No separate writer seam exists; a concrete [Mem.MemorySig] instance
- * is a future task. * **Storage** = **thread [st.t]** and reuse
+ * No separate writer seam exists; no concrete [Mem.MemorySig] instance
+ * exists yet. * **Storage** = **thread [st.t]** and reuse
  *   [ActivePairsStorageSig.save_pair] per detected pair. No new storage seam
  *   type; the OOM response stays visible to the processor.
  *
- * **The input (DECIDE-P3).** [ApplyDesc] carries **symmetric** agents; the
+ * **The input.** [ApplyDesc] carries **symmetric** agents; the
  * processor is the **only** component that sees agents in symmetric form. The
  * reducer emits symmetric; the processor re-encodes symmetric→asymmetric
  * before writing.
  *
- * **Boundary detection (DECIDE-P4).** **Exact** main-port→main-port detection
+ * **Boundary detection.** **Exact** main-port→main-port detection
  * on the *symmetric* form ([new_boundary_pairs d]): a newly-created active
  * pair is one whose main port (port 0) of an agent in the result targets the
  * main port of another agent; both addresses are available for storage. The
  * global "exactly the concrete [new_active_pairs]" equivalence is a
  * composition-layer law, not the processor's.
  *
- * **The machine (DECIDE-P5).** **Moore** machine ([init d st0] / [step] /
+ * **The machine.** **Moore** machine ([init d st0] / [step] /
  * [done] / [wr_req] / [st_state] / [res] / [cycle_bound] / [progress]);
  * **six relational laws** stated in terms of the seams' behavior, plus the
  * **correspondence law** ([corr_apply], P1): from the initial state, the
@@ -65,7 +65,8 @@
  * [Agent] (for [PreparedAgent] and [EncParams] / [port_field]),
  * [ComputeUnitContext] (for the shared label type [A] and encoding [P]),
  * [LamaGraph.INet.Net] (for [port_ref]), [Allocator] (for [RegionCfg] /
- * [AllocatorSig]), [Mem] (for [MemCfg] / [MemorySig]), and [ActivePairsStorage]
+ * [AllocatorSig]), [Mem] (for [MemCfg] / [MemorySig]), [MemContents] (for
+ * [DecodeSig]), [Rtl], [Ltl], and [LtlTac], and [ActivePairsStorage]
  * (for [ActivePairsStorageSig] / [save_pair] / [SaveRes]). Dependency
  * direction stays acyclic: Arch→Arch / Arch→INet.
  *
@@ -73,18 +74,20 @@
  * * **No splice computation.** Computing the splice is the reducer's job.
  * * **No allocation.** Managing which addresses are free/live is the
  *   allocator's job.
- * * **No orientation.** Orienting the active pair is the loader's job.
+ * * **No orientation.** No component orients the pair; pairs are
+ *   taken in input order.
  * * **No global soundness.** The global [raw_splice]-based soundness is a
  *   composition-layer law.
- * * **No concrete writer/storage.** The concrete writer and storage
- *   implementations are separate tasks.
+ * * **No concrete instance.** The concrete machine, encoding, and
+ *   memory/storage implementations are not in this module.
  *
  * **Deferred scope (out of this module).** Concrete implementations —
  * including the **concrete Moore machine** (the per-cycle [step] + the
  * discharge of the [progress] law); the **concrete encoding** (the
  * symmetric→asymmetric re-encoding via [pack_pf_main] / [pack_pf_aux]); and
- * the **instantiation** of [mem_cfg.D] to a concrete word type. The signature's
- * satisfiability is established when an implementation is built.
+ * the **instantiation** of [mem_cfg.D] to a concrete word type. No
+ * instance exists yet, so the signature's satisfiability is
+ * unestablished until an implementation is built.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -110,8 +113,7 @@ Open Scope list_scope.
 (**************************************************************************)
 (** ** The input — the concretized delta *)
 
-(** [ApplyDesc A P] is the **concretized delta** (the processor's input,
-    DECIDE-P3):
+(** [ApplyDesc A P] is the **concretized delta** (the processor's input):
     * [ad_nodes] — the new agents: (concrete id, **symmetric** agent);
     * [ad_rewire] — the rewiring: (old endpoint, new endpoint), **plus** the
       RHS wire connections (pairs of new endpoint, new endpoint) — the wires
@@ -143,17 +145,19 @@ Inductive ApplyRes := AApplied | AOom.
 (**************************************************************************)
 (** ** The processor interface *)
 
-(** [ReductionResultProcessorSig clk ctx cfg wr ap_alloc_cfg ap_alloc
-    ap_mem_cfg ApMem st] is the **abstract reduction-result processor** for
-    the clock domain [clk.dom], the shared compute-unit context [ctx] (the
-    label type [ctx.A], the encoding [ctx.P]), the configuration [cfg] (the
-    write-data [mem_cfg.D]), the writer [wr], and the active-pairs storage [st]
-    (backed by the active-pairs allocator [ap_alloc] / region [ap_alloc_cfg]
-    and the active-pairs memory [ApMem] / configuration [ap_mem_cfg]): one
+(** [ReductionResultProcessorSig clk ctx mem_cfg MemClk Dec ap_alloc_cfg
+    ap_alloc ap_mem_cfg ApMem st] is the **abstract reduction-result
+    processor** for the clock domain [clk.dom], the shared compute-unit
+    context [ctx] (the label type [ctx.A], the encoding [ctx.P]), the
+    configuration [mem_cfg] (the word type [mem_cfg.D]), the clocked
+    memory [MemClk] and decode [Dec], and the active-pairs storage [st]
+    (backed by the active-pairs allocator [ap_alloc] / region
+    [ap_alloc_cfg] and the active-pairs memory [ApMem] / configuration
+    [ap_mem_cfg]): one
     interface, swappable internals. An implementation provides the **pure
     helpers** (the encoding + the boundary detector), the **pure core**
-    ([apply]) and proofs of the six contract laws, and the **machine**
-    (DECIDE-P5): the opaque state [state], the operations [init] / [step],
+    ([apply]) and proofs of the six contract laws, and the **machine**:
+    the opaque state [state], the operations [init] / [step],
     the windows [done] / [wr_req] / [st_state] / [res] / [cycle_bound], and
     the proof of the [progress] law. The concrete write strategy, the
     encoding, and the boundary detection are implementation details — they
@@ -162,8 +166,8 @@ Inductive ApplyRes := AApplied | AOom.
       is clock-parametrized by [clk.dom : ClockDomain]. It is unused in the
       signature body — it pins the clock domain on the interface, mirroring
       [ReducerSig] / [AllocatorSig] / [ActivePairsStorageSig].
-    * [ctx : ComputeUnitContext] is the **shared compute-unit context**
-      (Option C, task #92): the label type [ctx.A] and the encoding [ctx.P]
+    * [ctx : ComputeUnitContext] is the **shared compute-unit context**:
+      the label type [ctx.A] and the encoding [ctx.P]
       are shared by construction with the other components of the compute
       unit — the composition instantiates the context once and passes it to
       every component.
@@ -171,7 +175,7 @@ Inductive ApplyRes := AApplied | AOom.
       [mem_cfg.D], the memory-form write-data); the label type and the
       encoding come from [ctx].
     * [MemClk : Mem.MemorySig clk mem_cfg] is the **clocked memory** the
-      processor drives (DECIDE-P2, port-driven #103 S3): the processor
+      processor drives: the processor
       presents write requests through the Moore window [wr_req] and the
       memory steps jointly with it via [joint_step]. The pure core
       [apply] works over the memory **contents function**
@@ -180,17 +184,17 @@ Inductive ApplyRes := AApplied | AOom.
     * [ap_alloc_cfg : RegionCfg] / [ap_alloc : AllocatorSig clk ap_alloc_cfg]
       and [ap_mem_cfg : MemCfg] / [ApMem : Mem.MemorySig clk ap_mem_cfg] are the
       **backing components** of the active-pairs storage (the active-pairs
-      allocator + memory). They are declared so the reworked storage sig
+      allocator + memory). They are declared so the storage signature
       [st] can be named (the storage's state is the combined state of the
       backing components).
     * [st : ActivePairsStorageSig clk ap_alloc_cfg ap_alloc ap_mem_cfg ApMem]
-      is the **storage** the processor drives (DECIDE-P2): the processor
+      is the **storage** the processor drives: the processor
       threads the storage's state [st.t] (= [ap_alloc.t * ApMem.t]) through
       [apply] and the machine, calling [save_pair] per detected pair.
     * The **pure core is kept** (A1: [apply] stays pure and time-free); the
       **machine is added** (the per-cycle trajectory, A1/A2). The machine
       state is **local** (the processing phase + in-flight data — the delta,
-      the writer state, the storage state, the pending writes/saves), **not**
+      the storage state, the pending writes/saves), **not**
       global — the processor never sees the net/memory/stack.
     * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
       declarations (types, operations, and the law statements) are all
@@ -206,8 +210,8 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
   (**************************************************************************)
   (** ** Pure helpers (time-free, A1) *)
 
-  (** [enc_nodes nodes] is the **node encoding** (the encoding boundary,
-      DECIDE-P3): the list of (address, word) pairs for the new agents — the
+  (** [enc_nodes nodes] is the **node encoding** (the encoding boundary):
+      the list of (address, word) pairs for the new agents — the
       faithful symmetric→asymmetric re-encoding of each agent (via
       [pack_pf_main] / [pack_pf_aux] for the port fields, plus the payload).
       The **exact** word layout is an implementation detail; the contract
@@ -226,7 +230,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       rewire encodings (Law 1 pins this). *)
   Parameter encode : ApplyDesc ctx.A ctx.P -> list (nat * mem_cfg.D).
 
-  (** [new_boundary_pairs d] is the **boundary detector** (DECIDE-P4): the
+  (** [new_boundary_pairs d] is the **boundary detector**: the
       newly-created active pairs — main-port→main-port links among the result
       agents (detected on the *symmetric* form, where the main port carries
       its target), deduped, excluding pairs already present in the storage.
@@ -331,10 +335,10 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
        /\ (new_boundary_pairs d = nil -> res = AApplied).
 
   (**************************************************************************)
-  (** ** Decode laws (65-S1b) *)
+  (** ** Decode laws *)
 
   (** **apply_decode_nodes.** In the final state of [apply], every node
-      [d] writes decodes to its [pa] (final-state law; consumer: 65-S1b). *)
+      [d] writes decodes to its [pa] (final-state law). *)
   Parameter apply_decode_nodes : forall (c0 : nat -> mem_cfg.D) (st0 : st.t)
         (d : ApplyDesc ctx.A ctx.P) (c' : nat -> mem_cfg.D) (st' : st.t) (res : ApplyRes),
     apply c0 st0 d = (c', st', res)
@@ -343,7 +347,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
 
   (** **apply_decode_rewire.** A rewire entry whose old endpoint decoded
       before [apply] still decodes after, with the same label and with the
-      rewired aux target at port [snd old] (consumer: 65-S1b). *)
+      rewired aux target at port [snd old]. *)
   Parameter apply_decode_rewire : forall (c0 : nat -> mem_cfg.D) (st0 : st.t)
         (d : ApplyDesc ctx.A ctx.P) (c' : nat -> mem_cfg.D) (st' : st.t) (res : ApplyRes),
     apply c0 st0 d = (c', st', res)
@@ -357,11 +361,11 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
              nth_error (pa_ports pa2) (snd old) = Some pf /\
              aux_target pf = Some new.
 
-  (** **encode_empty.** The empty delta encodes to no writes (65-S1b). *)
+  (** **encode_empty.** The empty delta encodes to no writes. *)
   Parameter encode_empty : encode (mkApplyDesc nil nil) = nil.
 
   (**************************************************************************)
-  (** ** The machine — the *how* — Moore (DECIDE-P5), port-driven (#103 S3) *)
+  (** ** The machine — the *how* — Moore, port-driven *)
 
   (** [state] is the processor's **opaque machine state**. It is **local**: it
       carries the processing phase + in-flight data (the delta, the storage
@@ -376,7 +380,7 @@ Module Type ReductionResultProcessorSig (clk : ClockCfg) (ctx : ComputeUnitConte
       initial storage state [st0]. The delta and the initial storage state
       are **baked into** the state; the memory state is threaded separately
       by the composition, so [step] needs no per-cycle input beyond the
-      memory's pre-step ack (Moore, DECIDE-P5). *)
+      memory's pre-step ack (Moore). *)
   Parameter init : ApplyDesc ctx.A ctx.P -> st.t -> state.
 
   (** [step s ack] advances the machine by **one cycle**, consuming the

@@ -5,8 +5,7 @@
  * co-processor's main memory: the agent decoded from a stored word,
  * or [None] if the word does not decode to an agent. It is a
  * **swappable parameter** (the encoding is an implementation detail),
- * separated from the clocked memory signature ([Mem.MemorySig], task
- * #103) because memory stores and returns **words** and never decodes
+ * separated from the clocked memory signature ([Mem.MemorySig]) because memory stores and returns **words** and never decodes
  * them. It has no [clk] binder (decode is pure, combinational) and
  * no laws: it is a bare parameter the loader takes as a module binder
  * (module binders cannot take term functions directly).
@@ -25,7 +24,7 @@ Open Scope nat_scope.
     from a memory word of type [cfg.D], or [None] if the word does not
     decode to an agent. It is a **swappable parameter** (the encoding is
     an implementation detail), separated from the clocked memory
-    signature ([Mem.MemorySig], task #103) because memory stores and
+    signature ([Mem.MemorySig]) because memory stores and
     returns **words** and never decodes them. It has no [clk] binder
     (decode is pure, combinational) and no laws: it is a bare parameter
     the loader takes as a module binder (module binders cannot take

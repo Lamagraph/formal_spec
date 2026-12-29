@@ -3,7 +3,7 @@
  *
  * This module defines [MemorySig], the **abstract memory** — the
  * interface that provides **word-level storage** over virtual
- * addresses as a **two-port clocked machine** (DECIDE-M7): a **read
+ * addresses as a **two-port clocked machine**: a **read
  * port** (input [option nat] = a requested address, output
  * [option cfg.D] = the returned word) and a **write port** (input
  * [option (nat * cfg.D)] = an [(address, word)], output [bool] = an
@@ -14,8 +14,7 @@
  * concrete handshake are implementation details** — they are how an
  * implementation discharges the contract, not part of it.
  *
- * **The machine — the *how* — is a two-port clocked machine over [t]
- * (DECIDE-M7).** The machine's state is [t] — the memory contents plus
+ * **The machine — the *how* — is a two-port clocked machine over [t].** The machine's state is [t] — the memory contents plus
  * any in-flight request metadata the implementation **owns** — so there
  * is **no separate machine state** beyond the initial contents [init].
  * The two request ports are the per-cycle **inputs** (Mealy, A1: a
@@ -24,14 +23,14 @@
  * response value**, only an ack) is carried by the two output windows
  * ([read_out] / [write_out]).
  *
- * **The held-request handshake (DECIDE-M7).** Each port holds **one**
+ * **The held-request handshake.** Each port holds **one**
  * in-flight request across its latency cycles: the request is
  * presented on the port and **held** until it completes. The [progress]
  * laws are stated under this handshake (the request is held on the
  * port across the [n] cycles; the implementation guarantees it
  * completes within the bound).
  *
- * **Read-at-complete; read-old on same-cycle conflict (DECIDE-M8).** A
+ * **Read-at-complete; read-old on same-cycle conflict.** A
  * completed read returns the contents **at its completion cycle** — the
  * start-of-cycle contents [mem s a] — so it sees every write that
  * completed **before** it, and **not** a write that completes in the
@@ -43,9 +42,8 @@
  * provides its own [cycle_bound] (state- and port-dependent) and
  * proves the [progress] laws against it, together with uniform caps
  * [read_cap] / [write_cap] on read-only / write-only requests
- * ([cycle_bound_read_le] / [cycle_bound_write_le]). A former
- * fixed-latency configuration was deleted in task #103 S6: caps are
- * now instance obligations, so genuinely unbounded-latency memories
+ * ([cycle_bound_read_le] / [cycle_bound_write_le]). Caps are
+ * instance obligations, so genuinely unbounded-latency memories
  * cannot inhabit this signature. No instance exists yet; the
  * signature's satisfiability is unestablished (recorded debt).
  *
@@ -68,7 +66,7 @@
  * **only** to the written value. (The two handshake laws close the gap
  * that a completion/response could occur with no request held.)
  *
- * **The RYW law (the core invariant, DECIDE-M9).** [ryw] is the
+ * **The RYW law (the core invariant).** [ryw] is the
  * **read-your-writes** invariant, stated in the **full case**: if a
  * write of [d] to [a] completes, then an **arbitrary** trajectory
  * follows (no step of it completes a write to [a] — unrelated reads
@@ -94,11 +92,10 @@
  * clears it. The whole-module quiescence (for A10) is the
  * **disjunction** of the per-port predicates.
  *
- * **All virtual addresses are valid (DECIDE-M6).** The interface
+ * **All virtual addresses are valid.** The interface
  * imposes **no** address-validity check: any provided virtual address
  * can be read and written. (Reading an address without a prior write
- * gives **no** guarantee on the data — there is **no** default value;
- * DECIDE-M5.)
+ * gives **no** guarantee on the data — there is **no** default value.)
  *
  * **Layering.** [Mem] sits in the **Arch** layer, at the same level as
  * [Allocator] / [Reducer] / [ActivePairsStorage]. It [Require
@@ -110,13 +107,13 @@
  * [Memory] RTL layout.
  *
  * **What is NOT the memory's job.**
- * * **No address validity.** All addresses are valid (DECIDE-M6); the
+ * * **No address validity.** All addresses are valid; the
  *   memory never rejects an address.
  * * **No decoding.** The memory stores and returns **words** of type
  *   [cfg.D]; it does not decode them into agents or any higher-level
  *   structure. Decoding is the loader's [DecodeSig] parameter.
  * * **No allocation.** Managing which addresses are free/live is the
- *   allocator's job (#45/#49).
+ *   allocator's job.
  *
  * **Deferred scope (out of this module).** Concrete implementations (a
  * synchronous RAM, a multi-bank pipelined memory, a DDR controller) —
@@ -145,7 +142,7 @@ Open Scope nat_scope.
     [read_cap] / [write_cap] proved by each implementation), so a
     memory's latency is a property proved by its implementation, not a
     fixed input shared by all memories.
-    * The word type [D] is **generic** (DECIDE-M2): the memory stores words
+    * The word type [D] is **generic**: the memory stores words
       of whatever type the client chooses; the interface is agnostic to the
       word's structure.
     * It is a **module type** (rather than a record) because [MemorySig] is
@@ -154,7 +151,7 @@ Open Scope nat_scope.
       parameter, e.g. [Module MyCfg : MemCfg. Definition D := nat. End MyCfg.]. *)
 Module Type MemCfg.
   (** The **word type**: the type of the data stored at each address.
-      Generic (DECIDE-M2). *)
+      Generic. *)
   Parameter D : Type.
 End MemCfg.
 
@@ -164,8 +161,8 @@ End MemCfg.
 
 (** [MemorySig clk cfg] is the **abstract memory** for the clock domain
     [clk.dom] and the configuration [cfg] (the word type [cfg.D] only): one
-    interface, swappable internals. It is the single memory abstraction of
-    the project: word-level read-write persistent storage over virtual
+    interface, swappable internals. It is the clocked memory abstraction of
+    the compute unit: word-level read-write persistent storage over virtual
     addresses, as a two-port clocked machine. An implementation provides an
     opaque state [t], the single window [mem] into it, the initial state
     [init], the machine ([step], [read_out] / [write_out]), a latency law
@@ -192,19 +189,19 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
   Parameter t : Type.
 
   (** [mem s a] is the **word stored at address [a]** in the state [s]. It
-      is the *only* window into the opaque state [t] (DECIDE-M4: the window
-      is the contents, the single source of truth). [init] carries **no**
-      content guarantee (DECIDE-M5: no default value) — reading an address
+      is the *only* window into the opaque state [t]: the window
+      is the contents, the single source of truth. [init] carries **no**
+      content guarantee: no default value — reading an address
       without a prior write gives no guarantee on the data. *)
   Parameter mem : t -> nat -> cfg.D.
 
-  (** [init] is the initial state. It carries **no** content guarantee
-      (DECIDE-M5): the contents of [init] are unspecified, and reading an
+  (** [init] is the initial state. It carries **no** content guarantee:
+      the contents of [init] are unspecified, and reading an
       address without a prior write gives no guarantee on the data. *)
   Parameter init : t.
 
   (**************************************************************************)
-  (** ** The machine — the *how* — a two-port Mealy machine (DECIDE-M7) *)
+  (** ** The machine — the *how* — a two-port Mealy machine *)
 
   (** [step s rin win] advances the machine by **one cycle**: the next state
       after consuming the read-port input [rin] and the write-port input
@@ -213,7 +210,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       read-port input is [option nat] (a requested address; [None] = no
       request); the write-port input is [option (nat * cfg.D)] (a
       [(address, word)]; [None] = no request). Under the **held-request
-      handshake** (DECIDE-M7), a request is held on its port across its
+      handshake**, a request is held on its port across its
       latency cycles until it completes. *)
   Parameter step : t -> option nat -> option (nat * cfg.D) -> t.
 
@@ -221,7 +218,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       w] (the returned word) when the in-flight read **completes**, [None]
       otherwise. A completed read returns the contents at its completion
       cycle — the start-of-cycle contents [mem s a] (read-at-complete,
-      read-old on same-cycle conflict; DECIDE-M8). *)
+      read-old on same-cycle conflict). *)
   Parameter read_out : t -> option nat -> option (nat * cfg.D) -> option cfg.D.
 
   (** [write_out s rin win] is the **write-port acknowledgement** this
@@ -286,7 +283,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       this cycle (returning [d]), then [d = mem s a] — the **start-of-cycle**
       contents of [a]. The law holds for **any** write-port input [win]: a
       read sees the contents at its completion cycle, **not** a write that
-      completes in the same cycle (read-old; DECIDE-M8). *)
+      completes in the same cycle (read-old). *)
   Parameter read_out_correct : forall (s : t) (a : nat) (win : option (nat * cfg.D)) (d : cfg.D),
     read_out s (Some a) win = Some d -> d = mem s a.
 
@@ -343,7 +340,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       configuration constant). It is **per-request** and **local** to the
       memory. The
       request is **held** on the port across the [n] cycles (the held-request
-      handshake, DECIDE-M7). A [Parameter] every implementation must prove
+      handshake). A [Parameter] every implementation must prove
       (A10: progress is a predicate on the state + ports). *)
   Parameter progress_read : forall (s : t) (a : nat) (win : option (nat * cfg.D)),
     exists n, n <= cycle_bound s (Some a) win /\
@@ -357,14 +354,14 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       configuration constant). It is **per-request** and **local** to the
       memory. The
       request is **held** on the port across the [n] cycles (the held-request
-      handshake, DECIDE-M7). A [Parameter] every implementation must prove
+      handshake). A [Parameter] every implementation must prove
       (A10). *)
   Parameter progress_write : forall (s : t) (a : nat) (d : cfg.D) (rin : option nat),
     exists n, n <= cycle_bound s rin (Some (a, d)) /\
       write_out (iter (fun s' => step s' rin (Some (a, d))) n s) rin (Some (a, d)) = true.
 
   (**************************************************************************)
-  (** ** The [sig] waveform and the folded progress laws (issue #92, S27) *)
+  (** ** The [sig] waveform and the folded progress laws *)
 
   (** [sig_state rin win s] is the **state waveform** of the memory from
       start state [s] with the port inputs [rin] / [win] **held**: the
@@ -410,7 +407,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
   Qed.
 
   (**************************************************************************)
-  (** ** The RYW law — the core invariant (DECIDE-M9) *)
+  (** ** The RYW law — the core invariant *)
 
   (** **ryw (read-your-writes, full case).** The core invariant: **you read
       exactly what you wrote.** Stated in the **full case** — the middle
@@ -589,7 +586,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       [read_out_correct] (which pins the response to the memory contents at
       the **completion** cycle), this ensures the response is correct at
       **every** cycle where it appears, not just the completion cycle. Needed
-      by the [ResponderSig] adapter's [correct] obligation (task #57). *)
+      by the [ResponderSig] adapter's [correct] obligation. *)
   Parameter stable_read : forall (s : t) (rin : option nat) (win : option (nat * cfg.D)),
     forall (n m : nat), n <= m ->
     match read_out (iter (fun s' => step s' rin win) n s) rin win with
@@ -606,7 +603,7 @@ Module Type MemorySig (clk : ClockCfg) (cfg : MemCfg).
       [write_out_correct] (which pins the ack at the **completion** cycle),
       this ensures the ack is correct at **every** cycle where it is given,
       not just the completion cycle. Needed by the [ResponderSig] adapter's
-      [correct] obligation (task #57). *)
+      [correct] obligation. *)
   Parameter stable_write : forall (s : t) (rin : option nat) (win : option (nat * cfg.D)),
     forall (n m : nat), n <= m ->
     match write_out (iter (fun s' => step s' rin win) n s) rin win with

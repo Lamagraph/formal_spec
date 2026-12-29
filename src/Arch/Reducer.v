@@ -9,15 +9,15 @@
  * it is how an implementation discharges the contract, not part of it.
  *
  * **The reducer's role — the *what*, not the *where*.** The reducer computes
- * the *abstract* splice (the what); the allocator (#45, [AllocatorSig]) is
- * the *where* (the placement). The membrane between them is the [SpliceDesc]
- * delta (DECIDE-12): the reducer emits the delta ([ReductionResult]); the
- * allocator consumes it.
+ * the *abstract* splice (the what); the allocator ([AllocatorSig]) is
+ * the *where* (the placement, via the per-agent sizes). The delta
+ * between them is [ReductionResult]: the reducer emits the delta; the
+ * reduction-result processor applies it.
  *
  * **The pure core — the *what* — is a single pure operation.** [reduce :
  * PreparedAgent -> PreparedAgent -> nat -> option (ReductionResult A P)] is a
  * single pure, stateless operation (no state, unlike the allocator's
- * free-list). The reducer **as a whole** is a **clocked machine** (DECIDE-R8):
+ * free-list). The reducer **as a whole** is a **clocked machine**:
  * it carries **opaque local** state (the phase + in-flight data — the active
  * pair, the agent range base, intermediate results), **not** global state — it
  * never sees the net/memory/stack. The pure core is kept; the machine is
@@ -34,17 +34,17 @@
  * proves: from any busy state, the in-flight pair is handled within
  * [cycle_bound] cycles).
  *
- * **DECIDE-R7 — local refinement.** The reducer's refinement is *local*: the
+ * **Local refinement.** The reducer's refinement is *local*: the
  * delta ([ReductionResult]) is aligned with the rule's RHS + interface,
  * captured by the **six laws**. The reducer is **local**
  * — in = active pair + range base, out = the delta; it **never sees** the
  * net/memory/stack (no global state). The global [raw_splice]-based
  * [soundness] law is **out of the reducer's contract** — it is a property of
  * the *composition* (reducer + global state update). This **resolves** the
- * [view]/[apply] glue ⚑ point from #46 (no glue is needed because the
+ * [view]/[apply] glue point (no glue is needed because the
  * refinement is local).
  *
- * **DECIDE-R8 — clock + progress pinned on [ReducerSig].** The clock domain is
+ * **Clock + progress pinned on [ReducerSig].** The clock domain is
  * pinned on the interface via the [ClockCfg] module-type parameter
  * ([clk.dom : ClockDomain]) — every inhabitant is clock-parametrized (A4:
  * clock domains are first-class parameters, never globals); it is the same
@@ -57,48 +57,48 @@
  * active pair) and **uniformly bounded** (within [cycle_bound] cycles, a bound
  * computable from the state).
  *
- * **DECIDE-R9 — [ReducerCfg] → [ReducerParams] rename.** The abstract
- * [ReducerParams] (module type) is renamed from [ReducerCfg] to kill the name
- * collision with [Datapath]'s concrete [ReducerCfg A] record. The two are
- * different things (abstract interface config vs. concrete machine config) and
- * must not share a name.
+ * **[ReducerParams].** The abstract parameter bundle is a module type
+ * named [ReducerParams], not [ReducerCfg]: the [Cfg] name was reserved for
+ * concrete machine-config records, and an abstract interface config and a
+ * concrete machine config must not share a name.
  *
  * **The prepared agent = the full decoded agent.** [PreparedAgent] (defined
- * in [LamaGraph.Arch.Agent], shared with the active-pairs loader, #51)
+ * in [LamaGraph.Arch.Agent], shared with the active-pairs loader)
  * preserves **all** information of the current agent encoding: the recovered
  * label (for rule lookup), the payload ([k] bits), and the port fields (main
  * port index 0 + aux ports indices [1..r]). The boundary (for the rewiring)
  * is derived from the aux port fields' connection targets [(pf_addr,
- * pf_port)] = a [port_ref] (DECIDE-R5/R6); the boundary vocabulary
+ * pf_port)] = a [port_ref]; the boundary vocabulary
  * ([aux_target] / [boundary_targets] / [connected_boundary]) also lives in
  * [LamaGraph.Arch.Agent].
  *
- * **The result = the 2-field delta.** [ReductionResult] is the [SpliceDesc]
- * membrane (DECIDE-12): the new nodes — concrete ids from the agent range,
+ * **The result = the 2-field delta.** [ReductionResult] is the delta:
+ * the new nodes — concrete ids from the agent range,
  * as **full symmetric agents** — and the interface rewiring (pairs of
  * old→new [port_ref], **plus** the RHS wire connections — the wires are
- * **unified with the rewiring**, P10: a RHS wire is a direct port-to-port
+ * **unified with the rewiring**: a RHS wire is a direct port-to-port
  * connection in the interface, not an independent addressed entity). **No
- * [freed] field** (DECIDE-R2): the reducer reports success/error only; the
+ * [freed] field**: the reducer reports success/error only; the
  * out-of-reducer machinery decides free/keep. **No separate wires field**
  * (P10): the wires are unified with the rewiring.
  *
  * **Range base aligned with the allocator.** The agent range is a base
- * ([bases] : [list nat]), one granted base per RHS agent, in allocation order, aligned with the allocator's [AOk base] (DECIDE-R3). Count:
+ * ([bases] : [list nat]), one granted base per RHS agent, in allocation order, aligned with the allocator's [AOk base]. Count:
  * [n_agents] (agent range), computed from the rule's RHS. (The wire range base
  * [bw] is gone — P10: the wires are unified with the rewiring, so there is no
  * separate wire range.)
  *
- * **Layering.** [Reducer] sits in [Arch] (the concrete layer). It depends on
+ * **Layering.** [Reducer] sits in [Arch]. It depends on
  * [LamaGraph.INet.Net], [LamaGraph.INet.Agent], [LamaGraph.Arch.Agent],
- * [LamaGraph.Arch.ClockDomain], [LamaGraph.Arch.ComputeUnitContext], and
- * [LamaGraph.Arch.Util]. This is the
+ * [LamaGraph.Arch.ClockDomain], [LamaGraph.Arch.ComputeUnitContext],
+ * [LamaGraph.Arch.Util], [LamaGraph.Arch.Rtl], [LamaGraph.Arch.Ltl], and
+ * [LamaGraph.Arch.LtlTac]. This is the
  * correct dependency direction (Arch → INet; Arch → Arch). Unlike the
  * allocator, it is **not** Stdlib-only.
  *
  * **The contract (six laws + the [progress] law + the [corr_reduce]
  * correspondence law).** Every implementation of [ReducerSig] must prove the
- * six laws (the **local refinement**, DECIDE-R7), the [progress] law, and the
+ * six laws (the local refinement), the [progress] law, and the
  * [corr_reduce] correspondence law:
  * * [reduce_rule] — [reduce ... = Some res] implies a rule exists for the two
  *   labels.
@@ -122,8 +122,8 @@
  *   the pure core [reduce] (the machine↔core refinement, P1).
  *
  * The global [raw_splice]-based [soundness] law is **out of the reducer's
- * contract** (DECIDE-R7): it is a property of the *composition* (reducer +
- * global state update), not of the reducer. The [view]/[apply] glue ⚑ point it
+ * contract**: it is a property of the *composition* (reducer +
+ * global state update), not of the reducer. The [view]/[apply] glue point it
  * gated is **resolved** — no glue is needed because the refinement is local.
  *
  * **What is NOT the reducer's job.** No pre-allocation, no orientation, no
@@ -132,17 +132,19 @@
  * **global state update** (applying the delta to the net) is also out of the
  * reducer's job; it belongs to the *composition*.
  *
- * **⚑ Points for future discussion / investigation** (explicitly open, NOT
- * locked): the placement bijection; the range type (plain [nat] base vs the
- * allocator's [AllocRes]); the orientation criterion. The [soundness] glue
- * ([view]/[apply]) is **resolved** by DECIDE-R7 (no longer a ⚑ point).
+ * **Former open points, now resolved.** The placement is pinned by
+ * [result_nodes_at] / [result_nodes_bases] (ids drawn from [bases], in
+ * order); the range type is [list nat] (one granted base per RHS agent);
+ * and orientation is dropped — no contract orients the pair, the loader
+ * returns pairs in input order. The [soundness] glue ([view]/[apply])
+ * is likewise **resolved** (no longer open).
  *
  * **Deferred scope (out of this module).** The concrete machine
  * implementation (the [raw_splice]-based reducer: the pure core + the machine
- * block); the out-of-reducer machinery (pre-allocation, orientation, free/keep,
- * and the global state update); the global [raw_splice]-based [soundness] (out
- * of the reducer's contract per DECIDE-R7); the machine composition. The
- * signature's satisfiability is established when an implementation is built.
+ * block); the global [raw_splice]-based [soundness] (a property of the
+ * composition, out of the reducer's contract); the machine composition.
+ * No instance exists yet, so the signature's satisfiability is
+ * unestablished until an implementation is built.
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -175,8 +177,8 @@ Definition inb_port_ref (e : port_ref) (l : list port_ref) : bool :=
 (**************************************************************************)
 (** ** The reduction result *)
 
-(** [ReductionResult A P] is the **reduction result** — the 2-field delta (the
-    [SpliceDesc] membrane, DECIDE-12) that the reducer emits and the processor
+(** [ReductionResult A P] is the **reduction result** — the 2-field delta
+    that the reducer emits and the processor
     consumes:
     * [rr_nodes] — the new nodes: the rule's RHS agents, each a **full
       symmetric agent**, paired with a concrete id from the pre-allocated
@@ -187,7 +189,7 @@ Definition inb_port_ref (e : port_ref) (l : list port_ref) : bool :=
       wires are **unified with the rewiring** (P10: a RHS wire is a direct
       port-to-port connection in the interface, not an independent addressed
       entity).
-    **No [freed] field** (DECIDE-R2): the reducer reports success/error only;
+    **No [freed] field**: the reducer reports success/error only;
     the out-of-reducer machinery decides free/keep. **No separate wires field**
     (P10): the wires are unified with the rewiring. *)
 Record ReductionResult (A : Type) (P : EncParams) := mkReductionResult {
@@ -209,14 +211,14 @@ Arguments mkReductionResult {A P} _ _.
     reducer interface: the interaction system [S] (over the label type
     [ctx.A]). The label type [A] and the encoding [P] come from the shared
     compute-unit context [ctx] ([ComputeUnitContext]) — they are **not**
-    projections of this module (Option C, task #92: the composition
+    projections of this module: the composition
     instantiates the context once and passes it to every component, so
     [A]/[P] are shared by construction). It is a **module type** (rather than
     a record) because [ReducerSig] is parameterized by it, and Rocq
     module-type parameters must be module types (a module type cannot be
-    parameterized directly by terms such as [A : Type]). Renamed from
-    [ReducerCfg] (DECIDE-R9) to kill the name collision with [Datapath]'s
-    concrete [ReducerCfg A] record. A concrete configuration is a module
+    parameterized directly by terms such as [A : Type]). The [Params] name
+    avoids colliding with concrete machine-config records named
+    [ReducerCfg]. A concrete configuration is a module
     providing the parameter, e.g. [Module MyCtx : ComputeUnitContext.
     Definition A := nat. Definition P := .... End MyCtx.] followed by
     [Module MyCfg : ReducerParams MyCtx. Definition S := .... End MyCfg.]. *)
@@ -231,7 +233,7 @@ End ReducerParams.
     system [cfg.S] over [ctx.A]): one interface,
     swappable internals. An implementation provides the **pure core** — the
     single pure operation [reduce] and proofs of the six contract laws (the
-    **local refinement**, DECIDE-R7) — and the **machine** (DECIDE-R8): the
+    local refinement) — and the **machine**: the
     opaque state [state], the operations [init] / [step], the windows [busy] /
     [done] / [result] / [cycle_bound], and the proof of the [progress] law.
     The concrete splice algorithm is an implementation detail — it is how an
@@ -241,7 +243,7 @@ End ReducerParams.
       [ClockDomain] threaded through the [Rtl] sequential primitives (unfold,
       reg_init, fsm_at).
     * [ctx : ComputeUnitContext] is the **shared compute-unit context**
-      (Option C, task #92): the label type [ctx.A] and the encoding [ctx.P]
+      (the shared compute-unit context): the label type [ctx.A] and the encoding [ctx.P]
       are shared by construction with the other components of the compute
       unit — the composition instantiates the context once and passes it to
       every component.
@@ -250,7 +252,7 @@ End ReducerParams.
       state is **local** (phase + in-flight data), **not** global — the
       reducer never sees the net/memory/stack.
     * The **out-of-reducer machinery** — pre-allocation of the fresh-id ranges,
-      orientation of the active pair, the free/keep decision on failure, and
+      the free/keep decision on failure, and
       the global state update — is **not** part of this interface.
     * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
       declarations (types, operations, and the law statements) are all
@@ -259,7 +261,7 @@ End ReducerParams.
 Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : ReducerParams ctx).
 
   (** [reduce pa1 pa2 bases] is the **reduction**: it accepts the two prepared
-      agents (the oriented active pair) and the list of pre-allocated agent
+      agents (the active pair) and the list of pre-allocated agent
       bases ([bases], one per RHS agent, in allocation order) — and returns
       the result. [None] on no-rule (or an
       insufficient range). (The wire range base [bw] is gone — P10: the wires
@@ -279,7 +281,7 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
     reduce pa1 pa2 bases = Some res ->
       exists r : Rule ctx.A, sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r.
 
-  (** **Law 1b — reduce_complete (65-S4).** A rule for the pair guarantees
+  (** **Law 1b — reduce_complete.** A rule for the pair guarantees
       the reducer produces a result: without it the CU could cycle
       Idle→…→Idle with no splice. *)
   Parameter reduce_complete : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat) (r : Rule ctx.A),
@@ -301,12 +303,12 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
       NoDup (map fst (rr_nodes res)) /\
       forall p, In p (rr_nodes res) -> In (fst p) bases.
 
-  (** **Law 2b — result_nodes_at (65-T9).** The positional form of
+  (** **Law 2b — result_nodes_at.** The positional form of
       [result_nodes]: the [i]-th RHS agent [(x, la)] is placed at the
       [i]-th granted base [b] in [rr_nodes], with a prepared agent of the
       same label. This is the address scheme [splice_at] uses for its new
       agents, so [apply] writes decode exactly at the [splice_at] agent
-      addresses (consumer: 65-S1b [apply_entry]). *)
+      addresses (consumer: the [apply_entry] proof). *)
   Parameter result_nodes_at : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat)
         (res : ReductionResult ctx.A ctx.P) (r : Rule ctx.A),
     sys_rules cfg.S (pa_label pa1) (pa_label pa2) = Some r ->
@@ -316,7 +318,7 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
         nth_error bases i = Some b ->
         exists pa, In (b, pa) (rr_nodes res) /\ pa_label pa = la.
 
-  (** **Law 2c — result_nodes_bases (65-T9).** The granted bases list has
+  (** **Law 2c — result_nodes_bases.** The granted bases list has
       exactly one base per RHS agent: its length is the number of RHS
       agents. *)
   Parameter result_nodes_bases : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P)
@@ -392,7 +394,7 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
         NoDup n2n.
 
   (**************************************************************************)
-  (** ** The machine — the *how* — added (DECIDE-R8) *)
+  (** ** The machine — the *how* — added *)
 
   (** [state] is the reducer's **opaque machine state**. It is **local**: it
       carries the phase + in-flight data (the active pair, the agent bases,
@@ -427,30 +429,30 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
       the in-flight pair has been **reduced** (the delta is available), [None]
       otherwise (still in flight, or the pair was kept/pushed-back on
       no-rule). It is the window that ties the machine's output to the pure
-      core [reduce] (the correspondence law is added in S5). *)
+      core [reduce] (the correspondence law below). *)
   Parameter result : state -> option (ReductionResult ctx.A ctx.P).
 
   (** [cycle_bound s] is the **uniform bound** on the number of cycles to
       [done], computable from the state [s]. *)
   Parameter cycle_bound : state -> nat.
 
-  (** **init_busy.** A freshly seeded reducer is busy (consumer: 65-T3 entry
-      [well_configured], 65-S1/S2). *)
+  (** **init_busy.** A freshly seeded reducer is busy (consumer: the entry
+      [well_configured] condition and the stay/advance lemmas). *)
   Parameter init_busy : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat),
     busy (init pa1 pa2 bases) = true.
 
   (** **init_done_false.** A freshly seeded reducer is not done yet
-      (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
+      (consumer: the entry [well_configured] condition and the stay/advance lemmas). *)
   Parameter init_done_false : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat),
     done (init pa1 pa2 bases) = false.
 
   (** **init_result_none.** A freshly seeded reducer has no result yet
-      (consumer: 65-T3 entry [well_configured], 65-S1/S2). *)
+      (consumer: the entry [well_configured] condition and the stay/advance lemmas). *)
   Parameter init_result_none : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat),
     result (init pa1 pa2 bases) = None.
 
   (** **init_cycle_bound.** Uniform cap on [cycle_bound] at seeded
-      initial states (consumer: 65-T3 [global_cycle_bound] caps, 65-S1/S2). *)
+      initial states (consumer: the [global_cycle_bound] caps and the stay/advance lemmas). *)
   Parameter init_cycle_bound : nat.
 
   Parameter cycle_bound_init : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat),
@@ -470,7 +472,7 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
     busy s = true -> exists n, n <= cycle_bound s /\ done (iter step n s) = true.
 
   (**************************************************************************)
-  (** ** The [sig] waveform and the folded progress law (issue #92, S22) *)
+  (** ** The [sig] waveform and the folded progress law *)
 
   (** [sig_state s] is the **state waveform** of the reducer from the start
       state [s]: the [Rtl.sig] trajectory of the input-independent step
@@ -482,7 +484,7 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
     unfold s (fun st _ => step st) (sig_const tt).
 
   (** The waveform is the [iter] trajectory: [sig_state s k = iter step k s]
-      (via [sig_iter], S21). This is what lets the folded law below be
+      (via [sig_iter]). This is what lets the folded law below be
       discharged from the unfolded [progress] [Parameter]. *)
   Lemma sig_state_iter : forall (s : state) (k : nat),
     sig_state s k = iter step k s.
@@ -504,7 +506,7 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
       state [s], the [done] window holds at some cycle within [cycle_bound s]
       on the [sig_state] waveform — stated as a [LeadsTo] over [Rtl.sig Prop]
       (triggered at cycle [0] by [busy s = true]), so the [Ltl]/[LtlTac] layer
-      fires on it (S30's global law is a [LeadsTo_trans] chain over these local
+      fires on it (the global law is a [LeadsTo_trans] chain over these local
       laws). Derived from the unfolded [progress] [Parameter] via
       [sig_state_iter] — no new guardrail is imposed on implementations. *)
   Lemma progress_sig : forall (s : state), busy s = true ->
@@ -540,25 +542,26 @@ Module Type ReducerSig (clk : ClockCfg) (ctx : ComputeUnitContext) (cfg : Reduce
       result (iter step k (init pa1 pa2 bases)) = reduce pa1 pa2 bases.
 
   (** **corr_reduce_done.** At any [done] iterate from [init], the [result]
-      window equals the pure core [reduce] (consumer: 65-S1/S2 stay/advance
-      lemmas, 65-S5 packaging). *)
+      window equals the pure core [reduce] (consumers: the stay/advance
+      lemmas and the packaging of the controller proof). *)
   Parameter corr_reduce_done : forall (pa1 pa2 : PreparedAgent ctx.A ctx.P) (bases : list nat) (k : nat),
     done (iter step k (init pa1 pa2 bases)) = true ->
     result (iter step k (init pa1 pa2 bases)) = reduce pa1 pa2 bases.
 
   (** **result_stable.** The [result] window is unchanged by [step] once
-      [done] (consumer: 65-S1/S2 stay/advance lemmas, 65-S5 packaging). *)
+      [done] (consumers: the stay/advance lemmas and the packaging of the
+      controller proof). *)
   Parameter result_stable : forall (s : state),
     done s = true -> result (step s) = result s.
 
-  (* **The global [soundness] law — out of the reducer's contract
-     (DECIDE-R7).** The load-bearing law — viewing the two prepared agents as
+  (* **The global [soundness] law — out of the reducer's contract.**
+     The load-bearing law — viewing the two prepared agents as
      an active pair [(a1, a2)] in a well-formed net [N], applying the result
      to [N] yields a net isomorphic to
      [LamaGraph.INet.Rewrite.raw_splice ctx.A (sys_arity cfg.S) N a1 a2 r] —
      is a property of the *composition* (reducer + global state update), **not**
      of the reducer. The refinement is **local** (the six laws above), so the
-     [view]/[apply] glue ⚑ point it gated is **resolved**: no glue is needed.
+     [view]/[apply] glue point it gated is **resolved**: no glue is needed.
      The law is stated where the composition is built. *)
 
 End ReducerSig.
