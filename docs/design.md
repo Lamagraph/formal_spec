@@ -425,7 +425,12 @@ subtask, and at review — live in the design-principles family:
   trajectory, the `sig_state_iter` rewrite) as the residual — the tactic
   emits the unfold/intros skeleton that was previously hand-written in
   every part. The composite `CUGlobal` assembly (`link_*` /
-  `unit_progress_sig`) is still manual and is the follow-on task #105. The CTL/CTL\* layers
+  `unit_progress_sig`) was automated the same way in task #105 (its
+  per-link `well_configured` peeling and bound arithmetic remain
+  content). The stay family is not LTL-shaped: the phase stay lemmas
+  are instances of `Util.stay_scheme`, which already factors the
+  induction; `LtlTac` fits `LeadsTo`-shaped goals, not scheme
+  instantiations. The CTL/CTL\* layers
   (`Ctl`, `CtlTac`, `CtlStar`, `CtlStarTac`) are kept in the build, with
   no production imports, for a future design that introduces genuine
   nondeterminism; on the current deterministic `step : t -> t` model
