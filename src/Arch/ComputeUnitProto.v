@@ -1122,6 +1122,25 @@ Module ProtoGet (clk : ClockCfg)
   End GetHandshake.
   Module GetProgress := ChannelProgress p_get Rq Rp GetHandshake.
 
+  Lemma is_done_at_of_phase : forall (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t) (c : nat),
+    phase_of (fst (PQ rq stor0 live_stor c)) = Done -> is_done_at rq stor0 live_stor c.
+  Proof. intros rq stor0 live_stor c Hdone. unfold is_done_at.
+    destruct (PQ rq stor0 live_stor c) as [[[ph rq'] s0] resp].
+    simpl in Hdone |- *. destruct ph; try (exfalso; discriminate Hdone); exact I. Qed.
+
+  Lemma is_handshake_at_of_phase : forall (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t) (c : nat),
+    phase_of (fst (PQ rq stor0 live_stor c)) = Request \/
+    phase_of (fst (PQ rq stor0 live_stor c)) = Wait -> is_handshake_at rq stor0 live_stor c.
+  Proof. intros rq stor0 live_stor c Hphase. unfold is_handshake_at.
+    destruct (PQ rq stor0 live_stor c) as [[[ph rq'] s0] resp].
+    simpl in Hphase |- *. destruct ph; try (exfalso; destruct Hphase as [Hh|Hh]; discriminate Hh); exact I. Qed.
+
+  Lemma phase_of_done_of_is_done_at : forall (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t) (c : nat),
+    is_done_at rq stor0 live_stor c -> phase_of (fst (PQ rq stor0 live_stor c)) = Done.
+  Proof. intros rq stor0 live_stor c Hdone. unfold is_done_at in Hdone.
+    destruct (PQ rq stor0 live_stor c) as [[[ph rq'] s0] resp].
+    simpl in Hdone |- *. destruct ph; try (exfalso; exact Hdone); reflexivity. Qed.
+
   Lemma pprogress (rq : Rq.t) (stor0 : Stor.t)
       (live_stor : Stor.t)
       (r : p_get.R)
@@ -1137,20 +1156,9 @@ Module ProtoGet (clk : ClockCfg)
     destruct (GetProgress.pprogress rq stor0 live_stor r Hreq Hidle)
       as [c [Hc [Hdone [Hpos [Hsnd [Hphase _]]]]]].
     exists c. split; [exact Hc|]. split.
-    - unfold is_done_at.
-      destruct (PQ rq stor0 live_stor c) as [st resp] eqn:E.
-      unfold GetHandshake.phase_of, GetHandshake.PQ in Hdone.
-      simpl in Hdone. rewrite E in Hdone. simpl in Hdone.
-      unfold state in *. destruct st as [[ph rq'] s0]. simpl in Hdone. simpl.
-      destruct ph; try (exfalso; discriminate Hdone); exact I.
+    - apply is_done_at_of_phase; exact Hdone.
     - split; [exact Hpos|]. split; [exact Hsnd|].
-      unfold is_handshake_at.
-      destruct (PQ rq stor0 live_stor (c - 1)) as [st resp] eqn:E.
-      unfold GetHandshake.phase_of, GetHandshake.PQ in Hphase.
-      simpl in Hphase. rewrite E in Hphase. simpl in Hphase.
-      unfold state in *. destruct st as [[ph rq'] s0]. simpl in Hphase. simpl.
-      destruct ph; try (exfalso; destruct Hphase as [Hh|Hh];
-                        discriminate Hh); exact I.
+      apply is_handshake_at_of_phase; exact Hphase.
   Qed.
 
 
@@ -1186,13 +1194,7 @@ Module ProtoGet (clk : ClockCfg)
       destruct (pprogress rq snap live r Hreq Hidle)
         as [c [Hc [Hdone [Hpos [Hsnd _]]]]].
       exists c. split; [exact Hc|]. split.
-      - unfold is_done_at in Hdone. simpl in Hdone.
-        unfold PQ. simpl.
-        destruct (ProtoGet.PQ rq snap live c) as [st resp] eqn:E.
-        unfold ProtoGet.state in *. destruct st as [a b].
-        destruct a as [ph rq'].
-        simpl in Hdone. simpl.
-        destruct ph; try (exfalso; exact Hdone). reflexivity.
+      - apply ProtoGet.phase_of_done_of_is_done_at; exact Hdone.
       - split; [exact Hpos|]. exact Hsnd.
     Qed.
     Definition correct (base live : Rp.t) (r : p_get.R) (s : p_get.S)
@@ -1390,6 +1392,25 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
 
   Module AllocProgress := ChannelProgress p_alloc Rq Rp AllocHandshake.
 
+  Lemma is_done_at_of_phase : forall (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t) (c : nat),
+    phase_of (fst (PQ rq alloc0 live_alloc c)) = Done -> is_done_at rq alloc0 live_alloc c.
+  Proof. intros rq alloc0 live_alloc c Hdone. unfold is_done_at.
+    destruct (PQ rq alloc0 live_alloc c) as [[[ph rq'] s0] resp].
+    simpl in Hdone |- *. destruct ph; try (exfalso; discriminate Hdone); exact I. Qed.
+
+  Lemma is_handshake_at_of_phase : forall (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t) (c : nat),
+    phase_of (fst (PQ rq alloc0 live_alloc c)) = Request \/
+    phase_of (fst (PQ rq alloc0 live_alloc c)) = Wait -> is_handshake_at rq alloc0 live_alloc c.
+  Proof. intros rq alloc0 live_alloc c Hphase. unfold is_handshake_at.
+    destruct (PQ rq alloc0 live_alloc c) as [[[ph rq'] s0] resp].
+    simpl in Hphase |- *. destruct ph; try (exfalso; destruct Hphase as [Hh|Hh]; discriminate Hh); exact I. Qed.
+
+  Lemma phase_of_done_of_is_done_at : forall (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t) (c : nat),
+    is_done_at rq alloc0 live_alloc c -> phase_of (fst (PQ rq alloc0 live_alloc c)) = Done.
+  Proof. intros rq alloc0 live_alloc c Hdone. unfold is_done_at in Hdone.
+    destruct (PQ rq alloc0 live_alloc c) as [[[ph rq'] s0] resp].
+    simpl in Hdone |- *. destruct ph; try (exfalso; exact Hdone); reflexivity. Qed.
+
   Lemma pprogress (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
       (r : p_alloc.R)
       (Hreq : Rq.req rq = Some r)
@@ -1405,27 +1426,11 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
     destruct (AllocProgress.pprogress rq alloc0 live_alloc r Hreq Hidle)
       as [c [Hc [Hdone [Hpos [Hsnd [Hphase Hmin]]]]]].
     exists c. split; [exact Hc|]. split.
-    - unfold is_done_at.
-      destruct (PQ rq alloc0 live_alloc c) as [st resp] eqn:E.
-      unfold AllocHandshake.phase_of, AllocHandshake.PQ in Hdone.
-      rewrite E in Hdone. simpl in Hdone.
-      unfold state in *. destruct st as [[ph rq'] a0]. simpl in Hdone. simpl.
-      destruct ph; try (exfalso; discriminate Hdone); exact I.
+    - apply is_done_at_of_phase; exact Hdone.
     - split; [exact Hpos|]. split; [exact Hsnd|]. split.
-      + unfold is_handshake_at.
-        destruct (PQ rq alloc0 live_alloc (c - 1)) as [st resp] eqn:E.
-        unfold AllocHandshake.phase_of, AllocHandshake.PQ in Hphase.
-        rewrite E in Hphase. simpl in Hphase.
-        unfold state in *. destruct st as [[ph rq'] a0]. simpl in Hphase. simpl.
-        destruct ph; try (exfalso; destruct Hphase as [Hh|Hh];
-                          discriminate Hh); exact I.
-      + intros c' Hlt Hd.
-        apply (Hmin c' Hlt).
-        unfold is_done_at in Hd.
-        destruct (PQ rq alloc0 live_alloc c') as [st resp] eqn:E.
-        unfold AllocHandshake.phase_of, AllocHandshake.PQ.
-        unfold state in *. destruct st as [[ph rq'] a0]. rewrite E. simpl in Hd |- *.
-        destruct ph; try (exfalso; exact Hd); reflexivity.
+      + apply is_handshake_at_of_phase; exact Hphase.
+      + intros c' Hlt Hd. apply (Hmin c' Hlt).
+        apply phase_of_done_of_is_done_at; exact Hd.
   Qed.
 
 
@@ -1461,13 +1466,7 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
       destruct (pprogress rq snap live r Hreq Hidle)
         as [c [Hc [Hdone [Hpos [Hsnd [_ _]]]]]].
       exists c. split; [exact Hc|]. split.
-      - unfold is_done_at in Hdone. simpl in Hdone.
-        unfold PQ. simpl.
-        destruct (ProtoAlloc.PQ rq snap live c) as [st resp] eqn:E.
-        unfold ProtoAlloc.state in *. destruct st as [a b].
-        destruct a as [ph rq'].
-        simpl in Hdone. simpl.
-        destruct ph; try (exfalso; exact Hdone). reflexivity.
+      - apply ProtoAlloc.phase_of_done_of_is_done_at; exact Hdone.
       - split; [exact Hpos|]. exact Hsnd.
     Qed.
     Definition correct (base live : Rp.t) (r : p_alloc.R) (s : p_alloc.S)
@@ -1893,6 +1892,25 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
 
   Module FreeProgress := ChannelProgress p_free Rq Rp FreeHandshake.
 
+  Lemma is_done_at_of_phase : forall (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t) (c : nat),
+    phase_of (fst (PQ rq alloc0 live_alloc c)) = Done -> is_done_at rq alloc0 live_alloc c.
+  Proof. intros rq alloc0 live_alloc c Hdone. unfold is_done_at.
+    destruct (PQ rq alloc0 live_alloc c) as [[[ph rq'] s0] resp].
+    simpl in Hdone |- *. destruct ph; try (exfalso; discriminate Hdone); exact I. Qed.
+
+  Lemma is_handshake_at_of_phase : forall (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t) (c : nat),
+    phase_of (fst (PQ rq alloc0 live_alloc c)) = Request \/
+    phase_of (fst (PQ rq alloc0 live_alloc c)) = Wait -> is_handshake_at rq alloc0 live_alloc c.
+  Proof. intros rq alloc0 live_alloc c Hphase. unfold is_handshake_at.
+    destruct (PQ rq alloc0 live_alloc c) as [[[ph rq'] s0] resp].
+    simpl in Hphase |- *. destruct ph; try (exfalso; destruct Hphase as [Hh|Hh]; discriminate Hh); exact I. Qed.
+
+  Lemma phase_of_done_of_is_done_at : forall (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t) (c : nat),
+    is_done_at rq alloc0 live_alloc c -> phase_of (fst (PQ rq alloc0 live_alloc c)) = Done.
+  Proof. intros rq alloc0 live_alloc c Hdone. unfold is_done_at in Hdone.
+    destruct (PQ rq alloc0 live_alloc c) as [[[ph rq'] s0] resp].
+    simpl in Hdone |- *. destruct ph; try (exfalso; exact Hdone); reflexivity. Qed.
+
   Lemma pprogress (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
       (r : p_free.R)
       (Hreq : Rq.req rq = Some r)
@@ -1908,27 +1926,11 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
     destruct (FreeProgress.pprogress rq alloc0 live_alloc r Hreq Hidle)
       as [c [Hc [Hdone [Hpos [Hsnd [Hphase Hmin]]]]]].
     exists c. split; [exact Hc|]. split.
-    - unfold is_done_at.
-      destruct (PQ rq alloc0 live_alloc c) as [st resp] eqn:E.
-      unfold FreeHandshake.phase_of, FreeHandshake.PQ in Hdone.
-      rewrite E in Hdone. simpl in Hdone.
-      unfold state in *. destruct st as [[ph rq'] a0]. simpl in Hdone. simpl.
-      destruct ph; try (exfalso; discriminate Hdone); exact I.
+    - apply is_done_at_of_phase; exact Hdone.
     - split; [exact Hpos|]. split; [exact Hsnd|]. split.
-      + unfold is_handshake_at.
-        destruct (PQ rq alloc0 live_alloc (c - 1)) as [st resp] eqn:E.
-        unfold FreeHandshake.phase_of, FreeHandshake.PQ in Hphase.
-        rewrite E in Hphase. simpl in Hphase.
-        unfold state in *. destruct st as [[ph rq'] a0]. simpl in Hphase. simpl.
-        destruct ph; try (exfalso; destruct Hphase as [Hh|Hh];
-                          discriminate Hh); exact I.
-      + intros c' Hlt Hd.
-        apply (Hmin c' Hlt).
-        unfold is_done_at in Hd.
-        destruct (PQ rq alloc0 live_alloc c') as [st resp] eqn:E.
-        unfold FreeHandshake.phase_of, FreeHandshake.PQ.
-        unfold state in *. destruct st as [[ph rq'] a0]. rewrite E. simpl in Hd |- *.
-        destruct ph; try (exfalso; exact Hd); reflexivity.
+      + apply is_handshake_at_of_phase; exact Hphase.
+      + intros c' Hlt Hd. apply (Hmin c' Hlt).
+        apply phase_of_done_of_is_done_at; exact Hd.
   Qed.
 
 
@@ -1964,13 +1966,7 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
       destruct (pprogress rq snap live r Hreq Hidle)
         as [c [Hc [Hdone [Hpos [Hsnd [_ _]]]]]].
       exists c. split; [exact Hc|]. split.
-      - unfold is_done_at in Hdone. simpl in Hdone.
-        unfold PQ. simpl.
-        destruct (ProtoFree.PQ rq snap live c) as [st resp] eqn:E.
-        unfold ProtoFree.state in *. destruct st as [a b].
-        destruct a as [ph rq'].
-        simpl in Hdone. simpl.
-        destruct ph; try (exfalso; exact Hdone). reflexivity.
+      - apply ProtoFree.phase_of_done_of_is_done_at; exact Hdone.
       - split; [exact Hpos|]. exact Hsnd.
     Qed.
     Definition correct (base live : Rp.t) (r : p_free.R) (s : p_free.S)
