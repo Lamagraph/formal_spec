@@ -119,7 +119,7 @@ empty (excluding `ChannelSig`).
 - Note in the commit that this partially resolves #101 (dead wrappers
   remain #101's).
 
-### S5: md removal + final gates
+### S5: md removal + final gates [done] (92b5abd)
 
 **Code:** delete `docs/cu-signatures.md`; remove Arch decisions from
 `docs/design.md` (keep INet/λ decisions + layout header until the
