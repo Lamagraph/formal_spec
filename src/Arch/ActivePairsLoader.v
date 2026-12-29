@@ -80,6 +80,7 @@ Require Import ClockDomain.
 Require Import Util.
 Require Import Rtl.
 Require Import Ltl.
+Require Import LtlTac.
 Require Import LamaGraph.Arch.Agent.
 Require Import LamaGraph.Arch.ComputeUnitContext.
 Require Import LamaGraph.Arch.Mem.
@@ -606,7 +607,7 @@ Module Type LoaderSig (clk : ClockCfg) (ctx : ComputeUnitContext)
       (fun k => k = 0 /\ out (init p) = None)
       (fun k => out (fst (joint_sig_state (init p) ms0 k)) <> None).
   Proof.
-    intros p ms0. unfold LeadsTo. intros k [Hk0 _]. subst k.
+    intros p ms0. ltl_leadsto. destruct Hphi as [Hk0 _]. subst k.
     destruct (progress_joint p ms0 0) as [n [Hn Hout]].
     simpl in Hn. simpl in Hout.
     exists n. split; [lia|]. rewrite joint_sig_state_iter. exact Hout.
