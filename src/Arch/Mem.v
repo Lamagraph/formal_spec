@@ -99,7 +99,8 @@
  *
  * **Layering.** [Mem] sits in the **Arch** layer, at the same level as
  * [Allocator] / [Reducer] / [ActivePairsStorage]. It [Require
- * Import]s [ClockDomain] (for [ClockCfg]) and [Util] (for [iter]) in
+ * Import]s [ClockDomain] (for [ClockCfg]), [Util] (for [iter]), and the
+ * temporal layer ([Rtl], [Ltl], [LtlTac]) in
  * addition to Rocq Stdlib ([PeanoNat], [Lists]) — this is
  * Arch→Arch, a valid downward dependency. It is **region-agnostic**
  * and **encoding-agnostic**: it reasons about bare virtual addresses

@@ -71,8 +71,8 @@
  *
  * **Layering.** [Allocator] sits at the **bottom** of the [Arch] layer, at
  * the same level as [Util]. It is **not Stdlib-only**:
- * it [Require Import]s [ClockDomain] (for [ClockCfg]) and [Util] (for
- * [iter]) in addition to Rocq Stdlib ([PeanoNat], [Lists]) — this is
+ * it [Require Import]s [ClockDomain] (for [ClockCfg]), [Util] (for
+ * [iter]), and the temporal layer ([Rtl], [Ltl], [LtlTac]) in addition to Rocq Stdlib ([PeanoNat], [Lists]) — this is
  * Arch→Arch, a valid downward dependency. It is **region-agnostic**:
  * the region is a *parameter* of the allocator interface
  * ([RegionCfg]), not a separate module, so one block-allocator interface

@@ -67,7 +67,7 @@
  *   an explicit [Rtl.reg_init]: the read data valid at cycle [S k] is the
  *   memory value sampled at the read cycle [k], and the value at cycle [0] is
  *   the register's reset value.
- * * **(h) Uniform-sample reset (DECIDE-11).** The reset value of [read_data]
+ * * **(h) Uniform-sample reset.** The reset value of [read_data]
  *   at cycle [0] is the *uniform sample* [sample 0] — the contents of the
  *   port's **actual read address** at the initial memory, i.e.
  *   [Some (m0 (po_raddr op))] for the port's cycle-0 op [op] (else [None]).

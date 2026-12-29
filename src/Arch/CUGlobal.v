@@ -45,6 +45,7 @@ Require Import ReductionResultProcessor.
 Require Import Mem.
 Require Import AgentSizeSig.
 Require Import Protocol.
+Require Import ChannelSig.
 Require Import ComputeUnit.
 Require Import LamaGraph.INet.Net.
 Require Import LamaGraph.INet.Agent.

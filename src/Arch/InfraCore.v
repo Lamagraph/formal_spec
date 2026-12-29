@@ -260,9 +260,4 @@ Module MakeInfraCore
       unfold Ctrl.proto_consistent. cbn. trivial.
   Qed.
 
-  (**************************************************************************)
-  (** ** Generic iteration helpers *)
-
-
-
 End MakeInfraCore.

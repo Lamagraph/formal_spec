@@ -144,7 +144,7 @@ Module MakeInfraStepPres
 
 
   (**************************************************************************)
-  (** ** Moved step-preservation lemmas (R1, from MakeComputeUnit.v) *)
+  (** ** Moved step-preservation lemmas (from MakeComputeUnit.v) *)
 
   Lemma cu_drive_preserves_ctl (st : t) :
     Ctrl.cu_ctl (Ctrl.cu_drive st) = Ctrl.cu_ctl st.

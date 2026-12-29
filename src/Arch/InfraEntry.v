@@ -138,7 +138,7 @@ Module MakeInfraEntry
 
 
    (**************************************************************************)
-   (** ** The [well_configured] carry-through helpers (S5d) *)
+   (** ** The [well_configured] carry-through helpers *)
 
    (** These helpers establish the in-flight / quiescence conjuncts of
        [well_configured] at each **phase-entry** state, carrying them through
@@ -188,7 +188,7 @@ Module MakeInfraEntry
    Proof. reflexivity. Qed.
 
    (**************************************************************************)
-   (** ** Storage idle-step quiescence (H11) *)
+   (** ** Storage idle-step quiescence *)
 
    (** [idle_storage_preserves_in_flight]: a storage [None]-step from a
        **quiescent** state (both ports' [in_flight] windows [false]) preserves
@@ -222,7 +222,7 @@ Module MakeInfraEntry
    Qed.
 
    (**************************************************************************)
-   (** ** Get-phase entry quiescence (H8) *)
+   (** ** Get-phase entry quiescence *)
 
    (** [cu_drive_idle_noop]: the [CtlIdle] drive is a **no-op**: when the
        controller is in [CtlIdle], [cu_drive] leaves the state unchanged
@@ -284,7 +284,7 @@ Module MakeInfraEntry
    Qed.
 
    (**************************************************************************)
-   (** ** Alloc-phase entry: outputs populated (H4) *)
+   (** ** Alloc-phase entry: outputs populated *)
 
    (** [alloc_entry_outs]: at the **CtlAlloc entry** (the step that
        transitions from [CtlPrepare] to [CtlAlloc]), both the loader's [out]
@@ -360,7 +360,7 @@ Module MakeInfraEntry
    Qed.
 
    (**************************************************************************)
-   (** ** Alloc2-phase entry quiescence (H2, H3) *)
+   (** ** Alloc2-phase entry quiescence *)
 
    (** [alloc2_entry_pa_quiescent]: at the **CtlAlloc entry** (the [k < n]
        premise pins [n] to that first [CtlAlloc] cycle), the alloc-port
@@ -448,7 +448,7 @@ Module MakeInfraEntry
    Qed.
 
    (**************************************************************************)
-   (** ** Reduce / Free2 / Save-phase entry quiescence (H5, H6, H7) *)
+   (** ** Reduce / Free2 / Save-phase entry quiescence *)
 
    (** [reduce_entry_pf_quiescent]: at the **CtlReduce entry** (after the
        CtlAlloc phase completes), the free-port in-flight window is [false].

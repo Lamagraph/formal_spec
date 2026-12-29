@@ -1208,7 +1208,7 @@ Module MakeInfraProgress
          { rewrite Hdestr. simpl. reflexivity. }
          rewrite Hsnd in Hconn.
          exact Hconn. }
-       (* G5 fix: the aux at PQ c' is the initial aux (no Done before c', since c
+       (* The aux at PQ c' is the initial aux (no Done before c', since c
           is the first Done and c' = c - 1 < c). *)
        assert (Hprem : forall c'', c'' < c' -> ~ IB.IF.Ctrl.PF.is_done_at (FreePending (IB.IF.Ctrl.free_target s)) (IB.IF.Ctrl.cu_alloc s) live0 c'').
        { intros c'' Hlt.
@@ -1833,7 +1833,7 @@ Module MakeInfraProgress
          { rewrite Hdestr. simpl. reflexivity. }
          rewrite Hsnd in Hconn.
          exact Hconn. }
-       (* G5 fix: the aux at PQ c' is the initial aux (no Done before c', since c
+       (* The aux at PQ c' is the initial aux (no Done before c', since c
           is the first Done and c' = c - 1 < c). *)
        assert (Hprem : forall c'', c'' < c' -> ~ IB.IF.Ctrl.PF.is_done_at (FreePending2 t) (snd frst0) live0 c'').
        { intros c'' Hlt.

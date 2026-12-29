@@ -16,8 +16,9 @@
  * end-to-end by a proof worker.
  *
  * **Layering.** [Core] is a leaf in the compute-unit dependency graph: it
- * depends only on the part Sigs and [ComputeUnitProto] (the [MakeController]
- * functor), never on a per-phase module. It lives in the [LamaGraph.Arch]
+ * depends on the part Sigs and [ComputeUnitProto] (the [MakeController]
+ * functor), on the [LamaGraph.INet] modules, and on the temporal layer
+ * ([Rtl], [Ltl]) — never on a per-phase module. It lives in the [LamaGraph.Arch]
  * theory (flat, not a sub-theory) to avoid a dune dependency cycle with
  * [MakeComputeUnit].
  *
@@ -1184,7 +1185,7 @@ Module Type CoreSig
       laws** — the protocol × part trajectory over the composite trace
       [cu_sig]. While the controller stays in the phase (the [k <= n]
       premise), the protocol joint state + live part after [n] [step]s equal
-      the corresponding [*_traj] trajectory. These complement the S29a
+      the corresponding [*_traj] trajectory. These complement the
       part-only wiring laws ([wiring_*]): the protocol component is
       irreducible content the part-only laws do not cover. *)
   Parameter joint_wiring_get : forall (s : t) (gst0 : Ctrl.PG.state) (n : nat),

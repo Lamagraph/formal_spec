@@ -11,12 +11,12 @@
  * re-establishes the identical local aliases from its own [Core.MakeCore]
  * instantiation, so its lemmas moved **verbatim** (no reference rewrites, no
  * proof edits):
- *   - [MakeInfraCore] ([InfraCore.v]) — C1 core aliases + basic props, C8 iteration helpers.
+ *   - [MakeInfraCore] ([InfraCore.v]) — C1 core aliases + basic props.
  *   - [MakeInfraGet] ([InfraGet.v]) — C2 GET.
  *   - [MakeInfraFree] ([InfraFree.v]) — C3 FREE.
  *   - [MakeInfraAlloc] ([InfraAlloc.v]) — C4 ALLOC/PA.
  *   - [MakeInfraSave] ([InfraSave.v]) — C5 SAVE + eval.
- *   - [MakeInfraBridge] ([InfraBridge.v]) — C6 endpoint lemmas + C5/C7 step-evaluation + C7 [inv_preservation] / [inv_preservation_sig] (the bridges moved to [Core] in S29b / were deleted in S29c).
+ *   - [MakeInfraBridge] ([InfraBridge.v]) — C6 endpoint lemmas + C5/C7 step-evaluation + C7 [inv_preservation] / [inv_preservation_sig] (some bridges moved to [Core] as joint wiring laws; the rest were deleted).
  *   - [MakeInfraStayProg] ([InfraStayProg.v]) — C9 stays + small progress.
  *   - [MakeInfraProgress] ([InfraProgress.v]) — C10 big progress.
  *   - [MakeInfraEntry] ([InfraEntry.v]) — C11 entry/quiescence.
@@ -202,8 +202,7 @@ Module MakeInfra
   (**************************************************************************)
   (** ** The re-export aliases (one per moved lemma) *)
 
-  (** C1 + C8 — [MakeInfraCore]: the basic properties of the composite machine
-      and the generic iteration helpers. *)
+  (** C1 — [MakeInfraCore]: the basic properties of the composite machine. *)
   Lemma step_ctl (s : t) :
     Ctrl.cu_ctl (step s) = Ctrl.ctl_next_phase (Ctrl.cu_drive s).
   Proof.
@@ -430,7 +429,7 @@ Module MakeInfra
       cross-concern endpoint lemmas are re-proven below over the top-level
       instances so [MakeComputeUnit]'s [rewrite]s match syntactically. (The
       per-phase bridges that once lived here moved to [Core] as the joint
-      wiring laws in S29b / were deleted in S29c.) *)
+      wiring laws, or were deleted.) *)
   Lemma alloc1_endpoint_alloc_state (s : t) (n : nat)
       (ast0' : Ctrl.PA.state) (a : nat) (rest : list nat) :
     well_configured s ->

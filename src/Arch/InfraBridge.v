@@ -394,7 +394,7 @@ Module MakeInfraBridge
        - exact Hresp.
      }
      (* The free port is idle throughout the f-trajectory, so the free
-          in-flight stays false (G3). *)
+          in-flight stays false. *)
      assert (Hqf_all : forall j, Alloc.in_flight_free
               (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) j A0)
               = false).
@@ -468,7 +468,7 @@ Module MakeInfraBridge
          rewrite <- Hstable2.
          exact Hstate_k.
        }
-       (* The final None-step collapses (G1): iter f m A0 is quiescent. *)
+       (* The final None-step collapses: iter f m A0 is quiescent. *)
        pose proof (Alloc.idle_preserves_alloc_state
                 (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) m A0)
                 Hqa_m Hqf_m) as Hg1.
@@ -608,7 +608,7 @@ Module MakeInfraBridge
        - exact Hresp.
      }
      (* The free port is idle throughout the f-trajectory, so the free
-          in-flight stays false (G3). *)
+          in-flight stays false. *)
      assert (Hqf_all : forall j, Alloc.in_flight_free
               (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) j A0)
               = false).
@@ -682,7 +682,7 @@ Module MakeInfraBridge
          rewrite <- Hstable2.
          exact Hstate_k.
        }
-       (* The final None-step collapses (G1): iter f m A0 is quiescent. *)
+       (* The final None-step collapses: iter f m A0 is quiescent. *)
        pose proof (Alloc.idle_preserves_alloc_state
                 (iter (fun s' : Alloc.t => Alloc.step s' (Some a) None) m A0)
                 Hqa_m Hqf_m) as Hg1.

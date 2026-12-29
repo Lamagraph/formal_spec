@@ -24,13 +24,15 @@
  *      the global bound [global_cycle_bound], the representation invariant
  *      [rep_inv], and the generic iteration helpers ([iter_S] / [iter_comm]);
  *      the per-cycle transition is used as [Inf.step].
- *   3. **Discharge the nine [unit_progress_Ctl*] lemmas.** A bounded-liveness
- *      lemma for each controller phase ([CtlIdle], [CtlGet], [CtlPrepare],
+ *   3. **Discharge the nine phases' [unit_progress_Ctl*] lemmas** (12 lemmas
+ *      incl. tight/suffix variants). A bounded-liveness lemma for each
+ *      controller phase ([CtlIdle], [CtlGet], [CtlPrepare],
  *      [CtlAlloc], [CtlReduce], [CtlApply], [CtlFree1], [CtlFree2],
  *      [CtlSave]): from a well-configured state in the phase, one completed
  *      reduction lands within [global_cycle_bound].
  *   4. **Assemble [unit_progress].** The final law dispatches on the
- *      controller phase to the nine per-phase lemmas.
+ *      controller phase to the nine phases' per-phase lemmas (12 lemmas
+ *      incl. tight/suffix variants).
  *
  * **Layout.** The per-phase concerns live in one-concern-per-file
  * sub-functors ([CUGet], [CUPrepare], [CUAlloc], ...), instantiated below;
@@ -249,7 +251,7 @@ Open Scope bool_scope.
       ([Inf.alloc1_endpoint_alloc_state] / [Inf.alloc2_entry_*]). *)
 
   (**************************************************************************)
-  (** ** [unit_progress] (S5d final piece) *)
+  (** ** [unit_progress] *)
 
   (** Per-phase progress-to-idle helpers: from a well-configured state in
       phase [P] (with a reducible pair), the composite machine reaches
@@ -487,7 +489,7 @@ Open Scope bool_scope.
       [CtlIdle -> CtlGet] step and still land within the bound. *)
 
   (**************************************************************************)
-  (** ** CtlIdle phase: the full pipeline (S5d, 10th per-phase lemma) *)
+  (** ** CtlIdle phase: the full pipeline (the ninth of nine phases) *)
 
   (** [step_idle_to_get]: from a [CtlIdle] state with a reducible pair, one
       [step] transitions to [CtlGet] (initializing the get protocol) and

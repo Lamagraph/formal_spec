@@ -17,7 +17,7 @@
  * for a mechanical module-qualifier change on the cross-concern references
  * below. It is a self-contained functor over the part Sigs (the same
  * parameters as [MakeInfra]) and depends on [Core] and, for the
- * cross-concern references, on [InfraBridge] / [InfraGet] — nodes in the
+ * cross-concern references, on [InfraBridge] — a node in the
  * sub-functor dependency graph.
  *
  * **Cross-concern dependencies.** The C9 lemmas reference the C5/C7
@@ -85,7 +85,6 @@ Require Import ComputeUnitProto.
 Require Import MemContents.
 Require Import Core.
 Require Import InfraBridge.
-Require Import InfraGet.
 
 Open Scope nat_scope.
 Open Scope bool_scope.
@@ -192,7 +191,7 @@ Module MakeInfraStayProg
      - cbn. reflexivity.
    Qed.
 
-   (* Per-phase progress lemmas (S5d): bound the number of global cycles for
+   (* Per-phase progress lemmas: bound the number of global cycles for
       the controller to advance from one phase to the next, starting from a
       [well_configured] state. Building blocks for [unit_progress]. *)
 

@@ -95,7 +95,7 @@ Open Scope bool_scope.
 
 
    (**************************************************************************)
-   (** ** Get-phase bridge (S5a) *)
+   (** ** Get-phase bridge *)
 
    (** [get_traj] is the **get-protocol trajectory** (the joint state + live
        storage after [n] [PG.pstep] + [PG.Rp.step] iterations). It is the

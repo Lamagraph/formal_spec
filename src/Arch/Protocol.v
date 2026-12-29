@@ -47,8 +47,10 @@
  * adapters live outside this module, in the composition layer.
  *
  * **Layering.** [Protocol] sits in the **[Arch] layer**, above the part Sigs
- * it is parameterized by. It [Require Import]s [Util] (for [iter]) in addition
- * to Rocq Stdlib ([PeanoNat]) — Arch→Arch, a valid downward dependency. It is
+ * it is parameterized by. It [Require Import]s only [Util] (for [iter]) from
+ * Arch, in addition to Rocq Stdlib ([PeanoNat], [Bool], [Lia],
+ * [Classical_Prop]) — no [Rtl] / [Ltl] / [LtlTac] temporal layer. This is
+ * Arch→Arch, a valid downward dependency. It is
  * **clock-agnostic** at this level: the role interfaces carry no clock
  * parameter (the protocol sequences the handshake over the modules' own
  * per-cycle [step]s; the clock domain is pinned on the concrete modules).
@@ -201,7 +203,7 @@ Open Scope nat_scope.
 
    (** [step s] advances the requester by **one cycle**: the next state after
        [s]. It is **Moore** (no per-cycle input): the incoming datum is
-       **baked in at init** (like the Loader, DECIDE-L5), so the transition
+       **baked in at init** (like the Loader), so the transition
        needs no input. It is the per-cycle transition (A2: state changes only
        by an explicit step; there is no implicit "the step takes N cycles"). *)
    Parameter step : t -> t.
