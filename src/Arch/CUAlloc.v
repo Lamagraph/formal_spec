@@ -1372,7 +1372,7 @@ Module MakeAlloc
       assert (Hn1 : n = 1). { lia. }
       subst n.
       unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
-      destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [_ [_ [Hwr Hrd]]]]]]]]]]].
+      destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [_ [_ [Hwr [Hrd Hparts]]]]]]]]]]]].
       pose proof (alloc1_red_proc_stor_invariant_lt s 1 Hctl Hstay) as Hrp.
       destruct Hrp as [Hproc1 _].
       pose proof (alloc_exit_red_init s 1 Hctl Hstay Hctl1 Hppair) as Hseed.
@@ -1382,6 +1382,9 @@ Module MakeAlloc
       assert (Hmem1 : Inf.Ctrl.cu_mem (iter Inf.step 1 s) = Inf.Ctrl.cu_mem s).
       { apply (H.iter_mem_carry s 1). intros k Hk. assert (k = 0) by lia. subst k.
         cbn. rewrite Hctl. split; discriminate. }
+      assert (Hparts1 : Inf.Core.parts_reachable (iter Inf.step 1 s)).
+      { exact (H.parts_reachable_iter s 1 Hparts). }
+      destruct Hparts1 as [Hreach_alloc1 [Hreach_stor1 Hreach_rhs1]].
       assert (Hwc1 : Inf.Core.well_configured (iter Inf.step 1 s)).
       { unfold Inf.Core.well_configured. rewrite Hctl1. simpl. repeat split.
         - change (Inf.Core.Ctrl.cu_red (Inf.step s)) with (Inf.Ctrl.cu_red (iter Inf.step 1 s)).
@@ -1417,7 +1420,10 @@ Module MakeAlloc
         - change (Inf.Core.Ctrl.cu_mem (Inf.step s)) with (Inf.Ctrl.cu_mem (iter Inf.step 1 s)).
           rewrite Hmem1. exact Hwr.
         - change (Inf.Core.Ctrl.cu_mem (Inf.step s)) with (Inf.Ctrl.cu_mem (iter Inf.step 1 s)).
-          rewrite Hmem1. exact Hrd. }
+          rewrite Hmem1. exact Hrd.
+        - exact Hreach_alloc1.
+        - exact Hreach_stor1.
+        - exact Hreach_rhs1. }
       exists 1.
       assert (Hsplit : Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) nil = 0).
       { unfold Inf.alloc_loop_bound. cbn. lia. }
@@ -1454,7 +1460,7 @@ Module MakeAlloc
             rewrite Hready in Hnd. discriminate Hnd. }
           lia. }
         unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
-        destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [_ [_ [Hwr Hrd]]]]]]]]]]].
+        destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [_ [_ [Hwr [Hrd Hparts]]]]]]]]]]]].
         pose proof (alloc1_red_proc_stor_invariant_lt s n Hctl Hstay) as Hrp.
         destruct Hrp as [Hproc1 _].
         pose proof (alloc_exit_red_init s n Hctl Hstay Hctl1 Hppair) as Hseed.
@@ -1463,6 +1469,9 @@ Module MakeAlloc
                       Hctl Hproto Hstay Hctl1) as Hexit.
         assert (Hmem1 : Inf.Ctrl.cu_mem (iter Inf.step n s) = Inf.Ctrl.cu_mem s).
         { apply (H.iter_mem_carry s n). intros k Hk. rewrite (Hstay k Hk). split; discriminate. }
+        assert (Hparts1 : Inf.Core.parts_reachable (iter Inf.step n s)).
+        { exact (H.parts_reachable_iter s n Hparts). }
+        destruct Hparts1 as [Hreach_alloc1 [Hreach_stor1 Hreach_rhs1]].
         assert (Hwc1 : Inf.Core.well_configured (iter Inf.step n s)).
         { unfold Inf.Core.well_configured. rewrite Hctl1. simpl. repeat split.
           - change (Inf.Core.Ctrl.cu_red (iter Inf.step n s)) with (Inf.Ctrl.cu_red (iter Inf.step n s)).
@@ -1502,7 +1511,10 @@ Module MakeAlloc
             + exact Hfirst.
           - exists pa1, pa2, ba. exact Hseed_eq.
           - rewrite Hmem1. exact Hwr.
-          - rewrite Hmem1. exact Hrd. }
+          - rewrite Hmem1. exact Hrd.
+          - exact Hreach_alloc1.
+          - exact Hreach_stor1.
+          - exact Hreach_rhs1. }
         exists n.
         assert (Hsplit : Inf.alloc_loop_bound (Inf.Ctrl.cu_alloc s) (a :: nil)
                     = (Inf.Ctrl.PA.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some a) + 4)).
@@ -1575,7 +1587,10 @@ Module MakeAlloc
         pose proof (alloc1_red_proc_stor_invariant_le s n Hctl Hstay_le) as Hrp.
         destruct Hrp as [Hred1 [Hproc1 _]].
         unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
-        destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [_ [_ [Hwr Hrd]]]]]]]]]]].
+        destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [_ [_ [Hwr [Hrd Hparts]]]]]]]]]]]].
+        assert (Hparts_s1 : Inf.Core.parts_reachable s1).
+        { unfold s1. exact (H.parts_reachable_iter s n Hparts). }
+        destruct Hparts_s1 as [Hreach_alloc1 [Hreach_stor1 Hreach_rhs1]].
         assert (Hmem_s1 : Inf.Ctrl.cu_mem s1 = Inf.Ctrl.cu_mem s).
         { unfold s1. apply (H.iter_mem_carry s n). intros k Hk. rewrite (Hstay k Hk). split; discriminate. }
         assert (Hwc_s1 : Inf.Core.well_configured s1).
@@ -1618,7 +1633,10 @@ Module MakeAlloc
                 rewrite Hend_alloc. exact Hchain_rest.
           - exact Hppair1.
           - rewrite Hmem_s1. exact Hwr.
-          - rewrite Hmem_s1. exact Hrd. }
+          - rewrite Hmem_s1. exact Hrd.
+          - exact Hreach_alloc1.
+          - exact Hreach_stor1.
+          - exact Hreach_rhs1. }
         assert (Hchain1 : Inf.alloc_chain_ok (Inf.Ctrl.cu_alloc s1) (a2 :: rem2)).
         { change (Inf.Ctrl.cu_alloc s1) with (Inf.Ctrl.cu_alloc (iter Inf.step n s)).
           rewrite Hend_alloc. exact Hchain_rest. }
@@ -1787,6 +1805,22 @@ Module MakeAlloc
               Inf.Core.completed_reduction s (iter Inf.step n s).
   Proof.
     intros Hwc Hctl Hppair Hadv.
+    assert (Hparts : Inf.Core.parts_reachable s).
+    { assert (Hwc_parts : Inf.Core.well_configured s). { exact Hwc. }
+      unfold Inf.Core.well_configured in Hwc_parts. rewrite Hctl in Hwc_parts. cbn in Hwc_parts.
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      exact Hwc_parts. }
     destruct Hadv as [ast0 Hadv].
     destruct Hadv as [prefix Hadv].
     destruct Hadv as [rem Hadv].
@@ -1799,14 +1833,20 @@ Module MakeAlloc
     destruct (alloc_completed_from_loop s (length prefix) prefix rem snap bases_rev
                 Hwc Hctl Hproto Hsizes (eq_refl (length prefix)) Hchain Hppair) as [n [Hn Hcomp]].
     exists n. split.
-    - unfold Inf.Core.global_cycle_bound.
-      change (Inf.Core.alloc_worst_bound (Inf.Core.Ctrl.cu_alloc s))
-        with (Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)).
+    - destruct Hparts as [Hreach_alloc [Hreach_stor Hreach_rhs]].
+      assert (Hworst_cap : Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
+          <= Rhs.max_agents * (Alloc.init_cycle_bound + 4)).
+      { unfold Inf.alloc_worst_bound.
+        unfold Inf.Core.alloc_worst_bound.
+        unfold Inf.Core.Ctrl.PA.Rp.cycle_bound.
+        pose proof (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) Hreach_alloc (Some 0) None) as Hcap.
+        apply Nat.mul_le_mono; lia. }
       pose proof (Inf.alloc_loop_bound_alloc_sizes_le_worst s) as Hworst.
-      change (Inf.Core.Ctrl.PF.Rp.cycle_bound
-                (Inf.Core.alloc_chain (Inf.Core.Ctrl.cu_alloc s) (Inf.Core.Ctrl.alloc_sizes s)) (Some (0, 0)))
-        with (Inf.Ctrl.PF.Rp.cycle_bound
-                (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0))).
+      assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)) <= Alloc.init_cycle_bound).
+      { unfold Inf.Ctrl.PF.Rp.cycle_bound.
+        exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) Hreach_alloc None (Some (0, 0))). }
+      pose proof (Inf.pf_cycle_bound_alloc_chain_eq (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) as Heq_chain.
+      unfold Inf.Core.global_cycle_bound.
       lia.
     - exact Hcomp.
   Qed.
@@ -1820,6 +1860,22 @@ Module MakeAlloc
   Proof.
     intros Hwc Hctl Hppair.
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
+    assert (Hparts : Inf.Core.parts_reachable s).
+    { assert (Hwc_parts : Inf.Core.well_configured s). { exact Hwc. }
+      unfold Inf.Core.well_configured in Hwc_parts. rewrite Hctl in Hwc_parts. cbn in Hwc_parts.
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      destruct Hwc_parts as [_ Hwc_parts].
+      exact Hwc_parts. }
     unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
     destruct Hwc as [_ [_ [_ [_ [_ [_ [_ [_ [Hdisj _]]]]]]]]].
     destruct Hdisj as [Hleft | Hright].
@@ -1830,14 +1886,20 @@ Module MakeAlloc
       destruct (alloc_completed_from_loop s 0 nil (Inf.Ctrl.alloc_sizes s) (Inf.Ctrl.cu_alloc s) nil
                   Hwc_orig Hctl Hproto Hsizes0 (eq_refl 0) Hchain Hppair) as [n [Hn Hcomp]].
       exists n. split.
-      + unfold Inf.Core.global_cycle_bound.
-        change (Inf.Core.alloc_worst_bound (Inf.Core.Ctrl.cu_alloc s))
-          with (Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)).
+      + destruct Hparts as [Hreach_alloc [Hreach_stor Hreach_rhs]].
+        assert (Hworst_cap : Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
+            <= Rhs.max_agents * (Alloc.init_cycle_bound + 4)).
+        { unfold Inf.alloc_worst_bound.
+          unfold Inf.Core.alloc_worst_bound.
+          unfold Inf.Core.Ctrl.PA.Rp.cycle_bound.
+          pose proof (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) Hreach_alloc (Some 0) None) as Hcap.
+          apply Nat.mul_le_mono; lia. }
         pose proof (Inf.alloc_loop_bound_alloc_sizes_le_worst s) as Hworst.
-        change (Inf.Core.Ctrl.PF.Rp.cycle_bound
-                  (Inf.Core.alloc_chain (Inf.Core.Ctrl.cu_alloc s) (Inf.Core.Ctrl.alloc_sizes s)) (Some (0, 0)))
-          with (Inf.Ctrl.PF.Rp.cycle_bound
-                  (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0))).
+        assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)) <= Alloc.init_cycle_bound).
+        { unfold Inf.Ctrl.PF.Rp.cycle_bound.
+          exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) Hreach_alloc None (Some (0, 0))). }
+        pose proof (Inf.pf_cycle_bound_alloc_chain_eq (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) as Heq_chain.
+        unfold Inf.Core.global_cycle_bound.
         lia.
       + exact Hcomp.
     - destruct Hright as [ast0 [prefix [rem [bases_rev Hright]]]].
@@ -1847,14 +1909,20 @@ Module MakeAlloc
                   Hwc_orig Hctl Hproto_r Hsizes_r (eq_refl (length prefix)) Hchain_r Hppair)
         as [n [Hn Hcomp]].
       exists n. split.
-      + unfold Inf.Core.global_cycle_bound.
-        change (Inf.Core.alloc_worst_bound (Inf.Core.Ctrl.cu_alloc s))
-          with (Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)).
+      + destruct Hparts as [Hreach_alloc [Hreach_stor Hreach_rhs]].
+        assert (Hworst_cap : Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
+            <= Rhs.max_agents * (Alloc.init_cycle_bound + 4)).
+        { unfold Inf.alloc_worst_bound.
+          unfold Inf.Core.alloc_worst_bound.
+          unfold Inf.Core.Ctrl.PA.Rp.cycle_bound.
+          pose proof (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) Hreach_alloc (Some 0) None) as Hcap.
+          apply Nat.mul_le_mono; lia. }
         pose proof (Inf.alloc_loop_bound_alloc_sizes_le_worst s) as Hworst.
-        change (Inf.Core.Ctrl.PF.Rp.cycle_bound
-                  (Inf.Core.alloc_chain (Inf.Core.Ctrl.cu_alloc s) (Inf.Core.Ctrl.alloc_sizes s)) (Some (0, 0)))
-          with (Inf.Ctrl.PF.Rp.cycle_bound
-                  (Inf.alloc_chain (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) (Some (0, 0))).
+        assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)) <= Alloc.init_cycle_bound).
+        { unfold Inf.Ctrl.PF.Rp.cycle_bound.
+          exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) Hreach_alloc None (Some (0, 0))). }
+        pose proof (Inf.pf_cycle_bound_alloc_chain_eq (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) as Heq_chain.
+        unfold Inf.Core.global_cycle_bound.
         lia.
       + exact Hcomp.
   Qed.
