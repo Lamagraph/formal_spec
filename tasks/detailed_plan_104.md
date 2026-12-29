@@ -1,120 +1,139 @@
-# Detailed plan — #104: Signature unification (latency as exhibited property)
+# Detailed plan — issue #104: Automate `progress_sig` proofs with LTL (split Task A)
 
-## Locked design
+## Decision record
 
-- Principle: no design parameters — latency is a signature property each
-  implementation exhibits and proves (`cycle_bound` function + `progress`
-  law + uniform caps as `Parameter`s with cap laws). #103 converted memory;
-  this task extends the same shape everywhere.
-- Decisions (user, 2026-12-29): (1) `ChannelWidth.size_pos : 0 < size r`
-  added. (2) `RhsShape.cycle_bound_step_le` generalized to total
-  `cycle_bound_step_mono`. (3) New `init_cycle_bound` caps are *consumed*
-  in `Core.global_cycle_bound` now (reachability + step-monotonicity),
-  not merely added.
+- [USER GUIDANCE] (verbatim, issue #104): "Preserve CTl and CTL* fro the
+  future. Use LTL to automate proofs."
+- CTL/CTL* (`Ctl.v`, `CtlTac.v`, `CtlStar.v`, `CtlStarTac.v` + SelfTests)
+  are **frozen**: no edits, no production imports, SelfTests stay in the
+  build as a regression guard. Revival trigger: a future design introducing
+  genuine nondeterminism.
+- This task is split: #104 (here, `progress_sig` automation) and #105
+  (stay/bounded-progress lemmas in `InfraStayProg` + `CUGlobal` link chain),
+  which starts only after #104 lands.
+- Statements are immutable: no `progress_sig` / `progress_*_sig` statement
+  changes, no pinned-law changes. Only proof bodies (and the `LtlTac`
+  import) change. Proving via rocq-mcp only; `dune build` is the final gate.
 
-## Subtasks
+## Grounded inventory (verified against live sources, 2026-12-29)
 
-### S1: Remove `rc_cell_bits`; add `ChannelWidth.size_pos` [x]
+- `Ltl.LeadsTo n φ ψ := forall k, φ k -> exists j, k <= j <= k + n /\ ψ j`
+  (`src/Arch/Ltl.v:129`).
+- `LtlTac.ltl_leadsto` (`src/Arch/LtlTac.v:298`): `ltl_simpl` (unfolds
+  `LeadsTo` via `unfold`, then `cbn`), then `intros k Hphi; cbn`; residual
+  `exists j, k <= j <= k + n /\ ?body2`. `ltl_auto` (`:362`) cascade driver.
+- **No production file imports `LtlTac`** (only `CUGlobal.v:62`, which fires
+  no `ltl_*` tactic; `LtlTacSelfTest.v` only). Each target file imports
+  `Rtl` + `Ltl` already (bare names in most files, qualified in
+  `Reducer`/`RhsShape`/`ChannelSig`).
+- Targets (all `LeadsTo` over a held-input `sig_state` waveform, derived
+  from an underlying `progress*` law via `sig_state_iter`):
+  - `Allocator.v:517` `progress_alloc_sig`, `:535` `progress_free_sig`
+    (both in `AllocatorSig`; `sig_state` at `:504`, `sig_state_iter` `:508`).
+  - `ActivePairsStorage.v:483` `progress_sig` (doc at `:483`).
+  - `ActivePairsLoader.v:361` `Parameter progress_sig` — **signature
+    parameter, not a proof**: out of scope for migration; the feed/joint
+    laws are recorded debt. Verify during S2a whether a derived
+    `progress_sig` lemma exists elsewhere; if none, skip this file.
+  - `Mem.v:387` `progress_read_sig`, `:401` `progress_write_sig`.
+  - `Reducer.v:509` `progress_sig`.
+  - `RhsShape.v:212` `progress_sig`.
+  - `ReductionResultProcessor.v:565` `progress_sig`.
+  - `ChannelSig.v:167` (`ChannelResponder.progress_sig`),
+    `:232` (`ResponderSigState.progress_sig` — shared by all four
+    responders via `Include`), `:397` and `:488`
+    (`ChannelSig`/`MakeChannelSig` progress laws).
+- Reuse: existing `Ltl` law set + `ltl_db` hints in `LtlTac.v`; the
+  `ResponderSigState` functor (one trio, four `Include`s) means migrating
+  `:232` covers all four responders at once.
 
-**Code:** `src/Arch/Allocator.v`: delete `RegionCfg.rc_cell_bits` (parameter,
-doc, example) — `RegionCfg` survives on `rc_lo`/`rc_hi`.
-`src/Arch/ChannelSig.v`: add `Parameter size_pos : forall (r : p.R),
-0 < size r` to `ChannelWidth`; derive `transfer_cycles_pos` from
-`size_pos` + `width_pos` via `transfer_cycles_covers`.
-**Tests:** `dune build` green; grep confirms no `rc_cell_bits` references.
-**Docs:** `RegionCfg`/`ChannelWidth` headers updated.
+### S1: POC — `Allocator.progress_alloc_sig` / `progress_free_sig` via `ltl_leadsto`
 
-### S2: `init_cycle_bound` unification + consumption in `global_cycle_bound` (proof-bearing) [x]
+**Code:** `src/Arch/Allocator.v` — add `Require Import LtlTac.` next to the
+existing `Rtl`/`Ltl` imports; replace the proof bodies of
+`progress_alloc_sig` (`:517`) and `progress_free_sig` (`:535`) with
+`ltl_leadsto`-driven proofs. Statements byte-identical.
+**Tests:** `rocq_compile_file mode=full` green for `Allocator.v`; the two
+proofs must actually invoke `ltl_leadsto` (or `ltl_auto` if it closes the
+skeleton and leaves a strictly smaller residual); zero `Admitted`/`Admit`/
+`Abort`; `dune build` green.
+**Docs:** none beyond the existing rocqdoc comments (the "so the
+[Ltl]/[LtlTac] layer fires on it" claim becomes true for this file).
 
-#### Proof Plan (synthesized from Phase 1 analyses 1–4, 2026-12-29)
+**Spec:**
+- Ground first: `rocq_start` on `progress_alloc_sig`, confirm the goal
+  shape after `ltl_leadsto` (expect `Hphi : k = 0 /\ ar <> None`, residual
+  `exists j, k <= j <= k + cycle_bound s ar fr /\ alloc_out (sig_state …) … <> None`).
+- Intended shape: `intros s ar fr Har. ltl_leadsto. destruct Hphi as
+  [Hk0 _]. subst k. destruct (progress_alloc s ar fr Har) as [n [Hn Hout]].
+  exists n. split; [lia|]. rewrite sig_state_iter. exact Hout.` (adapt if
+  the residual differs; mirror for free with `progress_free`/`free_out`).
+- If `ltl_leadsto` fails on the real shape, STOP and report the exact
+  Goal/error (do not fall back to the manual proof silently): the sweep
+  depends on the POC. A systematic tactic failure escalates to S1b
+  (extend `LtlTac` minimally + CU-free `trace_of_step` SelfTest) as a
+  separate subtask decided by the parent.
 
-**Decision (user):** strengthen `well_configured` (entry premise) rather
-than add a premise to pinned laws or use state-universal caps; cap
-shapes **total** over both port inputs. All four analysts found the
-original discharge unprovable: `well_configured`/`rep_inv_phase` never
-imply `cu_alloc`/`cu_stor`/`cu_rhs` are `init`-reachable (countermodel:
-quiescent non-`init` state with large `cycle_bound` satisfies all laws).
-`PS` has no `global_cycle_bound` term — no summand added; the total
-`cycle_bound_init` still covers the save shape.
+### S2a: Sweep part signatures — `ActivePairsStorage`, `Mem`, `Reducer`, `RhsShape`, `ReductionResultProcessor`
 
-- **Wave 0 — signatures (parallel, disjoint files).** In each Sig add
-  `init_cycle_bound : nat` + total `cycle_bound_init`
-  (`AllocatorSig`: `forall ar fr`; `ActivePairsStorageSig`:
-  `forall gr sr`; `RhsShapeSig`: `cycle_bound init None <= cap` only),
-  an `Inductive reachable` (step-closure from `init`; fallback:
-  existential over `n` + input function if `Inductive` inside a
-  `Module Type` fails), and derived `cycle_bound_reachable_le`
-  (induction on the derivation; base `cycle_bound_init`, step
-  `cycle_bound_step_mono`). `RhsShapeSig`: replace
-  `cycle_bound_step_le` by total `cycle_bound_step_mono`; keep
-  `cycle_bound_some_le_none`; fix the one `InfraStayProg.v` consumer.
-- **Wave 1 — `Core.v`.** Define `parts_reachable s := Alloc.reachable
-  (cu_alloc s) /\ Stor.reachable (cu_stor s) /\ Rhs.reachable (cu_rhs s)`;
-  prove `parts_reachable_step` (case analysis on `cu_drive`/`cu_step`
-  via the `cu_step_*` projection lemmas: carried parts reflexivity,
-  stepped parts `reachable_step`). Append one trailing
-  `parts_reachable s` conjunct to **every** `well_configured` arm
-  (statements of `unit_progress` etc. unchanged — premise definition
-  strengthened). Rewrite `global_cycle_bound` with constants:
-  `Stor.init_cycle_bound`, `Rhs.init_cycle_bound`,
-  `Rhs.max_agents * (Alloc.init_cycle_bound + 4)`, two
-  `Alloc.init_cycle_bound`; keep `alloc_worst_bound`/`alloc_chain`
-  Definitions (tight lemmas still use them).
-- **Wave 2 — `CUHelpers.v` then `CUGlobal.v`.** `gcb_PG`/`gcb_Rhs`/
-  `gcb_PA`/`gcb_PF` become the constants; link `Hn'` closures discharge
-  via `cycle_bound_reachable_le` (destructed from the strengthened
-  `well_configured`) + one step-mono where the entry state is stepped
-  (`PG.Rp.step`); keep `at_*` PF carries; `unit_progress_sig` assembly
-  collapses to `lia` on constants. Every `wc_reestablish` call site:
-  add a `parts_reachable s1` preservation assert before the tactic
-  (`wc_close` closes it by `assumption`); every positional
-  `destruct Hwc ...` gains a trailing binding for the new conjunct.
-- **Wave 3 — `CU*` files (parallel, disjoint).** Final discharges:
-  replace `alloc_chain_mono`/`eq` chains with
-  `cycle_bound_reachable_le` + `lia`; tight lemmas keep statements.
-  `CUIdle.Hgcb` becomes `reflexivity`; `CUSave` unchanged.
-  `MakeComputeUnit.v`/`ComputeUnitImpl.v` last (pinned statements
-  untouched; they now supply reachability from the strengthened
-  `well_configured`).
-- **Rejected alternatives:** state-universal caps (stronger instance
-  obligation, user declined); `parts_cb_caps` as separate premise
-  (no top-level source — `MakeComputeUnit.unit_progress` takes
-  `Core.well_configured` directly); deriving reachability from
-  `rep_inv` (analysts 2/4: `rep_inv_phase` trajectories start from
-  arbitrary entry states); per-port fixed-shape caps (user chose total).
-- **Gate:** `dune build` green at each wave boundary; zero
-  `Admitted`/`Admit`/`Abort`; pinned law statements verbatim
-  (`unit_progress`, `one_step_soundness`, `inv_preservation`,
-  `rep_inv`, `global_cycle_bound` shape).
+**Code:** add `Require Import LtlTac.` (bare or qualified, matching the
+file's existing `Rtl`/`Ltl` import style) and migrate each `progress_sig` /
+`progress_read_sig` / `progress_write_sig` proof to `ltl_leadsto` (or
+`ltl_auto` where it leaves a smaller residual). Statements byte-identical.
+Check `ActivePairsLoader.v:361`: if it is only the `Parameter`, record
+"no proof to migrate" and leave the file untouched.
+**Tests:** `rocq_compile_file mode=full` green per edited file; each proof
+invokes `ltl_*`; zero `Admitted`/`Admit`/`Abort`; `dune build` green.
+**Docs:** none (header claims become true).
 
-**Code:** (as above; replaces the earlier S2 sketch.)
-**Tests:** `dune build` green; proof-strategy Phase 1 done
-(`tasks/proof_notes/104/S2/analysis-{1,2,3,4}.md`).
-**Docs:** signature headers updated.
+**Spec:**
+- One file at a time, `rocq_start` at each lemma, keep the underlying
+  `progress*` + `sig_state_iter` residual pattern from S1; adapt only where
+  the `sig_state` inputs differ (e.g. `Mem`'s `win`/`rin`, `Reducer`'s
+  `busy` premise).
+- If a file's proof shape does not fit `ltl_leadsto` (e.g. premise not of
+  the `k = 0 /\ …` form), use the tactic for the skeleton only if it
+  still applies after `intros`; otherwise leave the proof manual and
+  record the exact obstruction in the subtask report (do not force it).
 
-### S3: `sig_state` / `progress_sig` alignment [x]
+### S2b: Sweep `ChannelSig` — responder + channel progress laws
 
-**Code:** add `sig_state` (Definition over held-input `iter`) +
-`sig_state_iter` + derived `progress_sig` (`LeadsTo`, bound
-`cycle_bound` at start state, trigger at cycle 0) to `RhsShapeSig`
-(held `Some lhs`), `ChannelResponder` (held `r`), and `ChannelBody`
-(PQ-based, alongside `pprogress`). `ReducerSig` already has both;
-`LoaderSig` keeps feed + joint variants.
-**Review correction (104-review):** the `ChannelBody` item was
-pre-satisfied via `ChannelSig` / `MakeChannelSig` (PQ-based
-`sig_state` / `progress_sig` already present, no code change). The
-actual S3 work was `RhsShapeSig`, `ChannelResponder`, and the four
-`Make*Responder` adapters; the four adapters' duplicated
-`sig_state` trios were then consolidated into the single generic
-`ResponderSigState` functor (via `ResponderShape`) per review
-Finding 1.
-**Tests:** `dune build` green (additive derived lemmas only).
-**Docs:** headers updated.
+**Code:** `src/Arch/ChannelSig.v` — add `Require Import LtlTac.`; migrate
+`ChannelResponder.progress_sig` (`:167`), `ResponderSigState.progress_sig`
+(`:232`), and the `ChannelSig`/`MakeChannelSig` laws (`:397`, `:488`).
+Statements byte-identical. Note `:232` is the shared functor: one migration
+covers all four `Make*Responder` `Include`s.
+**Tests:** `rocq_compile_file mode=full` green; `dune build` green (this
+touches the shared functor, so downstream `ComputeUnitProto` must still
+compile); zero `Admitted`/`Admit`/`Abort`.
+**Docs:** none (header claims become true).
 
-### S4: Docs [x]
+**Spec:**
+- Ground each lemma with `rocq_start` first; the `ChannelResponder` law
+  takes `r <> None` and the channel laws take `rq`/`snap`/`live` — keep
+  those premises introduced before the tactic fires, matching the S1
+  pattern.
 
-**Code:** `docs/cu-signatures.md` only if binders changed (expected:
-none); `docs/design.md` gains the canonical latency-template decision.
-**Tests:** `dune build` + `dune build @doc` green, zero
-`Admitted`/`Admit`/`Abort`.
-**Docs:** as above. Last commit carries `Closes #104`.
+### S3: Docs + quality gate
+
+**Code:** no `.v` changes except rocqdoc-comment corrections if a header
+claim is still inaccurate after S1–S2b.
+**Tests:** quality gate: `dune build` exit 0; `rocqchk` over the dune
+build tree ("Modules were successfully checked"); `dune build @doc` exit
+0; zero `Admitted`/`Admit`/`Abort` in `src/`.
+**Docs:** `docs/design.md` — append a standing decision: LTL is the
+automation layer for `progress_sig` laws (statements in `LeadsTo` form,
+proofs via `LtlTac`); CTL/CTL* are preserved frozen for a future
+nondeterministic design. Verify `docs/cu-signatures.md` needs no update
+(no binder/header changes expected).
+**Spec:**
+- Whole-repo code review of `dev...HEAD` first (fix findings, then
+  re-run the gate); last commit carries `Closes #104`; merge feature
+  branch to `dev` (fast-forward if possible); do not push.
+
+## Design Notes (discovered during implementation)
+
+### CTL / CTL* preservation
+
+[USER GUIDANCE] (verbatim): "Preserve CTl and CTL* fro the future. Use
+LTL to automate proofs."
