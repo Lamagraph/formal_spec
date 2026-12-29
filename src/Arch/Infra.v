@@ -816,23 +816,6 @@ Module MakeInfra
     intros Hctl Hdone.
     exact (IPS.step_preserves_load_alloc_red_proc_mem_in_get_stay s Hctl Hdone).
   Qed.
-  Lemma step_preserves_red_proc_stor_in_alloc1 (s : t) :
-    Ctrl.cu_ctl s = CtlAlloc ->
-    Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
-    Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
-  Proof.
-    exact (IPS.step_preserves_red_proc_stor_in_alloc1 s).
-  Qed.
-  Lemma step_preserves_red_proc_stor_in_alloc1_stay (s : t) :
-    Ctrl.cu_ctl s = CtlAlloc ->
-    Ctrl.ctl_alloc_done (Ctrl.cu_drive s) = false ->
-    Ctrl.cu_red (step s) = Ctrl.cu_red s /\
-    Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\
-    Ctrl.cu_stor (step s) = Ctrl.cu_stor s.
-  Proof.
-    intros Hctl Hdone.
-    exact (IPS.step_preserves_red_proc_stor_in_alloc1_stay s Hctl Hdone).
-  Qed.
   Lemma step_preserves_red_proc_stor_in_alloc2 (s : t) :
     Ctrl.cu_ctl s = CtlAlloc ->
     Ctrl.cu_proc (step s) = Ctrl.cu_proc s /\

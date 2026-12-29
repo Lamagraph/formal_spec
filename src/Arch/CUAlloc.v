@@ -1237,7 +1237,7 @@ Module MakeAlloc
       destruct Hrp' as [Hproc' Hstor'].
       assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlAlloc).
       { apply Hstay. lia. }
-      pose proof (Inf.step_preserves_red_proc_stor_in_alloc1 (iter Inf.step n' s) Hctln') as Hone.
+      pose proof (Inf.step_preserves_red_proc_stor_in_alloc2 (iter Inf.step n' s) Hctln') as Hone.
       destruct Hone as [Hproc_one Hstor_one].
       assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
       { exact (iter_step _ Inf.step n' s). }
@@ -1270,7 +1270,7 @@ Module MakeAlloc
       assert (Hdone : Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive (iter Inf.step n' s)) = false).
       { apply (alloc_step_done_false_of_stay (iter Inf.step n' s) Hctln').
         rewrite <- Hiter_S. exact Hnext. }
-      pose proof (Inf.step_preserves_red_proc_stor_in_alloc1_stay (iter Inf.step n' s) Hctln' Hdone) as Hone.
+      pose proof (Inf.step_preserves_red_proc_stor_in_alloc2_stay (iter Inf.step n' s) Hctln' Hdone) as Hone.
       destruct Hone as [Hred_one [Hproc_one Hstor_one]].
       split.
       + rewrite Hiter_S. rewrite Hred_one. exact Hred'.
