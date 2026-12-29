@@ -3,16 +3,15 @@
  *
  * This is the **generic RTL primitive layer** of the [Arch] layer: the shared
  * building blocks (waveforms, registers, the one sequential lifting, FSM
- * primitives, clock-domain placement) that the per-cycle components — [Bram],
- * [Channel], and later the explicit machine — instantiate instead of
- * re-deriving their own time machinery.
+ * primitives, clock-domain placement) that the per-cycle components — e.g.
+ * [Bram] — instantiate instead of re-deriving their own time machinery.
  *
- * This module sits in the [Arch] layer of the {@ docs/design.md} layout: it is
- * the **bottom** of the layer, below [Bram]/[Channel]/[Datapath], and depends
- * **only on [ClockDomain]** (and the Rocq core) — never on [Bram], [INet], or
- * any other [Arch] module (the dependency direction is acyclic and points
- * downward). Keeping [Rtl] at the bottom lets those modules be restructured on
- * top of it without introducing a cycle. The waveform algebra, sequential core,
+ * This module is the **bottom** of the [Arch] layer, below [Bram] and the
+ * other components, and depends **only on [ClockDomain]** (and the Rocq
+ * core) — never on [Bram], [INet], or any other [Arch] module (the
+ * dependency direction is acyclic and points downward). Keeping [Rtl] at
+ * the bottom lets those modules be restructured on top of it without
+ * introducing a cycle. The waveform algebra, sequential core,
  * and FSM primitives use only the Rocq core; [ClockDomain] is pulled in by the
  * clock-domain-placement stage ([Actor]/[actor_at], [sig_gated]), and [Util]
  * (Stdlib-only) supplies [iter] for the [sig]/[iter] bridge lemmas below.
@@ -39,11 +38,10 @@
  *   connection, per A7). Every primitive must earn its place when the machine
  *   is built.
  *
- * **Staged delivery.** This module delivers the **waveform algebra**, the
+ * **Delivered.** This module provides the **waveform algebra**, the
  * **sequential core** ([unfold] + the registers [reg_init]/[reg_en]), the
  * **FSM primitives** ([Fsm]/[fsm_at], [Mealy]/[mealy_at], [Moore]/[moore_at]),
- * and the **clock-domain placement** ([Actor]/[actor_at], [sig_gated]) — all
- * four stages are now delivered.
+ * and the **clock-domain placement** ([Actor]/[actor_at], [sig_gated]).
  *)
 
 Require Import ClockDomain.
@@ -254,7 +252,7 @@ Proof.
 Qed.
 
 (**************************************************************************)
-(** ** The [sig]/[iter] bridge (issue #92, S21) *)
+(** ** The [sig]/[iter] bridge *)
 
 (** [unfold] over a **constant** input is the [iter] trajectory of the
     input-specialized step: unfolding [next] driven by the constant waveform
@@ -262,7 +260,7 @@ Qed.
     bridge between the waveform world ([unfold]/[sig]) and the [iter] world
     the component [progress] laws are stated in; it is what lets a folded
     [LeadsTo] law over a [sig] state waveform be discharged from the unfolded
-    [exists n, n <= cycle_bound /\ ...] [progress] form (S22+). Induction on
+    [exists n, n <= cycle_bound /\ ...] [progress] form. Induction on
     the cycle count, commuting one step past the iterated prefix ([iter_comm]). *)
 Lemma unfold_const_input (A B : Type) (a0 : A) (next : A -> B -> A) (b : B)
     (k : nat) :
@@ -298,10 +296,9 @@ Proof. intros H. rewrite reg_en_spec, H. reflexivity. Qed.
 
 (** The gated register with the enable held [true] on every cycle below [k]
     is the **delayed input**: at cycle [k] (for [k > 0]) it holds [s (k - 1)]
-    — the [reg_en] reading of [s] at the previous cycle. This is the form the
-    connector's phase-enable gating is stated in (S29): a part whose enable is
-    held sees its input waveform delayed by one cycle, and a part whose
-    enable drops holds its state. *)
+    — the form used to state phase-enable gating for a part: a part whose
+    enable is held sees its input waveform delayed by one cycle, and a part
+    whose enable drops holds its state. *)
 Lemma reg_en_all_true (A : Type) (a0 : A) (en : sig bool) (s : sig A)
     (k : nat) :
   (forall j, j < k -> en j = true) -> 0 < k -> reg_en a0 en s k = s (k - 1).
@@ -443,8 +440,8 @@ Qed.
 
     An actor is thus a signal "placed on the global timeline" by its clock
     domain. The concrete layer is built on this generic form: [Bram]'s ports
-    are exactly [Actor (PortOp D)] (task #38), so the generic [Actor] here is
-    what the concrete components instantiate. *)
+    are exactly [Actor (PortOp D)], so the generic [Actor] here is what the
+    concrete components instantiate. *)
 Record Actor (A : Type) := mkActor { ac_domain : ClockDomain; ac_sig : nat -> A }.
 Arguments ac_domain {A} _.
 Arguments ac_sig {A} _.

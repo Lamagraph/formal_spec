@@ -7,8 +7,8 @@
  * (recognition, skeleton, residuals) without depending on the compute unit.
  * The statements use the **LTL-operator form** (not the pre-unfolded
  * [forall] form) so the self-tests exercise the full [ltl_simpl] unfolding
- * pipeline, matching the shape of the compute-unit targets (the compute-unit
- * application is deferred — not yet in the tree).
+ * pipeline, matching the shape of the consumers' targets (the part modules
+ * state progress laws as [LeadsTo] over [iter] traces).
  *
  * Negative behavior (a tactic fails on a non-matching shape) is verified
  * interactively during development, not committed as a test (Coq has no
@@ -109,9 +109,9 @@ Section LtlTacSelfTest.
     - exact Hphi.
   Qed.
   (**************************************************************************)
-  (** ** The [ltl_auto] cascade suite (S3) *)
+  (** ** The [ltl_auto] cascade suite *)
 
-  (** The [ltl_auto] driver (S3) closes each of the five temporal shapes
+  (** The [ltl_auto] driver closes each of the five temporal shapes
       end-to-end, plus two edge cases (bound 0, assumption-closed). Each
       statement is the same shape as the corresponding skeleton self-test
       above, but is closed by [ltl_auto] alone (plus the one residual the

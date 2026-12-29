@@ -3,13 +3,11 @@
  *
  * This module provides **tactics** for automating the mechanical
  * bookkeeping of LTL goals (the skeleton/residual separation, per D2). It
- * sits directly on [Ltl] (the operator + law + notation layer); the
- * compute-unit application (which would sit above it) is deferred — not yet
- * in the tree. It knows **nothing** about the compute unit (D3): the tactics
- * recognize temporal goal shapes and emit first-order residuals; the residuals
- * are discharged by the caller (or by
- * [ltl_auto]'s cascade, S3) using the hint database [ltl_db] (seeded with
- * the [Ltl] laws) plus consumer-registered lemmas.
+ * sits directly on [Ltl] (the operator + law + notation layer). It knows
+ * **nothing** about the compute unit: the tactics recognize temporal goal
+ * shapes and emit first-order residuals; the residuals are discharged by
+ * the caller (or by [ltl_auto]'s cascade) using the hint database [ltl_db]
+ * (seeded with the [Ltl] laws) plus consumer-registered lemmas.
  *
  * **The tactics.**
  *  * [ltl_simpl] — normalize the goal: [unfold] the LTL operators to their
@@ -41,12 +39,12 @@
  *    does not recognize the shape **fails with a message** — it never silently
  *    does nothing.
  *  * **D3 — Hint-DB contract.** [ltl_db] is created here and seeded with the
- *    [Ltl] laws. Consumers register their own lemmas (the compute-unit
- *    application, once in the tree, will register the compute-unit lemmas).
- *    [ltl_auto]'s cascade (S3) uses [eauto with ltl_db].
- *  * **D4 — Cascade order (S3).** The [eauto] branches do NOT rewrite via
- *    [Resolve] equality hints (verified FALSE by [dune build]) — the
- *    trace-step residual needs an explicit step-law rewrite (D6).
+ *    [Ltl] laws. Consumers register their own lemmas (the hint database is
+ *    a contract they can extend). [ltl_auto]'s cascade uses
+ *    [eauto with ltl_db].
+ *  * **D4 — Cascade order.** The [eauto] branches do NOT rewrite via
+ *    [Resolve] equality hints — the trace-step residual needs an explicit
+ *    step-law rewrite (D6).
  *  * **D6 — Step-residual closing.** [ltl_always] is argument-free (pure
  *    skeleton/residual); the step residual is closed by the caller via an
  *    explicit rewrite (e.g. the trace-step law, rewriting the trace at the
@@ -59,9 +57,9 @@
  *    skeletons apply the [Ltl] laws, which are stated on the folded form —
  *    [BEven_monotone], [BUntil_S], [BUntil_0]). Consequently [ltl_beven] /
  *    [ltl_buntil] do **not** call [ltl_simpl] (it would unfold the operator
- *    and break the law-rewrite); the S3 [ltl_auto] cascade must call them
+ *    and break the law-rewrite); the [ltl_auto] cascade must call them
  *    *before* a blanket [ltl_simpl].
- *  * **D9 — Cascade order (S3).** [ltl_auto] tries the folded-form tactics
+ *  * **D9 — Cascade order.** [ltl_auto] tries the folded-form tactics
  *    ([ltl_beven_try] / [ltl_buntil_try]) **before** any [ltl_simpl] (D7); the
  *    unfolded-form skeletons run after, with [ltl_leadsto] / [ltl_balways]
  *    **before** [ltl_always] (the [LeadsTo] / [BAlways] shapes are subsets of
@@ -70,13 +68,13 @@
  *    [LeadsTo] guard as defense-in-depth, mirroring its [BAlways] guard).
  *    [assumption] / [lia] run first in the [repeat] (close goals already in
  *    context before any skeleton work).
- *  * **D10 — [eauto] closes [exists] via the law set (S3).** The [eauto with
+ *  * **D10 — [eauto] closes [exists] via the law set.** The [eauto with
  *    ltl_db] branch closes bounded-liveness ([BEven] / [exists]) goals via the
  *    [ltl_db] hints ([BEven_S_split] et al. — [eauto] reduces [BEven (S n) φ]
  *    to [BEven n φ \/ φ (S n)] repeatedly until it reaches a hypothesis), not
- *    by direct context-witness search. This corrects the S1 pitfall that
- *    conflated the Ltac pattern-matching limitation (S2: [H : ?φ ?w] does not
- *    work for lambda waveforms) with [eauto]'s ability.
+ *    by direct context-witness search. This corrects an earlier conflation:
+ *    the Ltac pattern-matching limitation ([H : ?φ ?w] does not work for
+ *    lambda waveforms) is a separate mechanism from [eauto]'s ability.
  *
  * **Honest limits.** This module is **not** a decision procedure or model
  * checker. It is **not** a substitute for the content: the [BEven] witness
@@ -87,14 +85,13 @@
  * reduce a top-level folded temporal operator or a reducible bound (e.g. a
  * definition like [global_cycle_bound s]) enough to apply a premise-carrying
  * hint whose conclusion is the unfolded form — so a goal that is *convertible*
- * to a registered lemma's conclusion may still need an explicit [exact] (the
- * compute-unit progress-law case, S4).
+ * to a registered lemma's conclusion may still need an explicit [exact]
+ * (e.g. when a reducible bound blocks hint matching).
  *
  * **Layering.** [LtlTac] sits in the **[Arch] layer**, directly above [Ltl]
- * (the temporal layer it automates); the compute-unit application (which
- * would sit above it) is deferred — not yet in the tree. It depends on **no**
- * [Arch] component above [Ltl] — it is a generic automation layer over any
- * [Ltl] goal, reusable by any transition system in the [Arch] layer.
+ * (the temporal layer it automates). It depends on **no** [Arch] component
+ * above [Ltl] — it is a generic automation layer over any [Ltl] goal,
+ * reusable by any transition system in the [Arch] layer.
  *
  * **Implementation notes (Rocq 9.3 pitfalls discovered while building
  * these).**
@@ -104,12 +101,11 @@
  *    error in Rocq 9.3, hence the [repeat match] + single-[unfold] structure.
  *  * [Create HintDb] is one word ([Create Hint Database] is a syntax error);
  *    [eauto with <db>] takes databases ([eauto using <db>] takes terms).
- *  * [eauto] does NOT rewrite non-equality goals via [Resolve] equality hints
- *    (verified FALSE by [dune build]). It DOES close [exists] goals via the
- *    [ltl_db] hints ([BEven_S_split] et al.) — see D10. (The S1 note that
- *    "[eauto] does not close [exists] by witness search" conflated this with
- *    the Ltac pattern-matching limitation: [H : ?φ ?w] does not work for
- *    lambda waveforms — a separate mechanism, S2.)
+ *  * [eauto] does NOT rewrite non-equality goals via [Resolve] equality hints.
+ *    It DOES close [exists] goals via the [ltl_db] hints ([BEven_S_split]
+ *    et al.) — see D10. (The claim that "[eauto] does not close [exists] by
+ *    witness search" conflated this with the Ltac pattern-matching limitation:
+ *    [H : ?φ ?w] does not work for lambda waveforms — a separate mechanism.)
  *  * A [fail 1] in a [match goal with] branch fires (it does not fall through
  *    to the next branch) — so the [ltl_always] BAlways guard is a plain
  *    ordered branch, no [tryif] wrapper needed.
@@ -158,10 +154,9 @@ Require Import Stdlib.micromega.Lia.
  (** ** The [ltl_db] hint database *)
 
  (** The [ltl_db] hint database: the [Ltl] laws, registered for [eauto with
-     ltl_db] (S3's [ltl_auto] cascade). Consumers register their own lemmas
-     (the compute-unit application, once in the tree, will register the
-     compute-unit lemmas). [Create HintDb] is one word in Rocq 9.3; [eauto
-     with <db>] (not [using]) takes databases. *)
+     ltl_db] ([ltl_auto]'s cascade). Consumers register their own lemmas.
+     [Create HintDb] is one word in Rocq 9.3; [eauto with <db>] (not
+     [using]) takes databases. *)
  Create HintDb ltl_db.
  Hint Resolve BEven_0 BEven_S_split BAlways_BEven_duality Always_BAlways
    BAlways_Always BAlways_conj BAlways_S BAlways_weaken BEven_monotone
@@ -174,7 +169,7 @@ Require Import Stdlib.micromega.Lia.
  (** [ltl_simpl] — normalize the goal: [unfold] the LTL operators to their
      core forms, then [cbn] (to clean up beta-redexes). After [ltl_simpl],
      the goal's temporal structure is visible to the skeleton recognizers
-     ([ltl_always], [ltl_balways], and S2's [ltl_beven] / [ltl_buntil] /
+     ([ltl_always], [ltl_balways], and the [ltl_beven] / [ltl_buntil] /
      [ltl_leadsto]).
      **Why [unfold], not bare [cbn]:** in Rocq 9.3, [cbn] does NOT
      delta-unfold constants applied to lambdas (so [cbn] leaves [Always (fun
@@ -370,10 +365,10 @@ Require Import Stdlib.micromega.Lia.
    ].
 
  (**************************************************************************)
- (** ** Domain tactics (issue #92, S22b) *)
+ (** ** Domain tactics *)
 
- (** The **content-equipped domain tactics** layered on [LtlTac] for the
-     phase-law replacements (S32–S35): thin combinators over [Ltl] / [Rtl]
+ (** The **content-equipped domain tactics** layered on [LtlTac] for
+     phase-law proofs: thin combinators over [Ltl] / [Rtl]
      lemmas, never re-proofs. Each carries one piece of *content* the
      skeleton tactics deliberately leave to the caller (the enable fact, the
      preservation hypothesis, the witness) and fails with a message when

@@ -11,12 +11,11 @@
  * treating each domain's ticks as a function into that same global [nat].
  *
  * This module is **memory-agnostic** (it mentions no [mem] and no [PortOp])
- * and is **reusable** by later [Arch] components: the next subtask places each
- * actor's operations on the global timeline via [cd_local_at].
+ * and is **reusable** by later [Arch] components: actor placement on the
+ * global timeline goes through [cd_local_at].
  *
- * This module sits in the [Arch] layer of the {@ docs/design.md} layout and
- * depends **only on Stdlib** — it never depends on [Bram] or [INet] (the
- * dependency direction is acyclic and points downward).
+ * This module depends **only on Stdlib** — it never depends on [Bram] or
+ * [INet] (the dependency direction is acyclic and points downward).
  *
  * **Design decision** (recorded here because the rendered code is the
  * specification): a domain's *frequency* is the **density** of its tick

@@ -5,7 +5,7 @@
   whose body invokes an [ltac2:(…)] quotation is not usable from the same
   file in which it is defined (a parser-registration quirk), but is fully
   available to modules that [Require Import] [Tactics] — which is exactly how
-  the hot modules ([Memory], [ComputeUnitProto], [Channel]) consume these
+  the hot modules (e.g. [ComputeUnitProto]) consume these
   tactics. Each lemma below exercises one tactic so the build verifies it
   works end-to-end.
 ***)
@@ -74,7 +74,7 @@ Qed.
    the lemma fails without the fallback branch).
    [t_wc_close_chain] — CHAINED rewrites: [H1]'s LHS is in the goal but
    [H2]'s LHS only appears AFTER [H1] is applied, so the closer must apply
-   the facts in sequence (the MECH-B sub-family of task #78). *)
+   the facts in sequence (the chained-rewrite family). *)
 Definition f_id (n : nat) : nat := n.
 Lemma t_wc_close :
   forall (s X : nat) (Hpres : f_id s = s) (HX : X = s), X = f_id s.

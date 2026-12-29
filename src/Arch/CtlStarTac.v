@@ -6,8 +6,8 @@
  * sits directly on [CtlStar] (the operator + law + notation layer). It knows
  * **nothing** about any specific transition system (D3): the tactics
  * recognize temporal goal shapes and emit first-order residuals; the
- * residuals are discharged by the caller (or by [ctlstar_auto]'s cascade,
- * S2) using the hint database [ctlstar_db] (seeded with the [CtlStar] laws)
+ * residuals are discharged by the caller (or by [ctlstar_auto]'s cascade)
+ * using the hint database [ctlstar_db] (seeded with the [CtlStar] laws)
  * plus consumer-registered lemmas.
  *
  * **The two-level structure.** CTL* has two levels, and the tactics operate
@@ -55,7 +55,7 @@
  *    is content, so it [idtac]).
  *  * **D3 — Hint-DB contract.** [ctlstar_db] is created here and seeded with
  *    the [CtlStar] laws. Consumers register their own lemmas. [ctlstar_auto]'s
- *    cascade (S2) uses [eauto with ctlstar_db].
+ *    cascade uses [eauto with ctlstar_db].
  *  * **D7 — Recognition form follows the skeleton.** The tactics recognize
  *    the **unfolded** core form (post-[ctlstar_simpl]) — their skeletons
  *    operate on the [forall] / [exists] structure.
@@ -95,7 +95,7 @@ Require Import Stdlib.micromega.Lia.
   (** ** The [ctlstar_db] hint database *)
 
   (** The [ctlstar_db] hint database: the [CtlStar] laws, registered for
-      [eauto with ctlstar_db] (S2's [ctlstar_auto] cascade). Consumers
+      [eauto with ctlstar_db] ([ctlstar_auto]'s cascade). Consumers
       register their own lemmas. [Create HintDb] is one word in Rocq 9.3;
       [eauto with <db>] (not [using]) takes databases.
       **28 of the 29 laws** are registered: 8 embedding, 2 duality, 2
@@ -219,7 +219,7 @@ Require Import Stdlib.micromega.Lia.
       residuals ([exists j, 0 <= j /\ True], …) that [eauto] alone cannot
       (it finds no witness for [j]). Backtracks (the [eexists 0] is undone)
       if the residual is not closed, so the caller can try another witness.
-      Used by the S1 self-tests and by [ctlstar_auto]'s cascade (S2). *)
+      Used by the self-tests and by [ctlstar_auto]'s cascade. *)
   Ltac ctlstar_eexists :=
     match goal with
     | |- exists j : nat, ?body => eexists 0; (cbn; eauto with ctlstar_db)

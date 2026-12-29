@@ -2,8 +2,7 @@
  * CtlStarTacSelfTest — synthetic self-tests for the [CtlStarTac] skeleton
  * tactics.
  *
- * One self-test module per tactics module (the [TacticsSelfTest] pattern,
- * P5). The goals are **synthetic** (a generic transition system: a [State]
+ * One self-test module per tactics module. The goals are **synthetic** (a generic transition system: a [State]
  * type, a [step] relation, a state [s], and predicates [P]/[Q]) — they pin
  * the tactic **contracts** (recognition, skeleton, residuals) without
  * depending on any specific transition system. The statements use the
@@ -137,9 +136,9 @@ Section CtlStarTacSelfTest.
   Qed.
 
   (**************************************************************************)
-  (** ** The [ctlstar_auto] cascade suite (S2) *)
+  (** ** The [ctlstar_auto] cascade suite *)
 
-  (** The [ctlstar_auto] driver (S2) closes each of the shapes end-to-end (the
+  (** The [ctlstar_auto] driver closes each of the shapes end-to-end (the
       level-1 [intros] skeleton + the level-2 skeleton + the trivial residual
       via [eauto]), plus a law-consequence goal and an assumption-closed edge
       case. Each statement is the same shape as the corresponding skeleton

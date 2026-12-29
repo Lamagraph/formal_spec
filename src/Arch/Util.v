@@ -2,10 +2,9 @@
  * Util — shared generic nat / bit / list facts for the [Arch] layer.
  *
  * This module collects the **generic** (domain-independent) arithmetic,
- * bit-level, and list facts that the [Arch] modules ([Memory], [Datapath],
- * [Channel]) all rely on. It exists so that a single shared copy
- * of each fact lives in one place, instead of being re-proved (sometimes
- * duplicated) in each consumer.
+ * bit-level, and list facts that the [Arch] modules rely on. It exists so
+ * that a single shared copy of each fact lives in one place, instead of
+ * being re-proved (sometimes duplicated) in each consumer.
  *
  * **Layering.** [Util] sits at the **bottom** of the [Arch] layer, below
  * every other [Arch] module. It is **Stdlib-only** — it [Require Import]s
@@ -13,10 +12,10 @@
  * project module ([LamaGraph.*]). This keeps it reusable by any [Arch]
  * module without creating a dependency cycle.
  *
- * **Consolidation policy** (task #44, S0.1; closes #28):
+ * **Consolidation policy**:
  * * **Moved here (Group A):** the generic nat/bit/list helpers that were
- *   scattered (and sometimes duplicated) across [Memory], [Datapath],
- *   and [Channel] — the bit-arithmetic facts ([div2_lt],
+ *   scattered (and sometimes duplicated) across earlier [Arch] modules — the
+ *   bit-arithmetic facts ([div2_lt],
  *   [testbit_*], [no_carry], [add_mul_lt], [mod_mod_pow2], [div_mod_shift]),
  *   the list primitives and their facts ([range_lt], [inb_nat], [list_elemb],
  *   [list_remove], [NoDup_app_disjoint]), and the prefix-sum / list-sum facts
@@ -523,7 +522,7 @@ Qed.
 
 (**
   [stay_scheme]: the ONE phase-parameterized stay lemma for the
-  controller phases (issue #98 S3). While a phase's window predicate
+  controller phases. While a phase's window predicate
   [win] stays [false] along the phase trajectory [traj] (from the
   entry protocol state [q0] and entry live part [live s]), the
   controller stays in phase [ph] and the protocol-local state stays
@@ -613,8 +612,8 @@ Proof.
 Qed.
 
 (**
-  Bounded first witness (issue #98, S6) — the ONE first-witness search for
-  the [Arch] layer. [first_true_or_all_false] scans [0 .. bound] with no
+  Bounded first witness — the ONE first-witness search for the [Arch]
+  layer. [first_true_or_all_false] scans [0 .. bound] with no
   monotonicity assumption: either [P] is [false] everywhere up to [bound],
   or there is a least [m <= bound] with [P m = true] and [P j = false] for
   every [j < m]. [bounded_first_witness] is the corollary the progress
@@ -662,8 +661,8 @@ Proof.
 Qed.
 
 (**
-  Trajectory monotonicity schemes (issue #98, S6) — the ONE pair-trajectory
-  lifting for the joint protocol trajectories ([get_traj] / [alloc_traj] /
+  Trajectory monotonicity schemes — the ONE pair-trajectory lifting for
+  the joint protocol trajectories ([get_traj] / [alloc_traj] /
   [free_traj] / [save_traj], all of the form
   [traj q0 live0 (S n) = let (q, l) := traj q0 live0 n in
    let (q', resp) := pstep q l in (q', rstep l resp)]). The one-step fact

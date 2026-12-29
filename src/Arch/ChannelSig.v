@@ -1,5 +1,5 @@
 (**************************************************************************)
-(** * ChannelSig — the channel interface (issue #92, S31) *)
+(** * ChannelSig — the channel interface *)
 
 (** A **channel** is the request/response handshake between a requester
     ([RequesterSig]) and a responder ([ResponderSig]) over a shared
@@ -7,10 +7,9 @@
     [ProtoGet] / [ProtoAlloc] / [ProtoSave] / [ProtoFree] functors: a joint
     [state] (protocol phase + requester auxiliary state + a per-transaction
     snapshot), a [pstep] taking the **live** responder state as a separate
-    argument (D2), and the per-cycle trajectory [PQ] into [state * Resp.t].
-    This file is the **interface only** (Option 1, #92): [ChannelSig] is an
-    abstract signature over that shape; [MakeChannelSig] is the single
-    generic wrapper that turns a [ChannelBody] (the raw shape) into a
+    argument, and the per-cycle trajectory [PQ] into [state * Resp.t].
+    This file is the **interface only**: [ChannelSig] is an abstract
+    signature over that shape; [MakeChannelSig] is the single generic wrapper that turns a [ChannelBody] (the raw shape) into a
     [ChannelSig] (the shape + the folded [sig_state] / [progress_sig] laws).
     No generic construction on [MakeProtocol]'s shape is attempted —
     [MakeProtocol] is never instantiated, and the controller uses the
@@ -30,7 +29,7 @@
 (** **No circularity.** [ChannelSig] / [MakeChannelSig] depend only on
     [ClockCfg], [ProtocolParams], the role Sigs, and [Rtl]/[Ltl]; the
     connector instantiates channels from them. The four protocol FSMs stay
-    in the connector as instances (locked decision 2). *)
+    in the connector as instances. *)
 
 (**************************************************************************)
 Require Import Stdlib.Arith.PeanoNat.
@@ -417,9 +416,9 @@ End ChannelSig.
     the derived waveform and folded laws (the same text as in
     [ChannelSig] — a signature's derived fields cannot be inherited by
     [Include], so the wrapper restates them; this file is their single
-    home). This is the single generic construction of the channel layer
-    (the compaction point for S32: each [Proto*] supplies a thin [Body]
-    alias module, and the folded law is proved once, here). *)
+    home). This is the single generic construction of the channel layer:
+    each [Proto*] supplies a thin [Body] alias module, and the folded law
+    is proved once, here. *)
 Module MakeChannelSig (clk : ClockCfg) (p : ProtocolParams)
     (cfg : ChannelWidth p) (Req : RequesterSig p) (Resp : ChannelResponder p)
     (Body : ChannelBody p cfg Req Resp) : ChannelSig clk p cfg Req Resp.
@@ -501,7 +500,7 @@ Module MakeChannelSig (clk : ClockCfg) (p : ProtocolParams)
 End MakeChannelSig.
 
 (**************************************************************************)
-(** ** Joint-trajectory bridge scheme (issue #98, S5) *)
+(** ** Joint-trajectory bridge scheme *)
 
 (** [JointTraj] bundles, for one channel, the generalized trajectory
     [traj] (the [Core] [get_traj] / [alloc_traj] / [free_traj] /
@@ -603,7 +602,7 @@ Module JointTrajBridge
 End JointTrajBridge.
 
 (**************************************************************************)
-(** ** Channel progress scheme (issue #98, S8) *)
+(** ** Channel progress scheme *)
 
 (** [ChannelHandshake] bundles, for one channel, the **raw windows** its
     [pprogress] proof needs: the joint [state], the snapshot type [snap],
@@ -613,7 +612,7 @@ End JointTrajBridge.
     those. The step facts ([Hhandshake_req] / [_done] / [_wait]) are the
     only channel-specific content of the [pstep] in the handshake: the
     request is presented, a response moves to [Done], and no response
-    holds [Wait] with the stepped requester. As with [JointTraj] (S5), the
+    holds [Wait] with the stepped requester. As with [JointTraj], the
     bundle takes the concrete windows rather than a [ChannelBody] itself,
     so its facts are discharged by [simpl] / [rewrite] on the concrete
     [pstep] definitions. *)
@@ -675,7 +674,7 @@ Module Type ChannelHandshake (p : ProtocolParams)
 End ChannelHandshake.
 
 (** [ChannelProgress] is the **single** proof of the channel [pprogress]
-    law (issue #98, S8), from a [ChannelHandshake] bundle and the
+    law, from a [ChannelHandshake] bundle and the
     responder's [progress] law. It proves the **strong** form: the first
     [Done] cycle [c] is within [Resp.cycle_bound] + 1, is positive, has
     the held-request responder trajectory at [c - 1], is in the handshake

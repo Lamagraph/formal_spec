@@ -9,17 +9,18 @@
  * **joint state** of the two modules (requester + responder) plus a small
  * phase that sequences the request/response handshake.
  *
- * **The fixed construction (DECIDE-16).** The protocol is a **fixed
- * construction**, not a swappable interface. It is a **functor** over the two
- * role Sigs declared here ([ResponderSig] and [RequesterSig]), and its two
- * laws ([pprogress], [pcorrect]) are **proved from the modules' contracts** —
- * the responder's [progress] and [correct] laws. This mirrors DECIDE-16 (the
- * scheduler is the fixed combinator, not a swappable policy): the
- * *construction* is fixed and proved; only the *modules* plugged into it vary.
- * Developers implement the *modules*; the architect builds the *protocols* +
- * *controller*. Because the protocol is a functor over abstract role Sigs, it
- * is implementation-detail-free: it reads only the roles' windows and assumes
- * only their laws, so it transfers to any conforming module.
+ * **The fixed construction.** The protocol is a **fixed construction**,
+ * not a swappable interface. It is a **functor** over the two role Sigs
+ * declared here ([ResponderSig] and [RequesterSig]), and its two laws
+ * ([pprogress], [pcorrect]) are **proved from the modules' contracts** —
+ * the responder's [progress] and [correct] laws. This mirrors the
+ * scheduler being the fixed combinator, not a swappable policy: the
+ * *construction* is fixed and proved; only the *modules* plugged into it
+ * vary. Developers implement the *modules*; the architect builds the
+ * *protocols* + *controller*. Because the protocol is a functor over
+ * abstract role Sigs, it is implementation-detail-free: it reads only the
+ * roles' windows and assumes only their laws, so it transfers to any
+ * conforming module.
  *
  * **The role interfaces.** This module declares the two **abstract** role
  * module types the protocol functor is parameterized by, both parameterized by
@@ -36,14 +37,14 @@
  *   operation (folds the response in), and the [req_stable] law (the request
  *   is held while present).
  *
- * **Per-port [in_flight] (D2).** The concrete responders (Allocator, Storage,
+ * **Per-port [in_flight].** The concrete responders (Allocator, Storage,
  * Mem) each have **two** differently-typed ports, but the protocol drives
  * **one** port and holds the other idle. The protocol's readiness-check needs
  * to know the **driven** port is free, so the [in_flight] window is
  * **per-port**: the abstract [ResponderSig] carries a single [in_flight : t ->
  * bool] for its single port, and a concrete 2-port module adapts by exposing
  * the driven port's predicate (the other port held idle). The concrete
- * adapters are the composition task (#57).
+ * adapters live outside this module, in the composition layer.
  *
  * **Layering.** [Protocol] sits in the **[Arch] layer**, above the part Sigs
  * it is parameterized by. It [Require Import]s [Util] (for [iter]) in addition
@@ -52,14 +53,14 @@
  * parameter (the protocol sequences the handshake over the modules' own
  * per-cycle [step]s; the clock domain is pinned on the concrete modules).
  *
- * **Deferred scope (out of this module).** The **protocol functor**
- * ([MakeProtocol] — the [phase] machine, [pstep], and the [pprogress] /
- * [pcorrect] laws) is added in S4. The **concrete adapters** (adapting the
- * 2-port modules to [ResponderSig], choosing the driven port and holding the
- * other idle) are the composition task (#57). The **pipelined extension**
- * (multiple requests in flight at once) is left open — the serialized-for-v1
- * scope is one request at a time. The **discharge of the laws** ([progress] /
- * [correct] / [req_stable]) is with the concrete machines; the signature's
+ * **Scope of this module.** The **protocol functor** ([MakeProtocol] — the
+ * [phase] machine, [pstep], and the [pprogress] / [pcorrect] laws) is defined
+ * below in this module. The **concrete adapters** (adapting the 2-port modules
+ * to [ResponderSig], choosing the driven port and holding the other idle) live
+ * outside this module, in the composition layer. The **pipelined extension**
+ * (multiple requests in flight at once) is left open — the serialized scope is
+ * one request at a time. The **discharge of the laws** ([progress] / [correct]
+ * / [req_stable]) is with the concrete machines; the signature's
  * satisfiability is established when an implementation is built.
  *)
 
@@ -104,7 +105,7 @@ Open Scope nat_scope.
      the [cycle_bound], and proofs of the [progress] law (the held-request
      handshake) and the [resp_valid] / [correct] contract (the response is
      valid). The concrete 2-port responders (Allocator, Storage, Mem) adapt to
-     this single-port interface in the composition task (#57), exposing the
+     this single-port interface in the composition layer, exposing the
      driven port's predicate and holding the other port idle.
      * The declarations are [Parameter]s: in Rocq 9 a module type's abstract
        declarations (types, operations, and the law statements) are all

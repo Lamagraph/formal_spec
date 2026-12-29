@@ -35,24 +35,21 @@
  * circuit either responds within a bounded number of cycles or it is broken),
  * so this layer emphasizes the **bounded** operators ([BAlways], [BEven],
  * [BUntil], [LeadsTo]) alongside the unbounded ones. The bounded operators are
- * the ones the co-processor's [unit_progress] (bounded liveness) and
- * [inv_preservation] (safety) laws instantiate (their LTL re-expression is the
- * compute-unit application, deferred — not yet in the tree).
+ * the ones consumers use for cycle-bounded liveness: the part modules state
+ * their progress laws as [LeadsTo] over state waveforms and discharge them
+ * with [LtlTac]; this layer itself stays generic over any trace.
  *
  * **Layering.** [Ltl] sits in the **[Arch] layer**, directly above [Rtl] (the
  * waveform model it builds on) and [Util] (for [iter], the trace-of-a-step
  * helper). It depends on **no** [Arch] component above [Rtl] — it is a generic
  * temporal layer over any [Rtl.sig t] trace, reusable by any transition system
- * in the [Arch] layer (the compute unit, the datapath, the memory). The
- * compute-unit application (the trace, the predicate liftings, the
- * re-expressed laws) is deferred — not yet in the tree; when added it will
- * depend on this module.
+ * in the [Arch] layer. Consumers state their own temporal laws over this
+ * layer; they depend on this module, not vice versa.
  *
  * **Naming.** The waveform type is written [Rtl.sig] (qualified) throughout,
  * because the unqualified name [sig] is shadowed by the standard-library sigma
- * type [Corelib.Init.Specif.sig] in modules with a broad import closure (e.g.
- * the compute-unit application, once it is in the tree); qualifying keeps this
- * layer robust to its consumers' imports.
+ * type [Corelib.Init.Specif.sig] in modules with a broad import closure;
+ * qualifying keeps this layer robust to its consumers' imports.
  *
  * **Notation.** The [ltl_scope] (delimiter [ltls]) provides the classical
  * LTL glyphs: [□ φ], [◇ φ], [◯ φ], [φ U ψ], and the bound-first bounded
@@ -60,10 +57,9 @@
  * [LeadsTo]) stay named — see the notation section for the parse
  * constraint that rules out their glyph forms.
  *
- * **Scope.** This module is the **operator + law + notation** layer only.
- * It encodes no specific transition system; the application to the compute
- * unit is deferred (not yet in the tree), and the proof automation over the
- * law set is [LtlTac] (task #79).
+ * **Scope.** This module is the **operator + law + notation** layer only. It
+ * encodes no specific transition system; the proof automation over the law
+ * set is [LtlTac].
  *)
 
 Require Import Stdlib.Arith.PeanoNat.
@@ -150,8 +146,7 @@ Open Scope nat_scope.
 
  (** [φ n -> BEven n φ]: if [φ] holds at cycle [n], it holds within [n]
      cycles (witness [n] itself). The generalization of [BEven_0] to an
-     arbitrary bound — the witness-packaging step of the [ltl_beven]
-     residual cascade (task #79). *)
+     arbitrary bound — the witness-packaging step for [ltl_beven] goals. *)
  Lemma BEven_at (n : nat) (φ : Rtl.sig Prop) : φ n -> BEven n φ.
  Proof.
    intro H. exists n. split. lia. exact H.
@@ -214,7 +209,7 @@ Open Scope nat_scope.
  (** [Always (fun k => φ k /\ ψ k) <-> Always φ /\ Always ψ]: unbounded
      always distributes over conjunction — the unbounded analogue of
      [BAlways_conj]. Used by the [ltl_auto] residual cascade when a safety
-     goal carries a conjunctive predicate (task #79). *)
+     goal carries a conjunctive predicate. *)
  Lemma Always_conj (φ ψ : Rtl.sig Prop) :
    Always (fun k => φ k /\ ψ k) <-> Always φ /\ Always ψ.
  Proof.
@@ -322,7 +317,7 @@ Open Scope nat_scope.
      [k <= j <= k] collapses), and the [φ]-range [k <= i < k] is vacuous.
      The base case of the [BUntil] law pair ([BUntil_0] + [BUntil_S]),
      mirroring [BEven_0] + [BEven_S_split]; it makes the [n = 0] branch of
-     the [ltl_buntil] skeleton a clean rewrite (task #79). *)
+     the [ltl_buntil] skeleton a clean rewrite. *)
  Lemma BUntil_0 (φ ψ : Rtl.sig Prop) (k : nat) :
    BUntil 0 φ ψ k <-> ψ k.
  Proof.
@@ -338,8 +333,8 @@ Open Scope nat_scope.
  (** [BUntil (S n) φ ψ k <-> ψ k \/ (φ k /\ BUntil n φ ψ (S k))]: the
      **until-decomposition** — a bounded until either holds immediately
      ([ψ k]) or is deferred one cycle ([φ k] now and the until within [n]
-     more cycles from [S k]). The skeleton law of the [ltl_buntil] tactic
-     (task #79): it is the bounded analogue of [Until_now] + [Until_step].
+     more cycles from [S k]). The skeleton law of the [ltl_buntil] tactic:
+     it is the bounded analogue of [Until_now] + [Until_step].
      The deferred branch reuses the **same witness** [j] (no predecessor):
      [j <= k + S n] is [j <= S k + n], so [j] already lies in
      [[S k, S k + n]]. *)

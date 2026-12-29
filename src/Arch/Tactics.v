@@ -7,8 +7,8 @@
   Shared lemmas and custom tactics for the Arch layer.
 
   Home for the recurring *mechanical* proof facts and the Ltac2 custom
-  tactics that remove boilerplate in the hot modules ([Memory],
-  [ComputeUnitProto], [Channel]) — task #68. Stdlib + [LamaGraph.Arch.Util]
+  tactics that remove boilerplate in the hot modules (e.g.
+  [ComputeUnitProto]). Stdlib + [LamaGraph.Arch.Util]
   only; layering-correct (required BY the hot modules, never the reverse).
 
   The four shipped tactics (usable in proofs via their notations):
@@ -22,12 +22,12 @@
                              re-checked at every step), with an [unfold s1]
                              fallback. Drive it over all conjuncts with
                              [all: wc_close s1 p1 … pN] after [wc_reestablish]
-                             (task #78; see the focus-semantics note below).
+                             (see the focus-semantics note below).
 
   [pq_unfold] (the fifth candidate) is not shipped: targeting a single
   [S k] occurrence of a [PQ] trajectory requires [Std.change] with a
   [pattern], which is an opaque primitive type not constructible from a
-  [constr] in the raw Ltac2 API. See docs/rocq-cheatsheet.md §(e).
+  [constr] in the raw Ltac2 API, so the tactic is not shipped.
 
   Cross-module design (the key subtlety, discovered while building these):
   Ltac2 tactics are NOT visible from a proof that runs in the default
@@ -157,7 +157,7 @@ Tactic Notation "pair_proj_eq" ident(h) ident(hf) ident(hs) :=
 (* fact is stated with the [iter step n s] LHS and the goal's         *)
 (* [part s1] must first be unfolded to match. Factors the             *)
 (* per-conjunct boilerplate of the [well_configured] re-establishments*)
-(* in [MakeComputeUnit] (task #78).                                   *)
+(* in [MakeComputeUnit].                                   *)
 (*                                                                    *)
 (* Rocq 9.3 focus semantics (why the call site is two lines):         *)
 (* [wc_close] closes a SINGLE goal. It must be driven over every open *)

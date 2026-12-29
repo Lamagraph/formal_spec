@@ -6,7 +6,7 @@
  * sits directly on [Ctl] (the operator + law + notation layer). It knows
  * **nothing** about any specific transition system (D3): the tactics
  * recognize temporal goal shapes and emit first-order residuals; the
- * residuals are discharged by the caller (or by [ctl_auto]'s cascade, S2)
+ * residuals are discharged by the caller (or by [ctl_auto]'s cascade)
  * using the hint database [ctl_db] (seeded with the [Ctl] laws) plus
  * consumer-registered lemmas.
  *
@@ -25,7 +25,7 @@
  *    operators: the state/path **witness is content** (the caller supplies
  *    it); the tactic recognizes the unfolded form (post-[ctl_simpl]) and
  *    leaves the goal for the caller (an [idtac] no-op). The [ctl_auto]
- *    cascade (S2) omits these four tactics entirely — their witnesses are
+ *    cascade omits these four tactics entirely — their witnesses are
  *    content, so there is no mechanical skeleton to emit.
  *  * [ctl_eexists] — for an [exists n : nat, _] residual, try the smallest
  *    witness [n = 0] (a [ctl_auto] cascade helper; closes the trivial
@@ -46,7 +46,7 @@
  *    just the recognition, and the witness is content, so they [idtac]).
  *  * **D3 — Hint-DB contract.** [ctl_db] is created here and seeded with the
  *    [Ctl] laws. Consumers register their own lemmas. [ctl_auto]'s cascade
- *    (S2) uses [eauto with ctl_db].
+ *    uses [eauto with ctl_db].
  *  * **D7 — Recognition form follows the skeleton.** The universal-operator
  *    tactics ([ctl_ax] / [ctl_ag] / [ctl_af] / [ctl_au]) recognize the
  *    **unfolded** core form (post-[ctl_simpl] — their skeletons operate on
@@ -86,7 +86,7 @@ Require Import Stdlib.micromega.Lia.
  (** ** The [ctl_db] hint database *)
 
   (** The [ctl_db] hint database: the [Ctl] laws, registered for [eauto with
-      ctl_db] (S2's [ctl_auto] cascade). Consumers register their own lemmas.
+      ctl_db] ([ctl_auto]'s cascade). Consumers register their own lemmas.
       [Create HintDb] is one word in Rocq 9.3; [eauto with <db>] (not
       [using]) takes databases. *)
   Create HintDb ctl_db.
