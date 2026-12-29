@@ -307,18 +307,26 @@ Open Scope nat_scope.
     (**********************************************************************)
     (** ** Distribution *)
 
+    (* [distribute_conj]: the shared body of the [*_conj] distribution
+       laws ([A_conj], [G_conj], [pBAlways_conj]). After [split], each
+       direction introduces a single universal witness (a path for [A],
+       a position for [pG]/[pBAlways]) and the goal is a pointwise
+       conjunction, so the two projections / the two hypotheses close
+       it directly. Local to this module: [CtlStar] does not import
+       [Tactics]. *)
+    Ltac distribute_conj :=
+      split;
+      [ intros H; split; intros x hx;
+        [ exact (proj1 (H x hx)) | exact (proj2 (H x hx)) ]
+      | intros [H1 H2] x hx; split;
+        [ exact (H1 x hx) | exact (H2 x hx) ] ].
+
     (** [A (ψ /\ χ) <-> A ψ /\ A χ]: the universal path quantifier
         distributes over conjunction. *)
     Lemma A_conj (ψ χ : PathFormula) (s : State) :
       A (pand ψ χ) s <-> A ψ s /\ A χ s.
     Proof.
-      split.
-      - intros H. split.
-        + intros f Hpath. exact (proj1 (H f Hpath)).
-        + intros f Hpath. exact (proj2 (H f Hpath)).
-      - intros [Hψ Hχ] f Hpath. split.
-        + exact (Hψ f Hpath).
-        + exact (Hχ f Hpath).
+      distribute_conj.
     Qed.
 
     (** [E (ψ \/ χ) <-> E ψ \/ E χ]: the existential path quantifier
@@ -386,13 +394,7 @@ Open Scope nat_scope.
     Lemma G_conj (ψ χ : PathFormula) (f : nat -> State) (k : nat) :
       (pG (pand ψ χ) f) k <-> (pG ψ f) k /\ (pG χ f) k.
     Proof.
-      split.
-      - intros H. split.
-        + intros j Hj. exact (proj1 (H j Hj)).
-        + intros j Hj. exact (proj2 (H j Hj)).
-      - intros [Hψ Hχ] j Hj. split.
-        + exact (Hψ j Hj).
-        + exact (Hχ j Hj).
+      distribute_conj.
     Qed.
 
     (** [pF (ψ \/ χ) @ k <-> pF ψ @ k \/ pF χ @ k]: the trace-eventually
@@ -509,13 +511,7 @@ Open Scope nat_scope.
     Lemma pBAlways_conj (n : nat) (ψ χ : PathFormula) (f : nat -> State) (k : nat) :
       (pBAlways n (pand ψ χ) f) k <-> (pBAlways n ψ f) k /\ (pBAlways n χ f) k.
     Proof.
-      split.
-      - intros H. split.
-        + intros j Hj. exact (proj1 (H j Hj)).
-        + intros j Hj. exact (proj2 (H j Hj)).
-      - intros [Hψ Hχ] j Hj. split.
-        + exact (Hψ j Hj).
-        + exact (Hχ j Hj).
+      distribute_conj.
     Qed.
 
     (** [pBUntil 0 ψ χ @ k <-> χ @ k]: the bounded-until with window 0 is the
