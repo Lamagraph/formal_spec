@@ -7,26 +7,22 @@
  * carries **no shared storage** and no mutable state; the size is a function
  * of the agent's type tag alone.
  *
- * The module delivers three things:
+ * The module delivers two things:
  * * the **abstract signature** ([AgentSizeSig]) — the contract that any
  *   concrete agent-size oracle must satisfy: a type tag [agent_type], a size
  *   function [size : agent_type -> nat], a uniform bound [size_bound], and
  *   the two guardrails [size_positive] (every agent has positive size) and
  *   [size_bounded] (every size is bounded by [size_bound]). The bound feeds
- *   the global cycle bound.
- * * a **concrete implementation** ([AgentSizeImpl]) — a minimal two-tag
- *   oracle with tag-indexed sizes, checked against the signature so the
- *   build verifies the contract.
- * * the **size-1 oracle** ([AgentSizeOne]) — the degenerate oracle in which
- *   every agent occupies [1] cell; retained only as a satisfiability
- *   witness (no module instantiates it — the composition stays abstract
- *   over any [AgentSizeSig] instance).
+ *   the global cycle bound. No concrete instance exists yet: satisfiability
+ *   is unestablished (recorded debt).
+ * * the **tag packaging** ([AgentTag]) — the label→tag function that lets
+ *   several labels share one tag, hence one size.
  *
  * **Layering.** [AgentSizeSig] is a near-leaf in [Arch]: it requires only
  * Stdlib and the shared [ComputeUnitContext] (for the [AgentTag] label type).
  * It sits at the **same layer** as [LamaGraph.Arch.Allocator]
  * ([AllocatorSig]) and [LamaGraph.Arch.Mem] ([MemorySig]) — an abstract
- * signature with concrete instances, no dependency on the compute unit.
+ * signature, no dependency on the compute unit.
  * It is **wired into** [LamaGraph.Arch.ComputeUnit] ([ComputeUnitSig] takes
  * an [AgentSizeSig] instance as a parameter) and threaded by
  * [LamaGraph.Arch.MakeComputeUnit] into the controller
@@ -77,75 +73,3 @@ Module Type AgentTag (ctx : ComputeUnitContext) (agent_size : AgentSizeSig).
   (** The tag function: label -> oracle tag. *)
   Parameter tag : ctx.A -> agent_size.agent_type.
 End AgentTag.
-
-(**************************************************************************)
-(** ** A concrete implementation *)
-
-(** A minimal agent-type tag: two tags with **distinct** sizes, so the
-    guardrails are exercised non-trivially (the bound is tight). *)
-Inductive agent_tag : Type := AgentA | AgentB.
-
-(** [AgentSizeImpl] is the concrete instance, checked against the abstract
-    signature [AgentSizeSig]. The size is **tag-indexed**: [AgentA] occupies
-    [1] cell, [AgentB] occupies [2] cells, and the uniform bound is [2]
-    (tight). The two distinct sizes exercise the guardrails non-trivially. *)
-Module AgentSizeImpl : AgentSizeSig.
-  Definition agent_type := agent_tag.
-  (** The size of the agent of type [t], in memory cells. *)
-  Definition size (t : agent_type) : nat :=
-    match t with
-    | AgentA => 1
-    | AgentB => 2
-    end.
-  (** A uniform bound on all agent sizes. *)
-  Definition size_bound : nat := 2.
-  Lemma size_positive : forall (t : agent_type), 0 < size t.
-  Proof.
-    intros t. destruct t; cbn; lia.
-  Qed.
-  Lemma size_bounded : forall (t : agent_type), size t <= size_bound.
-  Proof.
-    intros t. destruct t; cbn; unfold size_bound; lia.
-  Qed.
-End AgentSizeImpl.
-
-(**************************************************************************)
-(** ** The size-1 oracle *)
-
-(** [AgentSizeOne] is the **size-1 oracle**: every agent occupies [1] cell.
-    The tag type is [unit] — all agents share the unique tag [tt], since the
-    size does not depend on the tag. It is retained only as a
-    satisfiability witness: no module instantiates it, and the controller's
-    [free_target] is oracle-sized over an abstract [AgentSizeSig] instance
-    (issue #70, 70-S1).
-    **Two modules.** The implementation ([AgentSizeOne]) is an
-    **unconstrained** module so its definitions stay **transparent**. The
-    instance ([AgentSizeOneInst]) is a thin constrained alias that the build
-    checks against the abstract signature [AgentSizeSig]. *)
-Module AgentSizeOne.
-  Definition agent_type := unit.
-  (** The size of the agent of type [t], in memory cells: [1] for all [t]. *)
-  Definition size (t : agent_type) : nat := 1.
-  (** A uniform bound on all agent sizes. *)
-  Definition size_bound : nat := 1.
-  Lemma size_positive : forall (t : agent_type), 0 < size t.
-  Proof.
-    intros t. unfold size. lia.
-  Qed.
-  Lemma size_bounded : forall (t : agent_type), size t <= size_bound.
-  Proof.
-    intros t. unfold size, size_bound. lia.
-  Qed.
-End AgentSizeOne.
-
-(** [AgentSizeOneInst] is [AgentSizeOne] **checked against the abstract
-    signature** [AgentSizeSig] (the build verifies the contract). Nothing
-    instantiates it in [src/] — the composition stays abstract over any
-    [AgentSizeSig] instance. *)
-Module AgentSizeOneInst : AgentSizeSig.
-  Definition agent_type := AgentSizeOne.agent_type.
-  Definition size := AgentSizeOne.size.
-  Definition size_bound := AgentSizeOne.size_bound.
-  Definition size_positive := AgentSizeOne.size_positive.
-  Definition size_bounded := AgentSizeOne.size_bounded.
-End AgentSizeOneInst.
