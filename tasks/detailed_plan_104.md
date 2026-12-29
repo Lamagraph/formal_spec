@@ -26,19 +26,70 @@ doc, example) — `RegionCfg` survives on `rc_lo`/`rc_hi`.
 
 ### S2: `init_cycle_bound` unification + consumption in `global_cycle_bound` (proof-bearing) [ ]
 
-**Code:** add `init_cycle_bound` + `cycle_bound_init` to `AllocatorSig`
-(both ports), `ActivePairsStorageSig` (get and save eval shapes), and
-`RhsShapeSig` (init state, `None` eval); generalize `RhsShapeSig.
-cycle_bound_step_le` to total `cycle_bound_step_mono` over all eval
-inputs. Consume the caps in `Core.global_cycle_bound`: replace the
-`PG.Rp`/`PS.Rp` entry-state `cycle_bound` evaluations, the
-`Rhs.cycle_bound (cu_rhs s) None` term, and the `alloc_chain` bounds
-with the new caps, discharging `cycle_bound <state> … <= init_cycle_bound`
-from reachability (trajectories from `init`) + `cycle_bound_step_mono`.
-Rework `CUGlobal` (`gcb_*`/link bounds) and any `CU*` lemma discharging
-the old forms. Pinned law statements unchanged (`global_cycle_bound` is
-a `Definition`).
-**Tests:** `dune build` green; proof-strategy Phase 1 before proof work.
+#### Proof Plan (synthesized from Phase 1 analyses 1–4, 2026-12-29)
+
+**Decision (user):** strengthen `well_configured` (entry premise) rather
+than add a premise to pinned laws or use state-universal caps; cap
+shapes **total** over both port inputs. All four analysts found the
+original discharge unprovable: `well_configured`/`rep_inv_phase` never
+imply `cu_alloc`/`cu_stor`/`cu_rhs` are `init`-reachable (countermodel:
+quiescent non-`init` state with large `cycle_bound` satisfies all laws).
+`PS` has no `global_cycle_bound` term — no summand added; the total
+`cycle_bound_init` still covers the save shape.
+
+- **Wave 0 — signatures (parallel, disjoint files).** In each Sig add
+  `init_cycle_bound : nat` + total `cycle_bound_init`
+  (`AllocatorSig`: `forall ar fr`; `ActivePairsStorageSig`:
+  `forall gr sr`; `RhsShapeSig`: `cycle_bound init None <= cap` only),
+  an `Inductive reachable` (step-closure from `init`; fallback:
+  existential over `n` + input function if `Inductive` inside a
+  `Module Type` fails), and derived `cycle_bound_reachable_le`
+  (induction on the derivation; base `cycle_bound_init`, step
+  `cycle_bound_step_mono`). `RhsShapeSig`: replace
+  `cycle_bound_step_le` by total `cycle_bound_step_mono`; keep
+  `cycle_bound_some_le_none`; fix the one `InfraStayProg.v` consumer.
+- **Wave 1 — `Core.v`.** Define `parts_reachable s := Alloc.reachable
+  (cu_alloc s) /\ Stor.reachable (cu_stor s) /\ Rhs.reachable (cu_rhs s)`;
+  prove `parts_reachable_step` (case analysis on `cu_drive`/`cu_step`
+  via the `cu_step_*` projection lemmas: carried parts reflexivity,
+  stepped parts `reachable_step`). Append one trailing
+  `parts_reachable s` conjunct to **every** `well_configured` arm
+  (statements of `unit_progress` etc. unchanged — premise definition
+  strengthened). Rewrite `global_cycle_bound` with constants:
+  `Stor.init_cycle_bound`, `Rhs.init_cycle_bound`,
+  `Rhs.max_agents * (Alloc.init_cycle_bound + 4)`, two
+  `Alloc.init_cycle_bound`; keep `alloc_worst_bound`/`alloc_chain`
+  Definitions (tight lemmas still use them).
+- **Wave 2 — `CUHelpers.v` then `CUGlobal.v`.** `gcb_PG`/`gcb_Rhs`/
+  `gcb_PA`/`gcb_PF` become the constants; link `Hn'` closures discharge
+  via `cycle_bound_reachable_le` (destructed from the strengthened
+  `well_configured`) + one step-mono where the entry state is stepped
+  (`PG.Rp.step`); keep `at_*` PF carries; `unit_progress_sig` assembly
+  collapses to `lia` on constants. Every `wc_reestablish` call site:
+  add a `parts_reachable s1` preservation assert before the tactic
+  (`wc_close` closes it by `assumption`); every positional
+  `destruct Hwc ...` gains a trailing binding for the new conjunct.
+- **Wave 3 — `CU*` files (parallel, disjoint).** Final discharges:
+  replace `alloc_chain_mono`/`eq` chains with
+  `cycle_bound_reachable_le` + `lia`; tight lemmas keep statements.
+  `CUIdle.Hgcb` becomes `reflexivity`; `CUSave` unchanged.
+  `MakeComputeUnit.v`/`ComputeUnitImpl.v` last (pinned statements
+  untouched; they now supply reachability from the strengthened
+  `well_configured`).
+- **Rejected alternatives:** state-universal caps (stronger instance
+  obligation, user declined); `parts_cb_caps` as separate premise
+  (no top-level source — `MakeComputeUnit.unit_progress` takes
+  `Core.well_configured` directly); deriving reachability from
+  `rep_inv` (analysts 2/4: `rep_inv_phase` trajectories start from
+  arbitrary entry states); per-port fixed-shape caps (user chose total).
+- **Gate:** `dune build` green at each wave boundary; zero
+  `Admitted`/`Admit`/`Abort`; pinned law statements verbatim
+  (`unit_progress`, `one_step_soundness`, `inv_preservation`,
+  `rep_inv`, `global_cycle_bound` shape).
+
+**Code:** (as above; replaces the earlier S2 sketch.)
+**Tests:** `dune build` green; proof-strategy Phase 1 done
+(`tasks/proof_notes/104/S2/analysis-{1,2,3,4}.md`).
 **Docs:** signature headers updated.
 
 ### S3: `sig_state` / `progress_sig` alignment [ ]
