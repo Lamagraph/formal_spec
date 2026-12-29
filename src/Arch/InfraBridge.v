@@ -5512,16 +5512,53 @@ Qed.
     apply (wf_ids (sys_valid_wf ctx.A reducer_cfg.S alpha beta r Hr)).
   Qed.
 
+  (* [phase_step_next] / [phase_step_stay] / [phase_step_uncond]: the
+     phase-step skeleton shared by [free1_next_phase] / [free2_next_phase]
+     / [free1_stay_phase] / [free2_stay_phase] / [save_next_phase]. The
+     driven-phase fact [Hdc] is inferred from [Hctl]; only the per-phase
+     [step_*_eval] lemma varies, passed as a [constr]. The first two go
+     through [Core.step_*_eval] (hence the [change] to [Core.step] and
+     the [Hdone] rewrite, ending in [reflexivity] on the [then] branch
+     resp. [exact Hdc] on the [else] branch); [save_next_phase] uses the
+     local, unconditional [step_save_eval], so it needs neither. *)
+  Ltac phase_step_next eval :=
+    intros Hctl Hdone;
+    match goal with
+    | Hctl : Ctrl.cu_ctl ?s = ?ph |- _ =>
+        assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = ph)
+          by (rewrite cu_ctl_drive; exact Hctl);
+        pose proof (eval s Hdc) as Hstep;
+        change (step s) with (Core.step s);
+        rewrite Hstep, Hdone; reflexivity
+    end.
+
+  Ltac phase_step_stay eval :=
+    intros Hctl Hdone;
+    match goal with
+    | Hctl : Ctrl.cu_ctl ?s = ?ph |- _ =>
+        assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = ph)
+          by (rewrite cu_ctl_drive; exact Hctl);
+        pose proof (eval s Hdc) as Hstep;
+        change (step s) with (Core.step s);
+        rewrite Hstep, Hdone; exact Hdc
+    end.
+
+  Ltac phase_step_uncond eval :=
+    intros Hctl;
+    match goal with
+    | Hctl : Ctrl.cu_ctl ?s = ?ph |- _ =>
+        assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = ph)
+          by (rewrite cu_ctl_drive; exact Hctl);
+        pose proof (eval s Hdc) as Hstep;
+        rewrite Hstep; reflexivity
+    end.
+
   Lemma free1_next_phase (s : t) :
     Ctrl.cu_ctl s = CtlFree1 ->
     Ctrl.ctl_free1_done (Ctrl.cu_drive s) = true ->
     Ctrl.cu_ctl (step s) = CtlFree2.
   Proof.
-    intros Hctl Hdone.
-    assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlFree1)
-      by (rewrite cu_ctl_drive; exact Hctl).
-    pose proof (Core.step_free1_eval s Hdc) as Hstep.
-    change (step s) with (Core.step s). rewrite Hstep, Hdone. reflexivity.
+    phase_step_next Core.step_free1_eval.
   Qed.
 
   Lemma free1_stay_phase (s : t) :
@@ -5529,11 +5566,7 @@ Qed.
     Ctrl.ctl_free1_done (Ctrl.cu_drive s) = false ->
     Ctrl.cu_ctl (step s) = CtlFree1.
   Proof.
-    intros Hctl Hdone.
-    assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlFree1)
-      by (rewrite cu_ctl_drive; exact Hctl).
-    pose proof (Core.step_free1_eval s Hdc) as Hstep.
-    change (step s) with (Core.step s). rewrite Hstep, Hdone. exact Hdc.
+    phase_step_stay Core.step_free1_eval.
   Qed.
 
   Lemma free2_next_phase (s : t) :
@@ -5541,11 +5574,7 @@ Qed.
     Ctrl.ctl_free2_done (Ctrl.cu_drive s) = true ->
     Ctrl.cu_ctl (step s) = CtlSave.
   Proof.
-    intros Hctl Hdone.
-    assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlFree2)
-      by (rewrite cu_ctl_drive; exact Hctl).
-    pose proof (Core.step_free2_eval s Hdc) as Hstep.
-    change (step s) with (Core.step s). rewrite Hstep, Hdone. reflexivity.
+    phase_step_next Core.step_free2_eval.
   Qed.
 
   Lemma free2_stay_phase (s : t) :
@@ -5553,20 +5582,13 @@ Qed.
     Ctrl.ctl_free2_done (Ctrl.cu_drive s) = false ->
     Ctrl.cu_ctl (step s) = CtlFree2.
   Proof.
-    intros Hctl Hdone.
-    assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlFree2)
-      by (rewrite cu_ctl_drive; exact Hctl).
-    pose proof (Core.step_free2_eval s Hdc) as Hstep.
-    change (step s) with (Core.step s). rewrite Hstep, Hdone. exact Hdc.
+    phase_step_stay Core.step_free2_eval.
   Qed.
 
   Lemma save_next_phase (s : t) :
     Ctrl.cu_ctl s = CtlSave -> Ctrl.cu_ctl (step s) = CtlIdle.
   Proof.
-    intros Hctl.
-    assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlSave)
-      by (rewrite cu_ctl_drive; exact Hctl).
-    pose proof (step_save_eval s Hdc) as Hstep. rewrite Hstep. reflexivity.
+    phase_step_uncond step_save_eval.
   Qed.
 
   (** [is_free_step_none]: an allocator step with both ports idle preserves
