@@ -62,7 +62,7 @@ call `peel_last` there too. Caution (tested in review):
 at the opaque head constant. Verify in `CUReduce.unit_progress_CtlReduce`
 first (8 lines → 1), then migrate.
 
-## S5: residual Hrest destruct chains
+## S5: residual Hrest destruct chains [done] (3cbf682)
 
 Files: `src/Arch/CUGlobal.v`, `src/Arch/CUHelpers.v`,
 `src/Arch/CUPrepare.v`. Nested destructs at `CUGlobal.v:451`
