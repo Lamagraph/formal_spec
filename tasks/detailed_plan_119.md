@@ -101,7 +101,7 @@ Files: `src/Arch/Infra.v`, `InfraBridge.v`, `CUHelpers.v`, `CUPrepare.v`,
 5. `InfraStepPres.v:779-785` and `:788-794` prove the same `Hrs` assert
    twice (one per `ctl_get_done` branch) — hoist it above the destruct.
 
-## S6: Ltac factorings (progress_*_sig, cu_step trios)
+## S6: Ltac factorings (progress_*_sig, cu_step trios) [done] (fa23f11)
 
 Files: `src/Arch/LtlTac.v`, `Tactics.v`, `Core.v`, `InfraBridge.v`,
 `CUHelpers.v`, and the part signatures (`Allocator.v`,
