@@ -34,7 +34,7 @@ correct and this subtask is abandoned (no partial aliasing). Only if
 the PoC channel closes cleanly, migrate the other three channels one
 at a time.
 
-## S2: unit_progress_CtlAlloc as a corollary (~15-18 lines)
+## S2: unit_progress_CtlAlloc as a corollary (~15-18 lines) [done] (db354fd)
 
 File: `src/Arch/CUAlloc.v` only.
 
