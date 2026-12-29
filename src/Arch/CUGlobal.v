@@ -1071,8 +1071,8 @@ Module MakeCUGlobal
       from a well-configured state with a reducible pair, one completed
       reduction lands within [Inf.Core.global_cycle_bound s] cycles, stated as
       a bounded leads-to over the composite trace [sig_state s]. Assembled by
-      the [LeadsTo_trans] chain over the nine [link_*] lemmas (the [k = 0]
-      pinning collapses the antecedent to the entry condition; the final bound
+      applying the nine [link_*] lemmas in sequence (the [k = 0] pinning
+      collapses the antecedent to the entry condition; the final bound
       weakening is a reflexive [lia] since the link bounds sum to
       [Inf.Core.global_cycle_bound s] exactly). *)
   (** [terminal_loader_populated]: from a [CtlGet] state, any later [CtlIdle]
