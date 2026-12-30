@@ -1012,7 +1012,7 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
           exact (Alloc.idle_alloc_preserves_quiescence live (Some (b, sz)) Hqa).
         * unfold Ctrl.PF.Rp.step. cbn.
           pose proof (Alloc.in_flight_free_consistent) as Hcons.
-          destruct Hcons as [_ Hforall].
+          peel_1 Hcons Hforall.
           pose proof (Hforall live None (Some (b, sz))) as [HB _].
           apply HB; [exact Hfree | discriminate].
         * exact I.
@@ -1024,7 +1024,7 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
           exact (Alloc.idle_alloc_preserves_quiescence live (Some (b, sz)) Hqa).
         * unfold Ctrl.PF.Rp.step. cbn.
           pose proof (Alloc.in_flight_free_consistent) as Hcons.
-          destruct Hcons as [_ Hforall].
+          peel_1 Hcons Hforall.
           pose proof (Hforall live None (Some (b, sz))) as [HB _].
           apply HB; [exact Hfree | discriminate].
         * exact I.
@@ -1036,7 +1036,7 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
              exact (Alloc.idle_alloc_preserves_quiescence live (Some (b, sz)) Hqa).
           -- unfold Ctrl.PF.Rp.step. cbn.
              pose proof (Alloc.in_flight_free_consistent) as Hcons.
-             destruct Hcons as [_ Hforall].
+             peel_1 Hcons Hforall.
              pose proof (Hforall live None (Some (b, sz))) as [_ HC].
              exact (HC Hfree Hout).
           -- exact I.
@@ -1054,7 +1054,7 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
              exact (Alloc.idle_alloc_preserves_quiescence live (Some (b, sz)) Hqa).
           -- unfold Ctrl.PF.Rp.step. cbn.
              pose proof (Alloc.in_flight_free_consistent) as Hcons.
-             destruct Hcons as [_ Hforall].
+             peel_1 Hcons Hforall.
              pose proof (Hforall live None (Some (b, sz))) as [_ HC].
              exact (HC Hfree Hout).
           -- exact I.
@@ -3309,7 +3309,7 @@ Qed.
     intros Hinv Hctl Hdone.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv.
-    destruct Hinv as [_ H].
+    peel_1 Hinv H.
     destruct H as [ast0 [alloc0 [sizes [n [Hproto [Halloc [Hast0 [Hq0 Hrest]]]]]]]].
     destruct (Ctrl.ctl_alloc_done_allocdone s Hdone) as [n0 [bases Haux0]].
     unfold Ctrl.alloc_aux in Haux0.
@@ -3379,7 +3379,7 @@ Qed.
     intros Hinv Hctl Hdone.
     unfold rep_inv_phase, Core.rep_inv_phase in Hinv.
     rewrite Hctl in Hinv.
-    destruct Hinv as [_ H].
+    peel_1 Hinv H.
     destruct H as [ast0 [alloc0 [sizes [n [Hproto [Halloc [Hast0 [Hq0 [Hlive0 Hrest]]]]]]]]].
     destruct Hrest as [info [Hrhs [Hsizes _]]].
     assert (Hpos : forall sz, In sz sizes -> 0 < sz).
