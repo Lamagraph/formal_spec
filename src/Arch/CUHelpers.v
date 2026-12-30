@@ -916,6 +916,58 @@ Module MakeHelpers
       (fun st Hctl Hproto => ltac:(unfold Inf.Ctrl.cu_drive; rewrite Hctl, Hproto; cbn; reflexivity)) s k).
   Qed.
 
+  (** [iter_pair_generic]: the shared [joint_traj] induction for a phase
+      whose [PLNone] protocol stays put. The step case only needs the
+      pair-level corollary [Heval] of the phase's [step_*_eval] law:
+      both the [done] record and the [drive] branch project to the
+      [drive] state on [proj] and [cu_mem], so no [done] case split
+      remains. Instantiated by [apply_iter_pair] and
+      [CUPrepare.prepare_iter_pair]. *)
+  Lemma iter_pair_generic (A : Type) (phase : ctl_phase)
+      (proj : Inf.t -> A)
+      (traj : nat -> A -> MemClk.t -> A * MemClk.t)
+      (step_pair : A * MemClk.t -> A * MemClk.t)
+      (Hstay_proto : forall (s : Inf.t) (k : nat),
+         Inf.Ctrl.cu_ctl s = phase ->
+         Inf.Ctrl.cu_proto s = Inf.Ctrl.PLNone ->
+         (forall j, j <= k -> Inf.Ctrl.cu_ctl (iter Inf.step j s) = phase) ->
+         Inf.Ctrl.cu_proto (iter Inf.step k s) = Inf.Ctrl.PLNone)
+      (Heval : forall st, Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st) = phase ->
+         (proj (Inf.step st), Inf.Ctrl.cu_mem (Inf.step st))
+           = (proj (Inf.Ctrl.cu_drive st), Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive st)))
+      (Hdrive_pair : forall st, Inf.Ctrl.cu_ctl st = phase ->
+         Inf.Ctrl.cu_proto st = Inf.Ctrl.PLNone ->
+         (proj (Inf.Ctrl.cu_drive st), Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive st))
+           = step_pair (proj st, Inf.Ctrl.cu_mem st))
+      (Htraj_0 : forall a ms, traj 0 a ms = (a, ms))
+      (Htraj_S : forall k a ms, traj (S k) a ms = step_pair (traj k a ms))
+      (s : Inf.t) (n : nat) :
+    Inf.Ctrl.cu_ctl s = phase ->
+    Inf.Ctrl.cu_proto s = Inf.Ctrl.PLNone ->
+    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = phase) ->
+    (proj (iter Inf.step n s), Inf.Ctrl.cu_mem (iter Inf.step n s))
+      = traj n (proj s) (Inf.Ctrl.cu_mem s).
+  Proof.
+    intros Hctl Hproto Hstay.
+    induction n as [| n IH].
+    - cbn. symmetry. apply Htraj_0.
+    - assert (Hpair_n : (proj (iter Inf.step n s), Inf.Ctrl.cu_mem (iter Inf.step n s))
+          = traj n (proj s) (Inf.Ctrl.cu_mem s)).
+      { apply IH. intros k Hk. apply Hstay. lia. }
+      assert (Hctl_n : Inf.Ctrl.cu_ctl (iter Inf.step n s) = phase).
+      { apply Hstay. lia. }
+      assert (Hproto_n : Inf.Ctrl.cu_proto (iter Inf.step n s) = Inf.Ctrl.PLNone).
+      { apply (Hstay_proto s n Hctl Hproto).
+        intros j Hj. apply Hstay. lia. }
+      rewrite (iter_step _ Inf.step n s).
+      assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step n s)) = phase).
+      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step n s)). exact Hctl_n. }
+      rewrite (Heval (iter Inf.step n s) Hph).
+      rewrite (Htraj_S n (proj s) (Inf.Ctrl.cu_mem s)).
+      rewrite (Hdrive_pair (iter Inf.step n s) Hctl_n Hproto_n).
+      rewrite Hpair_n. reflexivity.
+  Qed.
+
   Lemma apply_iter_pair (s : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlApply ->
     Inf.Ctrl.cu_proto s = Inf.Ctrl.PLNone ->
@@ -923,36 +975,15 @@ Module MakeHelpers
     (Inf.Ctrl.cu_proc (iter Inf.step n s), Inf.Ctrl.cu_mem (iter Inf.step n s))
       = Processor.joint_traj n (Inf.Ctrl.cu_proc s) (Inf.Ctrl.cu_mem s).
   Proof.
-    intros Hctl Hproto Hstay.
-    induction n as [| n IH].
-    - cbn. reflexivity.
-    - assert (Hpair_n : (Inf.Ctrl.cu_proc (iter Inf.step n s), Inf.Ctrl.cu_mem (iter Inf.step n s))
-          = Processor.joint_traj n (Inf.Ctrl.cu_proc s) (Inf.Ctrl.cu_mem s)).
-      { apply IH. intros k Hk. apply Hstay. lia. }
-      assert (Hctl_n : Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlApply).
-      { apply Hstay. lia. }
-      assert (Hproto_n : Inf.Ctrl.cu_proto (iter Inf.step n s) = Inf.Ctrl.PLNone).
-      { apply (apply_proto_stay s n Hctl Hproto).
-        intros j Hj. apply Hstay. lia. }
-      rewrite (iter_step _ Inf.step n s).
-      assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step n s)) = CtlApply).
-      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step n s)). exact Hctl_n. }
-      rewrite (Inf.step_apply_eval (iter Inf.step n s) Hph).
-      rewrite Processor.joint_traj_S.
-      destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive (iter Inf.step n s))) eqn:Ed;
-        cbn [Inf.Ctrl.cu_proc Inf.Ctrl.cu_mem].
-      + assert (Hdrive : (Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive (iter Inf.step n s)),
-                          Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive (iter Inf.step n s)))
-          = Processor.joint_step (Inf.Ctrl.cu_proc (iter Inf.step n s),
-                                 Inf.Ctrl.cu_mem (iter Inf.step n s))).
-        { unfold Inf.Ctrl.cu_drive. rewrite Hctl_n, Hproto_n. cbn. reflexivity. }
-        rewrite Hdrive. rewrite Hpair_n. reflexivity.
-      + assert (Hdrive : (Inf.Ctrl.cu_proc (Inf.Ctrl.cu_drive (iter Inf.step n s)),
-                          Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive (iter Inf.step n s)))
-          = Processor.joint_step (Inf.Ctrl.cu_proc (iter Inf.step n s),
-                                 Inf.Ctrl.cu_mem (iter Inf.step n s))).
-        { unfold Inf.Ctrl.cu_drive. rewrite Hctl_n, Hproto_n. cbn. reflexivity. }
-        rewrite Hdrive. rewrite Hpair_n. reflexivity.
+    exact (iter_pair_generic Processor.state CtlApply Inf.Ctrl.cu_proc
+      Processor.joint_traj Processor.joint_step
+      apply_proto_stay
+      (fun st Hph => ltac:(rewrite (Inf.step_apply_eval st Hph);
+        destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive st));
+        cbn [Inf.Ctrl.cu_proc Inf.Ctrl.cu_mem]; reflexivity))
+      (fun st Hctl Hproto => ltac:(unfold Inf.Ctrl.cu_drive; rewrite Hctl, Hproto; cbn; reflexivity))
+      (fun a ms => eq_refl)
+      Processor.joint_traj_S s n).
   Qed.
 
   Lemma apply_exit_mem_quiescent (s : Inf.t) (d : ApplyDesc ctx.A ctx.P)
