@@ -294,9 +294,9 @@ Open Scope bool_scope.
        destruct (get_traj gst (Ctrl.cu_stor s) n) as [gst_n stor_n] eqn:E.
        cbn in Hp, Hl.
        rewrite (get_traj_S gst (Ctrl.cu_stor s) n). rewrite E.
-       repeat (rewrite let_pair_eq).
+       unlet.
        unfold Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
-       repeat (rewrite let_pair_eq). reflexivity. }
+       unlet. reflexivity. }
      assert (Hdone_false : forall st n, Ctrl.cu_ctl st = CtlGet ->
        Ctrl.cu_proto st = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) n)) ->
        Ctrl.cu_stor st = snd (get_traj gst (Ctrl.cu_stor s) n) ->
@@ -325,7 +325,7 @@ Open Scope bool_scope.
      { intros n Hstay.
        pose proof (Core.joint_wiring_get s gst n Hctl Hproto
          (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
-       repeat (rewrite let_pair_eq in Hbridge). cbn in Hbridge.
+       unlet_in Hbridge. cbn in Hbridge.
        destruct Hbridge as [Hproto' Hstor'].
        change (Core.cu_sig s n) with (iter step n s) in Hproto', Hstor'.
        split; [exact Hstor' | exact Hproto']. }
@@ -678,7 +678,7 @@ Open Scope bool_scope.
                   live0 c') as Hexp.
         unfold Ctrl.PG.is_done_at in Hdone.
         rewrite Hexp in Hdone.
-        repeat (rewrite let_pair_eq in Hdone).
+        unlet_in Hdone.
         destruct (Ctrl.PG.PQ NotLoaded (Ctrl.cu_stor s)
                   live0 c')
           as [state_c' live_prev] eqn:Hdestr.
@@ -767,11 +767,11 @@ Open Scope bool_scope.
               rewrite (Nat.add_1_r (S c')).
               pose proof (PQ_S NotLoaded (Ctrl.cu_stor s) live0 (S c')) as Hexp2.
               rewrite Hexp2.
-              repeat (rewrite let_pair_eq).
+              unlet.
               (* Expand PQ (S c') one more level (Hexp) so the goal contains PQ c',
                  then substitute the concrete state at c' (Request/Wait, NotLoaded, ...). *)
               rewrite Hexp.
-              repeat (rewrite let_pair_eq).
+              unlet.
               unfold Ctrl.PG.pstep.
               cbn.
               (* Reduce the inner pstep (at c'): out = Some r_prev (Hr_prev),
@@ -839,7 +839,7 @@ Open Scope bool_scope.
             assert (HmS : m = S (m - 1)). { lia. }
               (* Bridge: proto + storage at step m-1 match the trajectory. *)
               pose proof (Core.joint_wiring_get s gst (m - 1) Hctl Hproto Hstay) as Hbr.
-              repeat (rewrite let_pair_eq in Hbr).
+              unlet_in Hbr.
               cbn in Hbr.
               destruct Hbr as [Hproto_m1 Hstor_m1].
               change (Core.cu_sig s (m - 1)) with (iter step (m - 1) s) in Hproto_m1.
@@ -849,7 +849,7 @@ Open Scope bool_scope.
                                = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) m))).
               { unfold Ctrl.cu_drive.
                 rewrite Hctl_m1, Hproto_m1, Hstor_m1.
-                repeat (rewrite let_pair_eq).
+                unlet.
                 pose proof (get_traj_S gst (Ctrl.cu_stor s) (m - 1)) as HtrajS.
                 assert (Htraj_m : get_traj gst (Ctrl.cu_stor s) m
                                  = get_traj gst (Ctrl.cu_stor s) (S (m - 1))).
@@ -857,7 +857,7 @@ Open Scope bool_scope.
                 rewrite Htraj_m.
                 rewrite HtrajS.
                 cbn.
-                repeat (rewrite let_pair_eq).
+                unlet.
                 reflexivity. }
               (* ctl_get_done (cu_drive (iter step (m-1) s)) = true. *)
               assert (Hdone_drive : Ctrl.ctl_get_done (Ctrl.cu_drive (iter step (m - 1) s)) = true).
@@ -877,7 +877,7 @@ Open Scope bool_scope.
               assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step (m - 1) s)) = CtlGet).
               { unfold Ctrl.cu_drive.
                 rewrite Hctl_m1, Hproto_m1.
-                repeat (rewrite let_pair_eq).
+                unlet.
                 cbn.
                 reflexivity. }
               pose proof (step_get_eval (iter step (m - 1) s) Hph) as Hsge.
@@ -946,11 +946,11 @@ Open Scope bool_scope.
               rewrite (Nat.add_1_r (S c')).
               pose proof (PQ_S NotLoaded (Ctrl.cu_stor s) live0 (S c')) as Hexp2.
               rewrite Hexp2.
-              repeat (rewrite let_pair_eq).
+              unlet.
               (* Expand PQ (S c') one more level (Hexp) so the goal contains PQ c',
                  then substitute the concrete state at c' (Request/Wait, NotLoaded, ...). *)
               rewrite Hexp.
-              repeat (rewrite let_pair_eq).
+              unlet.
               unfold Ctrl.PG.pstep.
               cbn.
               (* Reduce the inner pstep (at c'): out = Some r_prev (Hr_prev),
@@ -1014,7 +1014,7 @@ Open Scope bool_scope.
             { intros k Hk. apply (Hstay k). lia. }
             assert (HmS : m = S (m - 1)). { lia. }
               pose proof (Core.joint_wiring_get s gst (m - 1) Hctl Hproto Hstay) as Hbr.
-              repeat (rewrite let_pair_eq in Hbr).
+              unlet_in Hbr.
               cbn in Hbr.
               destruct Hbr as [Hproto_m1 Hstor_m1].
               change (Core.cu_sig s (m - 1)) with (iter step (m - 1) s) in Hproto_m1.
@@ -1023,7 +1023,7 @@ Open Scope bool_scope.
                                = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) m))).
               { unfold Ctrl.cu_drive.
                 rewrite Hctl_m1, Hproto_m1, Hstor_m1.
-                repeat (rewrite let_pair_eq).
+                unlet.
                 pose proof (get_traj_S gst (Ctrl.cu_stor s) (m - 1)) as HtrajS.
                 assert (Htraj_m : get_traj gst (Ctrl.cu_stor s) m
                                  = get_traj gst (Ctrl.cu_stor s) (S (m - 1))).
@@ -1031,7 +1031,7 @@ Open Scope bool_scope.
                 rewrite Htraj_m.
                 rewrite HtrajS.
                 cbn.
-                repeat (rewrite let_pair_eq).
+                unlet.
                 reflexivity. }
               assert (Hdone_drive : Ctrl.ctl_get_done (Ctrl.cu_drive (iter step (m - 1) s)) = true).
               { unfold Ctrl.ctl_get_done, Ctrl.get_aux.
@@ -1049,7 +1049,7 @@ Open Scope bool_scope.
               assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step (m - 1) s)) = CtlGet).
               { unfold Ctrl.cu_drive.
                 rewrite Hctl_m1, Hproto_m1.
-                repeat (rewrite let_pair_eq).
+                unlet.
                 cbn.
                 reflexivity. }
               pose proof (step_get_eval (iter step (m - 1) s) Hph) as Hsge.
