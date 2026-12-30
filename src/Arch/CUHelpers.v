@@ -1175,7 +1175,7 @@ Module MakeHelpers
         rewrite <- Hfrst0_eq. exact Hphase1. }
       pose proof (Inf.free_traj_phase_inflight (Inf.Ctrl.free_target s) frst0_s A0_s n1
                  Hph0 Hpa_q Hpf_q Hreq_held) as Hip.
-      destruct Hip as [_ Hfree_end].
+      peel_1 Hip Hfree_end.
       rewrite Hph_n1 in Hfree_end. cbn in Hfree_end. exact Hfree_end.
     }
     assert (Hwr : MemClk.in_flight_write (Inf.Ctrl.cu_mem s) = false).
