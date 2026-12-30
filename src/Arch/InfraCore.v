@@ -36,6 +36,7 @@ Require Import Stdlib.Logic.Classical_Prop.
 Require Import LamaGraph.Basics.
 Require Import ClockDomain.
 Require Import Util.
+Require Import LamaGraph.Arch.Tactics.
 Require Import LamaGraph.Arch.Agent.
 Require Import Allocator.
 Require Import ActivePairsStorage.
@@ -141,8 +142,7 @@ Module MakeInfraCore
     destruct st as [ph pr al sto ld rd pc mm].
     destruct ph, pr.
     all: (simpl in H; discriminate H)
-       || (unfold Ctrl.proto_consistent, Ctrl.cu_drive; cbn;
-           repeat (rewrite let_pair_eq); cbn; trivial).
+       || (unfold Ctrl.proto_consistent, Ctrl.cu_drive; cbn_unlet_cbn; trivial).
   Qed.
 
   (** [proto_consistent_preserved]: the consistency invariant
