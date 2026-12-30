@@ -272,7 +272,7 @@ Open Scope bool_scope.
                         fst (Ctrl.PF.pstep (fst (free_traj frst0 A0 n))
                                           (snd (free_traj frst0 A0 n)))).
            { rewrite (free_traj_S frst0 A0 n).
-             repeat (rewrite let_pair_eq).
+             unlet.
              cbn.
              reflexivity. }
            rewrite <- Htraj in Hmono.
@@ -526,7 +526,7 @@ Open Scope bool_scope.
        simpl in Hstep.
        rewrite (free_traj_S frst0 A0 n').
        repeat cbn.
-       repeat (rewrite let_pair_eq).
+       unlet.
        simpl.
        exact Hstep.
    Qed.
@@ -701,9 +701,7 @@ Open Scope bool_scope.
          cbn in Hph0.
          cbn in Haux0.
          subst ph0 aux0.
-         cbn in Hphn.
-         repeat (rewrite let_pair_eq in Hphn).
-         cbn in Hphn.
+         cbn_unlet_in Hphn.
          change (Ctrl.PF.Rp.in_flight A0) with (Alloc.in_flight_free A0) in Hphn.
          rewrite Hfree0 in Hphn.
          cbn in Hphn.
@@ -726,11 +724,11 @@ Open Scope bool_scope.
           cbn in Hreq1.
           (* Bridge the endpoint facts through one free_traj_S step, then HT1. *)
           rewrite (free_traj_S frst0 A0 (S n2)) in Hphn.
-          repeat (rewrite let_pair_eq in Hphn).
+          unlet_in Hphn.
           rewrite HT1 in Hphn.
           cbn in Hphn.
           rewrite (free_traj_S frst0 A0 (S n2)) in Hauxn.
-          repeat (rewrite let_pair_eq in Hauxn).
+          unlet_in Hauxn.
           rewrite HT1 in Hauxn.
           cbn in Hauxn.
           cbn in Hfree1.
@@ -771,7 +769,7 @@ Open Scope bool_scope.
                         fst (Ctrl.PF.pstep (fst (free_traj frst0 A0 n2))
                                           (snd (free_traj frst0 A0 n2)))).
             { rewrite (free_traj_S frst0 A0 n2).
-              repeat (rewrite let_pair_eq).
+              unlet.
               cbn.
               reflexivity. }
             assert (Hres2 :
@@ -799,7 +797,7 @@ Open Scope bool_scope.
                              (snd (Ctrl.PF.pstep (fst (free_traj frst0 A0 n2))
                                                   (snd (free_traj frst0 A0 n2))))).
             { rewrite (free_traj_S frst0 A0 n2).
-              repeat (rewrite let_pair_eq).
+              unlet.
               cbn.
               reflexivity. }
             assert (Hresp : snd (Ctrl.PF.pstep (fst (free_traj frst0 A0 n2))
@@ -972,23 +970,21 @@ Open Scope bool_scope.
                               let (st, resp_in) := Ctrl.PF.pstep st_prev resp_prev in
                               (st, Ctrl.PF.Rp.step resp_prev resp_in))))).
        rewrite Hdestr.
-       cbn.
-       repeat (rewrite let_pair_eq).
-       cbn.
+       cbn_unlet_cbn.
        (* Destruct the phase at PQ c'. In every non-Done phase the pstep leaves
           the aux unchanged (rq' = step rq_c = rq_c); the Done phase contradicts
           Hprem (c' < S c'). *)
        destruct ph as [ | | | ].
        + (* CheckReady: rq' = step rq_c = rq_c. *)
-         cbn. repeat (rewrite let_pair_eq). cbn.
+         cbn_unlet_cbn.
          rewrite Haux_c'.
          reflexivity.
        + (* Request: rq' = step rq_c = rq_c. *)
-         cbn. repeat (rewrite let_pair_eq). cbn.
+         cbn_unlet_cbn.
          rewrite Haux_c'.
          reflexivity.
        + (* Wait: rq' = step rq_c = rq_c. *)
-         cbn. repeat (rewrite let_pair_eq). cbn.
+         cbn_unlet_cbn.
          rewrite Haux_c'.
          reflexivity.
        + (* Done: contradicts Hprem (c' < S c', ~ is_done_at c'). *)
