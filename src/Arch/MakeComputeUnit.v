@@ -330,9 +330,9 @@ Open Scope bool_scope.
   (** [reduce_progress_stay]: from a [well_configured] state in [CtlReduce]
       (protocol-local state [PLNone]), the controller reaches [CtlApply] within
       [Reducer.cycle_bound (cu_red s)] global cycles, **staying in [CtlReduce]**
-      for every step [k < n]. This is [reduce_progress] with the stay property
-      exposed (needed to carry the undriven parts — allocator and processor —
-      through the [CtlReduce] phase). *)
+      for every step [k < n], with the stay property exposed (needed to
+      carry the undriven parts — allocator and processor — through the
+      [CtlReduce] phase). *)
 
 
   (** [reduce_alloc_proc_invariant_lt]: [cu_alloc] and [cu_proc] are preserved

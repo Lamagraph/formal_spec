@@ -6,7 +6,7 @@
  * ([prepare_stay_when_notdone], [reduce_stay_when_notdone],
  * [apply_stay_when_notdone], [alloc1_stay_when_waiting1],
  * [alloc2_stay_when_waiting2]), the
- * small-progress lemmas ([prepare_progress], [reduce_progress],
+ * small-progress lemmas ([prepare_progress],
  * [apply_to_free1]), the [save_progress] lemma, the [iter] helpers
  * ([iter_comm], [iter_S]), and the alloc-protocol auxiliary-step lemmas
  * ([pa_aux_w0_step_to_w1], [pa_aux_checkready_allocating2_step_to_done]).
@@ -42,7 +42,7 @@
  * tactics are unchanged), not a proof-content edit:
  * - the prepare / reduce / apply cluster ([save_progress],
  *   [prepare_stay_when_notdone], [prepare_progress],
- *   [reduce_stay_when_notdone], [reduce_progress],
+ *   [reduce_stay_when_notdone],
  *   [apply_stay_when_notdone], [apply_to_free1]) is over [IB.*] (it calls
  *   [IB.step_*_eval] and the [Core] part-waveform wiring laws);
  * - the alloc cluster ([alloc1_stay_when_waiting1],
@@ -780,119 +780,6 @@ Module MakeInfraStayProg
        Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
      intros j Hj. exact (Hstay j Hj).
    Qed.
-
-   (** [reduce_progress]: from a [well_configured] state in [CtlReduce]
-       (protocol-local state [PLNone]), the controller reaches [CtlApply]
-       within [Reducer.cycle_bound (cu_red s)] global cycles. The reducer's
-       [progress] law bounds the [Reducer.step] trajectory at which [done]
-       becomes true; [done_sticky] makes that predicate monotone, so
-       [bounded_first_witness] gives the first such step [m]; the stay lemma keeps the
-       controller in [CtlReduce] for all steps < m; at step m the
-       [CtlReduce -> CtlApply] transition fires. Mirrors
-       [prepare_progress]. *)
-   Lemma reduce_progress (s : IB.t) :
-     IB.well_configured s ->
-     IB.Ctrl.cu_ctl s = CtlReduce ->
-     IB.Ctrl.cu_proto s = IB.Ctrl.PLNone ->
-     exists n,
-       n <= Reducer.cycle_bound (IB.Ctrl.cu_red s)
-       /\ IB.Ctrl.cu_ctl (iter IB.step n s) = CtlApply.
-   Proof.
-     intros Hwc Hctl Hproto.
-     (* Extract the CtlReduce preconditions from well_configured. *)
-     unfold IB.well_configured, Core.well_configured in Hwc.
-     cbn in Hwc.
-     rewrite Hctl in Hwc.
-     cbn in Hwc.
-     destruct Hwc as [Hbusy [Hdone0 [Hproc _]]].
-     (* Reducer.progress: done becomes true within CB_R cycles. *)
-     pose proof (Reducer.progress (IB.Ctrl.cu_red s) Hbusy) as Hprog.
-     destruct Hprog as [n0 [Hn0le Hn0]].
-     (* P j = the reducer's done window at reducer step j. *)
-     set (P := fun j : nat => Reducer.done (iter Reducer.step j (IB.Ctrl.cu_red s))).
-     assert (H0 : P 0 = false).
-     { unfold P. cbn. exact Hdone0. }
-     assert (Hpn0 : P n0 = true).
-     { unfold P. exact Hn0. }
-     pose proof (bounded_first_witness P n0 Hpn0) as Hfirst.
-     destruct Hfirst as [m [Hm [Hpm Hj]]].
-     (* m > 0: P m = true and P 0 = false. *)
-     assert (Hmneq0 : m <> 0).
-     { intro Hm0. subst m. rewrite H0 in Hpm. discriminate Hpm. }
-     assert (Hmpos : 0 < m). { lia. }
-     (* Stay: controller in CtlReduce for all steps <= m - 1. *)
-     assert (Hdone_false : forall j, j <= m - 1 -> Reducer.done (iter Reducer.step j (IB.Ctrl.cu_red s)) = false).
-     { intros j Hjle.
-       assert (Hjlt : j < m). { lia. }
-       pose proof (Hj j Hjlt) as HjP.
-       unfold P in HjP.
-       exact HjP. }
-     pose proof (reduce_stay_when_notdone s (m - 1) Hctl Hproto Hdone_false) as Hstay.
-     assert (Hm1le : m - 1 <= m - 1). { lia. }
-     pose proof (Hstay (m - 1) Hm1le) as Hstay_m1.
-     destruct Hstay_m1 as [Hctl_m1 Hproto_m1].
-     (* At step m - 1: the transition fires (P m = true). *)
-     exists m.
-     split.
-     - (* m <= CB_R *)
-       lia.
-     - (* cu_ctl (iter step m s) = CtlApply *)
-       assert (Hdrive : IB.Ctrl.cu_ctl (IB.Ctrl.cu_drive (iter IB.step (m - 1) s)) = CtlReduce).
-       { unfold IB.Ctrl.cu_drive.
-         rewrite Hctl_m1, Hproto_m1.
-         cbn. reflexivity. }
-       assert (Hdone_true : IB.Ctrl.ctl_reduce_done (IB.Ctrl.cu_drive (iter IB.step (m - 1) s)) = true).
-       { unfold IB.Ctrl.ctl_reduce_done.
-         assert (Hred_drive : IB.Ctrl.cu_red (IB.Ctrl.cu_drive (iter IB.step (m - 1) s))
-                            = Reducer.step (IB.Ctrl.cu_red (iter IB.step (m - 1) s))).
-         { unfold IB.Ctrl.cu_drive.
-           rewrite Hctl_m1, Hproto_m1.
-           cbn. reflexivity. }
-         rewrite Hred_drive.
-         assert (Hen : forall j, j < m - 1 -> Core.en_red s j = true).
-         { intros j Hj_lt.
-           assert (Hj_le : j <= m - 1). { lia. }
-           assert (Hjctl : IB.Ctrl.cu_ctl (iter IB.step j s) = CtlReduce).
-           { exact (proj1 (Hstay j Hj_le)). }
-           assert (Hjproto : IB.Ctrl.cu_proto (iter IB.step j s) = IB.Ctrl.PLNone).
-           { exact (proj2 (Hstay j Hj_le)). }
-           unfold Core.en_red.
-           change (Core.cu_sig s j) with (iter IB.step j s).
-           rewrite Hjctl, Hjproto.
-           cbn. reflexivity. }
-         pose proof (Core.wiring_all_true_red s (m - 1) Hen) as Hsig.
-         change (iter IB.step (m - 1) s) with (Core.cu_sig s (m - 1)).
-         assert (Hstay_w : forall j, j <= m - 1 ->
-                           Core.Ctrl.cu_ctl (iter Core.step j s) = CtlReduce).
-         { intros j Hjle. exact (proj1 (Hstay j Hjle)). }
-         rewrite (Core.wiring_red s (m - 1) Hstay_w).
-         rewrite Hsig.
-         assert (HstepS : Reducer.step (iter Reducer.step (m - 1) (IB.Ctrl.cu_red s))
-                       = iter Reducer.step m (IB.Ctrl.cu_red s)).
-         { assert (HmS : m = S (m - 1)). { lia. }
-           assert (Hrhs : iter Reducer.step m (IB.Ctrl.cu_red s)
-                        = iter Reducer.step (S (m - 1)) (IB.Ctrl.cu_red s)).
-           { rewrite HmS at 1. reflexivity. }
-           rewrite Hrhs.
-           cbn.
-           rewrite (iter_comm _ Reducer.step (m - 1) (IB.Ctrl.cu_red s)).
-           reflexivity. }
-         rewrite HstepS.
-         unfold P in Hpm.
-         exact Hpm. }
-       (* Normalize iter step m s to step (iter step (m-1) s) (m = S (m-1)). *)
-       assert (HmS2 : m = S (m - 1)). { lia. }
-       rewrite HmS2 at 1.
-       rewrite (iter_step _ IB.step (m - 1) s).
-       rewrite (step_ctl (iter IB.step (m - 1) s)).
-       unfold IB.Ctrl.ctl_next_phase.
-       rewrite Hdrive.
-       cbn.
-       rewrite Hdone_true.
-       cbn.
-       reflexivity.
-   Qed.
-
 
    (** [apply_stay_when_notdone]: while the processor's [done] window stays
         [false] along the joint processor/memory trajectory (for all steps

@@ -627,8 +627,8 @@ Qed.
   calling [bounded_first_witness] with only the bound-witness hypothesis):
   [InfraGet.get_progress] (twice, [pg_is_loaded] on [get_traj]),
   [InfraStayProg.prepare_progress] ([Loader.out] window, and the [Rhs]
-  window via the former [first_true_dec]), [reduce_progress] and
-  [apply_to_free1] ([done] on [iter] trajectories),
+  window via the former [first_true_dec]), [apply_to_free1] ([done] on
+  [iter] trajectories),
   [InfraProgress.free1_progress] / [free2_progress] ([pf_is_pending2] /
   [pf_is_freed] on [free_traj]), and [CUReduce.reduce_progress_stay].
 *)
