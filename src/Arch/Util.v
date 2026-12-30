@@ -1106,3 +1106,68 @@ Proof.
   - intros b. apply bound_init.
   - intros s' a _ IH b. eapply Nat.le_trans; [apply (bound_step_mono s' a b) | apply IH].
 Qed.
+
+(**************************************************************************)
+(** ** Distribution over windows (forall / exists) *)
+
+(** [forall_conj]: a pointwise conjunction under a single unguarded
+    universal quantifier distributes over the conjunction. *)
+Lemma forall_conj {A : Type} (P Q : A -> Prop) :
+  (forall x, P x /\ Q x) <-> (forall x, P x) /\ (forall x, Q x).
+Proof.
+  split.
+  - intros H. split; intros x; [exact (proj1 (H x)) | exact (proj2 (H x))].
+  - intros [H1 H2] x. split; [exact (H1 x) | exact (H2 x)].
+Qed.
+
+(** [forall_window_conj]: a pointwise conjunction under a single
+    window-guarded universal quantifier distributes over the conjunction.
+    The guard [W] is the window (e.g. a successor step, or [k <= n]). *)
+Lemma forall_window_conj {A : Type} (P Q : A -> Prop) (W : A -> Prop) :
+  (forall x, W x -> P x /\ Q x) <-> (forall x, W x -> P x) /\ (forall x, W x -> Q x).
+Proof.
+  split.
+  - intros H. split; intros x hx; [exact (proj1 (H x hx)) | exact (proj2 (H x hx))].
+  - intros [H1 H2] x hx. split; [exact (H1 x hx) | exact (H2 x hx)].
+Qed.
+
+(** [forall_forall_window_conj]: a pointwise conjunction under a
+    window-guarded outer universal quantifier and an inner universal
+    quantifier distributes over the conjunction. *)
+Lemma forall_forall_window_conj {A B : Type} (P Q : A -> B -> Prop) (W : A -> Prop) :
+  (forall x, W x -> forall y, P x y /\ Q x y) <-> (forall x, W x -> forall y, P x y) /\ (forall x, W x -> forall y, Q x y).
+Proof.
+  split.
+  - intros H. split; intros x hx y; [exact (proj1 (H x hx y)) | exact (proj2 (H x hx y))].
+  - intros [H1 H2] x hx y. split; [exact (H1 x hx y) | exact (H2 x hx y)].
+Qed.
+
+(** [exists_window_disj]: a pointwise disjunction under a single
+    window-guarded existential quantifier distributes over the disjunction.
+    The guard [W] is the window (e.g. a successor step, or [k <= j]). *)
+Lemma exists_window_disj {A : Type} (P Q : A -> Prop) (W : A -> Prop) :
+  (exists x, W x /\ (P x \/ Q x)) <-> (exists x, W x /\ P x) \/ (exists x, W x /\ Q x).
+Proof.
+  split.
+  - intros [x [hx Hdisj]]. destruct Hdisj as [Hp|Hq].
+    + left. exists x. split; [exact hx | exact Hp].
+    + right. exists x. split; [exact hx | exact Hq].
+  - intros [[x [hx Hp]] | [x [hx Hq]]].
+    + exists x. split; [exact hx | left; exact Hp].
+    + exists x. split; [exact hx | right; exact Hq].
+Qed.
+
+(** [exists_exists_window_disj]: a pointwise disjunction under a
+    window-guarded outer existential quantifier and an inner existential
+    quantifier distributes over the disjunction. *)
+Lemma exists_exists_window_disj {A B : Type} (P Q : A -> B -> Prop) (W : A -> Prop) :
+  (exists x, W x /\ exists y, P x y \/ Q x y) <-> (exists x, W x /\ exists y, P x y) \/ (exists x, W x /\ exists y, Q x y).
+Proof.
+  split.
+  - intros [x [hx [y Hdisj]]]. destruct Hdisj as [Hp|Hq].
+    + left. exists x. split; [exact hx | exists y; exact Hp].
+    + right. exists x. split; [exact hx | exists y; exact Hq].
+  - intros [[x [hx [y Hp]]] | [x [hx [y Hq]]]].
+    + exists x. split; [exact hx | exists y; left; exact Hp].
+    + exists x. split; [exact hx | exists y; right; exact Hq].
+Qed.
