@@ -34,6 +34,12 @@
  *                            Stops at an opaque head constant such as
  *                            [parts_reachable]; do not replace it with
  *                            [repeat destruct], which unfolds that head.
+ * - [peel_1 … peel_13 H H'] / [peel_pair H H1 H2] — fixed-depth
+ *                            peels: discard N heads of a right-nested
+ *                            conjunction and bind the tail to [H']
+ *                            (possibly [H] itself); [peel_pair] splits
+ *                            a two-component tail. Explicitly unrolled
+ *                            (see the [wc_close_N] precedent).
  * - [cu_step_eval] / [cu_step_carry] / [hrel_carry] / [hrel_carry_stay]
  *   / [stay_drive_ctl] / [stay_step_false] / [stay_drive_proto]
  *   / [stay_wire] (Ltac1, at the end of
@@ -305,6 +311,45 @@ Tactic Notation "wc_reestablish" ident(s1) constr(Hctl) constr(WC1) constr(WC2) 
 (* ------------------------------------------------------------------ *)
 Ltac peel_last H := repeat match goal with
   | H : _ /\ _ |- _ => destruct H as [_ H] end.
+
+(* peel_N H H' : peel exactly N layers (conjunctions or [exists]
+   binders) off H, binding the remaining tail to H'. The first
+   N-1 steps rebind H; the last binds H', so H' may be H (peel in
+   place) or a fresh name for the tail (e.g. [Hcons] to
+   [Hforall]). Fixed depth: it fails if H is neither a conjunction
+   nor an [exists] at any of the N steps, unlike [peel_last],
+   which peels down to an opaque head. The family is explicit and
+   unrolled, following the [wc_close_N] precedent: a single
+   parameterized [do n] is rejected (constr-to-integer coercion),
+   and a recursive [match n] fails ([Not an inductive definition]).
+   Each step ([peel_step]) branches on [type of H] -- [match goal
+   with] would match any hypothesis, not the argument -- destructs
+   an [exists] with [?], keeping the witness under a generated
+   name -- the tail may still mention it (e.g. [rep_inv_phase]'s
+   phase witnesses), so [_] would fail to clear it -- and a
+   conjunction with [_], clearing the head so no generated name
+   can collide with a later [intro].
+   [peel_pair H H1 H2] is the finisher for a two-component tail
+   (e.g. [Hwr Hrd]) left by a [peel_N] chain. *)
+Ltac peel_step H H' :=
+  match type of H with
+  | exists _, _ => destruct H as [? H']
+  | _ /\ _ => destruct H as [_ H']
+  end.
+Ltac peel_1 H H' := peel_step H H'.
+Ltac peel_2 H H' := peel_step H H; peel_step H H'.
+Ltac peel_3 H H' := peel_step H H; peel_step H H; peel_step H H'.
+Ltac peel_4 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H'.
+Ltac peel_5 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H'.
+Ltac peel_6 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H'.
+Ltac peel_7 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H'.
+Ltac peel_8 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H'.
+Ltac peel_9 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H'.
+Ltac peel_10 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H'.
+Ltac peel_11 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H'.
+Ltac peel_12 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H'.
+Ltac peel_13 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H'.
+Ltac peel_pair H H1 H2 := destruct H as [H1 H2].
 
 (* NOTE: the self-tests live in [TacticsSelfTest.v] (a separate module).
    A [Tactic Notation] whose body invokes an [ltac2:(…)] quotation is not
