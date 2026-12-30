@@ -1573,16 +1573,17 @@ Qed.
 
   (** ** alloc_terminal support lemmas. *)
 
-  (** [alloc_step_preserves_live]: one held alloc step preserves
-      liveness of a cell at or above [rc_lo]: if the cell is live, the
-      pure core's grant cannot cover it ([alloc_from_free]), so
-      [is_free_step_inflight] leaves it unchanged. *)
-  Lemma alloc_step_preserves_live (s : Alloc.t) (sz : nat) (cell : nat) :
-    (alloc_cfg.rc_lo <= cell)%nat ->
+  (** [alloc_step_preserves_live_uncond]: one held alloc step preserves
+      liveness of *every* cell, without the [rc_lo] guard: with
+      [Alloc.alloc_rc_lo] a granted base is at or above [rc_lo], so a
+      cell below [rc_lo] is never inside the granted range, and a
+      cell at or above [rc_lo] is handled as in
+      [alloc_step_preserves_live]. *)
+  Lemma alloc_step_preserves_live_uncond (s : Alloc.t) (sz : nat) (cell : nat) :
     Alloc.is_free s cell = false ->
     Alloc.is_free (Alloc.step s (Some sz) None) cell = false.
   Proof.
-    intros Hrc Hlive.
+    intros Hlive.
     pose proof (Alloc.is_free_step_inflight s (Some sz) None 0 cell) as Hstep.
     cbn [iter] in Hstep.
     assert (Hprem : (let (_, a) := Alloc.alloc s sz in
@@ -1593,10 +1594,24 @@ Qed.
       - cbn. intro Hrange. destruct Hrange as [Hb1 Hb2].
         assert (Hok : snd (Alloc.alloc s sz) = AOk b)
           by (rewrite Halloc; reflexivity).
-        pose proof (Alloc.alloc_from_free s sz b Hok cell Hrc Hb2 Hb1) as Hfree.
+        destruct (Alloc.alloc_rc_lo s sz b Hok) as [Hrcb _].
+        pose proof (Alloc.alloc_from_free s sz b Hok cell ltac:(lia) Hb2 Hb1) as Hfree.
         rewrite Hfree in Hlive. discriminate Hlive.
       - exact I. }
     rewrite (Hstep Hprem I). exact Hlive.
+  Qed.
+
+  (** [alloc_step_preserves_live]: one held alloc step preserves
+      liveness of a cell at or above [rc_lo]: if the cell is live, the
+      pure core's grant cannot cover it ([alloc_from_free]), so
+      [is_free_step_inflight] leaves it unchanged. *)
+  Lemma alloc_step_preserves_live (s : Alloc.t) (sz : nat) (cell : nat) :
+    (alloc_cfg.rc_lo <= cell)%nat ->
+    Alloc.is_free s cell = false ->
+    Alloc.is_free (Alloc.step s (Some sz) None) cell = false.
+  Proof.
+    intros _ Hlive.
+    exact (alloc_step_preserves_live_uncond s sz cell Hlive).
   Qed.
 
   (** [alloc_step_idle_preserves_is_free]: an idle step leaves every
@@ -2021,34 +2036,6 @@ Qed.
     apply (alloc_traj_live_preserved
              (fst (Core.alloc_traj ast0 alloc0 h)) (snd (Core.alloc_traj ast0 alloc0 h))
              (m - h) cell Hrc Hlive).
-  Qed.
-
-  (** [alloc_step_preserves_live_uncond]: one held alloc step preserves
-      liveness of *every* cell, without the [rc_lo] guard: with
-      [Alloc.alloc_rc_lo] a granted base is at or above [rc_lo], so a
-      cell below [rc_lo] is never inside the granted range, and a
-      cell at or above [rc_lo] is handled as in
-      [alloc_step_preserves_live]. *)
-  Lemma alloc_step_preserves_live_uncond (s : Alloc.t) (sz : nat) (cell : nat) :
-    Alloc.is_free s cell = false ->
-    Alloc.is_free (Alloc.step s (Some sz) None) cell = false.
-  Proof.
-    intros Hlive.
-    pose proof (Alloc.is_free_step_inflight s (Some sz) None 0 cell) as Hstep.
-    cbn [iter] in Hstep.
-    assert (Hprem : (let (_, a) := Alloc.alloc s sz in
-                     match a with
-                     | AOk b => ~ b <= cell < b + sz
-                     | Allocator.AOom => True end)).
-    { destruct (Alloc.alloc s sz) as [s1 [b|]] eqn:Halloc.
-      - cbn. intro Hrange. destruct Hrange as [Hb1 Hb2].
-        assert (Hok : snd (Alloc.alloc s sz) = AOk b)
-          by (rewrite Halloc; reflexivity).
-        destruct (Alloc.alloc_rc_lo s sz b Hok) as [Hrcb _].
-        pose proof (Alloc.alloc_from_free s sz b Hok cell ltac:(lia) Hb2 Hb1) as Hfree.
-        rewrite Hfree in Hlive. discriminate Hlive.
-      - exact I. }
-    rewrite (Hstep Hprem I). exact Hlive.
   Qed.
 
   (** [alloc_traj_is_free_false_stable]: liveness of a cell along an
