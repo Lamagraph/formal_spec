@@ -1044,13 +1044,7 @@ Module MakeInfraProgress
        IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
        IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive st) =
          IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S n)))).
-     { intros st n Hc Hp Hl.
-       destruct (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) as [frst_n alloc_n] eqn:E.
-       cbn in Hp, Hl.
-       assert (Hpr := proj2 (Hdrive_free st frst_n Hc Hp)).
-       rewrite Hl in Hpr.
-       rewrite (IB.IF.free_traj_S frst (IB.IF.Ctrl.cu_alloc s) n). rewrite E.
-       cbn [fst]. unlet. exact Hpr. }
+     { stay_drive_proto IB.IF.Ctrl.cu_drive IB.IF.free_traj IB.IF.free_traj_S. }
      assert (Hdone_false : forall (st : IB.IF.t) (n : nat), IB.IF.Ctrl.cu_ctl st = phase ->
        IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
        IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
@@ -1072,12 +1066,7 @@ Module MakeInfraProgress
          snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) /\
        IB.IF.Ctrl.cu_proto (iter IB.IF.step n s) =
          IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n))).
-     { intros n Hstay.
-       pose proof (Hjoint s frst n Hctl Hproto
-         (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
-       unlet_in Hbridge. cbn in Hbridge.
-       destruct Hbridge as [Hproto' Halloc'].
-       split; [exact Halloc' | exact Hproto']. }
+     { stay_wire Hjoint s frst. }
      pose proof (stay_scheme IB.IF.step IB.IF.Ctrl.cu_drive IB.IF.Ctrl.cu_ctl
        IB.IF.Ctrl.cu_proto IB.IF.Ctrl.PLFree IB.IF.free_traj IB.IF.Ctrl.cu_alloc
        done (fun p => win (fst p))
