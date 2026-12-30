@@ -375,7 +375,7 @@ Open Scope bool_scope.
        * unfold Ctrl.PF.Rp.step.
          cbn.
          pose proof (Alloc.in_flight_free_consistent) as Hcons.
-         destruct Hcons as [_ Hforall].
+         peel_1 Hcons Hforall.
          pose proof (Hforall alloc None (Some t)) as Hbc.
          destruct Hbc as [HB _].
          assert (Hfr : (Some t : option (nat * nat)) <> None).
@@ -407,9 +407,9 @@ Open Scope bool_scope.
          * unfold Ctrl.PF.Rp.step.
            cbn.
            pose proof (Alloc.in_flight_free_consistent) as Hcons.
-           destruct Hcons as [_ Hforall].
+           peel_1 Hcons Hforall.
            pose proof (Hforall alloc None (Some t)) as Hbc.
-           destruct Hbc as [_ HC].
+           peel_1 Hbc HC.
            exact (HC Hfree_inv Hout).
      - (* out = false: next phase Wait, in_flight_free stays true. *)
          assert (Hstep :
