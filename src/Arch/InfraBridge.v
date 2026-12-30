@@ -304,7 +304,7 @@ Module MakeInfraBridge
      assert (Hrange_single : forall k, k <= n -> IA.Ctrl.cu_ctl (iter IA.step k s) = CtlAlloc).
      { intros k Hk. destruct (Hrange k Hk) as [H | H]; [exact H | exact H]. }
      pose proof (Core.joint_wiring_alloc s ast0 n Hctl Hproto Hrange_single) as Hbridge.
-     repeat (rewrite let_pair_eq in Hbridge).
+     unlet_in Hbridge.
      destruct Hbridge as [Hproto_n' Halloc_n].
      change (Core.cu_sig s n) with (iter IA.step n s) in Hproto_n'.
      change (Core.cu_sig s n) with (iter IA.step n s) in Halloc_n.
@@ -1353,9 +1353,7 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
       all: destruct (Ctrl.PG.Rp.out live0 None) eqn:HoutN.
       all: try rewrite HoutS in Htraj.
       all: try rewrite HoutN in Htraj.
-      all: cbn in Htraj.
-      all: repeat (rewrite let_pair_eq in Htraj).
-      all: cbn in Htraj.
+      all: cbn_unlet_in Htraj.
       all: apply pair_equal_spec in Htraj.
       all: destruct Htraj as [Hgst Hlive].
       all: subst gst live.
@@ -1441,7 +1439,7 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
       all: destruct (Ctrl.PG.Rp.out live0 (Some tt)) eqn:HoutS.
       all: destruct (Ctrl.PG.Rp.out live0 None) eqn:HoutN.
       all: try rewrite HoutS in Htraj. all: try rewrite HoutN in Htraj.
-      all: cbn in Htraj. all: repeat (rewrite let_pair_eq in Htraj). all: cbn in Htraj.
+      all: cbn_unlet_in Htraj.
       all: apply pair_equal_spec in Htraj. all: destruct Htraj as [Hgst Hlive].
       all: subst gst live.
       all: cbn in Hloaded.
@@ -5086,7 +5084,7 @@ Proof.
       Ctrl.cu_mem (Ctrl.cu_drive s) = Ctrl.cu_mem s /\
       Ctrl.cu_rhs (Ctrl.cu_drive s) = Ctrl.cu_rhs s)
     by (unfold Ctrl.cu_drive; rewrite Hctl, Hproto; cbn [Core.free_traj];
-        rewrite Etraj; repeat (rewrite let_pair_eq); cbn [Ctrl.PF.Rp.step];
+        rewrite Etraj; unlet; cbn [Ctrl.PF.Rp.step];
         cbn in Hproto, Halloc; rewrite Halloc; cbn [Ctrl.PF.Rp.step];
         repeat split; reflexivity).
   all: destruct Hdrive as [Hdp [Hda [Hdst [Hdl [Hdr [Hdc Hdrh]]]]]].
@@ -5660,7 +5658,7 @@ Qed.
       destruct IH as [IHdone [IHfreed IHpend2]].
       cbn in IHdone, IHfreed, IHpend2.
       cbn [Core.free_traj]. rewrite Etraj.
-      repeat (rewrite let_pair_eq).
+      unlet.
       destruct ph as [| | |]; destruct aux as [t | t |];
         destruct Haux as [Haux | [Haux | Haux]]; try discriminate Haux;
         try (injection Haux as Ht; subst t).
@@ -5719,13 +5717,13 @@ Qed.
     - destruct (Core.free_traj frst0 alloc0 m) as [frst live] eqn:Etraj.
       unfold Ctrl.cu_drive; rewrite Hctl, Hproto;
       cbn [fst snd]. cbn [fst snd] in Halloc. rewrite Halloc.
-      cbn [Core.free_traj]. rewrite Etraj. repeat (rewrite let_pair_eq).
+      cbn [Core.free_traj]. rewrite Etraj. unlet.
       cbn [Ctrl.cu_proto Ctrl.cu_alloc Ctrl.PF.Rp.step fst snd].
       split; reflexivity.
     - destruct (Core.free_traj frst0 alloc0 m) as [frst live] eqn:Etraj.
       unfold Ctrl.cu_drive; rewrite Hctl, Hproto;
       cbn [fst snd]. cbn [fst snd] in Halloc. rewrite Halloc.
-      cbn [Core.free_traj]. rewrite Etraj. repeat (rewrite let_pair_eq).
+      cbn [Core.free_traj]. rewrite Etraj. unlet.
       cbn [Ctrl.cu_proto Ctrl.cu_alloc Ctrl.PF.Rp.step fst snd].
       split; reflexivity.
   Qed.
