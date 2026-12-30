@@ -859,44 +859,6 @@ Open Scope bool_scope.
         + rewrite Hd in Hw. discriminate Hw.
     Qed.
 
-    (** [pa_aux_progress_step_bound]: the alloc requester's done-count [progress]
-        increases by **at most one** through a single [pstep] ([Rq.step] holds it;
-        [Rq.consume] on [AOk] raises it by one, on [AOom]/[None] holds it). Together
-        with [pa_progress_mono] (non-decreasing), the done-count advances by at most
-        one per protocol step. This is the variable-count generalization of the old
-        "a [Waiting1] step can never reach [Ready]" fact. *)
-    Lemma pa_aux_progress_step_bound (ast : Ctrl.PA.state) (live : Alloc.t) :
-      Ctrl.PA.Rq.progress (pa_aux (fst (Ctrl.PA.pstep ast live))) <=
-      Ctrl.PA.Rq.progress (pa_aux ast) + 1.
-    Proof.
-      destruct ast as [[ph rq] alloc0].
-      destruct rq as [[[n sizes] bases_rev] | [n b]].
-      (* rq = Allocating (n, sizes, bases_rev): done-count n. Destruct the phase. *)
-      destruct ph as [ | | | ].
-      (* CheckReady / Request / Wait: rq' = step rq, count held (n <= n + 1). *)
-      cbn; repeat (rewrite let_pair_eq); cbn; destruct sizes; cbn; lia.
-      cbn; repeat (rewrite let_pair_eq); cbn; destruct sizes; cbn; lia.
-      cbn; repeat (rewrite let_pair_eq); cbn; destruct sizes; cbn; lia.
-      (* Done: rq' = consume rq (ack) or rq; count held or raised by one. *)
-      cbn; repeat (rewrite let_pair_eq); cbn.
-      destruct sizes.
-      (* sizes = nil: req = None. *)
-      destruct (Ctrl.PA.Rp.out live None) as [resp |]; cbn; lia.
-      (* sizes = n0 :: _: req = Some n0. *)
-      destruct (Ctrl.PA.Rp.out live (Some n0)) as [resp |].
-      (* Some s: consume raises (AOk) or holds (AOom). *)
-      destruct resp as [b |]; cbn; lia.
-      (* None: rq held. *)
-      cbn; lia.
-      (* rq = AllocDone (n, b): done-count n, held by step/consume. Destruct the phase. *)
-      destruct ph as [ | | | ].
-      cbn; repeat (rewrite let_pair_eq); cbn; lia.
-      cbn; repeat (rewrite let_pair_eq); cbn; lia.
-      cbn; repeat (rewrite let_pair_eq); cbn; lia.
-      cbn; repeat (rewrite let_pair_eq); cbn.
-      destruct (Ctrl.PA.Rp.out live None) as [resp |]; cbn; lia.
-    Qed.
-
     (** [pa_aux_advances_impl_done]: if a [PA.pstep] strictly increases the alloc
         requester's done-count ([progress] goes from [n] to [S n]), the step was in
         the [Done] phase (the only phase whose [Rq.consume] can raise the count; the
