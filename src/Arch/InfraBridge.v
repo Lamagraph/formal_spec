@@ -651,6 +651,39 @@ Module MakeInfraBridge
   Lemma cu_ctl_drive (s : t) : Ctrl.cu_ctl (Ctrl.cu_drive s) = Ctrl.cu_ctl s.
 Proof. unfold Ctrl.cu_drive. destruct (Ctrl.cu_ctl s) eqn:Hc; destruct (Ctrl.cu_proto s); try destruct (Ctrl.PG.pstep _ _); try destruct (Ctrl.PA.pstep _ _); try destruct (Ctrl.PF.pstep _ _); try destruct (Ctrl.PS.pstep _ _); cbn [Ctrl.cu_ctl]; rewrite <- Hc; reflexivity. Qed.
 
+  (* [drive_step_eval eval Hdone] / [drive_step_eval_only eval]:
+     the driven-phase assert + [eval] pose + rewrite shared by the
+     [reduce_entry_drive_same] / [apply_entry_witnessed_drive] /
+     free1 / free2 stay sites, where the phase / done hypotheses are
+     already introduced (so [phase_step_*], which intros them, does
+     not apply). The phase hypothesis is matched from the goal (the
+     most recent [cu_ctl _ = _] fact at each call site); the
+     driven-phase fact [Hdc] is derived from it via [cu_ctl_drive].
+     The [eval] variant rewrites the done flag too; the [_only]
+     variant stops after [Hstep] (the [CtlApply] site unfolds
+     [ctl_apply_done] before rewriting its done fact). The
+     [first] rewrite tries the local [step_*_eval] form directly and
+     only then changes [step] to [Core.step] for the
+     [Core.step_*_eval] lemmas. *)
+  Ltac drive_step_eval eval Hdone :=
+    match goal with
+    | Hctl : Ctrl.cu_ctl ?s = ?ph |- _ =>
+        assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = ph)
+          by (rewrite cu_ctl_drive; exact Hctl);
+        pose proof (eval s Hdc) as Hstep;
+        first [ rewrite Hstep | change (step s) with (Core.step s); rewrite Hstep ];
+        rewrite Hdone
+    end.
+  Ltac drive_step_eval_only eval :=
+    match goal with
+    | Hctl : Ctrl.cu_ctl ?s = ?ph |- _ =>
+        assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = ph)
+          by (rewrite cu_ctl_drive; exact Hctl);
+        pose proof (eval s Hdc) as Hstep;
+        first [ rewrite Hstep | change (step s) with (Core.step s); rewrite Hstep ]
+    end.
+
+
 Lemma idle_stay (s : t) (N : Net ctx.A) :
   rep_inv_phase s N -> Ctrl.cu_ctl s = CtlIdle ->
   rep_inv_phase (Ctrl.cu_drive s) N.
@@ -3740,10 +3773,7 @@ Proof.
     - left. exists res. destruct (Reducer.reduce_rule pa1 pa2 bases res Hr) as [r Hr2].
       exists r. split; [reflexivity | exact Hr2].
     - right. reflexivity. }
-  assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlReduce)
-    by (rewrite cu_ctl_drive; exact Hctl).
-  pose proof (step_reduce_eval s Hdc) as Hstep.
-  rewrite Hstep, HdoneD.
+  drive_step_eval step_reduce_eval HdoneD.
   unfold rep_inv_phase, Core.rep_inv_phase. cbn.
   split; [exact Hwf|].
   destruct Hcase as [[res [r [HredSome Hr2]]] | HredNone].
@@ -4659,10 +4689,7 @@ Proof.
     exists pa. split; [| exact Hlab]. cbn in Hdec. rewrite HmemK, (Hpt a) in Hdec. exact Hdec. }
   assert (HptD : forall a, MemClk.mem (Ctrl.cu_mem (Ctrl.cu_drive s)) a = c' a).
   { intros a. rewrite HmemK. exact (Hpt a). }
-  assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive s) = CtlApply)
-    by (rewrite cu_ctl_drive; exact Hctl).
-  pose proof (step_apply_eval s Hdc) as Hstep.
-  rewrite Hstep.
+  drive_step_eval_only step_apply_eval.
   unfold Ctrl.ctl_apply_done. rewrite HdoneD.
   destruct Hwit as [Hwit | Hwit].
   - destruct Hwit as [rr Hwit]. destruct Hwit as [a1 Hwit]. destruct Hwit as [a2 Hwit].
@@ -6290,11 +6317,8 @@ Qed.
             -- right. split; [lia|].
                exists N', a, b, r, bases, alpha, beta.
                split.
-               { assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k s)) = CtlFree1)
-                   by (rewrite cu_ctl_drive; exact Hphase).
-                 pose proof (Core.step_free1_eval _ Hdc) as Hstep.
-                 change (step (iter step k s)) with (Core.step (iter step k s)).
-                 rewrite Hstep, Hdone. exact (free1_stay _ _ Hrep Hphase). }
+               { drive_step_eval Core.step_free1_eval Hdone.
+                 exact (free1_stay _ _ Hrep Hphase). }
                split; [exact HN'|]. split; [exact Hla1|]. split; [exact Hla2|].
                split; [exact Hap|]. split; [exact Hr|]. split; [exact Hlhs|].
                split; [exact Hnd|]. split; [exact Hdisj|]. split; [exact Hlen|].
@@ -6310,11 +6334,8 @@ Qed.
             -- right. split; [lia|].
                exists N', a, b, r, bases, alpha, beta.
                split.
-               { assert (Hdc : Ctrl.cu_ctl (Ctrl.cu_drive (iter step k s)) = CtlFree2)
-                   by (rewrite cu_ctl_drive; exact Hphase).
-                 pose proof (Core.step_free2_eval _ Hdc) as Hstep.
-                 change (step (iter step k s)) with (Core.step (iter step k s)).
-                 rewrite Hstep, Hdone. exact (free2_stay _ _ Hrep Hphase). }
+               { drive_step_eval Core.step_free2_eval Hdone.
+                 exact (free2_stay _ _ Hrep Hphase). }
                split; [exact HN'|]. split; [exact Hla1|]. split; [exact Hla2|].
                split; [exact Hap|]. split; [exact Hr|]. split; [exact Hlhs|].
                split; [exact Hnd|]. split; [exact Hdisj|]. split; [exact Hlen|].
