@@ -59,6 +59,7 @@
  *)
 
 Require Import Stdlib.micromega.Lia.
+Require Import Util.
 
 Open Scope nat_scope.
 
@@ -203,13 +204,7 @@ Open Scope nat_scope.
     Lemma AG_conj (φ ψ : State -> Prop) (s : State) :
       AG (fun s' => φ s' /\ ψ s') s <-> AG φ s /\ AG ψ s.
     Proof.
-      split.
-      - intros H. split.
-        + intros f Hpath n. exact (proj1 (H f Hpath n)).
-        + intros f Hpath n. exact (proj2 (H f Hpath n)).
-      - intros [Hφ Hψ] f Hpath n. split.
-        + exact (Hφ f Hpath n).
-        + exact (Hψ f Hpath n).
+      exact (forall_forall_window_conj (fun f n => φ (f n)) (fun f n => ψ (f n)) (path s)).
     Qed.
 
     (** [AX (φ /\ ψ) <-> AX φ /\ AX ψ]: universal next distributes over
@@ -217,13 +212,7 @@ Open Scope nat_scope.
     Lemma AX_conj (φ ψ : State -> Prop) (s : State) :
       AX (fun s' => φ s' /\ ψ s') s <-> AX φ s /\ AX ψ s.
     Proof.
-      split.
-      - intros H. split.
-        + intros s' Hstep. exact (proj1 (H s' Hstep)).
-        + intros s' Hstep. exact (proj2 (H s' Hstep)).
-      - intros [Hφ Hψ] s' Hstep. split.
-        + exact (Hφ s' Hstep).
-        + exact (Hψ s' Hstep).
+      exact (forall_window_conj φ ψ (step s)).
     Qed.
 
     (** [EF (φ \/ ψ) <-> EF φ \/ EF ψ]: existential eventually distributes
@@ -231,17 +220,7 @@ Open Scope nat_scope.
     Lemma EF_disj (φ ψ : State -> Prop) (s : State) :
       EF (fun s' => φ s' \/ ψ s') s <-> EF φ s \/ EF ψ s.
     Proof.
-      split.
-      - intros H. destruct H as [f [Hpath [n Hdisj]]].
-        destruct Hdisj as [Hφn|Hψn].
-        + left. exists f. split. exact Hpath. exists n. exact Hφn.
-        + right. exists f. split. exact Hpath. exists n. exact Hψn.
-      - intros H.
-        destruct H as [Hef|Hef].
-        + destruct Hef as [f [Hpath [n Hn]]].
-          exists f. split. exact Hpath. exists n. left. exact Hn.
-        + destruct Hef as [f [Hpath [n Hn]]].
-          exists f. split. exact Hpath. exists n. right. exact Hn.
+      exact (exists_exists_window_disj (fun f n => φ (f n)) (fun f n => ψ (f n)) (path s)).
     Qed.
 
     (** [EX (φ \/ ψ) <-> EX φ \/ EX ψ]: existential next distributes over
@@ -249,17 +228,7 @@ Open Scope nat_scope.
     Lemma EX_disj (φ ψ : State -> Prop) (s : State) :
       EX (fun s' => φ s' \/ ψ s') s <-> EX φ s \/ EX ψ s.
     Proof.
-      split.
-      - intros H. destruct H as [s' [Hstep Hdisj]].
-        destruct Hdisj as [Hφ|Hψ].
-        + left. exists s'. split. exact Hstep. exact Hφ.
-        + right. exists s'. split. exact Hstep. exact Hψ.
-      - intros H.
-        destruct H as [Hex|Hex].
-        + destruct Hex as [s' [Hstep Hs']].
-          exists s'. split. exact Hstep. left. exact Hs'.
-        + destruct Hex as [s' [Hstep Hs']].
-          exists s'. split. exact Hstep. right. exact Hs'.
+      exact (exists_window_disj φ ψ (step s)).
     Qed.
 
     (**********************************************************************)
