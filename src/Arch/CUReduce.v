@@ -418,10 +418,7 @@ Module MakeReduce
       assert (Hcb_red : Reducer.cycle_bound (Inf.Ctrl.cu_red s) <= Reducer.init_cycle_bound).
       { pose proof Hwc as Hwc'. unfold Inf.Core.well_configured in Hwc'.
         rewrite Hctl in Hwc'. cbn in Hwc'.
-        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
-        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
-        destruct Hwc' as [_ Hwc']. destruct Hwc' as [_ Hwc'].
-        destruct Hwc' as [_ Hwc'].
+        do 7 (destruct Hwc' as [_ Hwc']).
         destruct Hwc' as [[pa1 [pa2 [ba Hred_eq]]] Hrest].
         rewrite Hred_eq. exact (Reducer.cycle_bound_init pa1 pa2 ba). }
       unfold Inf.Core.global_cycle_bound.
