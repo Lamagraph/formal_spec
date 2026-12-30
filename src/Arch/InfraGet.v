@@ -290,13 +290,7 @@ Open Scope bool_scope.
        Ctrl.cu_stor st = snd (get_traj gst (Ctrl.cu_stor s) n) ->
        Ctrl.cu_proto (Ctrl.cu_drive st) =
          Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) (S n)))).
-     { intros st n Hc Hp Hl.
-       destruct (get_traj gst (Ctrl.cu_stor s) n) as [gst_n stor_n] eqn:E.
-       cbn in Hp, Hl.
-       rewrite (get_traj_S gst (Ctrl.cu_stor s) n). rewrite E.
-       unlet.
-       unfold Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
-       unlet. reflexivity. }
+     { stay_drive_proto Ctrl.cu_drive get_traj get_traj_S. }
      assert (Hdone_false : forall st n, Ctrl.cu_ctl st = CtlGet ->
        Ctrl.cu_proto st = Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) n)) ->
        Ctrl.cu_stor st = snd (get_traj gst (Ctrl.cu_stor s) n) ->
@@ -322,13 +316,7 @@ Open Scope bool_scope.
        Ctrl.cu_stor (iter step n s) = snd (get_traj gst (Ctrl.cu_stor s) n) /\
        Ctrl.cu_proto (iter step n s) =
          Ctrl.PLGet (fst (get_traj gst (Ctrl.cu_stor s) n))).
-     { intros n Hstay.
-       pose proof (Core.joint_wiring_get s gst n Hctl Hproto
-         (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
-       unlet_in Hbridge. cbn in Hbridge.
-       destruct Hbridge as [Hproto' Hstor'].
-       change (Core.cu_sig s n) with (iter step n s) in Hproto', Hstor'.
-       split; [exact Hstor' | exact Hproto']. }
+     { stay_wire Core.joint_wiring_get s gst. }
      pose proof (stay_scheme step Ctrl.cu_drive Ctrl.cu_ctl Ctrl.cu_proto
        Ctrl.PLGet get_traj Ctrl.cu_stor Ctrl.ctl_get_done
        (fun p => pg_is_loaded (fst p))
