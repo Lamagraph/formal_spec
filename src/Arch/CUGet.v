@@ -107,7 +107,7 @@ Module MakeGet
     - assert (Hstay' : forall k, k <= n' -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet).
       { intros k Hk. apply Hstay. lia. }
       pose proof (IH Hstay') as Hrp'.
-      repeat (rewrite let_pair_eq in Hrp').
+      unlet_in Hrp'.
       cbn in Hrp'.
       destruct Hrp' as [Hload' [Halloc' [Hred' [Hproc' [Hrhs' Hmem']]]]].
       assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlGet).
@@ -130,7 +130,7 @@ Module MakeGet
         rewrite Hsge, Hd in Hctl_next.
         cbn in Hctl_next. discriminate Hctl_next. }
       pose proof (Inf.step_preserves_load_alloc_red_proc_mem_in_get_stay s' Hctln' Hdone_false) as Hone.
-      repeat (rewrite let_pair_eq in Hone).
+      unlet_in Hone.
       cbn in Hone.
       destruct Hone as [Hload1 [Halloc1 [Hred1 Hproc1]]].
       pose proof (Inf.step_preserves_rhs_in_get s' Hctln') as Hrhs1.
@@ -439,7 +439,7 @@ Module MakeGet
     assert (Hstay_le : forall k, k <= n - 1 -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet).
     { intros k Hk. apply Hstay. lia. }
     pose proof (get_preserves_parts s (n - 1) Hctl Hstay_le) as Hrp_pred.
-    repeat (rewrite let_pair_eq in Hrp_pred).
+    unlet_in Hrp_pred.
     cbn in Hrp_pred.
     destruct Hrp_pred as [_ [Halloc_pred [Hred_pred [Hproc_pred Hrhs_pred]]]].
     assert (Hctl_pred : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s) = CtlGet).
@@ -472,7 +472,7 @@ Module MakeGet
       rewrite Hiter_pred.
       rewrite Hsge.
       destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))) eqn:Hgetdone.
-      - repeat (rewrite let_pair_eq).
+      - unlet.
         cbn.
         reflexivity.
       - rewrite Hsge in Hctl_s1.
