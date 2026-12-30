@@ -651,7 +651,7 @@ Module MakeCUGlobal
         { assert (Hlen2 : length (Inf.Core.Ctrl.alloc_sizes s1) <= Rhs.max_agents)
             by exact (Inf.alloc_sizes_length_le_max s1).
           unfold s1 in Hlen2.
-          rewrite Hsizes_r in Hlen2. rewrite app_length in Hlen2. lia. }
+          rewrite Hsizes_r in Hlen2. rewrite length_app in Hlen2. lia. }
         pose proof (Inf.alloc_loop_bound_le_worst_of_length (Inf.Ctrl.cu_alloc s1) rem Hlen_rem) as Hworst.
         unfold s1 in Hworst, Hn.
         rewrite Halloc_eq in Hworst, Hn.

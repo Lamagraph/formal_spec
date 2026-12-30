@@ -1202,9 +1202,9 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
 
   Lemma free_traj_pending2_mono (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
       (n : nat) :
-    1 <=? Ctrl.PF.Rq.progress (snd (fst (fst (Core.free_traj frst0 alloc0 n)))) = true ->
-    1 <=? Ctrl.PF.Rq.progress
-           (snd (fst (fst (Core.free_traj frst0 alloc0 (S n))))) = true.
+    (1 <=? Ctrl.PF.Rq.progress (snd (fst (fst (Core.free_traj frst0 alloc0 n))))) = true ->
+    (1 <=? Ctrl.PF.Rq.progress
+           (snd (fst (fst (Core.free_traj frst0 alloc0 (S n)))))) = true.
   Proof.
     apply (traj_fst_mono Core.free_traj Ctrl.PF.pstep Ctrl.PF.Rp.step
               (fun frst : Ctrl.PF.state => (1 <=? Ctrl.PF.Rq.progress (snd (fst frst))) = true)
@@ -2869,7 +2869,7 @@ Lemma firstn_S_of_skipn (i : nat) (sizes : list nat) (a : nat) (rest : list nat)
                 split.
                 { cbn [IA.pa_aux]. rewrite (IA.Ctrl.PA.Rq.consume_aok i a rest br b). reflexivity. }
                 split. { exact (eq_sym (skipn_S_of_skipn i sizes a rest (eq_sym Hsuffix))). }
-                split. { rewrite app_length. rewrite Hlen. cbn. lia. }
+                split. { rewrite length_app. rewrite Hlen. cbn. lia. }
                 split.
                 { rewrite map_app. rewrite Hmap. cbn [map snd].
                   symmetry. exact (firstn_S_of_skipn i sizes a rest (eq_sym Hsuffix)). }
@@ -4367,7 +4367,7 @@ Qed.
           as [Hlen_nodes [_ [Hnd_nodes Hmem_nodes]]].
         apply (NoDup_incl_NoDup (l := map fst (rr_nodes rr)) (l' := bases)).
         - exact Hnd_nodes.
-        - rewrite map_length. rewrite Hlen_nodes. apply le_n.
+        - rewrite length_map. rewrite Hlen_nodes. apply le_n.
         - intros b Hb.
           destruct (In_nth_error (map fst (rr_nodes rr)) b Hb) as [i Hi].
           destruct (nth_error (rr_nodes rr) i) as [pr|] eqn:Hpr.
@@ -4702,7 +4702,7 @@ Proof.
         as [Hlen_nodes [_ [Hnd_nodes Hmem_nodes]]].
       apply (NoDup_incl_NoDup (l := map fst (rr_nodes rr)) (l' := bases)).
       - exact Hnd_nodes.
-      - rewrite map_length. rewrite Hlen_nodes. apply le_n.
+      - rewrite length_map. rewrite Hlen_nodes. apply le_n.
       - intros b Hb.
         destruct (In_nth_error (map fst (rr_nodes rr)) b Hb) as [i Hi].
         destruct (nth_error (rr_nodes rr) i) as [pr|] eqn:Hpr.
@@ -5663,7 +5663,7 @@ Qed.
     intros Hfrst0 Hpos n. induction n as [| n IH].
     - cbn [Core.free_traj]. rewrite Hfrst0. cbn.
       repeat split; intros H; try discriminate.
-      destruct H as [H1 H2]. discriminate H2.
+      destruct H as [H1 H2]; clear H1. discriminate H2.
     - destruct (Core.free_traj frst0 alloc0 n) as [[ [ph aux] snap] live] eqn:Etraj.
       destruct tg as [b sz].
       assert (Hsz : (0 < sz)%nat) by exact Hpos.
@@ -5686,8 +5686,8 @@ Qed.
       all: unfold Ctrl.PF.Rq.step.
       all: unfold Ctrl.PF.Rq.consume.
       all: repeat split; intros H; try discriminate H.
-      all: try (destruct H as [H1 H2]); try discriminate H;
-        try discriminate H1; try discriminate H2.
+      all: try (destruct H);
+        repeat match goal with | Hx : _ = _ |- _ => discriminate Hx end.
       all: first
         [ change (Ctrl.PF.Rp.step live (Some (b, sz)))
             with (Alloc.step live None (Some (b, sz)));

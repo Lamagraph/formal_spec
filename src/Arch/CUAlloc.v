@@ -1520,7 +1520,7 @@ Module MakeAlloc
           change (a :: a2 :: rem2) with ([a] ++ (a2 :: rem2)).
           rewrite app_assoc. reflexivity. }
         assert (Hlen1 : length (prefix ++ [a]) = S i).
-        { rewrite app_length, Hlen. cbn. lia. }
+        { rewrite length_app, Hlen. cbn. lia. }
         assert (Hstay_le : forall k, k <= n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc).
         { intros k Hk.
           destruct (Nat.lt_ge_cases k n) as [Hlt | Hge].

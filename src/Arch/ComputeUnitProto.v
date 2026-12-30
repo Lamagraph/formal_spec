@@ -699,7 +699,7 @@ Module MakeLoaderRequester (clk : ClockCfg) (ctx : ComputeUnitContext).
   (** [progress_loaded]: a [progress] of at least 1 means the requester
       has loaded a pair (consumers: [ctl_get_done_loaded], [seed_load]). *)
   Lemma progress_loaded (a : t) :
-    1 <=? progress a = true -> exists p, a = Loaded p.
+    (1 <=? progress a) = true -> exists p, a = Loaded p.
   Proof. destruct a; simpl; discriminate || eauto. Qed.
 
   Lemma req_stable (s : t) : req s <> None -> req (step s) = req s.
@@ -787,7 +787,7 @@ Module MakeReducerRequester (clk : ClockCfg).
   Proof.
     intros H.
     destruct s as [[[n l] bases_rev] | [n b]].
-    - destruct l as [sz |]; cbn.
+    - destruct l; cbn.
       + reflexivity.
       + reflexivity.
     - cbn in *. exfalso; apply H; reflexivity.

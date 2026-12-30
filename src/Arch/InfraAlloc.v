@@ -351,7 +351,7 @@ Open Scope bool_scope.
       destruct sizes as [|]; cbn; lia.
       (* Done: rq' = consume rq (ack) or rq; count held or raised. *)
       cbn; repeat (rewrite let_pair_eq); cbn.
-      destruct sizes as [sz |].
+      destruct sizes.
       (* sizes = nil: req = None. *)
       destruct (Ctrl.PA.Rp.out live None) as [resp |]; cbn; lia.
       (* sizes = n0 :: _: req = Some n0. *)
@@ -481,10 +481,10 @@ Open Scope bool_scope.
          [sizes] destruct); Done: [consume] drops the head size on [AOk]
          (a suffix of a list of 1s is a list of 1s) and holds on [AOom]/[None]. *)
       destruct ph as [ | | | ];
-        [ cbn; unlet; cbn; destruct sizes as [sz |]; [ cbn; trivial | cbn in Hsz; cbn; exact Hsz ]
-        | cbn; unlet; cbn; destruct sizes as [sz |]; [ cbn; trivial | cbn in Hsz; cbn; exact Hsz ]
-        | cbn; unlet; cbn; destruct sizes as [sz |]; [ cbn; trivial | cbn in Hsz; cbn; exact Hsz ]
-        | cbn; unlet; cbn; destruct sizes as [size |];
+        [ cbn; unlet; cbn; destruct sizes; [ cbn; trivial | cbn in Hsz; cbn; exact Hsz ]
+        | cbn; unlet; cbn; destruct sizes; [ cbn; trivial | cbn in Hsz; cbn; exact Hsz ]
+        | cbn; unlet; cbn; destruct sizes; [ cbn; trivial | cbn in Hsz; cbn; exact Hsz ]
+        | cbn; unlet; cbn; destruct sizes;
           [ destruct (Ctrl.PA.Rp.out alloc None) as [resp |]; cbn; trivial
           | destruct (Ctrl.PA.Rp.out alloc (Some n0)) as [resp |];
             [ destruct resp as [b |];
@@ -562,10 +562,10 @@ Open Scope bool_scope.
          (raising [n], so [length szs' + S n = length szs + n]) and holds
          on [AOom]/[None]. *)
       destruct ph as [ | | | ];
-        [ cbn in Hinv; cbn; unlet; cbn; destruct szs as [sz |]; [ cbn in *; lia | cbn in *; lia ]
-        | cbn in Hinv; cbn; unlet; cbn; destruct szs as [sz |]; [ cbn in *; lia | cbn in *; lia ]
-        | cbn in Hinv; cbn; unlet; cbn; destruct szs as [sz |]; [ cbn in *; lia | cbn in *; lia ]
-        | cbn in Hinv; cbn; unlet; cbn; destruct szs as [sz |];
+        [ cbn in Hinv; cbn; unlet; cbn; destruct szs; [ cbn in *; lia | cbn in *; lia ]
+        | cbn in Hinv; cbn; unlet; cbn; destruct szs; [ cbn in *; lia | cbn in *; lia ]
+        | cbn in Hinv; cbn; unlet; cbn; destruct szs; [ cbn in *; lia | cbn in *; lia ]
+        | cbn in Hinv; cbn; unlet; cbn; destruct szs;
           [ destruct (Ctrl.PA.Rp.out alloc None) as [resp |]; cbn in *; lia
           | destruct (Ctrl.PA.Rp.out alloc (Some n0)) as [resp |];
             [ destruct resp as [b |]; cbn in *; lia | cbn in *; lia ] ] ].
@@ -874,12 +874,12 @@ Open Scope bool_scope.
       (* rq = Allocating (n, sizes, bases_rev): done-count n. Destruct the phase. *)
       destruct ph as [ | | | ].
       (* CheckReady / Request / Wait: rq' = step rq, count held (n <= n + 1). *)
-      cbn; repeat (rewrite let_pair_eq); cbn; destruct sizes as [sz |]; cbn; lia.
-      cbn; repeat (rewrite let_pair_eq); cbn; destruct sizes as [sz |]; cbn; lia.
-      cbn; repeat (rewrite let_pair_eq); cbn; destruct sizes as [sz |]; cbn; lia.
+      cbn; repeat (rewrite let_pair_eq); cbn; destruct sizes; cbn; lia.
+      cbn; repeat (rewrite let_pair_eq); cbn; destruct sizes; cbn; lia.
+      cbn; repeat (rewrite let_pair_eq); cbn; destruct sizes; cbn; lia.
       (* Done: rq' = consume rq (ack) or rq; count held or raised by one. *)
       cbn; repeat (rewrite let_pair_eq); cbn.
-      destruct sizes as [sz |].
+      destruct sizes.
       (* sizes = nil: req = None. *)
       destruct (Ctrl.PA.Rp.out live None) as [resp |]; cbn; lia.
       (* sizes = n0 :: _: req = Some n0. *)
@@ -916,7 +916,7 @@ Open Scope bool_scope.
         cbn; repeat (rewrite let_pair_eq); cbn.
         destruct aux as [[[n' sizes] bases_rev] | [n' b]].
         cbn in Hprog0.
-        destruct sizes as [sz |].
+        destruct sizes.
         unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
         unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
         cbn in Hprog0.
@@ -926,7 +926,7 @@ Open Scope bool_scope.
         cbn; repeat (rewrite let_pair_eq); cbn.
         destruct aux as [[[n' sizes] bases_rev] | [n' b]].
         cbn in Hprog0.
-        destruct sizes as [sz |].
+        destruct sizes.
         unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
         unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
         cbn in Hprog0.
@@ -936,7 +936,7 @@ Open Scope bool_scope.
         cbn; repeat (rewrite let_pair_eq); cbn.
         destruct aux as [[[n' sizes] bases_rev] | [n' b]].
         cbn in Hprog0.
-        destruct sizes as [sz |].
+        destruct sizes.
         unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
         unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
         cbn in Hprog0.
