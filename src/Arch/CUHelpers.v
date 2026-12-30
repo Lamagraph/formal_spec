@@ -434,39 +434,33 @@ Module MakeHelpers
       exact IH.
   Qed.
 
-  Lemma apply_alloc_invariant (s : Inf.t) (n : nat) :
-    Inf.Ctrl.cu_ctl s = CtlApply ->
-    (forall k, k <= n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlApply) ->
-    Inf.Ctrl.cu_alloc (iter Inf.step n s) = Inf.Ctrl.cu_alloc s.
+  (** [iter_invariant_lt]: a binary relation [Q] between the current state
+      and the starting state, holding at the start and preserved by one
+      [Inf.step] while the controller is in [phase], holds after [n]
+      iterations whenever the controller is in [phase] at every iterate
+      before [n] (strict stay: no fact about the phase at [n] itself is
+      needed). Multi-projection invariants use a conjunction as [Q]. *)
+  Lemma iter_invariant_lt (phase : ctl_phase) (Q : Inf.t -> Inf.t -> Prop)
+      (s : Inf.t) (n : nat) :
+    Q s s ->
+    (forall t orig, Inf.Ctrl.cu_ctl t = phase -> Q t orig ->
+       Q (Inf.step t) orig) ->
+    (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = phase) ->
+    Q (iter Inf.step n s) s.
   Proof.
-    generalize s as s0.
+    intros Hbase Hstep Hstay.
     induction n as [| n' IH].
-    - intros s0 Hctl Hstay. cbn. reflexivity.
-    - intros s0 Hctl Hstay.
-      (* n = S n'. *)
-      simpl.
-      (* Goal: cu_alloc (iter step n' (step s0)) = cu_alloc s0 *)
-      (* Apply IH to step s0. *)
-      assert (Hctl_step : Inf.Ctrl.cu_ctl (Inf.step s0) = CtlApply).
-      { cbn in Hstay.
-        assert (H1 : 1 <= S n'). { lia. }
-        exact (Hstay 1 H1). }
-      assert (Hstay_step : forall k, k <= n' ->
-        Inf.Ctrl.cu_ctl (iter Inf.step k (Inf.step s0)) = CtlApply).
-      { intros k Hk.
-        assert (Hk' : k + 1 <= S n'). { lia. }
-        pose proof (Hstay (k + 1) Hk') as Hk''.
-        assert (Hadd : k + 1 = S k). { lia. }
-        rewrite Hadd in Hk''.
-        cbn in Hk''.
-        exact Hk''. }
-      pose proof (IH (Inf.step s0) Hctl_step Hstay_step) as Halloc_step.
-      (* Halloc_step : cu_alloc (iter step n' (step s0)) = cu_alloc (step s0). *)
-      assert (Halloc_one : Inf.Ctrl.cu_alloc (Inf.step s0) = Inf.Ctrl.cu_alloc s0).
-      { exact (Inf.step_preserves_alloc_in_apply s0 Hctl). }
-      rewrite Halloc_step.
-      rewrite Halloc_one.
-      reflexivity.
+    - cbn. exact Hbase.
+    - assert (Hstay' : forall k, k < n' ->
+        Inf.Ctrl.cu_ctl (iter Inf.step k s) = phase).
+      { intros k Hk. apply Hstay. lia. }
+      pose proof (IH Hstay') as HQ'.
+      assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = phase).
+      { apply Hstay. lia. }
+      assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
+      { exact (iter_step _ Inf.step n' s). }
+      rewrite Hiter_S.
+      exact (Hstep (iter Inf.step n' s) s Hctln' HQ').
   Qed.
 
   Lemma apply_alloc_invariant_lt (s : Inf.t) (n : nat) :
@@ -475,26 +469,22 @@ Module MakeHelpers
     Inf.Ctrl.cu_alloc (iter Inf.step n s) = Inf.Ctrl.cu_alloc s.
   Proof.
     intros Hctl Hstay.
-    induction n as [| n' IH].
-    - cbn. reflexivity.
-    - (* n = S n'. *)
-      assert (Hstay' : forall k, k < n' ->
-        Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlApply).
-      { intros k Hk.
-        apply Hstay. lia. }
-      pose proof (IH Hstay') as Halloc'.
-      (* Halloc' : cu_alloc (iter step n' s) = cu_alloc s. *)
-      assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlApply).
-      { apply Hstay. lia. }
-      assert (Hone : Inf.Ctrl.cu_alloc (Inf.step (iter Inf.step n' s)) =
-                   Inf.Ctrl.cu_alloc (iter Inf.step n' s)).
-      { exact (Inf.step_preserves_alloc_in_apply (iter Inf.step n' s) Hctln'). }
-      (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
-      assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { exact (iter_step _ Inf.step n' s). }
-      rewrite Hiter_S.
-      rewrite Hone.
-      exact Halloc'.
+    apply (iter_invariant_lt CtlApply
+      (fun t orig => Inf.Ctrl.cu_alloc t = Inf.Ctrl.cu_alloc orig) s n).
+    - reflexivity.
+    - intros t orig Hct HQ.
+      rewrite (Inf.step_preserves_alloc_in_apply t Hct). exact HQ.
+    - exact Hstay.
+  Qed.
+
+  Lemma apply_alloc_invariant (s : Inf.t) (n : nat) :
+    Inf.Ctrl.cu_ctl s = CtlApply ->
+    (forall k, k <= n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlApply) ->
+    Inf.Ctrl.cu_alloc (iter Inf.step n s) = Inf.Ctrl.cu_alloc s.
+  Proof.
+    intros Hctl Hstay.
+    apply (apply_alloc_invariant_lt s n Hctl).
+    intros k Hk. apply Hstay. lia.
   Qed.
 
   Lemma free1_exit_alloc_eq_traj (s : Inf.t) (frst0 : Inf.Ctrl.PF.state) (n : nat) :
