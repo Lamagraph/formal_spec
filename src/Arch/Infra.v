@@ -45,6 +45,7 @@ Require Import Stdlib.Logic.Classical_Prop.
 Require Import LamaGraph.Basics.
 Require Import ClockDomain.
 Require Import Util.
+Require Import LamaGraph.Arch.Tactics.
 Require Import LamaGraph.Arch.Agent.
 Require Import Allocator.
 Require Import ActivePairsStorage.
@@ -495,7 +496,7 @@ Module MakeInfra
   Proof.
     intros Hctl Hproto Hrange.
     pose proof (Core.joint_wiring_alloc s ast0 n Hctl Hproto Hrange) as Hbridge.
-    repeat (rewrite let_pair_eq in Hbridge).
+    unlet_in Hbridge.
     destruct Hbridge as [_ Halloc_n].
     change (Core.cu_sig s n) with (iter step n s) in Halloc_n.
     rewrite Halloc_n.
