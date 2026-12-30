@@ -88,7 +88,7 @@ Module MakeAlloc
     { intros k Hk.
       apply Hstay. lia. }
     pose proof (Inf.Core.joint_wiring_alloc s ast0 (n1 - 1) Hctl Hproto Hstay_b) as Hbr.
-    repeat (rewrite let_pair_eq in Hbr).
+    unlet_in Hbr.
     cbn in Hbr.
     destruct Hbr as [Hproto_b Halloc_b].
     change (Inf.Core.cu_sig s (n1 - 1)) with (iter Inf.step (n1 - 1) s) in Hproto_b.
@@ -118,9 +118,7 @@ Module MakeAlloc
     cbn.
     rewrite Hprev.
     rewrite Hproto_b.
-    cbn.
-    repeat (rewrite let_pair_eq).
-    cbn.
+    cbn_unlet_cbn.
     (* = Alloc.step (cu_alloc (iter step (n1-1) s))
             (snd (PA.pstep (fst (alloc_traj ... (n1-1))) (cu_alloc ...))) None. *)
     rewrite Halloc_b.
@@ -128,7 +126,7 @@ Module MakeAlloc
        RHS occurrence (the LHS contains [n1 - 1] subterms). *)
     rewrite HmS at 4.
     rewrite (Inf.alloc_traj_S ast0 (Inf.Ctrl.cu_alloc s) (n1 - 1)).
-    repeat (rewrite let_pair_eq).
+    unlet.
     cbn.
     reflexivity.
   Qed.
@@ -200,7 +198,7 @@ Module MakeAlloc
              assert (HnS : n = S (n - 1)). { lia. }
              rewrite HnS.
              rewrite (Inf.alloc_traj_S ast0 A0 (n - 1)).
-             repeat (rewrite let_pair_eq).
+             unlet.
              rewrite Htraj_n1.
              cbn.
              unfold Inf.Ctrl.PA.pstep.
@@ -221,7 +219,7 @@ Module MakeAlloc
                  assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                  rewrite HnS2 in Htraj_n1.
                  rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                 repeat (rewrite let_pair_eq in Htraj_n1).
+                 unlet_in Htraj_n1.
                  rewrite Htraj_n2 in Htraj_n1.
                  cbn in Htraj_n1.
                  unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -241,7 +239,7 @@ Module MakeAlloc
                  assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                  rewrite HnS2 in Htraj_n1.
                  rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                 repeat (rewrite let_pair_eq in Htraj_n1).
+                 unlet_in Htraj_n1.
                  rewrite Htraj_n2 in Htraj_n1.
                  cbn in Htraj_n1.
                  unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -261,7 +259,7 @@ Module MakeAlloc
                  assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                  rewrite HnS2 in Htraj_n1.
                  rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                 repeat (rewrite let_pair_eq in Htraj_n1).
+                 unlet_in Htraj_n1.
                  rewrite Htraj_n2 in Htraj_n1.
                  cbn in Htraj_n1.
                  unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -280,7 +278,7 @@ Module MakeAlloc
                  assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                  rewrite HnS2 in Htraj_n1.
                  rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                 repeat (rewrite let_pair_eq in Htraj_n1).
+                 unlet_in Htraj_n1.
                  rewrite Htraj_n2 in Htraj_n1.
                  cbn in Htraj_n1.
                  unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -323,7 +321,7 @@ Module MakeAlloc
                        assert (Hn2' : n2' = n - 3). { lia. }
                        rewrite Hn2' in Htraj_n2.
                        rewrite (Inf.alloc_traj_S ast0 A0 (n - 3)) in Htraj_n2.
-                       repeat (rewrite let_pair_eq in Htraj_n2).
+                       unlet_in Htraj_n2.
                        rewrite Htraj_n3 in Htraj_n2.
                        cbn in Htraj_n2.
                        unfold Inf.Ctrl.PA.pstep in Htraj_n2.
@@ -354,7 +352,7 @@ Module MakeAlloc
                    {
                      rewrite HnS3 in Htraj_n2.
                      rewrite (Inf.alloc_traj_S ast0 A0 (n - 3)) in Htraj_n2.
-                     repeat (rewrite let_pair_eq in Htraj_n2).
+                     unlet_in Htraj_n2.
                      rewrite Htraj_n3 in Htraj_n2.
                      cbn in Htraj_n2.
                      unfold Inf.Ctrl.PA.pstep in Htraj_n2.
@@ -376,7 +374,7 @@ Module MakeAlloc
                        {
                          rewrite HnS3 in Htraj_n2.
                          rewrite (Inf.alloc_traj_S ast0 A0 (n - 3)) in Htraj_n2.
-                         repeat (rewrite let_pair_eq in Htraj_n2).
+                         unlet_in Htraj_n2.
                          rewrite Htraj_n3 in Htraj_n2.
                          cbn in Htraj_n2.
                          unfold Inf.Ctrl.PA.pstep in Htraj_n2.
@@ -416,7 +414,7 @@ Module MakeAlloc
                      intro Heq.
                      rewrite HnS3 in Htraj_n2.
                      rewrite (Inf.alloc_traj_S ast0 A0 (n - 3)) in Htraj_n2.
-                     repeat (rewrite let_pair_eq in Htraj_n2).
+                     unlet_in Htraj_n2.
                      rewrite Htraj_n3 in Htraj_n2.
                      cbn in Htraj_n2.
                      unfold Inf.Ctrl.PA.pstep in Htraj_n2.
@@ -474,7 +472,7 @@ Module MakeAlloc
                    {
                      rewrite HnS3 in Htraj_n2.
                      rewrite (Inf.alloc_traj_S ast0 A0 (n - 3)) in Htraj_n2.
-                     repeat (rewrite let_pair_eq in Htraj_n2).
+                     unlet_in Htraj_n2.
                      rewrite Htraj_n3 in Htraj_n2.
                      cbn in Htraj_n2.
                      unfold Inf.Ctrl.PA.pstep in Htraj_n2.
@@ -496,7 +494,7 @@ Module MakeAlloc
                        {
                          rewrite HnS3 in Htraj_n2.
                          rewrite (Inf.alloc_traj_S ast0 A0 (n - 3)) in Htraj_n2.
-                         repeat (rewrite let_pair_eq in Htraj_n2).
+                         unlet_in Htraj_n2.
                          rewrite Htraj_n3 in Htraj_n2.
                          cbn in Htraj_n2.
                          unfold Inf.Ctrl.PA.pstep in Htraj_n2.
@@ -536,7 +534,7 @@ Module MakeAlloc
                      intro Heq.
                      rewrite HnS3 in Htraj_n2.
                      rewrite (Inf.alloc_traj_S ast0 A0 (n - 3)) in Htraj_n2.
-                     repeat (rewrite let_pair_eq in Htraj_n2).
+                     unlet_in Htraj_n2.
                      rewrite Htraj_n3 in Htraj_n2.
                      cbn in Htraj_n2.
                      unfold Inf.Ctrl.PA.pstep in Htraj_n2.
@@ -587,7 +585,7 @@ Module MakeAlloc
                        assert (Hn2' : n2' = n - 3). { lia. }
                        rewrite Hn2' in Htraj_n2.
                        rewrite (Inf.alloc_traj_S ast0 A0 (n - 3)) in Htraj_n2.
-                       repeat (rewrite let_pair_eq in Htraj_n2).
+                       unlet_in Htraj_n2.
                        rewrite Htraj_n3 in Htraj_n2.
                        cbn in Htraj_n2.
                        unfold Inf.Ctrl.PA.pstep in Htraj_n2.
@@ -606,7 +604,7 @@ Module MakeAlloc
              assert (HnS : n = S (n - 1)). { lia. }
              rewrite HnS.
              rewrite (Inf.alloc_traj_S ast0 A0 (n - 1)).
-             repeat (rewrite let_pair_eq).
+             unlet.
              rewrite Htraj_n1.
              subst ast_n1.
              cbn.
@@ -637,7 +635,7 @@ Module MakeAlloc
                  assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                  rewrite HnS2 in Htraj_n1.
                  rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                 repeat (rewrite let_pair_eq in Htraj_n1).
+                 unlet_in Htraj_n1.
                  rewrite Htraj_n2 in Htraj_n1.
                  cbn in Htraj_n1.
                  unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -657,7 +655,7 @@ Module MakeAlloc
                  assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                  rewrite HnS2 in Htraj_n1.
                  rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                 repeat (rewrite let_pair_eq in Htraj_n1).
+                 unlet_in Htraj_n1.
                  rewrite Htraj_n2 in Htraj_n1.
                  cbn in Htraj_n1.
                  unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -677,7 +675,7 @@ Module MakeAlloc
                  assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                  rewrite HnS2 in Htraj_n1.
                  rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                 repeat (rewrite let_pair_eq in Htraj_n1).
+                 unlet_in Htraj_n1.
                  rewrite Htraj_n2 in Htraj_n1.
                  cbn in Htraj_n1.
                  unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -695,7 +693,7 @@ Module MakeAlloc
                assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                rewrite HnS2 in Htraj_n1.
                rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-               repeat (rewrite let_pair_eq in Htraj_n1).
+               unlet_in Htraj_n1.
                rewrite Htraj_n2 in Htraj_n1.
                cbn in Htraj_n1.
                unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -714,7 +712,7 @@ Module MakeAlloc
              assert (HnS : n = S (n - 1)). { lia. }
              rewrite HnS.
              rewrite (Inf.alloc_traj_S ast0 A0 (n - 1)).
-             repeat (rewrite let_pair_eq).
+             unlet.
              rewrite Htraj_n1.
              subst ast_n1.
              cbn.
@@ -741,7 +739,7 @@ Module MakeAlloc
                  assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                  rewrite HnS2 in Htraj_n1.
                  rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                 repeat (rewrite let_pair_eq in Htraj_n1).
+                 unlet_in Htraj_n1.
                  rewrite Htraj_n2 in Htraj_n1.
                  cbn in Htraj_n1.
                  unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -760,7 +758,7 @@ Module MakeAlloc
                  assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                  rewrite HnS2 in Htraj_n1.
                  rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                 repeat (rewrite let_pair_eq in Htraj_n1).
+                 unlet_in Htraj_n1.
                  rewrite Htraj_n2 in Htraj_n1.
                  cbn in Htraj_n1.
                  unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -779,7 +777,7 @@ Module MakeAlloc
                  assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                  rewrite HnS2 in Htraj_n1.
                  rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                 repeat (rewrite let_pair_eq in Htraj_n1).
+                 unlet_in Htraj_n1.
                  rewrite Htraj_n2 in Htraj_n1.
                  cbn in Htraj_n1.
                  unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -797,7 +795,7 @@ Module MakeAlloc
                assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                rewrite HnS2 in Htraj_n1.
                rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-               repeat (rewrite let_pair_eq in Htraj_n1).
+               unlet_in Htraj_n1.
                rewrite Htraj_n2 in Htraj_n1.
                cbn in Htraj_n1.
                unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -816,7 +814,7 @@ Module MakeAlloc
              assert (HnS : n = S (n - 1)). { lia. }
              rewrite HnS.
              rewrite (Inf.alloc_traj_S ast0 A0 (n - 1)).
-             repeat (rewrite let_pair_eq).
+             unlet.
              rewrite Htraj_n1.
              subst ast_n1.
              cbn.
@@ -850,7 +848,7 @@ Module MakeAlloc
                    assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                    rewrite HnS2 in Htraj_n1.
                    rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                   repeat (rewrite let_pair_eq in Htraj_n1).
+                   unlet_in Htraj_n1.
                    rewrite Htraj_n2 in Htraj_n1.
                    cbn in Htraj_n1.
                    unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -869,7 +867,7 @@ Module MakeAlloc
                    assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                    rewrite HnS2 in Htraj_n1.
                    rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                   repeat (rewrite let_pair_eq in Htraj_n1).
+                   unlet_in Htraj_n1.
                    rewrite Htraj_n2 in Htraj_n1.
                    cbn in Htraj_n1.
                    unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -888,7 +886,7 @@ Module MakeAlloc
                    assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                    rewrite HnS2 in Htraj_n1.
                    rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                   repeat (rewrite let_pair_eq in Htraj_n1).
+                   unlet_in Htraj_n1.
                    rewrite Htraj_n2 in Htraj_n1.
                    cbn in Htraj_n1.
                    unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -906,7 +904,7 @@ Module MakeAlloc
                  assert (HnS2 : n - 1 = S (n - 2)). { lia. }
                  rewrite HnS2 in Htraj_n1.
                  rewrite (Inf.alloc_traj_S ast0 A0 (n - 2)) in Htraj_n1.
-                 repeat (rewrite let_pair_eq in Htraj_n1).
+                 unlet_in Htraj_n1.
                  rewrite Htraj_n2 in Htraj_n1.
                  cbn in Htraj_n1.
                  unfold Inf.Ctrl.PA.pstep in Htraj_n1.
@@ -929,7 +927,7 @@ Module MakeAlloc
                assert (HnS : n = S (n - 1)). { lia. }
                rewrite HnS.
                rewrite (Inf.alloc_traj_S ast0 A0 (n - 1)).
-               repeat (rewrite let_pair_eq).
+               unlet.
                rewrite Htraj_n1.
                subst ast_n1.
                unfold Inf.pa_aux.
@@ -961,7 +959,7 @@ Module MakeAlloc
           assert (HnS : n = S (n - 1)). { lia. }
           rewrite HnS.
           rewrite (Inf.alloc_traj_S ast0 A0 (n - 1)).
-          repeat (rewrite let_pair_eq).
+          unlet.
           rewrite Htraj_n1.
           subst ast_n1.
           unfold Inf.pa_aux.
@@ -1169,7 +1167,7 @@ Module MakeAlloc
     assert (Hstay_n1 : forall k, k <= n - 1 -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc).
     { intros k Hk. apply Hstay. lia. }
     pose proof (Inf.Core.joint_wiring_alloc s ast0 (n - 1) Hctl Hproto_eq Hstay_n1) as HB.
-    repeat (rewrite let_pair_eq in HB).
+    unlet_in HB.
     destruct HB as [Hproto_n1 Halloc_n1].
     change (Inf.Core.cu_sig s (n - 1)) with (iter Inf.step (n - 1) s) in Hproto_n1.
     change (Inf.Core.cu_sig s (n - 1)) with (iter Inf.step (n - 1) s) in Halloc_n1.
@@ -1179,16 +1177,16 @@ Module MakeAlloc
       rewrite Hprev.
       rewrite Hproto_n1.
       cbn.
-      repeat (rewrite let_pair_eq).
+      unlet.
       rewrite Halloc_n1.
       cbn.
-      repeat (rewrite let_pair_eq).
+      unlet.
       f_equal.
       assert (Htraj_n : Inf.alloc_traj ast0 (Inf.Ctrl.cu_alloc s) n = Inf.alloc_traj ast0 (Inf.Ctrl.cu_alloc s) (S (n - 1))).
       { f_equal. lia. }
       rewrite Htraj_n.
       rewrite (Inf.alloc_traj_S ast0 (Inf.Ctrl.cu_alloc s) (n - 1)).
-      repeat (rewrite let_pair_eq).
+      unlet.
       reflexivity. }
     (* ctl_alloc2_done on the driven state checks pa_is_allocdone on the step-n PA state. *)
     assert (Hlink : Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)) = Inf.pa_is_allocdone (fst (Inf.alloc_traj ast0 (Inf.Ctrl.cu_alloc s) n))).
