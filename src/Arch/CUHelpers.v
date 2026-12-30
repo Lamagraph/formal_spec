@@ -510,7 +510,7 @@ Module MakeHelpers
       assert (Hklt : k < n). { lia. }
       exact (Hstay k Hklt). }
     pose proof (Inf.Core.joint_wiring_free1 s frst0 (n - 1) Hctl Hproto Hstay_le) as Hbridge.
-    repeat (rewrite let_pair_eq in Hbridge).
+    unlet_in Hbridge.
     cbn in Hbridge.
     destruct Hbridge as [Hproto_mid Halloc_mid].
     change (Inf.Core.cu_sig s (n - 1)) with (iter Inf.step (n - 1) s) in Hproto_mid.
@@ -535,9 +535,7 @@ Module MakeHelpers
       { unfold Inf.Ctrl.cu_drive.
         rewrite Hctl_sm.
         rewrite Hproto_mid.
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
+        cbn_unlet_cbn.
         reflexivity. }
       rewrite (Inf.step_free1_eval (iter Inf.step (n - 1) s) Hph).
       destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s))).
@@ -547,9 +545,7 @@ Module MakeHelpers
     unfold Inf.Ctrl.cu_drive.
     rewrite Hctl_sm.
     rewrite Hproto_mid.
-    cbn.
-    repeat (rewrite let_pair_eq).
-    cbn.
+    cbn_unlet_cbn.
     rewrite Halloc_mid.
     (* Bridge via [snd (F (S (n-1)))], where [F k := free_traj frst0 (cu_alloc s) k]:
        LHS = snd (F (S (n-1))) by [free_traj_S] + [PF.Rp.step]; and
@@ -557,9 +553,7 @@ Module MakeHelpers
     transitivity (snd (Inf.free_traj frst0 (Inf.Ctrl.cu_alloc s) (S (n - 1)))).
     - (* LHS = snd (F (S (n-1))): expand the RHS via [free_traj_S]. *)
       rewrite (Inf.free_traj_S frst0 (Inf.Ctrl.cu_alloc s) (n - 1)).
-      cbn.
-      repeat (rewrite let_pair_eq).
-      cbn.
+      cbn_unlet_cbn.
       unfold Inf.Ctrl.PF.Rp.step.
       reflexivity.
     - (* snd (F (S (n-1))) = snd (F n): by [Hadd]. *)
@@ -668,7 +662,7 @@ Module MakeHelpers
       + (* k = S n2': one pstep from n2'. *)
         subst k.
         rewrite (Inf.free_traj_S (Inf.Ctrl.init_free_proto s1) (Inf.Ctrl.cu_alloc s1) n2').
-        repeat (rewrite let_pair_eq).
+        unlet.
         cbn.
         (* Goal: Rq.req (pf_aux (fst (PF.pstep (fst (free_traj ... n2'))
              (snd (free_traj ... n2'))))) = Some FT. *)
