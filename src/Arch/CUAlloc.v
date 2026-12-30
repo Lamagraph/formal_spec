@@ -1014,22 +1014,18 @@ Module MakeAlloc
     Inf.Ctrl.cu_load (iter Inf.step n s) = Inf.Ctrl.cu_load s.
   Proof.
     intros Hctl Hstay.
-    induction n as [| n' IH].
-    - cbn. reflexivity.
-    - assert (Hstay' : forall k, k < n' -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc).
-      { intros k Hk. apply Hstay. lia. }
-      pose proof (IH Hstay') as Hload'.
-      assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlAlloc).
-      { apply Hstay. lia. }
-      assert (Hdrive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step n' s)) = CtlAlloc).
-      { rewrite <- Hctln'. exact (Inf.cu_drive_preserves_ctl (iter Inf.step n' s)). }
-      pose proof (Inf.step_alloc_eval (iter Inf.step n' s) Hdrive) as Hsae.
-      assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { exact (iter_step _ Inf.step n' s). }
-      rewrite Hiter_S. rewrite Hsae.
-      destruct (Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive (iter Inf.step n' s))) eqn:Hd.
-      + cbn. rewrite (alloc_cu_load_drive (iter Inf.step n' s) Hctln'). exact Hload'.
-      + rewrite (alloc_cu_load_drive (iter Inf.step n' s) Hctln'). exact Hload'.
+    apply (H.iter_invariant_lt CtlAlloc
+      (fun t orig => Inf.Ctrl.cu_load t = Inf.Ctrl.cu_load orig) s n).
+    - reflexivity.
+    - intros t orig Hct HQ.
+      assert (Hdrive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive t) = CtlAlloc).
+      { rewrite (Inf.cu_drive_preserves_ctl t). exact Hct. }
+      pose proof (Inf.step_alloc_eval t Hdrive) as Hsae.
+      rewrite Hsae.
+      destruct (Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive t)) eqn:Hd.
+      + cbn. rewrite (alloc_cu_load_drive t Hct). exact HQ.
+      + rewrite (alloc_cu_load_drive t Hct). exact HQ.
+    - exact Hstay.
   Qed.
 
   Lemma alloc_exit_red_init (s : Inf.t) (n : nat) :
@@ -1086,24 +1082,18 @@ Module MakeAlloc
     Inf.Ctrl.cu_stor (iter Inf.step n s) = Inf.Ctrl.cu_stor s.
   Proof.
     intros Hctl Hstay.
-    induction n as [| n' IH].
-    - cbn. split; reflexivity.
-    - (* n = S n'. *)
-      assert (Hstay' : forall k, k < n' ->
-        Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc).
-      { intros k Hk.
-        apply Hstay. lia. }
-      pose proof (IH Hstay') as Hrp'.
-      destruct Hrp' as [Hproc' Hstor'].
-      assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlAlloc).
-      { apply Hstay. lia. }
-      pose proof (Inf.step_preserves_red_proc_stor_in_alloc2 (iter Inf.step n' s) Hctln') as Hone.
+    apply (H.iter_invariant_lt CtlAlloc
+      (fun t orig => Inf.Ctrl.cu_proc t = Inf.Ctrl.cu_proc orig /\
+                     Inf.Ctrl.cu_stor t = Inf.Ctrl.cu_stor orig) s n).
+    - split; reflexivity.
+    - intros t orig Hct HQ.
+      destruct HQ as [Hproc Hstor].
+      pose proof (Inf.step_preserves_red_proc_stor_in_alloc2 t Hct) as Hone.
       destruct Hone as [Hproc_one Hstor_one].
-      assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { exact (iter_step _ Inf.step n' s). }
       split.
-      + rewrite Hiter_S. rewrite Hproc_one. exact Hproc'.
-      + rewrite Hiter_S. rewrite Hstor_one. exact Hstor'.
+      + rewrite Hproc_one. exact Hproc.
+      + rewrite Hstor_one. exact Hstor.
+    - exact Hstay.
   Qed.
 
   Lemma alloc2_red_proc_stor_invariant_le (s : Inf.t) (n : nat) :
@@ -1218,18 +1208,12 @@ Module MakeAlloc
     Inf.Ctrl.cu_rhs (iter Inf.step n s) = Inf.Ctrl.cu_rhs s.
   Proof.
     intros Hctl Hstay.
-    induction n as [| n' IH].
-    - cbn. reflexivity.
-    - assert (Hstay' : forall k, k < n' ->
-        Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlAlloc).
-      { intros k Hk. apply Hstay. lia. }
-      pose proof (IH Hstay') as Hrhs'.
-      assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlAlloc).
-      { apply Hstay. lia. }
-      pose proof (Inf.step_preserves_rhs_in_alloc (iter Inf.step n' s) Hctln') as Hone.
-      assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { exact (iter_step _ Inf.step n' s). }
-      rewrite Hiter_S. rewrite Hone. exact Hrhs'.
+    apply (H.iter_invariant_lt CtlAlloc
+      (fun t orig => Inf.Ctrl.cu_rhs t = Inf.Ctrl.cu_rhs orig) s n).
+    - reflexivity.
+    - intros t orig Hct HQ.
+      rewrite (Inf.step_preserves_rhs_in_alloc t Hct). exact HQ.
+    - exact Hstay.
   Qed.
 
   Lemma pf_cycle_bound_alloc_traj_mono (ast0 : Inf.Ctrl.PA.state) (A0 : Alloc.t)
