@@ -981,6 +981,112 @@ Module MakeInfraProgress
     Qed.
 
 
+   (** [free_stay_generic]: the shared [PLFree] / [free_traj] stay skeleton of
+       [free1_stay_when_pending] and [free2_stay_when_pending]. Parameterised
+       by the phase [phase], the completion predicate [done] on the composite
+       state, the window predicate [win] on the free-protocol state, and the
+       completing successor [next] (the [then] branch of the phase's
+       [step_*_eval] law). The phase-specific facts are hypotheses, in the
+       [Util.stay_scheme] pattern:
+
+       - [Hdrive_free]: driving a [phase] state with a [PLFree] protocol
+         keeps the phase and advances the protocol by one [PF.pstep]. The
+         concrete phase is needed to reduce [cu_drive]'s match, so this is
+         discharged per instance; the generic derives both [stay_scheme]
+         drive hypotheses from it and [free_traj_S].
+       - [Hstep_eval]: the phase's [step_*_eval] law, with [next] abstracting
+         its completing branch (the [false] case is all the generic uses).
+       - [Hjoint]: the phase's [joint_wiring_free*] law, restated over
+         [IB.IF.*] / [iter IB.IF.step] (convertible to [Core.cu_sig]).
+       - [Hdone_win]: on a [PLFree] state, [done] is [win] of the protocol
+         state, linking the completion predicate to the window predicate
+         (both unfold to a progress threshold of [pf_aux]).
+
+       The generic assembles [stay_scheme] from these: [Hdone_false] via
+       [Hdone_win], [Hstep_false] via [Hstep_eval], and [Hwire] via [Hjoint].
+       Instances are argument passing plus the [Hdrive_free] / [Hdone_win]
+       side conditions. *)
+   Lemma free_stay_generic (s : IB.IF.t) (frst : IB.IF.Ctrl.PF.state) (k : nat)
+     (phase : ctl_phase)
+     (done : IB.IF.t -> bool)
+     (win : IB.IF.Ctrl.PF.state -> bool)
+     (next : IB.IF.t -> IB.IF.t)
+     (Hdrive_free : forall (st : IB.IF.t) (q' : IB.IF.Ctrl.PF.state),
+       IB.IF.Ctrl.cu_ctl st = phase ->
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree q' ->
+       IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = phase /\
+       IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive st) =
+         IB.IF.Ctrl.PLFree (fst (IB.IF.Ctrl.PF.pstep q' (IB.IF.Ctrl.cu_alloc st))))
+     (Hstep_eval : forall st, IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = phase ->
+       IB.IF.step st = if done (IB.IF.Ctrl.cu_drive st) then next st else IB.IF.Ctrl.cu_drive st)
+     (Hjoint : forall (s0 : IB.IF.t) (frst0 : IB.IF.Ctrl.PF.state) (n : nat),
+       IB.IF.Ctrl.cu_ctl s0 = phase ->
+       IB.IF.Ctrl.cu_proto s0 = IB.IF.Ctrl.PLFree frst0 ->
+       (forall k0, k0 <= n -> IB.IF.Ctrl.cu_ctl (iter IB.IF.step k0 s0) = phase) ->
+       let (frst1, alloc1) := IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s0) n in
+       IB.IF.Ctrl.cu_proto (iter IB.IF.step n s0) = IB.IF.Ctrl.PLFree frst1 /\
+       IB.IF.Ctrl.cu_alloc (iter IB.IF.step n s0) = alloc1)
+     (Hdone_win : forall (st : IB.IF.t) (frst0 : IB.IF.Ctrl.PF.state),
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree frst0 -> done st = win frst0) :
+     IB.IF.Ctrl.cu_ctl s = phase ->
+     IB.IF.Ctrl.cu_proto s = IB.IF.Ctrl.PLFree frst ->
+     (forall j, j <= k -> win (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) j)) = false) ->
+     (forall j, j <= k -> IB.IF.Ctrl.cu_ctl (iter IB.IF.step j s) = phase).
+   Proof.
+     intros Hctl Hproto Haux.
+     assert (Hdrive_ctl : forall (st : IB.IF.t) (q' : IB.IF.Ctrl.PF.state),
+       IB.IF.Ctrl.cu_ctl st = phase ->
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree q' ->
+       IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = phase).
+     { intros st q' Hc Hp. exact (proj1 (Hdrive_free st q' Hc Hp)). }
+     assert (Hdrive_proto : forall (st : IB.IF.t) (n : nat), IB.IF.Ctrl.cu_ctl st = phase ->
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
+       IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
+       IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive st) =
+         IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S n)))).
+     { intros st n Hc Hp Hl.
+       destruct (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) as [frst_n alloc_n] eqn:E.
+       cbn in Hp, Hl.
+       assert (Hpr := proj2 (Hdrive_free st frst_n Hc Hp)).
+       rewrite Hl in Hpr.
+       rewrite (IB.IF.free_traj_S frst (IB.IF.Ctrl.cu_alloc s) n). rewrite E.
+       cbn [fst]. unlet. exact Hpr. }
+     assert (Hdone_false : forall (st : IB.IF.t) (n : nat), IB.IF.Ctrl.cu_ctl st = phase ->
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
+       IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
+       win (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S n))) = false ->
+       done (IB.IF.Ctrl.cu_drive st) = false).
+     { intros st n Hc Hp Hl HwinS.
+       assert (Hpr := Hdrive_proto st n Hc Hp Hl).
+       rewrite (Hdone_win _ _ Hpr). exact HwinS. }
+     assert (Hstep_false : forall (st : IB.IF.t),
+       IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = phase ->
+       done (IB.IF.Ctrl.cu_drive st) = false ->
+       IB.IF.step st = IB.IF.Ctrl.cu_drive st).
+     { intros st Hph Hd. rewrite (Hstep_eval st Hph). rewrite Hd. cbn. reflexivity. }
+     assert (Hwire : forall n, (forall j, j <= n ->
+         IB.IF.Ctrl.cu_ctl (iter IB.IF.step j s) = phase /\
+         IB.IF.Ctrl.cu_proto (iter IB.IF.step j s) =
+           IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) j))) ->
+       IB.IF.Ctrl.cu_alloc (iter IB.IF.step n s) =
+         snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) /\
+       IB.IF.Ctrl.cu_proto (iter IB.IF.step n s) =
+         IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n))).
+     { intros n Hstay.
+       pose proof (Hjoint s frst n Hctl Hproto
+         (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
+       unlet_in Hbridge. cbn in Hbridge.
+       destruct Hbridge as [Hproto' Halloc'].
+       split; [exact Halloc' | exact Hproto']. }
+     pose proof (stay_scheme IB.IF.step IB.IF.Ctrl.cu_drive IB.IF.Ctrl.cu_ctl
+       IB.IF.Ctrl.cu_proto IB.IF.Ctrl.PLFree IB.IF.free_traj IB.IF.Ctrl.cu_alloc
+       done (fun p => win (fst p))
+       s phase frst k Hctl Hproto ltac:(reflexivity) Haux
+       Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
+     intros j Hj. exact (proj1 (Hstay j Hj)).
+   Qed.
+
+
    (** [free1_stay_when_pending]: while the free protocol's aux state stays at
        [FreePending] (progress < 1, i.e. [pf_is_pending2 = false]) along the
        [free_traj] trajectory (from the entry joint state [frst], live allocator
@@ -996,57 +1102,33 @@ Module MakeInfraProgress
      (forall j, j <= k -> IB.IF.Ctrl.cu_ctl (iter IB.IF.step j s) = CtlFree1).
    Proof.
      intros Hctl Hproto Haux.
-     (* Instance of [Util.stay_scheme] ([PLFree] / [free_traj]). *)
-     assert (Hdrive_ctl : forall st q', IB.IF.Ctrl.cu_ctl st = CtlFree1 ->
+     (* Instance of [free_stay_generic] ([PLFree] / [free_traj]). *)
+     assert (Hdrive_free : forall (st : IB.IF.t) (q' : IB.IF.Ctrl.PF.state),
+       IB.IF.Ctrl.cu_ctl st = CtlFree1 ->
        IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree q' ->
-       IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree1).
-     { stay_drive_ctl IB.IF.Ctrl.cu_drive. }
-     assert (Hdrive_proto : forall st n, IB.IF.Ctrl.cu_ctl st = CtlFree1 ->
-       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
-       IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
+       IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree1 /\
        IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive st) =
-         IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S n)))).
-     { intros st n Hc Hp Hl.
-       destruct (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) as [frst_n alloc_n] eqn:E.
-       cbn in Hp, Hl.
-       rewrite (IB.IF.free_traj_S frst (IB.IF.Ctrl.cu_alloc s) n). rewrite E.
-       unlet.
-       unfold IB.IF.Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
-       unlet. reflexivity. }
-     assert (Hdone_false : forall st n, IB.IF.Ctrl.cu_ctl st = CtlFree1 ->
-       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
-       IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
-       IB.IF.pf_is_pending2 (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S n))) = false ->
-       IB.IF.Ctrl.ctl_free1_done (IB.IF.Ctrl.cu_drive st) = false).
-     { intros st n Hc Hp Hl HwinS.
-       assert (Hpr := Hdrive_proto st n Hc Hp Hl).
-       unfold IB.IF.Ctrl.ctl_free1_done, IB.IF.Ctrl.free_aux. rewrite Hpr. cbn.
-       unfold IB.IF.pf_is_pending2, IB.IF.pf_aux in HwinS. exact HwinS. }
-     assert (Hstep_false : forall st, IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree1 ->
-       IB.IF.Ctrl.ctl_free1_done (IB.IF.Ctrl.cu_drive st) = false ->
-       IB.IF.step st = IB.IF.Ctrl.cu_drive st).
-     { stay_step_false IB.step_free1_eval. }
-     assert (Hwire : forall n, (forall j, j <= n ->
-         IB.IF.Ctrl.cu_ctl (iter IB.IF.step j s) = CtlFree1 /\
-         IB.IF.Ctrl.cu_proto (iter IB.IF.step j s) =
-           IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) j))) ->
-       IB.IF.Ctrl.cu_alloc (iter IB.IF.step n s) =
-         snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) /\
-       IB.IF.Ctrl.cu_proto (iter IB.IF.step n s) =
-         IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n))).
-     { intros n Hstay.
-       pose proof (Core.joint_wiring_free1 s frst n Hctl Hproto
-         (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
-       unlet_in Hbridge. cbn in Hbridge.
-       destruct Hbridge as [Hproto' Halloc'].
-       change (Core.cu_sig s n) with (iter IB.IF.step n s) in Hproto', Halloc'.
-       split; [exact Halloc' | exact Hproto']. }
-     pose proof (stay_scheme IB.IF.step IB.IF.Ctrl.cu_drive IB.IF.Ctrl.cu_ctl
-       IB.IF.Ctrl.cu_proto IB.IF.Ctrl.PLFree IB.IF.free_traj IB.IF.Ctrl.cu_alloc
-       IB.IF.Ctrl.ctl_free1_done (fun p => IB.IF.pf_is_pending2 (fst p))
-       s CtlFree1 frst k Hctl Hproto ltac:(reflexivity) Haux
-       Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
-     intros j Hj. exact (proj1 (Hstay j Hj)).
+         IB.IF.Ctrl.PLFree (fst (IB.IF.Ctrl.PF.pstep q' (IB.IF.Ctrl.cu_alloc st)))).
+     { intros st q' Hc Hp. unfold IB.IF.Ctrl.cu_drive. rewrite Hc, Hp. cbn.
+       unlet. split; reflexivity. }
+     assert (Hdone_win : forall (st : IB.IF.t) (frst0 : IB.IF.Ctrl.PF.state),
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree frst0 ->
+       IB.IF.Ctrl.ctl_free1_done st = IB.IF.pf_is_pending2 frst0).
+     { intros st frst0 Hproto0. unfold IB.IF.Ctrl.ctl_free1_done, IB.IF.Ctrl.free_aux.
+       rewrite Hproto0. cbn. unfold IB.IF.pf_is_pending2, IB.IF.pf_aux. reflexivity. }
+     exact (free_stay_generic s frst k CtlFree1
+       IB.IF.Ctrl.ctl_free1_done IB.IF.pf_is_pending2
+       (fun st : IB.IF.t => IB.IF.Ctrl.mkCuState CtlFree2
+         (IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_alloc (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_stor (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_load (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_red (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_proc (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_rhs (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_mem (IB.IF.Ctrl.cu_drive st)))
+       Hdrive_free IB.step_free1_eval Core.joint_wiring_free1 Hdone_win
+       Hctl Hproto Haux).
    Qed.
 
    (** [free2_stay_while_not_freed]: while the second free protocol's aux has not
@@ -1060,57 +1142,33 @@ Module MakeInfraProgress
      (forall j, j <= k -> IB.IF.Ctrl.cu_ctl (iter IB.IF.step j s) = CtlFree2).
    Proof.
      intros Hctl Hproto Haux.
-     (* Instance of [Util.stay_scheme] ([PLFree] / [free_traj]). *)
-     assert (Hdrive_ctl : forall st q', IB.IF.Ctrl.cu_ctl st = CtlFree2 ->
+     (* Instance of [free_stay_generic] ([PLFree] / [free_traj]). *)
+     assert (Hdrive_free : forall (st : IB.IF.t) (q' : IB.IF.Ctrl.PF.state),
+       IB.IF.Ctrl.cu_ctl st = CtlFree2 ->
        IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree q' ->
-       IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree2).
-     { stay_drive_ctl IB.IF.Ctrl.cu_drive. }
-     assert (Hdrive_proto : forall st n, IB.IF.Ctrl.cu_ctl st = CtlFree2 ->
-       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
-       IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
+       IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree2 /\
        IB.IF.Ctrl.cu_proto (IB.IF.Ctrl.cu_drive st) =
-         IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S n)))).
-     { intros st n Hc Hp Hl.
-       destruct (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) as [frst_n alloc_n] eqn:E.
-       cbn in Hp, Hl.
-       rewrite (IB.IF.free_traj_S frst (IB.IF.Ctrl.cu_alloc s) n). rewrite E.
-       unlet.
-       unfold IB.IF.Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
-       unlet. reflexivity. }
-     assert (Hdone_false : forall st n, IB.IF.Ctrl.cu_ctl st = CtlFree2 ->
-       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
-       IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
-       IB.IF.pf_is_freed (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) (S n))) = false ->
-       IB.IF.Ctrl.ctl_free2_done (IB.IF.Ctrl.cu_drive st) = false).
-     { intros st n Hc Hp Hl HwinS.
-       assert (Hpr := Hdrive_proto st n Hc Hp Hl).
-       unfold IB.IF.Ctrl.ctl_free2_done, IB.IF.Ctrl.free_aux. rewrite Hpr. cbn.
-       unfold IB.IF.pf_is_freed, IB.IF.pf_aux in HwinS. exact HwinS. }
-     assert (Hstep_false : forall st, IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive st) = CtlFree2 ->
-       IB.IF.Ctrl.ctl_free2_done (IB.IF.Ctrl.cu_drive st) = false ->
-       IB.IF.step st = IB.IF.Ctrl.cu_drive st).
-     { stay_step_false IB.step_free2_eval. }
-     assert (Hwire : forall n, (forall j, j <= n ->
-         IB.IF.Ctrl.cu_ctl (iter IB.IF.step j s) = CtlFree2 /\
-         IB.IF.Ctrl.cu_proto (iter IB.IF.step j s) =
-           IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) j))) ->
-       IB.IF.Ctrl.cu_alloc (iter IB.IF.step n s) =
-         snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) /\
-       IB.IF.Ctrl.cu_proto (iter IB.IF.step n s) =
-         IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n))).
-     { intros n Hstay.
-       pose proof (Core.joint_wiring_free2 s frst n Hctl Hproto
-         (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
-       unlet_in Hbridge. cbn in Hbridge.
-       destruct Hbridge as [Hproto' Halloc'].
-       change (Core.cu_sig s n) with (iter IB.IF.step n s) in Hproto', Halloc'.
-       split; [exact Halloc' | exact Hproto']. }
-     pose proof (stay_scheme IB.IF.step IB.IF.Ctrl.cu_drive IB.IF.Ctrl.cu_ctl
-       IB.IF.Ctrl.cu_proto IB.IF.Ctrl.PLFree IB.IF.free_traj IB.IF.Ctrl.cu_alloc
-       IB.IF.Ctrl.ctl_free2_done (fun p => IB.IF.pf_is_freed (fst p))
-       s CtlFree2 frst k Hctl Hproto ltac:(reflexivity) Haux
-       Hdrive_ctl Hdrive_proto Hdone_false Hstep_false Hwire) as Hstay.
-     intros j Hj. exact (proj1 (Hstay j Hj)).
+         IB.IF.Ctrl.PLFree (fst (IB.IF.Ctrl.PF.pstep q' (IB.IF.Ctrl.cu_alloc st)))).
+     { intros st q' Hc Hp. unfold IB.IF.Ctrl.cu_drive. rewrite Hc, Hp. cbn.
+       unlet. split; reflexivity. }
+     assert (Hdone_win : forall (st : IB.IF.t) (frst0 : IB.IF.Ctrl.PF.state),
+       IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree frst0 ->
+       IB.IF.Ctrl.ctl_free2_done st = IB.IF.pf_is_freed frst0).
+     { intros st frst0 Hproto0. unfold IB.IF.Ctrl.ctl_free2_done, IB.IF.Ctrl.free_aux.
+       rewrite Hproto0. cbn. unfold IB.IF.pf_is_freed, IB.IF.pf_aux. reflexivity. }
+     exact (free_stay_generic s frst k CtlFree2
+       IB.IF.Ctrl.ctl_free2_done IB.IF.pf_is_freed
+       (fun st : IB.IF.t => IB.IF.Ctrl.mkCuState CtlSave
+         (IB.IF.Ctrl.PLSave (IB.IF.Ctrl.init_save_proto (IB.IF.Ctrl.cu_drive st)))
+         (IB.IF.Ctrl.cu_alloc (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_stor (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_load (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_red (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_proc (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_rhs (IB.IF.Ctrl.cu_drive st))
+         (IB.IF.Ctrl.cu_mem (IB.IF.Ctrl.cu_drive st)))
+       Hdrive_free IB.step_free2_eval Core.joint_wiring_free2 Hdone_win
+       Hctl Hproto Haux).
    Qed.
 
    (** [free1_progress]: entering [CtlFree1] with the freshly initialized free
