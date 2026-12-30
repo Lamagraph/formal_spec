@@ -191,7 +191,7 @@ Module MakeCUGlobal
     destruct Hwc as [Hpg1 [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hps [Hpa [Hpa2 [Hfree [Hdone [Hpf [Hpf2 [Hproto_none [Hwr0 [Hrd0 Hparts]]]]]]]]]]]]]]]].
     set (s1 := Inf.step s).
     pose proof (I.step_idle_to_get s Hctl Hred) as Htrans.
-    repeat (rewrite let_pair_eq in Htrans).
+    unlet_in Htrans.
     cbn in Htrans.
     destruct Htrans as [Hctl_s1 Htrans].
     destruct Htrans as [Hproto_s1 Htrans].
@@ -203,7 +203,7 @@ Module MakeCUGlobal
     (* init_get_proto is preserved by the CtlIdle->CtlGet step. *)
     assert (Hinit_eq : Inf.Ctrl.init_get_proto (Inf.step s) = Inf.Ctrl.init_get_proto s).
     { unfold Inf.Ctrl.init_get_proto.
-      repeat (rewrite let_pair_eq).
+      unlet.
       rewrite Hstor_s1.
       reflexivity. }
     (* The extra CtlGet conjunct: in_flight (step stor) = false. *)
@@ -315,7 +315,7 @@ Module MakeCUGlobal
     assert (Hstay_le : forall k0, k0 <= n - 1 -> Inf.Ctrl.cu_ctl (iter Inf.step k0 s1) = CtlGet).
     { intros k0 Hk. apply Hstay. lia. }
     pose proof (G.get_preserves_parts s1 (n - 1) Hctl_s1 Hstay_le) as Hrp_pred.
-    repeat (rewrite let_pair_eq in Hrp_pred).
+    unlet_in Hrp_pred.
     cbn in Hrp_pred.
     destruct Hrp_pred as [_ [Halloc_pred [Hred_pred [Hproc_pred [Hrhs_pred Hmem_pred]]]]].
     assert (Hctl_pred : Inf.Ctrl.cu_ctl (iter Inf.step (n - 1) s1) = CtlGet).
@@ -377,7 +377,7 @@ Module MakeCUGlobal
       rewrite Hiter2.
       rewrite Hsge.
       destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s1))) eqn:Hgetdone.
-      - repeat (rewrite let_pair_eq).
+      - unlet.
         cbn.
         reflexivity.
       - rewrite Hiter2 in Hctl1.
