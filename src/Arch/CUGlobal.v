@@ -162,6 +162,15 @@ Module MakeCUGlobal
   Definition gcb_Processor (s : Inf.t) : nat := S (Processor.init_cycle_bound) * S (MemClk.write_cap).
   Definition gcb_PF        (s : Inf.t) : nat := Alloc.init_cycle_bound.
 
+  (* [wc_unfold Hwc Hctl]: unfold [Inf.Core.well_configured] in [Hwc],
+     specialize it by the phase fact [Hctl], and simplify [Hwc], so the
+     call sites can [destruct Hwc] into its conjuncts. The hypothesis
+     names are [ident] arguments: bare names do not elaborate inside an
+     [Ltac] definition. *)
+  Ltac wc_unfold Hwc Hctl :=
+    unfold Inf.Core.well_configured in Hwc;
+    rewrite Hctl in Hwc; cbn in Hwc.
+
   (**************************************************************************)
   (** ** The nine link lemmas (the link-chain atoms) *)
 
@@ -185,9 +194,7 @@ Module MakeCUGlobal
     assert (Hwc_orig : Inf.Core.well_configured s). { exact Hwc. }
     (* Decompose [well_configured s] (CtlIdle case, 16 conjuncts) so that
        [wc_close]'s [assumption] can reach each conjunct. *)
-    unfold Inf.Core.well_configured in Hwc.
-    rewrite Hctl in Hwc.
-    cbn in Hwc.
+    wc_unfold Hwc Hctl.
     destruct Hwc as [Hpg1 [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hps [Hpa [Hpa2 [Hfree [Hdone [Hpf [Hpf2 [Hproto_none [Hwr0 [Hrd0 Hparts]]]]]]]]]]]]]]]].
     set (s1 := Inf.step s).
     pose proof (I.step_idle_to_get s Hctl Hred) as Htrans.
@@ -281,9 +288,7 @@ Module MakeCUGlobal
     set (s1 := sig_state s k).
     assert (Hctl_s1 : Inf.Ctrl.cu_ctl s1 = CtlGet). { exact Hctl. }
     assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
-    unfold Inf.Core.well_configured in Hwc.
-    rewrite Hctl in Hwc.
-    cbn in Hwc.
+    wc_unfold Hwc Hctl.
     destruct Hwc as [Hpg1 [Hpg2 [Hps [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hpa [Hpa2 [Hpf [Hdone [Hpf2 [Hpf2_2 [Hproto [Hwr [Hrd Hparts]]]]]]]]]]]]]]]]].
     pose proof (Inf.get_progress s1 Hwc_orig Hctl_s1 Hproto Hred) as Hp.
     destruct Hp as [n Hrest].
@@ -450,9 +455,7 @@ Module MakeCUGlobal
     set (s1 := sig_state s k).
     fold s1 in Hload_init, Hprep_p.
     assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
-    unfold Inf.Core.well_configured in Hwc.
-    rewrite Hctl in Hwc.
-    cbn in Hwc.
+    wc_unfold Hwc Hctl.
     destruct Hwc as [Hloadout [Hbusy [Hproc [Hchain [Hrhs_none [Hpa [Hpa2 [Hfree [Hredone [Hpf [Hpf2 [Hproto Hseed_load]]]]]]]]]]]].
     destruct Hseed_load as [p0 [Hwr [Hrd Hparts]]].
     assert (Hproto_s1 : Inf.Ctrl.cu_proto s1 = Inf.Ctrl.PLNone). { exact Hproto. }
@@ -590,9 +593,7 @@ Module MakeCUGlobal
     { exact Hppair_raw. }
     assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
     assert (Hctl_s1 : Inf.Ctrl.cu_ctl s1 = CtlAlloc). { exact Hctl. }
-    unfold Inf.Core.well_configured in Hwc.
-    rewrite Hctl in Hwc.
-    cbn in Hwc.
+    wc_unfold Hwc Hctl.
     destruct Hwc as [Hpa [Hpa2 [Hpf [Hbusy [Hproc [Hdone [Hpf2 [Hpf2_2 [Hdisj [_ [_ [_ Hparts]]]]]]]]]]]].
     assert (Hgcb_PA_cap : Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
         <= Rhs.max_agents * (Alloc.init_cycle_bound + 4)).
@@ -679,9 +680,7 @@ Module MakeCUGlobal
     set (s1 := sig_state s k).
     assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
     assert (Hctl_s1 : Inf.Ctrl.cu_ctl s1 = CtlReduce). { exact Hctl. }
-    unfold Inf.Core.well_configured in Hwc.
-    rewrite Hctl in Hwc.
-    cbn in Hwc.
+    wc_unfold Hwc Hctl.
     destruct Hwc as [Hbusy [Hdone [Hproc [Hpf [Hpf2 [Hproto [Hpa Hseed_red]]]]]]].
     destruct Hseed_red as [[pa1 [pa2 [ba Hred_init_raw]]] [Hwr [Hrd Hparts]]].
     assert (Hred_init : Inf.Ctrl.cu_red s1 = Reducer.init pa1 pa2 ba). { exact Hred_init_raw. }
@@ -755,9 +754,7 @@ Module MakeCUGlobal
     set (s1 := sig_state s k).
     assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
     assert (Hctl_s1 : Inf.Ctrl.cu_ctl s1 = CtlApply). { exact Hctl. }
-    unfold Inf.Core.well_configured in Hwc.
-    rewrite Hctl in Hwc.
-    cbn in Hwc.
+    wc_unfold Hwc Hctl.
     destruct Hwc as [Hpa [Hproc [Hpf [Hpf2 [Hproto Hinit_proc]]]]].
     destruct Hinit_proc as [[d0 [st0 Hproc_init_raw]] [Hwr [Hrd Hparts]]].
     assert (Hproc_init : Inf.Ctrl.cu_proc s1 = Processor.init d0 st0). { exact Hproc_init_raw. }
@@ -824,9 +821,7 @@ Module MakeCUGlobal
     destruct Hrest as [Hctl Halloc_eq].
     set (s1 := sig_state s k).
     assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
-    unfold Inf.Core.well_configured in Hwc.
-    rewrite Hctl in Hwc.
-    cbn in Hwc.
+    wc_unfold Hwc Hctl.
     destruct Hwc as [Hpa_q [Hpf_q [Hpf_q2 [Hproto [Hwr [Hrd Hparts]]]]]].
     pose proof (Inf.free1_progress s1 Hwc_orig Hctl Hproto) as Hf1.
     destruct Hf1 as [n [Hn [Hctl1 [Hnpos [frst0' [t [Hproto1 [Haux1 [Hphase1 [Hfrst0_eq Hfirst_pend2]]]]]]]]]].
@@ -965,9 +960,7 @@ Module MakeCUGlobal
     set (s1 := sig_state s k).
     assert (Hwc_orig : Inf.Core.well_configured s1). { exact Hwc. }
     assert (Hctl_s1 : Inf.Ctrl.cu_ctl s1 = CtlFree2). { exact Hctl. }
-    unfold Inf.Core.well_configured in Hwc.
-    rewrite Hctl in Hwc.
-    cbn in Hwc.
+    wc_unfold Hwc Hctl.
     destruct Hwc as [Hpf [Hpf2 Hexist]].
     destruct Hexist as [[frst0 [p [Hproto [Haux Hphase]]]] [Hwr [Hrd Hparts]]].
     pose proof (Inf.free2_progress s1 frst0 p Hwc_orig Hctl_s1 Hproto Haux Hphase) as Hf2.
@@ -1115,7 +1108,7 @@ Module MakeCUGlobal
     { change (Inf.step s) with (iter Inf.step 1 s).
       rewrite <- (sig_state_iter s 1). exact Hnonidle1. }
     assert (Hloadout : Loader.out (Inf.Ctrl.cu_load s) = None).
-    { unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
+    { wc_unfold Hwc Hctl.
       destruct Hwc as [_ [Hloadout _]]. exact Hloadout. }
     (* s <> iter step (1+n) s: the loader distinguishes the two [CtlIdle]
        endpoints (out = None at the entry, populated at the terminal). *)
