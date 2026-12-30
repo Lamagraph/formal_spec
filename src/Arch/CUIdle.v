@@ -241,22 +241,22 @@ Module MakeIdle
       unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
       cbv zeta.
       destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)) eqn:Hph; cbn.
-      - destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+      - destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive st)); cbn_unlet_cbn; reflexivity.
       - exfalso. apply Hnot_drive. reflexivity.
-      - destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
-      - destruct (Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
-      - destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
-      - destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
-      - destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
-      - destruct (Inf.Ctrl.ctl_free2_done (Inf.Ctrl.cu_drive st)); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
-      - repeat (rewrite let_pair_eq). cbn. reflexivity.
+      - destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive st)); cbn_unlet_cbn; reflexivity.
+      - destruct (Inf.Ctrl.ctl_alloc_done (Inf.Ctrl.cu_drive st)); cbn_unlet_cbn; reflexivity.
+      - destruct (Inf.Ctrl.ctl_reduce_done (Inf.Ctrl.cu_drive st)); cbn_unlet_cbn; reflexivity.
+      - destruct (Inf.Ctrl.ctl_apply_done (Inf.Ctrl.cu_drive st)); cbn_unlet_cbn; reflexivity.
+      - destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive st)); cbn_unlet_cbn; reflexivity.
+      - destruct (Inf.Ctrl.ctl_free2_done (Inf.Ctrl.cu_drive st)); cbn_unlet_cbn; reflexivity.
+      - unlet. cbn. reflexivity.
     }
     rewrite H1.
     destruct (Inf.Ctrl.cu_ctl st) eqn:Hctl.
     - (* CtlIdle: cu_drive is a no-op, cu_load preserved. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn_unlet_cbn; reflexivity. }
       rewrite Heq. exact Hout.
     - exfalso. apply Hne. reflexivity.
     - (* CtlPrepare: the loader is stepped (PLNone) or carried (others). *)
@@ -266,8 +266,7 @@ Module MakeIdle
           Loader.step (Inf.Ctrl.cu_load st)
             (MemClk.read_out (Inf.Ctrl.cu_mem st) (Loader.req (Inf.Ctrl.cu_load st)) None)).
         { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-          rewrite Hproto. cbn.
-          repeat (rewrite let_pair_eq). cbn. reflexivity. }
+          rewrite Hproto. cbn_unlet_cbn. reflexivity. }
         rewrite Heq.
         exact (Loader.out_sticky _ _ Hout).
       + (* PLGet: cu_load carried. *)
@@ -293,32 +292,32 @@ Module MakeIdle
     - (* CtlAlloc: cu_load carried. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn_unlet_cbn; reflexivity. }
       rewrite Heq. exact Hout.
     - (* CtlReduce: cu_load carried. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn_unlet_cbn; reflexivity. }
       rewrite Heq. exact Hout.
     - (* CtlApply: cu_load carried. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn_unlet_cbn; reflexivity. }
       rewrite Heq. exact Hout.
     - (* CtlFree1: cu_load carried. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn_unlet_cbn; reflexivity. }
       rewrite Heq. exact Hout.
     - (* CtlFree2: cu_load carried. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn_unlet_cbn; reflexivity. }
       rewrite Heq. exact Hout.
     - (* CtlSave: cu_load carried. *)
       assert (Heq : Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st) = Inf.Ctrl.cu_load st).
       { unfold Inf.Ctrl.cu_drive. cbn. rewrite Hctl. cbn.
-        destruct (Inf.Ctrl.cu_proto st); cbn; repeat (rewrite let_pair_eq); cbn; reflexivity. }
+        destruct (Inf.Ctrl.cu_proto st); cbn_unlet_cbn; reflexivity. }
       rewrite Heq. exact Hout.
   Qed.
 
@@ -471,7 +470,7 @@ Module MakeIdle
     destruct Hwc as [Hpg1 [Hloadout [Hbusy [Hproc [Hsz1 [Hsz2 [Hps [Hpa [Hpa2 [Hfree [Hdone [Hpf [Hpf2 [_ [Hwr0 [Hrd0 Hparts]]]]]]]]]]]]]]]].
     set (s1 := Inf.step s).
     pose proof (step_idle_to_get s Hctl Hred) as Htrans.
-    repeat (rewrite let_pair_eq in Htrans).
+    unlet_in Htrans.
     cbn in Htrans.
     destruct Htrans as [Hctl_s1 Htrans].
     destruct Htrans as [Hproto_s1 Htrans].
@@ -483,7 +482,7 @@ Module MakeIdle
     (* init_get_proto is preserved by the CtlIdle->CtlGet step. *)
     assert (Hinit_eq : Inf.Ctrl.init_get_proto (Inf.step s) = Inf.Ctrl.init_get_proto s).
     { unfold Inf.Ctrl.init_get_proto.
-      repeat (rewrite let_pair_eq).
+      unlet.
       rewrite Hstor_s1.
       reflexivity. }
     (* The extra CtlGet conjunct: in_flight (step stor) = false. *)
