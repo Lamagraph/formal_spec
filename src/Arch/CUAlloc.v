@@ -1753,15 +1753,10 @@ Module MakeAlloc
     - destruct Hparts as [Hreach_alloc [Hreach_stor Hreach_rhs]].
       assert (Hworst_cap : Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
           <= Rhs.max_agents * (Alloc.init_cycle_bound + 4)).
-      { unfold Inf.alloc_worst_bound.
-        unfold Inf.Core.alloc_worst_bound.
-        unfold Inf.Core.Ctrl.PA.Rp.cycle_bound.
-        pose proof (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) Hreach_alloc (Some 0) None) as Hcap.
-        apply Nat.mul_le_mono; lia. }
+      { exact (H.alloc_worst_cap _ Hreach_alloc). }
       pose proof (Inf.alloc_loop_bound_alloc_sizes_le_worst s) as Hworst.
       assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0)) <= Alloc.init_cycle_bound).
-      { unfold Inf.Ctrl.PF.Rp.cycle_bound.
-        exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) Hreach_alloc None (Some (0, 0))). }
+      { exact (H.pf_cap _ Hreach_alloc). }
       pose proof (Inf.pf_cycle_bound_alloc_chain_eq (Inf.Ctrl.cu_alloc s) (Inf.Ctrl.alloc_sizes s)) as Heq_chain.
       unfold Inf.Core.global_cycle_bound.
       lia.
