@@ -974,27 +974,21 @@ Module ProtoGet (clk : ClockCfg)
 
   (** The handshake machine is the generic core (see [ChannelSig]),
       aliased to this channel's concrete [Rq] / [Rp] operations:
-      [phase_of], [pstep], and [PQ] are the core's
-      [handshake_phase_of] / [handshake_pstep] / [handshake_PQ],
-      so downstream proofs reduce through the alias by conversion
-      ([unfold] / [cbn] / [simpl] reach the core's match); [PQ] is
-      the core's fixpoint, not a local one. The five
+      [pstep] and [PQ] are the core's [handshake_pstep] /
+      [handshake_PQ], so downstream proofs reduce through the alias
+      by conversion ([unfold] / [cbn] / [simpl] reach the core's
+      match); [PQ] is the core's fixpoint, not a local one. [phase_of]
+      and the cycle windows below come from the shared [PhaseWindows]
+      functor (its [phase_of] is the first projection, definitionally
+      [handshake_phase_of]). The five
       [Hhandshake_*] [ChannelHandshake] laws below are the core's,
       transported by conversion; [HPQ_S], [HPQ_0], and the [Body]
       [PQ_step] are the generic core's laws, transported by [exact]. *)
   Definition state : Type := ChannelPhase * Rq.t * Stor.t.
 
-  Definition phase_of (st : state) : ChannelPhase :=
-    handshake_phase_of st.
-
   Definition pstep (st : state) (live_stor : Stor.t) : state * option p_get.R :=
     handshake_pstep Rq.step Rq.req Rq.consume Rp.out Rp.in_flight
       st live_stor.
-
-  Definition PQ (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
-      (c : nat) : state * Stor.t :=
-    handshake_PQ Rq.step Rq.req Rq.consume Rp.out Rp.in_flight Rp.step
-      rq stor0 live_stor c.
 
   Lemma pcorrect (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
       (r : p_get.R) (s : p_get.S) (n : nat)
@@ -1007,22 +1001,22 @@ Module ProtoGet (clk : ClockCfg)
     exact (Rp.correct stor0 (iter f n live_stor) (Some r) s Hout).
   Qed.
 
-  (** [is_done_at rq stor0 live_stor c]: the [PQ] trajectory at cycle [c]
-      is in the [Done] phase. *)
-  Definition is_done_at (rq : Rq.t) (stor0 : Stor.t)
-      (live_stor : Stor.t) (c : nat) : Prop :=
-    match fst (PQ rq stor0 live_stor c) with
-    | (Done, _, _) => True
-    | _ => False end.
-
-  (** [is_handshake_at rq stor0 live_stor c]: the [PQ] trajectory at cycle
-      [c] is in the [Request] or [Wait] phase (the handshake). *)
-  Definition is_handshake_at (rq : Rq.t) (stor0 : Stor.t)
-      (live_stor : Stor.t) (c : nat) : Prop :=
-    match fst (fst (fst (PQ rq stor0 live_stor c))) with
-    | Request => True
-    | Wait => True
-    | _ => False end.
+  (** [phase_of] and the cycle windows [is_done_at] /
+      [is_handshake_at] and their phase conversions come from the
+      shared [PhaseWindows] functor (see [ChannelSig]). [PQ] itself
+      lives in [Params] so that [Include Params] makes the channel's
+      [PQ] an alias of the same constant the included windows use. *)
+  Module Params.
+    Definition RQ := Rq.t.
+    Definition SNAP := Stor.t.
+    Definition LIVE := Stor.t.
+    Definition PQ (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
+        (c : nat) : state * Stor.t :=
+      handshake_PQ Rq.step Rq.req Rq.consume Rp.out Rp.in_flight Rp.step
+        rq stor0 live_stor c.
+  End Params.
+  Include Params.
+  Include (PhaseWindows Params).
 
   (** [GetHandshake] is the [ChannelHandshake] bundle for the get
       channel: the concrete windows above, with the five
@@ -1089,25 +1083,6 @@ Module ProtoGet (clk : ClockCfg)
                     Rp.out Rp.in_flight Rp.step). Qed.
   End GetHandshake.
   Module GetProgress := ChannelProgress p_get Rq Rp GetHandshake.
-
-  Lemma is_done_at_of_phase : forall (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t) (c : nat),
-    phase_of (fst (PQ rq stor0 live_stor c)) = Done -> is_done_at rq stor0 live_stor c.
-  Proof. intros rq stor0 live_stor c Hdone. unfold is_done_at.
-    destruct (PQ rq stor0 live_stor c) as [[[ph rq'] s0] resp].
-    simpl in Hdone |- *. destruct ph; try (exfalso; discriminate Hdone); exact I. Qed.
-
-  Lemma is_handshake_at_of_phase : forall (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t) (c : nat),
-    phase_of (fst (PQ rq stor0 live_stor c)) = Request \/
-    phase_of (fst (PQ rq stor0 live_stor c)) = Wait -> is_handshake_at rq stor0 live_stor c.
-  Proof. intros rq stor0 live_stor c Hphase. unfold is_handshake_at.
-    destruct (PQ rq stor0 live_stor c) as [[[ph rq'] s0] resp].
-    simpl in Hphase |- *. destruct ph; try (exfalso; destruct Hphase as [Hh|Hh]; discriminate Hh); exact I. Qed.
-
-  Lemma phase_of_done_of_is_done_at : forall (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t) (c : nat),
-    is_done_at rq stor0 live_stor c -> phase_of (fst (PQ rq stor0 live_stor c)) = Done.
-  Proof. intros rq stor0 live_stor c Hdone. unfold is_done_at in Hdone.
-    destruct (PQ rq stor0 live_stor c) as [[[ph rq'] s0] resp].
-    simpl in Hdone |- *. destruct ph; try (exfalso; exact Hdone); reflexivity. Qed.
 
   Lemma pprogress (rq : Rq.t) (stor0 : Stor.t)
       (live_stor : Stor.t)
@@ -1221,9 +1196,6 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
       are local unfoldings. *)
   Definition state : Type := ChannelPhase * Rq.t * Alloc.t.
 
-  Definition phase_of (st : state) : ChannelPhase :=
-    match st with (ph, _, _) => ph end.
-
   Definition pstep (st : state) (live_alloc : Alloc.t) : state * option p_alloc.R :=
     match st with
     | (CheckReady, rq, snap0) =>
@@ -1261,32 +1233,27 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
         end
     end.
 
-  Fixpoint PQ (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
-      (c : nat) : state * Alloc.t :=
-    match c with
-    | 0 => ((Request, rq, alloc0), live_alloc)
-    | S c' =>
-        let (st_prev, resp_prev) := PQ rq alloc0 live_alloc c' in
-        let (st, resp_in) := pstep st_prev resp_prev in
-        (st, Rp.step resp_prev resp_in)
-    end.
-
-  (** [is_done_at rq alloc0 live_alloc c]: the [PQ] trajectory at cycle [c]
-      is in the [Done] phase. *)
-  Definition is_done_at (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
-      (c : nat) : Prop :=
-    match fst (PQ rq alloc0 live_alloc c) with
-    | (Done, _, _) => True
-    | _ => False end.
-
-  (** [is_handshake_at rq alloc0 live_alloc c]: the [PQ] trajectory at cycle
-      [c] is in the [Request] or [Wait] phase (the handshake). *)
-  Definition is_handshake_at (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
-      (c : nat) : Prop :=
-    match fst (fst (fst (PQ rq alloc0 live_alloc c))) with
-    | Request => True
-    | Wait => True
-    | _ => False end.
+  (** [PQ] itself lives in [Params] so that [Include Params] makes
+      the channel's [PQ] an alias of the same constant the included
+      windows use; [phase_of] and the cycle windows [is_done_at] /
+      [is_handshake_at] and their phase conversions come from the
+      shared [PhaseWindows] functor (see [ChannelSig]). *)
+  Module Params.
+    Definition RQ := Rq.t.
+    Definition SNAP := Alloc.t.
+    Definition LIVE := Alloc.t.
+    Fixpoint PQ (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
+        (c : nat) : state * Alloc.t :=
+      match c with
+      | 0 => ((Request, rq, alloc0), live_alloc)
+      | S c' =>
+          let (st_prev, resp_prev) := PQ rq alloc0 live_alloc c' in
+          let (st, resp_in) := pstep st_prev resp_prev in
+          (st, Rp.step resp_prev resp_in)
+      end.
+  End Params.
+  Include Params.
+  Include (PhaseWindows Params).
 
   Lemma pcorrect (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
       (r : p_alloc.R) (s : p_alloc.S) (n : nat)
@@ -1358,25 +1325,6 @@ Module ProtoAlloc (clk : ClockCfg) (alloc_cfg : RegionCfg)
   End AllocHandshake.
 
   Module AllocProgress := ChannelProgress p_alloc Rq Rp AllocHandshake.
-
-  Lemma is_done_at_of_phase : forall (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t) (c : nat),
-    phase_of (fst (PQ rq alloc0 live_alloc c)) = Done -> is_done_at rq alloc0 live_alloc c.
-  Proof. intros rq alloc0 live_alloc c Hdone. unfold is_done_at.
-    destruct (PQ rq alloc0 live_alloc c) as [[[ph rq'] s0] resp].
-    simpl in Hdone |- *. destruct ph; try (exfalso; discriminate Hdone); exact I. Qed.
-
-  Lemma is_handshake_at_of_phase : forall (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t) (c : nat),
-    phase_of (fst (PQ rq alloc0 live_alloc c)) = Request \/
-    phase_of (fst (PQ rq alloc0 live_alloc c)) = Wait -> is_handshake_at rq alloc0 live_alloc c.
-  Proof. intros rq alloc0 live_alloc c Hphase. unfold is_handshake_at.
-    destruct (PQ rq alloc0 live_alloc c) as [[[ph rq'] s0] resp].
-    simpl in Hphase |- *. destruct ph; try (exfalso; destruct Hphase as [Hh|Hh]; discriminate Hh); exact I. Qed.
-
-  Lemma phase_of_done_of_is_done_at : forall (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t) (c : nat),
-    is_done_at rq alloc0 live_alloc c -> phase_of (fst (PQ rq alloc0 live_alloc c)) = Done.
-  Proof. intros rq alloc0 live_alloc c Hdone. unfold is_done_at in Hdone.
-    destruct (PQ rq alloc0 live_alloc c) as [[[ph rq'] s0] resp].
-    simpl in Hdone |- *. destruct ph; try (exfalso; exact Hdone); reflexivity. Qed.
 
   Lemma pprogress (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
       (r : p_alloc.R)
@@ -1484,27 +1432,40 @@ Module ProtoSave (clk : ClockCfg)
 
   (** The handshake machine is the generic core (see [ChannelSig]),
       aliased to this channel's concrete [Rq] / [Rp] operations:
-      [phase_of], [pstep], and [PQ] are the core's
-      [handshake_phase_of] / [handshake_pstep] / [handshake_PQ],
-      so downstream proofs reduce through the alias by conversion
-      ([unfold] / [cbn] / [simpl] reach the core's match); [PQ] is
-      the core's fixpoint, not a local one. The five
+      [pstep] and [PQ] are the core's [handshake_pstep] /
+      [handshake_PQ], so downstream proofs reduce through the alias
+      by conversion ([unfold] / [cbn] / [simpl] reach the core's
+      match); [PQ] is the core's fixpoint, not a local one. [phase_of]
+      and the cycle windows below come from the shared [PhaseWindows]
+      functor (its [phase_of] is the first projection, definitionally
+      [handshake_phase_of]). The five
       [Hhandshake_*] [ChannelHandshake] laws below are the core's,
       transported by conversion; [HPQ_S], [HPQ_0], and the [Body]
       [PQ_step] are the generic core's laws, transported by [exact]. *)
   Definition state : Type := ChannelPhase * Rq.t * Stor.t.
 
-  Definition phase_of (st : state) : ChannelPhase :=
-    handshake_phase_of st.
-
   Definition pstep (st : state) (live_stor : Stor.t) : state * option p_save.R :=
     handshake_pstep Rq.step Rq.req Rq.consume Rp.out Rp.in_flight
       st live_stor.
 
-  Definition PQ (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
-      (c : nat) : state * Stor.t :=
-    handshake_PQ Rq.step Rq.req Rq.consume Rp.out Rp.in_flight Rp.step
-      rq stor0 live_stor c.
+  (** [phase_of] and the cycle windows [is_done_at] /
+      [is_handshake_at] and their phase conversions come from the
+      shared [PhaseWindows] functor (see [ChannelSig]). [PQ] itself
+      lives in [Params] so that [Include Params] makes the channel's
+      [PQ] an alias of the same constant the included windows use.
+      The [pprogress] below is unchanged: it is stated directly in
+      [phase_of] form. *)
+  Module Params.
+    Definition RQ := Rq.t.
+    Definition SNAP := Stor.t.
+    Definition LIVE := Stor.t.
+    Definition PQ (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
+        (c : nat) : state * Stor.t :=
+      handshake_PQ Rq.step Rq.req Rq.consume Rp.out Rp.in_flight Rp.step
+        rq stor0 live_stor c.
+  End Params.
+  Include Params.
+  Include (PhaseWindows Params).
 
   Lemma pcorrect (rq : Rq.t) (stor0 : Stor.t) (live_stor : Stor.t)
       (r : p_save.R) (s : p_save.S) (n : nat)
@@ -1689,9 +1650,6 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
       are local unfoldings. *)
   Definition state : Type := ChannelPhase * Rq.t * Alloc.t.
 
-  Definition phase_of (st : state) : ChannelPhase :=
-    match st with (ph, _, _) => ph end.
-
   Definition pstep (st : state) (live_alloc : Alloc.t) : state * option p_free.R :=
     match st with
     | (CheckReady, rq, snap0) =>
@@ -1729,32 +1687,28 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
         end
     end.
 
-  Fixpoint PQ (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
-      (c : nat) : state * Alloc.t :=
-    match c with
-    | 0 => ((Request, rq, alloc0), live_alloc)
-    | S c' =>
-        let (st_prev, resp_prev) := PQ rq alloc0 live_alloc c' in
-        let (st, resp_in) := pstep st_prev resp_prev in
-        (st, Rp.step resp_prev resp_in)
-    end.
+  (** [PQ] itself lives in [Params] so that [Include Params] makes
+      the channel's [PQ] an alias of the same constant the included
+      windows use; [phase_of] and the cycle windows [is_done_at] /
+      [is_handshake_at] and their phase conversions come from the
+      shared [PhaseWindows] functor (see [ChannelSig]). *)
+  Module Params.
+    Definition RQ := Rq.t.
+    Definition SNAP := Alloc.t.
+    Definition LIVE := Alloc.t.
+    Fixpoint PQ (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
+        (c : nat) : state * Alloc.t :=
+      match c with
+      | 0 => ((Request, rq, alloc0), live_alloc)
+      | S c' =>
+          let (st_prev, resp_prev) := PQ rq alloc0 live_alloc c' in
+          let (st, resp_in) := pstep st_prev resp_prev in
+          (st, Rp.step resp_prev resp_in)
+      end.
+  End Params.
+  Include Params.
+  Include (PhaseWindows Params).
 
-   (** [is_done_at rq alloc0 live_alloc c]: the [PQ] trajectory at cycle [c]
-       is in the [Done] phase. *)
-   Definition is_done_at (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
-       (c : nat) : Prop :=
-     match fst (PQ rq alloc0 live_alloc c) with
-     | (Done, _, _) => True
-     | _ => False end.
-
-   (** [is_handshake_at rq alloc0 live_alloc c]: the [PQ] trajectory at cycle
-       [c] is in the [Request] or [Wait] phase (the handshake). *)
-   Definition is_handshake_at (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
-       (c : nat) : Prop :=
-     match fst (fst (fst (PQ rq alloc0 live_alloc c))) with
-     | Request => True
-     | Wait => True
-     | _ => False end.
   Lemma pcorrect (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
       (r : p_free.R) (s : p_free.S) (n : nat)
       (Hreq : Rq.req rq = Some r)
@@ -1825,25 +1779,6 @@ Module ProtoFree (clk : ClockCfg) (alloc_cfg : RegionCfg)
   End FreeHandshake.
 
   Module FreeProgress := ChannelProgress p_free Rq Rp FreeHandshake.
-
-  Lemma is_done_at_of_phase : forall (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t) (c : nat),
-    phase_of (fst (PQ rq alloc0 live_alloc c)) = Done -> is_done_at rq alloc0 live_alloc c.
-  Proof. intros rq alloc0 live_alloc c Hdone. unfold is_done_at.
-    destruct (PQ rq alloc0 live_alloc c) as [[[ph rq'] s0] resp].
-    simpl in Hdone |- *. destruct ph; try (exfalso; discriminate Hdone); exact I. Qed.
-
-  Lemma is_handshake_at_of_phase : forall (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t) (c : nat),
-    phase_of (fst (PQ rq alloc0 live_alloc c)) = Request \/
-    phase_of (fst (PQ rq alloc0 live_alloc c)) = Wait -> is_handshake_at rq alloc0 live_alloc c.
-  Proof. intros rq alloc0 live_alloc c Hphase. unfold is_handshake_at.
-    destruct (PQ rq alloc0 live_alloc c) as [[[ph rq'] s0] resp].
-    simpl in Hphase |- *. destruct ph; try (exfalso; destruct Hphase as [Hh|Hh]; discriminate Hh); exact I. Qed.
-
-  Lemma phase_of_done_of_is_done_at : forall (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t) (c : nat),
-    is_done_at rq alloc0 live_alloc c -> phase_of (fst (PQ rq alloc0 live_alloc c)) = Done.
-  Proof. intros rq alloc0 live_alloc c Hdone. unfold is_done_at in Hdone.
-    destruct (PQ rq alloc0 live_alloc c) as [[[ph rq'] s0] resp].
-    simpl in Hdone |- *. destruct ph; try (exfalso; exact Hdone); reflexivity. Qed.
 
   Lemma pprogress (rq : Rq.t) (alloc0 : Alloc.t) (live_alloc : Alloc.t)
       (r : p_free.R)
