@@ -562,7 +562,7 @@ Module MakeCUGlobal
                       <= S (2 * Loader.init_cycle_bound) * S (MemClk.read_cap)).
       { apply Nat.mul_le_mono; [ rewrite Hload_init; lia | lia ]. }
       assert (Hrhs_cap : Rhs.cycle_bound (Inf.Ctrl.cu_rhs s1) None <= Rhs.init_cycle_bound).
-      { exact (Rhs.cycle_bound_reachable_le _ (proj2 (proj2 Hparts))). }
+      { exact (H.rhs_cap _ (proj2 (proj2 Hparts))). }
       lia. }
     exists (k + n).
     split.
@@ -598,11 +598,7 @@ Module MakeCUGlobal
         <= Rhs.max_agents * (Alloc.init_cycle_bound + 4)).
     { assert (Hreach_s : Alloc.reachable (Inf.Ctrl.cu_alloc s)).
       { rewrite <- Halloc_eq. exact (proj1 Hparts). }
-      unfold Inf.alloc_worst_bound, Inf.IC.Core.alloc_worst_bound,
-             Inf.IC.Core.Ctrl.PA.Rp.cycle_bound.
-      pose proof (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s)
-                    Hreach_s (Some 0) None) as Hcap.
-      apply Nat.mul_le_mono; lia. }
+      exact (H.alloc_worst_cap _ Hreach_s). }
     assert (Hiter_gen : forall n, iter Inf.step n s1 = sig_state s (k + n)).
     { intros n. unfold s1, sig_state.
       change (iter Inf.step n (iter Inf.step k s) = iter Inf.step (k + n) s).
@@ -940,8 +936,7 @@ Module MakeCUGlobal
     { exact Halloc_eq. }
     assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0))
       <= Alloc.init_cycle_bound).
-    { unfold Inf.Ctrl.PF.Rp.cycle_bound.
-      exact (Alloc.cycle_bound_reachable_le _ (proj1 Hparts) None (Some (0, 0))). }
+    { exact (H.pf_cap _ (proj1 Hparts)). }
     assert (Hn' : n <= gcb_PF s + 3).
     { unfold gcb_PF. lia. }
     exists (k + n).
@@ -986,8 +981,7 @@ Module MakeCUGlobal
     { exact Hcb_eq. }
     assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s1) (Some (0, 0))
       <= Alloc.init_cycle_bound).
-    { unfold Inf.Ctrl.PF.Rp.cycle_bound.
-      exact (Alloc.cycle_bound_reachable_le _ (proj1 Hparts) None (Some (0, 0))). }
+    { exact (H.pf_cap _ (proj1 Hparts)). }
     assert (Hn' : n <= gcb_PF s + 3).
     { unfold gcb_PF. lia. }
     assert (Hiter : iter Inf.step n s1 = sig_state s (k + n)).
