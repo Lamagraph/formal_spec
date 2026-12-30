@@ -25,6 +25,7 @@ Require Import Stdlib.Logic.Classical_Prop.
 Require Import LamaGraph.Basics.
 Require Import ClockDomain.
 Require Import Util.
+Require Import LamaGraph.Arch.Tactics.
 Require Import LamaGraph.Arch.Agent.
 Require Import Allocator.
 Require Import ActivePairsStorage.
@@ -155,11 +156,6 @@ Open Scope bool_scope.
    Definition pf_aux (frst : Ctrl.PF.state) : Ctrl.PF.Rq.t := snd (fst frst).
    Definition pf_is_pending2 (frst : Ctrl.PF.state) : bool :=
      1 <=? Ctrl.PF.Rq.progress (pf_aux frst).
-
-   (* [unlet]: expand [let]-bound pairs in the goal ([let_pair_eq] is the
-      [Basics] lemma; this local [Ltac] only abbreviates its [repeat]
-      application, file-local to [MakeInfraFree]). *)
-   Ltac unlet := repeat (rewrite let_pair_eq).
 
    (** [pf_is_pending2_mono]: the aux state, once past [FreePending]
        (progress >= 1), stays past [FreePending] through one protocol step.

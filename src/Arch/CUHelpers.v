@@ -611,11 +611,6 @@ Module MakeHelpers
     lia.
   Qed.
 
-  (* [unlet]: expand [let]-bound pairs in the goal ([let_pair_eq] is the
-     [Basics] lemma; this local [Ltac] only abbreviates its [repeat]
-     application, file-local to [MakeHelpers]). *)
-  Ltac unlet := repeat (rewrite let_pair_eq).
-
   Lemma pstep_req_held_freepending (frst : Inf.Ctrl.PF.state) (alloc : Alloc.t)
       (FT : nat * nat) :
     Inf.pf_aux frst = FreePending FT ->

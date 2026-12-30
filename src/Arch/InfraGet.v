@@ -198,11 +198,6 @@ Open Scope bool_scope.
      | NotLoaded => false
      end.
 
-   (* [unlet]: expand [let]-bound pairs in the goal ([let_pair_eq] is the
-      [Basics] lemma; this local [Ltac] only abbreviates its [repeat]
-      application, file-local to [MakeInfraGet]). *)
-   Ltac unlet := repeat (rewrite let_pair_eq).
-
    (** [pg_is_loaded_mono]: the aux state, once [Loaded], stays [Loaded] through
        one protocol step. [Rq.step] is the identity on [Loaded]; [Rq.consume] on
        [Loaded] keeps it [Loaded] regardless of the response. Hence the aux is

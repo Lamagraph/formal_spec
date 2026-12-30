@@ -39,6 +39,9 @@
  *   this file) — the [cu_step] phase-evaluation and projection-carry
  *   bookkeeping for the [Core] / [InfraBridge] step lemmas, and the
  *   mechanical [Util.stay_scheme] instance discharges.
+ * - [unlet] / [unlet_in] / [cbn_unlet_cbn] / [cbn_unlet_in] (Ltac1,
+ *   at the end of this file) — repeatedly rewrite [let_pair_eq] in
+ *   the goal or a hypothesis, optionally bracketed by [cbn].
  *
  * [pq_unfold] is not shipped: targeting a single
  * [S k] occurrence of a [PQ] trajectory requires [Std.change] with a
@@ -394,3 +397,12 @@ Ltac stay_drive_ctl drive :=
 Ltac stay_step_false eval :=
   intros st Hph Hd;
   rewrite (eval st Hph); rewrite Hd; cbn; reflexivity.
+
+(* [unlet] / [unlet_in]: expand [let]-bound pairs in the goal (resp. in
+   hypothesis [H]) by repeatedly rewriting with [let_pair_eq] ([Basics]).
+   [cbn_unlet_cbn] / [cbn_unlet_in] wrap those sweeps in [cbn] before and
+   after, for the common [cbn; repeat (rewrite let_pair_eq); cbn] shape. *)
+Ltac unlet := repeat (rewrite let_pair_eq).
+Ltac unlet_in H := repeat (rewrite let_pair_eq in H).
+Ltac cbn_unlet_cbn := cbn; unlet; cbn.
+Ltac cbn_unlet_in H := cbn in H; unlet_in H; cbn in H.

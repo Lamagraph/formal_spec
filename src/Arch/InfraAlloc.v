@@ -51,6 +51,7 @@ Require Import Stdlib.Logic.Classical_Prop.
 Require Import LamaGraph.Basics.
 Require Import ClockDomain.
 Require Import Util.
+Require Import LamaGraph.Arch.Tactics.
 Require Import LamaGraph.Arch.Agent.
 Require Import Allocator.
 Require Import ActivePairsStorage.
@@ -457,11 +458,6 @@ Open Scope bool_scope.
       | Allocating (n, sizes, _) => forall x, List.In x sizes -> x = 1
       | AllocDone _ => True
       end.
-
-    (* [unlet]: expand [let]-bound pairs in the goal ([let_pair_eq] is the
-       [Basics] lemma; this local [Ltac] only abbreviates its [repeat]
-       application, file-local to [MakeInfraAlloc]). *)
-    Ltac unlet := repeat (rewrite let_pair_eq).
 
     (** [pa_aux_size_one_step]: the size-1 invariant of the alloc-protocol aux
         is preserved through one [pstep]. [Rq.step] is the identity (CheckReady /
