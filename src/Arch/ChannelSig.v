@@ -1095,3 +1095,84 @@ Proof.
 Qed.
 
 End ChannelProgress.
+
+(**************************************************************************)
+(** ** [pq_no_done_before]: the requester aux is constant before the first [Done] *)
+
+(** [pq_no_done_before] is the single proof of the "no earlier [Done]"
+    implies "aux still initial" fact shared by the alloc and free
+    channels ([pa_pq_no_done_before_impl_initial_aux] /
+    [pf_pq_no_done_before_impl_initial_aux]). It is parameterised over
+    the requester / snapshot / live types, the trajectory [PQ], the
+    one-step function [pstep], the responder step [rstep] (only the
+    [HPQ_S] unfolding mentions it; the aux projection never does), the
+    requester step [step], and the [is_done_at] predicate. The only
+    channel-specific content is discharged as hypotheses: the let-form
+    one-step unfolding [HPQ_S] and base case [HPQ_0] of [PQ], the
+    aux-step fact [Hpstep_aux] (a non-[Done] [pstep] steps the aux by
+    [step]), the [is_done_at] iff against the phase, and [Hstep] (the
+    initial aux is [step]-fixed). Each channel proves those small side
+    conditions and applies this lemma, preserving its statement
+    verbatim. *)
+
+Lemma pq_no_done_before
+  {RQ SNAP LIVE RESP : Type}
+  (PQ : RQ -> SNAP -> LIVE -> nat -> ((ChannelPhase * RQ) * SNAP) * LIVE)
+  (pstep : ((ChannelPhase * RQ) * SNAP) -> LIVE
+           -> ((ChannelPhase * RQ) * SNAP) * RESP)
+  (rstep : LIVE -> RESP -> LIVE)
+  (step : RQ -> RQ)
+  (is_done_at : RQ -> SNAP -> LIVE -> nat -> Prop)
+  (HPQ_S : forall (rq : RQ) (snap : SNAP) (live : LIVE) (c : nat),
+     PQ rq snap live (S c) =
+       let (st_prev, resp_prev) := PQ rq snap live c in
+       let (st, resp_in) := pstep st_prev resp_prev in
+       (st, rstep resp_prev resp_in))
+  (HPQ_0 : forall (rq : RQ) (snap : SNAP) (live : LIVE),
+     PQ rq snap live 0 = ((Request, rq, snap), live))
+  (Hpstep_aux : forall (st : ((ChannelPhase * RQ) * SNAP)) (live : LIVE),
+     fst (fst st) <> Done ->
+     snd (fst (fst (pstep st live))) = step (snd (fst st)))
+  (Hdone_iff : forall (rq : RQ) (snap : SNAP) (live : LIVE) (c : nat),
+     is_done_at rq snap live c
+     <-> fst (fst (fst (PQ rq snap live c))) = Done)
+  (rq : RQ) (snap : SNAP) (live : LIVE) (c : nat)
+  (Hstep : step rq = rq) :
+  (forall c', c' < c -> ~ is_done_at rq snap live c') ->
+  snd (fst (fst (PQ rq snap live c))) = rq.
+Proof.
+  induction c as [| c' IH].
+  - intros _. rewrite HPQ_0. cbn. reflexivity.
+  - intros Hprem.
+    assert (Hprem' : forall c'', c'' < c' -> ~ is_done_at rq snap live c'').
+    { intros c'' Hlt. apply Hprem. lia. }
+    assert (Haux_c' : snd (fst (fst (PQ rq snap live c'))) = rq).
+    { apply IH. exact Hprem'. }
+    destruct (PQ rq snap live c') as [st_c' live_c'] eqn:Hdestr.
+    destruct st_c' as [ph_rq snap_c].
+    destruct ph_rq as [ph rq_c].
+    cbn in Haux_c'.
+    rewrite (HPQ_S rq snap live c').
+    rewrite Hdestr.
+    cbn_unlet_cbn.
+    destruct ph as [ | | | ].
+    + assert (Hne : fst (fst (CheckReady, rq_c, snap_c)) <> Done)
+        by (cbn; discriminate).
+      pose proof (Hpstep_aux (CheckReady, rq_c, snap_c) live_c' Hne)
+        as Haux. cbn in Haux.
+      rewrite Haux. rewrite Haux_c'. exact Hstep.
+    + assert (Hne : fst (fst (Request, rq_c, snap_c)) <> Done)
+        by (cbn; discriminate).
+      pose proof (Hpstep_aux (Request, rq_c, snap_c) live_c' Hne)
+        as Haux. cbn in Haux.
+      rewrite Haux. rewrite Haux_c'. exact Hstep.
+    + assert (Hne : fst (fst (Wait, rq_c, snap_c)) <> Done)
+        by (cbn; discriminate).
+      pose proof (Hpstep_aux (Wait, rq_c, snap_c) live_c' Hne)
+        as Haux. cbn in Haux.
+      rewrite Haux. rewrite Haux_c'. exact Hstep.
+    + assert (Hdone : is_done_at rq snap live c').
+      { apply (proj2 (Hdone_iff rq snap live c')). rewrite Hdestr. cbn.
+        reflexivity. }
+      exfalso. apply (Hprem c'); [lia | exact Hdone].
+Qed.
