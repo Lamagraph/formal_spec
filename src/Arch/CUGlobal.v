@@ -337,7 +337,12 @@ Module MakeCUGlobal
     assert (Hrhs_s2 : Inf.Ctrl.cu_rhs (iter Inf.step n s1) = Inf.Ctrl.cu_rhs s1).
     { rewrite Hiter_pred, Hrhs_one. exact Hrhs_pred. }
     assert (Hmem_s2 : Inf.Ctrl.cu_mem (iter Inf.step n s1) = Inf.Ctrl.cu_mem s1).
-    { rewrite Hiter_pred. rewrite (G.get_step_mem _ Hctl_pred). exact Hmem_pred. }
+    { rewrite Hiter_pred.
+      assert (Hdrive_pred : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s1)) = CtlGet).
+      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n - 1) s1)). exact Hctl_pred. }
+      rewrite (H.step_mem_carry_of_phase _ CtlGet Hdrive_pred
+                 ltac:(discriminate) ltac:(discriminate)).
+      exact Hmem_pred. }
     destruct (G.get_exit_loader_init s1 n Hctl_s1 Hstay Hctl1 Hproto)
       as [phase [stor [p [Hload_init Hin_stored]]]].
     assert (Hstor_s1_eq : Inf.Ctrl.cu_stor s1 = Inf.Ctrl.cu_stor s). { exact Hstor_eq. }
