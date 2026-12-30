@@ -846,6 +846,32 @@ Module MakeHelpers
       reflexivity.
   Qed.
 
+  (** [drive_mem_carry_of_phase] / [step_mem_carry_of_phase]: the
+      [cu_drive_mem_carry] / [step_mem_eq_drive] laws for a phase other
+      than [CtlPrepare] / [CtlApply], stated in drive form
+      ([cu_ctl (cu_drive s) = phase]) as used by the [step_*_eval] laws;
+      callers with the plain form ([cu_ctl s = phase]) derive the drive
+      form by [Inf.cu_drive_preserves_ctl]. *)
+  Lemma drive_mem_carry_of_phase (s : Inf.t) (phase : ctl_phase) :
+    Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = phase ->
+    phase <> CtlPrepare -> phase <> CtlApply ->
+    Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_mem s.
+  Proof.
+    intros Hdrive Hp Ha.
+    assert (Hctl : Inf.Ctrl.cu_ctl s = phase).
+    { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hdrive. }
+    apply cu_drive_mem_carry; rewrite Hctl; assumption.
+  Qed.
+
+  Lemma step_mem_carry_of_phase (s : Inf.t) (phase : ctl_phase) :
+    Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = phase ->
+    phase <> CtlPrepare -> phase <> CtlApply ->
+    Inf.Ctrl.cu_mem (Inf.step s) = Inf.Ctrl.cu_mem s.
+  Proof.
+    intros Hdrive Hp Ha. rewrite step_mem_eq_drive.
+    exact (drive_mem_carry_of_phase s phase Hdrive Hp Ha).
+  Qed.
+
   Lemma iter_mem_carry (s : Inf.t) (n : nat) :
     (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) <> CtlPrepare /\
                         Inf.Ctrl.cu_ctl (iter Inf.step k s) <> CtlApply) ->
@@ -1061,44 +1087,22 @@ Module MakeHelpers
     - exfalso. rewrite Hph in Hend. discriminate Hend.
   Qed.
 
-  Lemma free1_drive_mem (s : Inf.t) :
-    Inf.Ctrl.cu_ctl s = CtlFree1 ->
-    Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_mem s.
-  Proof.
-    intros Hctl. unfold Inf.Ctrl.cu_drive.
-    destruct (Inf.Ctrl.cu_proto s) as [| gst | ast | frst | sst]; rewrite Hctl; cbn.
-    - reflexivity.
-    - reflexivity.
-    - reflexivity.
-    - destruct (Inf.Ctrl.PF.pstep frst (Inf.Ctrl.cu_alloc s)); reflexivity.
-    - reflexivity.
-  Qed.
-
-  Lemma free1_step_mem (s : Inf.t) :
-    Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = CtlFree1 ->
-    Inf.Ctrl.cu_mem (Inf.step s) = Inf.Ctrl.cu_mem s.
-  Proof.
-    intro Hph.
-    assert (Hctl : Inf.Ctrl.cu_ctl s = CtlFree1).
-    { rewrite <- (Inf.cu_drive_preserves_ctl s). exact Hph. }
-    rewrite (Inf.step_free1_eval s Hph).
-    destruct (Inf.Ctrl.ctl_free1_done (Inf.Ctrl.cu_drive s)); cbn;
-      rewrite (free1_drive_mem s Hctl); reflexivity.
-  Qed.
-
   Lemma free1_iter_mem (s : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlFree1 ->
     (forall k, k < n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlFree1) ->
     Inf.Ctrl.cu_mem (iter Inf.step n s) = Inf.Ctrl.cu_mem s.
   Proof.
     intros Hctl Hstay.
-    induction n as [| n' IH].
-    - cbn. reflexivity.
-    - rewrite (iter_step _ Inf.step n' s).
-      rewrite (free1_step_mem (iter Inf.step n' s)).
-      + apply IH. intros k Hk. apply Hstay. lia.
-      + rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step n' s)).
-        apply Hstay. lia.
+    apply (iter_invariant_lt CtlFree1
+      (fun t orig => Inf.Ctrl.cu_mem t = Inf.Ctrl.cu_mem orig) s n).
+    - reflexivity.
+    - intros t orig Hct HQ.
+      assert (Hdrive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive t) = CtlFree1).
+      { rewrite (Inf.cu_drive_preserves_ctl t). exact Hct. }
+      rewrite (step_mem_carry_of_phase t CtlFree1 Hdrive
+                 ltac:(discriminate) ltac:(discriminate)).
+      exact HQ.
+    - exact Hstay.
   Qed.
 
   (** [parts_reachable_iter]: [parts_reachable] (the [well_configured]
