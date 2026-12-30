@@ -1274,4 +1274,34 @@ Module MakeHelpers
           [eapply Nat.le_trans; [exact Hmle | exact Hn_global] | exact Hcomp]).
   Qed.
 
+  (** [rhs_cap] / [pf_cap] / [alloc_worst_cap]: the reachable-state caps
+      on the [Rhs], [PF] and [alloc_worst_bound] bounds, shared by the
+      per-phase [unit_progress] lemmas. Each is the corresponding
+      [cycle_bound_reachable_le] cap (with [alloc_worst_bound] unfolded to
+      the [PA] bound at [Some 0] and capped by [Nat.mul_le_mono]). *)
+  Lemma rhs_cap (r : Rhs.state) :
+    Rhs.reachable r -> Rhs.cycle_bound r None <= Rhs.init_cycle_bound.
+  Proof.
+    intros Hr. exact (Rhs.cycle_bound_reachable_le _ Hr).
+  Qed.
+
+  Lemma pf_cap (a : Alloc.t) :
+    Alloc.reachable a ->
+    Inf.Ctrl.PF.Rp.cycle_bound a (Some (0, 0)) <= Alloc.init_cycle_bound.
+  Proof.
+    intros Hr. unfold Inf.Ctrl.PF.Rp.cycle_bound.
+    exact (Alloc.cycle_bound_reachable_le a Hr None (Some (0, 0))).
+  Qed.
+
+  Lemma alloc_worst_cap (a : Alloc.t) :
+    Alloc.reachable a ->
+    Inf.alloc_worst_bound a <= Rhs.max_agents * (Alloc.init_cycle_bound + 4).
+  Proof.
+    intros Hr.
+    unfold Inf.alloc_worst_bound, Inf.IC.Core.alloc_worst_bound,
+           Inf.IC.Core.Ctrl.PA.Rp.cycle_bound.
+    pose proof (Alloc.cycle_bound_reachable_le a Hr (Some 0) None) as Hcap.
+    apply Nat.mul_le_mono; lia.
+  Qed.
+
 End MakeHelpers.
