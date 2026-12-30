@@ -412,9 +412,7 @@ Module MakeReduce
       unfold Inf.Core.global_cycle_bound.
       assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))
                          <= Alloc.init_cycle_bound).
-      { unfold Inf.Ctrl.PF.Rp.cycle_bound.
-        exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) (proj1 Hparts)
-                 None (Some (0, 0))). }
+      { exact (H.pf_cap _ (proj1 Hparts)). }
       lia.
     - exact Hcomp.
   Qed.
