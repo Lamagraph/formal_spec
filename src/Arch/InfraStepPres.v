@@ -50,6 +50,7 @@ Require Import Stdlib.Logic.Classical_Prop.
 Require Import LamaGraph.Basics.
 Require Import ClockDomain.
 Require Import Util.
+Require Import LamaGraph.Arch.Tactics.
 Require Import LamaGraph.Arch.Agent.
 Require Import Allocator.
 Require Import ActivePairsStorage.
@@ -529,17 +530,17 @@ Module MakeInfraStepPres
     { rewrite (cu_drive_preserves_ctl_IG s). exact Hctl. }
     assert (Hal : IG.Ctrl.cu_alloc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_alloc s).
     { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
-      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
+      unlet; cbn; rewrite Hctl; cbn; reflexivity. }
     assert (Hrd : IG.Ctrl.cu_red (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_red s).
     { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
-      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
+      unlet; cbn; rewrite Hctl; cbn; reflexivity. }
     assert (Hpc : IG.Ctrl.cu_proc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_proc s).
     { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
-      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
+      unlet; cbn; rewrite Hctl; cbn; reflexivity. }
     pose proof (IG.step_get_eval s Hctl_drive) as Hsge.
     rewrite Hsge.
     destruct (IG.Ctrl.ctl_get_done (IG.Ctrl.cu_drive s)) eqn:Hdone.
-    - repeat (rewrite let_pair_eq). cbn. repeat split; assumption.
+    - unlet. cbn. repeat split; assumption.
     - cbn. repeat split; assumption.
   Qed.
 
@@ -556,16 +557,16 @@ Module MakeInfraStepPres
     { rewrite (cu_drive_preserves_ctl_IG s). exact Hctl. }
     assert (Hld : IG.Ctrl.cu_load (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_load s).
     { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
-      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
+      unlet; cbn; rewrite Hctl; cbn; reflexivity. }
     assert (Hal : IG.Ctrl.cu_alloc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_alloc s).
     { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
-      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
+      unlet; cbn; rewrite Hctl; cbn; reflexivity. }
     assert (Hrd : IG.Ctrl.cu_red (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_red s).
     { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
-      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
+      unlet; cbn; rewrite Hctl; cbn; reflexivity. }
     assert (Hpc : IG.Ctrl.cu_proc (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_proc s).
     { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s);
-      repeat (rewrite let_pair_eq); cbn; rewrite Hctl; cbn; reflexivity. }
+      unlet; cbn; rewrite Hctl; cbn; reflexivity. }
     pose proof (IG.step_get_eval s Hctl_drive) as Hsge.
     rewrite Hsge.
     rewrite Hdone.
@@ -586,13 +587,13 @@ Module MakeInfraStepPres
     rewrite Hsge.
     assert (Hrs : IG.Ctrl.cu_rhs (IG.Ctrl.cu_drive s) = IG.Ctrl.cu_rhs s).
     { unfold IG.Ctrl.cu_drive. destruct (IG.Ctrl.cu_proto s).
-      - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-      - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-      - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-      - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity.
-      - repeat (rewrite let_pair_eq). cbn. rewrite Hctl. cbn. reflexivity. }
+      - unlet. cbn. rewrite Hctl. cbn. reflexivity.
+      - unlet. cbn. rewrite Hctl. cbn. reflexivity.
+      - unlet. cbn. rewrite Hctl. cbn. reflexivity.
+      - unlet. cbn. rewrite Hctl. cbn. reflexivity.
+      - unlet. cbn. rewrite Hctl. cbn. reflexivity. }
     destruct (IG.Ctrl.ctl_get_done (IG.Ctrl.cu_drive s)) eqn:Hdone.
-    - repeat (rewrite let_pair_eq).
+    - unlet.
       cbn.
       exact Hrs.
     - cbn.
