@@ -1700,7 +1700,7 @@ Module MakeAlloc
     unfold Inf.Core.well_configured in Hwc. rewrite Hctl in Hwc. cbn in Hwc.
     destruct Hwc as [_ [_ [_ [_ [_ [_ [_ [_ [Hdisj _]]]]]]]]].
     destruct Hdisj as [Hleft | Hright].
-    - destruct Hleft as [_ Hchain].
+    - peel_1 Hleft Hchain.
       unfold Inf.Ctrl.init_alloc_proto in Hproto_init.
       apply (alloc_completed_from_loop s 0 nil (Inf.Ctrl.alloc_sizes s) (Inf.Ctrl.cu_alloc s) nil
                Hwc_orig Hctl Hproto_init).
