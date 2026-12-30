@@ -35,7 +35,8 @@
  *                            [parts_reachable]; do not replace it with
  *                            [repeat destruct], which unfolds that head.
  * - [cu_step_eval] / [cu_step_carry] / [hrel_carry] / [hrel_carry_stay]
- *   / [stay_drive_ctl] / [stay_step_false] (Ltac1, at the end of
+ *   / [stay_drive_ctl] / [stay_step_false] / [stay_drive_proto]
+ *   / [stay_wire] (Ltac1, at the end of
  *   this file) — the [cu_step] phase-evaluation and projection-carry
  *   bookkeeping for the [Core] / [InfraBridge] step lemmas, and the
  *   mechanical [Util.stay_scheme] instance discharges.
@@ -406,3 +407,68 @@ Ltac unlet := repeat (rewrite let_pair_eq).
 Ltac unlet_in H := repeat (rewrite let_pair_eq in H).
 Ltac cbn_unlet_cbn := cbn; unlet; cbn.
 Ltac cbn_unlet_in H := cbn in H; unlet_in H; cbn in H.
+
+(* [stay_drive_proto drive traj traj_S]: the [Hdrive_proto] discharge of a
+   [Util.stay_scheme] trajectory instance. [traj] is the trajectory
+   constant ([get_traj] / [free_traj] / [alloc_traj]) and [traj_S] its
+   one-step expansion law; both are [constr] arguments, so the
+   [match goal] patterns bind the trajectory's entry state / live
+   component / index from [Hp] instead of hard-coding a trajectory.
+   The [eqn:] name from the [destruct] is re-bound by a second
+   [match goal] before rewriting with it (a bare [rewrite HEq] does
+   not elaborate inside an [Ltac] definition). Two drive shapes:
+   (1) an abstract [Hdrive_free]-style hypothesis giving the driven
+   protocol directly (the [free_stay_generic] instance), and
+   (2) a concrete [drive] unfolded with [Hc]/[Hp]/[Hl]. The [Hp]
+   match and [destruct] come first: matching the abstract-drive
+   hypothesis first makes the nested pattern variables unusable in
+   the [destruct]. *)
+Ltac stay_drive_proto drive traj traj_S :=
+  intros st n Hc Hp Hl;
+  match goal with
+  | Hp : ?proto ?st = ?pl (fst (?traj0 ?a ?b ?n0)) |- _ =>
+      destruct (traj a b n0) as [q live] eqn:HEq;
+      cbn in Hp, Hl;
+      first
+        [ match goal with
+          | Hdf : forall x q0, ?ctl x = ?ph ->
+                ?proto x = ?pl q0 ->
+                ?ctl (?drv x) = ?ph /\
+                ?proto (?drv x) = ?pl (fst (?pstep q0 (?live x))) |- _ =>
+              assert (Hpr := proj2 (Hdf st q Hc Hp));
+              rewrite Hl in Hpr;
+              rewrite (traj_S a b n0);
+              match goal with | HEq2 : traj a b n0 = (_, _) |- _ => rewrite HEq2 end;
+              cbn [fst]; unlet; exact Hpr
+          end
+        | rewrite (traj_S a b n0);
+          match goal with | HEq2 : traj a b n0 = (_, _) |- _ => rewrite HEq2 end;
+          unlet;
+          unfold drive; rewrite Hc, Hp, Hl; cbn;
+          unlet; reflexivity ]
+  end.
+
+(* [stay_wire joint s0 entry]: the [Hwire] discharge of a
+   [Util.stay_scheme] trajectory instance. [joint] is the phase's
+   joint wiring law ([Core.joint_wiring_get] / [Core.joint_wiring_alloc]
+   / the [Hjoint] hypothesis of [free_stay_generic]), partially
+   applied only in the sense that [s0], [entry], [n], [Hctl] and
+   [Hproto] are supplied by the tactic after [intros] (the call-site
+   [n] is not in scope when the Ltac argument is elaborated, and
+   [Hctl]/[Hproto] are re-bound by [match goal], as bare names do
+   not elaborate inside an [Ltac] definition). The tactic supplies
+   the stay-ctl premise from [Hstay]. The wiring law concludes
+   protocol-then-live, while [Hwire] concludes live-then-protocol,
+   so the two components are split in the opposite order. The
+   [cu_sig] spelling of the wiring laws is definitionally the
+   [iter step] spelling of [Hwire], so [exact] closes both parts. *)
+Ltac stay_wire joint s0 entry :=
+  intros n Hstay;
+  match goal with
+  | Hctl0 : ?ctl s0 = ?ph, Hproto0 : ?proto s0 = ?pl entry |- _ =>
+      pose proof (joint s0 entry n Hctl0 Hproto0
+        (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge;
+      unlet_in Hbridge; cbn in Hbridge;
+      destruct Hbridge as [Hproto' Hlive'];
+      split; [exact Hlive' | exact Hproto']
+  end.
