@@ -199,11 +199,7 @@ Open Scope nat_scope.
  Lemma BAlways_conj (n : nat) (φ ψ : Rtl.sig Prop) :
    BAlways n (fun k => φ k /\ ψ k) <-> BAlways n φ /\ BAlways n ψ.
  Proof.
-   split.
-   - intros H. split.
-     + intros k Hk. exact (proj1 (H k Hk)).
-     + intros k Hk. exact (proj2 (H k Hk)).
-   - intros [Hφ Hψ] k Hk. split. exact (Hφ k Hk). exact (Hψ k Hk).
+   exact (forall_window_conj φ ψ (fun k => k <= n)).
  Qed.
 
  (** [Always (fun k => φ k /\ ψ k) <-> Always φ /\ Always ψ]: unbounded
@@ -213,11 +209,7 @@ Open Scope nat_scope.
  Lemma Always_conj (φ ψ : Rtl.sig Prop) :
    Always (fun k => φ k /\ ψ k) <-> Always φ /\ Always ψ.
  Proof.
-   split.
-   - intros H. split.
-     + intros k. exact (proj1 (H k)).
-     + intros k. exact (proj2 (H k)).
-   - intros [Hφ Hψ] k. split. exact (Hφ k). exact (Hψ k).
+   exact (forall_conj φ ψ).
  Qed.
 
  (** [BAlways (S n) φ <-> BAlways n φ /\ φ (S n)]: bounded always splits into
