@@ -1951,6 +1951,23 @@ End CoreSig.
         split; assumption.
   Qed.
 
+  (* [joint_drive Hctl Hproto] / [joint_drive_proj Hctl Hproto Hproj]:
+     the [Ctrl.cu_drive] computation shared by the [Hdrive_ctl] (subproof 2)
+     and [Hdrive_step] (subproof 7) discharges of every [joint_wiring_*]
+     instance. The hypothesis names are [ident] arguments (as in [peel_*]):
+     bare names do not elaborate inside an [Ltac] definition, so a single
+     tactic with a [try rewrite Hproj] cannot be stated this way — the
+     [Hdrive_step] form is a separate tactic that also rewrites [Hproj]
+     and stops after [split] with the first component closed, leaving the
+     phase-specific [Rp.step] second component to the caller. *)
+  Ltac joint_drive Hctl Hproto :=
+    unfold Ctrl.cu_drive; cbn; rewrite Hctl, Hproto;
+    cbn; repeat (rewrite let_pair_eq); cbn; reflexivity.
+  Ltac joint_drive_proj Hctl Hproto Hproj :=
+    unfold Ctrl.cu_drive; cbn; rewrite Hctl, Hproto, Hproj;
+    cbn; repeat (rewrite let_pair_eq); cbn;
+    split; [reflexivity | idtac].
+
   (** [joint_wiring_get]: the **Get-phase joint wiring law**. While the
       controller stays in [CtlGet] (the [k <= n] premise), the composite
       machine's protocol joint state + storage after [n] [step]s (the
@@ -1976,7 +1993,7 @@ End CoreSig.
             Ctrl.ctl_get_done).
   - discriminate.
   - intros st j Hctl Hproto.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn_unlet_cbn. reflexivity.
+      joint_drive Hctl Hproto.
   - intros st Hph Hdone.
       rewrite (step_get_eval st Hph). rewrite Hdone. cbn. reflexivity.
   - intros st Hph Hdone.
@@ -1984,7 +2001,7 @@ End CoreSig.
   - intros. reflexivity.
   - intros. reflexivity.
   - intros st j p Hctl Hproto Hproj.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn_unlet_cbn. split. reflexivity.
+      joint_drive_proj Hctl Hproto Hproj.
       unfold Ctrl.PG.Rp.step. cbn. reflexivity.
   Qed.
 
@@ -2014,7 +2031,7 @@ End CoreSig.
             Ctrl.ctl_alloc_done).
   - discriminate.
   - intros st j Hctl Hproto.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn_unlet_cbn. reflexivity.
+      joint_drive Hctl Hproto.
   - intros st Hph Hdone.
       rewrite (step_alloc_eval st Hph). rewrite Hdone. cbn. reflexivity.
   - intros st Hph Hdone.
@@ -2022,7 +2039,7 @@ End CoreSig.
   - intros. reflexivity.
   - intros. reflexivity.
   - intros st j p Hctl Hproto Hproj.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn_unlet_cbn. split. reflexivity.
+      joint_drive_proj Hctl Hproto Hproj.
       unfold Ctrl.PA.Rp.step. cbn. reflexivity.
   Qed.
 
@@ -2052,7 +2069,7 @@ End CoreSig.
             Ctrl.ctl_free1_done).
   - discriminate.
   - intros st j Hctl Hproto.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn_unlet_cbn. reflexivity.
+      joint_drive Hctl Hproto.
   - intros st Hph Hdone.
       rewrite (step_free1_eval st Hph). rewrite Hdone. cbn. reflexivity.
   - intros st Hph Hdone.
@@ -2060,7 +2077,7 @@ End CoreSig.
   - intros. reflexivity.
   - intros. reflexivity.
   - intros st j p Hctl Hproto Hproj.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn_unlet_cbn. split. reflexivity.
+      joint_drive_proj Hctl Hproto Hproj.
       unfold Ctrl.PF.Rp.step. cbn. reflexivity.
   Qed.
 
@@ -2090,7 +2107,7 @@ End CoreSig.
             Ctrl.ctl_free2_done).
   - discriminate.
   - intros st j Hctl Hproto.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn_unlet_cbn. reflexivity.
+      joint_drive Hctl Hproto.
   - intros st Hph Hdone.
       rewrite (step_free2_eval st Hph). rewrite Hdone. cbn. reflexivity.
   - intros st Hph Hdone.
@@ -2098,7 +2115,7 @@ End CoreSig.
   - intros. reflexivity.
   - intros. reflexivity.
   - intros st j p Hctl Hproto Hproj.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn_unlet_cbn. split. reflexivity.
+      joint_drive_proj Hctl Hproto Hproj.
       unfold Ctrl.PF.Rp.step. cbn. reflexivity.
   Qed.
 
@@ -2133,14 +2150,14 @@ End CoreSig.
             (fun _ => true)).
   - discriminate.
   - intros st j Hctl Hproto.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn_unlet_cbn. reflexivity.
+      joint_drive Hctl Hproto.
   - intros st Hph _.
       rewrite (step_save_eval st Hph). cbn. reflexivity.
   - intros st _ Hdone. discriminate Hdone.
   - intros. reflexivity.
   - intros. reflexivity.
   - intros st j p Hctl Hproto Hproj.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn_unlet_cbn. split. reflexivity.
+      joint_drive_proj Hctl Hproto Hproj.
       unfold Ctrl.PS.Rp.step. cbn. reflexivity.
   Qed.
 
