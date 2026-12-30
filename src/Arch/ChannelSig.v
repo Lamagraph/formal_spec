@@ -43,6 +43,7 @@ Require Import Stdlib.micromega.Lia.
 Require Import Stdlib.Logic.Classical_Prop.
 Require Import LamaGraph.Arch.ClockDomain.
 Require Import LamaGraph.Arch.Util.
+Require Import LamaGraph.Arch.Tactics.
 Require Import LamaGraph.Arch.Rtl.
 Require Import LamaGraph.Arch.Ltl.
 Require Import LamaGraph.Arch.LtlTac.
@@ -575,7 +576,7 @@ Module JointTrajBridge
     induction n as [| n IH].
     - rewrite (T.Htraj_0 _ _). rewrite (T.HPQ_0 _ _ _). reflexivity.
     - rewrite (T.Htraj_S _ _ n). rewrite (T.HPQ_S _ _ _ n). rewrite IH.
-      cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+      cbn_unlet_cbn. reflexivity.
   Qed.
 
   Lemma traj_from_checkready (rq : Req.t) (snap : T.snap) (live : Resp.t)
@@ -591,7 +592,7 @@ Module JointTrajBridge
     - rewrite (T.Htraj_S _ _ 0). rewrite (T.Htraj_0 _ _).
       rewrite (T.HPQ_0 _ _ _). cbn [fst snd]. rewrite Hstep. reflexivity.
     - rewrite (T.Htraj_S _ _ (S c)). rewrite (T.HPQ_S _ _ _ c). rewrite IH.
-      cbn. repeat (rewrite let_pair_eq). cbn. reflexivity.
+      cbn_unlet_cbn. reflexivity.
   Qed.
 
 End JointTrajBridge.
