@@ -1176,3 +1176,85 @@ Proof.
         reflexivity. }
       exfalso. apply (Hprem c'); [lia | exact Hdone].
 Qed.
+
+(**************************************************************************)
+(** ** [PhaseWindows]: the [is_done_at] / [is_handshake_at] windows over a [PQ] trajectory *)
+
+(** [PhaseWindows] is the **single** home of the cycle windows
+    [is_done_at] / [is_handshake_at] and their three conversions to the
+    phase, formerly copied verbatim in [ProtoGet] / [ProtoAlloc] /
+    [ProtoFree] (and absent in [ProtoSave], whose [pprogress] is stated
+    directly in [phase_of] form). It is parameterised by [PQ] **only**,
+    bundled with the requester / snapshot / live types it is indexed by
+    in [PhaseWindowsParams] (module binders are module types, so the
+    [PQ] function cannot be a bare functor parameter): every channel
+    state has the [ChannelPhase * RQ * SNAP] triple shape, so
+    [phase_of] is the first projection, written as a [match] (the form
+    definitionally shared with [handshake_phase_of]), and the
+    conversion lemmas state the phase condition in that [phase_of]
+    form — so existing [apply] / [exact] call sites convert without
+    change. Each [Proto*] defines a local [Params] bundle carrying
+    [RQ] / [SNAP] / [LIVE] and the channel's [PQ] itself, then
+    [Include Params] (making the channel's [PQ] an alias of
+    [Params.PQ], the same constant the included windows use) and
+    [Include (PhaseWindows Params)] — [Include]s, not alias
+    [Definition]s, so [unfold Ctrl.PA.is_done_at] (and its [PF] /
+    [PG] counterparts) still unfolds straight to the [match] on the
+    trajectory, with [destruct (Ctrl.PA.PQ ...)] matching it. This is
+    **not** [ChannelSigDefs.is_done_at]: that
+    one tests [phase_of (sig_state ...)] on the folded signature state,
+    a definitionally different encoding of the same fact. *)
+Module Type PhaseWindowsParams.
+  Parameter RQ : Type.
+  Parameter SNAP : Type.
+  Parameter LIVE : Type.
+  Parameter PQ : RQ -> SNAP -> LIVE -> nat -> ((ChannelPhase * RQ) * SNAP) * LIVE.
+End PhaseWindowsParams.
+
+Module PhaseWindows (P : PhaseWindowsParams).
+
+  (** [phase_of] is the first projection of the joint state. It is
+      written as a [match], not [fst (fst st)]: the two are equal after
+      destructing the state but not definitionally for an abstract
+      state, and [handshake_phase_of] is the [match] form, so the
+      [match] form is what converts with it. *)
+  Definition phase_of (st : (ChannelPhase * P.RQ) * P.SNAP) : ChannelPhase :=
+    match st with (ph, _, _) => ph end.
+
+  (** [is_done_at rq snap live c]: the [P.PQ] trajectory at cycle [c]
+      is in the [Done] phase. *)
+  Definition is_done_at (rq : P.RQ) (snap : P.SNAP)
+      (live : P.LIVE) (c : nat) : Prop :=
+    match fst (P.PQ rq snap live c) with
+    | (Done, _, _) => True
+    | _ => False end.
+
+  (** [is_handshake_at rq snap live c]: the [P.PQ] trajectory at cycle
+      [c] is in the [Request] or [Wait] phase (the handshake). *)
+  Definition is_handshake_at (rq : P.RQ) (snap : P.SNAP)
+      (live : P.LIVE) (c : nat) : Prop :=
+    match fst (fst (fst (P.PQ rq snap live c))) with
+    | Request => True
+    | Wait => True
+    | _ => False end.
+
+  Lemma is_done_at_of_phase : forall (rq : P.RQ) (snap : P.SNAP) (live : P.LIVE) (c : nat),
+    phase_of (fst (P.PQ rq snap live c)) = Done -> is_done_at rq snap live c.
+  Proof. intros rq snap live c Hdone. unfold is_done_at.
+    destruct (P.PQ rq snap live c) as [[[ph rq'] s0] resp].
+    simpl in Hdone |- *. destruct ph; try (exfalso; discriminate Hdone); exact I. Qed.
+
+  Lemma is_handshake_at_of_phase : forall (rq : P.RQ) (snap : P.SNAP) (live : P.LIVE) (c : nat),
+    phase_of (fst (P.PQ rq snap live c)) = Request \/
+    phase_of (fst (P.PQ rq snap live c)) = Wait -> is_handshake_at rq snap live c.
+  Proof. intros rq snap live c Hphase. unfold is_handshake_at.
+    destruct (P.PQ rq snap live c) as [[[ph rq'] s0] resp].
+    simpl in Hphase |- *. destruct ph; try (exfalso; destruct Hphase as [Hh|Hh]; discriminate Hh); exact I. Qed.
+
+  Lemma phase_of_done_of_is_done_at : forall (rq : P.RQ) (snap : P.SNAP) (live : P.LIVE) (c : nat),
+    is_done_at rq snap live c -> phase_of (fst (P.PQ rq snap live c)) = Done.
+  Proof. intros rq snap live c Hdone. unfold is_done_at in Hdone.
+    destruct (P.PQ rq snap live c) as [[[ph rq'] s0] resp].
+    simpl in Hdone |- *. destruct ph; try (exfalso; exact Hdone); reflexivity. Qed.
+
+End PhaseWindows.
