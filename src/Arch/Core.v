@@ -1703,7 +1703,7 @@ End CoreSig.
     intros j Hj.
     set (st := iter step j s) in *.
     assert (Hctl : Ctrl.cu_ctl st = CtlPrepare) by exact Hj.
-    unfold step, Ctrl.cu_step. cbv zeta.
+    cu_step_eval_intros step step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
     rewrite (cu_drive_ctl st). rewrite Hctl.
     destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive st));
       simpl; reflexivity.
@@ -1723,7 +1723,7 @@ End CoreSig.
     intros j Hj.
     set (st := iter step j s).
     assert (Hctl : Ctrl.cu_ctl st = CtlReduce) by (apply Hstay; lia).
-    unfold step, Ctrl.cu_step. cbv zeta.
+    cu_step_eval_intros step step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
     rewrite (cu_drive_ctl st). rewrite Hctl.
     destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive st));
       simpl; reflexivity.
@@ -1744,7 +1744,7 @@ End CoreSig.
     intros j Hj.
     set (st := iter step j s) in *.
     assert (Hctl : Ctrl.cu_ctl st = CtlApply) by exact Hj.
-    unfold step, Ctrl.cu_step. cbv zeta.
+    cu_step_eval_intros step step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
     rewrite (cu_drive_ctl st). rewrite Hctl.
     destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive st));
       simpl; reflexivity.
@@ -2245,7 +2245,7 @@ End CoreSig.
       assert (Hproc_step : Ctrl.cu_proc (step (iter step k s))
                            = Ctrl.cu_proc (iter step k s)).
       { set (st := iter step k s) in *.
-        unfold step, Ctrl.cu_step. cbv zeta.
+        cu_step_eval_intros step step Ctrl.cu_step Ctrl.cu_ctl Ctrl.cu_drive.
         rewrite (cu_drive_ctl st). rewrite Hctl_k.
         destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive st));
           simpl; apply cu_drive_cu_proc_prepare; exact Hctl_k. }

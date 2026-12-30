@@ -391,6 +391,22 @@ Ltac cu_step_eval stp mid cs ctl drive :=
   try (match goal with | H : ?d (drive ?st) = true |- _ => rewrite H end);
   cbn; reflexivity.
 
+(* [cu_step_eval_intros stp mid cs ctl drive]: the no-intro form of
+   [cu_step_eval] for sites where the phase / done hypotheses are
+   already introduced. It unfolds the step chain and [cbv zeta]s,
+   then rewrites any already-present driven-phase / done fact (both
+   rewrites are [try]ed: the phase fact may be stated on [st] rather
+   than [drive st], in which case the caller rewrites it after
+   converting with [cu_drive_ctl]). It stops before [cbn; reflexivity]
+   so the caller keeps its phase-specific finish. *)
+Ltac cu_step_eval_intros stp mid cs ctl drive :=
+  unfold stp;
+  try (unfold mid);
+  try (unfold cs);
+  cbv zeta;
+  try (match goal with | H : ctl (drive ?st) = ?ph |- _ => rewrite H end);
+  try (match goal with | H : ?d (drive ?st) = true |- _ => rewrite H end).
+
 Ltac cu_step_carry stp cs ctl drive :=
   try intro Hdone;
   match goal with

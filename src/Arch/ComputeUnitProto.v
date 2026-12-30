@@ -26,6 +26,7 @@ Require Import Stdlib.Logic.Classical_Prop.
 Require Import LamaGraph.Basics.
 Require Import LamaGraph.Arch.ClockDomain.
 Require Import LamaGraph.Arch.Util.
+Require Import LamaGraph.Arch.Tactics.
 Require Import LamaGraph.Arch.Agent.
 Require Import LamaGraph.Arch.AgentSizeSig.
 Require Import LamaGraph.Arch.Allocator.
@@ -2648,7 +2649,7 @@ Module MakeController (clk : ClockCfg)
     cu_load (cu_step st) = Loader.init p.
   Proof.
     intros Hph Hdone Hproto.
-    unfold cu_step. cbv zeta. rewrite Hph, Hdone.
+    cu_step_eval_intros cu_step cu_step cu_step cu_ctl cu_drive.
     cbn [cu_load].
     rewrite (seed_load_loaded (cu_drive st) phase stor p Hproto).
     reflexivity.
@@ -2666,7 +2667,7 @@ Module MakeController (clk : ClockCfg)
     cu_red (cu_step st) = Reducer.init pa1 pa2 bases.
   Proof.
     intros Hph Hdone Ho Ha.
-    unfold cu_step. cbv zeta. rewrite Hph, Hdone.
+    cu_step_eval_intros cu_step cu_step cu_step cu_ctl cu_drive.
     cbn [cu_red].
     rewrite (seed_red_ppair_allocdone (cu_drive st) pa1 pa2 n bases Ho Ha).
     reflexivity.
@@ -2682,7 +2683,7 @@ Module MakeController (clk : ClockCfg)
                                           (cu_stor (cu_drive st)).
   Proof.
     intros Hph Hdone Hres.
-    unfold cu_step. cbv zeta. rewrite Hph, Hdone.
+    cu_step_eval_intros cu_step cu_step cu_step cu_ctl cu_drive.
     cbn [cu_proc].
     rewrite (seed_proc_result (cu_drive st) rr Hres).
     reflexivity.

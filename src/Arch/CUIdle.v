@@ -82,7 +82,7 @@ Module MakeIdle
     unfold Inf.Core.has_reducible_pair, Inf.Core.has_reducible_pair in Hred.
     assert (Hdrive : Inf.Ctrl.cu_drive s = s).
     { exact (Inf.cu_drive_idle_noop s Hctl). }
-    unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
+    cu_step_eval_intros Inf.step Inf.Core.step Inf.Ctrl.cu_step Inf.Ctrl.cu_ctl Inf.Ctrl.cu_drive.
     rewrite Hdrive.
     cbn.
     rewrite Hctl.
@@ -238,8 +238,7 @@ Module MakeIdle
     { intro Heq. apply Hne. rewrite <- (Inf.cu_drive_preserves_ctl st). exact Heq. }
     assert (H1 : Inf.Ctrl.cu_load (Inf.step st) = Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive st)).
     {
-      unfold Inf.step, Inf.Core.step, Inf.Ctrl.cu_step.
-      cbv zeta.
+      cu_step_eval_intros Inf.step Inf.Core.step Inf.Ctrl.cu_step Inf.Ctrl.cu_ctl Inf.Ctrl.cu_drive.
       destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)) eqn:Hph; cbn.
       - destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive st)); cbn_unlet_cbn; reflexivity.
       - exfalso. apply Hnot_drive. reflexivity.

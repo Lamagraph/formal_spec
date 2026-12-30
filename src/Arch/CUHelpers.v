@@ -830,9 +830,7 @@ Module MakeHelpers
   Lemma step_mem_eq_drive (st : Inf.t) :
     Inf.Ctrl.cu_mem (Inf.step st) = Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive st).
   Proof.
-    unfold Inf.step, Inf.Core.step.
-    unfold Inf.Ctrl.cu_step.
-    cbv zeta.
+    cu_step_eval_intros Inf.step Inf.Core.step Inf.Ctrl.cu_step Inf.Ctrl.cu_ctl Inf.Ctrl.cu_drive.
     destruct (Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive st)) eqn:Hc;
       cbn [Inf.Ctrl.cu_mem]; try reflexivity;
       try (destruct (Inf.Ctrl.ctl_has_reducible_pair (Inf.Ctrl.cu_drive st)); reflexivity);
