@@ -1009,22 +1009,22 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
   Proof.
     intros H. unfold rep_inv_phase in H. unfold mem_phase_exclusive.
     destruct (Ctrl.cu_ctl s) eqn:Hctl.
-    - destruct H as [_ H]. do 7 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
-    - destruct H as [_ H]. do 3 (destruct H as [? H]). do 10 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
-    - destruct H as [_ H].
+    - peel_1 H H. peel_7 H H. peel_pair H Hwr Hrd. split; assumption.
+    - peel_1 H H. peel_3 H H. peel_10 H H. peel_pair H Hwr Hrd. split; assumption.
+    - peel_1 H H.
       destruct H as [p H]. destruct H as [ms0 H]. destruct H as [k H].
       destruct H as [Hpin [Hwr [Hrd _]]].
       assert (Hmem : Ctrl.cu_mem s = snd (Loader.joint_traj k (Loader.init p) ms0)).
       { rewrite <- Hpin. reflexivity. }
       rewrite Hmem.
       apply (Loader.joint_write_quiescent k (Loader.init p) ms0 Hwr).
-    - destruct H as [_ H]. do 4 (destruct H as [? H]). do 5 (destruct H as [? H]).
-      destruct H as [info H]. do 2 (destruct H as [? H]).
-      destruct H as [pa1 H]. destruct H as [pa2 H]. do 2 (destruct H as [? H]).
-      destruct H as [bases H]. destruct H as [p H]. do 9 (destruct H as [? H]).
-      destruct H as [Hwr Hrd]. split; assumption.
-    - destruct H as [_ H]. do 5 (destruct H as [? H]). do 11 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
-    - destruct H as [_ H].
+    - peel_1 H H. peel_4 H H. peel_5 H H.
+      destruct H as [info H]. peel_2 H H.
+      destruct H as [pa1 H]. destruct H as [pa2 H]. peel_2 H H.
+      destruct H as [bases H]. destruct H as [p H]. peel_9 H H.
+      peel_pair H Hwr Hrd. split; assumption.
+    - peel_1 H H. peel_5 H H. peel_11 H H. peel_pair H Hwr Hrd. split; assumption.
+    - peel_1 H H.
       destruct H as [d H]. destruct H as [ms0 H]. destruct H as [st0 H]. destruct H as [k H].
       destruct H as [Hpin [Hrd _]].
       assert (Hq : forall k', MemClk.in_flight_read ms0 = false ->
@@ -1039,9 +1039,9 @@ Ctrl.PF.Rp.in_flight (Ctrl.PF.Rp.step (Ctrl.cu_alloc s) None) = false /\
       assert (Hmem : Ctrl.cu_mem s = snd (Processor.joint_traj k (Processor.init d st0) ms0)).
       { rewrite <- Hpin. reflexivity. }
       rewrite Hmem. apply (Hq k Hrd).
-    - destruct H as [_ H]. do 4 (destruct H as [? H]). do 12 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
-    - destruct H as [_ H]. do 4 (destruct H as [? H]). do 12 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
-    - destruct H as [_ H]. do 1 (destruct H as [? H]). do 10 (destruct H as [? H]). destruct H as [Hwr Hrd]. split; assumption.
+    - peel_1 H H. peel_4 H H. peel_12 H H. peel_pair H Hwr Hrd. split; assumption.
+    - peel_1 H H. peel_4 H H. peel_12 H H. peel_pair H Hwr Hrd. split; assumption.
+    - peel_1 H H. peel_1 H H. peel_10 H H. peel_pair H Hwr Hrd. split; assumption.
   Qed.
 End CoreDefs.
 
