@@ -1145,13 +1145,7 @@ Module MakeInfraStayProg
         IB.IA.Ctrl.cu_alloc st = snd (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n) ->
         IB.IA.Ctrl.cu_proto (IB.IA.Ctrl.cu_drive st) =
           IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) (S n)))).
-      { intros st n Hc Hp Hl.
-        destruct (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n) as [ast_n alloc_n] eqn:E.
-        cbn in Hp, Hl.
-        rewrite (IB.IA.alloc_traj_S ast (IB.IA.Ctrl.cu_alloc s) n). rewrite E.
-        unlet.
-        unfold IB.IA.Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
-        unlet. reflexivity. }
+      { stay_drive_proto IB.IA.Ctrl.cu_drive IB.IA.alloc_traj IB.IA.alloc_traj_S. }
       assert (Hdone_false : forall st n, IB.IA.Ctrl.cu_ctl st = CtlAlloc ->
         IB.IA.Ctrl.cu_proto st = IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n)) ->
         IB.IA.Ctrl.cu_alloc st = snd (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n) ->
@@ -1173,13 +1167,7 @@ Module MakeInfraStayProg
           snd (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n) /\
         IB.IA.Ctrl.cu_proto (iter IB.IA.step n s) =
           IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n))).
-      { intros n Hstay.
-        pose proof (Core.joint_wiring_alloc s ast n Hctl Hproto
-          (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
-        unlet_in Hbridge. cbn in Hbridge.
-        destruct Hbridge as [Hproto' Halloc'].
-        change (Core.cu_sig s n) with (iter IB.IA.step n s) in Hproto', Halloc'.
-        split; [exact Halloc' | exact Hproto']. }
+      { stay_wire Core.joint_wiring_alloc s ast. }
       pose proof (stay_scheme IB.IA.step IB.IA.Ctrl.cu_drive IB.IA.Ctrl.cu_ctl
         IB.IA.Ctrl.cu_proto IB.IA.Ctrl.PLAlloc IB.IA.alloc_traj IB.IA.Ctrl.cu_alloc
         IB.IA.Ctrl.ctl_alloc_done (fun p => IB.IA.pa_is_allocdone (fst p))
