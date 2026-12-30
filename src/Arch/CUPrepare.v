@@ -187,28 +187,22 @@ Module MakePrepare
     Inf.Ctrl.cu_stor (iter Inf.step n s) = Inf.Ctrl.cu_stor s.
   Proof.
     intros Hctl Hstay.
-    induction n as [| n' IH].
-    - cbn. repeat split; reflexivity.
-    - (* n = S n'. *)
-      assert (Hstay' : forall k, k < n' ->
-        Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlPrepare).
-      { intros k Hk.
-        apply Hstay. lia. }
-      pose proof (IH Hstay') as Hrp'.
-      destruct Hrp' as [Halloc' [Hred' [Hproc' Hstor']]].
-      assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlPrepare).
-      { apply Hstay. lia. }
-      pose proof (Inf.step_preserves_alloc_red_proc_stor_in_prepare (iter Inf.step n' s) Hctln') as Hone.
+    apply (H.iter_invariant_lt CtlPrepare
+      (fun t orig => Inf.Ctrl.cu_alloc t = Inf.Ctrl.cu_alloc orig /\
+                     Inf.Ctrl.cu_red t = Inf.Ctrl.cu_red orig /\
+                     Inf.Ctrl.cu_proc t = Inf.Ctrl.cu_proc orig /\
+                     Inf.Ctrl.cu_stor t = Inf.Ctrl.cu_stor orig) s n).
+    - repeat split; reflexivity.
+    - intros t orig Hct HQ.
+      destruct HQ as [Halloc [Hred [Hproc Hstor]]].
+      pose proof (Inf.step_preserves_alloc_red_proc_stor_in_prepare t Hct) as Hone.
       destruct Hone as [Halloc_one [Hred_one [Hproc_one Hstor_one]]].
-      (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
-      assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { exact (iter_step _ Inf.step n' s). }
-      rewrite Hiter_S.
-      rewrite Halloc_one.
-      rewrite Hred_one.
-      rewrite Hproc_one.
-      rewrite Hstor_one.
-      repeat (split || assumption).
+      repeat split.
+      + rewrite Halloc_one. exact Halloc.
+      + rewrite Hred_one. exact Hred.
+      + rewrite Hproc_one. exact Hproc.
+      + rewrite Hstor_one. exact Hstor.
+    - exact Hstay.
   Qed.
 
   Lemma prepare_exit_proto (s : Inf.t) (n : nat) :
