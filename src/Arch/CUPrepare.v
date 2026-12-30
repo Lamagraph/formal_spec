@@ -84,32 +84,15 @@ Module MakePrepare
     (Inf.Ctrl.cu_load (iter Inf.step n s), Inf.Ctrl.cu_mem (iter Inf.step n s))
       = Loader.joint_traj n (Inf.Ctrl.cu_load s) (Inf.Ctrl.cu_mem s).
   Proof.
-    intros Hctl Hproto Hstay.
-    induction n as [| n IH].
-    - cbn. reflexivity.
-    - assert (Hpair_n : (Inf.Ctrl.cu_load (iter Inf.step n s), Inf.Ctrl.cu_mem (iter Inf.step n s))
-          = Loader.joint_traj n (Inf.Ctrl.cu_load s) (Inf.Ctrl.cu_mem s)).
-      { apply IH. intros k Hk. apply Hstay. lia. }
-      assert (Hctl_n : Inf.Ctrl.cu_ctl (iter Inf.step n s) = CtlPrepare).
-      { apply Hstay. lia. }
-      assert (Hproto_n : Inf.Ctrl.cu_proto (iter Inf.step n s) = Inf.Ctrl.PLNone).
-      { apply (prepare_proto_stay s n Hctl Hproto).
-        intros j Hj. apply Hstay. lia. }
-      rewrite (iter_step _ Inf.step n s).
-      assert (Hph : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step n s)) = CtlPrepare).
-      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step n s)). exact Hctl_n. }
-      rewrite (Inf.step_prepare_eval (iter Inf.step n s) Hph).
-      rewrite Loader.joint_traj_S.
-      assert (Hdrive : (Inf.Ctrl.cu_load (Inf.Ctrl.cu_drive (iter Inf.step n s)),
-                          Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive (iter Inf.step n s)))
-          = Loader.joint_step (Inf.Ctrl.cu_load (iter Inf.step n s),
-                                 Inf.Ctrl.cu_mem (iter Inf.step n s))).
-      { unfold Inf.Ctrl.cu_drive. rewrite Hctl_n, Hproto_n. cbn. reflexivity. }
-      destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive (iter Inf.step n s))) eqn:Ed;
-        cbn [Inf.Ctrl.cu_load Inf.Ctrl.cu_mem].
-      all: rewrite Hdrive.
-      all: rewrite Hpair_n.
-      all: reflexivity.
+    exact (H.iter_pair_generic Loader.state CtlPrepare Inf.Ctrl.cu_load
+      Loader.joint_traj Loader.joint_step
+      prepare_proto_stay
+      (fun st Hph => ltac:(rewrite (Inf.step_prepare_eval st Hph);
+        destruct (Inf.Ctrl.ctl_prepare_done (Inf.Ctrl.cu_drive st));
+        cbn [Inf.Ctrl.cu_load Inf.Ctrl.cu_mem]; reflexivity))
+      (fun st Hctl Hproto => ltac:(unfold Inf.Ctrl.cu_drive; rewrite Hctl, Hproto; cbn; reflexivity))
+      (fun a ms => eq_refl)
+      Loader.joint_traj_S s n).
   Qed.
 
   Lemma prepare_exit_mem_quiescent (s : Inf.t) (p : nat * nat) (n : nat) :
