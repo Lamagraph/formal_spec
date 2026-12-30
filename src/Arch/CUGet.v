@@ -66,31 +66,6 @@ Module MakeGet
    Module P := CUPrepare.MakePrepare clk ctx alloc_cfg Alloc ap_alloc_cfg ApAlloc ap_mem_cfg ApMem Stor mem_cfg MemClk Dec Loader reducer_cfg Reducer Processor Rhs agent_size agent_tag align Inf.
 
 
-  Lemma get_drive_mem (s : Inf.t) :
-    Inf.Ctrl.cu_ctl s = CtlGet ->
-    Inf.Ctrl.cu_mem (Inf.Ctrl.cu_drive s) = Inf.Ctrl.cu_mem s.
-  Proof.
-    intros Hctl. unfold Inf.Ctrl.cu_drive. destruct (Inf.Ctrl.cu_proto s) as [| gst | | |]; rewrite Hctl; cbn.
-    - reflexivity.
-    - destruct (Inf.Ctrl.PG.pstep gst (Inf.Ctrl.cu_stor s)); reflexivity.
-    - reflexivity.
-    - reflexivity.
-    - reflexivity.
-  Qed.
-
-  Lemma get_step_mem (s : Inf.t) :
-    Inf.Ctrl.cu_ctl s = CtlGet ->
-    Inf.Ctrl.cu_mem (Inf.step s) = Inf.Ctrl.cu_mem s.
-  Proof.
-    intros Hctl.
-    assert (Hctl_drive : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s) = CtlGet).
-    { rewrite (Inf.cu_drive_preserves_ctl s). exact Hctl. }
-    pose proof (Inf.step_get_eval s Hctl_drive) as Hsge.
-    rewrite Hsge.
-    destruct (Inf.Ctrl.ctl_get_done (Inf.Ctrl.cu_drive s)); cbn;
-      rewrite (get_drive_mem s Hctl); reflexivity.
-  Qed.
-
   Lemma get_preserves_parts (s : Inf.t) (n : nat) :
     Inf.Ctrl.cu_ctl s = CtlGet ->
     (forall k, k <= n -> Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlGet) ->
@@ -134,7 +109,10 @@ Module MakeGet
       cbn in Hone.
       destruct Hone as [Hload1 [Halloc1 [Hred1 Hproc1]]].
       pose proof (Inf.step_preserves_rhs_in_get s' Hctln') as Hrhs1.
-      pose proof (get_step_mem s' Hctln') as Hmem1.
+      assert (Hdrive_n' : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive s') = CtlGet).
+      { rewrite (Inf.cu_drive_preserves_ctl s'). exact Hctln'. }
+      pose proof (H.step_mem_carry_of_phase s' CtlGet Hdrive_n'
+                    ltac:(discriminate) ltac:(discriminate)) as Hmem1.
       repeat split.
       + rewrite Hload1. exact Hload'.
       + rewrite Halloc1. exact Halloc'.
@@ -462,7 +440,12 @@ Module MakeGet
     assert (Hrhs_s1 : Inf.Ctrl.cu_rhs s1 = Inf.Ctrl.cu_rhs s).
     { rewrite Hiter_pred, Hrhs_one. exact (proj1 Hrhs_pred). }
     assert (Hmem_s1 : Inf.Ctrl.cu_mem s1 = Inf.Ctrl.cu_mem s).
-    { rewrite Hiter_pred. rewrite (get_step_mem _ Hctl_pred). exact (proj2 Hrhs_pred). }
+    { rewrite Hiter_pred.
+      assert (Hdrive_pred : Inf.Ctrl.cu_ctl (Inf.Ctrl.cu_drive (iter Inf.step (n - 1) s)) = CtlGet).
+      { rewrite (Inf.cu_drive_preserves_ctl (iter Inf.step (n - 1) s)). exact Hctl_pred. }
+      rewrite (H.step_mem_carry_of_phase _ CtlGet Hdrive_pred
+                 ltac:(discriminate) ltac:(discriminate)).
+      exact (proj2 Hrhs_pred). }
     assert (Hproto_s1 : Inf.Ctrl.cu_proto s1 = Inf.Ctrl.PLNone).
     {
       rewrite Hiter_pred in Hctl_s1.
