@@ -164,55 +164,40 @@ Module MakeInfraCore
       driven state [cu_drive s] unchanged, which is consistent by
       [cu_drive_preserves_consistent]. The [CtlSave] branch always advances to
       [CtlIdle] / [PLNone], consistent by construction. *)
+  (* [proto_consistent_phase H]: one non-[CtlFree1] [proto_consistent]
+     case after destructing [cu_ctl (cu_drive s)]. The phase-specific
+     done predicate is bound from the [if] in the goal (its name differs
+     per phase), so the done / not-done branches need no per-phase
+     names: done is consistent by computation, not-done returns
+     [cu_drive s] unchanged. [CtlFree1] done is the exception: its
+     carried [cu_proto (cu_drive s)] is forced to [PLFree _] by [H],
+     so that case is handled separately in the proof below. *)
+  Ltac proto_consistent_phase H :=
+    match goal with
+    | |- context [if ?c then _ else _] =>
+        destruct c eqn:Hh;
+        [ unfold Ctrl.proto_consistent; cbn; trivial
+        | apply cu_drive_preserves_consistent; assumption ]
+    | _ => unfold Ctrl.proto_consistent; cbn; trivial
+    end.
+
   Lemma proto_consistent_preserved (s : t) :
     Ctrl.proto_consistent s -> Ctrl.proto_consistent (step s).
   Proof.
     intro H.
     unfold step, Core.step, Ctrl.cu_step.
     destruct (Ctrl.cu_ctl (Ctrl.cu_drive s)) eqn:Hph.
-    - (* CtlIdle *)
-      destruct (Ctrl.ctl_has_reducible_pair (Ctrl.cu_drive s)) eqn:Hh.
-      + (* has reducible pair: advance to CtlGet / PLGet *)
-        unfold Ctrl.proto_consistent. cbn. trivial.
-      + (* no reducible pair: stay in CtlIdle / PLNone *)
-        apply cu_drive_preserves_consistent; assumption.
-    - (* CtlGet *)
-      destruct (Ctrl.ctl_get_done (Ctrl.cu_drive s)) eqn:Hh.
-      + (* done: advance to CtlPrepare / PLNone *)
-        unfold Ctrl.proto_consistent. cbn. trivial.
-      + (* not done: stay in CtlGet / PLGet *)
-        apply cu_drive_preserves_consistent; assumption.
-    - (* CtlPrepare *)
-      destruct (Ctrl.ctl_prepare_done (Ctrl.cu_drive s)) eqn:Hh.
-      + (* done: advance to CtlAlloc / PLAlloc *)
-        unfold Ctrl.proto_consistent. cbn. trivial.
-      + (* not done: stay in CtlPrepare / PLNone *)
-        apply cu_drive_preserves_consistent; assumption.
-    - (* CtlAlloc *)
-      destruct (Ctrl.ctl_alloc_done (Ctrl.cu_drive s)) eqn:Hh.
-      + (* done: advance to CtlReduce / PLNone *)
-        unfold Ctrl.proto_consistent. cbn. trivial.
-      + (* not done: stay in CtlAlloc / PLAlloc *)
-        apply cu_drive_preserves_consistent; assumption.
-    - (* CtlReduce *)
-      destruct (Ctrl.ctl_reduce_done (Ctrl.cu_drive s)) eqn:Hh.
-      + (* done: advance to CtlApply / PLNone *)
-        unfold Ctrl.proto_consistent. cbn. trivial.
-      + (* not done: stay in CtlReduce / PLNone *)
-        apply cu_drive_preserves_consistent; assumption.
-    - (* CtlApply *)
-      destruct (Ctrl.ctl_apply_done (Ctrl.cu_drive s)) eqn:Hh.
-      + (* done: advance to CtlFree1 / PLFree *)
-        unfold Ctrl.proto_consistent. cbn. trivial.
-      + (* not done: stay in CtlApply / PLNone *)
-        apply cu_drive_preserves_consistent; assumption.
-    - (* CtlFree1 *)
+    - proto_consistent_phase H.
+    - proto_consistent_phase H.
+    - proto_consistent_phase H.
+    - proto_consistent_phase H.
+    - proto_consistent_phase H.
+    - proto_consistent_phase H.
+    - (* CtlFree1: done advances to CtlFree2 / PLFree (carried). The
+         carried joint state is [PLFree _]: the invariant on the
+         driven state (phase [CtlFree1]) forces it. *)
       destruct (Ctrl.ctl_free1_done (Ctrl.cu_drive s)) eqn:Hh.
-      + (* done: advance to CtlFree2 / PLFree (carried). The carried
-           joint state is [PLFree _]: the invariant on the driven state
-           (phase [CtlFree1]) forces it, so the [CtlFree2, PLFree _]
-           pairing is consistent. *)
-        apply cu_drive_preserves_consistent in H.
+      + apply cu_drive_preserves_consistent in H.
         unfold Ctrl.proto_consistent in H.
         rewrite Hph in H.
         simpl in H.
@@ -222,16 +207,9 @@ Module MakeInfraCore
         * simpl in H. exfalso. apply H.
         * unfold Ctrl.proto_consistent. cbn. trivial.
         * simpl in H. exfalso. apply H.
-      + (* not done: stay in CtlFree1 / PLFree *)
-        apply cu_drive_preserves_consistent; assumption.
-    - (* CtlFree2 *)
-      destruct (Ctrl.ctl_free2_done (Ctrl.cu_drive s)) eqn:Hh.
-      + (* done: advance to CtlSave / PLSave *)
-        unfold Ctrl.proto_consistent. cbn. trivial.
-      + (* not done: stay in CtlFree2 / PLFree *)
-        apply cu_drive_preserves_consistent; assumption.
-    - (* CtlSave: always advance to CtlIdle / PLNone *)
-      unfold Ctrl.proto_consistent. cbn. trivial.
+      + apply cu_drive_preserves_consistent; assumption.
+    - proto_consistent_phase H.
+    - proto_consistent_phase H.
   Qed.
 
 End MakeInfraCore.
