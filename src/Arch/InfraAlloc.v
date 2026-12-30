@@ -351,7 +351,7 @@ Open Scope bool_scope.
       cbn [Ctrl.PA.pstep pa_aux Ctrl.PA.Rq.step Ctrl.PA.Rq.progress];
       destruct sizes as [|]; cbn; lia.
       (* Done: rq' = consume rq (ack) or rq; count held or raised. *)
-      cbn; repeat (rewrite let_pair_eq); cbn.
+      cbn_unlet_cbn.
       destruct sizes.
       (* sizes = nil: req = None. *)
       destruct (Ctrl.PA.Rp.out live None) as [resp |]; cbn; lia.
@@ -524,9 +524,7 @@ Open Scope bool_scope.
       - (* k = S k': apply the one-step size-preservation fact. *)
         assert (Hk'le : k' <= n). { lia. }
         rewrite (alloc_traj_S ast0 alloc0 k').
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
+        cbn_unlet_cbn.
         apply (pa_aux_size_one_step (fst (alloc_traj ast0 alloc0 k'))
                                    (snd (alloc_traj ast0 alloc0 k'))).
         exact (IHk Hk'le).
@@ -603,9 +601,7 @@ Open Scope bool_scope.
       - (* k = S k': apply the one-step length-progress preservation fact. *)
         assert (Hk'le : k' <= n). { lia. }
         rewrite (alloc_traj_S ast0 alloc0 k').
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
+        cbn_unlet_cbn.
         apply (pa_aux_len_progress_step (fst (alloc_traj ast0 alloc0 k'))
                                        (snd (alloc_traj ast0 alloc0 k'))).
         exact (IHk Hk'le).
@@ -871,34 +867,34 @@ Open Scope bool_scope.
       destruct ph.
       - (* CheckReady: progress held, contradicts Hprog1. *)
         exfalso.
-        cbn; repeat (rewrite let_pair_eq); cbn.
+        cbn_unlet_cbn.
         destruct aux as [[[n' sizes] bases_rev] | [n' b]].
         cbn in Hprog0.
         destruct sizes.
-        unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
-        unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
+        unfold Ctrl.PA.pstep in Hprog1; cbn_unlet_in Hprog1; lia.
+        unfold Ctrl.PA.pstep in Hprog1; cbn_unlet_in Hprog1; lia.
         cbn in Hprog0.
-        unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
+        unfold Ctrl.PA.pstep in Hprog1; cbn_unlet_in Hprog1; lia.
       - (* Request: progress held, contradicts Hprog1. *)
         exfalso.
-        cbn; repeat (rewrite let_pair_eq); cbn.
+        cbn_unlet_cbn.
         destruct aux as [[[n' sizes] bases_rev] | [n' b]].
         cbn in Hprog0.
         destruct sizes.
-        unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
-        unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
+        unfold Ctrl.PA.pstep in Hprog1; cbn_unlet_in Hprog1; lia.
+        unfold Ctrl.PA.pstep in Hprog1; cbn_unlet_in Hprog1; lia.
         cbn in Hprog0.
-        unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
+        unfold Ctrl.PA.pstep in Hprog1; cbn_unlet_in Hprog1; lia.
       - (* Wait: progress held, contradicts Hprog1. *)
         exfalso.
-        cbn; repeat (rewrite let_pair_eq); cbn.
+        cbn_unlet_cbn.
         destruct aux as [[[n' sizes] bases_rev] | [n' b]].
         cbn in Hprog0.
         destruct sizes.
-        unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
-        unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
+        unfold Ctrl.PA.pstep in Hprog1; cbn_unlet_in Hprog1; lia.
+        unfold Ctrl.PA.pstep in Hprog1; cbn_unlet_in Hprog1; lia.
         cbn in Hprog0.
-        unfold Ctrl.PA.pstep in Hprog1; cbn in Hprog1; repeat (rewrite let_pair_eq in Hprog1); cbn in Hprog1; lia.
+        unfold Ctrl.PA.pstep in Hprog1; cbn_unlet_in Hprog1; lia.
       - (* Done: the phase is Done. *)
         reflexivity.
     Qed.
@@ -974,23 +970,21 @@ Open Scope bool_scope.
                                let (st, resp_in) := Ctrl.PA.pstep st_prev resp_prev in
                                (st, Ctrl.PA.Rp.step resp_prev resp_in))))).
         rewrite Hdestr.
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
+        cbn_unlet_cbn.
         (* Destruct the phase at PQ c'. In every non-Done phase the pstep applies
            step to the aux (held by Hstep, since rq_c = rq); the Done phase
            contradicts Hprem (c' < S c'). *)
         destruct ph as [ | | | ].
         + (* CheckReady: rq' = step rq_c = step rq = rq. *)
-          cbn. repeat (rewrite let_pair_eq). cbn.
+          cbn_unlet_cbn.
           rewrite Haux_c'.
           exact Hstep.
         + (* Request: rq' = step rq_c = step rq = rq. *)
-          cbn. repeat (rewrite let_pair_eq). cbn.
+          cbn_unlet_cbn.
           rewrite Haux_c'.
           exact Hstep.
         + (* Wait: rq' = step rq_c = step rq = rq. *)
-          cbn. repeat (rewrite let_pair_eq). cbn.
+          cbn_unlet_cbn.
           rewrite Haux_c'.
           exact Hstep.
         + (* Done: contradicts Hprem (c' < S c', ~ is_done_at c'). *)
@@ -1016,10 +1010,10 @@ Open Scope bool_scope.
       destruct ast as [[ph aux] alloc0].
       cbn in Haux0.
       destruct ph as [ | | | ].
-      - cbn. repeat (rewrite let_pair_eq). cbn. rewrite Haux0. reflexivity.
-      - cbn. repeat (rewrite let_pair_eq). cbn. rewrite Haux0. reflexivity.
-      - cbn. repeat (rewrite let_pair_eq). cbn. rewrite Haux0. reflexivity.
-      - cbn. repeat (rewrite let_pair_eq). cbn.
+      - cbn_unlet_cbn. rewrite Haux0. reflexivity.
+      - cbn_unlet_cbn. rewrite Haux0. reflexivity.
+      - cbn_unlet_cbn. rewrite Haux0. reflexivity.
+      - cbn_unlet_cbn.
         destruct (Ctrl.PA.Rp.out live (Ctrl.PA.Rq.req aux)) as [resp | ].
         * destruct resp as [b' | ].
           + cbn. rewrite Haux0. reflexivity.
@@ -1040,9 +1034,7 @@ Open Scope bool_scope.
       induction Hle as [| k' Hle' IH].
       - cbn. exact Hauxc.
       - rewrite (alloc_traj_S ast0 A0 k').
-        cbn.
-        repeat (rewrite let_pair_eq).
-        cbn.
+        cbn_unlet_cbn.
         apply (pa_aux_allocdone_step (fst (alloc_traj ast0 A0 k'))
                                      (snd (alloc_traj ast0 A0 k')) n bases).
         apply IH.
@@ -1070,9 +1062,7 @@ Open Scope bool_scope.
       cbn in Hauxc.
       cbn in Hphc.
       rewrite Hphc.
-      cbn.
-      repeat (rewrite let_pair_eq).
-      cbn.
+      cbn_unlet_cbn.
       rewrite Hauxc.
       cbn.
       reflexivity.
@@ -1168,7 +1158,7 @@ Open Scope bool_scope.
        { intros j Hjlt.
          induction j as [| j' IH].
          - unfold Ctrl.PA.is_handshake_at.
-           cbn. repeat (rewrite let_pair_eq). cbn.
+           cbn_unlet_cbn.
            exact I.
          - assert (Hj'lt : j' < c_done). { lia. }
            assert (HIH : Ctrl.PA.is_handshake_at (Allocating (i, a :: rest, bases_rev)) snap A0 j').
@@ -1189,15 +1179,13 @@ Open Scope bool_scope.
                   | Request => True
                   | Wait => True
                   | _ => False end).
-           cbn.
-           repeat (rewrite let_pair_eq).
-           cbn.
+           cbn_unlet_cbn.
            destruct (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 j') as [st_j' live_j'] eqn:Hdestr_hs.
            destruct st_j' as [[ph_j' aux_j'] snap_j'].
            cbn in HIH.
            destruct ph_j'.
            + exfalso. cbn in HIH. inversion HIH.
-           + cbn. repeat (rewrite let_pair_eq). cbn.
+           + cbn_unlet_cbn.
              destruct (Ctrl.PA.Rp.out live_j' (Ctrl.PA.Rq.req aux_j')) as [resp | ] eqn:Hout_j'.
              * exfalso.
                assert (Hdone_j1 : Ctrl.PA.is_done_at (Allocating (i, a :: rest, bases_rev)) snap A0 (S j')).
@@ -1208,17 +1196,15 @@ Open Scope bool_scope.
                          | (Done, _, _) => True
                          | _ => False end).
                  rewrite Hdestr_hs.
-                 cbn.
-                 repeat (rewrite let_pair_eq).
-                 cbn.
+                 cbn_unlet_cbn.
                  rewrite Hout_j'.
                  cbn.
                  exact I. }
                apply (Hfirst (S j')). lia.
                exact Hdone_j1.
-             * cbn. repeat (rewrite let_pair_eq). cbn.
+             * cbn_unlet_cbn.
                exact I.
-           + cbn. repeat (rewrite let_pair_eq). cbn.
+           + cbn_unlet_cbn.
              destruct (Ctrl.PA.Rp.out live_j' (Ctrl.PA.Rq.req aux_j')) as [resp | ] eqn:Hout_j'.
              * exfalso.
                assert (Hdone_j1 : Ctrl.PA.is_done_at (Allocating (i, a :: rest, bases_rev)) snap A0 (S j')).
@@ -1229,15 +1215,13 @@ Open Scope bool_scope.
                          | (Done, _, _) => True
                          | _ => False end).
                  rewrite Hdestr_hs.
-                 cbn.
-                 repeat (rewrite let_pair_eq).
-                 cbn.
+                 cbn_unlet_cbn.
                  rewrite Hout_j'.
                  cbn.
                  exact I. }
                apply (Hfirst (S j')). lia.
                exact Hdone_j1.
-             * cbn. repeat (rewrite let_pair_eq). cbn.
+             * cbn_unlet_cbn.
                exact I.
            + exfalso.
              assert (Hdone_j' : Ctrl.PA.is_done_at (Allocating (i, a :: rest, bases_rev)) snap A0 j').
@@ -1255,9 +1239,7 @@ Open Scope bool_scope.
            assert (HIH : snd (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 j') = iter f j' A0).
            { apply IH. exact Hj'lt. }
            rewrite (PA_PQ_S (Allocating (i, a :: rest, bases_rev)) snap A0 j').
-           cbn.
-           repeat (rewrite let_pair_eq).
-           cbn.
+           cbn_unlet_cbn.
            (* The phase at j' is handshake (Hhs_before) and the aux is
               [Allocating (i, a :: rest, bases_rev)], so the resp_in of the pstep at j' is [Some a].
               Stated in terms of [PQ j'] so it rewrites the main goal. *)
@@ -1294,10 +1276,10 @@ Open Scope bool_scope.
                exact Haux_pq. }
              destruct Hph_hs as [Hph_req | Hph_wait].
              + rewrite Hph_req. rewrite Haux.
-               cbn. repeat (rewrite let_pair_eq). cbn.
+               cbn_unlet_cbn.
                reflexivity.
              + rewrite Hph_wait. rewrite Haux.
-               cbn. repeat (rewrite let_pair_eq). cbn.
+               cbn_unlet_cbn.
                reflexivity. }
            rewrite Hresp.
            rewrite HIH.
@@ -1309,9 +1291,7 @@ Open Scope bool_scope.
         { assert (Hcd_S : c_done = S (c_done - 1)). { lia. }
           rewrite Hcd_S.
           rewrite (PA_PQ_S (Allocating (i, a :: rest, bases_rev)) snap A0 (c_done - 1)).
-          cbn.
-          repeat (rewrite let_pair_eq).
-          cbn.
+          cbn_unlet_cbn.
           (* The resp_in at (c_done - 1) is [Some a] (handshake + aux [Allocating (i, a :: rest, bases_rev)]).
              Stated in terms of [PQ (c_done - 1)] so it rewrites the main goal. *)
           assert (Hresp : snd (Ctrl.PA.pstep (fst (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 (c_done - 1)))
@@ -1347,10 +1327,10 @@ Open Scope bool_scope.
               exact Haux_pq. }
             destruct Hph_hs as [Hph_req | Hph_wait].
             + rewrite Hph_req. rewrite Haux.
-              cbn. repeat (rewrite let_pair_eq). cbn.
+              cbn_unlet_cbn.
               reflexivity.
             + rewrite Hph_wait. rewrite Haux.
-              cbn. repeat (rewrite let_pair_eq). cbn.
+              cbn_unlet_cbn.
               reflexivity. }
           (* The allocator at (c_done - 1) is [iter f (c_done - 1) A0]. *)
           assert (Halloc_c' : snd (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 (c_done - 1)) = iter f (c_done - 1) A0).
@@ -1469,9 +1449,7 @@ Open Scope bool_scope.
          (* The aux at c_done + 1 is Allocating (S i, rest, b :: bases_rev) (the consume at c_done). *)
          assert (Haux_cd1 : exists b, pa_aux (fst (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 (S c_done))) = Allocating (S i, rest, b :: bases_rev)).
           { exists a1'. rewrite (PA_PQ_S (Allocating (i, a :: rest, bases_rev)) snap A0 c_done).
-            cbn.
-            repeat (rewrite let_pair_eq).
-            cbn.
+            cbn_unlet_cbn.
             destruct (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 c_done) as [st_cd live_cd] eqn:Hdestr3.
             destruct st_cd as [[ph_cd aux_cd] snap_cd].
             (* The phase at c_done is Done (Hdone). *)
@@ -1499,18 +1477,12 @@ Open Scope bool_scope.
             rewrite Haux_cd.
             rewrite Hlive_cd.
             unfold pa_aux.
-            cbn.
-            repeat (rewrite let_pair_eq).
-            cbn.
+            cbn_unlet_cbn.
             unfold Ctrl.PA.pstep.
-            cbn.
-            repeat (rewrite let_pair_eq).
-            cbn.
+            cbn_unlet_cbn.
             unfold Ctrl.PA.Rp.out.
             rewrite Hresp_cd.
-            cbn.
-            repeat (rewrite let_pair_eq).
-            cbn.
+            cbn_unlet_cbn.
             reflexivity. }         (* The aux is Waiting1 for all k < c_done + 1 (no Done before c_done). *)
          assert (Haux_pre_cd1 : forall k2, k2 < S c_done ->
                   pa_aux (fst (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 k2)) = Allocating (i, a :: rest, bases_rev)).
@@ -1552,9 +1524,7 @@ Open Scope bool_scope.
            rewrite Hbridge.
            rewrite Hn'_eq.
            rewrite (PA_PQ_S (Allocating (i, a :: rest, bases_rev)) snap A0 c_done).
-           cbn.
-           repeat (rewrite let_pair_eq).
-           cbn.
+           cbn_unlet_cbn.
            rewrite Halloc_cd.
            (* The state at [c_done] is in the [Done] phase ([Hdone]); the [Done]
               branch of [pstep] returns [None] as resp_in. *)
@@ -1604,9 +1574,7 @@ Open Scope bool_scope.
                        | (Done, _, _) => True
                        | _ => False end).
                destruct (Ctrl.PA.PQ (Allocating (i, a :: rest, bases_rev)) snap A0 j) as [st_j live_j] eqn:Hdestr_j.
-               cbn.
-               repeat (rewrite let_pair_eq).
-               cbn.
+               cbn_unlet_cbn.
                destruct st_j as [[ph_j aux_j] snap_j].
                cbn in Halloc_j.
                assert (Hjn' : j < n'). { lia. }
