@@ -874,7 +874,7 @@ Module MakeCUGlobal
         exact Hphase1. }
       pose proof (Inf.free_traj_phase_inflight (Inf.Ctrl.free_target s1) frst0_s A0_s n
                  Hph0 Hpa_q Hpf_q Hreq_held) as Hip.
-      destruct Hip as [_ Hfree_end].
+      peel_1 Hip Hfree_end.
       rewrite Hph_n in Hfree_end.
       cbn in Hfree_end.
       exact Hfree_end.
