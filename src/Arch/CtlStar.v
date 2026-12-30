@@ -69,6 +69,7 @@
 
 Require Import LamaGraph.Arch.Ctl.
 Require Import LamaGraph.Arch.Ltl.
+Require Import Util.
 Require Import Stdlib.Arith.PeanoNat.
 Require Import Stdlib.micromega.Lia.
 
@@ -334,15 +335,7 @@ Open Scope nat_scope.
     Lemma E_disj (ψ χ : PathFormula) (s : State) :
       E (por ψ χ) s <-> E ψ s \/ E χ s.
     Proof.
-      split.
-      - intros [f [Hpath Hdisj]]. destruct Hdisj as [Hψ|Hχ].
-        + left. exists f. split. exact Hpath. exact Hψ.
-        + right. exists f. split. exact Hpath. exact Hχ.
-      - intros H. destruct H as [Hψ|Hχ].
-        + destruct Hψ as [f [Hpath Hψ0]]. exists f. split. exact Hpath.
-          left. exact Hψ0.
-        + destruct Hχ as [f [Hpath Hχ0]]. exists f. split. exact Hpath.
-          right. exact Hχ0.
+      exact (exists_window_disj (fun f => (ψ f) 0) (fun f => (χ f) 0) (fun f => path State step s f)).
     Qed.
 
     (**********************************************************************)
@@ -402,15 +395,7 @@ Open Scope nat_scope.
     Lemma F_disj (ψ χ : PathFormula) (f : nat -> State) (k : nat) :
       (pF (por ψ χ) f) k <-> (pF ψ f) k \/ (pF χ f) k.
     Proof.
-      split.
-      - intros [j [Hkj Hdisj]]. destruct Hdisj as [Hψ|Hχ].
-        + left. exists j. split. exact Hkj. exact Hψ.
-        + right. exists j. split. exact Hkj. exact Hχ.
-      - intros H. destruct H as [Hψ|Hχ].
-        + destruct Hψ as [j [Hkj Hψj]]. exists j. split. exact Hkj.
-          left. exact Hψj.
-        + destruct Hχ as [j [Hkj Hχj]]. exists j. split. exact Hkj.
-          right. exact Hχj.
+      exact (exists_window_disj (fun j => (ψ f) j) (fun j => (χ f) j) (fun j => k <= j)).
     Qed.
 
     (** [pF ψ @ k -> ~ pG ~ψ @ k]: the trace-eventually implies the negation of
