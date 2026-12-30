@@ -944,59 +944,31 @@ Open Scope bool_scope.
       (forall c', c' < c -> ~ Ctrl.PA.is_done_at rq alloc0 live c') ->
       snd (fst (fst (Ctrl.PA.PQ rq alloc0 live c))) = rq.
     Proof.
-      induction c as [| c' IH].
-      - (* c = 0: PQ ... 0 = ((Request, rq, alloc0), live). aux = rq. *)
-        intros Hprem.
-        cbn. reflexivity.
-      - (* c = S c'. *)
-        intros Hprem.
-        (* The aux at PQ c' is rq (no Done before c'). Asserted BEFORE destructing
-           PQ c', so the IH's conclusion (which mentions PQ ... c') is intact. *)
-        assert (Hprem' : forall c'', c'' < c' -> ~ Ctrl.PA.is_done_at rq alloc0 live c'').
-        { intros c'' Hlt. apply Hprem. lia. }
-        assert (Haux_c' : snd (fst (fst (Ctrl.PA.PQ rq alloc0 live c'))) = rq).
-        { apply IH. exact Hprem'. }
-        (* Destruct PQ c' to get the phase/aux. The destructs substitute into
-           Haux_c', reducing it to rq_c = rq. *)
-        destruct (Ctrl.PA.PQ rq alloc0 live c') as [st_c' live_c'] eqn:Hdestr.
-        destruct st_c' as [ph_rq alloc_c].
-        destruct ph_rq as [ph rq_c].
-        cbn in Haux_c'.
-        (* Now Haux_c' : rq_c = rq. The aux at PQ (S c') is the aux of one pstep
-           from the state at PQ c'. Expand the S-case of PQ, substitute
-           PQ c' = (st_c', live_c'). *)
-        change (snd (fst (fst (Ctrl.PA.PQ rq alloc0 live (S c'))))) with
-               (snd (fst (fst (let (st_prev, resp_prev) := Ctrl.PA.PQ rq alloc0 live c' in
-                               let (st, resp_in) := Ctrl.PA.pstep st_prev resp_prev in
-                               (st, Ctrl.PA.Rp.step resp_prev resp_in))))).
-        rewrite Hdestr.
-        cbn_unlet_cbn.
-        (* Destruct the phase at PQ c'. In every non-Done phase the pstep applies
-           step to the aux (held by Hstep, since rq_c = rq); the Done phase
-           contradicts Hprem (c' < S c'). *)
-        destruct ph as [ | | | ].
-        + (* CheckReady: rq' = step rq_c = step rq = rq. *)
-          cbn_unlet_cbn.
-          rewrite Haux_c'.
-          exact Hstep.
-        + (* Request: rq' = step rq_c = step rq = rq. *)
-          cbn_unlet_cbn.
-          rewrite Haux_c'.
-          exact Hstep.
-        + (* Wait: rq' = step rq_c = step rq = rq. *)
-          cbn_unlet_cbn.
-          rewrite Haux_c'.
-          exact Hstep.
-        + (* Done: contradicts Hprem (c' < S c', ~ is_done_at c'). *)
-          assert (Hdone : Ctrl.PA.is_done_at rq alloc0 live c').
-          { unfold Ctrl.PA.is_done_at.
-            rewrite Hdestr.
-            cbn.
-            exact I. }
-          exfalso.
-          assert (Hlt : c' < S c'). { lia. }
-          apply (Hprem c' Hlt).
-          exact Hdone.
+      intro Hprem.
+      refine (pq_no_done_before Ctrl.PA.PQ Ctrl.PA.pstep Ctrl.PA.Rp.step
+                Ctrl.PA.Rq.step Ctrl.PA.is_done_at _ _ _ _ rq alloc0 live c
+                Hstep Hprem).
+      - exact PA_PQ_S.
+      - intros rq0 snap0 live0. reflexivity.
+      - intros st0 live0 Hne. destruct st0 as [[ph rq0] snap0].
+        destruct ph as [| | |].
+        + cbn_unlet_cbn. reflexivity.
+        + cbn_unlet_cbn. reflexivity.
+        + cbn_unlet_cbn. reflexivity.
+        + exfalso. cbn in Hne. apply Hne. reflexivity.
+      - intros rq0 snap0 live0 c0. unfold Ctrl.PA.is_done_at. split.
+        + intros H.
+          destruct (Ctrl.PA.PQ rq0 snap0 live0 c0)
+            as [[[ph rq0'] snap0'] resp]. cbn in H |- *.
+          destruct ph as [| | |];
+            [ exfalso; exact H | exfalso; exact H | exfalso; exact H
+            | reflexivity ].
+        + intros H.
+          destruct (Ctrl.PA.PQ rq0 snap0 live0 c0)
+            as [[[ph rq0'] snap0'] resp]. cbn in H |- *.
+          destruct ph as [| | |];
+            [ exfalso; discriminate H | exfalso; discriminate H
+            | exfalso; discriminate H | exact I ].
     Qed.
 
     (** [pa_aux_allocdone_step]: an [AllocDone] aux is preserved through one
