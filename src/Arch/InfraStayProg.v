@@ -1044,9 +1044,9 @@ Module MakeInfraStayProg
         destruct (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n) as [ast_n alloc_n] eqn:E.
         cbn in Hp, Hl.
         rewrite (IB.IA.alloc_traj_S ast (IB.IA.Ctrl.cu_alloc s) n). rewrite E.
-        repeat (rewrite let_pair_eq).
+        unlet.
         unfold IB.IA.Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
-        repeat (rewrite let_pair_eq). reflexivity. }
+        unlet. reflexivity. }
       assert (Hdone_false : forall st n, IB.IA.Ctrl.cu_ctl st = CtlAlloc ->
         IB.IA.Ctrl.cu_proto st = IB.IA.Ctrl.PLAlloc (fst (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n)) ->
         IB.IA.Ctrl.cu_alloc st = snd (IB.IA.alloc_traj ast (IB.IA.Ctrl.cu_alloc s) n) ->
@@ -1071,7 +1071,7 @@ Module MakeInfraStayProg
       { intros n Hstay.
         pose proof (Core.joint_wiring_alloc s ast n Hctl Hproto
           (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
-        repeat (rewrite let_pair_eq in Hbridge). cbn in Hbridge.
+        unlet_in Hbridge. cbn in Hbridge.
         destruct Hbridge as [Hproto' Halloc'].
         change (Core.cu_sig s n) with (iter IB.IA.step n s) in Hproto', Halloc'.
         split; [exact Halloc' | exact Hproto']. }
