@@ -21,3 +21,19 @@ Example sanity_check : 1 + 1 = 2.
 Proof.
   reflexivity.
 Qed.
+
+(** [let_pair_eq X U]: a [let]-binding that destructures a pair
+    ([let (a, b) := X in U a b]) is equal to applying [U] to the pair's
+    components ([U (fst X) (snd X)]). This lets a proof "see through" a
+    pair-[let] whose right-hand side is opaque (and so cannot be [cbn]-reduced):
+    a projection of the [let]-bound record is equal to the same projection of
+    the [let]-free record, which does reduce. (A plain [let x := X in U x]
+    beta-reduces directly; a pair-[let] does not, because its reduction is
+    blocked by the match on the opaque pair.) *)
+Lemma let_pair_eq {A B C : Type} (X : A * B) (U : A -> B -> C) :
+  (let (a, b) := X in U a b) = U (fst X) (snd X).
+Proof.
+  destruct X as [a b].
+  simpl.
+  reflexivity.
+Qed.

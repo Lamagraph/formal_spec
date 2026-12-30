@@ -41,6 +41,10 @@ subtask:
   partial/`Admitted`/`Abort`ed proof is left uncommitted.
 - Has a unique identifier (e.g., "S1", "S2") used in commit messages and plan
   tracking.
+- Has a **self-contained spec**: a fresh agent holding only the detailed plan
+  and prior subtask reports must be able to execute it — no unstated
+  assumptions from the planning session (subtasks are executed by fresh
+  subagents; see the `subtask-loop` skill).
 
 If a task is ambiguous or underspecified **during planning** (conflicting
 requirements, unclear scope, missing constraints), do not guess. Ask the user
@@ -51,6 +55,19 @@ Before writing the detailed plan, load the `reusing` skill and run the reuse
 checklist: search existing documentation and code for definitions, lemmas, and
 doc sections that can be reused or generalized. Record what is reused in each
 subtask's **Code** section.
+
+For proof-bearing subtasks, **ground the plan in the live codebase** (the
+`proving` skill): `rocq_toc` of each target file, `rocq_query` the exact
+signatures of the lemmas the subtask will build on, and check the planned
+statements against the actual definitions (`Check` / `Print`). Record the
+grounded signatures in the subtask's **Code** section — a planned statement
+that does not match the actual definitions is caught here, before any proof
+effort is spent.
+
+Check the task's design against the design-principles family
+(`docs/principles-project.md`, `docs/principles-arch.md`,
+`docs/principles-math.md`): a hit on a smell is a blocking finding to resolve
+before decomposition.
 
 ### Subtask Format
 
@@ -64,7 +81,7 @@ be executed.**
 **Code:** <.v files to create or modify, definitions/theorems to add>
 **Tests:** <proofs to complete, QuickChick properties, or extraction tests to
            add; "none — pure refactoring" if not applicable>
-**Docs:** <coqdoc comments to write/update. Use the `documentation` skill to
+**Docs:** <rocqdoc comments to write/update. Use the `documentation` skill to
          determine which docs are affected.>
 
 **Spec:**
@@ -80,7 +97,7 @@ Example:
           `Record BinaryAgent`
 **Tests:** Proof that a sample binary agent satisfies `agent_sig`; QuickChick
           property on the arity invariant
-**Docs:** coqdoc comment block on `BinaryAgent` stating the invariant and an
+**Docs:** rocqdoc comment block on `BinaryAgent` stating the invariant and an
           example
 
 **Spec:**
@@ -146,7 +163,7 @@ When creating a new task issue (`gh issue create`, label `task`), follow these
 rules (they apply to the issue body):
 
 - **Specify the statement upfront.** If the task introduces a definition or
-  theorem, include the exact Coq signature (types, parameters) in the task
+  theorem, include the exact Rocq signature (types, parameters) in the task
   description.
 - **Keep tasks single-responsibility.** A task should do one thing. If it
   requires more than 5 sub-items or spans multiple unrelated concerns, split it

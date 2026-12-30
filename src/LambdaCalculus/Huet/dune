@@ -1,0 +1,5 @@
+(rocq.theory
+ (name LamaGraph.LambdaCalculus.Huet)
+ (package lamagraph-formal-spec)
+ (synopsis "Vendored Huet rocq-archive/lambda (untyped lambda calculus, de Bruijn indices)")
+ (theories Stdlib))

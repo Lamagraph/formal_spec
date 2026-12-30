@@ -44,6 +44,9 @@ section of `docs/developer.md`.
   succeeds).
 - Commit messages must be detailed enough to understand why changes were
   required.
+- **Stage only the files this subtask touched.** Never `git add -A` or
+  broad globs — parallel agents may hold uncommitted work in the same
+  tree. Print the staged set before committing.
 
 ## Merging to dev
 

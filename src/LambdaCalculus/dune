@@ -1,0 +1,5 @@
+(rocq.theory
+ (name LamaGraph.LambdaCalculus)
+ (package lamagraph-formal-spec)
+ (synopsis "Lambda-calculus layer: source of truth for the lambda/IN round trip")
+ (theories LamaGraph LamaGraph.INet LamaGraph.LambdaCalculus.Huet))
