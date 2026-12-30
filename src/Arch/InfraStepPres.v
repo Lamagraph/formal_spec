@@ -412,8 +412,8 @@ Module MakeInfraStepPres
     pose proof (IG.step_get_eval s Hctl_drive) as Hsge.
     rewrite Hsge.
     destruct (IG.Ctrl.ctl_get_done (IG.Ctrl.cu_drive s)) eqn:Hdone.
-    - unlet. cbn. repeat split; assumption.
-    - cbn. repeat split; assumption.
+    - unlet. cbn. conj_assume.
+    - cbn. conj_assume.
   Qed.
 
   Lemma step_preserves_load_alloc_red_proc_mem_in_get_stay (s : IG.t) :
@@ -443,7 +443,7 @@ Module MakeInfraStepPres
     rewrite Hsge.
     rewrite Hdone.
     cbn.
-    repeat split; assumption.
+    conj_assume.
   Qed.
 
   (** [step_preserves_rhs_in_get]: one [CtlGet] step leaves [cu_rhs]

@@ -40,6 +40,11 @@
  *                            (possibly [H] itself); [peel_pair] splits
  *                            a two-component tail. Explicitly unrolled
  *                            (see the [wc_close_N] precedent).
+ * - [conj_assume] — split a conjunction goal completely and close
+ *                            every conjunct by [assumption]. Only for
+ *                            goals whose conjuncts are all already in
+ *                            context; sequential [split] ladders whose
+ *                            intermediate goals need work are not this.
  * - [cu_step_eval] / [cu_step_carry] / [hrel_carry] / [hrel_carry_stay]
  *   / [stay_drive_ctl] / [stay_step_false] / [stay_drive_proto]
  *   / [stay_wire] (Ltac1, at the end of
@@ -350,6 +355,12 @@ Ltac peel_11 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H;
 Ltac peel_12 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H'.
 Ltac peel_13 H H' := peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H; peel_step H H'.
 Ltac peel_pair H H1 H2 := destruct H as [H1 H2].
+
+(* [conj_assume]: split a conjunction goal completely and close every
+   conjunct by [assumption]. For goals whose conjuncts are all already
+   in context; a sequential [split] ladder whose intermediate goals
+   need work of their own is not this tactic. *)
+Ltac conj_assume := repeat split; assumption.
 
 (* NOTE: the self-tests live in [TacticsSelfTest.v] (a separate module).
    A [Tactic Notation] whose body invokes an [ltac2:(…)] quotation is not

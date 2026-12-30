@@ -971,7 +971,7 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
     intros Hentry Hq0. induction n as [| n IH].
     - cbn. destruct Hentry as [tg ->]. cbn.
       unfold Core.alloc_quiescent in Hq0. destruct Hq0 as [Hqa Hqf].
-      repeat split; assumption.
+      conj_assume.
     - cbn [Core.free_traj].
       destruct (Core.free_traj frst0 alloc0 n) as [[ [ph rq] snap] live] eqn:Htraj.
       cbn in IH.
@@ -1193,11 +1193,11 @@ Lemma free_traj_inflight_inv (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
       all: subst p.
       all: change (Ctrl.PG.Rp.step live0 None) with (Stor.step live0 None None).
       all: try (pose proof (IH _ _ eq_refl lp eq_refl) as [H1 [H2 [Hqg Hqs]]];
-                rewrite (Stor.idle_noop live0 Hqg Hqs); repeat split; assumption).
+                rewrite (Stor.idle_noop live0 Hqg Hqs); conj_assume).
       change (Ctrl.PG.Rp.out live0 (Some tt)) with (Stor.get_out live0 (Some tt) None) in Hout.
       pose proof (Stor.get_out_removes live0 a1 a2 Hout) as [H1 [H2 [Hqg Hqs]]].
       cbn.
-      repeat split; assumption.
+      conj_assume.
   Qed.
 
   Lemma free_traj_pending2_mono (frst0 : Ctrl.PF.state) (alloc0 : Alloc.t)
@@ -4569,7 +4569,7 @@ Qed.
         { unfold Core.stored_sub. cbn [Ctrl.cu_stor]. rewrite Hd_stor.
           apply (stored_sub_splice_at (Ctrl.cu_stor s) N a2 a1 r bases Hwf Hap_swap Hsub).
           intros p Hp. destruct (Htouch p Hp) as [T1 [T2 [T3 T4]]].
-          repeat split; assumption. }
+          conj_assume. }
         split; [rewrite Hd_stor; exact Hsq|].
         split.
         left. exists N, a2, a1, r, bases, beta.
@@ -4902,7 +4902,7 @@ Proof.
       { unfold Core.stored_sub. cbn [Ctrl.cu_stor].
         apply (stored_sub_splice_at (Ctrl.cu_stor (Ctrl.cu_drive s)) N a2 a1 r bases Hwf Hap_swap Hsub).
         intros p Hp. destruct (Htouch p Hp) as [T1 [T2 [T3 T4]]].
-        repeat split; assumption. }
+        conj_assume. }
       split; [exact Hsq|].
       split.
       left. exists N, a2, a1, r, bases, beta.
