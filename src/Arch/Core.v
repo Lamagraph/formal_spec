@@ -1367,7 +1367,7 @@ End CoreSig.
   Proof.
     unfold Ctrl.cu_drive.
     destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
-      repeat (rewrite let_pair_eq); simpl; rewrite <- Hph; reflexivity.
+      unlet; simpl; rewrite <- Hph; reflexivity.
   Qed.
 
   Lemma cu_drive_preserves_ctl (st : t) :
@@ -1442,7 +1442,7 @@ End CoreSig.
     rewrite cu_step_alloc, cu_step_stor, cu_step_rhs.
     destruct (Ctrl.cu_ctl st) eqn:Hph; destruct (Ctrl.cu_proto st) eqn:Hpr;
       unfold Ctrl.cu_drive; rewrite Hph, Hpr; simpl;
-      repeat (rewrite let_pair_eq); simpl;
+      unlet; simpl;
       repeat split; try assumption;
       try (apply Alloc.reachable_step; assumption);
       try (apply Stor.reachable_step; assumption);
@@ -1912,7 +1912,7 @@ End CoreSig.
     change (cu_sig s n) with (iter step n s).
     induction n as [| n' IH].
     - rewrite (Htraj0 j0 (proj s)).
-      repeat (rewrite let_pair_eq).
+      unlet.
       split.
       + exact Hproto.
       + reflexivity.
@@ -1925,7 +1925,7 @@ End CoreSig.
       assert (Hctl' : Ctrl.cu_ctl (iter step n' s) = phase).
       { exact (Hstay n' (Nat.le_succ_diag_r n')). }
       destruct (traj j0 (proj s) n') as [j p] eqn:Etraj.
-      repeat (rewrite let_pair_eq in HIH).
+      unlet_in HIH.
       cbn in HIH.
       destruct HIH as [Hproto' Hproj'].
       assert (Hph : Ctrl.cu_ctl (Ctrl.cu_drive (iter step n' s)) = phase).
@@ -1944,7 +1944,7 @@ End CoreSig.
         pose proof (Hdrive_step _ j p Hctl' Hproto' Hproj') as [Hproto'' Hproj''].
         rewrite (Htraj j0 (proj s) n').
         rewrite Etraj.
-        repeat (rewrite let_pair_eq).
+        unlet.
         destruct (pstep j p) as [j' resp] eqn:Eps.
         cbn in Hproto'', Hproj''.
         cbn.
@@ -1976,8 +1976,7 @@ End CoreSig.
             Ctrl.ctl_get_done).
   - discriminate.
   - intros st j Hctl Hproto.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn.
-      repeat (rewrite let_pair_eq). cbn. reflexivity.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn_unlet_cbn. reflexivity.
   - intros st Hph Hdone.
       rewrite (step_get_eval st Hph). rewrite Hdone. cbn. reflexivity.
   - intros st Hph Hdone.
@@ -1985,8 +1984,7 @@ End CoreSig.
   - intros. reflexivity.
   - intros. reflexivity.
   - intros st j p Hctl Hproto Hproj.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn.
-      repeat (rewrite let_pair_eq). cbn. split. reflexivity.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn_unlet_cbn. split. reflexivity.
       unfold Ctrl.PG.Rp.step. cbn. reflexivity.
   Qed.
 
@@ -2016,8 +2014,7 @@ End CoreSig.
             Ctrl.ctl_alloc_done).
   - discriminate.
   - intros st j Hctl Hproto.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn.
-      repeat (rewrite let_pair_eq). cbn. reflexivity.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn_unlet_cbn. reflexivity.
   - intros st Hph Hdone.
       rewrite (step_alloc_eval st Hph). rewrite Hdone. cbn. reflexivity.
   - intros st Hph Hdone.
@@ -2025,8 +2022,7 @@ End CoreSig.
   - intros. reflexivity.
   - intros. reflexivity.
   - intros st j p Hctl Hproto Hproj.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn.
-      repeat (rewrite let_pair_eq). cbn. split. reflexivity.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn_unlet_cbn. split. reflexivity.
       unfold Ctrl.PA.Rp.step. cbn. reflexivity.
   Qed.
 
@@ -2056,8 +2052,7 @@ End CoreSig.
             Ctrl.ctl_free1_done).
   - discriminate.
   - intros st j Hctl Hproto.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn.
-      repeat (rewrite let_pair_eq). cbn. reflexivity.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn_unlet_cbn. reflexivity.
   - intros st Hph Hdone.
       rewrite (step_free1_eval st Hph). rewrite Hdone. cbn. reflexivity.
   - intros st Hph Hdone.
@@ -2065,8 +2060,7 @@ End CoreSig.
   - intros. reflexivity.
   - intros. reflexivity.
   - intros st j p Hctl Hproto Hproj.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn.
-      repeat (rewrite let_pair_eq). cbn. split. reflexivity.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn_unlet_cbn. split. reflexivity.
       unfold Ctrl.PF.Rp.step. cbn. reflexivity.
   Qed.
 
@@ -2096,8 +2090,7 @@ End CoreSig.
             Ctrl.ctl_free2_done).
   - discriminate.
   - intros st j Hctl Hproto.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn.
-      repeat (rewrite let_pair_eq). cbn. reflexivity.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn_unlet_cbn. reflexivity.
   - intros st Hph Hdone.
       rewrite (step_free2_eval st Hph). rewrite Hdone. cbn. reflexivity.
   - intros st Hph Hdone.
@@ -2105,8 +2098,7 @@ End CoreSig.
   - intros. reflexivity.
   - intros. reflexivity.
   - intros st j p Hctl Hproto Hproj.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn.
-      repeat (rewrite let_pair_eq). cbn. split. reflexivity.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn_unlet_cbn. split. reflexivity.
       unfold Ctrl.PF.Rp.step. cbn. reflexivity.
   Qed.
 
@@ -2141,16 +2133,14 @@ End CoreSig.
             (fun _ => true)).
   - discriminate.
   - intros st j Hctl Hproto.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn.
-      repeat (rewrite let_pair_eq). cbn. reflexivity.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto. cbn_unlet_cbn. reflexivity.
   - intros st Hph _.
       rewrite (step_save_eval st Hph). cbn. reflexivity.
   - intros st _ Hdone. discriminate Hdone.
   - intros. reflexivity.
   - intros. reflexivity.
   - intros st j p Hctl Hproto Hproj.
-      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn.
-      repeat (rewrite let_pair_eq). cbn. split. reflexivity.
+      unfold Ctrl.cu_drive. cbn. rewrite Hctl, Hproto, Hproj. cbn_unlet_cbn. split. reflexivity.
       unfold Ctrl.PS.Rp.step. cbn. reflexivity.
   Qed.
 
