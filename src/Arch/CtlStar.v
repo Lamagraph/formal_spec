@@ -519,14 +519,7 @@ Open Scope nat_scope.
     Lemma pBUntil_0 (ψ χ : PathFormula) (f : nat -> State) (k : nat) :
       (pBUntil 0 ψ χ f) k <-> (χ f) k.
     Proof.
-      split.
-      - intros [j [[Hkj Hjn] [Hχj Hψbefore]]].
-        assert (Hk0 : k + 0 = k) by lia.
-        rewrite Hk0 in Hjn.
-        assert (Heq : j = k) by lia.
-        subst. exact Hχj.
-      - intros H. exists k. split. lia. split. exact H.
-        intros i Hi. lia.
+      exact (Ltl.BUntil_0 (ψ f) (χ f) k).
     Qed.
 
     (** [pBUntil (S n) ψ χ @ k <-> χ @ k \/ (ψ @ k /\ pBUntil n ψ χ @ (S k))]:
@@ -537,29 +530,7 @@ Open Scope nat_scope.
       (pBUntil (S n) ψ χ f) k <->
         (χ f) k \/ ((ψ f) k /\ (pBUntil n ψ χ f) (S k)).
     Proof.
-      split.
-      - intros [j [[Hkj Hjn] [Hχj Hψbefore]]].
-        assert (Hsplit : k = j \/ S k <= j) by lia.
-        destruct Hsplit as [Heq | Hlt].
-        + subst. left. exact Hχj.
-        + right. split.
-          { assert (Hcond : k <= k /\ k < j) by lia.
-            exact (Hψbefore k Hcond). }
-          { exists j. split. lia. split. exact Hχj.
-            intros i Hi. assert (Hcond2 : k <= i /\ i < j) by lia.
-            exact (Hψbefore i Hcond2). }
-      - intros H. destruct H as [H0|Hrest].
-        + exists k. split. lia. split. exact H0.
-          intros i Hi. lia.
-        + destruct Hrest as [Hψ0 Hrest'].
-          destruct Hrest' as [j [[Hkj Hjn] [Hχj Hψbefore]]].
-          exists j. split. lia. split. exact Hχj.
-          intros i Hi.
-          assert (Hsplit : k = i \/ S k <= i) by lia.
-          destruct Hsplit as [Heq | Hlt].
-          { subst. exact Hψ0. }
-          { assert (Hcond : S k <= i /\ i < j) by lia.
-            exact (Hψbefore i Hcond). }
+      exact (Ltl.BUntil_S n (ψ f) (χ f) k).
     Qed.
 
   End CtlStarCore.
