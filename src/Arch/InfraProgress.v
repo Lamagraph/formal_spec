@@ -204,19 +204,19 @@ Module MakeInfraProgress
      cbn in Haux0.
      destruct ph.
      - (* CheckReady: aux unchanged = FreePending (b, sz), not Freed. *)
-       cbn. repeat (rewrite let_pair_eq). cbn.
+       cbn_unlet_cbn.
        rewrite Haux0. cbn.
        intros H. discriminate H.
      - (* Request: aux unchanged. *)
-       cbn. repeat (rewrite let_pair_eq). cbn.
+       cbn_unlet_cbn.
        rewrite Haux0. cbn.
        intros H. discriminate H.
      - (* Wait: aux unchanged. *)
-       cbn. repeat (rewrite let_pair_eq). cbn.
+       cbn_unlet_cbn.
        rewrite Haux0. cbn.
        intros H. discriminate H.
      - (* Done: aux becomes FreePending2 (b, sz) [ack] or stays FreePending (b, sz) [no ack]. *)
-       cbn. repeat (rewrite let_pair_eq). cbn.
+       cbn_unlet_cbn.
        rewrite Haux0. cbn.
        destruct (IB.IF.Ctrl.PF.Rp.out live (Some (b, sz))) as [resp | ].
        + cbn. intros H. discriminate H.
@@ -243,21 +243,21 @@ Module MakeInfraProgress
      destruct ph.
      - (* CheckReady: aux unchanged = FreePending t, contradicts Haux1. *)
        exfalso.
-       cbn. repeat (rewrite let_pair_eq). cbn.
+       cbn_unlet_cbn.
        cbn in Haux1.
        rewrite Haux0 in Haux1.
        cbn in Haux1.
        inversion Haux1.
      - (* Request: aux unchanged. *)
        exfalso.
-       cbn. repeat (rewrite let_pair_eq). cbn.
+       cbn_unlet_cbn.
        cbn in Haux1.
        rewrite Haux0 in Haux1.
        cbn in Haux1.
        inversion Haux1.
      - (* Wait: aux unchanged. *)
        exfalso.
-       cbn. repeat (rewrite let_pair_eq). cbn.
+       cbn_unlet_cbn.
        cbn in Haux1.
        rewrite Haux0 in Haux1.
        cbn in Haux1.
@@ -305,7 +305,7 @@ Module MakeInfraProgress
         + (* phase Request at j *)
           split.
           * rewrite (ISP.IB.IA.PA_PQ_S rq snap live0 j).
-            repeat (rewrite let_pair_eq).
+            unlet.
             destruct (ISP.IB.IA.Ctrl.PA.PQ rq snap live0 j) as [state_j live_j] eqn:Hdestr.
             destruct state_j as [[ph_j aux_j] snap_j].
             cbn in Hph_j'. subst ph_j.
@@ -327,7 +327,7 @@ Module MakeInfraProgress
                assert (Hdone : ISP.IB.IA.Ctrl.PA.is_done_at rq snap live0 (S j)).
                { unfold ISP.IB.IA.Ctrl.PA.is_done_at.
                  rewrite (ISP.IB.IA.PA_PQ_S rq snap live0 j).
-                 repeat (rewrite let_pair_eq).
+                 unlet.
                  destruct (ISP.IB.IA.Ctrl.PA.PQ rq snap live0 j) as [state_j live_j] eqn:Hdestr.
                  destruct state_j as [[ph_j aux_j] snap_j].
                  cbn in Hph_j'. subst ph_j.
@@ -341,7 +341,7 @@ Module MakeInfraProgress
                apply (Hfirst (S j) Hlt). exact Hdone.
             -- right.
                rewrite (ISP.IB.IA.PA_PQ_S rq snap live0 j).
-               repeat (rewrite let_pair_eq).
+               unlet.
                destruct (ISP.IB.IA.Ctrl.PA.PQ rq snap live0 j) as [state_j live_j] eqn:Hdestr.
                destruct state_j as [[ph_j aux_j] snap_j].
                cbn in Hph_j'. subst ph_j.
@@ -356,7 +356,7 @@ Module MakeInfraProgress
         + (* phase Wait at j *)
           split.
           * rewrite (ISP.IB.IA.PA_PQ_S rq snap live0 j).
-            repeat (rewrite let_pair_eq).
+            unlet.
             destruct (ISP.IB.IA.Ctrl.PA.PQ rq snap live0 j) as [state_j live_j] eqn:Hdestr.
             destruct state_j as [[ph_j aux_j] snap_j].
             cbn in Hph_j'. subst ph_j.
@@ -376,7 +376,7 @@ Module MakeInfraProgress
                assert (Hdone : ISP.IB.IA.Ctrl.PA.is_done_at rq snap live0 (S j)).
                { unfold ISP.IB.IA.Ctrl.PA.is_done_at.
                  rewrite (ISP.IB.IA.PA_PQ_S rq snap live0 j).
-                 repeat (rewrite let_pair_eq).
+                 unlet.
                  destruct (ISP.IB.IA.Ctrl.PA.PQ rq snap live0 j) as [state_j live_j] eqn:Hdestr.
                  destruct state_j as [[ph_j aux_j] snap_j].
                  cbn in Hph_j'. subst ph_j.
@@ -390,7 +390,7 @@ Module MakeInfraProgress
                apply (Hfirst (S j) Hlt). exact Hdone.
             -- right.
                rewrite (ISP.IB.IA.PA_PQ_S rq snap live0 j).
-               repeat (rewrite let_pair_eq).
+               unlet.
                destruct (ISP.IB.IA.Ctrl.PA.PQ rq snap live0 j) as [state_j live_j] eqn:Hdestr.
                destruct state_j as [[ph_j aux_j] snap_j].
                cbn in Hph_j'. subst ph_j.
@@ -478,7 +478,7 @@ Module MakeInfraProgress
         assert (Hc1 : c + 1 = S c). { lia. } rewrite Hc1.
         (* Expand PQ (S c) via PA_PQ_S. *)
         rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c).
-        repeat (rewrite let_pair_eq).
+        unlet.
         assert (Haux_c : snd (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c)))
                         = Allocating (i, a :: a2 :: rest, bases_rev)).
         { apply Haux_pq. lia. }
@@ -519,7 +519,7 @@ Module MakeInfraProgress
           { rewrite <- Hc1m. exact Hphase_c. }
           clear Hphase_c. rename Hphase_c_S into Hphase_c.
           rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 (c - 1)) in Hphase_c.
-          repeat (rewrite let_pair_eq in Hphase_c).
+          unlet_in Hphase_c.
           rewrite Hdprev in Hphase_c.
           cbn in Hphase_c.
           rewrite Haux_prev in Hphase_c.
@@ -533,7 +533,7 @@ Module MakeInfraProgress
               { rewrite <- Hc1m. exact Hdestr. }
               rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 (c - 1)) in Hdestr_S.
               clear Hdestr. rename Hdestr_S into Hdestr.
-              repeat (rewrite let_pair_eq in Hdestr).
+              unlet_in Hdestr.
               rewrite Hdprev in Hdestr. cbn in Hdestr.
               rewrite Haux_prev in Hdestr.
               injection Hdestr as _ _ Hlive_eq'. symmetry. exact Hlive_eq'. }
@@ -558,7 +558,7 @@ Module MakeInfraProgress
               { rewrite <- Hc1m. exact Hdestr. }
               rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 (c - 1)) in Hdestr_S.
               clear Hdestr. rename Hdestr_S into Hdestr.
-              repeat (rewrite let_pair_eq in Hdestr).
+              unlet_in Hdestr.
               rewrite Hdprev in Hdestr. cbn in Hdestr.
               rewrite Haux_prev in Hdestr.
               injection Hdestr as _ _ Hlive_eq'. symmetry. exact Hlive_eq'. }
@@ -601,7 +601,7 @@ Module MakeInfraProgress
         rewrite HcS. rewrite Hbr.
         assert (Hc1 : c + 1 = S c). { lia. } rewrite Hc1.
         rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c).
-        repeat (rewrite let_pair_eq).
+        unlet.
         destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: a2 :: rest, bases_rev)) snap live0 c)
           as [state_c live_prev] eqn:Hdestr.
         destruct state_c as [[ph_c aux_c] snap_c].
@@ -627,7 +627,7 @@ Module MakeInfraProgress
       { exact (ISP.alloc1_stay_when_waiting1 s ast0 (c + 2) Hctl Hproto Hnotdone). }
       pose proof (Core.joint_wiring_alloc s ast0 (c + 2) Hctl Hproto
                  (fun k Hk => Hstay k Hk)) as Hbridge.
-      repeat (rewrite let_pair_eq in Hbridge).
+      unlet_in Hbridge.
       destruct Hbridge as [Hproto_n Halloc_n].
       change (Core.cu_sig s (c + 2)) with (iter ISP.IB.IA.step (c + 2) s) in Hproto_n.
       change (Core.cu_sig s (c + 2)) with (iter ISP.IB.IA.step (c + 2) s) in Halloc_n.
@@ -725,7 +725,7 @@ Module MakeInfraProgress
         assert (Hc1 : c + 1 = S c). { lia. } rewrite Hc1.
         (* Expand PQ (S c) via PA_PQ_S. *)
         rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil, bases_rev)) snap live0 c).
-        repeat (rewrite let_pair_eq).
+        unlet.
         assert (Haux_c : snd (fst (fst (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 c)))
                         = Allocating (i, a :: nil, bases_rev)).
         { apply Haux_pq. lia. }
@@ -766,7 +766,7 @@ Module MakeInfraProgress
           { rewrite <- Hc1m. exact Hphase_c. }
           clear Hphase_c. rename Hphase_c_S into Hphase_c.
           rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil, bases_rev)) snap live0 (c - 1)) in Hphase_c.
-          repeat (rewrite let_pair_eq in Hphase_c).
+          unlet_in Hphase_c.
           rewrite Hdprev in Hphase_c.
           cbn in Hphase_c.
           rewrite Haux_prev in Hphase_c.
@@ -780,7 +780,7 @@ Module MakeInfraProgress
               { rewrite <- Hc1m. exact Hdestr. }
               rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil, bases_rev)) snap live0 (c - 1)) in Hdestr_S.
               clear Hdestr. rename Hdestr_S into Hdestr.
-              repeat (rewrite let_pair_eq in Hdestr).
+              unlet_in Hdestr.
               rewrite Hdprev in Hdestr. cbn in Hdestr.
               rewrite Haux_prev in Hdestr.
               injection Hdestr as _ _ Hlive_eq'. symmetry. exact Hlive_eq'. }
@@ -805,7 +805,7 @@ Module MakeInfraProgress
               { rewrite <- Hc1m. exact Hdestr. }
               rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil, bases_rev)) snap live0 (c - 1)) in Hdestr_S.
               clear Hdestr. rename Hdestr_S into Hdestr.
-              repeat (rewrite let_pair_eq in Hdestr).
+              unlet_in Hdestr.
               rewrite Hdprev in Hdestr. cbn in Hdestr.
               rewrite Haux_prev in Hdestr.
               injection Hdestr as _ _ Hlive_eq'. symmetry. exact Hlive_eq'. }
@@ -848,7 +848,7 @@ Module MakeInfraProgress
         rewrite HcS. rewrite Hbr.
         assert (Hc1 : c + 1 = S c). { lia. } rewrite Hc1.
         rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil, bases_rev)) snap live0 c).
-        repeat (rewrite let_pair_eq).
+        unlet.
         destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 c)
           as [state_c live_prev] eqn:Hdestr.
         destruct state_c as [[ph_c aux_c] snap_c].
@@ -881,7 +881,7 @@ Module MakeInfraProgress
         assert (Hc2 : c + 2 = S (c + 1)). { lia. }
         rewrite Hc2 at 1.
         rewrite (ISP.IB.IA.PA_PQ_S (Allocating (i, a :: nil, bases_rev)) snap live0 (c + 1)).
-        repeat (rewrite let_pair_eq).
+        unlet.
         destruct (ISP.IB.IA.Ctrl.PA.PQ (Allocating (i, a :: nil, bases_rev)) snap live0 (c + 1)) as [state1 live1] eqn:Hd1.
         destruct state1 as [[ph1 aux1] snap1].
         assert (Hph1 : ph1 = CheckReady).
@@ -898,7 +898,7 @@ Module MakeInfraProgress
         unfold ISP.IB.IA.pa_is_allocdone, ISP.IB.IA.Ctrl.PA.pstep. cbn. reflexivity. }
       pose proof (Core.joint_wiring_alloc s ast0 (c + 2) Hctl Hproto
                  (fun k Hk => Hstay k Hk)) as Hbridge.
-      repeat (rewrite let_pair_eq in Hbridge).
+      unlet_in Hbridge.
       destruct Hbridge as [Hproto_n Halloc_n].
       change (Core.cu_sig s (c + 2)) with (iter ISP.IB.IA.step (c + 2) s) in Hproto_n.
       change (Core.cu_sig s (c + 2)) with (iter ISP.IB.IA.step (c + 2) s) in Halloc_n.
@@ -908,12 +908,12 @@ Module MakeInfraProgress
                        = ISP.IB.IA.Ctrl.PLAlloc (fst (ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (c + 3)))).
       { unfold ISP.IB.IA.Ctrl.cu_drive.
         rewrite Hctl_n, Hproto_n, Halloc_n.
-        repeat (rewrite let_pair_eq).
+        unlet.
         assert (Htraj : ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (c + 3)
                      = ISP.IB.IA.alloc_traj ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (S (c + 2))).
         { f_equal. lia. }
         rewrite Htraj. rewrite (ISP.IB.IA.alloc_traj_S ast0 (ISP.IB.IA.Ctrl.cu_alloc s) (c + 2)).
-        cbn. repeat (rewrite let_pair_eq). reflexivity. }
+        cbn. unlet. reflexivity. }
       assert (Hdone_drive : ISP.IB.IA.Ctrl.ctl_alloc_done (ISP.IB.IA.Ctrl.cu_drive (iter ISP.IB.IA.step (c + 2) s)) = true).
       { unfold ISP.IB.IA.Ctrl.ctl_alloc_done, ISP.IB.IA.Ctrl.alloc_aux.
         rewrite Hproto_drive.
@@ -921,7 +921,7 @@ Module MakeInfraProgress
         - unfold ISP.IB.IA.pa_is_allocdone in Hdone_final. rewrite Haux_eq in Hdone_final. cbn in Hdone_final. discriminate Hdone_final.
         - unfold ISP.IB.IA.pa_aux in Haux_eq. rewrite Haux_eq. cbn. reflexivity. }
       assert (Hph_drive : ISP.IB.IA.Ctrl.cu_ctl (ISP.IB.IA.Ctrl.cu_drive (iter ISP.IB.IA.step (c + 2) s)) = CtlAlloc).
-      { unfold ISP.IB.IA.Ctrl.cu_drive. rewrite Hctl_n, Hproto_n. repeat (rewrite let_pair_eq). cbn. reflexivity. }
+      { unfold ISP.IB.IA.Ctrl.cu_drive. rewrite Hctl_n, Hproto_n. unlet. cbn. reflexivity. }
       exists (c + 3).
       split.
       { unfold live0.
@@ -960,11 +960,11 @@ Module MakeInfraProgress
         with (ISP.IB.IA.Ctrl.PLAlloc ast0) in Hproto.
       assert (Hph_drive : ISP.IB.IA.Ctrl.cu_ctl (ISP.IB.IA.Ctrl.cu_drive s) = CtlAlloc).
       { unfold ISP.IB.IA.Ctrl.cu_drive. rewrite Hctl, Hproto.
-        repeat (rewrite let_pair_eq). cbn. reflexivity. }
+        unlet. cbn. reflexivity. }
       assert (Hproto_drive : ISP.IB.IA.Ctrl.cu_proto (ISP.IB.IA.Ctrl.cu_drive s)
                        = ISP.IB.IA.Ctrl.PLAlloc (fst (ISP.IB.IA.Ctrl.PA.pstep ast0 (ISP.IB.IA.Ctrl.cu_alloc s)))).
       { unfold ISP.IB.IA.Ctrl.cu_drive. rewrite Hctl, Hproto.
-        repeat (rewrite let_pair_eq). reflexivity. }
+        unlet. reflexivity. }
       assert (Hdone_drive : ISP.IB.IA.Ctrl.ctl_alloc_done (ISP.IB.IA.Ctrl.cu_drive s) = true).
       { unfold ISP.IB.IA.Ctrl.ctl_alloc_done, ISP.IB.IA.Ctrl.alloc_aux.
         rewrite Hproto_drive. unfold ast0. cbn. reflexivity. }
@@ -1010,9 +1010,9 @@ Module MakeInfraProgress
        destruct (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) as [frst_n alloc_n] eqn:E.
        cbn in Hp, Hl.
        rewrite (IB.IF.free_traj_S frst (IB.IF.Ctrl.cu_alloc s) n). rewrite E.
-       repeat (rewrite let_pair_eq).
+       unlet.
        unfold IB.IF.Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
-       repeat (rewrite let_pair_eq). reflexivity. }
+       unlet. reflexivity. }
      assert (Hdone_false : forall st n, IB.IF.Ctrl.cu_ctl st = CtlFree1 ->
        IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
        IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
@@ -1037,7 +1037,7 @@ Module MakeInfraProgress
      { intros n Hstay.
        pose proof (Core.joint_wiring_free1 s frst n Hctl Hproto
          (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
-       repeat (rewrite let_pair_eq in Hbridge). cbn in Hbridge.
+       unlet_in Hbridge. cbn in Hbridge.
        destruct Hbridge as [Hproto' Halloc'].
        change (Core.cu_sig s n) with (iter IB.IF.step n s) in Hproto', Halloc'.
        split; [exact Halloc' | exact Hproto']. }
@@ -1074,9 +1074,9 @@ Module MakeInfraProgress
        destruct (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) as [frst_n alloc_n] eqn:E.
        cbn in Hp, Hl.
        rewrite (IB.IF.free_traj_S frst (IB.IF.Ctrl.cu_alloc s) n). rewrite E.
-       repeat (rewrite let_pair_eq).
+       unlet.
        unfold IB.IF.Ctrl.cu_drive. rewrite Hc, Hp, Hl. cbn.
-       repeat (rewrite let_pair_eq). reflexivity. }
+       unlet. reflexivity. }
      assert (Hdone_false : forall st n, IB.IF.Ctrl.cu_ctl st = CtlFree2 ->
        IB.IF.Ctrl.cu_proto st = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n)) ->
        IB.IF.Ctrl.cu_alloc st = snd (IB.IF.free_traj frst (IB.IF.Ctrl.cu_alloc s) n) ->
@@ -1101,7 +1101,7 @@ Module MakeInfraProgress
      { intros n Hstay.
        pose proof (Core.joint_wiring_free2 s frst n Hctl Hproto
          (fun kk Hkk => proj1 (Hstay kk Hkk))) as Hbridge.
-       repeat (rewrite let_pair_eq in Hbridge). cbn in Hbridge.
+       unlet_in Hbridge. cbn in Hbridge.
        destruct Hbridge as [Hproto' Halloc'].
        change (Core.cu_sig s n) with (iter IB.IF.step n s) in Hproto', Halloc'.
        split; [exact Halloc' | exact Hproto']. }
@@ -1149,7 +1149,7 @@ Module MakeInfraProgress
      (* The free request. *)
      assert (Hreq : IB.IF.Ctrl.PF.Rq.req (FreePending (IB.IF.Ctrl.free_target s)) = Some (IB.IF.Ctrl.free_target s)).
      { cbn.
-       repeat (rewrite let_pair_eq).
+       unlet.
        f_equal.
        destruct (IB.IF.Ctrl.free_target s).
        reflexivity. }
@@ -1174,7 +1174,7 @@ Module MakeInfraProgress
        pose proof (IB.IF.PF_PQ_S (FreePending (IB.IF.Ctrl.free_target s)) (IB.IF.Ctrl.cu_alloc s) live0 c') as Hexp.
        unfold IB.IF.Ctrl.PF.is_done_at in Hdone.
        rewrite Hexp in Hdone.
-       repeat (rewrite let_pair_eq in Hdone).
+       unlet_in Hdone.
        destruct (IB.IF.Ctrl.PF.PQ (FreePending (IB.IF.Ctrl.free_target s)) (IB.IF.Ctrl.cu_alloc s) live0 c')
          as [state_c' live_prev] eqn:Hdestr.
        destruct state_c' as [ph_rq alloc_c].
@@ -1218,7 +1218,7 @@ Module MakeInfraProgress
          cbn in Hdone.
          (* Bridge the stuck let-pair in Hdone. *)
          replace (let (b, sz) := IB.IF.Ctrl.free_target s in Some (b, sz)) with (Some (IB.IF.Ctrl.free_target s)) in Hdone by
-           (repeat (rewrite let_pair_eq); f_equal; destruct (IB.IF.Ctrl.free_target s); reflexivity).
+           (unlet; f_equal; destruct (IB.IF.Ctrl.free_target s); reflexivity).
           unfold IB.IF.Ctrl.PF.Rp.out in Hdone.
           cbn in Hdone.
          (* Hdone = match (if free_out live_prev None (Some (free_target s)) then Some tt else None)
@@ -1258,12 +1258,12 @@ Module MakeInfraProgress
            rewrite (Nat.add_1_r (S c')).
            pose proof (IB.IF.PF_PQ_S (FreePending (IB.IF.Ctrl.free_target s)) (IB.IF.Ctrl.cu_alloc s) live0 (S c')) as Hexp2.
            rewrite Hexp2.
-           repeat (rewrite let_pair_eq).
+           unlet.
            rewrite Hexp.
-           repeat (rewrite let_pair_eq).
+           unlet.
            unfold IB.IF.Ctrl.PF.pstep.
            cbn.
-           repeat (replace (let (b, sz) := IB.IF.Ctrl.free_target s in Some (b, sz)) with (Some (IB.IF.Ctrl.free_target s)) by (repeat (rewrite let_pair_eq); f_equal; destruct (IB.IF.Ctrl.free_target s); reflexivity)).
+           repeat (replace (let (b, sz) := IB.IF.Ctrl.free_target s in Some (b, sz)) with (Some (IB.IF.Ctrl.free_target s)) by (unlet; f_equal; destruct (IB.IF.Ctrl.free_target s); reflexivity)).
            unfold IB.IF.Ctrl.PF.Rp.out.
            rewrite Hout_prev.
            cbn.
@@ -1314,7 +1314,7 @@ Module MakeInfraProgress
          assert (HmS : m = S (m - 1)). { lia. }
          (* Bridge: proto + allocator at step m-1 match the trajectory. *)
          pose proof (Core.joint_wiring_free1 s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
-         repeat (rewrite let_pair_eq in Hbr).
+         unlet_in Hbr.
          cbn in Hbr.
          destruct Hbr as [Hproto_m1 Halloc_m1].
           change (Core.cu_sig s (m - 1)) with (iter IB.IF.step (m - 1) s) in Hproto_m1.
@@ -1324,7 +1324,7 @@ Module MakeInfraProgress
                         = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m))).
          { unfold IB.IF.Ctrl.cu_drive.
            rewrite Hctl_m1, Hproto_m1, Halloc_m1.
-           repeat (rewrite let_pair_eq).
+           unlet.
            pose proof (IB.IF.free_traj_S frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)) as HtrajS.
            assert (Htraj_m : IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m
                         = IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (S (m - 1))).
@@ -1332,7 +1332,7 @@ Module MakeInfraProgress
            rewrite Htraj_m.
            rewrite HtrajS.
            cbn.
-           repeat (rewrite let_pair_eq).
+           unlet.
            reflexivity. }
          (* ctl_free1_done (cu_drive (iter step (m-1) s)) = true. *)
          assert (Hdone_drive : IB.IF.Ctrl.ctl_free1_done (IB.IF.Ctrl.cu_drive (iter IB.IF.step (m - 1) s)) = true).
@@ -1359,7 +1359,7 @@ Module MakeInfraProgress
          assert (Hph : IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive (iter IB.IF.step (m - 1) s)) = CtlFree1).
          { unfold IB.IF.Ctrl.cu_drive.
            rewrite Hctl_m1, Hproto_m1.
-           repeat (rewrite let_pair_eq).
+           unlet.
            cbn.
            reflexivity. }
          pose proof (IB.step_free1_eval (iter IB.IF.step (m - 1) s) Hph) as Hsfe.
@@ -1392,7 +1392,7 @@ Module MakeInfraProgress
            { f_equal. exact HmS. }
            rewrite Htraj_m.
            rewrite (IB.IF.free_traj_S frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)).
-           repeat (rewrite let_pair_eq).
+           unlet.
            cbn.
            reflexivity. }
          (* The aux at m-1 is FreePending (P (m-1) = false). *)
@@ -1484,7 +1484,7 @@ Module MakeInfraProgress
          cbn in Hdone.
          (* Bridge the stuck let-pair in Hdone. *)
          replace (let (b, sz) := IB.IF.Ctrl.free_target s in Some (b, sz)) with (Some (IB.IF.Ctrl.free_target s)) in Hdone by
-           (repeat (rewrite let_pair_eq); f_equal; destruct (IB.IF.Ctrl.free_target s); reflexivity).
+           (unlet; f_equal; destruct (IB.IF.Ctrl.free_target s); reflexivity).
           unfold IB.IF.Ctrl.PF.Rp.out in Hdone.
           cbn in Hdone.
          (* Hdone = match (if free_out live_prev None (Some (free_target s)) then Some tt else None)
@@ -1519,12 +1519,12 @@ Module MakeInfraProgress
            rewrite (Nat.add_1_r (S c')).
            pose proof (IB.IF.PF_PQ_S (FreePending (IB.IF.Ctrl.free_target s)) (IB.IF.Ctrl.cu_alloc s) live0 (S c')) as Hexp2.
            rewrite Hexp2.
-           repeat (rewrite let_pair_eq).
+           unlet.
            rewrite Hexp.
-           repeat (rewrite let_pair_eq).
+           unlet.
            unfold IB.IF.Ctrl.PF.pstep.
            cbn.
-           repeat (replace (let (b, sz) := IB.IF.Ctrl.free_target s in Some (b, sz)) with (Some (IB.IF.Ctrl.free_target s)) by (repeat (rewrite let_pair_eq); f_equal; destruct (IB.IF.Ctrl.free_target s); reflexivity)).
+           repeat (replace (let (b, sz) := IB.IF.Ctrl.free_target s in Some (b, sz)) with (Some (IB.IF.Ctrl.free_target s)) by (unlet; f_equal; destruct (IB.IF.Ctrl.free_target s); reflexivity)).
            unfold IB.IF.Ctrl.PF.Rp.out.
            rewrite Hout_prev.
            cbn.
@@ -1573,7 +1573,7 @@ Module MakeInfraProgress
          assert (HmS : m = S (m - 1)). { lia. }
          (* Bridge: proto + allocator at step m-1 match the trajectory. *)
          pose proof (Core.joint_wiring_free1 s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
-         repeat (rewrite let_pair_eq in Hbr).
+         unlet_in Hbr.
          cbn in Hbr.
          destruct Hbr as [Hproto_m1 Halloc_m1].
           change (Core.cu_sig s (m - 1)) with (iter IB.IF.step (m - 1) s) in Hproto_m1.
@@ -1583,7 +1583,7 @@ Module MakeInfraProgress
                         = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m))).
          { unfold IB.IF.Ctrl.cu_drive.
            rewrite Hctl_m1, Hproto_m1, Halloc_m1.
-           repeat (rewrite let_pair_eq).
+           unlet.
            pose proof (IB.IF.free_traj_S frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)) as HtrajS.
            assert (Htraj_m : IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m
                         = IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (S (m - 1))).
@@ -1591,7 +1591,7 @@ Module MakeInfraProgress
            rewrite Htraj_m.
            rewrite HtrajS.
            cbn.
-           repeat (rewrite let_pair_eq).
+           unlet.
            reflexivity. }
          (* ctl_free1_done (cu_drive (iter step (m-1) s)) = true. *)
          assert (Hdone_drive : IB.IF.Ctrl.ctl_free1_done (IB.IF.Ctrl.cu_drive (iter IB.IF.step (m - 1) s)) = true).
@@ -1618,7 +1618,7 @@ Module MakeInfraProgress
          assert (Hph : IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive (iter IB.IF.step (m - 1) s)) = CtlFree1).
          { unfold IB.IF.Ctrl.cu_drive.
            rewrite Hctl_m1, Hproto_m1.
-           repeat (rewrite let_pair_eq).
+           unlet.
            cbn.
            reflexivity. }
          pose proof (IB.step_free1_eval (iter IB.IF.step (m - 1) s) Hph) as Hsfe.
@@ -1651,7 +1651,7 @@ Module MakeInfraProgress
            { f_equal. exact HmS. }
            rewrite Htraj_m.
            rewrite (IB.IF.free_traj_S frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)).
-           repeat (rewrite let_pair_eq).
+           unlet.
            cbn.
            reflexivity. }
          (* The aux at m-1 is FreePending (P (m-1) = false). *)
@@ -1763,7 +1763,7 @@ Module MakeInfraProgress
      (* The free request. *)
      assert (Hreq : IB.IF.Ctrl.PF.Rq.req (FreePending2 t) = Some t).
      { cbn.
-       repeat (rewrite let_pair_eq).
+       unlet.
        f_equal.
        destruct t.
        reflexivity. }
@@ -1788,7 +1788,7 @@ Module MakeInfraProgress
        pose proof (IB.IF.PF_PQ_S (FreePending2 t) (snd frst0) live0 c') as Hexp.
        unfold IB.IF.Ctrl.PF.is_done_at in Hdone.
        rewrite Hexp in Hdone.
-       repeat (rewrite let_pair_eq in Hdone).
+       unlet_in Hdone.
        destruct (IB.IF.Ctrl.PF.PQ (FreePending2 t) (snd frst0) live0 c')
          as [state_c' live_prev] eqn:Hdestr.
        destruct state_c' as [ph_rq alloc_c].
@@ -1832,7 +1832,7 @@ Module MakeInfraProgress
          cbn in Hdone.
          (* Bridge the stuck let-pair in Hdone. *)
          replace (let (b, sz) := t in Some (b, sz)) with (Some (t)) in Hdone by
-           (repeat (rewrite let_pair_eq); f_equal; destruct (t); reflexivity).
+           (unlet; f_equal; destruct (t); reflexivity).
           unfold IB.IF.Ctrl.PF.Rp.out in Hdone.
           cbn in Hdone.
          (* Hdone = match (if free_out live_prev None (Some (free_target s)) then Some tt else None)
@@ -1872,12 +1872,12 @@ Module MakeInfraProgress
            rewrite (Nat.add_1_r (S c')).
            pose proof (IB.IF.PF_PQ_S (FreePending2 t) (snd frst0) live0 (S c')) as Hexp2.
            rewrite Hexp2.
-           repeat (rewrite let_pair_eq).
+           unlet.
            rewrite Hexp.
-           repeat (rewrite let_pair_eq).
+           unlet.
            unfold IB.IF.Ctrl.PF.pstep.
            cbn.
-           repeat (replace (let (b, sz) := t in Some (b, sz)) with (Some (t)) by (repeat (rewrite let_pair_eq); f_equal; destruct (t); reflexivity)).
+           repeat (replace (let (b, sz) := t in Some (b, sz)) with (Some (t)) by (unlet; f_equal; destruct (t); reflexivity)).
            unfold IB.IF.Ctrl.PF.Rp.out.
            rewrite Hout_prev.
            cbn.
@@ -1944,7 +1944,7 @@ Module MakeInfraProgress
          assert (HmS : m = S (m - 1)). { lia. }
          (* Bridge: proto + allocator at step m-1 match the trajectory. *)
          pose proof (Core.joint_wiring_free2 s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
-         repeat (rewrite let_pair_eq in Hbr).
+         unlet_in Hbr.
          cbn in Hbr.
          destruct Hbr as [Hproto_m1 Halloc_m1].
           change (Core.cu_sig s (m - 1)) with (iter IB.IF.step (m - 1) s) in Hproto_m1.
@@ -1954,7 +1954,7 @@ Module MakeInfraProgress
                         = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m))).
          { unfold IB.IF.Ctrl.cu_drive.
            rewrite Hctl_m1, Hproto_m1, Halloc_m1.
-           repeat (rewrite let_pair_eq).
+           unlet.
            pose proof (IB.IF.free_traj_S frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)) as HtrajS.
            assert (Htraj_m : IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m
                         = IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (S (m - 1))).
@@ -1962,7 +1962,7 @@ Module MakeInfraProgress
            rewrite Htraj_m.
            rewrite HtrajS.
            cbn.
-           repeat (rewrite let_pair_eq).
+           unlet.
            reflexivity. }
          (* ctl_free2_done (cu_drive (iter step (m-1) s)) = true. *)
          assert (Hdone_drive : IB.IF.Ctrl.ctl_free2_done (IB.IF.Ctrl.cu_drive (iter IB.IF.step (m - 1) s)) = true).
@@ -1989,7 +1989,7 @@ Module MakeInfraProgress
          assert (Hph : IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive (iter IB.IF.step (m - 1) s)) = CtlFree2).
          { unfold IB.IF.Ctrl.cu_drive.
            rewrite Hctl_m1, Hproto_m1.
-           repeat (rewrite let_pair_eq).
+           unlet.
            cbn.
            reflexivity. }
          pose proof (IB.step_free2_eval (iter IB.IF.step (m - 1) s) Hph) as Hsfe.
@@ -2006,7 +2006,7 @@ Module MakeInfraProgress
          cbn in Hdone.
          (* Bridge the stuck let-pair in Hdone. *)
          replace (let (b, sz) := t in Some (b, sz)) with (Some (t)) in Hdone by
-           (repeat (rewrite let_pair_eq); f_equal; destruct (t); reflexivity).
+           (unlet; f_equal; destruct (t); reflexivity).
           unfold IB.IF.Ctrl.PF.Rp.out in Hdone.
           cbn in Hdone.
          (* Hdone = match (if free_out live_prev None (Some (free_target s)) then Some tt else None)
@@ -2041,12 +2041,12 @@ Module MakeInfraProgress
            rewrite (Nat.add_1_r (S c')).
            pose proof (IB.IF.PF_PQ_S (FreePending2 t) (snd frst0) live0 (S c')) as Hexp2.
            rewrite Hexp2.
-           repeat (rewrite let_pair_eq).
+           unlet.
            rewrite Hexp.
-           repeat (rewrite let_pair_eq).
+           unlet.
            unfold IB.IF.Ctrl.PF.pstep.
            cbn.
-           repeat (replace (let (b, sz) := t in Some (b, sz)) with (Some (t)) by (repeat (rewrite let_pair_eq); f_equal; destruct (t); reflexivity)).
+           repeat (replace (let (b, sz) := t in Some (b, sz)) with (Some (t)) by (unlet; f_equal; destruct (t); reflexivity)).
            unfold IB.IF.Ctrl.PF.Rp.out.
            rewrite Hout_prev.
            cbn.
@@ -2109,7 +2109,7 @@ Module MakeInfraProgress
            exact (Nat.le_trans _ _ _ Hm Hmid). }
          assert (HmS : m = S (m - 1)). { lia. }
          pose proof (Core.joint_wiring_free2 s frst0 (m - 1) Hctl Hproto Hstay) as Hbr.
-         repeat (rewrite let_pair_eq in Hbr).
+         unlet_in Hbr.
          cbn in Hbr.
          destruct Hbr as [Hproto_m1 Halloc_m1].
           change (Core.cu_sig s (m - 1)) with (iter IB.IF.step (m - 1) s) in Hproto_m1.
@@ -2118,7 +2118,7 @@ Module MakeInfraProgress
                         = IB.IF.Ctrl.PLFree (fst (IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m))).
          { unfold IB.IF.Ctrl.cu_drive.
            rewrite Hctl_m1, Hproto_m1, Halloc_m1.
-           repeat (rewrite let_pair_eq).
+           unlet.
            pose proof (IB.IF.free_traj_S frst0 (IB.IF.Ctrl.cu_alloc s) (m - 1)) as HtrajS.
            assert (Htraj_m : IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) m
                         = IB.IF.free_traj frst0 (IB.IF.Ctrl.cu_alloc s) (S (m - 1))).
@@ -2126,7 +2126,7 @@ Module MakeInfraProgress
            rewrite Htraj_m.
            rewrite HtrajS.
            cbn.
-           repeat (rewrite let_pair_eq).
+           unlet.
            reflexivity. }
          assert (Hdone_drive : IB.IF.Ctrl.ctl_free2_done (IB.IF.Ctrl.cu_drive (iter IB.IF.step (m - 1) s)) = true).
          { unfold IB.IF.Ctrl.ctl_free2_done, IB.IF.Ctrl.free_aux.
@@ -2149,7 +2149,7 @@ Module MakeInfraProgress
          assert (Hph : IB.IF.Ctrl.cu_ctl (IB.IF.Ctrl.cu_drive (iter IB.IF.step (m - 1) s)) = CtlFree2).
          { unfold IB.IF.Ctrl.cu_drive.
            rewrite Hctl_m1, Hproto_m1.
-           repeat (rewrite let_pair_eq).
+           unlet.
            cbn.
            reflexivity. }
          pose proof (IB.step_free2_eval (iter IB.IF.step (m - 1) s) Hph) as Hsfe.
