@@ -175,24 +175,12 @@ Module MakeReduce
     Inf.Ctrl.cu_alloc (iter Inf.step n s) = Inf.Ctrl.cu_alloc s.
   Proof.
     intros Hctl Hstay.
-    induction n as [| n' IH].
-    - cbn. reflexivity.
-    - (* n = S n'. *)
-      assert (Hstay' : forall k, k < n' ->
-        Inf.Ctrl.cu_ctl (iter Inf.step k s) = CtlReduce).
-      { intros k Hk.
-        apply Hstay. lia. }
-      pose proof (IH Hstay') as Halloc'.
-      (* Halloc' : cu_alloc (iter step n' s) = cu_alloc s. *)
-      assert (Hctln' : Inf.Ctrl.cu_ctl (iter Inf.step n' s) = CtlReduce).
-      { apply Hstay. lia. }
-      pose proof (Inf.step_preserves_alloc_proc_in_reduce (iter Inf.step n' s) Hctln') as Halloc_one.
-      (* Halloc_one : cu_alloc (step (iter step n' s)) = cu_alloc (iter step n' s).
-         The exit step seeds cu_proc, so no cu_proc conjunct is claimed. *)
-      (* iter step (S n') s = step (iter step n' s) by iter_S + iter_comm. *)
-      assert (Hiter_S : iter Inf.step (S n') s = Inf.step (iter Inf.step n' s)).
-      { exact (iter_step _ Inf.step n' s). }
-      rewrite Hiter_S. rewrite Halloc_one. exact Halloc'.
+    apply (H.iter_invariant_lt CtlReduce
+      (fun t orig => Inf.Ctrl.cu_alloc t = Inf.Ctrl.cu_alloc orig) s n).
+    - reflexivity.
+    - intros t orig Hct HQ.
+      rewrite (Inf.step_preserves_alloc_proc_in_reduce t Hct). exact HQ.
+    - exact Hstay.
   Qed.
 
   Lemma reduce_exit_proto_none (s : Inf.t) (n : nat) :
