@@ -525,16 +525,13 @@ Module MakeGet
         - exact (Stor.cycle_bound_step_mono _ None None (Some tt) None).
         - exact (Stor.cycle_bound_reachable_le _ (proj1 (proj2 Hparts)) (Some tt) None). }
       assert (Hrhs_cap : Rhs.cycle_bound (Inf.Ctrl.cu_rhs s) None <= Rhs.init_cycle_bound).
-      { exact (Rhs.cycle_bound_reachable_le _ (proj2 (proj2 Hparts))). }
+      { exact (H.rhs_cap _ (proj2 (proj2 Hparts))). }
       assert (Hpf_cap : Inf.Ctrl.PF.Rp.cycle_bound (Inf.Ctrl.cu_alloc s) (Some (0, 0))
                         <= Alloc.init_cycle_bound).
-      { unfold Inf.Ctrl.PF.Rp.cycle_bound.
-        exact (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) (proj1 Hparts) None (Some (0, 0))). }
+      { exact (H.pf_cap _ (proj1 Hparts)). }
       assert (Hworst_cap : Inf.alloc_worst_bound (Inf.Ctrl.cu_alloc s)
                         <= Rhs.max_agents * (Alloc.init_cycle_bound + 4)).
-      { unfold Inf.alloc_worst_bound, Inf.IC.Core.alloc_worst_bound, Inf.IC.Core.Ctrl.PA.Rp.cycle_bound.
-        pose proof (Alloc.cycle_bound_reachable_le (Inf.Ctrl.cu_alloc s) (proj1 Hparts) (Some 0) None) as Hcap.
-        apply Nat.mul_le_mono; lia. }
+      { exact (H.alloc_worst_cap _ (proj1 Hparts)). }
       unfold Inf.Core.global_cycle_bound.
       lia.
     - exact Hmcomp.
